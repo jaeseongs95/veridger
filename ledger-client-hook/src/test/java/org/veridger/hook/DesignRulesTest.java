@@ -208,7 +208,7 @@ class DesignRulesTest {
     }
 
     // HK-045: no Optional field, record component or parameter, and no orElse(null), are the shared rules ARC-PRN-02 and
-    // ARC-PRN-04 of ArchitectureTest (one place per rule, TEST_CASES.md section 25).
+    // Covered by PrincipleRules.OR_ELSE_NULL in ArchitectureTest (one place per rule).
 
     // ---------------------------------------------------------------- HK-046 strings
 

@@ -19,8 +19,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * R9-D0095-A: the well-known accounts of Windows are found by their SID and not by an English name; the Windows API turns the SID
- * into the name of this host, which the file system of this host looks up. R9-D0095-B: the decisions of the product follow the names
+ * The well-known accounts of Windows are found by their SID and not by an English name; the Windows API turns the SID
+ * into the name of this host, which the file system of this host looks up. Decisions of the product follow the names
  * that the host gives, whatever language they are in (a host that is not English is played by a table of names).
  */
 class WellKnownAccountsTest {
@@ -39,7 +39,7 @@ class WellKnownAccountsTest {
     }
 
     @Test
-    @DisplayName("R9-D0095-A the SIDs are the well-known ones: S-1-5-19 LocalService, S-1-5-18 SYSTEM, S-1-5-32-544 Administrators")
+    @DisplayName("The SIDs are the well-known ones: S-1-5-19 LocalService, S-1-5-18 SYSTEM, S-1-5-32-544 Administrators")
     void theSidsAreTheWellKnownOnes() {
         assertThat(WellKnownAccount.SERVICE.sid()).isEqualTo("S-1-5-19");
         assertThat(WellKnownAccount.SYSTEM.sid()).isEqualTo("S-1-5-18");
@@ -47,7 +47,7 @@ class WellKnownAccountsTest {
     }
 
     @Test
-    @DisplayName("R9-D0095-A on Windows each well-known account has a name on this host, and the file system looks that name up as a real account")
+    @DisplayName("On Windows each well-known account has a name on this host, and the file system looks that name up as a real account")
     void eachSidIsAnAccountOfThisHost() throws IOException {
         Assumptions.assumeTrue(hasAcls(), "the Windows API is called on a file system with ACLs only");
         UserPrincipalLookupService lookup = HOST.getUserPrincipalLookupService();
@@ -63,7 +63,7 @@ class WellKnownAccountsTest {
     }
 
     @Test
-    @DisplayName("R9-D0095-A on Windows the service account principal is the principal of the name of its SID, and SYSTEM and Administrators are administrative by SID")
+    @DisplayName("On Windows the service account principal is the principal of the name of its SID, and SYSTEM and Administrators are administrative by SID")
     void theProductJudgesByTheSid() throws IOException {
         Assumptions.assumeTrue(hasAcls(), "the Windows API is called on a file system with ACLs only");
         UserPrincipalLookupService lookup = HOST.getUserPrincipalLookupService();
@@ -79,7 +79,7 @@ class WellKnownAccountsTest {
     }
 
     @Test
-    @DisplayName("R9-D0095-A a SID that no account has is an IOException that names the function and the status, not a name")
+    @DisplayName("A SID that no account has is an IOException that names the function and the status, not a name")
     void anUnknownSidIsRefused() {
         Assumptions.assumeTrue(hasAcls(), "the Windows API is called on a file system with ACLs only");
 
@@ -90,7 +90,7 @@ class WellKnownAccountsTest {
     }
 
     @Test
-    @DisplayName("R9-D0095-B a host whose account names are not English: the administrative principals are the German ones and not the English ones")
+    @DisplayName("A host whose account names are not English: the administrative principals are the German ones and not the English ones")
     void aHostWithOtherNamesIsJudgedBySid() throws IOException {
         assertThat(ServicePrincipalAcl.isAdministrative(new Named("NT-AUTORITÄT\\SYSTEM"), GERMAN)).isTrue();
         assertThat(ServicePrincipalAcl.isAdministrative(new Named("VORDEFINIERT\\Administratoren"), GERMAN)).isTrue();
@@ -102,7 +102,7 @@ class WellKnownAccountsTest {
     }
 
     @Test
-    @DisplayName("R9-D0095-B the service account is looked up by the name the host gives it, whatever language it is in")
+    @DisplayName("The service account is looked up by the name the host gives it, whatever language it is in")
     void theServiceAccountIsLookedUpByTheHostsName() throws IOException {
         Named service = new Named("NT-AUTORITÄT\\LOKALER DIENST");
         FileSystem german = new FileSystemWithViews(HOST, FileSystemWithViews.WINDOWS, Map.of(service.getName(), service));

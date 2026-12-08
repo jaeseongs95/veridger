@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * R9-D0092: the modes of the files of the product, decided by the kind of the file system in this module only. The creation
+ * File modes of the product, decided by the kind of the file system in this module only. The creation
  * attributes of each kind are tested on every host ({@link FileSystemWithViews}); the changes of a file are tested on the file
  * system of the host, which is one kind or the other.
  */
@@ -31,7 +31,7 @@ class FileModesTest {
     private static final FileSystem HOST = FileSystems.getDefault();
 
     @Test
-    @DisplayName("R9-D0092 a temporary file is made with its mode from its first moment on a POSIX file system, and with no attribute (the protection of its folder) on a file system with ACLs or with none")
+    @DisplayName("A temporary file is made with its mode from its first moment on a POSIX file system, and with no attribute (the protection of its folder) on a file system with ACLs or with none")
     void creationFollowsTheKind() {
         FileAttribute<?>[] linux = FileModes.creation(new FileSystemWithViews(HOST, FileSystemWithViews.LINUX), FileModes.PRIVATE);
         assertThat(linux).hasSize(1);
@@ -43,7 +43,7 @@ class FileModesTest {
     }
 
     @Test
-    @DisplayName("R9-D0092 the modes: private, read-only, group-readable and world-readable are the ones the product used")
+    @DisplayName("The modes: private, read-only, group-readable and world-readable are the ones the product uses")
     void theModesAreTheOnesTheProductUsed() {
         assertThat(FileModes.PRIVATE).isEqualTo("rw-------");
         assertThat(FileModes.PRIVATE_READ_ONLY).isEqualTo("r--------");
@@ -52,7 +52,7 @@ class FileModesTest {
     }
 
     @Test
-    @DisplayName("R9-D0092 a file is made read only and writable again on the file system of the host: the mode r-------- and rw------- where there are modes, the read-only flag where there are DOS attributes")
+    @DisplayName("A file is made read only and writable again on the file system of the host: the mode r-------- and rw------- where there are modes, the read-only flag where there are DOS attributes")
     void aFileIsMadeReadOnlyAndWritableAgain(@TempDir Path temp) throws IOException {
         Path file = Files.createFile(temp.resolve("attachment"));
 
@@ -64,7 +64,7 @@ class FileModesTest {
     }
 
     @Test
-    @DisplayName("R9-D0092 apply gives an existing file its mode where there are modes and changes nothing elsewhere")
+    @DisplayName("apply gives an existing file its mode where there are modes and changes nothing elsewhere")
     void applyGivesTheMode(@TempDir Path temp) throws IOException {
         Path file = Files.createFile(temp.resolve("registration"));
 

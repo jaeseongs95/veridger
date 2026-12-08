@@ -19,7 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * I0129: nothing in the repository switches an analysis off. A finding is repaired at its cause, never hidden: no
+ * Nothing in the repository switches an analysis off. A finding is repaired at its cause, never hidden: no
  * {@code @SuppressWarnings}, no inline marker that tells SonarQube or another tool to look away, no SonarQube exclusion or
  * ignore setting, no compiler switch that turns a lint category off.
  *
@@ -135,7 +135,7 @@ class SuppressionRulesTest {
     }
 
     @Test
-    @DisplayName("I0129-01: no source in the repository has @SuppressWarnings or another suppressing annotation")
+    @DisplayName("No source in the repository has @SuppressWarnings or another suppressing annotation")
     void noSuppressingAnnotation() {
         Path root = BuildScriptRulesTest.repoRoot();
         List<String> problems = new ArrayList<>();
@@ -151,7 +151,7 @@ class SuppressionRulesTest {
     }
 
     @Test
-    @DisplayName("I0129-02: no file carries an inline marker that tells SonarQube or another tool to look away (NOSONAR, noinspection and the markers of other tools)")
+    @DisplayName("No file carries an inline marker that tells SonarQube or another tool to look away (NOSONAR, noinspection and the markers of other tools)")
     void noInlineMarker() {
         Path root = BuildScriptRulesTest.repoRoot();
         List<String> problems = new ArrayList<>();
@@ -165,7 +165,7 @@ class SuppressionRulesTest {
     }
 
     @Test
-    @DisplayName("I0129-03: no SonarQube exclusion, ignore or skip setting in a build script, a property file, a workflow or a script, and no sonar-project.properties")
+    @DisplayName("No SonarQube exclusion, ignore or skip setting in a build script, a property file, a workflow or a script, and no sonar-project.properties")
     void noSonarExclusion() {
         Path root = BuildScriptRulesTest.repoRoot();
         List<String> problems = new ArrayList<>();
@@ -182,7 +182,7 @@ class SuppressionRulesTest {
     }
 
     @Test
-    @DisplayName("I0129-04: no build script turns a javac lint category off or silences the compiler, not even -Xlint:-restricted for a module that calls the operating system with the foreign function API")
+    @DisplayName("No build script turns a javac lint category off or silences the compiler, not even -Xlint:-restricted")
     void noCompilerLintSwitchedOff() {
         Path root = BuildScriptRulesTest.repoRoot();
         List<String> problems = new ArrayList<>();
@@ -202,7 +202,7 @@ class SuppressionRulesTest {
     }
 
     @Test
-    @DisplayName("I0129-05: the scan reads code and not comments or literals, so it finds any suppressing annotation (including restricted on class, method, or nested class) and misses a word in a comment or a string")
+    @DisplayName("The scan reads code and not comments or literals, so it finds any suppressing annotation (including restricted on class, method, or nested class) and misses a word in a comment or a string")
     void scanTellsCodeFromText() {
         String source = """
                 // @SuppressWarnings("a") in a comment
@@ -252,7 +252,7 @@ class SuppressionRulesTest {
     }
 
     @Test
-    @DisplayName("I0129-16: no source of the repository calls a restricted method (libraryLookup, downcallHandle, upcallStub, reinterpret, System.load, System.loadLibrary, Runtime.getRuntime().load)")
+    @DisplayName("No source of the repository calls a restricted method (libraryLookup, downcallHandle, upcallStub, reinterpret, System.load, System.loadLibrary, Runtime.getRuntime().load)")
     void noRestrictedMethodCalls() {
         Path root = BuildScriptRulesTest.repoRoot();
         List<String> problems = new ArrayList<>();
@@ -269,7 +269,7 @@ class SuppressionRulesTest {
     }
 
     @Test
-    @DisplayName("I0129-17: the scan of the restricted calls finds each restricted method anywhere in code and misses comments or strings")
+    @DisplayName("The scan of the restricted calls finds each restricted method anywhere in code and misses comments or strings")
     void restrictedCallScanFindsTheCalls() {
         String source = """
                 // SymbolLookup.libraryLookup("x", arena) in a comment

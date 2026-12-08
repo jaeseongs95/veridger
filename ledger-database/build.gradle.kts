@@ -5,7 +5,7 @@ plugins {
 dependencies {
     api(project(":ledger-domain"))
     // The modes of the temporary files of the driver (owner only) and of the registration file: what depends on the kind of the file
-    // system is decided in this one module (JDK only), shared with the server, the command line tool and the hook.
+    // system is decided in this one module, shared with the server, the command line tool and the hook.
     implementation(project(":ledger-files"))
     // Spring JDBC, Spring Data JDBC and Hikari. No JDBC driver: the driver is registered by the user at run time.
     api("org.springframework.boot:spring-boot-starter-data-jdbc")
@@ -20,7 +20,7 @@ dependencies {
     testImplementation(testFixtures(project(":ledger-domain")))
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     // The test slices of Spring Boot 4 are modules of their own (version from the Boot BOM): @JdbcTest and @DataJdbcTest
-    // for the repository tests (principle 7.2), on the PostgreSQL of the test PC (see the test fixtures below).
+    // for the repository tests, on the local PostgreSQL instance (see the test fixtures below).
     testImplementation("org.springframework.boot:spring-boot-starter-jdbc-test")
     testImplementation("org.springframework.boot:spring-boot-starter-data-jdbc-test")
     // JSON test data is written as records and serialised with Jackson 3 (Boot BOM)
@@ -29,7 +29,7 @@ dependencies {
     testImplementation(libs.archunit)
 }
 
-// The test database support (TEST_CASES.md 1.4a): the settings, the connection pools and the schema per test on the PostgreSQL of
+// The test database support: the settings, the connection pools and the schema per test on the local PostgreSQL instance,
 // the test PC, shared by the tests of the modules that use the database. H2 is not a test database. The PostgreSQL driver is a
 // test fixture dependency and so is on the test class path of every module that uses the fixtures; the product ships none, and
 // the runtime class path check does not look at test fixtures.

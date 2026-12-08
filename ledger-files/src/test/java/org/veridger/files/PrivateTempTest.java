@@ -27,7 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * R9-D0091 R9-D0092 (D-0045): a temporary file or folder is private to its owner from its first moment, by the kind of the file
+ * A temporary file or folder is private to its owner from its first moment, by the kind of the file
  * system of the host ({@code rw-------} and {@code rwx------} where there are POSIX permissions, the ACL of the folder it is made in
  * where there are ACLs), and no module but this one makes the permission attribute of it.
  */
@@ -45,7 +45,7 @@ class PrivateTempTest {
     }
 
     @Test
-    @DisplayName("R9-D0091 R9-D0092 a private temporary file is a new empty regular file, rw------- where there are POSIX permissions and open to no other account where there are ACLs")
+    @DisplayName("A private temporary file is a new empty regular file, rw------- where there are POSIX permissions and open to no other account where there are ACLs")
     void aTemporaryFileIsPrivate(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(FileKind.of(HOST) != FileKind.OTHER, "the file system has neither POSIX permissions nor ACLs");
         FileProtection protection = protection(temp);
@@ -62,7 +62,7 @@ class PrivateTempTest {
     }
 
     @Test
-    @DisplayName("R9-D0091 R9-D0092 two temporary files of one folder are two files: a name is never used twice")
+    @DisplayName("Two temporary files of one folder are two files: a name is never used twice")
     void twoTemporaryFilesAreTwoFiles(@TempDir Path temp) throws IOException {
         Path first = PrivateTemp.file(temp, "private-", ".tmp");
         Path second = PrivateTemp.file(temp, "private-", ".tmp");
@@ -73,7 +73,7 @@ class PrivateTempTest {
     }
 
     @Test
-    @DisplayName("R9-D0091 R9-D0092 a private temporary folder is a new empty folder in the parent, rwx------ where there are POSIX permissions and open to no other account where there are ACLs")
+    @DisplayName("A private temporary folder is a new empty folder in the parent, rwx------ where there are POSIX permissions and open to no other account where there are ACLs")
     void aTemporaryFolderIsPrivate(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(FileKind.of(HOST) != FileKind.OTHER, "the file system has neither POSIX permissions nor ACLs");
         FileProtection protection = protection(temp);
@@ -143,7 +143,7 @@ class PrivateTempTest {
     }
 
     @Test
-    @DisplayName("R9-D0091 R9-D0092 the mode of a private folder is the one of the files module and is rwx------")
+    @DisplayName("The mode of a private folder is the one of the files module and is rwx------")
     void theModeOfAPrivateFolder() {
         assertThat(FileModes.PRIVATE_DIRECTORY).isEqualTo("rwx------");
         assertThat(FileModes.creation(HOST, FileModes.PRIVATE_DIRECTORY).length)

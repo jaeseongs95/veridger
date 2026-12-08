@@ -14,7 +14,7 @@ import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * The PostgreSQL of the test PC as the ledger database of a CLI test (TEST_CASES.md 1.4a): a schema of its own in the test
+ * Local PostgreSQL instance used as the ledger database for a CLI test: a schema of its own in the test
  * database ({@link TestSchema}), with the schema files migrated by the real {@code SchemaMigrator} as the admin web tests
  * do. Its DataSource is the shared pool of the test JVM, every connection using that schema ({@link TestDatabase#scoped}),
  * so the connections of the JVM stay few. The test reads the rows the CLI wrote through {@link #rows}; column names are the

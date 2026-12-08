@@ -27,7 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * R9-D0091 R9-D0092 (D-0045): the private folder of a program of the host (the folder with the owner password of the schema
+ * The private folder of a program of the host (the folder with the owner password of the schema
  * updates) is made by the kind of the file system: {@code rwx------} and a refusal of a folder that group or other reach where there
  * are POSIX permissions, the ACL that the caller names where there are ACLs, and a refusal where there is neither. The caller's
  * accounts are looked up on a file system with ACLs only.
@@ -46,7 +46,7 @@ class PrivateFolderTest {
     }
 
     @Test
-    @DisplayName("R9-D0091 R9-D0092 a folder that is missing is made private: rwx------ where there are POSIX permissions (the accounts are not looked up), an ACL of the named entries where there are ACLs, and no exposure is reported")
+    @DisplayName("A folder that is missing is made private: rwx------ where there are POSIX permissions (the accounts are not looked up), an ACL of the named entries where there are ACLs, and no exposure is reported")
     void aMissingFolderIsMadePrivate(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(FileKind.of(HOST) != FileKind.OTHER, "the file system has neither POSIX permissions nor ACLs");
         Path folder = temp.resolve("schema-update");
@@ -65,7 +65,7 @@ class PrivateFolderTest {
     }
 
     @Test
-    @DisplayName("R9-D0091 R9-D0092 a folder that exists is used as it is where there are ACLs (the ACL replaces what it had) and is private afterwards")
+    @DisplayName("A folder that exists is used as it is where there are ACLs (the ACL replaces what it had) and is private afterwards")
     void anExistingFolderGetsTheAcl(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(FileKind.of(HOST) == FileKind.ACL, "ACLs are replaced on a file system with ACLs only");
         Path folder = Files.createDirectory(temp.resolve("schema-update"));
@@ -78,7 +78,7 @@ class PrivateFolderTest {
     }
 
     @Test
-    @DisplayName("R9-D0091 R9-D0092 an existing folder that group or other can reach is refused, with the mode it has, and is not changed (POSIX); one that only its owner reaches passes")
+    @DisplayName("An existing folder that group or other can reach is refused, with the mode it has, and is not changed (POSIX); one that only its owner reaches passes")
     void anExistingOpenFolderIsRefused(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(FileKind.of(HOST) == FileKind.POSIX, "modes exist on a POSIX file system only");
         Path open = Files.createDirectory(temp.resolve("open"));
@@ -93,7 +93,7 @@ class PrivateFolderTest {
     }
 
     @Test
-    @DisplayName("R9-D0091 R9-D0092 a file system with neither POSIX permissions nor ACLs is refused before anything is created or looked up")
+    @DisplayName("A file system with neither POSIX permissions nor ACLs is refused before anything is created or looked up")
     void aFileSystemWithNeitherIsRefused(@TempDir Path temp) {
         Path folder = temp.resolve("schema-update");
         AtomicInteger asked = new AtomicInteger();

@@ -52,7 +52,7 @@ class ArgumentsDigestTest {
                 Arguments.of(123456789012345680000d, "123456789012345680000"), Arguments.of(1e21, "1e+21"),
                 Arguments.of(1e-6, "0.000001"), Arguments.of(1e-7, "1e-7"), Arguments.of(5e-324, "5e-324"),
                 Arguments.of(1.7976931348623157e308, "1.7976931348623157e+308"),
-                // changed by audit2 (N2): the integers 9007199254740992L and 9007199254740993L are refused (ATT-037); the
+                // Integers outside the exact IEEE 754 range (9007199254740992L, 9007199254740993L) are refused; the
                 // double 9007199254740992 is a decimal and keeps its text
                 Arguments.of(9007199254740992d, "9007199254740992"), Arguments.of(9007199254740991L, "9007199254740991"),
                 Arguments.of(-9007199254740991L, "-9007199254740991"),
@@ -81,7 +81,7 @@ class ArgumentsDigestTest {
 
     @ParameterizedTest
     @MethodSource("integersOutOfRange")
-    @DisplayName("ATT-037 (audit2 N2) an integer outside [-(2**53)+1, (2**53)-1] is an IllegalArgumentException, alone, nested and in the digest")
+    @DisplayName("An integer outside [-(2**53)+1, (2**53)-1] is an IllegalArgumentException, alone, nested and in the digest")
     void integersBeyondTheExactRangeAreRefused(Number integer) {
         assertThatThrownBy(() -> JsonCanonicalizer.canonicalize(integer)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> JsonCanonicalizer.canonicalize(List.of(map("a", integer))))
@@ -100,7 +100,7 @@ class ArgumentsDigestTest {
     }
 
     @Test
-    @DisplayName("ATT-038 (audit2 N2) a decimal number stays the text of its double as RFC 8785 says: 0.10 is 0.1, 1e300 and a BigDecimal beyond 2**53 are accepted; a Number type that is no JSON number is refused")
+    @DisplayName("A decimal number stays the text of its double as RFC 8785 says: 0.10 is 0.1, 1e300 and a BigDecimal beyond 2**53 are accepted; a Number type that is no JSON number is refused")
     void decimalsKeepTheTextOfTheirDouble() {
         assertThat(ArgumentsDigest.of(map("n", new BigDecimal("0.10")))).isEqualTo(ArgumentsDigest.of(map("n", 0.1)));
         assertThat(JsonCanonicalizer.canonicalize(new BigDecimal("0.10"))).isEqualTo("0.1");

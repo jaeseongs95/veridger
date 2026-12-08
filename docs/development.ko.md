@@ -15,7 +15,7 @@ JDK 25와 Gradle 래퍼만 있으면 되며, 래퍼가 Gradle을 직접 내려�
 런타임 클래스패스에 없는지 확인합니다. `ledger-cli`의 문서 시험은 영문·국문 README, 가이드,
 릴리스 노트를 코드와 대조합니다.
 
-`ledger-system-test`의 시스템 시험(SYS-001부터 SYS-012까지)에도 같은 로컬 PostgreSQL과 빌드된 jar가 필요합니다. 이 시험은 설치 명령, `ledger-cli.jar`,
+`ledger-system-test`의 시스템 시험에도 같은 로컬 PostgreSQL과 빌드된 jar가 필요합니다. 이 시험은 설치 명령, `ledger-cli.jar`,
 `ledger-mcp-server.jar`, 훅(가벼운 클라이언트와 상주 프로그램)을 각각 별도의 Java 프로세스로 시험 데이터베이스에 대해 실행하므로, 빌드가 시험 전에 jar를 먼저 만듭니다.
 `./gradlew build`에 포함되며, `./gradlew :ledger-system-test:test`로 단독 실행할 수 있습니다.
 
@@ -54,7 +54,7 @@ JVM이 인식하는 프로세서 수를 제한할 수 있습니다. 속성은 �
 `gradle.properties`는 Gradle 구성 캐시, 빌드 캐시, 병렬 실행을 켭니다(`org.gradle.configuration-cache`, `org.gradle.caching`,
 `org.gradle.parallel`). Gradle 데몬과 파일 감시는 기본값을 그대로 씁니다. 아무것도 바꾸지 않고 `./gradlew build`를 두 번째로 실행하면
 구성을 다시 쓰고, 입력이 바뀐 태스크만 실행합니다. 시험 데이터베이스를 쓰는 모듈(`ledger-database`, `ledger-application`, `ledger-mcp-server`,
-`ledger-admin-web`, `ledger-cli`, `ledger-system-test`)의 시험은 예외입니다. 데이터베이스의 상태는 Gradle이 볼 수 없는 입력이므로 이 시험은
+`ledger-admin-web`, `ledger-cli`, `ledger-migrate-1x`, `ledger-system-test`)의 시험은 예외입니다. 데이터베이스의 상태는 Gradle이 볼 수 없는 입력이므로 이 시험은
 매번 실행하며, 빌드 캐시에서 가져오지도 않고 캐시에 저장하지도 않습니다. 병렬 실행에서도 이 시험은 하나씩 차례로 실행합니다. 시험 데이터베이스 역할에는 연결 수 제한이 있어,
 시험 JVM 여러 개가 동시에 연결하면 그 제한을 넘기 때문입니다. 다른 모듈의 시험은 캐시에서 가져올 수 있습니다. 기계의 제한(워커 수,
 시험 JVM, 힙, 프로세서)은 저장소 설정이 아니므로, 위 속성과 함께 예를 들어 `--max-workers=1`처럼 명령 인자로 줍니다.
@@ -88,7 +88,7 @@ README의 관리자 화면 이미지(`docs/screenshots/*.png`)는 Gradle 태스�
 ## 구성
 
 - `ledger-domain`, `ledger-attestation`, `ledger-files`, `ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`,
-  `ledger-cli`, `ledger-client-hook`, `ledger-migrate-1x`: 위의 모듈이며 각각 `src/main`과 `src/test`를 가집니다. `ledger-system-test`와 `ledger-arch-checks`는 `src/test`만 가집니다.
+  `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-hook`, `ledger-migrate-1x`: 위의 모듈이며 각각 `src/main`과 `src/test`를 가집니다. `ledger-system-test`와 `ledger-arch-checks`는 `src/test`만 가집니다.
 - `clients/claude`, `clients/codex`, `clients/antigravity`: 클라이언트별 플러그인의 매니페스트와 README이며, 빌드가 훅의 두 jar와 함께
   `ledger-client-hook/build/client-plugins`에 모읍니다.
 - `docs/`: 가이드, 릴리스 노트 형식, 릴리스 노트.
@@ -132,7 +132,7 @@ README는 직전 릴리스의 분석을 보여 줍니다.
 
 1. 릴리스를 분기하거나 태그를 달기 전에 프로젝트 장부에서 사전 독립 검수 게이트를 확인합니다. 대상 마일스톤의 모든 범위 항목(이전 릴리스 라인에서 이월된 차단 이슈 포함)은 작성자 자체 보고(`RESOLVED`·`COMPLETED`)만이 아니라 독립 검수 승인(`VERIFIED` 또는 `MET`)을 받아야 하며, 마일스톤 준비도에서 열린 차단 이슈와 미검수 반려 항목이 모두 0건이어야 합니다. 릴리스 브랜치에서 `build.gradle.kts`의 `version`을 올리고, 설치기 네 개의 기본 버전(`install.sh`와 `install-hook.sh`의 `VERSION=`,
    `install.cmd`의 `VI_VER`, `install-hook.cmd`의 `VH_VER`)을 같은 릴리스로 맞추며, `docs/release-notes/<version>.md`를 추가합니다.
-   스크립트와 빌드의 버전이 다르면 시험(`REL-01`)이 실패합니다. 릴리스 노트 역시 태그·발행 전에 공개 보안 위생과 사실 정합성에 대한 독립 검수를 거쳐야 합니다. MCP 도구 설명은 따로 할 일이 없습니다. 판본 표기는 `version`을 따라가고,
+   스크립트와 빌드의 버전이 다르면 릴리스 검증 시험이 실패합니다. 릴리스 노트 역시 태그·발행 전에 공개 보안 위생과 사실 정합성에 대한 독립 검수를 거쳐야 합니다. MCP 도구 설명은 따로 할 일이 없습니다. 판본 표기는 `version`을 따라가고,
    SHA-256 지문 시험이 실패한 도구만 검토합니다([설명 검토 게이트](mcp.ko.md#설명-검토-게이트) 참조).
 2. 사전 독립 검수 게이트와 릴리스 후보 CI 검증을 모두 통과한 후보만 `main`에 병합하고 병합 커밋에 태그 `vX.Y.Z`를 푸시합니다. 검증 뒤에는 릴리스 브랜치에 커밋이 더해지지
    않으므로 풀 리퀘스트의 필수 검사가 다시 실행되지 않습니다.

@@ -26,7 +26,7 @@ import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestDatabaseSettings;
 
 /**
- * W7-SYS-01, W7-SYS-02 and W7-CLI-01 (docs/testing/TEST_CASES.md section 25): {@code setup}, the first setup of the ledger
+ * End-to-end tests of {@code setup}, the first setup of the ledger
  * database, run on the packaged {@code ledger-cli.jar} as a process against the real DBMS, the way the installers run it: the
  * schema is migrated, the application account is checked (the step of the DBMS that the operator does, {@code GRANT USAGE ON
  * SCHEMA}, is not done yet: exit code 3 and no code added), the operator does it, the next run adds the 14 seed codes and

@@ -11,7 +11,7 @@ import org.veridger.testing.database.TestSchema;
 
 /**
  * The factory of fresh, empty "databases" for the tests: each is a schema of its own in the PostgreSQL of the test PC
- * (TEST_CASES.md 1.4a; the test database support is {@link TestDatabase}). The schemas this factory made are dropped
+ * (the test database support is {@link TestDatabase}). The schemas this factory made are dropped
  * when it is closed, which the JUnit extension does at the end of the test that asked for it; whatever a failing test
  * leaves is dropped by the shutdown hook of the test JVM and by the sweep of the next run.
  */

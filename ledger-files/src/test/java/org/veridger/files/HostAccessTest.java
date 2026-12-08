@@ -23,7 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * R9-D0091 R9-D0092 (D-0045): the owner, the group, the mode and the ACL of the folders of a host are given, read and put back in
+ * The owner, the group, the mode and the ACL of the folders of a host are given, read and put back in
  * this module ({@link PosixAccess}, {@link AclAccess}), on the file system the test runs on (one kind or the other), and a
  * symbolic link is never followed.
  */
@@ -32,7 +32,7 @@ class HostAccessTest {
     private static final FileSystem HOST = FileSystems.getDefault();
 
     @Test
-    @DisplayName("R9-D0091 R9-D0092 POSIX: give sets the mode, the owner and the group, read finds them, restore puts back what a run changed")
+    @DisplayName("POSIX: give sets the mode, the owner and the group, read finds them, restore puts back what a run changed")
     void posixGiveReadRestore(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(FileKind.of(HOST) == FileKind.POSIX, "modes exist on a POSIX file system only");
         Path folder = Files.createDirectory(temp.resolve("folder"));
@@ -52,7 +52,7 @@ class HostAccessTest {
     }
 
     @Test
-    @DisplayName("R9-D0091 R9-D0092 POSIX: give with no owner and no group changes only the mode")
+    @DisplayName("POSIX: give with no owner and no group changes only the mode")
     void posixGiveWithoutOwnerOrGroup(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(FileKind.of(HOST) == FileKind.POSIX, "modes exist on a POSIX file system only");
         Path folder = Files.createDirectory(temp.resolve("folder"));
@@ -67,7 +67,7 @@ class HostAccessTest {
     }
 
     @Test
-    @DisplayName("R9-D0091 R9-D0092 POSIX: give and restore refuse a symbolic link and never change what it points at")
+    @DisplayName("POSIX: give and restore refuse a symbolic link and never change what it points at")
     void posixRefuseALink(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(FileKind.of(HOST) == FileKind.POSIX, "modes exist on a POSIX file system only");
         Path target = Files.createDirectory(temp.resolve("target"));
@@ -83,7 +83,7 @@ class HostAccessTest {
     }
 
     @Test
-    @DisplayName("R9-D0091 R9-D0092 ACL: set replaces the ACL, read finds the entries that were set, restore puts the first ACL back and does not touch an ACL that is as it was")
+    @DisplayName("ACL: set replaces the ACL, read finds the entries that were set, restore puts the first ACL back and does not touch an ACL that is as it was")
     void aclSetReadRestore(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(FileKind.of(HOST) == FileKind.ACL, "ACLs exist on a file system with ACLs only");
         Path folder = Files.createDirectory(temp.resolve("folder"));
@@ -123,7 +123,7 @@ class HostAccessTest {
     }
 
     @Test
-    @DisplayName("R9-D0091 R9-D0092 ACL: reading the ACL of a path on a file system without ACLs is an IOException, not a null view")
+    @DisplayName("ACL: reading the ACL of a path on a file system without ACLs is an IOException, not a null view")
     void aclReadWithoutAclsIsRefused(@TempDir Path temp) {
         Assumptions.assumeTrue(FileKind.of(HOST) != FileKind.ACL, "this host has ACLs");
 
