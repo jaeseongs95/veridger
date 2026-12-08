@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.application.oauth.OAuthKeyStore;
 import org.veridger.application.oauth.OAuthKeyStore.LoadedKey;
+import org.veridger.application.support.OwnerOnly;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.files.FileModes;
@@ -40,18 +41,15 @@ class OAuthKeyStoreCodesTest {
         Path valid = keys.resolve(loaded.getFirst().keyId() + ".ed25519");
         String validText = Files.readString(valid, StandardCharsets.UTF_8);
 
-        Path half = keys.resolve("ok_half.ed25519");
-        Files.writeString(half, validText.lines().findFirst().orElseThrow() + "\n", StandardCharsets.UTF_8);
+        Path half = OwnerOnly.file(keys.resolve("ok_half.ed25519"), validText.lines().findFirst().orElseThrow() + "\n");
         expect(() -> new OAuthKeyStore().prepareOnDisk(keys), InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, "ok_half");
         Files.delete(half);
 
-        Path renamed = keys.resolve("ok_renamed.ed25519");
-        Files.writeString(renamed, validText, StandardCharsets.UTF_8);
+        Path renamed = OwnerOnly.file(keys.resolve("ok_renamed.ed25519"), validText);
         expect(() -> new OAuthKeyStore().prepareOnDisk(keys), InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, "ok_renamed");
         Files.delete(renamed);
 
-        Path garbled = keys.resolve("ok_garbled.ed25519");
-        Files.writeString(garbled, "private-pkcs8:%%%\npublic-x509:%%%\n", StandardCharsets.UTF_8);
+        Path garbled = OwnerOnly.file(keys.resolve("ok_garbled.ed25519"), "private-pkcs8:%%%\npublic-x509:%%%\n");
         expect(() -> new OAuthKeyStore().prepareOnDisk(keys), InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, "ok_garbled");
         Files.delete(garbled);
 

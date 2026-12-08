@@ -112,7 +112,9 @@ class OAuthKeyFilesTest {
         OAuthSigningKeyRepository rows = s.bean(OAuthSigningKeyRepository.class);
         OAuthSigningKey active = OAuthFlows.installKey(s, keys);
         LoadedKey extra = new OAuthKeyStore().prepareOnDisk(other).getFirst();
-        Files.copy(other.resolve(extra.keyId() + ".ed25519"), keys.resolve(extra.keyId() + ".ed25519"));
+        Path copied = keys.resolve(extra.keyId() + ".ed25519");
+        Files.copy(other.resolve(extra.keyId() + ".ed25519"), copied);
+        org.veridger.files.FileModes.apply(copied, org.veridger.files.FileModes.PRIVATE);
 
         assertThat(bootstrap.reconcileDatabase(store.prepareOnDisk(keys)).keyId()).isEqualTo(active.keyId());
         assertThat(rows.findByKeyId(extra.keyId()).orElseThrow().state()).isEqualTo(OAuthKeyState.VERIFY_ONLY);
