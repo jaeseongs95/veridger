@@ -11,11 +11,13 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testing.CodingScan;
 
 /**
@@ -25,7 +27,7 @@ import org.veridger.testing.CodingScan;
 class SqlRulesTest {
 
     private static final List<String> APPEND_ONLY_TABLES = List.of(
-            "history", "attachment", "attachment_file", "attachment_storage");
+            "history", "owner_audit", "attachment", "attachment_file", "attachment_storage");
     private static final Pattern MUTATING_VERB = Pattern.compile(
             "(?is)\\b(?:update\\s+(?:only\\s+)?|delete\\s+from\\s+)([a-z_][a-z0-9_]*)\\b");
     private static final List<String> MULTI_TENANT_TOKENS = List.of(
@@ -42,20 +44,33 @@ class SqlRulesTest {
         }
     }
 
+    static List<String> findAppendOnlyMutations(String source) {
+        List<String> mutated = new ArrayList<>();
+        Matcher matcher = MUTATING_VERB.matcher(source);
+        while (matcher.find()) {
+            String table = matcher.group(1).toLowerCase(Locale.ROOT);
+            if (APPEND_ONLY_TABLES.contains(table)) {
+                mutated.add(table);
+            }
+        }
+        return mutated;
+    }
+
     @Test
-    @DisplayName("ARC-SQL-01 / REM-014: repository code never issues UPDATE or DELETE on append-only tables")
+    @DisplayName("ARC-SQL-01 / REM-014: repository and migration code never issues UPDATE or DELETE on append-only tables")
     void appendOnlyTablesHaveNoUpdateOrDeleteInMainJava() throws IOException {
         Path root = BuildScriptRulesTest.repoRoot();
-        List<Path> repoJava = filesUnder(root.resolve("ledger-database/src/main/java"), ".java");
+        List<Path> databaseJava = filesUnder(root.resolve("ledger-database/src/main/java"), ".java");
+        List<Path> migrateJava = filesUnder(root.resolve("ledger-migrate-1x/src/main/java"), ".java");
+        assertThat(databaseJava).isNotEmpty();
+        assertThat(migrateJava).isNotEmpty();
+        List<Path> repoJava = new ArrayList<>(databaseJava.size() + migrateJava.size());
+        repoJava.addAll(databaseJava);
+        repoJava.addAll(migrateJava);
         List<String> problems = new ArrayList<>();
         for (Path file : repoJava) {
-            String raw = Files.readString(file);
-            Matcher matcher = MUTATING_VERB.matcher(raw);
-            while (matcher.find()) {
-                String table = matcher.group(1).toLowerCase(Locale.ROOT);
-                if (APPEND_ONLY_TABLES.contains(table)) {
-                    problems.add(root.relativize(file) + ": mutates append-only table '" + table + "'");
-                }
+            for (String table : findAppendOnlyMutations(Files.readString(file))) {
+                problems.add(root.relativize(file) + ": mutates append-only table '" + table + "'");
             }
         }
         assertThat(problems).isEmpty();
@@ -93,9 +108,49 @@ class SqlRulesTest {
                 .toList();
         assertThat(mainDirs).hasSize(12);
         List<String> catchProblems = CodingScan.catchProblems(
-                java.util.Set.of("McpCheckCommand.java", "ToolResults.java"),
+                Set.of("McpCheckCommand.java", "ToolResults.java"),
                 "driver",
                 mainDirs.toArray(Path[]::new));
         assertThat(catchProblems).isEmpty();
+        List<String> stringProblems = CodingScan.stringProblems(
+                Set.of("PageCursor.java", "SystemServiceControl.java"),
+                mainDirs.toArray(Path[]::new));
+        assertThat(stringProblems).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Negative control: append-only SQL scan catches owner_audit mutations and CodingScan flags variable.equals without false-positiving on Objects.equals")
+    void negativeControlsCatchAppendOnlyMutationsAndStringIssues(@TempDir Path dir) throws IOException {
+        assertThat(findAppendOnlyMutations("UPDATE owner_audit SET actor = 'x'")).containsExactly("owner_audit");
+        assertThat(findAppendOnlyMutations("DELETE FROM owner_audit WHERE id = 1")).containsExactly("owner_audit");
+        assertThat(findAppendOnlyMutations("UPDATE ONLY history SET note = 'x'")).containsExactly("history");
+        assertThat(findAppendOnlyMutations("UPDATE common_code SET state = 'ACTIVE'")).isEmpty();
+
+        Files.writeString(dir.resolve("Good.java"), """
+                import java.util.Objects;
+                class Good {
+                    boolean ok(String x) {
+                        return Objects.equals("literal", x) && java.util.Objects.equals("a" + x, x);
+                    }
+                }
+                """);
+        assertThat(CodingScan.stringProblems(Set.of(), dir)).isEmpty();
+
+        Path badDir = Files.createDirectories(dir.resolve("bad"));
+        Files.writeString(badDir.resolve("BadEquals.java"), """
+                class BadEquals {
+                    boolean bad(String value) {
+                        return value.equals("literal");
+                    }
+                }
+                """);
+        Files.writeString(badDir.resolve("BadObjectsVar.java"), """
+                class BadObjectsVar {
+                    boolean bad(String myObjects) {
+                        return myObjects.equals("literal");
+                    }
+                }
+                """);
+        assertThat(CodingScan.stringProblems(Set.of(), badDir)).hasSize(2);
     }
 }

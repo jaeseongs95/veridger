@@ -11,6 +11,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.regex.Pattern;
 
 /**
@@ -41,7 +42,7 @@ public final class SeedSources {
     /** The format of a code of the ledger ({@code CodeValue}). */
     private static final Pattern CODE = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,31}");
     private static final Pattern DEFAULT_NAME = Pattern.compile("[a-z][a-z0-9-]{0,63}");
-    private static final Pattern CONTROL = Pattern.compile(".*\\p{Cntrl}.*");
+    private static final Pattern CONTROL = Pattern.compile("\\p{Cc}");
 
     private SeedSources() {
     }
@@ -65,8 +66,11 @@ public final class SeedSources {
                 throw problem(file, number, "expected " + COLUMNS + " columns separated by tabs but found " + cells.length);
             }
             for (String cell : cells) {
-                if (cell.isBlank() || !cell.equals(cell.strip())) {
+                if (cell.isBlank() || !Objects.equals(cell, cell.strip())) {
                     throw problem(file, number, "a column is empty or has white space around it");
+                }
+                if (CONTROL.matcher(cell).find()) {
+                    throw problem(file, number, "a column holds a control character");
                 }
             }
             if (!CODE.matcher(cells[0]).matches()) {
@@ -76,7 +80,7 @@ public final class SeedSources {
                     || cells[4].length() > MAX_DESCRIPTION) {
                 throw problem(file, number, "a name is longer than " + MAX_NAME + " or a description longer than " + MAX_DESCRIPTION);
             }
-            if (codes.stream().anyMatch(known -> known.code().equals(cells[0]))) {
+            if (codes.stream().anyMatch(known -> Objects.equals(known.code(), cells[0]))) {
                 throw problem(file, number, "the code is there twice");
             }
             codes.add(new SeedCode(SeedSchema.CATEGORY_GROUP, cells[0], cells[1], cells[2], cells[3], cells[4],
@@ -107,8 +111,8 @@ public final class SeedSources {
             if (!DEFAULT_NAME.matcher(name).matches()) {
                 throw problem(file, number, "the name must be lower case letters, digits and hyphens, a letter first");
             }
-            if (value.isBlank() || !value.equals(value.strip()) || value.length() > MAX_VALUE
-                    || CONTROL.matcher(value).matches()) {
+            if (value.isBlank() || !Objects.equals(value, value.strip()) || value.length() > MAX_VALUE
+                    || CONTROL.matcher(value).find()) {
                 throw problem(file, number, "the value is empty, has white space around it, holds a control character or is "
                         + "longer than " + MAX_VALUE);
             }

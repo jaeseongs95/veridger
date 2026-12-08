@@ -14,8 +14,10 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -52,14 +54,15 @@ class BoundariesAndExceptionsTest {
     }
 
     @Test
-    @DisplayName("ARC-BND-03 / REM-013 (D7): LedgerRefusals is a Spring @Component bean without static translate helpers")
+    @DisplayName("ARC-BND-03 / REM-013 (D7): LedgerRefusals is a Spring @Component bean with non-static translate")
     void ledgerRefusalsIsComponentWithoutStaticTranslate() {
         assertThat(LedgerRefusals.class.isAnnotationPresent(Component.class)).isTrue();
-        for (Method m : LedgerRefusals.class.getDeclaredMethods()) {
-            if ("translate".equals(m.getName())) {
-                assertThat(Modifier.isStatic(m.getModifiers())).as("translate must be an instance method").isFalse();
-            }
-        }
+        List<Method> translateMethods = Arrays.stream(LedgerRefusals.class.getDeclaredMethods())
+                .filter(m -> "translate".equals(m.getName()))
+                .toList();
+        assertThat(translateMethods).as("LedgerRefusals must declare translate").isNotEmpty();
+        assertThat(translateMethods).allSatisfy(
+                m -> assertThat(Modifier.isStatic(m.getModifiers())).as("translate must be an instance method").isFalse());
         classes().that().haveFullyQualifiedName(LedgerRefusals.class.getName())
                 .should().beAnnotatedWith(Component.class)
                 .check(ALL_MAIN);
@@ -95,12 +98,26 @@ class BoundariesAndExceptionsTest {
     }
 
     @Test
-    @DisplayName("ARC-BND-06 (F9): file protection and attachment store never call symlink-following Files.setOwner or setPosixFilePermissions")
+    @DisplayName("ARC-BND-06 (F9): no production class calls symlink-following Files.setOwner or Files.setPosixFilePermissions")
     void noSymlinkFollowingOwnerOrPosixMutators() {
-        noClasses().that().resideInAnyPackage("org.veridger.files..", "org.veridger.application.attachment..")
+        var rule = noClasses()
                 .should().callMethod(Files.class, "setOwner", Path.class, UserPrincipal.class)
-                .orShould().callMethod(Files.class, "setPosixFilePermissions", Path.class, Set.class)
-                .check(ALL_MAIN);
+                .orShould().callMethod(Files.class, "setPosixFilePermissions", Path.class, Set.class);
+        rule.check(ALL_MAIN);
+
+        JavaClasses fixture = new ClassFileImporter().importClasses(UnsafeFileMutatorSample.class);
+        String report = String.join("\n", rule.evaluate(fixture).getFailureReport().getDetails());
+        assertThat(report).contains("setOwner", "setPosixFilePermissions");
+    }
+
+    private static final class UnsafeFileMutatorSample {
+        void changeOwner(Path p, UserPrincipal owner) throws java.io.IOException {
+            Files.setOwner(p, owner);
+        }
+
+        void changeMode(Path p, Set<PosixFilePermission> perms) throws java.io.IOException {
+            Files.setPosixFilePermissions(p, perms);
+        }
     }
 
     @Test

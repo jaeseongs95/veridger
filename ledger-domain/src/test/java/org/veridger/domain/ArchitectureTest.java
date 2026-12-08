@@ -173,6 +173,9 @@ class ArchitectureTest {
                 .getDetails());
         assertThat(report).contains("ambientNow", "ambientLocal", "ambientOffset", "defaultZone", "defaultTimeZone",
                 "oldDate", "millis").doesNotContain("goodNow");
+        String processReport = String.join("\n", ArchitectureRules.noProcessExecution().evaluate(bad)
+                .getFailureReport().getDetails());
+        assertThat(processReport).contains("run", "execTwoArg", "execThreeArg");
     }
 
     @Test

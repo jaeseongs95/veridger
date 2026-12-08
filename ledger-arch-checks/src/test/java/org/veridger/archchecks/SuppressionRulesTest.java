@@ -36,7 +36,8 @@ class SuppressionRulesTest {
 
     /** Markers that tell a tool to look away, in any text file (comments included). */
     private static final List<String> INLINE_MARKERS = List.of("NOSONAR", "noinspection", "@SuppressFBWarnings",
-            "CHECKSTYLE:OFF", "spotless:off", "# noqa", "# nosec", "# pylint: disable", "# type: ignore");
+            "CHECKSTYLE:OFF", "spotless:off", "# noqa", "# nosec", "# pylint: disable", "# type: ignore",
+            "# pragma: no cover", "# pyright: ignore", "eslint-disable", "istanbul ignore", "c8 ignore", "v8 ignore");
 
     /** SonarQube settings that keep code out of, or findings away from, the analysis. */
     private static final List<String> SONAR_SWITCHES = List.of("sonar.exclusions", "sonar.global.exclusions",
@@ -48,7 +49,10 @@ class SuppressionRulesTest {
     /** Block comments, line comments and literals, which hold text but are not code (text blocks first). */
     private static final Pattern NOT_CODE = Pattern.compile(
             "\"\"\"[\\s\\S]*?\"\"\"|/\\*[\\s\\S]*?\\*/|//[^\\n]*|\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])+'");
-    private static final Pattern SUPPRESSING_ANNOTATION = Pattern.compile("@Suppress\\w*");
+    private static final Pattern SUPPRESSING_ANNOTATION = Pattern.compile(
+            "@\\s*(?:[A-Za-z_$][\\w$]*\\s*\\.\\s*)*Suppress\\w*");
+    private static final String SELF_RELATIVE_PATH =
+            "ledger-arch-checks/src/test/java/org/veridger/archchecks/SuppressionRulesTest.java";
 
     /** The restricted methods of the foreign function API and the library loading of the JDK (JEP 454, "Restricted methods"). */
     private static final Pattern RESTRICTED_CALL = Pattern.compile("\\blibraryLookup\\s*\\(|\\.\\s*downcallHandle\\s*\\("
@@ -59,8 +63,23 @@ class SuppressionRulesTest {
         return root.relativize(file).toString().replace('\\', '/');
     }
 
+    static boolean isSelfPath(String relativePath) {
+        return SELF_RELATIVE_PATH.equals(relativePath);
+    }
+
+    static List<String> inlineMarkersIn(String text) {
+        List<String> found = new ArrayList<>();
+        for (String marker : INLINE_MARKERS) {
+            if (text.contains(marker)) {
+                found.add(marker);
+            }
+        }
+        return found;
+    }
+
     private static List<Path> textFiles() {
         Path root = BuildScriptRulesTest.repoRoot();
+        assertThat(root.resolve(SELF_RELATIVE_PATH)).as("self exclusion path must stay valid").isRegularFile();
         try (Stream<Path> walk = Files.walk(root)) {
             return walk.filter(path -> {
                 for (Path part : root.relativize(path)) {
@@ -68,7 +87,7 @@ class SuppressionRulesTest {
                         return false;
                     }
                 }
-                return Files.isRegularFile(path) && !"SuppressionRulesTest.java".equals(path.getFileName().toString());
+                return Files.isRegularFile(path) && !isSelfPath(relative(root, path));
             }).filter(path -> {
                 String name = path.getFileName().toString();
                 int dot = name.lastIndexOf('.');
@@ -138,10 +157,8 @@ class SuppressionRulesTest {
         List<String> problems = new ArrayList<>();
         for (Path file : textFiles()) {
             String text = read(file);
-            for (String marker : INLINE_MARKERS) {
-                if (text.contains(marker)) {
-                    problems.add(relative(root, file) + ": " + marker);
-                }
+            for (String marker : inlineMarkersIn(text)) {
+                problems.add(relative(root, file) + ": " + marker);
             }
         }
         assertThat(problems).isEmpty();
@@ -223,6 +240,15 @@ class SuppressionRulesTest {
                 .containsExactly("@SuppressWarnings");
         assertThat(code("String url = \"http://x\"; // @Suppress")).doesNotContain("Suppress");
         assertThat(suppressingAnnotations("class B { @Override void m() {} }")).isEmpty();
+        assertThat(suppressingAnnotations("@java.lang.SuppressWarnings(\"unchecked\")\nclass Q {}"))
+                .containsExactly("@java.lang.SuppressWarnings");
+        assertThat(suppressingAnnotations("@edu.umd.cs.findbugs.annotations.SuppressFBWarnings\nclass F {}"))
+                .containsExactly("@edu.umd.cs.findbugs.annotations.SuppressFBWarnings");
+        assertThat(inlineMarkersIn("x = 1 # pragma: no cover\ny = 2 # pyright: ignore\n// eslint-disable\n/* istanbul ignore next */\n/* c8 ignore next */\n/* v8 ignore next */"))
+                .containsExactly("# pragma: no cover", "# pyright: ignore", "eslint-disable",
+                        "istanbul ignore", "c8 ignore", "v8 ignore");
+        assertThat(isSelfPath(SELF_RELATIVE_PATH)).isTrue();
+        assertThat(isSelfPath("ledger-domain/src/main/java/org/veridger/domain/SuppressionRulesTest.java")).isFalse();
     }
 
     @Test
