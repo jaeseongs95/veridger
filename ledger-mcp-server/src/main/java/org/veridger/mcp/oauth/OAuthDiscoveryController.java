@@ -12,6 +12,9 @@ import org.veridger.application.oauth.OAuthKeyBootstrapService;
 import org.veridger.application.oauth.OAuthKeyStore;
 import org.veridger.application.oauth.OAuthKeyStore.JwkKey;
 import org.veridger.application.oauth.OAuthUriPolicy;
+import org.veridger.domain.rule.OAuthClientAuthMethod;
+import org.veridger.domain.rule.OAuthGrantType;
+import org.veridger.domain.rule.OAuthResponseType;
 
 /**
  * Serves RFC 9728 Protected Resource Metadata, RFC 8414 Authorization Server Metadata, and RFC 7517 / RFC 8037 Ed25519
@@ -22,10 +25,9 @@ import org.veridger.application.oauth.OAuthUriPolicy;
 public class OAuthDiscoveryController {
 
     private static final List<String> BEARER_METHODS = List.of("header");
-    private static final List<String> RESPONSE_TYPES = List.of("code");
-    private static final List<String> GRANT_TYPES = List.of("authorization_code", "refresh_token");
-    private static final List<String> CLIENT_AUTH_METHODS = List.of("none", "client_secret_basic",
-            "client_secret_post");
+    private static final List<String> RESPONSE_TYPES = OAuthResponseType.wireValues();
+    private static final List<String> GRANT_TYPES = OAuthGrantType.wireValues();
+    private static final List<String> CLIENT_AUTH_METHODS = OAuthClientAuthMethod.wireValues();
     private static final List<String> CODE_CHALLENGE_METHODS = List.of("S256");
 
     @JsonInclude(JsonInclude.Include.NON_NULL)

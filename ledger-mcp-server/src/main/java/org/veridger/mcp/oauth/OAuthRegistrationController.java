@@ -22,6 +22,8 @@ import org.veridger.application.oauth.OAuthProtocolError;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.model.OAuthClient;
+import org.veridger.domain.rule.OAuthGrantType;
+import org.veridger.domain.rule.OAuthResponseType;
 
 /** RFC 7591 Dynamic Client Registration endpoint ({@code POST /oauth/register}). */
 @RestController
@@ -29,8 +31,8 @@ import org.veridger.domain.model.OAuthClient;
 @ConditionalOnProperty(prefix = "ledger.mcp.oauth", name = "dcr-enabled", havingValue = "true")
 public class OAuthRegistrationController {
 
-    private static final List<String> SUPPORTED_GRANTS = List.of("authorization_code", "refresh_token");
-    private static final List<String> SUPPORTED_RESPONSES = List.of("code");
+    private static final List<String> SUPPORTED_GRANTS = OAuthGrantType.wireValues();
+    private static final List<String> SUPPORTED_RESPONSES = OAuthResponseType.wireValues();
 
     public record RegistrationRequestBody(
             @JsonProperty("client_name") String clientName,

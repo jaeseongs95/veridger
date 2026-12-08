@@ -40,6 +40,9 @@ import org.veridger.application.oauth.OAuthConsentService.ApproveCommand;
 import org.veridger.application.oauth.OAuthConsentService.AuthorizeQuery;
 import org.veridger.application.oauth.OAuthConsentService.ProjectGrantSelection;
 import org.veridger.attestation.ArgumentsDigest;
+import org.veridger.domain.rule.OAuthClientAuthMethod;
+import org.veridger.domain.rule.OAuthGrantType;
+import org.veridger.domain.rule.OAuthResponseType;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.mcp.error.ApiResult;
 import org.veridger.mcp.oauth.OAuthDiscoveryController.AuthorizationServerMetadata;
@@ -166,6 +169,12 @@ class OAuthServerFlowTest {
         assertThat(asm.tokenEndpoint()).isEqualTo("http://127.0.0.1:8765/oauth/token");
         assertThat(asm.registrationEndpoint()).isEqualTo("http://127.0.0.1:8765/oauth/register");
         assertThat(asm.codeChallengeMethodsSupported()).containsExactly("S256");
+        assertThat(asm.responseTypesSupported()).containsExactlyElementsOf(OAuthResponseType.wireValues());
+        assertThat(asm.grantTypesSupported()).containsExactlyElementsOf(OAuthGrantType.wireValues());
+        assertThat(asm.tokenEndpointAuthMethodsSupported())
+                .containsExactlyElementsOf(OAuthClientAuthMethod.wireValues());
+        assertThat(asm.revocationEndpointAuthMethodsSupported())
+                .containsExactlyElementsOf(OAuthClientAuthMethod.wireValues());
 
         Reply jwksReply = rawHttp.get("/.well-known/jwks.json");
         assertThat(jwksReply.status()).isEqualTo(200);

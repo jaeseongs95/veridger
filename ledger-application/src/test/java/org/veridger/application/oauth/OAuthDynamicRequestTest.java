@@ -69,9 +69,11 @@ class OAuthDynamicRequestTest {
         }
         assertThat(rejected(null).error()).isEqualTo(OAuthProtocolError.INVALID_REDIRECT_URI);
 
+        List<String> grantWithNull = new ArrayList<>(Arrays.asList("authorization_code", null));
         for (DcrRequest metadataError : List.of(
                 request("Client", List.of(REDIRECT), List.of("refresh_token"), null, null),
                 request("Client", List.of(REDIRECT), List.of("authorization_code", "password"), null, null),
+                request("Client", List.of(REDIRECT), grantWithNull, null, null),
                 request("Client", List.of(REDIRECT), null, List.of("token"), null),
                 request("Client", List.of(REDIRECT), null, List.of("code", "token"), null),
                 request("Client", List.of(REDIRECT), null, null, "private_key_jwt"),

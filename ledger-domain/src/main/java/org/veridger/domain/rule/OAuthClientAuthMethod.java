@@ -2,6 +2,8 @@
 
 package org.veridger.domain.rule;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -10,6 +12,9 @@ public enum OAuthClientAuthMethod {
     NONE("none"),
     CLIENT_SECRET_POST("client_secret_post"),
     CLIENT_SECRET_BASIC("client_secret_basic");
+
+    private static final List<String> WIRE_VALUES = Arrays.stream(values()).map(OAuthClientAuthMethod::wireValue)
+            .toList();
 
     private final String wireValue;
 
@@ -20,6 +25,11 @@ public enum OAuthClientAuthMethod {
     /** RFC 7591 / RFC 8414 wire value. */
     public String wireValue() {
         return wireValue;
+    }
+
+    /** Immutable wire values of all supported authentication methods in declaration order. */
+    public static List<String> wireValues() {
+        return WIRE_VALUES;
     }
 
     /** Resolves an RFC 7591 {@code token_endpoint_auth_method} value without string switch bytecode. */
