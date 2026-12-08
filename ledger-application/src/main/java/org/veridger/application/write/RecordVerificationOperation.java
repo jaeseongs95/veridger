@@ -159,6 +159,7 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
                 .map(t -> new VerificationRepository.Target(t.entity().name(), t.id())).toList();
         verifications.insert(new VerificationRepository.Stored(id.value(), project.value(), number, verdict.name(), method,
                 environment, performedAt == null ? now : performedAt, now, ctx.author().value()), stored, items, evidence);
+        ctx.markRecordedVerification(id.value(), verdict.name(), number, stored);
         List<String> targetIds = targets.stream().map(TargetRef::id).toList();
         ChangeSet changes = ChangeSet.empty()
                 .with("targets", null, String.join(", ", targetIds))

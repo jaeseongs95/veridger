@@ -68,9 +68,25 @@ public class VerificationGate {
 
     /** The status of the completion of an issue or task of {@code project} as it is now (the console shows it before a move). */
     public Status status(HistoryEntity entity, String id, ProjectId project) {
+        return status(entity, id, project, null);
+    }
+
+    private Status status(HistoryEntity entity, String id, ProjectId project, WriteContext ctx) {
         boolean required = verifications.verifyRequired(project.value());
         String kind = entity.name();
-        Optional<VerificationRepository.Latest> latest = verifications.latestStanding(kind, id);
+        Optional<VerificationRepository.Latest> inBatch = ctx == null
+                ? Optional.empty()
+                : ctx.latestBatchVerification(kind, id);
+        if (inBatch.isPresent()) {
+            VerificationRepository.Latest found = inBatch.orElseThrow();
+            if (Objects.equals(VerificationVerdict.FAIL.name(), found.verdict())) {
+                return new Status(required, VerificationGap.LATEST_FAILED, found.id(), found.verdict());
+            }
+            return new Status(required, null, found.id(), found.verdict());
+        }
+        Optional<VerificationRepository.Latest> latest = ctx == null
+                ? verifications.latestStanding(kind, id)
+                : verifications.latestStanding(kind, id, ctx.retractedVerifications());
         if (latest.isEmpty()) {
             return new Status(required, VerificationGap.NONE, null, null);
         }
@@ -97,20 +113,21 @@ public class VerificationGate {
      * @return the waiver reason to record with the completion, or empty when nothing is waived
      * @throws TransitionException VERIFICATION_REQUIRED when the completion needs a passing record and has no waiver reason
      */
-    Optional<String> requireForCompletion(HistoryEntity entity, String id, ProjectId project, LifecycleState to,
-            String waiverReason) {
-        return Optional.ofNullable(waiverOf(entity, id, project, to, waiverReason));
+    Optional<String> requireForCompletion(WriteContext ctx, HistoryEntity entity, String id, ProjectId project,
+            LifecycleState to, String waiverReason) {
+        return Optional.ofNullable(waiverOf(ctx, entity, id, project, to, waiverReason));
     }
 
     /**
      * As {@link #requireForCompletion}, for a caller that keeps the answer in a field: the waiver reason to record with the
      * completion, or null when nothing is waived.
      */
-    String waiverOf(HistoryEntity entity, String id, ProjectId project, LifecycleState to, String waiverReason) {
+    String waiverOf(WriteContext ctx, HistoryEntity entity, String id, ProjectId project, LifecycleState to,
+            String waiverReason) {
         if (!covers(entity, to)) {
             return null;
         }
-        Status status = status(entity, id, project);
+        Status status = status(entity, id, project, ctx);
         if (!status.blocks()) {
             return null;
         }
