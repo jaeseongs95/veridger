@@ -40,14 +40,19 @@ class LinuxDriverStagingTest {
                 .orElseThrow(() -> new AssertionError(SCRIPT + " has no line that starts with " + start));
     }
 
-    /** The function that copies the driver, or, in a script without it, a function that does nothing. */
-    private static String function(String text) {
-        int from = text.indexOf("\n" + FUNCTION + "\n");
+    /** The named function of {@code install.sh}, or a stub when absent. */
+    private static String function(String text, String header) {
+        int from = text.indexOf("\n" + header + "\n");
         if (from < 0) {
-            return "stage_driver() { :; }\n";
+            return header + " :; }\n";
         }
         int to = text.indexOf("\n}\n", from + 1);
         return text.substring(from + 1, to + 3);
+    }
+
+    /** The function that copies the driver, or, in a script without it, a function that does nothing. */
+    private static String function(String text) {
+        return function(text, FUNCTION);
     }
 
     private record Run(int exit, String output) {
@@ -61,7 +66,8 @@ class LinuxDriverStagingTest {
         String text = text();
         Path probe = tmp.resolve("probe.sh");
         Files.writeString(probe, String.join("\n", "set -eu", "TMP_JARS=", "DRIVER_STAGE=", line(text, "die() {"),
-                line(text, "cleanup() {"), line(text, "trap cleanup "), function(text), "DRIVER_JAR=$1", "stage_driver",
+                line(text, "cleanup() {"), line(text, "trap cleanup "),
+                function(text, "check_no_symlink_ancestors() {"), function(text), "DRIVER_JAR=$1", "stage_driver",
                 "printf 'STAGED=%s\\n' \"$DRIVER_JAR\"", "printf 'other bytes' > \"$2\"",
                 "printf 'CONTENT=%s\\n' \"$(cat \"$DRIVER_JAR\")\"", ""), StandardCharsets.UTF_8);
         ProcessBuilder builder = new ProcessBuilder("sh", slash(probe), slash(driver), slash(replaced)).redirectErrorStream(true);
@@ -144,6 +150,112 @@ class LinuxDriverStagingTest {
         assertThat(line(text, "cleanup() {")).contains("rm -rf \"$DRIVER_STAGE\"");
         for (String use : List.of("--driver-jar=\"$DRIVER_JAR\"", "drivers/${DRIVER_JAR##*/}", "\"$ETC\" \"$DRIVER_JAR\"")) {
             assertThat(text.indexOf(use)).as(use).isGreaterThan(call);
+        }
+    }
+
+    @Test
+    @DisplayName("INS-059 install.sh stages local --jars and host updater into a umask 077 root-only temp directory without following symlinks, checks symlink ancestors, and runs every java -jar and updater install solely from the staged copy")
+    void ins059_installShStagesLocalJarsAndRejectsSymlinkAncestors() {
+        String text = text();
+        String stageLocal = function(text, "stage_local_release() {");
+        String ancestorCheck = function(text, "check_no_symlink_ancestors() {");
+
+        assertThat(ancestorCheck).contains("[ ! -L \"$cur\" ]", "dirname -- \"$cur\"");
+        assertThat(stageLocal).contains("check_no_symlink_ancestors \"$JARS\"",
+                "TMP_JARS=$(umask 077 && mktemp -d)",
+                "cp -R -P -- \"$JARS/$asset\" \"$TMP_JARS/$asset\"",
+                "verify_release_signature \"$TMP_JARS/SHA256SUMS\" \"$TMP_JARS/SHA256SUMS.sig\"",
+                "JARS=$TMP_JARS");
+        assertThat(function(text)).contains("check_no_symlink_ancestors \"$DRIVER_JAR\"");
+        assertThat(text).contains("if [ -n \"$JARS\" ]; then stage_local_release; else download_release_jars; fi")
+                .doesNotContain("verify_local_release")
+                .contains("TMP_JARS=$(umask 077 && mktemp -d)");
+        int callStage = text.indexOf("if [ -n \"$JARS\" ]; then stage_local_release;");
+        assertThat(callStage).isPositive();
+        assertThat(text.indexOf("\"$JAVA\" $JVM_OPTS -jar \"$JARS/")).isGreaterThan(callStage);
+        int updaterBlock = text.indexOf("UPDATER_SRC=");
+        assertThat(updaterBlock).isGreaterThan(callStage);
+        assertThat(text.substring(updaterBlock)).doesNotContain("$SCRIPT_DIR/veridger-updater.sh");
+    }
+
+    @Test
+    @DisplayName("INS-060 stage_local_release and stage_driver isolate local jars/updater from post-staging swaps and reject ancestor symlinks or symlinked jars under sh")
+    void ins060_stageLocalReleaseIsolatesJarsAndRejectsAncestorSymlinks(@TempDir Path tmp) throws Exception {
+        assumeShell();
+        String text = text();
+        Path stageRoot = Files.createDirectories(tmp.resolve("stage-root"));
+        Path jarsDir = Files.createDirectories(tmp.resolve("jars"));
+        Files.writeString(jarsDir.resolve("ledger-cli.jar"), "checked-cli", StandardCharsets.US_ASCII);
+        Files.writeString(jarsDir.resolve("ledger-mcp-server.jar"), "checked-mcp", StandardCharsets.US_ASCII);
+        Files.writeString(jarsDir.resolve("ledger-admin-web.jar"), "checked-admin", StandardCharsets.US_ASCII);
+        Files.writeString(jarsDir.resolve("veridger-updater.sh"), "#!/bin/sh\necho checked-updater\n", StandardCharsets.US_ASCII);
+
+        Path probe = tmp.resolve("stage-local-probe.sh");
+        Files.writeString(probe, String.join("\n",
+                "set -eu",
+                "TMP_JARS=",
+                "DRIVER_STAGE=",
+                "VERSION=v15.0.0",
+                "VERSION_GIVEN=",
+                "SCRIPT_DIR=" + slash(Files.createDirectories(tmp.resolve("script-dir"))),
+                line(text, "die() {"),
+                line(text, "cleanup() {"),
+                line(text, "trap cleanup "),
+                function(text, "verify_sha256_entry() {"),
+                function(text, "verify_release_signature() {"),
+                function(text, "verify_release_version() {"),
+                function(text, "check_no_symlink_ancestors() {"),
+                function(text, "stage_local_release() {"),
+                "JARS=$1",
+                "stage_local_release",
+                "printf 'STAGED_JARS=%s\\n' \"$JARS\"",
+                "printf 'swapped-cli' > \"$1/ledger-cli.jar\"",
+                "printf 'swapped-updater' > \"$1/veridger-updater.sh\"",
+                "printf 'CLI=%s\\n' \"$(cat \"$JARS/ledger-cli.jar\")\"",
+                "printf 'UPD=%s\\n' \"$(cat \"$JARS/veridger-updater.sh\")\"",
+                ""), StandardCharsets.UTF_8);
+
+        ProcessBuilder builder = new ProcessBuilder("sh", slash(probe), slash(jarsDir)).redirectErrorStream(true);
+        ChildEnvironment.put(builder.environment(), "TMPDIR", slash(stageRoot));
+        Process process = builder.start();
+        String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        assertThat(process.waitFor(60, TimeUnit.SECONDS)).as(out).isTrue();
+
+        assertThat(process.exitValue()).as(out).isZero();
+        assertThat(Files.readString(jarsDir.resolve("ledger-cli.jar"))).isEqualTo("swapped-cli");
+        assertThat(out).contains("CLI=checked-cli", "echo checked-updater")
+                .doesNotContain("swapped-cli", "swapped-updater");
+        assertThat(left(stageRoot)).as("staged jars folder is cleaned on exit").isEmpty();
+
+        // Ancestor symlink/junction check for both stage_local_release and stage_driver
+        Path realBase = Files.createDirectories(tmp.resolve("real-base"));
+        Path realSubJars = Files.createDirectories(realBase.resolve("sub/jars"));
+        Files.writeString(realSubJars.resolve("ledger-cli.jar"), "cli", StandardCharsets.US_ASCII);
+        Files.writeString(realSubJars.resolve("ledger-mcp-server.jar"), "mcp", StandardCharsets.US_ASCII);
+        Files.writeString(realSubJars.resolve("ledger-admin-web.jar"), "admin", StandardCharsets.US_ASCII);
+        Path realDriver = Files.writeString(realBase.resolve("sub/postgresql-42.7.4.jar"), CHECKED, StandardCharsets.US_ASCII);
+        Path ancestorLink = tmp.resolve("ancestor-link");
+        boolean symbolic = makeLink(ancestorLink, realBase, realBase);
+        try {
+            ProcessBuilder juncJars = new ProcessBuilder("sh", slash(probe), slash(ancestorLink.resolve("sub/jars")))
+                    .redirectErrorStream(true);
+            ChildEnvironment.put(juncJars.environment(), "TMPDIR", slash(stageRoot));
+            Process juncProc = juncJars.start();
+            String juncOut = juncProc.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+            assertThat(juncProc.waitFor(60, TimeUnit.SECONDS)).as(juncOut).isTrue();
+            assertThat(juncProc.exitValue()).as(juncOut).isEqualTo(1);
+            assertThat(juncOut).contains("crosses a symbolic link").doesNotContain("STAGED_JARS=");
+            assertThat(left(stageRoot)).isEmpty();
+
+            Run driverAncestor = run(tmp, ancestorLink.resolve("sub/postgresql-42.7.4.jar"), tmp.resolve("unused2"), stageRoot);
+            assertThat(driverAncestor.exit()).as(driverAncestor.output()).isEqualTo(1);
+            assertThat(driverAncestor.output()).contains("crosses a symbolic link").doesNotContain("CONTENT=");
+            assertThat(left(stageRoot)).isEmpty();
+            assertThat(realDriver).isRegularFile();
+        } finally {
+            if (!symbolic) {
+                Files.deleteIfExists(ancestorLink);
+            }
         }
     }
 

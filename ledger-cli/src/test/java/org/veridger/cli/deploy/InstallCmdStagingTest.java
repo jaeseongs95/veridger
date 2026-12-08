@@ -417,4 +417,58 @@ class InstallCmdStagingTest {
         assertThat(Files.readString(root.resolve("ledger-cli/src/main/java/org/veridger/cli/deploy/WinswServices.java")))
                 .as("the services are rendered for the same version").contains("winsw/winsw/blob/v2.12.0/");
     }
+
+    @Test
+    @DisplayName("INS-058 install.cmd rejects ancestor junctions on --jars, --winsw, --driver-jar, and the staging parent directory, leaving no copy behind")
+    void ins058_ancestorJunctionsAreRefused(@TempDir Path tmp) throws Exception {
+        requireWindows(tmp);
+        Path real = Files.createDirectories(tmp.resolve("real"));
+        Path sub = Files.createDirectories(real.resolve("sub"));
+        Path realJars = jars(sub.resolve("jars"), CHECKED);
+        Inputs realInputs = Inputs.in(sub.resolve("inputs"));
+        Path realParent = Files.createDirectories(sub.resolve("parent"));
+        Path link = tmp.resolve("junc");
+        junction(link, real);
+        try {
+            Path plainJars = jars(tmp.resolve("plain-jars"), CHECKED);
+
+            // 1. --jars under an ancestor junction (leaf directory itself is plain)
+            Path stageJars = tmp.resolve("stage-jars-junc");
+            Run jarsUnderJunc = stage(tmp, link.resolve("sub/jars"), stageJars, Map.of());
+            assertThat(jarsUnderJunc.exit()).as(jarsUnderJunc.output()).isEqualTo(1);
+            assertThat(jarsUnderJunc.output()).contains("is a link or junction").doesNotContain("STAGE-PASSED");
+            assertThat(stageJars).doesNotExist();
+
+            // 2. --winsw under an ancestor junction
+            Path stageWinsw = tmp.resolve("stage-winsw-junc");
+            Run winswUnderJunc = stage(tmp, plainJars, stageWinsw,
+                    Map.of("VI_WINSW", link.resolve("sub/inputs/winsw.exe").toString(),
+                            "VI_TEST_WINSW_SHA256", sha256(realInputs.winsw())));
+            assertThat(winswUnderJunc.exit()).as(winswUnderJunc.output()).isEqualTo(1);
+            assertThat(winswUnderJunc.output()).contains("is a link or junction").doesNotContain("STAGE-PASSED");
+            assertThat(stageWinsw).doesNotExist();
+
+            // 3. --driver-jar under an ancestor junction
+            Path stageDriver = tmp.resolve("stage-driver-junc");
+            Run driverUnderJunc = stage(tmp, plainJars, stageDriver,
+                    Map.of("VI_DRIVER", link.resolve("sub/inputs/" + DRIVER).toString()));
+            assertThat(driverUnderJunc.exit()).as(driverUnderJunc.output()).isEqualTo(1);
+            assertThat(driverUnderJunc.output()).contains("is a link or junction").doesNotContain("STAGE-PASSED");
+            assertThat(stageDriver).doesNotExist();
+
+            // 4. staging folder below a grandparent junction (immediate parent is plain)
+            Run grandparentJunc = stage(tmp, plainJars, link.resolve("sub/parent/stage"), Map.of());
+            assertThat(grandparentJunc.exit()).as(grandparentJunc.output()).isEqualTo(1);
+            assertThat(grandparentJunc.output()).contains("is a link or junction").doesNotContain("STAGE-PASSED");
+            assertThat(realParent.resolve("stage")).doesNotExist();
+
+            // Control: real paths without junction pass
+            Path ok = tmp.resolve("stage-ok");
+            Run clean = stage(tmp, realJars, ok, Map.of());
+            assertThat(clean.exit()).as(clean.output()).isZero();
+            assertThat(clean.output()).contains("STAGE-PASSED");
+        } finally {
+            Files.deleteIfExists(link);
+        }
+    }
 }

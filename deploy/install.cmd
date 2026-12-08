@@ -233,9 +233,12 @@ if "%VI_RC%"=="2" (echo install.cmd: --java must be the path of java.exe below a
 echo install.cmd: --java could not be checked& exit /b 1
 
 :verify_local
+set "VI_SIGNED_LOCAL="
 set "VI_MODE=local"
 set "VI_DIR=%JARS_ARG%"
-call :run_ps || exit /b 1
+call :run_ps
+if "%ERRORLEVEL%"=="10" (set "VI_SIGNED_LOCAL=1" & exit /b 0)
+if not "%ERRORLEVEL%"=="0" exit /b 1
 exit /b 0
 
 :check_trusted_file
@@ -286,7 +289,8 @@ $releaseSigningKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINT
 # namespace, a changed SHA256SUMS, or no ssh-keygen.exe all fail, and nothing is installed after a failure. ssh-keygen.exe is
 # taken from the System32\OpenSSH folder of Windows only (the system folder that Windows names, not a variable of the
 # environment), never from the PATH, because these scripts run with administrator rights. The bytes of SHA256SUMS go to
-# ssh-keygen unchanged (a redirected file, not a PowerShell pipeline).
+# ssh-keygen unchanged (a redirected file, not a PowerShell pipeline). The files ssh-keygen needs and writes live in $work,
+# an ACL-protected folder (never the shared %TEMP% folder).
 function Test-ReleaseSignature($sumsFile, $sigFile) {
   $sshKeygen = Join-Path ([Environment]::SystemDirectory) 'OpenSSH\ssh-keygen.exe'
   if (-not (Test-Path -LiteralPath $sshKeygen -PathType Leaf)) {
@@ -295,9 +299,10 @@ function Test-ReleaseSignature($sumsFile, $sigFile) {
   if (-not (Test-Path -LiteralPath $sigFile -PathType Leaf) -or (Get-Item -LiteralPath $sigFile).Length -eq 0) {
     throw 'The release is not signed: SHA256SUMS.sig is missing or empty, and an unsigned release is not installed.'
   }
-  $allowed = [System.IO.Path]::GetTempFileName()
-  $stdout = [System.IO.Path]::GetTempFileName()
-  $stderr = [System.IO.Path]::GetTempFileName()
+  if (-not $work) { throw 'Verification work folder is missing' }
+  $allowed = Join-Path $work 'allowed-signers'
+  $stdout = Join-Path $work 'ssh-keygen.out'
+  $stderr = Join-Path $work 'ssh-keygen.err'
   try {
     [System.IO.File]::WriteAllText($allowed, ('veridger-release namespaces="veridger-release" ' + $releaseSigningKey + [char]10), [System.Text.UTF8Encoding]::new($false))
     $arguments = '-Y verify -f "' + $allowed + '" -I veridger-release -n veridger-release -s "' + $sigFile + '"'
@@ -402,10 +407,35 @@ $winswSha256 = @{
   '136ee80eb6493f45310716ab764bf958716f2f1ace00d920d45f60e792a24812' = 'WinSW.NET2.exe'
 }
 
-# Test-PlainItem <path>: the item is there and is no symbolic link or junction (a reparse point), or the reason is thrown.
+# Test-PlainItem <path>: the item and every folder above it up to the drive root are there and are no symbolic link or junction
+# (a reparse point), or the reason is thrown.
 function Test-PlainItem($path) {
-  $item = Get-Item -LiteralPath $path -Force
-  if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { throw ($path + ' is a link or junction: the release files are not taken from it') }
+  $cur = [System.IO.Path]::GetFullPath($path)
+  while ($cur) {
+    $item = Get-Item -LiteralPath $cur -Force
+    if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { throw ($cur + ' is a link or junction: the release files are not taken from it') }
+    $cur = [System.IO.Path]::GetDirectoryName($cur)
+  }
+}
+
+# New-VerifyWorkFolder: creates a fresh folder below ProgramData with an access list of its own (SYSTEM and the current account
+# only), so signature verification outside :stage never writes into a shared temporary folder.
+function New-VerifyWorkFolder {
+  $parent = [Environment]::GetFolderPath('CommonApplicationData')
+  Test-PlainItem $parent
+  $path = Join-Path $parent ('veridger-verify-' + [guid]::NewGuid().ToString('N'))
+  if (Test-Path -LiteralPath $path) { throw ($path + ' exists already: the verification folder could not be made') }
+  $owner = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+  $system = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')
+  $security = New-Object System.Security.AccessControl.DirectorySecurity
+  $security.SetAccessRuleProtection($true, $false)
+  $security.SetOwner($owner)
+  foreach ($sid in @($system, $owner)) {
+    $security.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')))
+  }
+  $null = [System.IO.Directory]::CreateDirectory($path, $security)
+  Test-PlainItem $path
+  return $path
 }
 
 # New-StagingFolder <path>: creates the folder with an access list of its own (no inherited entry) that gives full control to SYSTEM
@@ -454,6 +484,7 @@ if ($mode -eq 'stage') {
   $stage = $env:VI_STAGE
   New-StagingFolder $stage
   try {
+    Test-PlainItem $dir
     $names = @($serverJars) + @('SHA256SUMS', 'SHA256SUMS.sig', 'veridger-updater.cmd')
     foreach ($f in $names) {
       $source = Join-Path $dir $f
@@ -468,9 +499,10 @@ if ($mode -eq 'stage') {
     }
     $sumsPath = Join-Path $stage 'SHA256SUMS'
     $sigPath = Join-Path $stage 'SHA256SUMS.sig'
-    # a downloaded release has to carry SHA256SUMS and its signature; a directory of jars is checked when its copies carry either
-    if ($env:DL_DIR -or (Test-Path -LiteralPath $sumsPath) -or (Test-Path -LiteralPath $sigPath)) {
+    # a downloaded release or a local directory that carried a manifest/signature at :verify_local cannot downgrade to unsigned
+    if ($env:DL_DIR -or $env:VI_SIGNED_LOCAL -eq '1' -or (Test-Path -LiteralPath $sumsPath) -or (Test-Path -LiteralPath $sigPath)) {
       if (-not (Test-Path -LiteralPath $sumsPath -PathType Leaf)) { throw ($dir + ' has no SHA256SUMS: the release is not installed') }
+      $work = $stage
       Test-ReleaseSignature $sumsPath $sigPath
       $expected = if ($env:VI_VER -and $env:DL_DIR) { $env:VI_VER } else { 'latest' }
       $null = Test-ReleaseVersion $sumsPath $expected
@@ -508,19 +540,28 @@ if ($mode -eq 'stage') {
 
 if ($mode -eq 'local') {
   # A directory of release files that was given as the jars directory is verified when it carries SHA256SUMS or its signature:
-  # both must be there, the signature must be valid, and the files must match. A directory of jars that you built yourself has
-  # neither and is used as it is (a build of your own is not signed).
+  # both must be there, the signature must be valid, and the files must match. Exit 10 signals to :stage that this directory
+  # was identified as a signed release so removal of SHA256SUMS/SHA256SUMS.sig before :stage cannot downgrade it to unsigned.
+  # A directory of jars that you built yourself has neither and is used from its staged copy (exit 0).
+  Test-PlainItem $dir
   $sumsPath = Join-Path $dir 'SHA256SUMS'
   $sigPath = Join-Path $dir 'SHA256SUMS.sig'
   if (-not (Test-Path -LiteralPath $sumsPath) -and -not (Test-Path -LiteralPath $sigPath)) { exit 0 }
   if (-not (Test-Path -LiteralPath $sumsPath -PathType Leaf)) { throw ($dir + ' holds SHA256SUMS.sig but no SHA256SUMS') }
-  Test-ReleaseSignature $sumsPath $sigPath
+  Test-PlainItem $sumsPath
+  if (Test-Path -LiteralPath $sigPath) { Test-PlainItem $sigPath }
+  $work = New-VerifyWorkFolder
+  try {
+    Test-ReleaseSignature $sumsPath $sigPath
+  } finally {
+    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+  }
   $null = Test-ReleaseVersion $sumsPath 'latest'
   $localNames = $serverJars
   if (Test-Path -LiteralPath (Join-Path $dir 'veridger-updater.cmd') -PathType Leaf) { $localNames += 'veridger-updater.cmd' }
   Test-Sha256Entries $sumsPath $dir $localNames
   Write-Host 'Signature and SHA-256 verification passed.'
-  exit 0
+  exit 10
 }
 
 if ($mode -eq 'updater') {
@@ -535,7 +576,12 @@ $ver = $env:VI_VER
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 $base = if ($ver -eq 'latest') { 'https://github.com/jaeseongs95/veridger/releases/latest/download' } elseif ($ver -match '^v[0-9]+\.[0-9]+\.[0-9]+$') { 'https://github.com/jaeseongs95/veridger/releases/download/' + $ver } else { throw 'Invalid version tag' }
 foreach ($f in @('SHA256SUMS', 'SHA256SUMS.sig')) { Invoke-HttpsDownload ($base + '/' + $f) (Join-Path $dir $f) }
-Test-ReleaseSignature (Join-Path $dir 'SHA256SUMS') (Join-Path $dir 'SHA256SUMS.sig')
+$work = New-VerifyWorkFolder
+try {
+  Test-ReleaseSignature (Join-Path $dir 'SHA256SUMS') (Join-Path $dir 'SHA256SUMS.sig')
+} finally {
+  Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+}
 $releaseTag = Test-ReleaseVersion (Join-Path $dir 'SHA256SUMS') $ver
 Write-Host ('The signature is valid for release ' + $releaseTag + '.')
 foreach ($f in $serverJars) { Invoke-HttpsDownload ($base + '/' + $f) (Join-Path $dir $f) }

@@ -997,6 +997,110 @@ class ReleaseSignatureScriptsTest {
         }
     }
 
+    @Test
+    @DisplayName("INS-056 install.cmd never calls GetTempFileName and verifies signatures inside the ACL-protected staging folder without touching TEMP/TMP")
+    void ins056_installCmdStageVerifiesSignatureWithoutTouchingTemp(@TempDir Path tmp) throws Exception {
+        assertThat(Repository.read("deploy/install.cmd")).doesNotContain("GetTempFileName");
+        Assumptions.assumeTrue(isWindows(), "needs Windows PowerShell and the OpenSSH client of Windows");
+        Tools tools = Tools.requireKeygen();
+        Keys keys = Keys.make(tools, tmp);
+        Path script = cmdCopyWithKey("deploy/install.cmd", tmp.resolve("install.cmd"), keys.aPublic, "");
+        Path winsw = Files.writeString(tmp.resolve("winsw.exe"), "a WinSW that the test knows", StandardCharsets.US_ASCII);
+        Path driver = Files.writeString(tmp.resolve("driver.jar"), "a JDBC driver", StandardCharsets.US_ASCII);
+        String stageMode = "if ($mode -eq 'stage') {";
+        String text = Files.readString(script);
+        Files.writeString(script, text.replace(stageMode, "$winswSha256['" + digest(Files.readAllBytes(winsw)) + "'] = 'test'\r\n" + stageMode));
+
+        Path release = tmp.resolve("release");
+        prepare(tools, keys, release, Sig.GOOD, tag(), Updater.LISTED, "veridger-updater.cmd");
+        Path folder = tmp.resolve("stage-notemp");
+        Path tempAsFile = Files.writeString(tmp.resolve("unusable-temp-file"), "not-a-directory", StandardCharsets.US_ASCII);
+        // Pointing TEMP and TMP to a regular file lets PowerShell start but makes [IO.Path]::GetTempFileName() fail immediately
+        String out = installCmdStage(script, release, folder, null, Map.of(
+                "VI_WINSW", winsw.toString(),
+                "VI_DRIVER", driver.toString(),
+                "TEMP", tempAsFile.toString(),
+                "TMP", tempAsFile.toString()));
+
+        assertThat(out).startsWith("0 ")
+                .contains("The copies of the release files passed the signature and SHA-256 verification again.");
+        assertThat(Files.readString(tempAsFile)).as("TEMP file was never overwritten or used as a temp dir").isEqualTo("not-a-directory");
+        assertThat(folder.resolve("allowed-signers")).doesNotExist();
+        assertThat(folder.resolve("ssh-keygen.out")).doesNotExist();
+        assertThat(folder.resolve("ssh-keygen.err")).doesNotExist();
+    }
+
+    @Test
+    @DisplayName("INS-057 install.cmd refuses unsigned downgrade TOCTOU when SHA256SUMS and SHA256SUMS.sig are removed from --jars between :verify_local and :stage")
+    void ins057_installCmdRefusesSignedToUnsignedDowngradeBetweenVerifyAndStage(@TempDir Path tmp) throws Exception {
+        Assumptions.assumeTrue(isWindows(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
+        Tools tools = Tools.requireKeygen();
+        Keys keys = Keys.make(tools, tmp);
+        Path script = cmdCopyWithKey("deploy/install.cmd", tmp.resolve("install.cmd"), keys.aPublic, "");
+        Path winsw = Files.writeString(tmp.resolve("winsw.exe"), "a WinSW that the test knows", StandardCharsets.US_ASCII);
+        Path driver = Files.writeString(tmp.resolve("driver.jar"), "a JDBC driver", StandardCharsets.US_ASCII);
+        String stageMode = "if ($mode -eq 'stage') {";
+        String text = Files.readString(script);
+        Files.writeString(script, text.replace(stageMode, "$winswSha256['" + digest(Files.readAllBytes(winsw)) + "'] = 'test'\r\n" + stageMode));
+
+        Path release = tmp.resolve("signed-local");
+        prepare(tools, keys, release, Sig.GOOD, tag(), Updater.NONE, "veridger-updater.cmd");
+
+        // Build a harness from the real install.cmd that runs :verify_local, simulates an attacker deleting SHA256SUMS +
+        // SHA256SUMS.sig and swapping ledger-cli.jar before :stage, then calls :stage.
+        List<String> lines = Files.readAllLines(script, StandardCharsets.UTF_8);
+        int verifyStart = -1;
+        for (int i = 0; i < lines.size(); i++) {
+            if (lines.get(i).equals(":verify_local")) {
+                verifyStart = i;
+                break;
+            }
+        }
+        assertThat(verifyStart).isPositive();
+        String currentSid = powershell(Files.writeString(tmp.resolve("sid.ps1"),
+                "[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value\r\n"), "x", tmp, tmp)
+                .replaceFirst("^0\\s+", "");
+        List<String> harnessLines = new ArrayList<>(List.of(
+                "@echo off",
+                "setlocal EnableExtensions DisableDelayedExpansion",
+                "set \"VI_STAGE_OWNER=" + currentSid + "\"",
+                "set \"__APPDIR__=\"",
+                "set \"VI_SYS32=%__APPDIR__:~0,-1%\"",
+                "for %%I in (\"%VI_SYS32%\\..\") do set \"SystemRoot=%%~fI\"",
+                "set \"windir=%SystemRoot%\"",
+                "set \"DL_DIR=\"",
+                "set \"SCRIPT_DIR=" + tmp.resolve("script") + "\\\"",
+                "call :verify_local || (echo VERIFY_FAILED & exit /b 2)",
+                "echo AFTER_VERIFY_SIGNED=%VI_SIGNED_LOCAL%",
+                "del /f /q \"%JARS_ARG%\\SHA256SUMS\" \"%JARS_ARG%\\SHA256SUMS.sig\" || exit /b 3",
+                "echo tampered>\"%JARS_ARG%\\ledger-cli.jar\"",
+                "call :stage || (call :unstage & echo DOWNGRADE_REFUSED & exit /b 1)",
+                "echo STAGE_UNEXPECTEDLY_PASSED",
+                "call :unstage",
+                "exit /b 0"));
+        harnessLines.addAll(lines.subList(verifyStart, lines.size()));
+        Path harness = Files.writeString(tmp.resolve("downgrade-harness.cmd"),
+                String.join("\r\n", harnessLines) + "\r\n", StandardCharsets.UTF_8);
+        Files.createDirectories(tmp.resolve("script"));
+
+        ProcessBuilder builder = new ProcessBuilder(
+                Path.of(System.getenv("SystemRoot"), "System32", "cmd.exe").toString(), "/d", "/c", harness.toString())
+                .redirectErrorStream(true);
+        ChildEnvironment.put(builder.environment(), "VI_SELF", harness.toString());
+        ChildEnvironment.put(builder.environment(), "JARS_ARG", release.toString());
+        ChildEnvironment.put(builder.environment(), "WINSW_ARG", winsw.toString());
+        ChildEnvironment.put(builder.environment(), "DRV_JAR_ARG", driver.toString());
+        ChildEnvironment.remove(builder.environment(), "PSModulePath");
+        InstallerSandbox.in(tmp.resolve("sandbox")).apply(builder);
+        Process process = builder.start();
+        String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n"));
+        assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(out).isTrue();
+
+        assertThat(process.exitValue()).as(out).isEqualTo(1);
+        assertThat(out).contains("AFTER_VERIFY_SIGNED=1", "has no SHA256SUMS: the release is not installed", "DOWNGRADE_REFUSED")
+                .doesNotContain("STAGE_UNEXPECTEDLY_PASSED");
+    }
+
     /** The PowerShell part of a copy of install.cmd in its mode {@code stage}; the folder gets the account of the test as owner. */
     private static String installCmdStage(Path script, Path release, Path folder, Path scriptUpdater, Map<String, String> inputs)
             throws Exception {
