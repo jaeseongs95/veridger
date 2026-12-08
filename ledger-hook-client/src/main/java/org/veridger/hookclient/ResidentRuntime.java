@@ -4,9 +4,13 @@ package org.veridger.hookclient;
 
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Objects;
 
 /**
@@ -31,11 +35,14 @@ public final class ResidentRuntime {
 
     /** The copy of the program of this build; made now if it does not exist. */
     public Path install(ResidentJar jar) throws IOException {
+        rejectLinkOrReparse(root);
         Path folder = root.resolve(jar.build());
+        rejectLinkOrReparse(folder);
         Path copy = folder.resolve(ResidentJar.FILE_NAME);
-        if (Files.isRegularFile(copy)) {
+        if (isPlainRegularFile(copy)) {
             return copy;
         }
+        rejectLinkOrReparse(copy);
         files.createDirectories(folder);
         Path partial = folder
                 .resolve(ResidentJar.FILE_NAME + ".tmp-" + ProcessHandle.current().pid() + "-" + System.nanoTime());
@@ -44,7 +51,7 @@ public final class ResidentRuntime {
             Files.move(partial, copy, StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException failure) {
             Files.deleteIfExists(partial);
-            if (Files.isRegularFile(copy)) {
+            if (isPlainRegularFile(copy)) {
                 // another client made the copy first: it is complete, because it was moved into place in one step
                 return copy;
             }
@@ -58,7 +65,7 @@ public final class ResidentRuntime {
      * one stays until the next start). Returns how many copies could not be removed.
      */
     public int pruneOtherBuilds(String keepBuild) throws IOException {
-        if (!Files.isDirectory(root)) {
+        if (!isPlainDirectory(root)) {
             return 0;
         }
         int kept = 0;
@@ -73,6 +80,18 @@ public final class ResidentRuntime {
     }
 
     private static boolean remove(Path build) throws IOException {
+        BasicFileAttributes attributes = readAttributesIfPresent(build);
+        if (attributes == null) {
+            return true;
+        }
+        if (attributes.isSymbolicLink() || attributes.isOther() || !attributes.isDirectory()) {
+            try {
+                Files.delete(build);
+                return true;
+            } catch (IOException inUse) {
+                return false;
+            }
+        }
         try (DirectoryStream<Path> entries = Files.newDirectoryStream(build)) {
             for (Path entry : entries) {
                 Files.delete(entry);
@@ -82,6 +101,33 @@ public final class ResidentRuntime {
         } catch (IOException inUse) {
             // a running program of that build holds its file: it stays until it ends
             return false;
+        }
+    }
+
+    private static boolean isPlainRegularFile(Path path) throws IOException {
+        BasicFileAttributes attributes = readAttributesIfPresent(path);
+        return attributes != null && attributes.isRegularFile()
+                && !attributes.isSymbolicLink() && !attributes.isOther();
+    }
+
+    private static boolean isPlainDirectory(Path path) throws IOException {
+        BasicFileAttributes attributes = readAttributesIfPresent(path);
+        return attributes != null && attributes.isDirectory()
+                && !attributes.isSymbolicLink() && !attributes.isOther();
+    }
+
+    private static void rejectLinkOrReparse(Path path) throws IOException {
+        BasicFileAttributes attributes = readAttributesIfPresent(path);
+        if (attributes != null && (attributes.isSymbolicLink() || attributes.isOther())) {
+            throw new FileSystemException(path.toString(), null, "symbolic link or reparse point");
+        }
+    }
+
+    private static BasicFileAttributes readAttributesIfPresent(Path path) throws IOException {
+        try {
+            return Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        } catch (NoSuchFileException missing) {
+            return null;
         }
     }
 }

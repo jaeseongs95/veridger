@@ -7,14 +7,17 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.files.FileKind;
 import org.veridger.files.FileProtection;
 import org.veridger.files.ProcessAccount;
 
@@ -90,5 +93,60 @@ class ResidentRuntimeBoundaryTest {
         assertThat(removable.getParent()).doesNotExist();
         assertThat(blocked.getParent()).isDirectory();
         assertThat(nonEmptyNested.resolve("marker")).isRegularFile();
+    }
+
+    @Test
+    @DisplayName("install refuses linked build folders and pruneOtherBuilds unlinks directory links without deleting target contents")
+    void linkAndJunctionDefenseInInstallAndPrune() throws IOException {
+        OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(
+                FileSystems.getDefault(), ProcessAccount.name().orElse(""));
+        ResidentRuntime runtime = new ResidentRuntime(home, files);
+        Path sourceDir = Files.createDirectories(home.resolve("plugin"));
+        Path sourceJar = sourceDir.resolve(ResidentJar.FILE_NAME);
+        Files.writeString(sourceJar, "jar-bytes", StandardCharsets.UTF_8);
+
+        Path kept = runtime.install(new ResidentJar(sourceJar, "build-keep"));
+        Path runtimeRoot = kept.getParent().getParent();
+
+        Path outside = Files.createDirectory(home.resolve("outside-target"));
+        Path outsideFile = Files.writeString(outside.resolve("precious.txt"), "do-not-delete", StandardCharsets.UTF_8);
+
+        Path linkedBuild = runtimeRoot.resolve("build-linked");
+        createDirectoryLink(linkedBuild, outside);
+        try {
+            assertThatThrownBy(() -> runtime.install(new ResidentJar(sourceJar, "build-linked")))
+                    .isInstanceOf(FileSystemException.class);
+            assertThat(runtime.pruneOtherBuilds("build-keep")).isZero();
+            assertThat(linkedBuild).doesNotExist();
+            assertThat(outsideFile).isRegularFile().hasContent("do-not-delete");
+        } finally {
+            Files.deleteIfExists(linkedBuild);
+        }
+    }
+
+    private static void createDirectoryLink(Path link, Path target) throws IOException {
+        try {
+            Files.createSymbolicLink(link, target);
+        } catch (IOException | UnsupportedOperationException | SecurityException unavailable) {
+            if (FileKind.of(link.getFileSystem()) != FileKind.ACL) {
+                throw unavailable;
+            }
+            Process process = new ProcessBuilder("cmd.exe", "/c", "mklink", "/J", link.toString(), target.toString())
+                    .redirectErrorStream(true).start();
+            try {
+                String output;
+                try (var reader = process.inputReader(StandardCharsets.UTF_8)) {
+                    output = reader.lines().collect(Collectors.joining("\n"));
+                }
+                int exit = process.waitFor();
+                if (exit != 0) {
+                    throw new IOException("mklink /J failed (" + exit + "): " + output, unavailable);
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                process.destroyForcibly();
+                throw new IOException("Interrupted while creating directory junction", interrupted);
+            }
+        }
     }
 }
