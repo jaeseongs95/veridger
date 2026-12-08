@@ -25,7 +25,7 @@ import tools.jackson.core.JacksonException;
  *     {@code mcp__codex_apps__app_ledger_ledger_issue_save} for the app {@code ledger}). The server identity is
  *     {@code codex_apps.<app>}.
  * </ul>
- * The tool is one of the nineteen known ones, exactly.
+ * The tool is one of the twenty known ones, exactly.
  */
 @Component
 record CodexDialect(JsonCodec codec) implements HostDialect {
