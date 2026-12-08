@@ -25,6 +25,11 @@ final class WindowsAccountNames implements WellKnownAccounts {
 
     /** The most characters of a name or a domain: UNLEN and DNLEN of lmcons.h are 256 and 15, plus the terminator. */
     private static final int NAME_CHARACTERS = 257;
+    private static final WellKnownAccounts CACHED = WellKnownAccounts.cached(new WindowsAccountNames());
+
+    static String cachedNameOf(WellKnownAccount account) throws IOException {
+        return CACHED.nameOf(account);
+    }
 
     @Override
     public String nameOf(WellKnownAccount account) throws IOException {

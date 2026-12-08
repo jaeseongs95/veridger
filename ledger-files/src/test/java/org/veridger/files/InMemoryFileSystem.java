@@ -76,6 +76,7 @@ final class InMemoryFileSystem extends FileSystem {
 
         boolean directory;
         boolean link;
+        boolean other;
         UserPrincipal owner = new Account("user");
         GroupPrincipal group = new Group("users");
         Set<PosixFilePermission> permissions = PosixFilePermissions.fromString("rwxr-xr-x");
@@ -258,7 +259,7 @@ final class InMemoryFileSystem extends FileSystem {
 
         @Override
         public boolean isRegularFile() {
-            return !node.directory && !node.link;
+            return !node.directory && !node.link && !node.other;
         }
 
         @Override
@@ -273,7 +274,7 @@ final class InMemoryFileSystem extends FileSystem {
 
         @Override
         public boolean isOther() {
-            return false;
+            return node.other;
         }
 
         @Override
@@ -481,6 +482,9 @@ final class InMemoryFileSystem extends FileSystem {
                 if ("posix:permissions".equals(attribute.name()) && attribute.value() instanceof Set<?> permissions) {
                     node.permissions = permissions.stream().map(PosixFilePermission.class::cast)
                             .collect(Collectors.toUnmodifiableSet());
+                } else if ("acl:acl".equals(attribute.name()) && attribute.value() instanceof List<?> aclEntries) {
+                    node.acl = aclEntries.stream().map(AclEntry.class::cast)
+                            .collect(Collectors.toCollection(ArrayList::new));
                 }
             }
         }

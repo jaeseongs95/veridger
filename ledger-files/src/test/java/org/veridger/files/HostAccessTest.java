@@ -103,6 +103,26 @@ class HostAccessTest {
     }
 
     @Test
+    @DisplayName("ACL: read, set, and restore refuse directory junctions without changing the target")
+    void aclRefusesDirectoryJunction(@TempDir Path temp) throws IOException {
+        Assumptions.assumeTrue(FileKind.of(HOST) == FileKind.ACL, "ACLs exist on a file system with ACLs only");
+        Path target = Files.createDirectory(temp.resolve("real-folder"));
+        List<AclEntry> before = AclAccess.read(target);
+        UserPrincipal owner = Files.getOwner(target);
+        Path junction = temp.resolve("junction-folder");
+        DirectoryLinks.createDirectoryLink(junction, target);
+        try {
+            assertThatThrownBy(() -> AclAccess.read(junction)).isInstanceOf(FileSystemException.class);
+            assertThatThrownBy(() -> AclAccess.set(junction, ServicePrincipalAcl.ownerOnly(owner, true)))
+                    .isInstanceOf(FileSystemException.class);
+            assertThatThrownBy(() -> AclAccess.restore(junction, before)).isInstanceOf(FileSystemException.class);
+            assertThat(AclAccess.read(target)).isEqualTo(before);
+        } finally {
+            Files.deleteIfExists(junction);
+        }
+    }
+
+    @Test
     @DisplayName("R9-D0091 R9-D0092 ACL: reading the ACL of a path on a file system without ACLs is an IOException, not a null view")
     void aclReadWithoutAclsIsRefused(@TempDir Path temp) {
         Assumptions.assumeTrue(FileKind.of(HOST) != FileKind.ACL, "this host has ACLs");
