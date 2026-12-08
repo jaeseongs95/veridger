@@ -2,6 +2,7 @@
 
 package org.veridger.domain.rule;
 
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.Set;
 import org.veridger.domain.value.Token;
@@ -19,7 +20,7 @@ public enum AdrStatus implements Token {
     DEPRECATED;
 
     /** The statuses a record is "in force" or about to be: the default filter of the lists. */
-    public static final Set<AdrStatus> VALID = EnumSet.of(PROPOSED, ACCEPTED);
+    public static final Set<AdrStatus> VALID = Collections.unmodifiableSet(EnumSet.of(PROPOSED, ACCEPTED));
 
     @Override
     public String token() {

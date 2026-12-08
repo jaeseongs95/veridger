@@ -9,6 +9,7 @@ public record Evidence(String uri, Sha256 sha256, String attachmentId) {
 
     public Evidence {
         uri = TextRule.EVIDENCE_URI.optional(uri);
+        attachmentId = attachmentId == null || attachmentId.isBlank() ? null : attachmentId.strip();
     }
 
     public Evidence(String uri, Sha256 sha256) {
