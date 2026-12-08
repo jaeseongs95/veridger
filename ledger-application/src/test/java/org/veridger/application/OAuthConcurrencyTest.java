@@ -202,21 +202,30 @@ class OAuthConcurrencyTest {
             return null;
         });
 
-        HeldTransaction<Boolean> revoking = HeldTransaction.start(s.ctx(), () -> families.revokeFamily(
-                familyId, cutoff.plusSeconds(60), OAuthFlows.OWNER.value(), OAuthRevocationReason.OWNER_REVOKED));
-        int holder = revoking.awaitHeld();
-        Future<OAuthTokenRepository.PruneResult> prune = Parallel.start(() -> s.ctx().tx(() ->
-                families.pruneExpiredAndRevoked(cutoff, 200)));
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
-        revoking.release();
+        try {
+            HeldTransaction<Boolean> revoking = HeldTransaction.start(s.ctx(), () -> families.revokeFamily(
+                    familyId, cutoff.plusSeconds(60), OAuthFlows.OWNER.value(), OAuthRevocationReason.OWNER_REVOKED));
+            int holder = revoking.awaitHeld();
+            Future<OAuthTokenRepository.PruneResult> prune = Parallel.start(() -> s.ctx().tx(() ->
+                    families.pruneExpiredAndRevoked(cutoff, 200)));
+            LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
+            revoking.release();
 
-        OAuthTokenRepository.PruneResult result = outcome(prune);
-        assertThat(result.deletedFamilies()).isZero();
-        assertThat(result.deletedTokens()).isZero();
-        assertThat(families.findFamily(familyId)).isPresent().get()
-                .extracting(OAuthTokenFamily::revokedAt).isEqualTo(cutoff.plusSeconds(60));
-        assertThat(families.findRefreshToken(tokenHash)).as("child refresh token must be preserved during retention")
-                .isPresent();
+            OAuthTokenRepository.PruneResult result = outcome(prune);
+            assertThat(result.deletedFamilies()).isZero();
+            assertThat(result.deletedTokens()).isZero();
+            assertThat(families.findFamily(familyId)).isPresent().get()
+                    .extracting(OAuthTokenFamily::revokedAt).isEqualTo(cutoff.plusSeconds(60));
+            assertThat(families.findRefreshToken(tokenHash)).as("child refresh token must be preserved during retention")
+                    .isPresent();
+        } finally {
+            // Remove the historical-timestamp test fixture so later tests in the shared schema see no pre-2001 rows.
+            s.ctx().tx(() -> {
+                s.ctx().jdbc().sql("DELETE FROM oauth_refresh_token WHERE family_id = :id").param("id", familyId).update();
+                s.ctx().jdbc().sql("DELETE FROM oauth_token_family WHERE family_id = :id").param("id", familyId).update();
+                return null;
+            });
+        }
     }
 
     @Test

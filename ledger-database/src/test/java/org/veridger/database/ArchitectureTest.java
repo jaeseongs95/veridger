@@ -71,7 +71,13 @@ class ArchitectureTest {
                             + "serialize concurrent project moves with links, edits and corrections without altering version",
                     "IssueMergeGuardImpl.java",
                     "ANSI SQL (ANSI-004 forbids SELECT FOR UPDATE) requires conditional status guards on issue to serialize "
-                            + "two-row merge cycles and concurrent merge-versus-verify transitions without altering version"));
+                            + "two-row merge cycles and concurrent merge-versus-verify transitions without altering version",
+                    "OAuthTokenRepository.java",
+                    "ANSI SQL (ANSI-004 forbids SELECT FOR UPDATE) with non-cascading FK from oauth_refresh_token requires "
+                            + "locking and re-verifying the parent oauth_token_family retention predicate before deleting child tokens",
+                    "AdminSessionRepository.java",
+                    "ANSI SQL (ANSI-004 forbids SELECT FOR UPDATE) with non-cascading FK from admin_session_token requires "
+                            + "locking and re-verifying the parent admin_session_family retention predicate before deleting child tokens"));
 
     static Stream<PrincipleRules.Rule> principleRules() {
         return PrincipleRules.all(MAIN, MAIN_JAVA, PRINCIPLE_ALLOWED).stream();

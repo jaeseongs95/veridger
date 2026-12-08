@@ -1051,7 +1051,7 @@ class ReleaseSignatureScriptsTest {
         List<String> lines = Files.readAllLines(script, StandardCharsets.UTF_8);
         int verifyStart = -1;
         for (int i = 0; i < lines.size(); i++) {
-            if (lines.get(i).equals(":verify_local")) {
+            if (":verify_local".equals(lines.get(i))) {
                 verifyStart = i;
                 break;
             }
