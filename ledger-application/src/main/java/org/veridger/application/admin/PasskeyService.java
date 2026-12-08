@@ -24,6 +24,8 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OwnerPasskey;
 import org.veridger.domain.model.PasskeyUser;
+import org.veridger.domain.rule.AdminSessionRevocationReason;
+import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
@@ -129,7 +131,8 @@ public class PasskeyService {
         String code = newCode();
         codes.insert(hash(code), actor.value(), now, expiresAt);
         if (removeExisting) {
-            adminSessions.revokeLiveByMethod("PASSKEY", now, actor.value(), "PASSKEY_CHANGED");
+            adminSessions.revokeLiveByMethod(AdminSignInMethod.PASSKEY, now, actor.value(),
+                    AdminSessionRevocationReason.PASSKEY_CHANGED);
             audit.record(actor, OwnerAction.PASSKEY_RESET, PASSKEY_SUBJECT, "closed=" + closed);
         }
         return new IssuedCode(code, expiresAt, closed);
@@ -212,7 +215,8 @@ public class PasskeyService {
         }
         Instant now = clock.instant();
         passkeys.revoke(credentialId, actor.value(), now);
-        adminSessions.revokeLiveByMethod("PASSKEY", now, actor.value(), "PASSKEY_CHANGED");
+        adminSessions.revokeLiveByMethod(AdminSignInMethod.PASSKEY, now, actor.value(),
+                AdminSessionRevocationReason.PASSKEY_CHANGED);
         return currentFamilyId != null && !currentFamilyId.isBlank() && adminSessions.findFamily(currentFamilyId)
                 .map(family -> family.revokedAt() != null).orElse(false);
     }

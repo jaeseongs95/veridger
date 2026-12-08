@@ -4,12 +4,12 @@ package org.veridger.admin.session;
 
 import java.util.Collection;
 import java.util.List;
-import java.util.Locale;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.veridger.admin.console.ApiController;
 import org.veridger.admin.security.AdminTokenProvider;
+import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
@@ -25,10 +25,11 @@ public final class RestoredOwnerAuthentication implements Authentication {
     private final String principalName;
     private final ApiController.SignIn signIn;
 
-    public RestoredOwnerAuthentication(OwnerIdentity ownerIdentity, String principalName, String signInMethod) {
+    public RestoredOwnerAuthentication(OwnerIdentity ownerIdentity, String principalName,
+            AdminSignInMethod signInMethod) {
         this.ownerIdentityValue = ownerIdentity.value();
         this.principalName = principalName == null || principalName.isBlank() ? "owner" : principalName;
-        this.signIn = parseSignIn(signInMethod);
+        this.signIn = toSignIn(signInMethod);
     }
 
     public OwnerIdentity ownerIdentity() {
@@ -76,14 +77,14 @@ public final class RestoredOwnerAuthentication implements Authentication {
         return principalName;
     }
 
-    private static ApiController.SignIn parseSignIn(String method) {
-        String normalized = method == null ? "" : method.strip().toUpperCase(Locale.ROOT);
-        if ("OIDC".equals(normalized)) {
-            return ApiController.SignIn.OIDC;
+    private static ApiController.SignIn toSignIn(AdminSignInMethod method) {
+        if (method == null) {
+            return ApiController.SignIn.PASSKEY;
         }
-        if ("TOKEN".equals(normalized)) {
-            return ApiController.SignIn.TOKEN;
-        }
-        return ApiController.SignIn.PASSKEY;
+        return switch (method) {
+            case OIDC -> ApiController.SignIn.OIDC;
+            case TOKEN -> ApiController.SignIn.TOKEN;
+            case PASSKEY -> ApiController.SignIn.PASSKEY;
+        };
     }
 }

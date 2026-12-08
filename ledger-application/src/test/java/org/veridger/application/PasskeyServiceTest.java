@@ -27,6 +27,7 @@ import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.model.OwnerPasskey;
 import org.veridger.domain.model.PasskeyUser;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.value.Sha256;
 
 /**
@@ -40,7 +41,7 @@ import org.veridger.domain.value.Sha256;
 class PasskeyServiceTest {
 
     private static final SignInBinding PASSKEY = SignInBinding.ofPasskey();
-    private static final SignInBinding TOKEN = new SignInBinding("TOKEN", "1e".repeat(32));
+    private static final SignInBinding TOKEN = new SignInBinding(AdminSignInMethod.TOKEN, "1e".repeat(32));
     private static final OwnerIdentity CLI = OwnerIdentity.of("cli:owner");
     private static final OwnerIdentity WEB = OwnerIdentity.of("passkey:owner");
     private static final String USER = "dXNlci1oYW5kbGU";

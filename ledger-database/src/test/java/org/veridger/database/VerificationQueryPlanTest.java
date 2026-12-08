@@ -30,8 +30,11 @@ import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.model.Task;
 import org.veridger.domain.rule.ActorAssurance;
+import org.veridger.domain.rule.CheckOutcome;
+import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
+import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.MaxRows;
@@ -72,12 +75,13 @@ class VerificationQueryPlanTest {
                     verNo++;
                     String verId = project.code().value() + "-VER-" + String.format("%04d", verNo);
                     Instant at = T0.plusSeconds(verNo);
-                    String verdict = (r % 2 == 0) ? "FAIL" : "PASS";
+                    VerificationVerdict verdict = (r % 2 == 0) ? VerificationVerdict.FAIL : VerificationVerdict.PASS;
+                    CheckOutcome outcome = (r % 2 == 0) ? CheckOutcome.FAIL : CheckOutcome.PASS;
                     verifications.insert(
                             new Stored(verId, project.id().value(), verNo, verdict, "checked", "pg18", at, at,
                                     "claude:perf"),
-                            List.of(new Target("TASK", task.id().value())),
-                            List.of(new Item(1, "check", "run", "ok", "ok", verdict)),
+                            List.of(new Target(DeliverableTarget.TASK, task.id().value())),
+                            List.of(new Item(1, "check", "run", "ok", "ok", outcome)),
                             List.of());
                     history.insert(new HistoryEntry(ids.next(Counter.HISTORY), at, AuthorId.of("claude:perf"),
                             "ledger_author", ActorAssurance.DECLARED, HistoryEntity.VERIFICATION, verId,
@@ -91,10 +95,10 @@ class VerificationQueryPlanTest {
             String extraId = project.code().value() + "-VER-" + String.format("%04d", verNo);
             Instant extraAt = T0.plusSeconds(verNo);
             verifications.insert(
-                    new Stored(extraId, project.id().value(), verNo, "PASS", "checked", "pg18", extraAt, extraAt,
-                            "claude:perf"),
-                    List.of(new Target("TASK", taskZeroId)),
-                    List.of(new Item(1, "check", "run", "ok", "ok", "PASS")),
+                    new Stored(extraId, project.id().value(), verNo, VerificationVerdict.PASS, "checked", "pg18",
+                            extraAt, extraAt, "claude:perf"),
+                    List.of(new Target(DeliverableTarget.TASK, taskZeroId)),
+                    List.of(new Item(1, "check", "run", "ok", "ok", CheckOutcome.PASS)),
                     List.of());
             history.insert(new HistoryEntry(ids.next(Counter.HISTORY), extraAt, AuthorId.of("claude:perf"),
                     "ledger_author", ActorAssurance.DECLARED, HistoryEntity.VERIFICATION, extraId,
@@ -164,7 +168,8 @@ class VerificationQueryPlanTest {
                 .isLessThanOrEqualTo(500L);
 
         // 3. Single-target latestOnly page uses ix_vt_task with zero Seq Scan on verification_target.
-        Filter singleTargetFilter = new Filter(null, firstTaskId, "TASK", null, null, null, null, true);
+        Filter singleTargetFilter = new Filter(null, firstTaskId, DeliverableTarget.TASK, null, null, null, null,
+                true);
         ctx.spy().clear();
         KeysetPage<Row> singlePage = queries.page(singleTargetFilter, MaxRows.DEFAULT, null);
         assertThat(singlePage.rows()).hasSize(1);

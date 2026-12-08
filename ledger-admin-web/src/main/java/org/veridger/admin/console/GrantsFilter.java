@@ -109,11 +109,12 @@ public record GrantsFilter(String q, String host, String project, List<String> s
     }
 
     /**
-     * The first page of the whole list in the same order with only this status ({@code null}: any), without another narrowing
-     * and without a selection: where a count of the summary of the whole list leads.
+     * The first page of the whole list in the same order with only this status ({@code null} or {@link SessionListStatus#ANY}:
+     * any), without another narrowing and without a selection: where a count of the summary of the whole list leads.
      */
-    public GrantsFilter allWithStatus(String wanted) {
-        return new GrantsFilter(null, null, null, null, wanted, sort, limit, null, null, null);
+    public GrantsFilter allWithStatus(SessionListStatus wanted) {
+        String token = wanted == null || wanted == SessionListStatus.ANY ? null : lower(wanted);
+        return new GrantsFilter(null, null, null, null, token, sort, limit, null, null, null);
     }
 
     /** The address of this page of the list, with its selection. */

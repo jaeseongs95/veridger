@@ -154,7 +154,7 @@ class ConsoleFilterLinksAndSessionTest {
         // populate() on /issues with default sort (sort == null)
         Map<String, Object> defaultModel = new LinkedHashMap<>();
         Map<String, String> defaultFilters = new LinkedHashMap<>();
-        empty.populate(defaultModel, "/issues", defaultFilters, 25, "updated");
+        empty.populate(defaultModel, "/issues", defaultFilters, 25, ListDateColumn.UPDATED);
         ListDateFilter.SortLink createdInactive = (ListDateFilter.SortLink) defaultModel.get("createdSort");
         ListDateFilter.SortLink updatedDefault = (ListDateFilter.SortLink) defaultModel.get("updatedSort");
         assertThat(createdInactive.ariaSort()).isNull();
@@ -168,7 +168,7 @@ class ConsoleFilterLinksAndSessionTest {
         Map<String, Object> ascModel = new LinkedHashMap<>();
         Map<String, String> ascFilters = new LinkedHashMap<>();
         new ListDateFilter("created", may1, may3, "UTC", "created", "asc")
-                .populate(ascModel, "/issues", ascFilters, 25, "updated");
+                .populate(ascModel, "/issues", ascFilters, 25, ListDateColumn.UPDATED);
         ListDateFilter.SortLink createdAsc = (ListDateFilter.SortLink) ascModel.get("createdSort");
         assertThat(createdAsc.ariaSort()).isEqualTo("ascending");
         assertThat(createdAsc.arrow()).isEqualTo("↑");
@@ -177,12 +177,34 @@ class ConsoleFilterLinksAndSessionTest {
         // populate() on /history omits updatedSort
         Map<String, Object> historyModel = new LinkedHashMap<>();
         new ListDateFilter("created", may1, null, "UTC", "created", "desc")
-                .populate(historyModel, "/history", new LinkedHashMap<>(), 25, "created");
+                .populate(historyModel, "/history", new LinkedHashMap<>(), 25, ListDateColumn.CREATED);
         assertThat(historyModel).containsKey("createdSort").doesNotContainKey("updatedSort");
         ListDateFilter.SortLink historyDesc = (ListDateFilter.SortLink) historyModel.get("createdSort");
         assertThat(historyDesc.ariaSort()).isEqualTo("descending");
         assertThat(historyDesc.arrow()).isEqualTo("↓");
         assertThat(historyDesc.href()).contains("direction=asc");
+
+        // unknown sort token falls back cleanly without matching either column
+        Map<String, Object> unknownSortModel = new LinkedHashMap<>();
+        new ListDateFilter(null, null, null, null, "bogus", null)
+                .populate(unknownSortModel, "/issues", new LinkedHashMap<>(), 25, ListDateColumn.CREATED);
+        assertThat(((ListDateFilter.SortLink) unknownSortModel.get("createdSort")).ariaSort()).isNull();
+        assertThat(((ListDateFilter.SortLink) unknownSortModel.get("updatedSort")).ariaSort()).isNull();
+
+        assertThat(ListDateColumn.fromWireValue(null)).isEmpty();
+        assertThat(ListDateColumn.fromWireValue("other")).isEmpty();
+        assertThat(ListDateColumn.CREATED.toDateRangeColumn(true)).contains(DateRange.Column.OCCURRED);
+        assertThat(ListDateColumn.UPDATED.toDateRangeColumn(true)).isEmpty();
+        assertThat(SortDirection.fromWireValue(null)).isEmpty();
+        assertThat(SortDirection.fromWireValue("sideways")).isEmpty();
+        assertThat(SortDirection.wireValues()).containsExactly("asc", "desc");
+        assertThat(org.veridger.admin.update.UpdateStatus.State.parse(null))
+                .isEqualTo(org.veridger.admin.update.UpdateStatus.State.IDLE);
+        assertThat(org.veridger.admin.update.UpdateStatus.State.parse("BOGUS"))
+                .isEqualTo(org.veridger.admin.update.UpdateStatus.State.IDLE);
+        for (org.veridger.admin.update.UpdateStatus.State state : org.veridger.admin.update.UpdateStatus.State.values()) {
+            assertThat(org.veridger.admin.update.UpdateStatus.State.parse(state.name())).isEqualTo(state);
+        }
     }
 
     @Test

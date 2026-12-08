@@ -28,4 +28,17 @@ public enum DeliverableTarget implements Token {
             case TASK -> HistoryEntity.TASK;
         };
     }
+
+    /** Maps a {@link HistoryEntity} to its target kind, refusing entities outside {@code ISSUE}, {@code SPEC} and {@code TASK}. */
+    public static DeliverableTarget of(HistoryEntity entity) {
+        if (entity == null) {
+            throw new IllegalArgumentException("not a target entity: null");
+        }
+        return switch (entity) {
+            case ISSUE -> ISSUE;
+            case SPEC -> SPEC;
+            case TASK -> TASK;
+            default -> throw new IllegalArgumentException("not a target entity: " + entity);
+        };
+    }
 }

@@ -32,6 +32,8 @@ import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.rule.AdminSessionRevocationReason;
+import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.testing.database.LockWaits;
 
@@ -49,7 +51,7 @@ class AdminSessionLockOrderTest {
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
     private static final OwnerIdentity CLI = OwnerIdentity.of("cli:owner");
     private static final SignInBinding PASSKEY = SignInBinding.ofPasskey();
-    private static final SignInBinding TOKEN = new SignInBinding("TOKEN", "1e".repeat(32));
+    private static final SignInBinding TOKEN = new SignInBinding(AdminSignInMethod.TOKEN, "1e".repeat(32));
     private static final String CLIENT = "Chrome / Windows";
     private static final String USER = "dXNlci1oYW5kbGU";
 
@@ -223,7 +225,7 @@ class AdminSessionLockOrderTest {
         assertThat(queuedOnTheAuditCounter(s, () -> passkeys.revoke(keys.get(0), null, OWNER),
                 () -> sessions.updatePolicy(15, "minutes", OWNER))).containsExactly(null, null);
         assertThat(passkeyFamilies).allSatisfy(id -> assertThat(repository.findFamily(id).orElseThrow()
-                .revocationReason()).isEqualTo("PASSKEY_CHANGED"));
+                .revocationReason()).isEqualTo(AdminSessionRevocationReason.PASSKEY_CHANGED));
         assertThat(sessions.hasEnded(tokenFamilies.getFirst())).as("the lowering ended the token family").isTrue();
         assertThat(repository.findFamily(tokenFamilies.getFirst()).orElseThrow().revokedAt()).isNull();
         assertThat(audit(s, "SESSION_POLICY_SET")).hasSize(policyRows + 1).last().isEqualTo("ttlMinutes=15");
@@ -234,9 +236,9 @@ class AdminSessionLockOrderTest {
         assertThat(queuedOnTheAuditCounter(s, () -> passkeys.revoke(keys.get(1), null, OWNER),
                 () -> sessions.revokeAll(OWNER))).containsExactly(null, null);
         assertThat(morePasskeyFamilies).allSatisfy(id -> assertThat(repository.findFamily(id).orElseThrow()
-                .revocationReason()).isEqualTo("PASSKEY_CHANGED"));
+                .revocationReason()).isEqualTo(AdminSessionRevocationReason.PASSKEY_CHANGED));
         assertThat(moreTokenFamilies).allSatisfy(id -> assertThat(repository.findFamily(id).orElseThrow()
-                .revocationReason()).isEqualTo("REVOKED_ALL"));
+                .revocationReason()).isEqualTo(AdminSessionRevocationReason.REVOKED_ALL));
         assertThat(audit(s, "SESSION_REVOKED_ALL")).last().as("the revocation counts the families it revoked")
                 .isEqualTo("revoked=2");
     }
@@ -264,7 +266,8 @@ class AdminSessionLockOrderTest {
                 .isInstanceOfSatisfying(ConflictException.class,
                         conflict -> assertThat(conflict.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
         assertThat(audit(s, "SESSION_REVOKED")).hasSize(revokedRows);
-        assertThat(repository.findFamily(family).orElseThrow().revocationReason()).isEqualTo("LOGOUT");
+        assertThat(repository.findFamily(family).orElseThrow().revocationReason())
+                .isEqualTo(AdminSessionRevocationReason.LOGOUT);
 
         sessions.revokeFamily(family, OWNER);
         assertThat(audit(s, "SESSION_REVOKED")).as("a family that is already revoked is left as it is, unaudited")
@@ -302,7 +305,8 @@ class AdminSessionLockOrderTest {
         Instant cutoff = longAgo.plus(Duration.ofDays(10));
         String tokenHash = org.veridger.domain.value.Sha256.ofText("admin-retention-" + familyId).hex();
         s.ctx().tx(() -> {
-            repository.insertFamily(new AdminSessionRepository.FamilyRow(familyId, OWNER.value(), "owner", "PASSKEY",
+            repository.insertFamily(new AdminSessionRepository.FamilyRow(familyId, OWNER.value(), "owner",
+                    AdminSignInMethod.PASSKEY,
                     null, CLIENT, org.veridger.domain.value.Sha256.ofText(CLIENT).hex(),
                     longAgo.minus(Duration.ofDays(1)), longAgo.minus(Duration.ofDays(1)), longAgo, null, null, null));
             repository.insertToken(new AdminSessionRepository.TokenRow(tokenHash, familyId,
@@ -312,7 +316,7 @@ class AdminSessionLockOrderTest {
 
         try {
             HeldTransaction<Boolean> revoking = HeldTransaction.start(s.ctx(), () -> repository.revokeFamily(
-                    familyId, cutoff.plusSeconds(60), OWNER.value(), "REUSE_DETECTED"));
+                    familyId, cutoff.plusSeconds(60), OWNER.value(), AdminSessionRevocationReason.REUSE_DETECTED));
             int holder = revoking.awaitHeld();
             Future<AdminSessionRepository.PruneResult> prune = Parallel.start(() -> s.ctx().tx(() ->
                     repository.pruneExpiredAndRevoked(cutoff, 200)));
@@ -323,7 +327,8 @@ class AdminSessionLockOrderTest {
             assertThat(result.deletedFamilies()).isZero();
             assertThat(result.deletedTokens()).isZero();
             assertThat(repository.findFamily(familyId)).isPresent().get()
-                    .extracting(AdminSessionRepository.FamilyRow::revocationReason).isEqualTo("REUSE_DETECTED");
+                    .extracting(AdminSessionRepository.FamilyRow::revocationReason)
+                    .isEqualTo(AdminSessionRevocationReason.REUSE_DETECTED);
             assertThat(repository.findToken(tokenHash)).as("child admin session token must be preserved during retention")
                     .isPresent();
         } finally {
@@ -391,14 +396,17 @@ class AdminSessionLockOrderTest {
         Instant cutoff = base.plus(Duration.ofDays(10));
         // Insert three live families whose last_seen_at / expires_at are ordered high -> middle -> low (opposite of id ASC).
         s.ctx().tx(() -> {
-            repository.insertFamily(new AdminSessionRepository.FamilyRow(high, OWNER.value(), "owner", "PASSKEY",
+            repository.insertFamily(new AdminSessionRepository.FamilyRow(high, OWNER.value(), "owner",
+                    AdminSignInMethod.PASSKEY,
                     null, CLIENT, org.veridger.domain.value.Sha256.ofText(CLIENT).hex(),
                     base.minus(Duration.ofHours(4)), base.minus(Duration.ofMinutes(1)), base, null, null, null));
-            repository.insertFamily(new AdminSessionRepository.FamilyRow(middle, OWNER.value(), "owner", "PASSKEY",
+            repository.insertFamily(new AdminSessionRepository.FamilyRow(middle, OWNER.value(), "owner",
+                    AdminSignInMethod.PASSKEY,
                     null, CLIENT, org.veridger.domain.value.Sha256.ofText(CLIENT).hex(),
                     base.minus(Duration.ofHours(4)), base.minus(Duration.ofMinutes(2)), base.plusSeconds(60),
                     null, null, null));
-            repository.insertFamily(new AdminSessionRepository.FamilyRow(low, OWNER.value(), "owner", "PASSKEY",
+            repository.insertFamily(new AdminSessionRepository.FamilyRow(low, OWNER.value(), "owner",
+                    AdminSignInMethod.PASSKEY,
                     null, CLIENT, org.veridger.domain.value.Sha256.ofText(CLIENT).hex(),
                     base.minus(Duration.ofHours(4)), base.minus(Duration.ofMinutes(3)), base.plusSeconds(120),
                     null, null, null));

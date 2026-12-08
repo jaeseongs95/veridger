@@ -68,7 +68,8 @@ public final class FileUpdateQueue implements UpdateQueue {
         Path status = directory.resolve(STATUS_FILE);
         if (isSafeStateFile(status, realDirectory)) {
             Properties props = loadProperties(status);
-            UpdateStatus.State state = parseState(props.getProperty("state", "IDLE"));
+            UpdateStatus.State state = UpdateStatus.State.parse(
+                    props.getProperty("state", UpdateStatus.State.IDLE.name()));
             return new UpdateStatus(state, props.getProperty("targetVersion", ""),
                     props.getProperty("updatedAt", ""), props.getProperty("detail", ""));
         }
@@ -278,24 +279,5 @@ public final class FileUpdateQueue implements UpdateQueue {
             LOG.warn("could not read update state file {}", file.getFileName(), e);
             return new Properties();
         }
-    }
-
-    private static UpdateStatus.State parseState(String raw) {
-        if ("PENDING".equals(raw)) {
-            return UpdateStatus.State.PENDING;
-        }
-        if ("SUCCEEDED".equals(raw)) {
-            return UpdateStatus.State.SUCCEEDED;
-        }
-        if ("ROLLED_BACK".equals(raw)) {
-            return UpdateStatus.State.ROLLED_BACK;
-        }
-        if ("RECOVERY_REQUIRED".equals(raw)) {
-            return UpdateStatus.State.RECOVERY_REQUIRED;
-        }
-        if ("FAILED".equals(raw)) {
-            return UpdateStatus.State.FAILED;
-        }
-        return UpdateStatus.State.IDLE;
     }
 }

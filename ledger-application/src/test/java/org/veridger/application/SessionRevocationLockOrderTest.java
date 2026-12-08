@@ -29,6 +29,8 @@ import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.database.repository.AdminSessionRepository.FamilyRow;
 import org.veridger.database.time.UtcTime;
+import org.veridger.domain.rule.AdminSessionRevocationReason;
+import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.database.LockWaits;
@@ -45,13 +47,13 @@ class SessionRevocationLockOrderTest {
 
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
     private static final SignInBinding PASSKEY = SignInBinding.ofPasskey();
-    private static final SignInBinding TOKEN = new SignInBinding("TOKEN", "2f".repeat(32));
+    private static final SignInBinding TOKEN = new SignInBinding(AdminSignInMethod.TOKEN, "2f".repeat(32));
     private static final String CLIENT = "Chrome / Windows";
     private static final String OTHER_CLIENT = "Firefox / Linux";
 
     /** A revocation the server makes itself: what it does to a family, and how the family and the audit trail show it. */
     private record Revocation(String name, SignInBinding signIn, Function<Scenario, Function<IssuedSession, Object>> run,
-            Object answer, String reason, String operation, String detail) {
+            Object answer, AdminSessionRevocationReason reason, String operation, String detail) {
 
         @Override
         public String toString() {
@@ -63,19 +65,23 @@ class SessionRevocationLockOrderTest {
             new Revocation("a check of a session from another client", PASSKEY,
                     s -> issued -> s.bean(AdminSessionService.class).verifyAndTouch(issued.familyId(), OTHER_CLIENT)
                             .status(),
-                    VerifyStatus.COMPROMISED, "CLIENT_MISMATCH", "SESSION_COMPROMISE", "reason=CLIENT_MISMATCH"),
+                    VerifyStatus.COMPROMISED, AdminSessionRevocationReason.CLIENT_MISMATCH, "SESSION_COMPROMISE",
+                    "reason=CLIENT_MISMATCH"),
             new Revocation("a restore from another client", PASSKEY,
                     s -> issued -> s.bean(AdminSessionService.class).restoreAndRotate(issued.rawToken(), OTHER_CLIENT,
                             PASSKEY).status(),
-                    RestoreStatus.COMPROMISED, "CLIENT_MISMATCH", "SESSION_COMPROMISE", "reason=CLIENT_MISMATCH"),
+                    RestoreStatus.COMPROMISED, AdminSessionRevocationReason.CLIENT_MISMATCH, "SESSION_COMPROMISE",
+                    "reason=CLIENT_MISMATCH"),
             new Revocation("a restore with a token used again after its rotation", PASSKEY,
                     s -> issued -> s.bean(AdminSessionService.class).restoreAndRotate(issued.rawToken(), CLIENT, PASSKEY)
                             .status(),
-                    RestoreStatus.COMPROMISED, "REUSE_DETECTED", "SESSION_COMPROMISE", "reason=REUSE_DETECTED"),
+                    RestoreStatus.COMPROMISED, AdminSessionRevocationReason.REUSE_DETECTED, "SESSION_COMPROMISE",
+                    "reason=REUSE_DETECTED"),
             new Revocation("a restore of a family of another sign-in", TOKEN,
                     s -> issued -> s.bean(AdminSessionService.class).restoreAndRotate(issued.rawToken(), CLIENT, PASSKEY)
                             .status(),
-                    RestoreStatus.REJECTED, "SIGN_IN_CHANGED", "SIGN_IN_CHANGED", "familyId="));
+                    RestoreStatus.REJECTED, AdminSessionRevocationReason.SIGN_IN_CHANGED, "SIGN_IN_CHANGED",
+                    "familyId="));
 
     static List<Revocation> revocations() {
         return REVOCATIONS;
@@ -99,7 +105,7 @@ class SessionRevocationLockOrderTest {
         clock.set(now.minus(Duration.ofMinutes(20)));
         IssuedSession issued = sessions.createSession(OWNER, "owner", revocation.signIn(), CLIENT);
         clock.set(now);
-        if ("REUSE_DETECTED".equals(revocation.reason())) {
+        if (revocation.reason() == AdminSessionRevocationReason.REUSE_DETECTED) {
             assertThat(sessions.restoreAndRotate(issued.rawToken(), CLIENT, PASSKEY).status())
                     .isEqualTo(RestoreStatus.RESTORED);
             clock.set(now.plus(AdminSessionService.ROTATION_GRACE).plusSeconds(1));
@@ -154,7 +160,8 @@ class SessionRevocationLockOrderTest {
 
     /** The detail of the audit row of a revocation of {@code familyId} by the server. */
     private static String detail(Revocation revocation, String familyId) {
-        return "SIGN_IN_CHANGED".equals(revocation.reason()) ? revocation.detail() + familyId : revocation.detail();
+        return revocation.reason() == AdminSessionRevocationReason.SIGN_IN_CHANGED
+                ? revocation.detail() + familyId : revocation.detail();
     }
 
     @ParameterizedTest(name = "{0}")
@@ -219,7 +226,7 @@ class SessionRevocationLockOrderTest {
 
         assertThat(outcome(revoking)).as(revocation.name()).isEqualTo(revocation.answer());
         assertThat(s.bean(AdminSessionRepository.class).findFamily(issued.familyId()).orElseThrow().revocationReason())
-                .isEqualTo("LOGOUT");
+                .isEqualTo(AdminSessionRevocationReason.LOGOUT);
         assertThat(audit(s, revocation.operation())).as(revocation.name()).hasSize(before);
         assertThat(auditCounter(s)).as("%s: its audit number is left unused", revocation.name()).isEqualTo(counter + 1);
     }
@@ -257,7 +264,7 @@ class SessionRevocationLockOrderTest {
         assertThat(heldWhileWaiting).as("the restore holds the family row while it waits for the audit counter")
                 .isFalse();
         FamilyRow family = s.bean(AdminSessionRepository.class).findFamily(issued.familyId()).orElseThrow();
-        assertThat(family.revocationReason()).isEqualTo("REUSE_DETECTED");
+        assertThat(family.revocationReason()).isEqualTo(AdminSessionRevocationReason.REUSE_DETECTED);
         assertThat(audit(s, "SESSION_COMPROMISE")).hasSize(before + 1).last().isEqualTo("reason=REUSE_DETECTED");
     }
 }

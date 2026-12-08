@@ -12,10 +12,17 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import org.veridger.database.time.UtcTime;
+import org.veridger.domain.rule.Channel;
+import org.veridger.domain.rule.CheckOutcome;
+import org.veridger.domain.rule.DeliverableTarget;
+import org.veridger.domain.rule.IssueStatus;
+import org.veridger.domain.rule.TaskState;
+import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.value.MaxRows;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -32,12 +39,12 @@ import org.springframework.stereotype.Repository;
 public class VerificationRepository {
 
     /** One record as it is stored. */
-    public record Stored(String id, String projectId, long verNo, String verdict, String methodSummary, String environment,
-            Instant performedAt, Instant recordedAt, String createdBy) {
+    public record Stored(String id, String projectId, long verNo, VerificationVerdict verdict, String methodSummary,
+            String environment, Instant performedAt, Instant recordedAt, String createdBy) {
     }
 
     /** One target of a record: {@code ISSUE}, {@code SPEC} or {@code TASK} and its id. */
-    public record Target(String entity, String id) {
+    public record Target(DeliverableTarget entity, String id) {
 
         public Target {
             column(entity);
@@ -45,7 +52,7 @@ public class VerificationRepository {
     }
 
     /** One check item of a record, numbered from 1 in the order it was given. */
-    public record Item(int no, String what, String how, String expected, String actual, String outcome) {
+    public record Item(int no, String what, String how, String expected, String actual, CheckOutcome outcome) {
     }
 
     /** The retraction of a record: the correction row that retracted it, why, by whom and when. */
@@ -53,17 +60,17 @@ public class VerificationRepository {
     }
 
     /** A completion without a passing verification, with the reason the author gave. */
-    public record Waiver(long historyId, String projectId, String targetEntity, String targetId, String toState, String reason,
-            String waivedBy, Instant waivedAt) {
+    public record Waiver(long historyId, String projectId, DeliverableTarget targetEntity, String targetId, String toState,
+            String reason, String waivedBy, Instant waivedAt) {
     }
 
     /** The latest record of a target that is not retracted. */
-    public record Latest(String id, String verdict, long verNo) {
+    public record Latest(String id, VerificationVerdict verdict, long verNo) {
     }
 
     /** One record of a target in short, with whether it is retracted and the counts of its items. */
-    public record Summary(String id, String verdict, Instant performedAt, Instant recordedAt, String createdBy,
-            boolean retracted, int items, int passed, int failed, int notApplicable) {
+    public record Summary(String id, VerificationVerdict verdict, Instant performedAt, Instant recordedAt,
+            String createdBy, boolean retracted, int items, int passed, int failed, int notApplicable) {
     }
 
     private static final String SUMMARY_SELECT = "SELECT v.id, v.verdict, v.performed_at, v.recorded_at, v.created_by, v.ver_no, "
@@ -87,16 +94,16 @@ public class VerificationRepository {
             + "v.recorded_at DESC, v.ver_no DESC, v.id DESC";
 
     /** The fixed statement that adds the target row of each target kind. */
-    private static final Map<String, String> TARGET_INSERTS = Map.of(
-            "ISSUE", "INSERT INTO verification_target (link_key, verification_id, issue_id) VALUES (:key, :ver, :target)",
-            "SPEC", "INSERT INTO verification_target (link_key, verification_id, spec_id) VALUES (:key, :ver, :target)",
-            "TASK", "INSERT INTO verification_target (link_key, verification_id, task_id) VALUES (:key, :ver, :target)");
+    private static final Map<DeliverableTarget, String> TARGET_INSERTS = Map.of(
+            DeliverableTarget.ISSUE, "INSERT INTO verification_target (link_key, verification_id, issue_id) VALUES (:key, :ver, :target)",
+            DeliverableTarget.SPEC, "INSERT INTO verification_target (link_key, verification_id, spec_id) VALUES (:key, :ver, :target)",
+            DeliverableTarget.TASK, "INSERT INTO verification_target (link_key, verification_id, task_id) VALUES (:key, :ver, :target)");
 
     /** The fixed statement that counts the target rows of one target of each target kind. */
-    private static final Map<String, String> TARGET_COUNTS = Map.of(
-            "ISSUE", "SELECT COUNT(*) FROM verification_target WHERE issue_id = :target",
-            "SPEC", "SELECT COUNT(*) FROM verification_target WHERE spec_id = :target",
-            "TASK", "SELECT COUNT(*) FROM verification_target WHERE task_id = :target");
+    private static final Map<DeliverableTarget, String> TARGET_COUNTS = Map.of(
+            DeliverableTarget.ISSUE, "SELECT COUNT(*) FROM verification_target WHERE issue_id = :target",
+            DeliverableTarget.SPEC, "SELECT COUNT(*) FROM verification_target WHERE spec_id = :target",
+            DeliverableTarget.TASK, "SELECT COUNT(*) FROM verification_target WHERE task_id = :target");
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
@@ -106,22 +113,20 @@ public class VerificationRepository {
         this.sqlBuilder = sqlBuilder;
     }
 
-    /** The column of a target kind; anything else is a programming error. */
-    static String column(String entity) {
-        if ("ISSUE".equals(entity)) {
-            return "issue_id";
+    /** The column of a target kind; null is a programming error. */
+    static String column(DeliverableTarget entity) {
+        if (entity == null) {
+            throw new IllegalArgumentException("not a verification target kind: null");
         }
-        if ("SPEC".equals(entity)) {
-            return "spec_id";
-        }
-        if ("TASK".equals(entity)) {
-            return "task_id";
-        }
-        throw new IllegalArgumentException("not a verification target kind: " + entity);
+        return switch (entity) {
+            case ISSUE -> "issue_id";
+            case SPEC -> "spec_id";
+            case TASK -> "task_id";
+        };
     }
 
-    /** The fixed statement of a target kind; a kind that is none of the three is refused as by {@link #column(String)}. */
-    private static String ofKind(Map<String, String> statements, String entity) {
+    /** The fixed statement of a target kind; null is refused as by {@link #column(DeliverableTarget)}. */
+    private static String ofKind(Map<DeliverableTarget, String> statements, DeliverableTarget entity) {
         column(entity);
         return statements.get(entity);
     }
@@ -132,7 +137,7 @@ public class VerificationRepository {
                 + "recorded_at, created_by) VALUES (:id, :project, :no, :verdict, :method, :environment, :performed, :recorded, "
                 + ":by)")
                 .param("id", record.id()).param("project", record.projectId()).param("no", record.verNo())
-                .param("verdict", record.verdict()).param("method", record.methodSummary())
+                .param("verdict", record.verdict().name()).param("method", record.methodSummary())
                 .param("environment", record.environment()).param("performed", UtcTime.toDb(record.performedAt()))
                 .param("recorded", UtcTime.toDb(record.recordedAt())).param("by", record.createdBy()).update();
         for (Target target : targets) {
@@ -144,7 +149,8 @@ public class VerificationRepository {
             jdbc.sql("INSERT INTO verification_item (verification_id, item_no, what_text, how_text, expected_text, actual_text, "
                     + "outcome) VALUES (:ver, :no, :what, :how, :expected, :actual, :outcome)")
                     .param("ver", record.id()).param("no", item.no()).param("what", item.what()).param("how", item.how())
-                    .param("expected", item.expected()).param("actual", item.actual()).param("outcome", item.outcome())
+                    .param("expected", item.expected()).param("actual", item.actual())
+                    .param("outcome", item.outcome().name())
                     .update();
         }
         for (String attachment : attachmentIds) {
@@ -167,7 +173,8 @@ public class VerificationRepository {
         jdbc.sql("INSERT INTO verification_waiver (history_id, project_id, target_entity, target_id, to_state, reason, waived_by, "
                 + "waived_at) VALUES (:history, :project, :entity, :target, :state, :reason, :by, :at)")
                 .param("history", waiver.historyId()).param("project", waiver.projectId())
-                .param("entity", waiver.targetEntity()).param("target", waiver.targetId()).param("state", waiver.toState())
+                .param("entity", waiver.targetEntity().name()).param("target", waiver.targetId())
+                .param("state", waiver.toState())
                 .param("reason", waiver.reason()).param("by", waiver.waivedBy()).param("at", UtcTime.toDb(waiver.waivedAt()))
                 .update();
     }
@@ -186,7 +193,8 @@ public class VerificationRepository {
         return jdbc.sql("SELECT item_no, what_text, how_text, expected_text, actual_text, outcome FROM verification_item "
                 + "WHERE verification_id = :id ORDER BY item_no").param("id", id)
                 .query((rs, n) -> new Item(rs.getInt("item_no"), rs.getString("what_text"), rs.getString("how_text"),
-                        rs.getString("expected_text"), rs.getString("actual_text"), rs.getString("outcome")))
+                        rs.getString("expected_text"), rs.getString("actual_text"),
+                        CheckOutcome.valueOf(rs.getString("outcome"))))
                 .list();
     }
 
@@ -204,7 +212,7 @@ public class VerificationRepository {
     }
 
     /** The latest record of a target that is not retracted (in global recording order across projects). */
-    public Optional<Latest> latestStanding(String entity, String targetId) {
+    public Optional<Latest> latestStanding(DeliverableTarget entity, String targetId) {
         return latestStanding(entity, targetId, List.of());
     }
 
@@ -212,7 +220,7 @@ public class VerificationRepository {
      * The latest record of a target that is neither persisted as retracted nor in {@code excludedIds} (records retracted
      * earlier in the same {@code ledger_batch} whose retraction row is flushed at the end of the batch).
      */
-    public Optional<Latest> latestStanding(String entity, String targetId, Collection<String> excludedIds) {
+    public Optional<Latest> latestStanding(DeliverableTarget entity, String targetId, Collection<String> excludedIds) {
         List<String> excluded = excludedIds == null ? List.of() : List.copyOf(excludedIds);
         StringBuilder sql = new StringBuilder(
                 "SELECT v.id, v.verdict, v.ver_no FROM verification v JOIN verification_target t ON t.verification_id = v.id "
@@ -227,7 +235,8 @@ public class VerificationRepository {
         if (!excluded.isEmpty()) {
             spec = spec.param("excluded", excluded);
         }
-        return spec.query((rs, n) -> new Latest(rs.getString("id"), rs.getString("verdict"), rs.getLong("ver_no"))).optional();
+        return spec.query((rs, n) -> new Latest(rs.getString("id"), VerificationVerdict.valueOf(rs.getString("verdict")),
+                rs.getLong("ver_no"))).optional();
     }
 
     /** Direct primary-key summary lookup of one record without scanning the target's history. */
@@ -239,7 +248,7 @@ public class VerificationRepository {
     }
 
     /** The newest records of a target, retracted ones included, newest first in global recording order. */
-    public List<Summary> recent(String entity, String targetId, MaxRows maxRows) {
+    public List<Summary> recent(DeliverableTarget entity, String targetId, MaxRows maxRows) {
         String sql = SUMMARY_COLUMNS + "t." + column(entity) + " = :target ORDER BY " + GLOBAL_ORDER;
         return jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count")).param("target", targetId)
                 .param("row_count", maxRows.value()).query((rs, n) -> summary(rs)).list();
@@ -257,18 +266,16 @@ public class VerificationRepository {
         Set<String> specIds = new LinkedHashSet<>();
         Set<String> taskIds = new LinkedHashSet<>();
         for (Target target : targets) {
-            if ("ISSUE".equals(target.entity())) {
-                issueIds.add(target.id());
-            } else if ("SPEC".equals(target.entity())) {
-                specIds.add(target.id());
-            } else {
-                taskIds.add(target.id());
+            switch (target.entity()) {
+                case ISSUE -> issueIds.add(target.id());
+                case SPEC -> specIds.add(target.id());
+                case TASK -> taskIds.add(target.id());
             }
         }
         Map<String, Summary> byId = new LinkedHashMap<>();
-        collectRecentByColumn("issue_id", issueIds, maxRows.value(), byId);
-        collectRecentByColumn("spec_id", specIds, maxRows.value(), byId);
-        collectRecentByColumn("task_id", taskIds, maxRows.value(), byId);
+        collectRecentByColumn(column(DeliverableTarget.ISSUE), issueIds, maxRows.value(), byId);
+        collectRecentByColumn(column(DeliverableTarget.SPEC), specIds, maxRows.value(), byId);
+        collectRecentByColumn(column(DeliverableTarget.TASK), taskIds, maxRows.value(), byId);
         return byId.values().stream()
                 .sorted(Comparator.comparing(Summary::recordedAt, Comparator.reverseOrder())
                         .thenComparing(Summary::id, Comparator.reverseOrder()))
@@ -294,16 +301,17 @@ public class VerificationRepository {
     }
 
     /** How many records a target has, retracted ones included. */
-    public long countFor(String entity, String targetId) {
+    public long countFor(DeliverableTarget entity, String targetId) {
         return jdbc.sql(ofKind(TARGET_COUNTS, entity))
                 .param("target", targetId).query(Long.class).single();
     }
 
     /** The waivers of a target, newest first. */
-    public List<Waiver> waivers(String entity, String targetId) {
+    public List<Waiver> waivers(DeliverableTarget entity, String targetId) {
+        Objects.requireNonNull(entity, "entity");
         return jdbc.sql("SELECT history_id, project_id, target_entity, target_id, to_state, reason, waived_by, waived_at "
                 + "FROM verification_waiver WHERE target_entity = :entity AND target_id = :target ORDER BY history_id DESC")
-                .param("entity", entity).param("target", targetId).query((rs, n) -> waiver(rs)).list();
+                .param("entity", entity.name()).param("target", targetId).query((rs, n) -> waiver(rs)).list();
     }
 
     /** The waiver of one completion, by its transition history row. */
@@ -317,13 +325,14 @@ public class VerificationRepository {
      * The history row of the last return of reported work by a reviewer (a {@code RESOLVED} issue back to {@code OPEN}, a
      * {@code COMPLETED} task back to {@code ACTIVE}), or empty when the work was never returned.
      */
-    public OptionalLong lastReturn(String entity, String targetId) {
-        String from = "ISSUE".equals(entity) ? "RESOLVED" : "COMPLETED";
-        String to = "ISSUE".equals(entity) ? "OPEN" : "ACTIVE";
+    public OptionalLong lastReturn(DeliverableTarget entity, String targetId) {
+        Objects.requireNonNull(entity, "entity");
+        String from = entity == DeliverableTarget.ISSUE ? IssueStatus.RESOLVED.name() : TaskState.COMPLETED.name();
+        String to = entity == DeliverableTarget.ISSUE ? IssueStatus.OPEN.name() : TaskState.ACTIVE.name();
         Optional<Long> id = jdbc.sql("SELECT MAX(id) FROM history WHERE entity = :entity AND entity_id = :target AND op = 'TRANSITION' "
                 + "AND from_state = :from AND to_state = :to AND login = :login AND source_ref IS NULL")
-                .param("entity", entity).param("target", targetId).param("from", from).param("to", to)
-                .param("login", "ledger_reviewer").query(Long.class).optional();
+                .param("entity", entity.name()).param("target", targetId).param("from", from).param("to", to)
+                .param("login", Channel.REVIEWER.login()).query(Long.class).optional();
         return id.map(OptionalLong::of).orElseGet(OptionalLong::empty);
     }
 
@@ -352,7 +361,8 @@ public class VerificationRepository {
     }
 
     private static Stored stored(ResultSet rs) throws SQLException {
-        return new Stored(rs.getString("id"), rs.getString("project_id"), rs.getLong("ver_no"), rs.getString("verdict"),
+        return new Stored(rs.getString("id"), rs.getString("project_id"), rs.getLong("ver_no"),
+                VerificationVerdict.valueOf(rs.getString("verdict")),
                 rs.getString("method_summary"), rs.getString("environment"), UtcTime.read(rs, "performed_at"),
                 UtcTime.read(rs, "recorded_at"), rs.getString("created_by"));
     }
@@ -360,20 +370,23 @@ public class VerificationRepository {
     static Target target(ResultSet rs) throws SQLException {
         String issue = rs.getString("issue_id");
         if (issue != null) {
-            return new Target("ISSUE", issue);
+            return new Target(DeliverableTarget.ISSUE, issue);
         }
         String spec = rs.getString("spec_id");
-        return spec != null ? new Target("SPEC", spec) : new Target("TASK", rs.getString("task_id"));
+        return spec != null ? new Target(DeliverableTarget.SPEC, spec)
+                : new Target(DeliverableTarget.TASK, rs.getString("task_id"));
     }
 
     static Summary summary(ResultSet rs) throws SQLException {
-        return new Summary(rs.getString("id"), rs.getString("verdict"), UtcTime.read(rs, "performed_at"),
+        return new Summary(rs.getString("id"), VerificationVerdict.valueOf(rs.getString("verdict")),
+                UtcTime.read(rs, "performed_at"),
                 UtcTime.read(rs, "recorded_at"), rs.getString("created_by"), rs.getLong("retracted") > 0,
                 rs.getInt("items"), rs.getInt("passed"), rs.getInt("failed"), rs.getInt("na"));
     }
 
     static Waiver waiver(ResultSet rs) throws SQLException {
-        return new Waiver(rs.getLong("history_id"), rs.getString("project_id"), rs.getString("target_entity"),
+        return new Waiver(rs.getLong("history_id"), rs.getString("project_id"),
+                DeliverableTarget.valueOf(rs.getString("target_entity")),
                 rs.getString("target_id"), rs.getString("to_state"), rs.getString("reason"), rs.getString("waived_by"),
                 UtcTime.read(rs, "waived_at"));
     }

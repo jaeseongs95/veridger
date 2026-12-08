@@ -21,6 +21,7 @@ import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.session.SessionSignIn;
 import org.veridger.application.admin.AdminSessionService.SignInBinding;
+import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.value.Sha256;
 
 /**
@@ -55,24 +56,25 @@ class SessionSignInTest {
     @DisplayName("I0230-04: a passkey sign-in has no digest; a token sign-in has a digest that holds neither the token nor its plain SHA-256 and changes with the token; an OpenID Connect sign-in has a digest that ignores the case and the surrounding blanks of the address and changes with the address or the issuer; a missing credential gives no digest; a family of another sign-in gets no digest")
     void bindingFollowsTheConfiguredCredential() {
         SessionSignIn passkey = new SessionSignIn(properties(SignInMethod.PASSKEY, ISSUER, EMAIL), NO_SALT);
-        assertThat(passkey.configured()).isEqualTo(new SignInBinding("PASSKEY", null));
+        assertThat(passkey.configured()).isEqualTo(new SignInBinding(AdminSignInMethod.PASSKEY, null));
         assertThat(new SessionSignIn(properties(null, null, null), NO_SALT).configured().method())
-                .as("no choice is the passkey sign-in").isEqualTo("PASSKEY");
-        assertThat(passkey.forSignIn("TOKEN")).isEqualTo(new SignInBinding("TOKEN", null));
+                .as("no choice is the passkey sign-in").isEqualTo(AdminSignInMethod.PASSKEY);
+        assertThat(passkey.forSignIn(AdminSignInMethod.TOKEN)).isEqualTo(new SignInBinding(AdminSignInMethod.TOKEN, null));
 
         SignInBinding token = new SessionSignIn(properties(SignInMethod.TOKEN, null, null), () -> SALT).configured();
-        assertThat(token.method()).isEqualTo("TOKEN");
+        assertThat(token.method()).isEqualTo(AdminSignInMethod.TOKEN);
         assertThat(token.credential()).doesNotContain(TOKEN).doesNotContain(Sha256.ofText(TOKEN).hex());
         assertThat(SessionSignIn.bindingOf(SignInMethod.TOKEN, TOKEN, null, null, SALT)).isEqualTo(token);
         assertThat(SessionSignIn.bindingOf(SignInMethod.TOKEN, "another-token-of-sixteen", null, null, SALT).credential())
                 .isNotEqualTo(token.credential());
         assertThat(SessionSignIn.bindingOf(SignInMethod.TOKEN, " ", null, null, SALT).credential()).isNull();
         SessionSignIn tokenSignIn = new SessionSignIn(properties(SignInMethod.TOKEN, null, null), () -> SALT);
-        assertThat(tokenSignIn.forSignIn("TOKEN")).isEqualTo(token);
-        assertThat(tokenSignIn.forSignIn("OIDC")).isEqualTo(new SignInBinding("OIDC", null));
+        assertThat(tokenSignIn.forSignIn(AdminSignInMethod.TOKEN)).isEqualTo(token);
+        assertThat(tokenSignIn.forSignIn(AdminSignInMethod.OIDC))
+                .isEqualTo(new SignInBinding(AdminSignInMethod.OIDC, null));
 
         SignInBinding oidc = new SessionSignIn(properties(SignInMethod.OIDC, ISSUER, EMAIL), NO_SALT).configured();
-        assertThat(oidc.method()).isEqualTo("OIDC");
+        assertThat(oidc.method()).isEqualTo(AdminSignInMethod.OIDC);
         assertThat(oidc.credential()).matches("sha256\\$[0-9a-f]{64}").doesNotContain("owner");
         assertThat(SessionSignIn.bindingOf(SignInMethod.OIDC, "other-token-of-sixteen", " " + ISSUER + " ",
                 " Owner@Example.TEST ", "ff".repeat(16)))
@@ -123,7 +125,7 @@ class SessionSignInTest {
         });
         assertThat(asked).hasValue(0);
         SignInBinding first = token.configured();
-        assertThat(token.forSignIn("TOKEN")).isSameAs(first);
+        assertThat(token.forSignIn(AdminSignInMethod.TOKEN)).isSameAs(first);
         assertThat(token.configured()).isSameAs(first);
         assertThat(asked).as("the derivation runs once").hasValue(1);
 
@@ -131,9 +133,9 @@ class SessionSignInTest {
                 new SessionSignIn(properties(SignInMethod.OIDC, ISSUER, EMAIL), NO_SALT),
                 new SessionSignIn(properties(SignInMethod.TOKEN, null, null, null), NO_SALT))) {
             other.configured();
-            other.forSignIn("TOKEN");
+            other.forSignIn(AdminSignInMethod.TOKEN);
         }
         assertThat(new SessionSignIn(properties(SignInMethod.TOKEN, null, null, null), NO_SALT).configured())
-                .isEqualTo(new SignInBinding("TOKEN", null));
+                .isEqualTo(new SignInBinding(AdminSignInMethod.TOKEN, null));
     }
 }

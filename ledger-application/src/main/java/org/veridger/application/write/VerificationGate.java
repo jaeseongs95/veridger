@@ -12,6 +12,7 @@ import java.util.OptionalLong;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
+import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.LifecycleState;
@@ -73,16 +74,16 @@ public class VerificationGate {
 
     private Status status(HistoryEntity entity, String id, ProjectId project, WriteContext ctx) {
         boolean required = verifications.verifyRequired(project.value());
-        String kind = entity.name();
+        DeliverableTarget kind = DeliverableTarget.of(entity);
         Optional<VerificationRepository.Latest> inBatch = ctx == null
                 ? Optional.empty()
                 : ctx.latestBatchVerification(kind, id);
         if (inBatch.isPresent()) {
             VerificationRepository.Latest found = inBatch.orElseThrow();
-            if (Objects.equals(VerificationVerdict.FAIL.name(), found.verdict())) {
-                return new Status(required, VerificationGap.LATEST_FAILED, found.id(), found.verdict());
+            if (found.verdict() == VerificationVerdict.FAIL) {
+                return new Status(required, VerificationGap.LATEST_FAILED, found.id(), found.verdict().name());
             }
-            return new Status(required, null, found.id(), found.verdict());
+            return new Status(required, null, found.id(), found.verdict().name());
         }
         Optional<VerificationRepository.Latest> latest = ctx == null
                 ? verifications.latestStanding(kind, id)
@@ -91,17 +92,17 @@ public class VerificationGate {
             return new Status(required, VerificationGap.NONE, null, null);
         }
         VerificationRepository.Latest found = latest.orElseThrow();
-        if (Objects.equals(VerificationVerdict.FAIL.name(), found.verdict())) {
-            return new Status(required, VerificationGap.LATEST_FAILED, found.id(), found.verdict());
+        if (found.verdict() == VerificationVerdict.FAIL) {
+            return new Status(required, VerificationGap.LATEST_FAILED, found.id(), found.verdict().name());
         }
         OptionalLong returned = verifications.lastReturn(kind, id);
         if (returned.isPresent()) {
             OptionalLong created = verifications.creation(found.id());
             if (created.isPresent() && created.getAsLong() < returned.getAsLong()) {
-                return new Status(required, VerificationGap.STALE_AFTER_RETURN, found.id(), found.verdict());
+                return new Status(required, VerificationGap.STALE_AFTER_RETURN, found.id(), found.verdict().name());
             }
         }
-        return new Status(required, null, found.id(), found.verdict());
+        return new Status(required, null, found.id(), found.verdict().name());
     }
 
     /**
@@ -153,11 +154,12 @@ public class VerificationGate {
             String reason) {
         java.time.Instant now = clock.instant();
         String by = ctx.author().value();
+        DeliverableTarget kind = DeliverableTarget.of(entity);
         if (ctx.isBatched()) {
             ctx.batch().afterHistory(historyId, realId -> verifications.insertWaiver(new VerificationRepository.Waiver(realId,
-                    project.value(), entity.name(), id, toState, reason, by, now)));
+                    project.value(), kind, id, toState, reason, by, now)));
         } else {
-            verifications.insertWaiver(new VerificationRepository.Waiver(historyId, project.value(), entity.name(), id, toState,
+            verifications.insertWaiver(new VerificationRepository.Waiver(historyId, project.value(), kind, id, toState,
                     reason, by, now));
         }
     }
