@@ -51,14 +51,16 @@
   </section>
 
   <section class="card oauth-status" aria-labelledby="oauth-status-heading">
-    <h2 id="oauth-status-heading" th:text="#{oauth.status.title}">Status</h2>
-    <dl class="facts oauth-status-facts">
-      <dt th:text="#{oauth.status.adminWeb}">OAuth of the admin web</dt>
-      <dd>
+    <div class="oauth-status-head">
+      <h2 id="oauth-status-heading" th:text="#{oauth.status.title}">Status</h2>
+      <span class="oauth-status-state">
+        <span class="sr-only" th:text="#{oauth.status.adminWeb}">OAuth of the admin web</span>
         <span th:if="${oauthEnabled}" class="badge badge-ACTIVE" th:text="#{oauth.status.on}">On</span>
         <span th:unless="${oauthEnabled}" class="badge" th:text="#{oauth.status.off}">Off</span>
         <code th:text="${enabledSetting + '=' + oauthEnabled}">ledger.admin.oauth.enabled=false</code>
-      </dd>
+      </span>
+    </div>
+    <dl class="facts oauth-status-facts">
       <dt th:text="#{oauth.resource.label}">Protected MCP resource</dt>
       <dd><code th:text="${mcpResourceUrl}">http://127.0.0.1:8765/mcp</code> <span class="muted">(<code th:text="${resourceSetting}">ledger.admin.oauth.mcp-resource-url</code>)</span></dd>
       <dt th:text="#{oauth.status.mcpServer}">OAuth of the MCP server</dt>
@@ -72,21 +74,25 @@
         </details>
       </dd>
     </dl>
-    <div th:unless="${oauthEnabled}" class="oauth-enable-steps">
-      <h3 th:text="#{oauth.enable.title}">How to switch OAuth on</h3>
-      <ol>
-        <li th:text="#{oauth.enable.step1}">Switch on the OAuth server of the MCP server (ledger.mcp.oauth.*).</li>
-        <li th:text="#{oauth.enable.step2}">Set ledger.admin.oauth.enabled=true and ledger.admin.oauth.mcp-resource-url for the admin web.</li>
-        <li th:text="#{oauth.enable.step3}">Restart both processes.</li>
-      </ol>
-      <p class="hint" th:text="#{oauth.enable.docs}">The guide: docs/remote-mcp-clients.md.</p>
-      <p class="alert alert-info" role="note" th:text="#{oauth.enable.preRegister}">You can register clients now; they can connect once OAuth is on.</p>
+    <div th:unless="${oauthEnabled}" class="oauth-off-panel">
+      <p class="alert alert-info oauth-preregister-note" role="note" th:text="#{oauth.enable.preRegister}">You can register clients now; they can connect once OAuth is on.</p>
+      <details class="disclosure oauth-enable-fold">
+        <summary th:text="#{oauth.enable.title}">How to switch OAuth on</summary>
+        <div class="oauth-enable-steps">
+          <ol>
+            <li th:text="#{oauth.enable.step1}">Switch on the OAuth server of the MCP server (ledger.mcp.oauth.*).</li>
+            <li th:text="#{oauth.enable.step2}">Set ledger.admin.oauth.enabled=true and ledger.admin.oauth.mcp-resource-url for the admin web.</li>
+            <li th:text="#{oauth.enable.step3}">Restart both processes.</li>
+          </ol>
+          <p class="hint" th:text="#{oauth.enable.docs}">The guide: docs/remote-mcp-clients.md.</p>
+        </div>
+      </details>
     </div>
   </section>
 
   <nav class="oauth-sections" th:attr="aria-label=#{oauth.sections}">
-    <a href="#oauth-clients-heading" th:text="#{oauth.sections.clients(${clientTotal})}">Clients (2)</a>
-    <a href="#oauth-families-heading" th:text="#{oauth.sections.connections(${familyTotal})}">Connections (0)</a>
+    <a class="oauth-section-pill" href="#oauth-clients-heading" th:text="#{oauth.sections.clients(${clientTotal})}">Clients (2)</a>
+    <a class="oauth-section-pill" href="#oauth-families-heading" th:text="#{oauth.sections.connections(${familyTotal})}">Connections (0)</a>
   </nav>
 
   <form method="get" th:action="@{/oauth}" class="filters oauth-filters" th:attr="aria-label=#{oauth.filter.label}">
@@ -116,8 +122,10 @@
   </form>
 
   <section class="oauth-list" aria-labelledby="oauth-clients-heading">
-    <h2 id="oauth-clients-heading" tabindex="-1" th:text="#{oauth.clients.title}">Registered clients</h2>
-    <p class="results-count" th:text="#{oauth.clients.count(${liveClientCount}, ${clientTotal})}">0 active of 0</p>
+    <div class="oauth-list-head">
+      <h2 id="oauth-clients-heading" tabindex="-1" th:text="#{oauth.clients.title}">Registered clients</h2>
+      <p class="results-count" th:text="#{oauth.clients.count(${liveClientCount}, ${clientTotal})}">0 active of 0</p>
+    </div>
     <div th:if="${#lists.isEmpty(clients)}" class="empty-state">
       <p class="empty-state-title" th:text="${clientTotal == 0} ? #{oauth.clients.none} : #{oauth.clients.noneLive}">No OAuth clients have been registered yet.</p>
       <button th:if="${clientTotal == 0}" type="button" data-modal-open="modal-register-client" th:text="#{oauth.register.open}">+ Register client</button>
@@ -170,12 +178,16 @@
         </tbody>
       </table>
     </div>
-    <nav th:replace="~{fragments :: pager(${clientPaging})}"></nav>
+    <th:block th:if="${!#lists.isEmpty(clients) or clientPaging.hasPrevious() or clientPaging.hasNext()}">
+      <nav th:replace="~{fragments :: pager(${clientPaging})}"></nav>
+    </th:block>
   </section>
 
   <section class="oauth-list" aria-labelledby="oauth-families-heading">
-    <h2 id="oauth-families-heading" tabindex="-1" th:text="#{oauth.families.title}">Connections (token families)</h2>
-    <p class="results-count" th:text="#{oauth.families.count(${liveFamilyCount}, ${familyTotal})}">0 active of 0</p>
+    <div class="oauth-list-head">
+      <h2 id="oauth-families-heading" tabindex="-1" th:text="#{oauth.families.title}">Connections (token families)</h2>
+      <p class="results-count" th:text="#{oauth.families.count(${liveFamilyCount}, ${familyTotal})}">0 active of 0</p>
+    </div>
     <div th:if="${#lists.isEmpty(families)}" class="empty-state">
       <p class="empty-state-title" th:text="${familyTotal == 0} ? #{oauth.families.none} : #{oauth.families.noneLive}">No connection has been approved yet.</p>
       <p th:if="${familyTotal == 0}" class="hint" th:text="#{oauth.families.noneHelp}">A client connects once the owner approves it; see docs/remote-mcp-clients.md.</p>
@@ -230,7 +242,9 @@
         </tbody>
       </table>
     </div>
-    <nav th:replace="~{fragments :: pager(${connectionPaging})}"></nav>
+    <th:block th:if="${!#lists.isEmpty(families) or connectionPaging.hasPrevious() or connectionPaging.hasNext()}">
+      <nav th:replace="~{fragments :: pager(${connectionPaging})}"></nav>
+    </th:block>
   </section>
 
   <dialog id="modal-register-client" class="modal-dialog modal-dialog-wide"

@@ -51,8 +51,9 @@
           <th scope="col" th:text="#{col.id}">ID</th>
           <th scope="col" th:text="#{projects.name}">Project name</th>
           <th scope="col" th:text="#{projects.status}">Usage status</th>
+          <th scope="col" th:text="#{projects.verifyColumn}">Verification</th>
           <th scope="col" th:text="#{projects.description}">Project description</th>
-          <th scope="col" th:text="#{projects.open}">Quick links</th>
+          <th scope="col" th:text="#{projects.actions}">Actions</th>
         </tr>
       </thead>
       <tbody id="project-rows">
@@ -77,6 +78,8 @@
                       th:text="${p.active()} ? #{projects.active} : #{projects.inactive}">Active</span>
               </button>
             </form>
+          </td>
+          <td class="project-verify-cell">
             <form method="post" th:action="@{/projects/verification}" class="project-active-form project-verify-form"
                   th:with="required=${!verificationOff.contains(p.id())}">
               <input type="hidden" name="id" th:value="${p.id()}">
@@ -86,7 +89,8 @@
                 <span th:class="'toggle-track toggle-track-sm' + (${required} ? ' is-on' : '')" aria-hidden="true">
                   <span class="toggle-thumb"></span>
                 </span>
-                <span class="hint" th:text="#{projects.verifyRequired}">Require a verification record</span>
+                <span th:class="${required} ? 'badge badge-PASS' : 'badge badge-INACTIVE'"
+                      th:text="${required} ? #{projects.verifyOn} : #{projects.verifyOff}">Required</span>
               </button>
             </form>
           </td>
