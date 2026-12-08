@@ -1194,6 +1194,77 @@ function initializeAdminPage() {
   }
   const verificationRefused = document.getElementById("status-verification-refused");
   if (verificationRefused) { verificationRefused.focus(); }
+
+  // System updates: immediate feedback on submit and lightweight status polling while staging or awaiting host updater.
+  const applyUpdateForm = document.getElementById("apply-update-form");
+  if (applyUpdateForm) {
+    applyUpdateForm.addEventListener("submit", (event) => {
+      if (applyUpdateForm.dataset.submitting === "true") {
+        event.preventDefault();
+        return;
+      }
+      applyUpdateForm.dataset.submitting = "true";
+      const submitBtn = applyUpdateForm.querySelector('button[type="submit"]');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        if (submitBtn.dataset.busyText) { submitBtn.textContent = submitBtn.dataset.busyText; }
+      }
+      const dialog = applyUpdateForm.closest("dialog");
+      if (dialog) {
+        dialog.querySelectorAll("[data-modal-close]").forEach((btn) => { btn.disabled = true; });
+        const statusEl = dialog.querySelector("[data-update-modal-status]");
+        if (statusEl && applyUpdateForm.dataset.submittingStatus) {
+          statusEl.textContent = applyUpdateForm.dataset.submittingStatus;
+          statusEl.hidden = false;
+        }
+      }
+    }, { capture: true, signal: pageListeners.signal });
+  }
+
+  const updateCard = document.querySelector("[data-update-status-url]");
+  if (updateCard) {
+    const initialState = updateCard.dataset.updateState || "";
+    const initialVersion = updateCard.dataset.updateVersion || "";
+    if (initialState === "STAGING" || initialState === "PENDING") {
+      const statusUrl = updateCard.dataset.updateStatusUrl;
+      const progressText = updateCard.querySelector("[data-update-progress] p");
+      const pollAbort = new AbortController();
+      let timerId = 0;
+      const stopPoll = () => {
+        if (timerId) { window.clearTimeout(timerId); timerId = 0; }
+        pollAbort.abort();
+      };
+      document.addEventListener("veridger:before-page", stopPoll, { once: true, signal: pageListeners.signal });
+      const poll = async () => {
+        if (pollAbort.signal.aborted) { return; }
+        try {
+          const res = await fetch(statusUrl, {
+            cache: "no-store",
+            headers: { Accept: "application/json" },
+            signal: pollAbort.signal
+          });
+          if (res.ok) {
+            const snap = await res.json();
+            if (snap.state !== initialState || (snap.currentVersion && snap.currentVersion !== initialVersion)) {
+              window.location.reload();
+              return;
+            }
+          } else if (res.status >= 500 && progressText && updateCard.dataset.updateRestarting) {
+            progressText.textContent = updateCard.dataset.updateRestarting;
+          }
+        } catch (err) {
+          if (pollAbort.signal.aborted) { return; }
+          if (progressText && updateCard.dataset.updateRestarting) {
+            progressText.textContent = updateCard.dataset.updateRestarting;
+          }
+        }
+        if (!pollAbort.signal.aborted) {
+          timerId = window.setTimeout(poll, 2000);
+        }
+      };
+      timerId = window.setTimeout(poll, 2000);
+    }
+  }
 }
 
 function initializeMilestoneFilter(source) {

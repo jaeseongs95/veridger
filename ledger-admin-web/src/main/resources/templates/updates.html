@@ -17,6 +17,8 @@
   </div>
 
   <p th:if="${updateErrorKey != null}" class="alert alert-danger" role="alert" th:text="#{${updateErrorKey}}">Update failed.</p>
+  <p th:if="${updateErrorKey == null and update.stagingErrorKey() != null and !update.stagingErrorKey().isEmpty()}"
+     class="alert alert-danger" role="alert" th:text="#{${update.stagingErrorKey()}}">Update failed.</p>
 
   <section class="card" aria-labelledby="update-version-title">
     <div class="card-header">
@@ -57,17 +59,25 @@
        th:text="#{updates.disabled.help}">Self-update checks are disabled in configuration (ledger.admin.update.enabled=false).</p>
   </section>
 
-  <section class="card" aria-labelledby="update-queue-title">
+  <section class="card" aria-labelledby="update-queue-title"
+           th:attr="data-update-status-url=@{/updates/status},data-update-state=${update.queueStatus().state().name()},data-update-version=${update.currentVersion()},data-update-restarting=#{updates.poll.restarting}">
     <div class="card-header">
       <h2 id="update-queue-title" th:text="#{updates.section.hostUpdater}">Host updater status</h2>
-      <span class="badge badge-neutral" th:text="#{'updates.queue.' + ${update.queueStatus().state()}}">Idle</span>
+      <span class="badge"
+            th:classappend="${update.queueStatus().state().name() == 'STAGING' or update.queueStatus().state().name() == 'PENDING'} ? ' badge-OPEN' : (${update.queueStatus().state().name() == 'FAILED' or update.queueStatus().state().name() == 'ROLLED_BACK' or update.queueStatus().state().name() == 'RECOVERY_REQUIRED'} ? ' badge-DISPUTED' : ' badge-neutral')"
+            th:text="#{'updates.queue.' + ${update.queueStatus().state()}}">Idle</span>
     </div>
 
     <p class="hint" th:text="#{updates.hostUpdater.explain}">The admin web verifies SHA256SUMS and stages JARs without elevated privileges. The host updater unit replaces the JARs, restarts both services, checks /healthz, and rolls back automatically on failure.</p>
 
+    <div th:if="${update.queueStatus().state().name() == 'STAGING' or update.queueStatus().state().name() == 'PENDING'}"
+         class="alert alert-info" role="status" aria-live="polite" data-update-progress>
+      <p th:text="${update.queueStatus().state().name() == 'STAGING'} ? #{updates.staging.help} : #{updates.pending.help}">Downloading and verifying the release in the background. This page refreshes automatically.</p>
+    </div>
+
     <dl class="facts" th:if="${update.queueStatus().state().name() != 'IDLE'}">
-      <dt th:text="#{updates.queue.target}">Target version</dt>
-      <dd class="code" th:text="${update.queueStatus().targetVersion()}">4.1.1</dd>
+      <dt th:if="${!update.queueStatus().targetVersion().isEmpty()}" th:text="#{updates.queue.target}">Target version</dt>
+      <dd th:if="${!update.queueStatus().targetVersion().isEmpty()}" class="code" th:text="${update.queueStatus().targetVersion()}">4.1.1</dd>
       <dt th:if="${!update.queueStatus().updatedAt().isEmpty()}" th:text="#{updates.queue.at}">Timestamp</dt>
       <dd th:if="${!update.queueStatus().updatedAt().isEmpty()}" class="num"><time th:replace="~{fragments :: time(${update.queueStatus().updatedAt()})}">2026-11-26T00:00:00Z</time></dd>
       <dt th:if="${!update.queueStatus().detail().isEmpty()}" th:text="#{updates.queue.detail}">Detail</dt>
@@ -96,12 +106,14 @@
           <dd class="code" th:text="${update.latestVersion()}">4.1.1</dd>
         </dl>
       </div>
-      <form id="apply-update-form" method="post" th:action="@{/updates/apply}" class="form-wide">
+      <p class="alert alert-info modal-status" data-update-modal-status role="status" aria-live="polite" hidden></p>
+      <form id="apply-update-form" method="post" th:action="@{/updates/apply}" class="form-wide"
+            th:attr="data-submitting-status=#{updates.modal.submittingStatus}">
         <div class="modal-footer">
           <span class="muted"></span>
           <div class="modal-footer-actions">
             <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
-            <button type="submit" th:text="#{updates.modal.submit}">Verify &amp; update</button>
+            <button type="submit" th:attr="data-busy-text=#{updates.modal.submitting}" th:text="#{updates.modal.submit}">Verify &amp; update</button>
           </div>
         </div>
       </form>
