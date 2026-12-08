@@ -24,6 +24,7 @@ import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueCaseRepository;
+import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.model.IssueCase;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.HistoryEntity;
@@ -66,6 +67,10 @@ final class BatchBuffer {
     private record PendingReceipt(boolean replayed, OperationKey operationKey, AuthorId author, WriteResult result) {
     }
 
+    private record RecordedVerification(String id, String verdict, long verNo,
+            List<VerificationRepository.Target> targets) {
+    }
+
     private final Set<ProjectId> pinnedProjects;
     private final Set<IssueId> pinnedIssues;
     private final Set<SpecId> pinnedSpecs;
@@ -78,6 +83,7 @@ final class BatchBuffer {
     private final List<PendingReceipt> pendingReceipts = new ArrayList<>();
     private final List<Map.Entry<Long, LongConsumer>> afterHistory = new ArrayList<>();
     private final Set<String> retractions = new HashSet<>();
+    private final List<RecordedVerification> recordedVerifications = new ArrayList<>();
 
     BatchBuffer(Set<ProjectId> pinnedProjects, Set<IssueId> pinnedIssues, Set<SpecId> pinnedSpecs,
             Set<TaskId> pinnedTasks, Set<CriterionId> pinnedCriteria, Set<Target> authorizedGrants,
@@ -180,6 +186,32 @@ final class BatchBuffer {
     /** Whether the batch retracts the verification record {@code id} for the first time (its retraction row is written last). */
     boolean claimRetraction(String id) {
         return retractions.add(id);
+    }
+
+    /** Verification record ids retracted earlier in this batch (not yet persisted to {@code verification_retraction}). */
+    Set<String> retractedVerifications() {
+        return retractions.isEmpty() ? Set.of() : Set.copyOf(retractions);
+    }
+
+    /** Records a verification created inside this batch in operation order so later gate checks honor its exact sequence. */
+    void recordVerification(String id, String verdict, long verNo, List<VerificationRepository.Target> targets) {
+        recordedVerifications.add(new RecordedVerification(id, verdict, verNo, List.copyOf(targets)));
+    }
+
+    /** The latest non-retracted verification recorded for {@code (entity, targetId)} earlier in this batch, or empty if none. */
+    Optional<VerificationRepository.Latest> latestRecordedVerification(String entity, String targetId) {
+        for (int i = recordedVerifications.size() - 1; i >= 0; i--) {
+            RecordedVerification rec = recordedVerifications.get(i);
+            if (retractions.contains(rec.id())) {
+                continue;
+            }
+            for (VerificationRepository.Target target : rec.targets()) {
+                if (Objects.equals(target.entity(), entity) && Objects.equals(target.id(), targetId)) {
+                    return Optional.of(new VerificationRepository.Latest(rec.id(), rec.verdict(), rec.verNo()));
+                }
+            }
+        }
+        return Optional.empty();
     }
 
     void recordReplayed(WriteResult result) {

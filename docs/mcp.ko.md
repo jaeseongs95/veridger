@@ -256,7 +256,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 
 - 기록을 결정하면(`ACCEPTED` 또는 `REJECTED`) 서버 시각이 `decided_at`으로 남습니다.
 - 결정을 바꾸려면 새 기록을 `supersedes=[<old IDs>]`로 승인하거나, 이전 기록을 `superseded_by=<accepted ID>`로 `SUPERSEDED`로 옮깁니다. 어느 호출이든 두 기록과 그 이력을 한 트랜잭션에서 씁니다. 같은 프로젝트의 `ACCEPTED` 기록만, `ACCEPTED` 기록으로만 대체할 수 있습니다. 이미 대체된 기록은 `ADR_NOT_ACCEPTED`로 거절되므로, 기록은 한 번만 대체되고 체인이 스스로 닫히지 않습니다.
-- 같은 프로젝트의 이슈·명세·작업, 그리고 마일스톤(`kind`가 `milestone`, `id`는 마일스톤 이름) 연결은 상태와 무관하게 추가하거나 `remove=true`로 제거할 수 있습니다.
+- 같은 프로젝트의 이슈·명세·작업, 그리고 마일스톤(`kind`가 `milestone`, `id`는 `milestone_id` 또는 마일스톤 이름) 연결은 상태와 무관하게 추가하거나 `remove=true`로 제거할 수 있습니다.
 - 소유자는 관리 웹에서도 기록을 승인·반려·폐기할 수 있습니다. 기록 작성과 대체는 에이전트가 합니다.
 - `ledger_get`, `ledger_search`(`kinds=["adr"]`), `ledger_history`(기록은 `entity=adr`, 연결은 `adr_link`)가 기록을 포함합니다.
 - `ledger_correct`로 기록이나 그 연결의 이력 행에 오류를 표시하려면 기록이 속한 프로젝트의 `adr_update`가 필요합니다. 기록 자체는 바뀌지 않습니다.

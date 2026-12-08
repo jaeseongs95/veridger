@@ -8,7 +8,8 @@ import org.veridger.application.write.AdrSaveCommand;
 
 /**
  * One link of {@code ledger_adr_save} on the wire: {@code kind} is {@code issue}, {@code spec}, {@code task} or
- * {@code milestone}, {@code id} the id of the record or the name of the milestone, and {@code remove} removes the link.
+ * {@code milestone}, {@code id} is the record id or (for {@code milestone}) the {@code milestone_id} or milestone name,
+ * and {@code remove} removes the link.
  */
 public record AdrLink(@JsonProperty("kind") String kind, @JsonProperty("id") String id,
         @JsonProperty("remove") Boolean remove) {

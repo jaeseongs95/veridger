@@ -71,6 +71,15 @@ public class VerificationRepository {
             + "(SELECT COUNT(*) FROM verification_item i WHERE i.verification_id = v.id AND i.outcome = 'NA') AS na "
             + "FROM verification v JOIN verification_target t ON t.verification_id = v.id WHERE ";
 
+    /**
+     * Global recording order across projects: the creation history row id is monotonic across every project even when a
+     * free-text task or specification moves to another project whose {@code ver_no} counter is lower; an unflushed row in
+     * the current batch has no creation history row yet and sorts newest.
+     */
+    private static final String GLOBAL_ORDER = "COALESCE((SELECT MIN(h.id) FROM history h "
+            + "WHERE h.entity = 'VERIFICATION' AND h.entity_id = v.id AND h.op = 'CREATE'), 9223372036854775807) DESC, "
+            + "v.recorded_at DESC, v.ver_no DESC, v.id DESC";
+
     /** The fixed statement that adds the target row of each target kind. */
     private static final Map<String, String> TARGET_INSERTS = Map.of(
             "ISSUE", "INSERT INTO verification_target (link_key, verification_id, issue_id) VALUES (:key, :ver, :target)",
@@ -188,18 +197,36 @@ public class VerificationRepository {
                 .optional();
     }
 
-    /** The latest record of a target that is not retracted (the highest number of the project). */
+    /** The latest record of a target that is not retracted (in global recording order across projects). */
     public Optional<Latest> latestStanding(String entity, String targetId) {
-        String sql = "SELECT v.id, v.verdict, v.ver_no FROM verification v JOIN verification_target t ON t.verification_id = v.id "
-                + "WHERE t." + column(entity) + " = :target AND NOT EXISTS (SELECT 1 FROM verification_retraction r "
-                + "WHERE r.verification_id = v.id) ORDER BY v.ver_no DESC";
-        return jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count")).param("target", targetId).param("row_count", 1)
-                .query((rs, n) -> new Latest(rs.getString("id"), rs.getString("verdict"), rs.getLong("ver_no"))).optional();
+        return latestStanding(entity, targetId, List.of());
     }
 
-    /** The newest records of a target, retracted ones included, newest first. */
+    /**
+     * The latest record of a target that is neither persisted as retracted nor in {@code excludedIds} (records retracted
+     * earlier in the same {@code ledger_batch} whose retraction row is flushed at the end of the batch).
+     */
+    public Optional<Latest> latestStanding(String entity, String targetId, Collection<String> excludedIds) {
+        List<String> excluded = excludedIds == null ? List.of() : List.copyOf(excludedIds);
+        StringBuilder sql = new StringBuilder(
+                "SELECT v.id, v.verdict, v.ver_no FROM verification v JOIN verification_target t ON t.verification_id = v.id "
+                        + "WHERE t.").append(column(entity)).append(" = :target "
+                + "AND NOT EXISTS (SELECT 1 FROM verification_retraction r WHERE r.verification_id = v.id)");
+        if (!excluded.isEmpty()) {
+            sql.append(" AND v.id NOT IN (:excluded)");
+        }
+        sql.append(" ORDER BY ").append(GLOBAL_ORDER);
+        JdbcClient.StatementSpec spec = jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count"))
+                .param("target", targetId).param("row_count", 1);
+        if (!excluded.isEmpty()) {
+            spec = spec.param("excluded", excluded);
+        }
+        return spec.query((rs, n) -> new Latest(rs.getString("id"), rs.getString("verdict"), rs.getLong("ver_no"))).optional();
+    }
+
+    /** The newest records of a target, retracted ones included, newest first in global recording order. */
     public List<Summary> recent(String entity, String targetId, MaxRows maxRows) {
-        String sql = SUMMARY_COLUMNS + "t." + column(entity) + " = :target ORDER BY v.ver_no DESC";
+        String sql = SUMMARY_COLUMNS + "t." + column(entity) + " = :target ORDER BY " + GLOBAL_ORDER;
         return jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count")).param("target", targetId)
                 .param("row_count", maxRows.value()).query((rs, n) -> summary(rs)).list();
     }

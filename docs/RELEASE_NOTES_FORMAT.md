@@ -16,7 +16,7 @@ Every release of veridger has one release note. This file defines its format; th
   - an attack path, the steps to reproduce a weakness, or an input that gets around a check;
   - how a former concurrency defect came about (an order of locks, a deadlock, a race): a fix of such a defect states the symptom that is gone, at the level of what a user does;
   - the name of a file, a line, a class, a method or a variable of the code that had the weakness, or the missing check;
-  - an internal tracking id (an id of the ledger: `I`, `S`, `T`, `D` or `C`, a hyphen and four digits; an id of a row of the test catalogue such as `ARC-021`; an audit mark: `SEC` or `W<n>` with a number) and a raw severity such as `CRITICAL`;
+  - an internal tracking id (an id of the ledger: `I`, `S`, `T`, `D` or `C`, a hyphen and four digits; a test case id such as `ARC-021`; an audit mark: `SEC` or `W<n>` with a number) and a raw severity such as `CRITICAL`;
   - a rule or a suppression of the tools of the build: `SonarQube`, `@SuppressWarnings` and `java:S<number>`.
 
   What the user sees stays in the note: the names of tools, input keys, error tokens, setting keys, commands and options, and the schema number. They are the contract of the product, not internal ids. A CVE or GHSA identifier is written, with the link to its advisory, only after it has been issued.
@@ -43,7 +43,7 @@ The link `Full Changelog` is `https://github.com/jaeseongs95/veridger/compare/v<
 
 ### Checks
 
-The documentation tests of `ledger-cli` (DOC-023 to DOC-029 in `docs/testing/TEST_CASES.md`) require that this file holds both languages and the sections above, and that the 2.0.0 note follows them. The rows I0138-01 to I0138-11 check every release note: the title and the date, the sections and their order in both parts, the same code in both parts, the comparison link, the rule of disclosure, the links of the Korean part and the backticks.
+The documentation tests of `ledger-cli` (`DocsTest` and `ReleaseNotesFormTest`) require that this file holds both languages and the sections above, and that every release note follows them: the title and the date, the sections and their order in both parts, the same code in both parts, the comparison link, the rule of disclosure, the links of the Korean part and the backticks.
 
 ## 한국어
 
@@ -61,7 +61,7 @@ veridger의 모든 릴리스에는 릴리스 노트가 하나 있습니다. 이 
   - 공격 경로, 약점을 재현하는 절차, 검사를 우회하는 입력
   - 예전 동시성 결함이 생긴 경위(잠금 순서, 교착, 경합). 그런 결함의 수정은 사라진 증상을 사용자가 하는 작업 수준으로 적습니다.
   - 약점이 있던 코드의 파일, 줄, 클래스, 메서드, 변수의 이름과 빠져 있던 검사
-  - 내부 추적 ID(`I`, `S`, `T`, `D`, `C` 뒤에 하이픈과 네 자리 숫자가 붙는 장부 ID, `ARC-021` 같은 시험 사례서의 행 ID, `SEC`나 `W<n>` 뒤에 번호가 붙는 감사 표기)와 `CRITICAL` 같은 원시 심각도
+  - 내부 추적 ID(`I`, `S`, `T`, `D`, `C` 뒤에 하이픈과 네 자리 숫자가 붙는 장부 ID, `ARC-021` 같은 시험 사례 ID, `SEC`나 `W<n>` 뒤에 번호가 붙는 감사 표기)와 `CRITICAL` 같은 원시 심각도
   - 빌드 도구의 규칙과 억제: `SonarQube`, `@SuppressWarnings`, `java:S<number>`
 
   사용자가 보는 것은 노트에 남깁니다. 도구 이름, 입력 키, 오류 토큰, 설정 키, 명령과 옵션, 스키마 번호는 제품의 계약이며 내부 ID가 아닙니다. CVE나 GHSA 식별자는 발급된 뒤에만 권고문 링크와 함께 적습니다.
@@ -88,4 +88,4 @@ veridger의 모든 릴리스에는 릴리스 노트가 하나 있습니다. 이 
 
 ### 확인
 
-`ledger-cli`의 문서 시험(`docs/testing/TEST_CASES.md`의 DOC-023부터 DOC-029까지)은 이 파일이 두 언어와 위의 섹션을 담고 있는지, 2.0.0 노트가 이를 따르는지 확인합니다. 행 I0138-01부터 I0138-11까지는 모든 릴리스 노트를 확인합니다. 제목과 날짜, 두 부분의 섹션과 순서, 두 부분의 같은 코드, 비교 링크, 공개 범위 규칙, 한국어 부분의 링크, 백틱을 검사합니다.
+`ledger-cli`의 문서 시험(`DocsTest`, `ReleaseNotesFormTest`)은 이 파일이 두 언어와 위의 섹션을 담고 있는지, 모든 릴리스 노트가 이를 따르는지 확인합니다. 제목과 날짜, 두 부분의 섹션과 순서, 두 부분의 같은 코드, 비교 링크, 공개 범위 규칙, 한국어 부분의 링크, 백틱을 검사합니다.

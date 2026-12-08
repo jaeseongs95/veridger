@@ -380,7 +380,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         rulesFrom.requireTransitionTo(to, evidence, delivHistory, actor, id, target);
         requireEvidenceAttachment(ctx, evidence, row.status(), to, reviewScoped);
         Optional<String> waived = reversal ? Optional.empty()
-                : verificationGate.requireForCompletion(HistoryEntity.ISSUE, id.value(), row.projectId(), to, waiver);
+                : verificationGate.requireForCompletion(ctx, HistoryEntity.ISSUE, id.value(), row.projectId(), to, waiver);
         Issue saved = rows.saveIssue(row.transitioned(to, to == IssueStatus.MERGED ? mergedInto : null, now));
         if (!locked) {
             authorize(ctx, authTargets);
@@ -539,7 +539,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         rulesFrom.requireTransitionTo(to, evidence, actor, registrants, reports);
         requireEvidenceAttachment(ctx, evidence, row.state(), to, reviewReturn || reversal);
         Optional<String> waived = reversal ? Optional.empty()
-                : verificationGate.requireForCompletion(HistoryEntity.TASK, id.value(), pinnedProject, to, waiver);
+                : verificationGate.requireForCompletion(ctx, HistoryEntity.TASK, id.value(), pinnedProject, to, waiver);
         Task saved = rows.saveTask(row.transitioned(to, now));
         ChangeSet changes = waived.map(reason -> ChangeSet.empty().with(VERIFICATION_WAIVED, null, reason))
                 .orElse(ChangeSet.empty());

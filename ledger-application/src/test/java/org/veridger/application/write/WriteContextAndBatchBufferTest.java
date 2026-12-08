@@ -31,6 +31,7 @@ import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueCaseRepository;
+import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.TrustCode;
@@ -373,6 +374,39 @@ class WriteContextAndBatchBufferTest {
         Expect.failure(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, batchId, List.of(
                 new BatchOpInput.Save("issue", Fields.of(firstFields), Scenario.REASON, null, 0L))),
                 ConflictCode.OPERATION_CONFLICT);
+    }
+
+    @Test
+    @DisplayName("BatchBuffer latestRecordedVerification honors operation order and skips verifications retracted in the same batch")
+    void batchBufferLatestRecordedVerificationSkipsRetracted(Scenario s) {
+        ProjectId project = ProjectId.of(s.projectId());
+        BatchBuffer buffer = new BatchBuffer(Set.of(project), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Map.of());
+        WriteContext batched = context(Scenario.AUTHOR, buffer);
+        WriteContext unbatched = new WriteContext(new GateSession(AuthorId.of(Scenario.AUTHOR), Channel.AUTHOR),
+                Reason.of(Scenario.REASON), OperationKey.parse(Scenario.uuid()));
+
+        assertThat(unbatched.retractedVerifications()).isEmpty();
+        assertThat(unbatched.latestBatchVerification("TASK", "T-1")).isEmpty();
+        unbatched.markRecordedVerification("V-0", "PASS", 0L, List.of(new VerificationRepository.Target("TASK", "T-1")));
+        assertThat(unbatched.latestBatchVerification("TASK", "T-1")).isEmpty();
+
+        assertThat(batched.retractedVerifications()).isEmpty();
+        assertThat(batched.latestBatchVerification("TASK", "T-1")).isEmpty();
+
+        batched.markRecordedVerification("V-1", "PASS", 1L, List.of(new VerificationRepository.Target("TASK", "T-1")));
+        batched.markRecordedVerification("V-2", "FAIL", 2L, List.of(new VerificationRepository.Target("TASK", "T-1")));
+        assertThat(batched.latestBatchVerification("TASK", "T-1"))
+                .contains(new VerificationRepository.Latest("V-2", "FAIL", 2L));
+        assertThat(batched.latestBatchVerification("ISSUE", "T-1")).isEmpty();
+        assertThat(batched.latestBatchVerification("TASK", "T-OTHER")).isEmpty();
+
+        assertThat(buffer.claimRetraction("V-2")).isTrue();
+        assertThat(batched.retractedVerifications()).containsExactly("V-2");
+        assertThat(batched.latestBatchVerification("TASK", "T-1"))
+                .contains(new VerificationRepository.Latest("V-1", "PASS", 1L));
+
+        assertThat(buffer.claimRetraction("V-1")).isTrue();
+        assertThat(batched.latestBatchVerification("TASK", "T-1")).isEmpty();
     }
 
     private static <R> OperationKey reserveReceipt(ReceiptService receipts, AuthorId author, ReceiptOperation op,

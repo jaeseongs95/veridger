@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -120,29 +119,28 @@ class ReleaseNotesFormTest {
 
     @ParameterizedTest
     @MethodSource("org.veridger.cli.docs.ReleaseNotes#versionCases")
-    @DisplayName("I0138-07: no note names an internal id (an id of the ledger, an id of a row of TEST_CASES.md, an audit mark), a raw severity, a rule of SonarQube, java:S<number> or @SuppressWarnings")
+    @DisplayName("I0138-07: no note names an internal id (an id of the ledger, a test case id, an audit mark), a raw severity, a rule of SonarQube, java:S<number> or @SuppressWarnings")
     void noNoteNamesAnInternalId(String version) {
         String text = ReleaseNotes.note(version).text();
 
-        assertThat(ReleaseNotes.disclosures(text, ReleaseNotes.caseRowIds())).as("what %s must not tell", version).isEmpty();
+        assertThat(ReleaseNotes.disclosures(text)).as("what %s must not tell", version).isEmpty();
     }
 
     @Test
     @DisplayName("I0138-08: the check finds ids, marks and rule names, and does not find a notation of the product (SHA-256, UTF-8, V28, <CODE>-D-0001, a header, a licence)")
     void theCheckFindsWhatItSaysAndNothingElse() {
-        Set<String> ids = ReleaseNotes.caseRowIds();
         List<String> kept = List.of("SHA-256", "UTF-8", "AES-256", "TLS-1.3", "V28", "`V27` and `V28`", "<CODE>-D-0001", "<CODE>-S-0001", "<CODE>-T-0001", "<CODE>-D-00002", "S-1-5-18", "S-1-5-19", "S-1-5-32-544",
                 "<PROJECT_CODE>-T-NNNN", "AGPL-3.0-or-later", "X-Veridger-Download", "E2E", "SHA256SUMS", "OpenSSH 8.0", "ISO-8601",
-                "Java 25", "11.0.2", "#52");
+                "Java 25", "11.0.2", "#52", "P-256", "HMAC-SHA256", "PBKDF2-HMAC-SHA-256", "LGPL-2", "AGPL-3");
         for (String text : kept) {
-            assertThat(ReleaseNotes.disclosures(text, ids)).as(text).isEmpty();
+            assertThat(ReleaseNotes.disclosures(text)).as(text).isEmpty();
         }
         List<String> found = new ArrayList<>(List.of("I-0131", "S-0008", "T-0014", "D-0080", "PG_LEDGER_MCP-I-0138", "PG_LEDGER_MCP-T-0002", "ARC-021",
-                "INS-023", "SEC-01", "W6-01", "CRITICAL", "SonarQube", "Sonar rule", "@SuppressWarnings(\"unchecked\")", "java:S1234"));
+                "INS-023", "DOC-025", "I0136-01", "ASB-LOCK-05", "VER-44", "E-01", "S-C01", "R9-D0095-F", "SEC-01", "W6-01",
+                "CRITICAL", "SonarQube", "Sonar rule", "@SuppressWarnings(\"unchecked\")", "java:S1234"));
         for (String text : found) {
-            assertThat(ReleaseNotes.disclosures("fixed in " + text + ".", ids)).as(text).isNotEmpty();
+            assertThat(ReleaseNotes.disclosures("fixed in " + text + ".")).as(text).isNotEmpty();
         }
-        assertThat(ids).contains("ARC-021", "INS-023", "DOC-025", "I0136-01");
     }
 
     @ParameterizedTest

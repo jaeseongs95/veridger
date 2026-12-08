@@ -28,7 +28,7 @@ class Finding:
 
 
 # The folders of a workstation that a path in a public message must not name, on a drive or through a drive mount.
-_WORKSTATION_FOLDERS = "(?:Users|gemini)"
+_WORKSTATION_FOLDERS = "(?:Users|gemini|home)"
 
 # The first folders of a drive path that a public message may name: the documented product locations (the data and
 # program folders of Windows, the Java folder of the installation guide) and the folders that another alternative or rule
@@ -77,7 +77,7 @@ _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
         "workstation path",
         re.compile(
             r"[A-Za-z]:[/\\]" + _WORKSTATION_FOLDERS + r"[/\\]"
-            r"|(?<![A-Za-z0-9._-])(?:/mnt|/cygdrive)?/[A-Za-z]/(?:" + _WORKSTATION_FOLDERS + r"|home)/"
+            r"|(?<![A-Za-z0-9._-])(?:/mnt|/cygdrive)?/[A-Za-z]/" + _WORKSTATION_FOLDERS + r"/"
             r"|(?<![A-Za-z0-9._-])/(?:Users|home)/[A-Za-z0-9._-]+(?:/|\b)"
             r"|" + _DRIVE_PATH + r"|" + _DRIVE_MOUNT_PATH,
             re.IGNORECASE,

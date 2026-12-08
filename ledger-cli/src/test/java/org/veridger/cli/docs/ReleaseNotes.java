@@ -10,7 +10,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -27,15 +26,25 @@ final class ReleaseNotes {
     static final String REPOSITORY_URL = "https://github.com/jaeseongs95/veridger/";
     private static final Pattern VERSION = Pattern.compile("(\\d+)\\.(\\d+)\\.(\\d+)\\.md");
     private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
-    /** An identifier of capital letters and digits, then parts joined by hyphens: the form of the ids of the test catalogue. */
+    /** An identifier of capital letters and digits, then parts joined by hyphens: the form of test case ids. */
     private static final Pattern ID_TOKEN = Pattern
             .compile("(?<![A-Za-z0-9_-])[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+(?![A-Za-z0-9_-])");
+
+    /** Standard technical/protocol prefixes that legitimately pair with digits in public release notes. */
+    private static final Set<String> ALLOWED_STANDARD_PREFIXES = Set.of("SHA", "AES", "UTF", "SQL", "HTTP", "PKCS",
+            "ASN", "FIPS", "NIST", "RFC", "CVE", "CWE", "BASE", "GHSA", "AGPL", "LGPL", "GPL", "ISO");
+
+    /** Internal test case id patterns (ledger-derived, review/wave/rehearsal, and area-prefixed case ids). */
+    private static final Pattern LEDGER_CASE_ID = Pattern.compile("^[IDST]\\d{4}[A-Z]?-[A-Z]?\\d{1,3}[A-Z]?$");
+    private static final Pattern ROUND_CASE_ID = Pattern.compile("^(?:R\\d+|W\\d+|REH\\d+|AUDIT)-[A-Z0-9-]+$");
+    private static final Pattern AREA_CASE_ID = Pattern
+            .compile("^(?:[A-Z][A-Z0-9]{1,5}(?:-[A-Z0-9]{1,6})?-[A-Z]{0,2}\\d{2,3}[A-Z]?|E-\\d{2}|S-[A-Z]\\d{2})$");
 
     /** The internal ids, the audit marks and the names of tools of the build that a release note never contains. */
     private static final List<Pattern> FORBIDDEN = List.of(
             Pattern.compile("(?<![A-Za-z0-9_<>-])[IDSTC]-\\d{3,5}(?![A-Za-z0-9])"),
             Pattern.compile("(?<![A-Za-z0-9_-])SEC-\\d{1,3}(?![A-Za-z0-9])"),
-            Pattern.compile("(?<![A-Za-z0-9_-])W\\d-[A-Za-z0-9-]+"),
+            Pattern.compile("(?<![A-Za-z0-9_-])W\\d+-[A-Za-z0-9-]+"),
             Pattern.compile("\\bWave \\d"),
             Pattern.compile("PG_LEDGER_MCP-"),
             Pattern.compile("\\bCRITICAL\\b"),
@@ -134,22 +143,15 @@ final class ReleaseNotes {
                 .map(section -> String.join("\n", section.body())).findFirst().orElse("");
     }
 
-    /**
-     * The ids of the rows of the test catalogue (the first cell of every table whose header is {@code ID} and {@code Level}
-     * or {@code Type}; a note in brackets after the id and the ends of a range are read too).
-     */
-    static Set<String> caseRowIds() {
-        Set<String> ids = new TreeSet<>();
-        for (Markdown.Table table : Markdown.of(Repository.read("docs/testing/TEST_CASES.md")).tables()) {
-            if (table.header().size() > 1 && "ID".equals(table.firstHeader())
-                    && ("Level".equals(table.header().get(1)) || "Type".equals(table.header().get(1)))) {
-                for (List<String> row : table.rows()) {
-                    ids.addAll(idTokens(row.getFirst()));
-                }
-            }
+    static boolean isTestCaseId(String token) {
+        if (LEDGER_CASE_ID.matcher(token).matches() || ROUND_CASE_ID.matcher(token).matches()) {
+            return true;
         }
-        assertThat(ids).as("ids of the rows of docs/testing/TEST_CASES.md").hasSizeGreaterThan(1000);
-        return ids;
+        if (AREA_CASE_ID.matcher(token).matches()) {
+            String prefix = token.substring(0, token.indexOf('-'));
+            return !ALLOWED_STANDARD_PREFIXES.contains(prefix);
+        }
+        return false;
     }
 
     static List<String> idTokens(String text) {
@@ -161,8 +163,8 @@ final class ReleaseNotes {
         return tokens;
     }
 
-    /** What a release note must not contain, found in the text: internal ids, audit marks, rule names and suppressions. */
-    static List<String> disclosures(String text, Set<String> caseIds) {
+    /** What a release note must not contain, found in the text: internal ids, test case ids, audit marks, rule names and suppressions. */
+    static List<String> disclosures(String text) {
         List<String> found = new ArrayList<>();
         for (Pattern pattern : FORBIDDEN) {
             Matcher matcher = pattern.matcher(text);
@@ -171,7 +173,7 @@ final class ReleaseNotes {
             }
         }
         for (String token : idTokens(text)) {
-            if (caseIds.contains(token)) {
+            if (isTestCaseId(token)) {
                 found.add(token);
             }
         }

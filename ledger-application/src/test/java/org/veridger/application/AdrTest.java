@@ -564,4 +564,85 @@ class AdrTest {
         assertThat(batches.batch(updater, Scenario.uuid(), batched).count()).isEqualTo(1);
         assertThat(s.history(HistoryEntity.ADR, created.id()).getLast().correctsId()).isEqualTo(createRow.id());
     }
+
+    @Test
+    @DisplayName("ADR-50: COMMITTED ADR updates that only change links or only supersede an older ADR return the positive history_id of the first written history row instead of -1")
+    void linkOnlyAndSupersedesOnlyUpdatesReturnPositiveHistoryId(Scenario s) {
+        AdrResult oldAdr = accepted(s, "Old decision");
+        AdrResult current = accepted(s, "Current decision");
+        String issue = s.newIssue("linked for history").id();
+        s.ensureMilestone("M-HIST");
+
+        // 1. Record link-only update returns the ADR_LINK history row id
+        AdrResult linkedIssue = adrs(s).save(Scenario.AUTHOR,
+                links(current.id(), current.version(), new LinkInput("issue", issue, null)));
+        assertThat(linkedIssue.historyId()).isPositive();
+        assertThat(s.historyRow(linkedIssue.historyId()).entity()).isEqualTo(HistoryEntity.ADR_LINK);
+        assertThat(s.historyRow(linkedIssue.historyId()).op()).isEqualTo(HistoryOp.LINK);
+
+        // 2. Milestone link-only and unlink-only updates return positive ADR history row ids
+        AdrResult linkedMilestone = adrs(s).save(Scenario.AUTHOR,
+                links(current.id(), current.version(), new LinkInput("milestone", "M-HIST", null)));
+        assertThat(linkedMilestone.historyId()).isPositive();
+        assertThat(s.historyRow(linkedMilestone.historyId()).entity()).isEqualTo(HistoryEntity.ADR);
+        assertThat(s.historyRow(linkedMilestone.historyId()).op()).isEqualTo(HistoryOp.LINK);
+
+        AdrResult unlinkedMilestone = adrs(s).save(Scenario.AUTHOR,
+                links(current.id(), current.version(), new LinkInput("milestone", "M-HIST", true)));
+        assertThat(unlinkedMilestone.historyId()).isPositive();
+        assertThat(s.historyRow(unlinkedMilestone.historyId()).op()).isEqualTo(HistoryOp.UNLINK);
+
+        // 3. Supersedes-only update on an already-ACCEPTED ADR returns the superseded ADR's TRANSITION history row id
+        AdrResult superseded = adrs(s).save(Scenario.AUTHOR, new AdrSaveCommand(Scenario.uuid(), current.id(),
+                current.version(), null, null, null, null, null, null, null, null, null, List.of(oldAdr.id()), null,
+                null, Scenario.REASON));
+        assertThat(superseded.superseded()).containsExactly(oldAdr.id());
+        assertThat(superseded.historyId()).isPositive();
+        HistoryEntry moved = s.historyRow(superseded.historyId());
+        assertThat(moved.entity()).isEqualTo(HistoryEntity.ADR);
+        assertThat(moved.entityId()).isEqualTo(oldAdr.id());
+        assertThat(moved.op()).isEqualTo(HistoryOp.TRANSITION);
+        assertThat(moved.toState()).isEqualTo("SUPERSEDED");
+    }
+
+    @Test
+    @DisplayName("ADR-51: ADR milestone links accept milestone_id across milestone renames (including synthetic IDs over 100 chars) as well as backward-compatible milestone names")
+    void milestoneLinksAcceptMilestoneIdAcrossRename(Scenario s) {
+        MilestoneService milestoneService = s.bean(MilestoneService.class);
+        milestoneService.add(s.projectId(), "M-OLD-NAME", null);
+        String milestoneId = milestoneService.list(s.projectId(), true).stream()
+                .filter(m -> "M-OLD-NAME".equals(m.name())).findFirst().orElseThrow().id();
+        AdrResult adr = accepted(s, "Milestone ID linking");
+
+        // Rename the milestone, then link and unlink via its stable milestone_id
+        milestoneService.update(s.projectId(), milestoneId, "M-NEW-NAME", null);
+        AdrResult linked = adrs(s).save(Scenario.AUTHOR,
+                links(adr.id(), adr.version(), new LinkInput("milestone", milestoneId, null)));
+        assertThat(linked.historyId()).isPositive();
+        AdrDetail afterLink = s.bean(AdrReadService.class).detail(adr.id());
+        assertThat(afterLink.milestones()).extracting(DetailService.MilestoneRef::milestoneId)
+                .containsExactly(milestoneId);
+        assertThat(afterLink.milestones()).extracting(DetailService.MilestoneRef::name)
+                .containsExactly("M-NEW-NAME");
+
+        // Old name is NOT_FOUND, while milestone_id cleanly unlinks
+        assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR,
+                links(adr.id(), adr.version(), new LinkInput("milestone", "M-OLD-NAME", true)))))
+                .isEqualTo(LookupCode.NOT_FOUND);
+        AdrResult unlinked = adrs(s).save(Scenario.AUTHOR,
+                links(adr.id(), adr.version(), new LinkInput("milestone", milestoneId, true)));
+        assertThat(unlinked.historyId()).isPositive();
+        assertThat(s.bean(AdrReadService.class).detail(adr.id()).milestones()).isEmpty();
+
+        // Backward-compatible lookup by current name still works (including surrounding whitespace)
+        adrs(s).save(Scenario.AUTHOR, links(adr.id(), adr.version(), new LinkInput("milestone", " M-NEW-NAME ", null)));
+        assertThat(s.bean(AdrReadService.class).detail(adr.id()).milestones())
+                .extracting(DetailService.MilestoneRef::milestoneId).containsExactly(milestoneId);
+
+        // Long (> 100 chars, <= 200 chars) synthetic milestone_id passes validation (NOT_FOUND if absent, not VALIDATION_FAILED)
+        String syntheticId = "msc:" + "a".repeat(120);
+        assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR,
+                links(adr.id(), adr.version(), new LinkInput("milestone", syntheticId, null)))))
+                .isEqualTo(LookupCode.NOT_FOUND);
+    }
 }

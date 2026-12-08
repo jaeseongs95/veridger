@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import org.veridger.application.gate.Lookup;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
@@ -40,6 +41,7 @@ import org.veridger.domain.value.AdrId;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.IssueId;
+import org.veridger.domain.value.MilestoneIds;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
@@ -287,7 +289,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
     /** The kinds of link of a call: the three kinds of record ({@link LinkKind}) and {@code milestone}. */
     private static final List<String> LINK_KINDS = List.of("issue", "spec", "task", "milestone");
 
-    /** The id of the target of a link in its canonical form, or the name of the milestone. */
+    /** The id of the target of a link in its canonical form, or the milestone id / name for a milestone. */
     private static String linkTarget(String kind, String raw) {
         if ("issue".equals(kind)) {
             return IssueId.parse(raw).orElseThrow(IssueId::malformed).value();
@@ -299,7 +301,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
             return TaskId.of(raw).value();
         }
         if ("milestone".equals(kind)) {
-            return TextRule.MILESTONE_NAME.required(raw);
+            return MilestoneIds.required("links.id", raw);
         }
         throw ValidationException.invalid("links.kind", ValidationReason.UNKNOWN_VALUE, LINK_KINDS, kind);
     }
@@ -364,16 +366,16 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         }
         Outcome outcome = decide(ctx, current, in, now);
         long firstOfStatus = outcome.historyId();
-        int linked = linkAll(ctx, outcome.after(), in.links());
+        LinkOutcome linked = linkAll(ctx, outcome.after(), in.links());
         boolean written = current != row || outcome.moved();
-        if (!written && outcome.superseded().isEmpty() && linked == 0) {
+        if (!written && outcome.superseded().isEmpty() && linked.changed() == 0) {
             throw new TransitionException(TransitionCode.NOTHING_CHANGES, List.of());
         }
         if (written) {
             write(row, outcome.after());
         }
-        return result(ctx, outcome.withVersion(written ? row.version() + 1 : row.version()),
-                first >= 0 ? first : firstOfStatus);
+        long firstHistory = first >= 0 ? first : (firstOfStatus >= 0 ? firstOfStatus : linked.firstHistoryId());
+        return result(ctx, outcome.withVersion(written ? row.version() + 1 : row.version()), firstHistory);
     }
 
     /** What the status part of a call did. */
@@ -436,10 +438,13 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         for (Adr old : replaced) {
             Adr gone = old.moved(AdrStatus.SUPERSEDED, row.id(), now);
             write(old, gone);
-            ctx.appendHistory(history, entry(old, HistoryOp.TRANSITION,
+            long supersededHistory = ctx.appendHistory(history, entry(old, HistoryOp.TRANSITION,
                     ChangeSet.empty().with("status", old.status().name(), AdrStatus.SUPERSEDED.name())
                             .with("superseded_by", null, row.id().value()))
                     .withStates(old.status().name(), AdrStatus.SUPERSEDED.name()).withBefore(Snapshot.AdrRow.of(old)));
+            if (historyId < 0) {
+                historyId = supersededHistory;
+            }
             superseded.add(old.id().value());
         }
         long version = moved && in.create() ? row.version() + 1 : row.version();
@@ -454,19 +459,27 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         return found;
     }
 
-    /** Adds and removes the links of the call; the number of links that changed. */
-    private int linkAll(WriteContext ctx, Adr row, List<LinkChange> links) {
+    /** What the link operations of a call changed and the first history row they wrote (-1 when none changed). */
+    private record LinkOutcome(int changed, long firstHistoryId) {
+    }
+
+    /** Adds and removes the links of the call; returns the count of changed links and the first written history row id. */
+    private LinkOutcome linkAll(WriteContext ctx, Adr row, List<LinkChange> links) {
         int changed = 0;
+        long firstHistoryId = -1;
         for (LinkChange link : links) {
-            boolean done = "milestone".equals(link.kind()) ? milestone(ctx, row, link) : record(ctx, row, link);
-            if (done) {
+            long historyId = "milestone".equals(link.kind()) ? milestone(ctx, row, link) : record(ctx, row, link);
+            if (historyId >= 0) {
+                if (firstHistoryId < 0) {
+                    firstHistoryId = historyId;
+                }
                 changed++;
             }
         }
-        return changed;
+        return new LinkOutcome(changed, firstHistoryId);
     }
 
-    private boolean record(WriteContext ctx, Adr row, LinkChange link) {
+    private long record(WriteContext ctx, Adr row, LinkChange link) {
         LinkKind kind = LinkKind.valueOf(link.kind().toUpperCase(Locale.ROOT));
         boolean done;
         if (link.remove()) {
@@ -482,19 +495,20 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
             }
             done = adrs.link(row.id(), kind, link.id(), ctx.author().value());
         }
-        if (done) {
-            ChangeSet changes = link.remove() ? ChangeSet.empty().with(link.kind(), link.id(), null)
-                    : ChangeSet.empty().with(link.kind(), null, link.id());
-            ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.ADR_LINK, kind.key(row.id(), link.id()),
-                    link.remove() ? HistoryOp.UNLINK : HistoryOp.LINK, changes).withOwner(row.id().value())
-                    .withProject(row.projectId().value()));
+        if (!done) {
+            return -1;
         }
-        return done;
+        ChangeSet changes = link.remove() ? ChangeSet.empty().with(link.kind(), link.id(), null)
+                : ChangeSet.empty().with(link.kind(), null, link.id());
+        return ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.ADR_LINK, kind.key(row.id(), link.id()),
+                link.remove() ? HistoryOp.UNLINK : HistoryOp.LINK, changes).withOwner(row.id().value())
+                .withProject(row.projectId().value()));
     }
 
-    private boolean milestone(WriteContext ctx, Adr row, LinkChange link) {
+    private long milestone(WriteContext ctx, Adr row, LinkChange link) {
         String project = row.projectId().value();
-        MilestoneRepository.Stored milestone = milestones.find(project, link.id())
+        MilestoneRepository.Stored milestone = milestones.findById(project, link.id())
+                .or(() -> findMilestoneByName(project, link.id()))
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", link.id())));
         boolean done;
         if (link.remove()) {
@@ -506,12 +520,20 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
             }
             done = milestones.linkItem(project, HistoryEntity.ADR, row.id().value(), milestone.id());
         }
-        if (done) {
-            ChangeSet changes = link.remove() ? ChangeSet.empty().with("milestone", milestone.name(), null)
-                    : ChangeSet.empty().with("milestone", null, milestone.name());
-            ctx.appendHistory(history, entry(row, link.remove() ? HistoryOp.UNLINK : HistoryOp.LINK, changes));
+        if (!done) {
+            return -1;
         }
-        return done;
+        ChangeSet changes = link.remove() ? ChangeSet.empty().with("milestone", milestone.name(), null)
+                : ChangeSet.empty().with("milestone", null, milestone.name());
+        return ctx.appendHistory(history, entry(row, link.remove() ? HistoryOp.UNLINK : HistoryOp.LINK, changes));
+    }
+
+    private Optional<MilestoneRepository.Stored> findMilestoneByName(String project, String raw) {
+        String trimmed = raw.strip();
+        if (trimmed.isEmpty() || trimmed.codePointCount(0, trimmed.length()) > TextRule.MILESTONE_NAME.max()) {
+            return Optional.empty();
+        }
+        return milestones.find(project, trimmed);
     }
 
     private void authorize(WriteContext ctx, ProjectId project, Input in) {

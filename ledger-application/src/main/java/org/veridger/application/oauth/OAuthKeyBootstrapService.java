@@ -91,7 +91,7 @@ public class OAuthKeyBootstrapService {
         if (chosenActive == null) {
             // every key on disk is RETIRED: a retired key never signs or verifies again, so the startup refuses it
             // rather than bring it back (the startup leaves retired keys out of the keys it loads and makes a new one)
-            throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING,
+            throw new InfrastructureException(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE,
                     List.of("oauth signing keys on disk are all retired"));
         }
         return chosenActive;

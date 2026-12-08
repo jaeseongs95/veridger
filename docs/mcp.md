@@ -272,7 +272,7 @@ An architecture decision record (ADR) keeps one decision of a project: its conte
 
 - Deciding a record (`ACCEPTED` or `REJECTED`) records the time of the server as `decided_at`.
 - To replace a decision, accept the new record with `supersedes=[<old IDs>]`, or move the old record to `SUPERSEDED` with `superseded_by=<accepted ID>`. Either call writes both records and their history in one transaction. Only an `ACCEPTED` record of the same project can be superseded, and only by an `ACCEPTED` record; a record that was superseded already is refused with `ADR_NOT_ACCEPTED`, so a record is superseded once and no chain closes on itself.
-- Links to issues, specifications and tasks of the same project, and to milestones (`kind` `milestone` with the milestone name), may be added or removed (`remove=true`) in any status.
+- Links to issues, specifications and tasks of the same project, and to milestones (`kind` `milestone` with `milestone_id` or the milestone name), may be added or removed (`remove=true`) in any status.
 - The owner may also accept, reject or deprecate a record in the admin console; writing and superseding records stay with the agents.
 - `ledger_get`, `ledger_search` (`kinds=["adr"]`) and `ledger_history` (`entity=adr` for records, `adr_link` for their links) include the records.
 - `ledger_correct` marks a history row of a record or of one of its links as erroneous with `adr_update` in the project of the record; the record itself does not change.

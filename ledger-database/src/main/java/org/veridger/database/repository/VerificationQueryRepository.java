@@ -76,14 +76,24 @@ public class VerificationQueryRepository {
 
     private static final String RETRACTED = "EXISTS (SELECT 1 FROM verification_retraction r WHERE r.verification_id = v.id)";
 
+    private static final String CREATION_ID_V = "COALESCE((SELECT MIN(h1.id) FROM history h1 "
+            + "WHERE h1.entity = 'VERIFICATION' AND h1.entity_id = v.id AND h1.op = 'CREATE'), 9223372036854775807)";
+
+    private static final String CREATION_ID_V2 = "COALESCE((SELECT MIN(h2.id) FROM history h2 "
+            + "WHERE h2.entity = 'VERIFICATION' AND h2.entity_id = v2.id AND h2.op = 'CREATE'), 9223372036854775807)";
+
+    private static final String NEWER_RECORD = "(" + CREATION_ID_V2 + " > " + CREATION_ID_V
+            + " OR (" + CREATION_ID_V2 + " = " + CREATION_ID_V
+            + " AND (v2.recorded_at > v.recorded_at OR (v2.recorded_at = v.recorded_at AND v2.id > v.id))))";
+
     /**
      * The record is the latest standing record of one of its targets (of those the filter names, when it names a target or a
-     * kind): no record of the same project that is not retracted and that has a higher number is about the same target (a
+     * kind): no non-retracted record of the same target (in any project, in global recording order) was created later (a
      * correlated subquery, no window function). The marker is replaced by the narrowing of the target, or by nothing.
      */
     private static final String LATEST_OF_A_TARGET = "EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id"
             + "%s AND NOT EXISTS (SELECT 1 FROM verification_target t2 JOIN verification v2 ON v2.id = t2.verification_id "
-            + "WHERE v2.project_id = v.project_id AND v2.ver_no > v.ver_no AND (t2.issue_id = t.issue_id "
+            + "WHERE " + NEWER_RECORD + " AND (t2.issue_id = t.issue_id "
             + "OR t2.spec_id = t.spec_id OR t2.task_id = t.task_id) AND NOT EXISTS (SELECT 1 FROM verification_retraction r2 "
             + "WHERE r2.verification_id = v2.id)))";
 

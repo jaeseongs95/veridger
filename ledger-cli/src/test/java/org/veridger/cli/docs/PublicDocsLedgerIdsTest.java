@@ -25,9 +25,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * The public documents name nothing of the internal records of the work: every Markdown file below {@code docs/} (the test
- * case catalogue and the release notes included) and every README of the repository. A case of the catalogue is referred to by
- * its own row id and by the feature it covers in plain words; the record of the work behind it stays in the ledger.
+ * The public documents name nothing of the internal records of the work: every Markdown file below {@code docs/} (including
+ * the release notes) and every README of the repository. The record of the work behind each change stays in the ledger.
  *
  * <p>The forms of the ids are those of the public text rule of the repository (the commit check
  * {@code .github/scripts/commit_hygiene.py} applies the same ones to commit messages): an id of the ledger (a letter {@code I},
@@ -48,8 +47,6 @@ import org.junit.jupiter.params.provider.MethodSource;
  * may give without a file is the release body that the release procedure writes ({@code RELEASE_NOTES.md}).
  */
 class PublicDocsLedgerIdsTest {
-
-    static final String CATALOGUE = "docs/testing/TEST_CASES.md";
 
     /** A Markdown file that a documented command writes; it is not kept in the repository. */
     private static final Set<String> WRITTEN_BY_COMMANDS = Set.of("RELEASE_NOTES.md");
@@ -199,11 +196,11 @@ class PublicDocsLedgerIdsTest {
     }
 
     @Test
-    @DisplayName("I0217-02: the documents read are every Markdown file below docs/, the catalogue among them, and every README")
+    @DisplayName("I0217-02: the documents read are every Markdown file below docs/ and every README")
     void theDocumentsAreEveryPublicMarkdownFile() {
         List<String> documents = documents().toList();
 
-        assertThat(documents).contains(CATALOGUE, "README.md", "README.ko.md", "docs/RELEASE_NOTES_FORMAT.md",
+        assertThat(documents).contains("docs/development.md", "README.md", "README.ko.md", "docs/RELEASE_NOTES_FORMAT.md",
                 "docs/release-notes/2.0.0.md", "clients/claude/README.md", "clients/claude/README.ko.md").hasSizeGreaterThan(70);
     }
 
@@ -265,10 +262,10 @@ class PublicDocsLedgerIdsTest {
     void aMarkdownNameWithoutAFileIsAnInternalPlan() {
         Set<String> names = markdownNames();
 
-        assertThat(names).contains("README.md", "TEST_CASES.md", "RELEASE_NOTES_FORMAT.md", "AGENTS.md", "RELEASE_NOTES.md")
+        assertThat(names).contains("README.md", "development.md", "RELEASE_NOTES_FORMAT.md", "AGENTS.md", "RELEASE_NOTES.md")
                 .doesNotContain("luminous-baking-garden.md");
         assertThat(disclosures("Design authority: the approved plan (`luminous-baking-garden.md`).", names))
                 .containsExactly("1: luminous-baking-garden.md");
-        assertThat(disclosures("See `AGENTS.md`, TEST_CASES.md and [the format](../RELEASE_NOTES_FORMAT.md).", names)).isEmpty();
+        assertThat(disclosures("See `AGENTS.md`, development.md and [the format](../RELEASE_NOTES_FORMAT.md).", names)).isEmpty();
     }
 }

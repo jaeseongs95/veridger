@@ -5,6 +5,7 @@ package org.veridger.database.repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -210,11 +211,26 @@ public class AdminSessionRepository {
         }
         int deletedTokens = 0;
         int deletedFamilies = 0;
-        for (List<String> chunk : InLists.chunks(familyIds)) {
-            deletedTokens += jdbc.sql("DELETE FROM admin_session_token WHERE family_id IN (:ids)")
-                    .param("ids", chunk).update();
-            deletedFamilies += jdbc.sql("DELETE FROM admin_session_family WHERE family_id IN (:ids)")
-                    .param("ids", chunk).update();
+        Object cutoffParam = UtcTime.toDb(cutoff);
+        for (String familyId : familyIds.stream().sorted(Comparator.naturalOrder()).toList()) {
+            // Lock and re-verify the parent family row in deterministic id order before touching child tokens:
+            // if a concurrent revocation moved the family into its retention window, neither tokens nor family are deleted.
+            int locked = jdbc.sql("UPDATE admin_session_family SET expires_at = expires_at "
+                    + "WHERE family_id = :id "
+                    + "AND ((revoked_at IS NOT NULL AND revoked_at < :cutoff) "
+                    + "OR (revoked_at IS NULL AND expires_at < :cutoff))")
+                    .param("id", familyId)
+                    .param("cutoff", cutoffParam)
+                    .update();
+            if (locked == 0) {
+                continue;
+            }
+            deletedTokens += jdbc.sql("DELETE FROM admin_session_token WHERE family_id = :id")
+                    .param("id", familyId)
+                    .update();
+            deletedFamilies += jdbc.sql("DELETE FROM admin_session_family WHERE family_id = :id")
+                    .param("id", familyId)
+                    .update();
         }
         return new PruneResult(deletedFamilies, deletedTokens);
     }

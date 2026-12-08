@@ -21,14 +21,41 @@ class ReleaseProcedureDocsTest {
     private static final Pattern LAST_STEP = Pattern.compile("(?ms)^6\\. (.*?)(?=^\\S|\\z)");
 
     @Test
-    @DisplayName("I0189-01: AGENTS.md release rules require settling returned-work cause issues on the milestone and checking zero open blockers before publishing")
+    @DisplayName("I0189-01: AGENTS.md release rules require independent pre-release verification (VERIFIED/MET, never author-only RESOLVED), zero open blockers across release lines, release note hygiene review, and post-publish read-back")
     void contributorReleaseRulesRequireSettlingReturnedWorkAndCheckingReadiness() {
         String rules = Repository.read("AGENTS.md");
         int release = rules.indexOf("## 릴리스");
         assertThat(release).as("the release section of AGENTS.md").isNotNegative();
         String section = rules.substring(release).replaceAll("\\s+", " ");
-        assertThat(section).contains("반려된 작업이나 명세", "반려 근거 이슈를 대상 마일스톤에 연결", "수정 산출물과 함께 해결",
-                "RESOLVED", "VERIFIED", "완료 재보고", "마일스톤 준비도", "열린 차단 이슈가 0건");
+        assertThat(section).contains("사전 독립 검수 게이트", "반려된 작업이나 명세", "반려 근거 이슈를 대상 마일스톤에 연결",
+                "수정 산출물과 함께 해결", "완료 재보고", "독립 검수 승인(`VERIFIED`/`MET`)", "자체 보고 상태(`RESOLVED`/`COMPLETED`)만으로는",
+                "직전 릴리스 라인에서 이월된 잔여 차단 이슈", "마일스톤 준비도", "열린 차단 이슈가 0건",
+                "공개 보안 위생", "사실 정합성", "publishedAt", "본문 재조회")
+                .doesNotContain("해결(`RESOLVED`/`VERIFIED`)");
+    }
+
+    @ParameterizedTest
+    @EnumSource(Language.class)
+    @DisplayName("REL-16: both development guides enforce the pre-release independent verification gate before tagging/publishing, release note hygiene/accuracy review, and post-publish body read-back verification")
+    void preReleaseIndependentVerificationGateIsRequiredInBothGuides(Language language) {
+        String guide = Repository.read(language == Language.KO ? "docs/development.ko.md" : "docs/development.md");
+        int publishing = guide.indexOf(language == Language.KO ? "## 릴리스 발행" : "## Publishing a release");
+        assertThat(publishing).as("the release section").isNotNegative();
+        String section = guide.substring(publishing).replaceAll("\\s+", " ");
+
+        if (language == Language.KO) {
+            assertThat(section).contains("사전 독립 검수 게이트", "이전 릴리스 라인에서 이월된 차단 이슈",
+                    "작성자 자체 보고(`RESOLVED`·`COMPLETED`)만이 아니라 독립 검수 승인(`VERIFIED` 또는 `MET`)",
+                    "열린 차단 이슈와 미검수 반려 항목이 모두 0건", "공개 보안 위생과 사실 정합성",
+                    "본문을 재조회", "인코딩·절단 손상");
+        } else {
+            assertThat(section).contains("pre-release independent verification gate",
+                    "carried-over blocking issues from earlier release lines",
+                    "independent verification (`VERIFIED` or `MET`, never author self-reported `RESOLVED` or `COMPLETED` alone)",
+                    "zero open blocking issues and zero unverified returned items",
+                    "public security hygiene and factual accuracy",
+                    "Read back the published body", "encoding or truncation damage");
+        }
     }
 
     @ParameterizedTest
