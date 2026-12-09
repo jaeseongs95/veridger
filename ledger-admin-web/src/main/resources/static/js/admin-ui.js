@@ -435,6 +435,26 @@ function initializeAdminPage() {
     const dialog = modalId ? document.getElementById(modalId) : null;
     if (!dialog) { return; }
 
+    // Clear prior 4xx server/SPA validation errors and aria-invalid state when reopening a shared <dialog>
+    dialog.querySelectorAll(".alert-danger:not([data-modal-status]):not([data-project-edit-error]), .field-error, [data-spa-write-error]")
+      .forEach((el) => el.remove());
+    dialog.querySelectorAll("[aria-invalid]").forEach((el) => el.removeAttribute("aria-invalid"));
+    dialog.querySelectorAll("[aria-describedby]").forEach((el) => {
+      const remaining = (el.getAttribute("aria-describedby") || "")
+        .split(/\s+/)
+        .filter((id) => id && !id.endsWith("-error"));
+      if (remaining.length > 0) {
+        el.setAttribute("aria-describedby", remaining.join(" "));
+      } else {
+        el.removeAttribute("aria-describedby");
+      }
+    });
+    const modalStatusEl = dialog.querySelector("[data-modal-status]");
+    if (modalStatusEl) {
+      modalStatusEl.textContent = "";
+      modalStatusEl.hidden = true;
+    }
+
     // Reset plain add form when requested
     if (trigger.dataset.modalReset === "true") {
       const form = dialog.querySelector("form");
