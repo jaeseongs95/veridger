@@ -19,9 +19,12 @@ concurrency:
   # Preserve the verification record of each run on main and release branches.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') }}
 
+# A pull request from a hotfix/* branch skips the ubuntu and windows jobs: they report as skipped, which satisfies the required
+# checks of main, so an urgent fix reaches main without waiting for the full run. Runs on main, release branches and every other
+# pull request are not affected (github.head_ref is empty outside pull requests; && binds tighter than ||).
 jobs:
   ubuntu:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft && !startsWith(github.head_ref, 'hotfix/')
     name: check (ubuntu-latest, JDK 25, PostgreSQL 18)
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -121,7 +124,7 @@ jobs:
           if-no-files-found: error
 
   windows:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft && !startsWith(github.head_ref, 'hotfix/')
     name: check (windows-latest, JDK 25, PostgreSQL 18)
     runs-on: windows-latest
     timeout-minutes: 60

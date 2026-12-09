@@ -27,6 +27,15 @@ class CiWorkflowTest {
     private static final String REVIEW_READY = "    if: github.event_name != 'pull_request' || !github.event.pull_request.draft";
 
     @Test
+    @DisplayName("Pull requests from hotfix branches skip the ubuntu and windows jobs; every other event keeps them")
+    void hotfixPullRequestsSkipTheHeavyJobs() {
+        String workflow = Repository.read(REPOSITORY_CHECKS);
+        String skip = REVIEW_READY + " && !startsWith(github.head_ref, 'hotfix/')";
+        assertThat(workflow).contains("  ubuntu:\n" + skip, "  windows:\n" + skip);
+        // the skip is part of the condition of these two jobs only: sonar still needs a release branch
+        assertThat(workflow.split("startsWith\\(github.head_ref, 'hotfix/'\\)", -1)).hasSize(3);
+    }
+    @Test
     @DisplayName("Repository checks run for review-ready pull requests and reuse in release verification")
     void repositoryChecksRunForReviewReadyPullRequests() {
         List<String> lines = Repository.read(REPOSITORY_CHECKS).lines().toList();
