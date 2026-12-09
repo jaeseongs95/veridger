@@ -378,8 +378,50 @@ class HeadlessBrowserTest {
 
     /** Whether the process runs the program the shell of the stand-in starts (not the shell, not a console host). */
     private static boolean isStandInChild(ProcessHandle handle) {
-        String program = HeadlessBrowser.windowsPaths() ? "\\ping.exe" : "/sleep";
-        return handle.info().command().map(command -> command.toLowerCase(Locale.ROOT).endsWith(program)).orElse(false);
+        ProcessHandle.Info info = handle.info();
+        return isStandInChild(HeadlessBrowser.windowsPaths(), info.command(), info.arguments(), info.commandLine());
+    }
+
+    static boolean isStandInChild(boolean windows, Optional<String> command, Optional<String[]> arguments,
+            Optional<String> commandLine) {
+        String lowerCommand = command.map(c -> c.toLowerCase(Locale.ROOT)).orElse("");
+        if (windows) {
+            return lowerCommand.endsWith("\\ping.exe");
+        }
+        if (lowerCommand.endsWith("/sleep")) {
+            return true;
+        }
+        // Alpine and other BusyBox environments invoke /bin/sleep as /bin/busybox with argv[0]="sleep"
+        // (or expose "sleep" in the commandLine when the binary symlink resolves to busybox).
+        if (lowerCommand.endsWith("/busybox")) {
+            if (arguments.filter(args -> args.length > 0 && "sleep".equals(args[0])).isPresent()) {
+                return true;
+            }
+            return commandLine.map(line -> {
+                String trimmed = line.strip();
+                return trimmed.equals("sleep") || trimmed.startsWith("sleep ")
+                        || trimmed.contains("/sleep ") || trimmed.endsWith("/sleep")
+                        || trimmed.contains("busybox sleep");
+            }).orElse(false);
+        }
+        return false;
+    }
+
+    @Test
+    @DisplayName("isStandInChild matches standalone sleep, BusyBox sleep on Alpine, and Windows ping.exe while ignoring shells")
+    void isStandInChildMatchesBusyBoxSleepAndIgnoresShell() {
+        assertThat(isStandInChild(false, Optional.of("/usr/bin/sleep"), Optional.empty(), Optional.empty())).isTrue();
+        assertThat(isStandInChild(false, Optional.of("/bin/busybox"), Optional.of(new String[] {"sleep", "60"}),
+                Optional.empty())).isTrue();
+        assertThat(isStandInChild(false, Optional.of("/bin/busybox"), Optional.empty(),
+                Optional.of("/bin/sleep 60"))).isTrue();
+        assertThat(isStandInChild(false, Optional.of("/bin/busybox"), Optional.of(new String[] {"sh", "-c", "sleep 60"}),
+                Optional.of("/bin/sh -c sleep 60"))).isFalse();
+        assertThat(isStandInChild(false, Optional.of("/bin/sh"), Optional.empty(), Optional.empty())).isFalse();
+        assertThat(isStandInChild(true, Optional.of("C:\\Windows\\System32\\PING.EXE"), Optional.empty(),
+                Optional.empty())).isTrue();
+        assertThat(isStandInChild(true, Optional.of("C:\\Windows\\System32\\cmd.exe"), Optional.empty(),
+                Optional.empty())).isFalse();
     }
 
     private static void assertGone(Set<ProcessHandle> tree) {
