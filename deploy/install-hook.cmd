@@ -17,7 +17,7 @@ rem or PowerShell when Git Bash is not installed; Antigravity: cmd.exe), so a st
 rem installation here.
 rem
 rem Usage:
-rem   deploy\install-hook.cmd [--version=latest|v15.0.2] [--jars=<local-dir>] [--hosts=codex,claude,antigravity] [--java=<path>] [--no-autostart] [--cli-bin=<dir>]
+rem   deploy\install-hook.cmd [--version=latest|v15.0.3] [--jars=<local-dir>] [--hosts=codex,claude,antigravity] [--java=<path>] [--no-autostart] [--cli-bin=<dir>]
 rem The default version is the release this script belongs to; --version=latest takes the newest release and verifies it the same way.
 setlocal EnableExtensions DisableDelayedExpansion
 rem Windows PowerShell 5.1 below gets no PSModulePath from the caller: PowerShell 7 hands down a module path of its own, in which
@@ -32,7 +32,7 @@ set "VH_SYS32=%__APPDIR__:~0,-1%"
 if not exist "%VH_SYS32%\WindowsPowerShell\v1.0\powershell.exe" (echo install-hook.cmd: the folder of cmd.exe, %VH_SYS32%, is not the system folder of Windows& exit /b 1)
 for %%I in ("%VH_SYS32%\..") do set "SystemRoot=%%~fI"
 set "windir=%SystemRoot%"
-set "VH_VER=v15.0.2"
+set "VH_VER=v15.0.3"
 set "VH_VER_GIVEN="
 set "VH_REPO=jaeseongs95/veridger"
 set "VH_JARS="
