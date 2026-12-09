@@ -54,7 +54,8 @@ class OAuthConsoleScreenTest {
 
     private final OAuthAdminService admin = mock(OAuthAdminService.class);
     private final PageSessions sessions = mock(PageSessions.class);
-    private final OAuthScreens screens = new OAuthScreens(null, admin, null, sessions,
+    private final OAuthTokenPolicyService tokenPolicyService = mockPolicyService();
+    private final OAuthScreens screens = new OAuthScreens(null, admin, tokenPolicyService, null, sessions,
             Clock.fixed(NOW, ZoneOffset.UTC));
 
     /** The console's side of {@link FailurePage}: keeps the page the service registered. */
@@ -284,5 +285,11 @@ class OAuthConsoleScreenTest {
     private static OAuthTokenFamily family(String id, String clientId) {
         return new OAuthTokenFamily(id, clientId, AuthorId.of("oauth:" + id), RESOURCE, "mcp:tools", "passkey:owner",
                 NOW.minusSeconds(600), NOW.minusSeconds(600), NOW.plusSeconds(3600), null, null, null);
+    }
+
+    private static OAuthTokenPolicyService mockPolicyService() {
+        OAuthTokenPolicyService svc = mock(OAuthTokenPolicyService.class);
+        when(svc.currentStoredPolicy()).thenReturn(new OAuthTokenPolicyService.StoredTokenPolicy(null, null, null, null));
+        return svc;
     }
 }

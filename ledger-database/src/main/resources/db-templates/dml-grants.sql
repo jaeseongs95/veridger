@@ -43,6 +43,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON oauth_client TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE, DELETE ON oauth_auth_code TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE, DELETE ON oauth_token_family TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE, DELETE ON oauth_refresh_token TO ${dml_account};
+GRANT SELECT, UPDATE ON oauth_token_policy TO ${dml_account};
 GRANT SELECT, INSERT ON history TO ${dml_account};
 GRANT SELECT, INSERT ON owner_audit TO ${dml_account};
 GRANT SELECT, INSERT ON driver_audit_key TO ${dml_account};

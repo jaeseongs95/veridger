@@ -236,10 +236,21 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
      * ({@code ledger.mcp.oauth.access-token-ttl}), is closed instead of receiving more. Without this bean every stream
      * counts as live.
      */
-    @Autowired(required = false)
     void useOAuthTokens(OAuthTokenService oauthTokens, LedgerMcpProperties properties) {
-        Duration accessTokenTtl = properties.oauth().accessTokenTtl();
-        useLiveFamilies(familyId -> oauthTokens.isFamilyLive(familyId, accessTokenTtl));
+        useOAuthTokens(oauthTokens, properties, null);
+    }
+
+    @Autowired(required = false)
+    void useOAuthTokens(OAuthTokenService oauthTokens, LedgerMcpProperties properties,
+            org.springframework.beans.factory.ObjectProvider<org.veridger.mcp.oauth.OAuthEndpointPolicy> endpointPolicy) {
+        useLiveFamilies(familyId -> {
+            org.veridger.mcp.oauth.OAuthEndpointPolicy policy = endpointPolicy == null ? null
+                    : endpointPolicy.getIfAvailable();
+            Duration accessTokenTtl = (policy != null && policy.enabled())
+                    ? policy.tokenPolicy().accessTokenTtl()
+                    : properties.oauth().accessTokenTtl();
+            return oauthTokens.isFamilyLive(familyId, accessTokenTtl);
+        });
     }
 
     /** The check of the token family of a listening stream (tests give their own). */

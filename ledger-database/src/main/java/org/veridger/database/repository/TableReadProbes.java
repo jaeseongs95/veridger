@@ -53,6 +53,7 @@ final class TableReadProbes {
             Map.entry("oauth_auth_code", "SELECT COUNT(*) FROM oauth_auth_code WHERE 1 = 0"),
             Map.entry("oauth_token_family", "SELECT COUNT(*) FROM oauth_token_family WHERE 1 = 0"),
             Map.entry("oauth_refresh_token", "SELECT COUNT(*) FROM oauth_refresh_token WHERE 1 = 0"),
+            Map.entry("oauth_token_policy", "SELECT COUNT(*) FROM oauth_token_policy WHERE 1 = 0"),
             Map.entry("history", "SELECT COUNT(*) FROM history WHERE 1 = 0"),
             Map.entry("owner_audit", "SELECT COUNT(*) FROM owner_audit WHERE 1 = 0"),
             Map.entry("driver_audit_key", "SELECT COUNT(*) FROM driver_audit_key WHERE 1 = 0"),

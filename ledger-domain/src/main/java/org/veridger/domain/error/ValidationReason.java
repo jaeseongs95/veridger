@@ -127,7 +127,11 @@ public enum ValidationReason {
     /** {0} = the value that is listed twice. */
     LISTED_TWICE,
     /** A time that lies after the time the server records it. */
-    MUST_NOT_BE_IN_FUTURE;
+    MUST_NOT_BE_IN_FUTURE,
+    /** A duration string that is not a positive integer with unit s, m, h, or d (e.g. 15m, 6h, 30d). */
+    MUST_BE_DURATION,
+    /** {0} = the field or value this value must strictly exceed. */
+    MUST_EXCEED;
 
     private static final String PREFIX = "reason.";
 

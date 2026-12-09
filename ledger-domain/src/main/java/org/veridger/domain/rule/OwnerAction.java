@@ -47,6 +47,8 @@ public enum OwnerAction {
     OAUTH_GRANT_REVOKED,
     /** The owner retired an OAuth signing key that no longer signed ({@code oauth-key-retire}); the subject is its key id. */
     OAUTH_KEY_RETIRED,
+    /** The owner updated or reset the OAuth access/refresh token lifetime policy from the admin console. */
+    OAUTH_TTL_SET,
     /**
      * The server revoked admin session families whose sign-in or credential is no longer the configured one (when it starts,
      * or when such a family is restored); the actor is {@code system}.
