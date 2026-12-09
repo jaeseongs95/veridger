@@ -68,7 +68,7 @@ class DriverRegisterTest {
         drivers = OwnerOnlyFiles.restrict(Files.createDirectories(root.resolve("drivers"))).toRealPath();
         file = root.resolve("config").resolve("jdbc-driver.yaml");
         jar = OwnerOnlyFiles.copy(PostgresDriverJar.path(), drivers.resolve("postgresql.jar")).toRealPath();
-        // the password is a secret of the store (the folder common), never an option of the command line (I0131-01)
+        // the password is a secret of the store (the folder common), never an option of the command line
         StoredSecrets.store(root.resolve("secrets"), "common", "ledger.jdbc.password", PASSWORD);
     }
 
@@ -184,7 +184,7 @@ class DriverRegisterTest {
         RecordingOutput output = new RecordingOutput();
 
         // a URL of another DBMS: the PostgreSQL driver does not accept it
-        // the URL with a password in it is a setting of the operator's file: the runner refuses it as an option (I0131-09)
+        // the URL with a password in it is a setting of the operator's file: the runner refuses it as an option
         Path home = root.resolve("home");
         StoredSecrets.settings(home, "ledger.jdbc.url: \"jdbc:other://db.example/ledger?password=secret-value\"\n");
         Outcome result = cli.withArguments("--ledger.cli.driver.file=" + slashed(file),

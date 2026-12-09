@@ -33,7 +33,7 @@ import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 
 /**
- * REH3-ID-04, REH3-ID-05, REH3-ID-07, REH3-TXT-01 .. 04 and REH3-LEN-01 (PostgreSQL of the test PC): the ids of a task,
+ * .. 04 and (PostgreSQL of the test PC): the ids of a task,
  * spec or criterion: free text in any case, the refusal of ids that differ only in case, the texts that may be empty, and
  * the longer columns.
  */
@@ -51,7 +51,7 @@ class FreeTextIdsTest {
     }
 
     @Test
-    @DisplayName("REH3-ID-04 an id of a task, spec or criterion that equals an existing one ignoring case is DUPLICATE_KEY naming the existing id; nothing is written; an unrelated id is created")
+    @DisplayName("an id of a task, spec or criterion that equals an existing one ignoring case is DUPLICATE_KEY naming the existing id; nothing is written; an unrelated id is created")
     void id04_caseCollisionsAreRefused(Scenario s) {
         String task = s.code() + ":A01";
         String spec = s.code() + ":S01";
@@ -90,7 +90,7 @@ class FreeTextIdsTest {
     }
 
     @Test
-    @DisplayName("REH3-ID-05 two creates at the same moment that differ only in case (in two projects, so the write gate does not serialise them): exactly one succeeds, the other is DUPLICATE_KEY, one row stays, no raw exception reaches the caller")
+    @DisplayName("two creates at the same moment that differ only in case (in two projects, so the write gate does not serialise them): exactly one succeeds, the other is DUPLICATE_KEY, one row stays, no raw exception reaches the caller")
     void id05_race(Scenario s) {
         String other = s.otherProject();
         s.ensureMilestone("r");
@@ -137,7 +137,7 @@ class FreeTextIdsTest {
     }
 
     @Test
-    @DisplayName("REH3-ID-07 the history of a task is listed by the id as it was written and not by the same id in another case")
+    @DisplayName("the history of a task is listed by the id as it was written and not by the same id in another case")
     void id07_historyByExactId(Scenario s) {
         String task = s.code() + ":Hi-a";
         create(s, "task", task, s.taskFields("t"));
@@ -154,7 +154,7 @@ class FreeTextIdsTest {
     }
 
     @Test
-    @DisplayName("REH3-TXT-01 a task created with purpose \"\" and success_condition \"   \" is accepted: both columns are NULL, the detail returns \"\", the history of the create holds no ''")
+    @DisplayName("a task created with purpose \"\" and success_condition \"   \" is accepted: both columns are NULL, the detail returns \"\", the history of the create holds no ''")
     void txt01_emptyTextsOfATask(Scenario s) {
         Map<String, String> fields = s.taskFields("t");
         fields.put("purpose", "");
@@ -171,7 +171,7 @@ class FreeTextIdsTest {
     }
 
     @Test
-    @DisplayName("REH3-TXT-02 purpose, symptom and criterion_text have to be given on a create: absent or null is REQUIRED with the path of the field")
+    @DisplayName("purpose, symptom and criterion_text have to be given on a create: absent or null is REQUIRED with the path of the field")
     void txt02_theFieldHasToBeGiven(Scenario s) {
         Map<String, String> noPurpose = s.taskFields("t");
         noPurpose.remove("purpose");
@@ -197,7 +197,7 @@ class FreeTextIdsTest {
     }
 
     @Test
-    @DisplayName("REH3-TXT-03 an edit that sets purpose to \"\" stores NULL, the history records [old, null] and before_data holds the old text; the same edit again changes nothing; the read returns \"\"")
+    @DisplayName("an edit that sets purpose to \"\" stores NULL, the history records [old, null] and before_data holds the old text; the same edit again changes nothing; the read returns \"\"")
     void txt03_editToEmpty(Scenario s) {
         SaveResult task = s.newTask("t");
 
@@ -214,7 +214,7 @@ class FreeTextIdsTest {
     }
 
     @Test
-    @DisplayName("REH3-TXT-04 symptom and root_cause of an issue and criterion_text of a criterion may be set to \"\": NULL is stored, the history records the change, the read returns \"\"")
+    @DisplayName("symptom and root_cause of an issue and criterion_text of a criterion may be set to \"\": NULL is stored, the history records the change, the read returns \"\"")
     void txt04_issueAndCriterionEmptyTexts(Scenario s) {
         SaveResult issue = s.newIssue("i");
         SaveResult criterion = s.newCriterion("1", "r", "c");
@@ -237,7 +237,7 @@ class FreeTextIdsTest {
     }
 
     @Test
-    @DisplayName("REH3-LEN-02 a task is saved with an origin_ref of 9408 characters (a long imported value) and edited by it again; 20001 is MUST_BE_AT_MOST_CHARS (20000)")
+    @DisplayName("a task is saved with an origin_ref of 9408 characters (a long imported value) and edited by it again; 20001 is MUST_BE_AT_MOST_CHARS (20000)")
     void len02_originReference(Scenario s) {
         Map<String, String> fields = s.taskFields("t");
         fields.put("origin_ref", "o".repeat(9408));
@@ -252,7 +252,7 @@ class FreeTextIdsTest {
     }
 
     @Test
-    @DisplayName("REH3-LEN-01 a criterion code of 200 and a check reference of 2000 characters are stored whole; 201 and 2001 are MUST_BE_AT_MOST_CHARS (200, 2000)")
+    @DisplayName("a criterion code of 200 and a check reference of 2000 characters are stored whole; 201 and 2001 are MUST_BE_AT_MOST_CHARS (200, 2000)")
     void len01_longerColumns(Scenario s) {
         s.ensureMilestone("r");
         String code200 = "c".repeat(200);

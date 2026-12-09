@@ -32,7 +32,7 @@ public final class CodeListing {
         return row.code() + " (" + row.nameEn() + ")" + directionNote(row);
     }
 
-    /** What a relation kind adds to its line: whether its two ends are ordered (D-0016); no other group has it. */
+    /** What a relation kind adds to its line: whether its two ends are ordered; no other group has it. */
     private static String directionNote(CodeRow row) {
         if (!"RELATION_KIND".equals(row.group())) {
             return "";

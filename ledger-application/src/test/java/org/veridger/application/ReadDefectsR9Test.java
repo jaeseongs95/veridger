@@ -46,7 +46,7 @@ import org.veridger.domain.value.PageCursor;
 import org.veridger.testing.TestOwners;
 
 /**
- * R9-D0079, R9-D0080, R9-D0085 and R9-D0086: the read side of the services. The cursor of a list of codes, the project of a
+ * the read side of the services. The cursor of a list of codes, the project of a
  * history row whose entity has a {@code |} or an {@code @} in its id, a null in the list of history ids, and the one
  * constructor of {@link DetailService}.
  */
@@ -60,7 +60,7 @@ class ReadDefectsR9Test {
     }
 
     @Test
-    @DisplayName("R9-D0079: a cursor whose code was retired after the page was read goes on with the codes after it; a cursor that names no code is refused")
+    @DisplayName("a cursor whose code was retired after the page was read goes on with the codes after it; a cursor that names no code is refused")
     void theCursorOfARetiredCodeStillHasItsPlace(Scenario s) {
         CommonCodeService codes = s.bean(CommonCodeService.class);
         CatalogService catalog = s.bean(CatalogService.class);
@@ -118,7 +118,7 @@ class ReadDefectsR9Test {
     }
 
     @Test
-    @DisplayName("R9-D0080: the link of a criterion whose id continues the id of a criterion of another project with | is not a row of that project")
+    @DisplayName("the link of a criterion whose id continues the id of a criterion of another project with | is not a row of that project")
     void aCriterionLinkBelongsToTheProjectOfItsCriterion(Scenario s) {
         String other = otherProject(s);
         String shortId = s.code() + "-c9";
@@ -133,7 +133,7 @@ class ReadDefectsR9Test {
     }
 
     @Test
-    @DisplayName("R9-D0080: the link of a spec whose id continues the id of a spec of another project with | is not a row of that project")
+    @DisplayName("the link of a spec whose id continues the id of a spec of another project with | is not a row of that project")
     void aSpecTaskLinkBelongsToTheProjectOfItsSpec(Scenario s) {
         String other = otherProject(s);
         String shortId = s.code() + "-sp";
@@ -148,7 +148,7 @@ class ReadDefectsR9Test {
     }
 
     @Test
-    @DisplayName("R9-D0080: the deliverable of a spec whose id continues the id of a spec of another project with @ is not a row of that project")
+    @DisplayName("the deliverable of a spec whose id continues the id of a spec of another project with @ is not a row of that project")
     void aDeliverableBelongsToTheProjectOfItsSpec(Scenario s) {
         String other = otherProject(s);
         String shortId = s.code() + "-sd";
@@ -166,7 +166,7 @@ class ReadDefectsR9Test {
 
     @ParameterizedTest
     @ValueSource(strings = {"dddddddddddddddddddddddddddddddddddddddd", "LONG"})
-    @DisplayName("R9-D0080: the deliverable of a spec belongs to the project of that spec, not to the project of a spec whose id is the spec: key prefix and the id")
+    @DisplayName("the deliverable of a spec belongs to the project of that spec, not to the project of a spec whose id is the spec: key prefix and the id")
     void aDeliverableKeyIsNotTheChildOfASpecNamedLikeItsPrefix(String refKind, Scenario s) {
         String other = otherProject(s);
         String plainId = s.code() + "-sk";
@@ -186,7 +186,7 @@ class ReadDefectsR9Test {
 
     @ParameterizedTest
     @ValueSource(strings = {"dddddddddddddddddddddddddddddddddddddddd", "LONG"})
-    @DisplayName("R9-D0080: the deliverable of a spec is a row of the version of that spec, not of the version of a spec whose id is the spec: key prefix and the id")
+    @DisplayName("the deliverable of a spec is a row of the version of that spec, not of the version of a spec whose id is the spec: key prefix and the id")
     void aDeliverableKeyBelongsToTheVersionOfItsSpec(String refKind, Scenario s) {
         String other = otherProject(s);
         String plainId = s.code() + "-sv";
@@ -304,7 +304,7 @@ class ReadDefectsR9Test {
     }
 
     @Test
-    @DisplayName("T0013-01: the rows about an issue, a spec, a task and a criterion (cases, links, deliverables) are the rows of the project and of the milestone of the entity they are about, and of no other")
+    @DisplayName("the rows about an issue, a spec, a task and a criterion (cases, links, deliverables) are the rows of the project and of the milestone of the entity they are about, and of no other")
     void theRowsAboutAnEntityBelongToItsProjectAndVersion(Scenario s) {
         String other = otherProject(s);
         String actor = s.actorWith("milestone_create", "issue_update", "spec_update", "task_update");
@@ -347,7 +347,7 @@ class ReadDefectsR9Test {
     }
 
     @Test
-    @DisplayName("T0013-02: the rows of the filter by milestone are the rows whose list of milestones names it (the filter and the list of a page read the same ownership)")
+    @DisplayName("the rows of the filter by milestone are the rows whose list of milestones names it (the filter and the list of a page read the same ownership)")
     void theFilterByVersionAndTheVersionsOfARowAgree(Scenario s) {
         String actor = s.actorWith("milestone_create", "issue_update", "spec_update", "task_update");
         String issue = save(s, "issue", null, s.issueFields("v"), s.projectId());
@@ -389,7 +389,7 @@ class ReadDefectsR9Test {
     }
 
     @Test
-    @DisplayName("R9-D0085: a null in the list of history ids is VALIDATION_FAILED on ids, not an internal error")
+    @DisplayName("a null in the list of history ids is VALIDATION_FAILED on ids, not an internal error")
     void aNullIdIsAValidationFailure(Scenario s) {
         List<Long> ids = Arrays.asList(1L, null);
 
@@ -403,7 +403,7 @@ class ReadDefectsR9Test {
     }
 
     @Test
-    @DisplayName("R9-D0086: DetailService has the one constructor that the container calls, none that leaves the criteria out")
+    @DisplayName("DetailService has the one constructor that the container calls, none that leaves the criteria out")
     void detailServiceHasOneConstructor() {
         assertThat(Arrays.stream(DetailService.class.getDeclaredConstructors())
                 .filter(c -> Modifier.isPublic(c.getModifiers()))).hasSize(1);

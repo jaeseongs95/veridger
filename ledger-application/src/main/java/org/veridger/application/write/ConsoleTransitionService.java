@@ -31,7 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The state change of an issue, specification, task, or milestone criterion that the signed-in owner makes at the admin
- * console (S-0008). It goes through the same transition operation, the same rules of the states and the same
+ * console. It goes through the same transition operation, the same rules of the states and the same
  * transaction as the {@code ledger_review} of an agent; it differs in three things the owner decided. The owner holds
  * no grant and is no session of the work, so the independent-session rule does not apply to the owner at the console
  * and a verification is allowed (the exception of the console; an agent session keeps the rule). The owner needs no
@@ -76,7 +76,7 @@ public class ConsoleTransitionService {
     /**
      * The states the record can be moved to from where it is: every state of the entity but the one it is in, except
      * that {@code VERIFIED} is offered only from the reported state ({@code RESOLVED}, {@code COMPLETED}) or from the
-     * working state that a standing return of a reviewer left (S-0007), {@code RESOLVED} only when a deliverable is
+     * working state that a standing return of a reviewer left, {@code RESOLVED} only when a deliverable is
      * recorded, {@code MERGED} never (a merge needs the issue it goes into, which the console does not ask for) and a
      * task never goes back to {@code UNKNOWN}. A verified record can always be opened again, so that the worker may write
      * and report it again. The rest of the rules is checked when the move is made.

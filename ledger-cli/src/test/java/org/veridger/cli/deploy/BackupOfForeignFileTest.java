@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * REH2-INS-01 at the level of the writer, on any file system (the command test of {@code prepare-host} for the Linux layout
+ * at the level of the writer, on any file system (the command test of {@code prepare-host} for the Linux layout
  * needs POSIX permissions): a file that this command did not render and whose backup {@code <file>.backup} is already
  * there with the same bytes.
  */
@@ -33,7 +33,7 @@ class BackupOfForeignFileTest {
     private final ServicePlatform linux = DeployTestBeans.platforms().of(DeployLayout.Platform.LINUX);
 
     @Test
-    @DisplayName("REH2-INS-01 / REH3-INS-02 a file that this command did not render and a backup with the same bytes (what a rollback leaves): the writer goes on, the backup is kept as it is and told as kept, the file is the rendered one; the next run keeps the backup too")
+    @DisplayName("a file that this command did not render and a backup with the same bytes (what a rollback leaves): the writer goes on, the backup is kept as it is and told as kept, the file is the rendered one; the next run keeps the backup too")
     void sameBytesAreKept() throws IOException {
         Path unit = tmp.resolve("etc/systemd/system/veridger.service");
         Path backup = unit.resolveSibling("veridger.service" + DeployFiles.BACKUP_SUFFIX);
@@ -50,7 +50,7 @@ class BackupOfForeignFileTest {
 
         assertThat(written).containsExactly(unit);
         assertThat(kept).containsExactly(backup);
-        // REH3-INS-02: a backup that was there is told as left alone, not as made now
+        // a backup that was there is told as left alone, not as made now
         assertThat(how).containsExactly(DeployFiles.Backup.KEPT);
         assertThat(Files.readString(backup, StandardCharsets.UTF_8)).isEqualTo(FOREIGN);
         assertThat(Files.readString(unit, StandardCharsets.UTF_8)).isEqualTo(RENDERED);
@@ -63,7 +63,7 @@ class BackupOfForeignFileTest {
     }
 
     @Test
-    @DisplayName("REH3-INS-01 a file that this command did not render, without a backup, is moved to <file>.backup and told as moved (the sentence of the first run)")
+    @DisplayName("a file that this command did not render, without a backup, is moved to <file>.backup and told as moved (the sentence of the first run)")
     void firstRunMovesIt() throws IOException {
         Path unit = tmp.resolve("etc/systemd/system/veridger.service");
         Path backup = unit.resolveSibling("veridger.service" + DeployFiles.BACKUP_SUFFIX);

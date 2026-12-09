@@ -19,7 +19,7 @@ import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 /**
- * R9-D0069: the repository checks run for review-ready pull requests and are reused by release verification.
+ * the repository checks run for review-ready pull requests and are reused by release verification.
  */
 class CiWorkflowTest {
 
@@ -53,7 +53,7 @@ class CiWorkflowTest {
     }
 
     @Test
-    @DisplayName("R9-D0069 repository checks keep older runs on main and release branches and group runs by ref")
+    @DisplayName("repository checks keep older runs on main and release branches and group runs by ref")
     void r9d0069_runsOfMainAndReleaseBranchesAreNotCancelled() {
         List<String> lines = Repository.read(REPOSITORY_CHECKS).lines().toList();
         int concurrency = lines.indexOf("concurrency:");
@@ -69,7 +69,7 @@ class CiWorkflowTest {
     }
 
     @Test
-    @DisplayName("I0139/I0141: non-push checkouts disable credential persistence and PostgreSQL service image is digest-pinned")
+    @DisplayName("/non-push checkouts disable credential persistence and PostgreSQL service image is digest-pinned")
     void checkoutsDisableCredentialsAndPostgresIsDigestPinned() {
         for (String name : workflowNames()) {
             String workflow = Repository.read(".github/workflows/" + name);
@@ -82,7 +82,7 @@ class CiWorkflowTest {
     }
 
     @Test
-    @DisplayName("I0203-01 (I0143) the Windows job checks the pinned SHA-256 of the PostgreSQL archive in every run, outside any condition, and runs only executables extracted from the checked archive after the check")
+    @DisplayName("the Windows job checks the pinned SHA-256 of the PostgreSQL archive in every run, outside any condition, and runs only executables extracted from the checked archive after the check")
     void windowsPostgresInstallerIsSha256Verified() {
         String workflow = Repository.read(REPOSITORY_CHECKS);
         assertThat(workflow)
@@ -133,7 +133,7 @@ class CiWorkflowTest {
     }
 
     @Test
-    @DisplayName("I0203-02 the structural check of I0203-01 fails on the former step that checked the archive only when the binaries were not restored, and on a step that checks after it runs initdb")
+    @DisplayName("the structural check of fails on the former step that checked the archive only when the binaries were not restored, and on a step that checks after it runs initdb")
     void theStructuralCheckFindsAConditionalOrLateHashCheck() {
         List<String> conditional = List.of(
                 "$archive = 'a.zip'",
@@ -159,7 +159,7 @@ class CiWorkflowTest {
     }
 
     @Test
-    @DisplayName("I0213-01 the checks of I0203-01 find a step that handles the throw of a mismatch (catch, trap, a preference other than Stop) or that extracts outside the try body of the comparison")
+    @DisplayName("the checks of find a step that handles the throw of a mismatch (catch, trap, a preference other than Stop) or that extracts outside the try body of the comparison")
     void theStructuralCheckFindsAHandledMismatch() {
         List<String> caught = List.of(
                 "$ErrorActionPreference = 'Stop'",
@@ -186,7 +186,7 @@ class CiWorkflowTest {
     private static final Pattern EXIT_CHECK = Pattern.compile("^if \\(\\$LASTEXITCODE -ne 0\\) \\{ throw \"([^\"]+)\" }$");
 
     @Test
-    @DisplayName("I0216-01 in the Windows PostgreSQL step every executable that is called is followed at once by a check of its exit code that throws and names the command, and pg_ctl, which is started as a process, is checked by its exit code")
+    @DisplayName("in the Windows PostgreSQL step every executable that is called is followed at once by a check of its exit code that throws and names the command, and pg_ctl, which is started as a process, is checked by its exit code")
     void everyExecutableOfThePostgresStepIsCheckedAtOnce() {
         List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, "windows");
         List<String> script = steps.stream().map(step -> text(step, "run"))
@@ -219,7 +219,7 @@ class CiWorkflowTest {
     }
 
     @Test
-    @DisplayName("I0204-01 no workflow caches the PostgreSQL binaries: no run saves in the scope of the default branch, so no release branch or pull request could restore them, and a restored entry is not checked by its key")
+    @DisplayName("no workflow caches the PostgreSQL binaries: no run saves in the scope of the default branch, so no release branch or pull request could restore them, and a restored entry is not checked by its key")
     void noWorkflowCachesThePostgresBinaries() {
         for (String name : workflowNames()) {
             String workflow = Repository.read(".github/workflows/" + name);
@@ -230,7 +230,7 @@ class CiWorkflowTest {
     }
 
     @Test
-    @DisplayName("I0205-01 release verification checks the processed analysis against the quality criteria right after the SonarQube step, with no condition, through env inputs")
+    @DisplayName("release verification checks the processed analysis against the quality criteria right after the SonarQube step, with no condition, through env inputs")
     void releaseVerificationChecksTheQualityCriteriaAfterTheAnalysis() {
         String rc = ".github/workflows/release-candidate-verification.yml";
         List<Map<?, ?>> steps = steps(rc, "sonar");

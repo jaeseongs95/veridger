@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 
 /**
  * The instance that {@code render-deploy} makes in a temporary directory, on the platform of the host the system test runs on:
- * the one place that knows what differs (W7-SYS-03). The platform is chosen by what the file system can do (the POSIX attribute
+ * the one place that knows what differs. The platform is chosen by what the file system can do (the POSIX attribute
  * view: Linux; otherwise Windows), never by the name of the operating system (ARC-033).
  *
  * <ul>

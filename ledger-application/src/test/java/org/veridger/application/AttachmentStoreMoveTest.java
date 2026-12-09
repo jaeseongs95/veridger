@@ -19,7 +19,7 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
 
 /**
- * R9-D0095 (d): a file that is moved to a name that exists is never put over the file of that name; the move fails and both files
+ * (d): a file that is moved to a name that exists is never put over the file of that name; the move fails and both files
  * stay as they were. {@code StandardCopyOption.ATOMIC_MOVE} does not say it: "if the target file exists then it is implementation
  * specific if the existing file is replaced or this method fails" (the JDK documentation of {@code Files.move}); the Windows
  * provider and the rename of Linux both replace it, so the comment "a name that exists is never overwritten" was true of neither.
@@ -44,7 +44,7 @@ class AttachmentStoreMoveTest {
     }
 
     @Test
-    @DisplayName("R9-D0095-D: restoring a quarantined file to a name that exists fails and replaces nothing")
+    @DisplayName("restoring a quarantined file to a name that exists fails and replaces nothing")
     void r9d0095_aMoveNeverReplacesAFileOfThatName() throws Exception {
         StorageKey key = fixture.storageKeys().next();
         store.append(key, fixture.keyId(), 0, 0, FIRST, Sha256.ofBytes(FIRST));
@@ -61,7 +61,7 @@ class AttachmentStoreMoveTest {
     }
 
     @Test
-    @DisplayName("R9-D0095-D: a move to a name that is free works as before: quarantine and restore")
+    @DisplayName("a move to a name that is free works as before: quarantine and restore")
     void r9d0095_aMoveToAFreeNameWorks() throws Exception {
         StorageKey key = fixture.storageKeys().next();
         store.append(key, fixture.keyId(), 0, 0, FIRST, Sha256.ofBytes(FIRST));

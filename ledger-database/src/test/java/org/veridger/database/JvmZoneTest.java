@@ -16,7 +16,7 @@ import org.veridger.database.schema.UtcSessionCheck;
 import org.veridger.database.time.JvmZone;
 
 /**
- * R9-D0090: the products run in UTC whatever time zone the host has. The default zone of a JVM comes from the operating system
+ * the products run in UTC whatever time zone the host has. The default zone of a JVM comes from the operating system
  * (or from {@code -Duser.timezone}); the database layer refuses to run in another one ({@code JVM_ZONE_NOT_UTC}), so a command
  * given as the README gives it ({@code java -jar ledger-cli.jar <command>}) failed on every host whose zone is not UTC. The entry
  * point of each program now makes the zone of its own JVM UTC before anything reads it ({@link JvmZone#pinUtc}).
@@ -58,7 +58,7 @@ class JvmZoneTest {
     }
 
     @Test
-    @DisplayName("R9-D0090 a program whose host zone is Asia/Seoul runs in UTC after the entry point has pinned the zone: the database layer's JVM zone check passes")
+    @DisplayName("a program whose host zone is Asia/Seoul runs in UTC after the entry point has pinned the zone: the database layer's JVM zone check passes")
     void theEntryPointPinsUtcWhateverTheHostZoneIs() throws Exception {
         Ran ran = runInHostZone("Asia/Seoul", EntryPoint.class);
 
@@ -67,7 +67,7 @@ class JvmZoneTest {
     }
 
     @Test
-    @DisplayName("R9-D0090 the check itself is kept: a JVM whose zone is not UTC and that did not pin it is still refused (JVM_ZONE_NOT_UTC)")
+    @DisplayName("the check itself is kept: a JVM whose zone is not UTC and that did not pin it is still refused (JVM_ZONE_NOT_UTC)")
     void theCheckStillRefusesAnUnpinnedZone() throws Exception {
         Ran ran = runInHostZone("Asia/Seoul", EntryPointWithoutPin.class);
 

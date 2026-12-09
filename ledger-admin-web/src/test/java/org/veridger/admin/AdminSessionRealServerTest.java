@@ -75,7 +75,7 @@ class AdminSessionRealServerTest {
     }
 
     @Test
-    @DisplayName("I0227-01: on real Tomcat a sign-in restored from LEDGER_ADMIN_AUTH lives only in a server session with a new id: the request carries an anonymous session made before, the restoring response sets a different LEDGER_ADMIN_SESSION, the new id opens /issues and the earlier id alone opens nothing")
+    @DisplayName("on real Tomcat a sign-in restored from LEDGER_ADMIN_AUTH lives only in a server session with a new id: the request carries an anonymous session made before, the restoring response sets a different LEDGER_ADMIN_SESSION, the new id opens /issues and the earlier id alone opens nothing")
     void restoredSignInGetsANewServerSessionId() {
         RealHttp http = new RealHttp(port);
         Reply loginPage = http.get("/login", "User-Agent", UA);

@@ -52,7 +52,7 @@ class SchemaFileApplierTest {
     }
 
     @Test
-    @DisplayName("MCR-02 / I0223-02: the data checks run after the claim of the attempt, the lock of the tables they read, the settlement of the operator's decision on criterion version links and the repair of the version ids; a refusing check throws SCHEMA_DATA_CONFLICT with the version, the file, the checks and the row count before any statement of the file runs")
+    @DisplayName("MCR-02 / the data checks run after the claim of the attempt, the lock of the tables they read, the settlement of the operator's decision on criterion version links and the repair of the version ids; a refusing check throws SCHEMA_DATA_CONFLICT with the version, the file, the checks and the row count before any statement of the file runs")
     void theDataChecksRunAfterTheClaimAndARefusalStopsBeforeTheFile(@TempDir Path dir) throws IOException {
         MigrationFile file = file(dir);
         DataSource dataSource = mock(DataSource.class);

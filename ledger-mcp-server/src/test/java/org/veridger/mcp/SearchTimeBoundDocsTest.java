@@ -14,7 +14,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 /**
- * R9-D0088: the texts the model reads say that a creation time bound of {@code ledger_search} leaves the criteria out (a
+ * the texts the model reads say that a creation time bound of {@code ledger_search} leaves the criteria out (a
  * criterion has no creation time), in the description of the tool and in the two parameters, in both languages. The search
  * itself answers an empty page without a notice for criteria only with a bound; the rule is what the texts must tell.
  */
@@ -37,7 +37,7 @@ class SearchTimeBoundDocsTest {
         "mcp_ko.properties,tool.ledger_search,생성 시각이 없",
         "mcp_ko.properties,param.created_from,생성 시각이 없",
         "mcp_ko.properties,param.created_to,생성 시각이 없"})
-    @DisplayName("R9-D0088: the text says that a criterion has no creation time and is left out when a time bound is given")
+    @DisplayName("the text says that a criterion has no creation time and is left out when a time bound is given")
     void theTextStatesTheRule(String bundle, String key, String phrase) throws IOException {
         assertThat(bundle(bundle).getProperty(key)).contains(phrase);
     }

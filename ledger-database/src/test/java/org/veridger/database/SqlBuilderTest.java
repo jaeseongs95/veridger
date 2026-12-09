@@ -182,7 +182,7 @@ class SqlBuilderTest {
     }
 
     @Test
-    @DisplayName("I0223-03 the write lock of a table: LOCK TABLE in EXCLUSIVE mode on PostgreSQL, Oracle and Db2, none on the products that have no such statement inside a transaction; the builder takes it for the product of the connection")
+    @DisplayName("the write lock of a table: LOCK TABLE in EXCLUSIVE mode on PostgreSQL, Oracle and Db2, none on the products that have no such statement inside a transaction; the builder takes it for the product of the connection")
     void theWriteLockOfEachProduct() throws SQLException {
         for (Database database : List.of(Database.POSTGRESQL, Database.ORACLE, Database.DB2)) {
             assertThat(SqlBuilder.generateWriteLock(database, "project_version")).as(database.name())

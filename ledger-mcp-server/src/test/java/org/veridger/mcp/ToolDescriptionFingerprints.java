@@ -77,7 +77,7 @@ import org.veridger.testing.ArchitectureRules;
  * (wherever Java puts it: component, accessor, field, canonical constructor parameter), on an enum constant and on any
  * other annotated method, field or constructor. Annotations that the contract writes in its own form ({@code @JsonProperty}
  * value and required, {@code @JsonInclude} value, ...) are written in general form as soon as they set any other member, so
- * no (de)serialization annotation can be missed because a list forgot it (I-0194).</li>
+ * no (de)serialization annotation can be missed because a list forgot it.</li>
  * </ol>
  *
  * <p>The schema that a client is served is not only the reflected contract: the catalog closes its objects, turns the choices
@@ -561,7 +561,7 @@ final class ToolDescriptionFingerprints {
         descriptions.put(raw.getName(), desc.toString());
     }
 
-    // ------------------------------------------------------------------ annotations in general (I-0194)
+    // ------------------------------------------------------------------ annotations in general
 
     /**
      * The members of the annotations that the lines above already write in their own form, by annotation type. Every other

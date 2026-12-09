@@ -26,7 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The detail screens of the console: the page of one issue, specification, task or milestone criterion with the panel that moves
- * it to another state (S-0008), the change of that state, and the attaching of an issue, specification or task to a milestone.
+ * it to another state, the change of that state, and the attaching of an issue, specification or task to a milestone.
  * A refusal shows the page again with the reason and, for a change of the state, the form as it was sent.
  */
 @Service

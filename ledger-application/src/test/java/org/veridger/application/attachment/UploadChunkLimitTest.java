@@ -20,13 +20,13 @@ import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.value.Sha256;
 
 /**
- * R3-F4: zero-byte chunks and excessive tiny-chunk segment amplification are refused before disk writes.
+ * zero-byte chunks and excessive tiny-chunk segment amplification are refused before disk writes.
  */
 @AttachmentContext
 class UploadChunkLimitTest {
 
     @Test
-    @DisplayName("R3-F4: zero-byte chunk is refused and 0-byte declared file finishes without any chunk")
+    @DisplayName("zero-byte chunk is refused and 0-byte declared file finishes without any chunk")
     void r3F4_zeroByteChunkRefusedAndEmptyFileFinishes(Scenario s) {
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         Sha256 emptySha = Sha256.ofBytes(new byte[0]);
@@ -43,7 +43,7 @@ class UploadChunkLimitTest {
     }
 
     @Test
-    @DisplayName("R3-F4: excessive 1-byte chunks are capped by maxSegmentsFor to prevent segment-overhead amplification")
+    @DisplayName("excessive 1-byte chunks are capped by maxSegmentsFor to prevent segment-overhead amplification")
     void r3F4_tinyChunkAmplificationRefused(Scenario s) {
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         byte[] full = new byte[20];
@@ -69,7 +69,7 @@ class UploadChunkLimitTest {
     }
 
     @Test
-    @DisplayName("R3-F4: maxSegmentsFor bounds overhead below 1% for large files")
+    @DisplayName("maxSegmentsFor bounds overhead below 1% for large files")
     void r3F4_maxSegmentsBoundsLargeFileOverhead() {
         assertThat(UploadService.maxSegmentsFor(0L)).isZero();
         assertThat(UploadService.maxSegmentsFor(-1L)).isZero();

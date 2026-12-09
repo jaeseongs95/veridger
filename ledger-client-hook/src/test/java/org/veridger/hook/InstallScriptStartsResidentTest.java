@@ -20,7 +20,7 @@ import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.InstallerSandbox;
 
 /**
- * I-0122: the installation and the update start the resident program, which is a server that runs until it is stopped. The two
+ * the installation and the update start the resident program, which is a server that runs until it is stopped. The two
  * installers of {@code deploy/} run for real here, with the built jars, in a home folder of the test (the home folder of the
  * Java processes is a wrapper of the test that puts {@code -Duser.home} in front, {@code HOME}/{@code USERPROFILE}, the data
  * folder and the key folder are the test's own): the real home folder, the real settings of the hosts and the real program
@@ -38,7 +38,7 @@ class InstallScriptStartsResidentTest {
     private static final Path DEPLOY = Path.of(System.getProperty("ledger.deploy.dir"));
 
     @Test
-    @DisplayName("INS-054 (I-0122) the installer (install-hook.cmd on Windows, install-hook.sh elsewhere) leaves the resident program running: stop, then start, then the smoke tests; an update (second run) replaces the program the same way")
+    @DisplayName("INS-054 the installer (install-hook.cmd on Windows, install-hook.sh elsewhere) leaves the resident program running: stop, then start, then the smoke tests; an update (second run) replaces the program the same way")
     void theInstallerLeavesTheResidentProgramRunning(TestWorkspace workspace) throws Exception {
         FileSystem fs = workspace.root().getFileSystem();
         boolean windows = fs.supportedFileAttributeViews().contains("acl") && !fs.supportedFileAttributeViews().contains("posix");

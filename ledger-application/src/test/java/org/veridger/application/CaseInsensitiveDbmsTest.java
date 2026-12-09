@@ -32,7 +32,7 @@ import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
 
 /**
- * REH3-ID-06: the DBMS that ignores case. The test makes the PostgreSQL of the test PC one for the columns of the ids
+ * the DBMS that ignores case. The test makes the PostgreSQL of the test PC one for the columns of the ids
  * (a nondeterministic ICU collation of the tests only, {@code CREATE COLLATION}, which is no part of the product): there
  * {@code WHERE id = 'ags:a07-a'} finds {@code AGS:A07-A}. The lookups of the ledger compare the id exactly in Java after the
  * fetch, so the other case is not found, on a DBMS of either kind.
@@ -62,7 +62,7 @@ class CaseInsensitiveDbmsTest {
     }
 
     @Test
-    @DisplayName("REH3-ID-06 on a DBMS that ignores case in = the lookups of a task, spec and criterion still compare the id exactly: repositories, Rows, the detail, ledger_get, the history, a transition and a link answer not found for the other case, and a create of it is DUPLICATE_KEY")
+    @DisplayName("on a DBMS that ignores case in = the lookups of a task, spec and criterion still compare the id exactly: repositories, Rows, the detail, ledger_get, the history, a transition and a link answer not found for the other case, and a create of it is DUPLICATE_KEY")
     void id06_exactComparisonInJava() {
         LedgerTestRunners.withoutCategories(ctx -> {
             ignoreCaseInTheIdColumns(ctx);

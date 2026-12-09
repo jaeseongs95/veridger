@@ -61,7 +61,7 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("W7-AGPL-02 the source link (ledger.source.url) is for the users of the admin web: nothing of the MCP server, its sources and its resources, mentions it")
+    @DisplayName("the source link (ledger.source.url) is for the users of the admin web: nothing of the MCP server, its sources and its resources, mentions it")
     void noSourceLinkInTheMcpServer() throws java.io.IOException {
         try (Stream<Path> files = java.nio.file.Files.walk(Path.of("src", "main"))) {
             assertThat(files.filter(java.nio.file.Files::isRegularFile).filter(file -> {
@@ -117,7 +117,7 @@ class ArchitectureTest {
                 new Rule("ARC-018 static fields are final", ArchitectureRules.staticFieldsAreFinal()),
                 new Rule("ARC-019/024 no ambient time", ArchitectureRules.noAmbientTime()),
                 new Rule("ARC-033 no operating system detection", ArchitectureRules.noOperatingSystemDetection()),
-                new Rule("R9-D0090 the entry point pins the JVM zone to UTC", ArchitectureRules.mainPinsTheJvmZone()),
+                new Rule("the entry point pins the JVM zone to UTC", ArchitectureRules.mainPinsTheJvmZone()),
                 new Rule("ARC-015 no switch over a String", noClasses().should().callMethodWhere(CALLS_STRING_HASH_CODE)),
                 new Rule("ARC-012 JDBC clients are not used by the MCP server", noClasses().should()
                         .dependOnClassesThat().haveFullyQualifiedName("org.springframework.jdbc.core.simple.JdbcClient")
@@ -202,7 +202,7 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("T0074-12: each production MCP tool lives in its own ToolAdapter class declaring exactly one @McpTool method")
+    @DisplayName("each production MCP tool lives in its own ToolAdapter class declaring exactly one @McpTool method")
     void oneClassPerMcpToolImplementingToolAdapter() {
         List<JavaClass> adapters = MAIN.stream()
                 .filter(type -> type.isAssignableTo(ToolAdapter.class))

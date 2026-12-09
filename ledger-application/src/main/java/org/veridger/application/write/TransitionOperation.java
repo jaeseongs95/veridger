@@ -251,7 +251,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
     }
 
     /**
-     * Whether the move is the undoing of a reviewer's return (S-0007): by the reviewer channel, out of the working
+     * Whether the move is the undoing of a reviewer's return: by the reviewer channel, out of the working
      * state, while that return still stands. The check reads the history, so it is made only for the moves that can
      * be one.
      */
@@ -405,7 +405,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
     }
 
     /**
-     * Collects every session that recorded or amended a deliverable on the target entity (D-0029).
+     * Collects every session that recorded or amended a deliverable on the target entity.
      */
     private List<SessionKey> deliverableContributors(DeliverableTarget target, String targetId) {
         List<Deliverable> rowsOfTarget = deliverables.findByTargetEntityAndTargetIdOrderById(target, targetId);

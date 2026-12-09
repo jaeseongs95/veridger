@@ -29,7 +29,7 @@ import org.veridger.domain.value.StorageKey;
 import org.springframework.test.context.TestPropertySource;
 
 /**
- * T0025 (SQL candidate 14): the attachment check reads the bundles in keyset pages by id and not every row of three tables at once.
+ * (SQL candidate 14): the attachment check reads the bundles in keyset pages by id and not every row of three tables at once.
  * The context has its own setting, so every bundle of it is one of the 2,300 that the test inserts: more than two pages of the check
  * (1,000 bundles per page). The bundles have no file on disk, so the check reports them: {@code missing} (a file and a copy row, or a
  * file without a copy) and {@code damaged} (a bundle without a file row), and the report lists them as it always did, by the creation
@@ -72,7 +72,7 @@ class AttachmentCheckPagingTest {
     }
 
     @Test
-    @DisplayName("T0025-02: a walk by pages of any size gives the same entries as one page, the current copy is the highest revision, a bundle without a file row has one entry without file and copy")
+    @DisplayName("a walk by pages of any size gives the same entries as one page, the current copy is the highest revision, a bundle without a file row has one entry without file and copy")
     void t002502_pagesOfAnySizeGiveTheSameEntries(Scenario s) {
         LedgerAppContext ctx = s.ctx();
         insertBundles(ctx);
@@ -114,7 +114,7 @@ class AttachmentCheckPagingTest {
     }
 
     @Test
-    @DisplayName("T0025-03: the check over more than two pages counts every bundle once and lists missing and damaged bundles by creation time, then id")
+    @DisplayName("the check over more than two pages counts every bundle once and lists missing and damaged bundles by creation time, then id")
     void t002503_theCheckListsEveryBundleInCreationOrder(Scenario s) {
         insertBundles(s.ctx());
 

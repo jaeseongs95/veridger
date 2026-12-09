@@ -22,7 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
- * Tells whether a reviewer's return of reported work still stands, so that a reviewer may undo it (S-0007). A return
+ * Tells whether a reviewer's return of reported work still stands, so that a reviewer may undo it. A return
  * stands when the latest transition of the record is a return by the reviewer channel into the state the record is in
  * and nothing but the reviewer channel has written to the record since: no edit, transition or correction of the
  * record, no deliverable and no observation of it. Then no worker has touched the reported result, and an independent

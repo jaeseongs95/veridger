@@ -21,7 +21,7 @@ class ReleaseProcedureDocsTest {
     private static final Pattern LAST_STEP = Pattern.compile("(?ms)^6\\. (.*?)(?=^\\S|\\z)");
 
     @Test
-    @DisplayName("I0189-01: AGENTS.md release rules require independent pre-release verification (VERIFIED/MET, never author-only RESOLVED), zero open blockers across release lines, release note hygiene review, and post-publish read-back")
+    @DisplayName("AGENTS.md release rules require independent pre-release verification (VERIFIED/MET, never author-only RESOLVED), zero open blockers across release lines, release note hygiene review, and post-publish read-back")
     void contributorReleaseRulesRequireSettlingReturnedWorkAndCheckingReadiness() {
         String rules = Repository.read("AGENTS.md");
         int release = rules.indexOf("## 릴리스");
@@ -60,7 +60,7 @@ class ReleaseProcedureDocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("I0243-01: the last step of the release procedure updates the milestone of the release in the ledger with the publication record, in both languages")
+    @DisplayName("the last step of the release procedure updates the milestone of the release in the ledger with the publication record, in both languages")
     void theLastStepRecordsThePublicationInTheMilestone(Language language) {
         String guide = Repository.read(language == Language.KO ? "docs/development.ko.md" : "docs/development.md");
         int publishing = guide.indexOf(language == Language.KO ? "## 릴리스 발행" : "## Publishing a release");

@@ -47,7 +47,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 /**
- * S-0008: the owner changes the state of an issue, specification, task or criterion on its detail page. The change goes
+ * the owner changes the state of an issue, specification, task or criterion on its detail page. The change goes
  * through the same rules as the review tools; the history keeps the owner and the reason; a request that is not the
  * signed-in owner's, or has no token, or has no reason, changes nothing.
  */
@@ -121,7 +121,7 @@ class ItemStatusTest {
     }
 
     @Test
-    @DisplayName("ADM-S0008-01: the detail page of an issue offers the allowed states, and the owner verifies it with a reason")
+    @DisplayName("the detail page of an issue offers the allowed states, and the owner verifies it with a reason")
     void ownerVerifiesAnIssue() throws Exception {
         Seeded project = seeds.project();
         String id = resolvedIssue(project);
@@ -147,7 +147,7 @@ class ItemStatusTest {
     }
 
     @Test
-    @DisplayName("ADM-S0008-02: the same verification by the agent session that did the work, over MCP, is refused as before")
+    @DisplayName("the same verification by the agent session that did the work, over MCP, is refused as before")
     void agentSessionKeepsTheRule() {
         Seeded project = seeds.project();
         String id = resolvedIssue(project);
@@ -164,7 +164,7 @@ class ItemStatusTest {
     }
 
     @Test
-    @DisplayName("ADM-S0008-03: the owner changes a specification, a task and a criterion")
+    @DisplayName("the owner changes a specification, a task and a criterion")
     void ownerChangesTheOthers() throws Exception {
         Seeded project = seeds.project();
         String spec = completed("spec", seeds.spec(project, "Spec for the console"));
@@ -193,7 +193,7 @@ class ItemStatusTest {
     }
 
     @Test
-    @DisplayName("ADM-S0008-04: the owner opens a verified issue again, and the worker can write to it afterwards")
+    @DisplayName("the owner opens a verified issue again, and the worker can write to it afterwards")
     void ownerReopens() throws Exception {
         Seeded project = seeds.project();
         String id = resolvedIssue(project);
@@ -221,7 +221,7 @@ class ItemStatusTest {
     }
 
     @Test
-    @DisplayName("ADM-S0008-05: a refused move shows the reason on the page and changes nothing: no reason, a stale version, a move the rules refuse")
+    @DisplayName("a refused move shows the reason on the page and changes nothing: no reason, a stale version, a move the rules refuse")
     void refusalsShowTheReason() throws Exception {
         Seeded project = seeds.project();
         String id = resolvedIssue(project);
@@ -244,7 +244,7 @@ class ItemStatusTest {
     }
 
     @Test
-    @DisplayName("ADM-S0008-07: a refusal on the page of a specification, a task or a criterion shows the panel again with the reason of the owner")
+    @DisplayName("a refusal on the page of a specification, a task or a criterion shows the panel again with the reason of the owner")
     void refusalsOnTheOtherPages() throws Exception {
         Seeded project = seeds.project();
         String spec = seeds.spec(project, "Spec refused");
@@ -265,7 +265,7 @@ class ItemStatusTest {
     }
 
     @Test
-    @DisplayName("ADM-S0008-06: without a sign-in, with the code session of the enrolment, or without the CSRF token the move is refused")
+    @DisplayName("without a sign-in, with the code session of the enrolment, or without the CSRF token the move is refused")
     void notTheSignedInOwner() throws Exception {
         Seeded project = seeds.project();
         String id = resolvedIssue(project);

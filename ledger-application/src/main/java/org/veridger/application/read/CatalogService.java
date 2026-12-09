@@ -48,7 +48,7 @@ public class CatalogService {
 
     /**
      * A project as listed. {@code verificationRequired} tells whether the completion of its issues and tasks needs a passing
-     * verification record (S-0023).
+     * verification record.
      */
     public record ProjectView(String id, String code, String title, @JsonIgnore String displayName,
             @JsonIgnore boolean active, @JsonIgnore long version, @JsonIgnore boolean verificationRequired) {

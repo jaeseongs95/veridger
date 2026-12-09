@@ -23,7 +23,7 @@ public final class CliDatabaseCondition extends DriverRegisteredCondition {
     /**
      * The operands as they were given: read from the property sources without resolving placeholders, because an operand may
      * hold {@code ${...}} as text (a name or a description of a code) and {@code Environment#getProperty} would refuse it as an
-     * unresolvable placeholder (W7-CLI-02).
+     * unresolvable placeholder.
      */
     private static String operands(ConditionContext context) {
         if (context.getEnvironment() instanceof ConfigurableEnvironment environment) {

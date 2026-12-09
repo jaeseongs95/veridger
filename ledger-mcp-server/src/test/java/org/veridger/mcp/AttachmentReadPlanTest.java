@@ -26,7 +26,7 @@ import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.AttachmentOutputs;
 
 /**
- * R2-BLOCKING-2: for a sealed attachment {@code artifact_read} answers a plan for the local client (the file, its size and
+ * for a sealed attachment {@code artifact_read} answers a plan for the local client (the file, its size and
  * digest and a download ticket) and never the content; the fields of the old paging are refused; and the guard on the size of
  * a page stays where the pages are read, {@code artifact_download_chunk} ({@code AttachmentDownloadChunkTest} ATA-055 holds the
  * bounds one by one).
@@ -46,7 +46,7 @@ class AttachmentReadPlanTest {
     }
 
     @Test
-    @DisplayName("R2-BLOCKING-2: artifact_read of a sealed attachment emits a plan for the local client (attachment, file name, media type, size, sha256, download ticket, expiry) and no content, no path and no storage key")
+    @DisplayName("artifact_read of a sealed attachment emits a plan for the local client (attachment, file name, media type, size, sha256, download ticket, expiry) and no content, no path and no storage key")
     void r2Blocking2_theReadIsAPlanWithoutContent(McpSession session, Scenario scenario) {
         String author = scenario.actorWith("r2-plan", "issue");
         String attachmentId = Ledger.uploadEvidence(session, author);
@@ -75,7 +75,7 @@ class AttachmentReadPlanTest {
     }
 
     @Test
-    @DisplayName("R2-BLOCKING-2: the fields of the old paging and of an inline read (maxBytes, offsetBytes, fields) are refused by artifact_read at that field, and nothing of the file is in the refusal")
+    @DisplayName("the fields of the old paging and of an inline read (maxBytes, offsetBytes, fields) are refused by artifact_read at that field, and nothing of the file is in the refusal")
     void r2Blocking2_theOldPagingFieldsAreRefused(McpSession session, Scenario scenario) {
         String author = scenario.actorWith("r2-legacy", "issue");
         String attachmentId = Ledger.uploadEvidence(session, author);
@@ -95,7 +95,7 @@ class AttachmentReadPlanTest {
     }
 
     @Test
-    @DisplayName("R2-BLOCKING-2: the size guard stays on the page reads: with the ticket of the plan, artifact_download_chunk gives a page of at most 262144 bytes and refuses 262145 at maxBytes")
+    @DisplayName("the size guard stays on the page reads: with the ticket of the plan, artifact_download_chunk gives a page of at most 262144 bytes and refuses 262145 at maxBytes")
     void r2Blocking2_theGuardIsOnThePageRead(McpSession session, Scenario scenario) {
         String author = scenario.actorWith("r2-guard", "issue");
         String attachmentId = Ledger.uploadEvidence(session, author);

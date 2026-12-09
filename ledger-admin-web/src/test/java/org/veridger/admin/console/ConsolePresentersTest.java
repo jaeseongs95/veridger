@@ -32,7 +32,7 @@ import org.veridger.domain.model.LedgerSession.Flag;
 import org.veridger.domain.rule.MilestoneStatus;
 
 /**
- * I0133-08 .. I0133-11: what the console does with the answer of the one service call of a handler (ARC-021): the choice of the
+ * what the console does with the answer of the one service call of a handler (ARC-021): the choice of the
  * flash sentence, the hand-over of a page and of the page that a refusal shows again, the check of an attachment identifier and
  * the answer of a download. None of these classes calls a service.
  */
@@ -53,7 +53,7 @@ class ConsolePresentersTest {
     }
 
     @Test
-    @DisplayName("I0133-08: the sentence after a synchronization is the unchanged one when nothing was added or revoked, else the synced one; the sentences of a place of attachments follow the answer")
+    @DisplayName("the sentence after a synchronization is the unchanged one when nothing was added or revoked, else the synced one; the sentences of a place of attachments follow the answer")
     void i0133_08_flashKeys() {
         assertThat(FlashKeys.grantSync(new SyncResult(0, 0))).isEqualTo("flash.grantUnchanged");
         assertThat(FlashKeys.grantSync(new SyncResult(1, 0))).isEqualTo("flash.grantSynced");
@@ -91,7 +91,7 @@ class ConsolePresentersTest {
     }
 
     @Test
-    @DisplayName("I0133-09: a page is put into the model with the sessions it carries (a page without sessions leaves the labels to read every session); the page of a refusal is registered, and an input failure that was found before is raised after the registration")
+    @DisplayName("a page is put into the model with the sessions it carries (a page without sessions leaves the labels to read every session); the page of a refusal is registered, and an input failure that was found before is raised after the registration")
     void i0133_09_pages() {
         SessionNames names = new SessionNames(null);
         Pages pages = new Pages(names);
@@ -117,7 +117,7 @@ class ConsolePresentersTest {
     }
 
     @Test
-    @DisplayName("I0133-09: the pending failure of a form is raised only when the form did not bind")
+    @DisplayName("the pending failure of a form is raised only when the form did not bind")
     void i0133_09_pendingFailure() {
         FormErrors forms = new FormErrors();
         MapBindingResult clean = new MapBindingResult(new HashMap<>(), "form");
@@ -131,7 +131,7 @@ class ConsolePresentersTest {
     }
 
     @Test
-    @DisplayName("I0133-10: an attachment identifier is accepted as it came when it is a UUID, and refused as not found (404) when it is anything else")
+    @DisplayName("an attachment identifier is accepted as it came when it is a UUID, and refused as not found (404) when it is anything else")
     void i0133_10_attachmentIdentifier() {
         String id = "6f1c1a52-3c1e-4d6b-9a52-0a1b2c3d4e5f";
 
@@ -142,7 +142,7 @@ class ConsolePresentersTest {
     }
 
     @Test
-    @DisplayName("I0133-11: the answer of a download is a file to save: status 200, application/octet-stream, the size, the file name as an attachment and nosniff, and the body goes to the stream of the answer")
+    @DisplayName("the answer of a download is a file to save: status 200, application/octet-stream, the size, the file name as an attachment and nosniff, and the body goes to the stream of the answer")
     void i0133_11_downloadDelivery() throws IOException {
         MockHttpServletResponse response = new MockHttpServletResponse();
 

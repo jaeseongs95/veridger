@@ -68,7 +68,7 @@ public class ProjectsController {
         return "redirect:/projects";
     }
 
-    /** Turns on or off the rule that completions of the project need a passing verification record (S-0023). */
+    /** Turns on or off the rule that completions of the project need a passing verification record. */
     @PostMapping("/projects/verification")
     String setVerificationRequired(@RequestParam("id") String id, @RequestParam("required") boolean required,
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {

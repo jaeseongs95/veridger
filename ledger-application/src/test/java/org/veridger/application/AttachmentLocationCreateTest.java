@@ -41,7 +41,7 @@ import org.veridger.files.FileKind;
 import org.springframework.util.unit.DataSize;
 
 /**
- * I-0101: a place for new uploads that the owner makes by its name alone, below {@code <attachment directory>/locations}. The
+ * a place for new uploads that the owner makes by its name alone, below {@code <attachment directory>/locations}. The
  * screen's process only checks and records (it may not write there); the folder is made by the MCP server
  * ({@link AttachmentManagedLocationTest}). A refusal changes nothing: no row, no audit, no folder.
  */
@@ -76,7 +76,7 @@ class AttachmentLocationCreateTest {
     }
 
     @Test
-    @DisplayName("I0101-01: a plain new name is recorded as <attachment directory>/locations/<name> and audited; this process makes no folder")
+    @DisplayName("a plain new name is recorded as <attachment directory>/locations/<name> and audited; this process makes no folder")
     void i0101_01_createsByName() {
         assertThat(service.create("archive-2026", OWNER)).isEqualTo(Change.SAVED);
 
@@ -92,7 +92,7 @@ class AttachmentLocationCreateTest {
     @ValueSource(strings = {"", " ", "..", ".", "a/b", "a\\b", "../x", "..\\x", "/etc", "C:", "c:x", "A", "Archive", ".hidden",
             "trailing.", "x.y", "name with space", "con", "nul", "prn", "aux", "com1", "lpt9", "-leading", "_leading",
             "bad\u0000name", "été", "locations/../x"})
-    @DisplayName("I0101-02: a name that is not one plain lower-case step (a separator, .., a dot, a drive letter, a device name, upper case, a space, too long) is refused and nothing is touched")
+    @DisplayName("a name that is not one plain lower-case step (a separator, .., a dot, a drive letter, a device name, upper case, a space, too long) is refused and nothing is touched")
     void i0101_02_refusesUnsafeNames(String name) {
         assertThat(service.create(name, OWNER)).isEqualTo(Change.INVALID_NAME);
 
@@ -100,14 +100,14 @@ class AttachmentLocationCreateTest {
     }
 
     @Test
-    @DisplayName("I0101-03: a name of 64 characters is refused and one of 63 is accepted")
+    @DisplayName("a name of 64 characters is refused and one of 63 is accepted")
     void i0101_03_nameLength() {
         assertThat(service.create("a".repeat(64), OWNER)).isEqualTo(Change.INVALID_NAME);
         assertThat(service.create("a".repeat(63), OWNER)).isEqualTo(Change.SAVED);
     }
 
     @Test
-    @DisplayName("I0101-04: a place that is already in use is UNCHANGED and writes nothing")
+    @DisplayName("a place that is already in use is UNCHANGED and writes nothing")
     void i0101_04_unchanged() {
         when(repository.active()).thenReturn(place("same").toString());
 
@@ -118,7 +118,7 @@ class AttachmentLocationCreateTest {
     }
 
     @Test
-    @DisplayName("I0101-05: the attachment directory is missing: UNAVAILABLE and nothing is recorded")
+    @DisplayName("the attachment directory is missing: UNAVAILABLE and nothing is recorded")
     void i0101_05_attachmentDirectoryMissing() {
         var missing = locations(work.resolve("nowhere"), work.resolve("keys"), List.of());
 
@@ -129,7 +129,7 @@ class AttachmentLocationCreateTest {
     }
 
     @Test
-    @DisplayName("I0101-06: a folder of that name that holds other things is NOT_EMPTY; an empty one and one that holds the folders of the files and the quarantine are accepted")
+    @DisplayName("a folder of that name that holds other things is NOT_EMPTY; an empty one and one that holds the folders of the files and the quarantine are accepted")
     void i0101_06_existingFolder() throws IOException {
         Path foreign = Files.createDirectories(place("foreign"));
         Files.writeString(foreign.resolve("notes.txt"), "mine");
@@ -149,7 +149,7 @@ class AttachmentLocationCreateTest {
     }
 
     @Test
-    @DisplayName("I0101-07: a place that is registered is the product's own even with other files in it (it is chosen again)")
+    @DisplayName("a place that is registered is the product's own even with other files in it (it is chosen again)")
     void i0101_07_registeredPlaceIsChosenAgain() throws IOException {
         Path used = Files.createDirectories(place("used"));
         Files.writeString(used.resolve("leftover.txt"), "x");
@@ -159,7 +159,7 @@ class AttachmentLocationCreateTest {
     }
 
     @Test
-    @DisplayName("I0101-08: a place that overlaps a registered directory, and an attachment directory inside the key directory, are OVERLAPPING")
+    @DisplayName("a place that overlaps a registered directory, and an attachment directory inside the key directory, are OVERLAPPING")
     void i0101_08_overlapping() {
         when(repository.registered()).thenReturn(List.of(place("one").resolve("inner").toString()));
 
@@ -171,7 +171,7 @@ class AttachmentLocationCreateTest {
     }
 
     @Test
-    @DisplayName("I0101-09: the list of the screen offers the places it made again and nothing else; a place that is chosen from the list is checked as by its name")
+    @DisplayName("the list of the screen offers the places it made again and nothing else; a place that is chosen from the list is checked as by its name")
     void i0101_09_createdPathsAndSelectByPath() throws IOException {
         Path other = work.resolve("elsewhere");
         when(repository.registered()).thenReturn(List.of(place("a").toString(), other.toString(), "bad\u0000path",
@@ -188,7 +188,7 @@ class AttachmentLocationCreateTest {
     }
 
     @Test
-    @DisplayName("I0101-10: a locations folder that is a link or junction out of the attachment directory, and a place that is a link or junction, are UNAVAILABLE and nothing is recorded")
+    @DisplayName("a locations folder that is a link or junction out of the attachment directory, and a place that is a link or junction, are UNAVAILABLE and nothing is recorded")
     void i0101_10_linksAreRefused() throws IOException {
         Path outside = Files.createDirectory(work.resolve("outside"));
         Path locationsFolder = directory.resolve("locations");
@@ -251,7 +251,7 @@ class AttachmentLocationCreateTest {
     }
 
     @Test
-    @DisplayName("I0101-11: a place that is a file where a folder belongs is UNAVAILABLE on every system")
+    @DisplayName("a place that is a file where a folder belongs is UNAVAILABLE on every system")
     void i0101_11_fileInsteadOfFolder() throws IOException {
         Files.createDirectory(directory.resolve("locations"));
         Files.writeString(place("file"), "a file where a folder belongs");

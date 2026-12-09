@@ -306,7 +306,7 @@ class FormsTest {
 
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"/login/webauthn", "/webauthn/register", "/webauthn/authenticate/options"})
-    @DisplayName("ADM-080 (D-0060): a JSON body above the limit is 413 PAYLOAD_TOO_LARGE also at the endpoints that Spring Security answers itself (the passkey sign-in and the registration), for a client that is not signed in")
+    @DisplayName("ADM-080: a JSON body above the limit is 413 PAYLOAD_TOO_LARGE also at the endpoints that Spring Security answers itself (the passkey sign-in and the registration), for a client that is not signed in")
     void adm034_oversizeBodyAtTheSecurityEndpoints(String path) throws Exception {
         Browser anonymous = new Browser(mvc);
         String csrf = anonymous.csrfOf("/login");
@@ -317,7 +317,7 @@ class FormsTest {
 
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"/login", "/login/ott"})
-    @DisplayName("ADM-080 (D-0060): a form body above the limit is 413 PAYLOAD_TOO_LARGE also at the sign-in forms, before they read it")
+    @DisplayName("ADM-080: a form body above the limit is 413 PAYLOAD_TOO_LARGE also at the sign-in forms, before they read it")
     void adm034_oversizeFormAtTheSignIn(String path) throws Exception {
         Browser anonymous = new Browser(mvc);
         String csrf = anonymous.csrfOf("/login");

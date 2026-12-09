@@ -31,7 +31,7 @@ import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.value.Sha256;
 
 /**
- * PSK-SVC-01 .. PSK-SVC-13 (TEST_CASES section 39) and I0232-01 (section 62): the one-time code, its spending, the reset from the owner's shell, the
+ * PSK-SVC-01 .. PSK-SVC-13 (TEST_CASES section 39) and (section 62): the one-time code, its spending, the reset from the owner's shell, the
  * storage of a passkey (append-only history), the one live passkey (a second registration and a code for it are refused),
  * the closing of a passkey by a revocation row, the one owner entity and the audit rows, on the PostgreSQL of the test PC.
  * An installation made before the one-passkey rule can hold several live passkeys: {@link LegacyPasskeys} writes them. The passkeys are one set per database: every test starts from the reset of that set (a
@@ -344,7 +344,7 @@ class PasskeyServiceTest {
     }
 
     @Test
-    @DisplayName("I0232-01: closing a passkey answers whether it closed the caller's own session family: true for a family that signed in with a passkey, false for a family that signed in with the admin token (which stays live), for no family, a blank id and an unknown id")
+    @DisplayName("closing a passkey answers whether it closed the caller's own session family: true for a family that signed in with a passkey, false for a family that signed in with the admin token (which stays live), for no family, a blank id and an unknown id")
     void i0232_revokeAnswersWhetherTheCallersFamilyIsClosed(Scenario s) {
         PasskeyService service = s.bean(PasskeyService.class);
         AdminSessionService sessions = s.bean(AdminSessionService.class);

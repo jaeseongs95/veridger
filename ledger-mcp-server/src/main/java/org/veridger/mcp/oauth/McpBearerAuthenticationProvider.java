@@ -6,7 +6,10 @@ import java.util.Optional;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.server.resource.BearerTokenError;
 import org.springframework.security.oauth2.server.resource.BearerTokenErrorCodes;
@@ -27,6 +30,8 @@ import org.veridger.mcp.security.AgentTokenProvider;
 @Component
 public final class McpBearerAuthenticationProvider implements AuthenticationProvider {
 
+    private static final Logger LOG = LoggerFactory.getLogger(McpBearerAuthenticationProvider.class);
+
     private final AgentTokenProvider agentTokens;
     private final OAuthEndpointPolicy policy;
     private final OAuthTokenService oauthTokens;
@@ -46,18 +51,26 @@ public final class McpBearerAuthenticationProvider implements AuthenticationProv
             Optional<AuthenticatedOAuthCaller> caller = oauthTokens.authenticateAccessToken(rawToken,
                     policy.tokenPolicy());
             if (caller.isEmpty()) {
+                LOG.info("mcp bearer auth rejected: reason=invalid_access_token");
                 throw new BadCredentialsException("The OAuth access token is not valid.");
             }
             if (!OAuthUriPolicy.containsScope(caller.orElseThrow().grantedScopes(), OAuthUriPolicy.SCOPE_MCP_TOOLS)) {
                 // RFC 6750 section 3.1: a valid token without the scope the resource needs is answered 403
                 // insufficient_scope, with the scope it needs, by the bearer entry point
+                LOG.info("mcp bearer auth rejected: reason=insufficient_scope required={} author={}",
+                        OAuthUriPolicy.SCOPE_MCP_TOOLS, caller.orElseThrow().authorId().value());
                 throw new OAuth2AuthenticationException(new BearerTokenError(BearerTokenErrorCodes.INSUFFICIENT_SCOPE,
                         HttpStatus.FORBIDDEN, "The access token does not grant the mcp:tools scope.", null,
                         OAuthUriPolicy.SCOPE_MCP_TOOLS));
             }
             return new OAuthCallerAuthentication(caller.orElseThrow());
         }
-        return agentTokens.authenticate(authentication);
+        try {
+            return agentTokens.authenticate(authentication);
+        } catch (AuthenticationException failure) {
+            LOG.info("mcp bearer auth rejected: reason=invalid_static_token");
+            throw failure;
+        }
     }
 
     @Override

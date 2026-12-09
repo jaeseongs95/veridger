@@ -18,7 +18,7 @@ import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.AttachmentOutputs;
 
 /**
- * I0134-05 and I0134-06 on the server of the tests as it is configured by default: no address of the transfer is set, and the
+ * and on the server of the tests as it is configured by default: no address of the transfer is set, and the
  * test contexts have allowed {@code artifact_chunk} (see {@code AttachmentTestInitializer}).
  */
 @McpServerTest
@@ -27,7 +27,7 @@ class AttachmentTransferUnsetTest {
     private static final byte[] BODY = "evidence without a transfer address".getBytes(StandardCharsets.UTF_8);
 
     @Test
-    @DisplayName("I0134-05: without the setting artifact_begin and artifact_read have no address (transferUrl is null), so the CLI uses --url or the local server")
+    @DisplayName("without the setting artifact_begin and artifact_read have no address (transferUrl is null), so the CLI uses --url or the local server")
     void i0134_05_noAddressWithoutTheSetting(McpSession session, Scenario scenario) {
         String author = scenario.actorWith("i0134c", "issue");
 
@@ -45,7 +45,7 @@ class AttachmentTransferUnsetTest {
     }
 
     @Test
-    @DisplayName("I0134-06: with the owner's setting on (the test contexts) artifact_chunk takes the bytes as before and acknowledges the chunk")
+    @DisplayName("with the owner's setting on (the test contexts) artifact_chunk takes the bytes as before and acknowledges the chunk")
     void i0134_06_chunkIsTakenWhenTheOwnerAllowedIt(McpSession session, Scenario scenario) {
         String author = scenario.actorWith("i0134d", "issue");
         AttachmentOutputs.Begun begun = session.ok("artifact_begin",

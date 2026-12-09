@@ -50,7 +50,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 
 /**
- * T-0015 and T-0024: the reads of several ids at once of the repositories that the details use: a list of ids of one
+ * the reads of several ids at once of the repositories that the details use: a list of ids of one
  * kind is one statement (more than one only for each chunk of 500), and each id is answered by its own rows.
  */
 @LedgerDataJdbcTest
@@ -108,7 +108,7 @@ class DetailBatchRepositoryTest {
     }
 
     @Test
-    @DisplayName("T0024-R1: the issues of a list of ids and the cases of a list of issues are read by one statement each, and are exactly the rows of the ids in the list")
+    @DisplayName("-R1: the issues of a list of ids and the cases of a list of issues are read by one statement each, and are exactly the rows of the ids in the list")
     void issuesAndCasesOfAListOfIds() {
         Project project = seed.project();
         Issue i1 = seed.issue(project, 1, "one", START);
@@ -135,7 +135,7 @@ class DetailBatchRepositoryTest {
     }
 
     @Test
-    @DisplayName("T0015-R1: the rows of a list of ids of a kind are exactly the rows of the ids in the list, for issues, specs, tasks and criteria")
+    @DisplayName("-R1: the rows of a list of ids of a kind are exactly the rows of the ids in the list, for issues, specs, tasks and criteria")
     void aListOfIdsReadsExactlyThoseRows() {
         Project project = seed.project();
         Issue i1 = seed.issue(project, 1, "one", START);
@@ -164,7 +164,7 @@ class DetailBatchRepositoryTest {
     }
 
     @Test
-    @DisplayName("T0015-R2: the deliverables and the cases of several targets are read at once, in id order, each with its own target")
+    @DisplayName("-R2: the deliverables and the cases of several targets are read at once, in id order, each with its own target")
     void deliverablesAndCasesOfSeveralTargets() {
         Project project = seed.project();
         Issue i1 = seed.issue(project, 1, "one", START);
@@ -207,7 +207,7 @@ class DetailBatchRepositoryTest {
     }
 
     @Test
-    @DisplayName("T0024-R2: the merge chains of several roots are followed together, one statement for each level of the deepest chain, each root with its own issues in the order of the levels")
+    @DisplayName("-R2: the merge chains of several roots are followed together, one statement for each level of the deepest chain, each root with its own issues in the order of the levels")
     void mergeChainsOfSeveralRoots() {
         Project project = seed.project();
         Issue a = seed.issue(project, 1, "a", START);
@@ -232,7 +232,7 @@ class DetailBatchRepositoryTest {
     }
 
     @Test
-    @DisplayName("T0015-R3: the links of several items are read at once and keyed by the item that holds them; a list of more than 500 ids is read in chunks, and a relation between two asked issues goes to both exactly once")
+    @DisplayName("-R3: the links of several items are read at once and keyed by the item that holds them; a list of more than 500 ids is read in chunks, and a relation between two asked issues goes to both exactly once")
     void linksOfSeveralItems() {
         Project project = seed.project();
         Issue i1 = seed.issue(project, 1, "one", START);
@@ -289,7 +289,7 @@ class DetailBatchRepositoryTest {
     }
 
     @Test
-    @DisplayName("T0015-R4: the milestones that hold several items of a project are read at once, each item with its milestones by name, and an item that no milestone holds is not in the result")
+    @DisplayName("-R4: the milestones that hold several items of a project are read at once, each item with its milestones by name, and an item that no milestone holds is not in the result")
     void milestonesOfSeveralItems() {
         Project project = seed.project();
         String id = project.id().value();

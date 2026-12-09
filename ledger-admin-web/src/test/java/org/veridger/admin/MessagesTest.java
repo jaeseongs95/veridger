@@ -108,7 +108,7 @@ class MessagesTest {
         for (AttentionKind kind : AttentionKind.values()) {
             names.add("attention." + kind);
         }
-        // D-0016: the end of a relation (issue page) and the direction of a relation kind (code page)
+        // the end of a relation (issue page) and the direction of a relation kind (code page)
         for (RelationEnd end : RelationEnd.values()) {
             names.add("issue.relationEnd." + end.token());
         }

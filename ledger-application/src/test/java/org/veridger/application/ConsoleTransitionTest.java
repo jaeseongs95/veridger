@@ -32,7 +32,7 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
- * S-0008: the owner signed in at the admin console moves an issue, specification, task or criterion to another state.
+ * the owner signed in at the admin console moves an issue, specification, task or criterion to another state.
  * It is the transition of the review tools with the rules of the states, recorded with the owner and the reason; the
  * owner is the exception of the independent-session rule, an agent session is not.
  */
@@ -83,7 +83,7 @@ class ConsoleTransitionTest {
     }
 
     @Test
-    @DisplayName("SVC-S0008-01: the choices of each entity are the states its graph allows from where the record is")
+    @DisplayName("the choices of each entity are the states its graph allows from where the record is")
     void choices(Scenario s) {
         var console = console(s);
         SaveResult fresh = s.newIssue("fresh");
@@ -113,7 +113,7 @@ class ConsoleTransitionTest {
 
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
-    @DisplayName("SVC-S0008-02: the owner verifies what is reported, recorded as the reviewer with the owner and the reason")
+    @DisplayName("the owner verifies what is reported, recorded as the reviewer with the owner and the reason")
     void ownerVerifies(HistoryEntity kind, Scenario s) {
         SaveResult record = reportedRecord(s, kind);
         assertThat(console(s).choices(kind.token(), record.id()).targets()).contains("VERIFIED");
@@ -136,7 +136,7 @@ class ConsoleTransitionTest {
 
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
-    @DisplayName("SVC-S0008-03: the same verification by the session that did the work, over MCP, is refused as before")
+    @DisplayName("the same verification by the session that did the work, over MCP, is refused as before")
     void anAgentSessionKeepsTheRule(HistoryEntity kind, Scenario s) {
         SaveResult record = reportedRecord(s, kind);
         s.grant(Scenario.AUTHOR, s.projectId(), "verify");
@@ -150,7 +150,7 @@ class ConsoleTransitionTest {
     }
 
     @Test
-    @DisplayName("SVC-S0008-04: the owner decides a release gate MET, and moves it on without evidence or attachment")
+    @DisplayName("the owner decides a release gate MET, and moves it on without evidence or attachment")
     void criterion(Scenario s) {
         SaveResult gate = s.newCriterion("1", "milestone", "criterion");
 
@@ -164,7 +164,7 @@ class ConsoleTransitionTest {
 
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
-    @DisplayName("SVC-S0008-05: the owner opens a verified record again, and the worker can write and report it again")
+    @DisplayName("the owner opens a verified record again, and the worker can write and report it again")
     void reopen(HistoryEntity kind, Scenario s) {
         SaveResult record = reportedRecord(s, kind);
         move(s, kind, record.id(), 2, "VERIFIED");
@@ -201,7 +201,7 @@ class ConsoleTransitionTest {
     }
 
     @Test
-    @DisplayName("SVC-S0008-06: the reason is required; a stale version, an unknown state and a refused move are refused as for an agent")
+    @DisplayName("the reason is required; a stale version, an unknown state and a refused move are refused as for an agent")
     void refusals(Scenario s) {
         SaveResult issue = s.resolvedIssue("refusals");
         var console = console(s);
@@ -241,7 +241,7 @@ class ConsoleTransitionTest {
     }
 
     @Test
-    @DisplayName("SVC-S0008-07: the same operation key answers the same result, and a changed request under it is refused")
+    @DisplayName("the same operation key answers the same result, and a changed request under it is refused")
     void replay(Scenario s) {
         SaveResult issue = s.resolvedIssue("replay");
         String key = Scenario.uuid();
@@ -255,7 +255,7 @@ class ConsoleTransitionTest {
     }
 
     @Test
-    @DisplayName("SVC-S0008-08: the owner verifies at once a record whose return stands (S-0007); after a worker change it is not offered")
+    @DisplayName("the owner verifies at once a record whose return stands; after a worker change it is not offered")
     void reversal(Scenario s) {
         SaveResult issue = s.resolvedIssue("reversal");
         String reviewer = s.actorWith("verify");
@@ -283,7 +283,7 @@ class ConsoleTransitionTest {
     }
 
     @Test
-    @DisplayName("SVC-S0008-09: the owner needs no grant and is no author of the work, so the console works on any project")
+    @DisplayName("the owner needs no grant and is no author of the work, so the console works on any project")
     void noGrantIsNeeded(Scenario s) {
         String other = s.otherProject();
         s.grant(Scenario.AUTHOR, other, "issue_create", "issue_update");

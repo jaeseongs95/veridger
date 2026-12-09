@@ -227,7 +227,7 @@ class RenderDeployCommandTest {
     }
 
     @Test
-    @DisplayName("REH2-INS-03 / REH3-INS-02 a foreign file and a backup of the same bytes (a rollback copied the backup back): the run goes on, the backup is as it was, the file is the rendered one and the output names the backup")
+    @DisplayName("a foreign file and a backup of the same bytes (a rollback copied the backup back): the run goes on, the backup is as it was, the file is the rendered one and the output names the backup")
     void reh2Ins03_aBackupOfTheSameBytesIsKept(Cli cli) throws IOException {
         Path root = tmp.resolve("root");
         Path unit = root.resolve("etc/systemd/system/veridger.service");
@@ -245,12 +245,12 @@ class RenderDeployCommandTest {
         assertThat(Files.readString(unit, StandardCharsets.UTF_8)).contains("Rendered by `ledger-cli render-deploy`")
                 .doesNotContain("hand-written");
         assertThat(output.info()).contains(backup.toString());
-        // REH3-INS-02: told as left alone, not as made now
+        // told as left alone, not as made now
         assertThat(output.info()).contains("already holds the same bytes").doesNotContain("Kept the previous file");
     }
 
     @Test
-    @DisplayName("REH2-INS-04 a foreign file and a backup of other bytes: DEPLOY_WRITE_FAILED (exit 1, the code is unchanged) naming both files; nothing of either is changed")
+    @DisplayName("a foreign file and a backup of other bytes: DEPLOY_WRITE_FAILED (exit 1, the code is unchanged) naming both files; nothing of either is changed")
     void reh2Ins04_aBackupOfOtherBytesNamesBothFiles(Cli cli) throws IOException {
         Path root = tmp.resolve("root");
         Path unit = root.resolve("etc/systemd/system/veridger.service");
@@ -275,7 +275,7 @@ class RenderDeployCommandTest {
 
     static Stream<Arguments> refusals() {
         return Stream.of(
-                // I0131-09: a URL with a password is refused by the runner (before render-deploy checks its values), whatever the option
+                // a URL with a password is refused by the runner (before render-deploy checks its values), whatever the option
                 Arguments.of(new String[] { JAVA, "--jdbc-url=jdbc:postgresql://h/db?password=x", ACCOUNT }, ErrorCode.SECRET_ON_COMMAND_LINE, ExitStatus.USAGE),
                 Arguments.of(new String[] { JAVA, URL, "--app-account=a;b" }, ErrorCode.INVALID_DEPLOY_VALUE, ExitStatus.USAGE),
                 Arguments.of(new String[] { JAVA, URL, ACCOUNT, "--platform=macos" }, ErrorCode.INVALID_DEPLOY_VALUE, ExitStatus.USAGE),

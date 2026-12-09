@@ -7,6 +7,7 @@ import org.springframework.scheduling.annotation.SchedulingConfigurer;
 import org.springframework.scheduling.config.ScheduledTaskRegistrar;
 import org.veridger.application.oauth.OAuthPruner;
 import org.veridger.mcp.oauth.ConditionalOnOAuth;
+import org.veridger.mcp.oauth.OAuthEndpointPolicy;
 
 /**
  * Periodically ends the OAuth connections without an unused refresh token whose last access token has expired (their
@@ -20,16 +21,18 @@ public class OAuthPruneSchedule implements SchedulingConfigurer {
 
     private final OAuthPruner pruner;
     private final LedgerMcpProperties properties;
+    private final OAuthEndpointPolicy endpointPolicy;
 
-    public OAuthPruneSchedule(OAuthPruner pruner, LedgerMcpProperties properties) {
+    public OAuthPruneSchedule(OAuthPruner pruner, LedgerMcpProperties properties, OAuthEndpointPolicy endpointPolicy) {
         this.pruner = pruner;
         this.properties = properties;
+        this.endpointPolicy = endpointPolicy;
     }
 
     @Override
     public void configureTasks(ScheduledTaskRegistrar registrar) {
         registrar.addFixedDelayTask(() -> {
-            pruner.endConnectionsWithoutRefreshToken(properties.oauth().accessTokenTtl());
+            pruner.endConnectionsWithoutRefreshToken(endpointPolicy.tokenPolicy().accessTokenTtl());
             pruner.prune(properties.oauth().pruneRetention());
         }, properties.oauth().pruneInterval());
     }

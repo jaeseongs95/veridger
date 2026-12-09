@@ -30,7 +30,7 @@ class LinuxRootScriptsPathTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"deploy/install.sh", "deploy/veridger-updater.sh"})
-    @DisplayName("I0298-01: the root scripts set PATH to the system folders and TMPDIR to /tmp right after their shell options, before any other line")
+    @DisplayName("the root scripts set PATH to the system folders and TMPDIR to /tmp right after their shell options, before any other line")
     void theRootScriptsPinPathAndTmpdirFirst(String script) {
         String text = Repository.read(script).replace("\r\n", "\n");
         int options = text.indexOf("set -eu\numask 022\n");
@@ -49,7 +49,7 @@ class LinuxRootScriptsPathTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"deploy/install.sh", "deploy/veridger-updater.sh"})
-    @DisplayName("I0298-02: run with a PATH and a TMPDIR of the caller that hold a decoy systemctl and java, the prelude of the root scripts finds neither decoy and uses /tmp")
+    @DisplayName("run with a PATH and a TMPDIR of the caller that hold a decoy systemctl and java, the prelude of the root scripts finds neither decoy and uses /tmp")
     void thePreludeIgnoresTheProgramsAndTheTemporaryFolderOfTheCaller(String script, @TempDir Path tmp) throws Exception {
         assumeShell();
         Path decoys = Files.createDirectories(tmp.resolve("decoys"));

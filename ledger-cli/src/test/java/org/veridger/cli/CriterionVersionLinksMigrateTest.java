@@ -106,7 +106,7 @@ class CriterionVersionLinksMigrateTest {
     }
 
     @Test
-    @DisplayName("I0221-07: the migrate of 15.x does not take --criterion-version-links (UNKNOWN_OPTION, exit 2), whatever the value, before anything is changed: the database gets no table")
+    @DisplayName("the migrate of 15.x does not take --criterion-version-links (UNKNOWN_OPTION, exit 2), whatever the value, before anything is changed: the database gets no table")
     void migrateOfThisReleaseDoesNotTakeTheOption(Cli cli) {
         for (String value : List.of("=discard", "=keep", "")) {
             Outcome result = run(cli, new RecordingOutput(), "migrate", OPTION + value);
@@ -119,7 +119,7 @@ class CriterionVersionLinksMigrateTest {
     }
 
     @Test
-    @DisplayName("I0221-07: setup does not take --criterion-version-links either (UNKNOWN_OPTION, exit 2)")
+    @DisplayName("setup does not take --criterion-version-links either (UNKNOWN_OPTION, exit 2)")
     void setupDoesNotTakeTheOption(Cli cli) {
         Outcome result = run(cli, new RecordingOutput(), "setup", OPTION + "=discard");
 
@@ -128,7 +128,7 @@ class CriterionVersionLinksMigrateTest {
     }
 
     @Test
-    @DisplayName("I0221-08: a 12.x database (V31) with a criterion linked to another version is refused by the upgrade path before V32 (UPGRADE_PATH_REFUSED, exit 1, naming V31 and 14.2.2): the decision on such links belongs to the migrate of 14.2.2; nothing is changed, no history row is written and no hint is printed")
+    @DisplayName("a 12.x database (V31) with a criterion linked to another version is refused by the upgrade path before V32 (UPGRADE_PATH_REFUSED, exit 1, naming V31 and 14.2.2): the decision on such links belongs to the migrate of 14.2.2; nothing is changed, no history row is written and no hint is printed")
     void aDatabaseThatNeedsTheDecisionIsRefusedByTheUpgradePath(Cli cli) throws IOException {
         criterionLinkedToAnotherVersion();
         RecordingOutput output = new RecordingOutput();
@@ -156,7 +156,7 @@ class CriterionVersionLinksMigrateTest {
     }
 
     @Test
-    @DisplayName("I0221-11: a link that the migrate of 14.2.2 kept (the LINK row its writer leaves) survives the upgrade to this release and is restored from the history: one archive row with the version id and name of 12.x, the milestone that version became, the source HISTORY_KEEP and the id of that history row, and one CRIT_LINK_RESTORED audit row")
+    @DisplayName("a link that the migrate of 14.2.2 kept (the LINK row its writer leaves) survives the upgrade to this release and is restored from the history: one archive row with the version id and name of 12.x, the milestone that version became, the source HISTORY_KEEP and the id of that history row, and one CRIT_LINK_RESTORED audit row")
     void aLinkKeptBy1422IsRestoredFromTheHistory(Cli cli) throws IOException {
         assertThat(upgradeThrough1422(cli, Decision.KEEP).exitCode()).isZero();
         Object kept = database.rows("SELECT id FROM history WHERE entity = 'CRITERION' AND op = 'LINK'").getFirst().get("id");
@@ -178,7 +178,7 @@ class CriterionVersionLinksMigrateTest {
     }
 
     @Test
-    @DisplayName("I0221-11: a link that the migrate of 14.2.2 discarded (the UNLINK row its writer leaves) is no link to restore after the upgrade to this release: the history source lists none and restore writes nothing")
+    @DisplayName("a link that the migrate of 14.2.2 discarded (the UNLINK row its writer leaves) is no link to restore after the upgrade to this release: the history source lists none and restore writes nothing")
     void aLinkDiscardedBy1422IsNotRestored(Cli cli) throws IOException {
         assertThat(upgradeThrough1422(cli, Decision.DISCARD).exitCode()).isZero();
         assertThat(database.rows("SELECT op FROM history WHERE entity = 'CRITERION'")).extracting(row -> row.get("op"))

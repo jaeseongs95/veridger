@@ -26,6 +26,7 @@ import org.veridger.application.oauth.OAuthAdminService.ConsolePage;
 import org.veridger.application.oauth.OAuthAdminService.ManualClientCommand;
 import org.veridger.application.oauth.OAuthAdminService.RegisteredClient;
 import org.veridger.application.oauth.OAuthAdminService.UpdateManualClientCommand;
+import org.veridger.application.oauth.OAuthTokenPolicyService.StoredTokenPolicy;
 import org.veridger.application.oauth.OAuthConsentService.ApprovalHandoff;
 import org.veridger.application.oauth.OAuthConsentService.ApproveCommand;
 import org.veridger.application.oauth.OAuthConsentService.AuthorizeQuery;
@@ -92,6 +93,10 @@ public class OAuthScreens {
     public record EditManualClientInput(String clientId, String clientName, String redirectUrisText) {
     }
 
+    /** Form payload for updating the OAuth access and refresh token lifetimes on {@code /oauth}. */
+    public record TokenPolicyInput(String accessTokenTtl, String refreshTokenTtl) {
+    }
+
     /**
      * What the console lists show: each list all its rows or only the live ones, the cursor of its page, and the rows a page
      * holds.
@@ -118,14 +123,16 @@ public class OAuthScreens {
 
     private final OAuthConsentService consentService;
     private final OAuthAdminService adminService;
+    private final OAuthTokenPolicyService tokenPolicyService;
     private final ChoiceLists choices;
     private final PageSessions pageSessions;
     private final Clock clock;
 
-    public OAuthScreens(OAuthConsentService consentService, OAuthAdminService adminService, ChoiceLists choices,
-            PageSessions pageSessions, Clock clock) {
+    public OAuthScreens(OAuthConsentService consentService, OAuthAdminService adminService,
+            OAuthTokenPolicyService tokenPolicyService, ChoiceLists choices, PageSessions pageSessions, Clock clock) {
         this.consentService = consentService;
         this.adminService = adminService;
+        this.tokenPolicyService = tokenPolicyService;
         this.choices = choices;
         this.pageSessions = pageSessions;
         this.clock = clock;
@@ -331,6 +338,27 @@ public class OAuthScreens {
         adminService.revokeTokenFamily(familyId, actor);
     }
 
+    /** Saves owner-configured OAuth access and refresh token lifetimes from {@code POST /oauth/token-policy}. */
+    public StoredTokenPolicy updateTokenPolicy(TokenPolicyInput form, String mcpResourceUrl, ConsoleQuery query,
+            OwnerIdentity actor, FailurePage<PageModel> failure) {
+        TokenPolicyInput preserved = form == null
+                ? new TokenPolicyInput("", "")
+                : new TokenPolicyInput(
+                        form.accessTokenTtl() == null ? "" : form.accessTokenTtl(),
+                        form.refreshTokenTtl() == null ? "" : form.refreshTokenTtl());
+        failure.show(() -> consoleModel(mcpResourceUrl, query,
+                new ManualClientInput("", "", OAuthClientAuthMethod.NONE.wireValue()), preserved));
+        return tokenPolicyService.updatePolicy(preserved.accessTokenTtl(), preserved.refreshTokenTtl(), actor);
+    }
+
+    /** Clears the database token lifetime override so the MCP server uses {@code local.yaml} / defaults. */
+    public StoredTokenPolicy resetTokenPolicy(String mcpResourceUrl, ConsoleQuery query, OwnerIdentity actor,
+            FailurePage<PageModel> failure) {
+        failure.show(() -> consoleModel(mcpResourceUrl, query,
+                new ManualClientInput("", "", OAuthClientAuthMethod.NONE.wireValue())));
+        return tokenPolicyService.resetPolicy(actor);
+    }
+
     private Map<String, Object> consentModel(ValidatedAuthorizeRequest checked, ConsentFormState form) {
         List<ProjectView> activeProjects = choices.project(null).projects();
         Map<String, Object> model = new LinkedHashMap<>();
@@ -362,6 +390,11 @@ public class OAuthScreens {
     }
 
     private PageModel consoleModel(String mcpResourceUrl, ConsoleQuery query, ManualClientInput form) {
+        return consoleModel(mcpResourceUrl, query, form, null);
+    }
+
+    private PageModel consoleModel(String mcpResourceUrl, ConsoleQuery query, ManualClientInput form,
+            TokenPolicyInput tokenPolicyOverrideForm) {
         Instant now = clock.instant();
         ConsolePage<OAuthClient> clients = CreatedCursor.decode(query.clientCursor())
                 .map(after -> adminService.clientPage(!query.allClients(), after, query.limit()))
@@ -395,6 +428,22 @@ public class OAuthScreens {
         model.put("mcpResourceUrl", mcpResourceUrl);
         model.put("authMethods", List.of(OAuthClientAuthMethod.values()));
         model.put("manualClientForm", form);
+        StoredTokenPolicy storedPolicy = tokenPolicyService.currentStoredPolicy();
+        TokenPolicyInput policyForm = tokenPolicyOverrideForm != null
+                ? tokenPolicyOverrideForm
+                : new TokenPolicyInput(
+                        storedPolicy.overridden()
+                                ? OAuthTokenPolicyService.formatDuration(storedPolicy.accessTokenTtl())
+                                : OAuthTokenPolicyService.formatDuration(OAuthTokenPolicyService.DEFAULT_ACCESS_TTL),
+                        storedPolicy.overridden()
+                                ? OAuthTokenPolicyService.formatDuration(storedPolicy.refreshTokenTtl())
+                                : OAuthTokenPolicyService.formatDuration(OAuthTokenPolicyService.DEFAULT_REFRESH_TTL));
+        model.put("tokenPolicy", storedPolicy);
+        model.put("tokenPolicyForm", policyForm);
+        model.put("tokenPolicyAccessRange", OAuthTokenPolicyService.formatDuration(OAuthTokenPolicyService.MIN_ACCESS_TTL)
+                + " – " + OAuthTokenPolicyService.formatDuration(OAuthTokenPolicyService.MAX_ACCESS_TTL));
+        model.put("tokenPolicyRefreshRange", OAuthTokenPolicyService.formatDuration(OAuthTokenPolicyService.MIN_REFRESH_TTL)
+                + " – " + OAuthTokenPolicyService.formatDuration(OAuthTokenPolicyService.MAX_REFRESH_TTL));
         return new PageModel(model, sessions);
     }
 

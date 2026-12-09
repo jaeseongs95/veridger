@@ -31,7 +31,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.AuthorId;
 
 /**
- * I0132-05 .. I0132-08: the checks that the attachment tools made themselves (a missing sequence, the two ids of a status
+ * the checks that the attachment tools made themselves (a missing sequence, the two ids of a status
  * call, the default file of a download, the order of the checks of a read with a ticket) are made by {@link AttachmentFlow},
  * so a tool calls it once (ARC-021).
  */
@@ -43,7 +43,7 @@ class AttachmentToolInputsTest {
     }
 
     @Test
-    @DisplayName("I0132-05: a chunk from the fields of a call needs its sequence (REQUIRED at sequence, before the upload is looked at) and is received as the chunk record is")
+    @DisplayName("a chunk from the fields of a call needs its sequence (REQUIRED at sequence, before the upload is looked at) and is received as the chunk record is")
     void i0132_05_chunkNeedsItsSequence(Scenario s) {
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
@@ -64,7 +64,7 @@ class AttachmentToolInputsTest {
     }
 
     @Test
-    @DisplayName("I0132-06: a status call names exactly one of uploadId and attachmentId: none, both, or an empty one beside a named one are refused at uploadId; one of them answers")
+    @DisplayName("a status call names exactly one of uploadId and attachmentId: none, both, or an empty one beside a named one are refused at uploadId; one of them answers")
     void i0132_06_statusNamesExactlyOneId(Scenario s) {
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
@@ -90,7 +90,7 @@ class AttachmentToolInputsTest {
     }
 
     @Test
-    @DisplayName("I0132-07: a download request without seq is for the first file (0) and answers what the request for seq 0 answers; seq 1 is the second file; a file that is not there is not found")
+    @DisplayName("a download request without seq is for the first file (0) and answers what the request for seq 0 answers; seq 1 is the second file; a file that is not there is not found")
     void i0132_07_aMissingSeqIsTheFirstFile(Scenario s) {
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
@@ -118,7 +118,7 @@ class AttachmentToolInputsTest {
     }
 
     @Test
-    @DisplayName("I0132-08: a read with a ticket checks offsetBytes first (the ticket is not asked), then asks the ticket (its failure is the failure of the call), then reads as the claims say; a missing maxBytes is a whole chunk")
+    @DisplayName("a read with a ticket checks offsetBytes first (the ticket is not asked), then asks the ticket (its failure is the failure of the call), then reads as the claims say; a missing maxBytes is a whole chunk")
     void i0132_08_aReadWithATicketChecksInOrder(Scenario s) {
         String actor = s.actorWith("issue");
         String other = s.actorWith("task");

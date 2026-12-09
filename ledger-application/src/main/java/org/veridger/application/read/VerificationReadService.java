@@ -40,7 +40,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Reads the verification records (S-0023) for the MCP tools and the admin console: one record with its check items, evidence and
+ * Reads the verification records for the MCP tools and the admin console: one record with its check items, evidence and
  * retraction; the records and waivers of one issue, specification or task; and the list of records and waived completions.
  */
 @Service

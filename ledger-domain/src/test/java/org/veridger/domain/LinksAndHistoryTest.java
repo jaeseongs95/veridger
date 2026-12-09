@@ -164,9 +164,9 @@ class LinksAndHistoryTest {
         Expect.invalid(() -> deliverableEntry(astral + "x"));
     }
 
-    /** T0013B-02: a link names the entity its history rows belong to from its own ends, not from the text of the key. */
+    /** a link names the entity its history rows belong to from its own ends, not from the text of the key. */
     @Test
-    @DisplayName("T0013B-02: the history owner of a link comes from its own ends, also for ids that hold |")
+    @DisplayName("the history owner of a link comes from its own ends, also for ids that hold |")
     void t0013b02_aLinkNamesTheEntityItsHistoryRowsBelongTo() {
         CodeValue kind = CodeValue.of("caused_by");
         assertThat(new IssueTaskLink(I1, TaskId.of("E2E-T-0001"), AuthorId.OWNER).historyOwner()).isEqualTo("E2E-I-0001");
@@ -188,9 +188,9 @@ class LinksAndHistoryTest {
                 REASON, null, null, null, REQUEST, null, null, ownerKey);
     }
 
-    /** T0013B-03: the owner of a history row is one entity id (1 to 300 characters) or none; a row built without one has none. */
+    /** the owner of a history row is one entity id (1 to 300 characters) or none; a row built without one has none. */
     @Test
-    @DisplayName("T0013B-03: the owner of a history row is one entity id of 1 to 300 characters or none")
+    @DisplayName("the owner of a history row is one entity id of 1 to 300 characters or none")
     void t0013b03_theOwnerOfAHistoryRowIsOneEntityIdOrNone() {
         assertThat(ownedEntry("S1").ownerKey()).isEqualTo("S1");
         assertThat(ownedEntry(null).ownerKey()).isNull();

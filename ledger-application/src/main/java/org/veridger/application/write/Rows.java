@@ -178,7 +178,7 @@ public class Rows {
         return issues.guardVerifyCandidate(id);
     }
 
-    /** Guards an issue that a reviewer's return is undone for, as it is {@code OPEN} (S-0007). */
+    /** Guards an issue that a reviewer's return is undone for, as it is {@code OPEN}. */
     public boolean guardReturnedCandidate(IssueId id) {
         return issues.guardReturnedCandidate(id);
     }

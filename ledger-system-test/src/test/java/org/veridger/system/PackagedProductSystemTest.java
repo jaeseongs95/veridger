@@ -147,7 +147,7 @@ class PackagedProductSystemTest {
 
     @BeforeAll
     void prepare() throws IOException {
-        // the platform of the host (Linux or Windows) decides how the instance is rendered (W7-SYS-03); the test is skipped
+        // the platform of the host (Linux or Windows) decides how the instance is rendered; the test is skipped
         // where the temporary directory cannot hold the Windows layout
         instance = InstalledInstance.on(work);
         etc = instance.etc();
@@ -556,11 +556,11 @@ class PackagedProductSystemTest {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
     }
 
-    // ---- the descriptions of the tools against what the server does (S-0009) -------------------------------------------------
+    // ---- the descriptions of the tools against what the server does -------------------------------------------------
 
     @Test
     @Order(9)
-    @DisplayName("S0009-01: tools/list of the packaged server, in English and in Korean locale, gives the same descriptions of the attachment tools, each starting with the marker of the version of the build, and the Korean bundle quotes the same numbers")
+    @DisplayName("tools/list of the packaged server, in English and in Korean locale, gives the same descriptions of the attachment tools, each starting with the marker of the version of the build, and the Korean bundle quotes the same numbers")
     void descriptionsComeFromToolsList() throws Exception {
         require(client, "SYS-007");
         String build = System.getProperty("ledger.test.project-version");
@@ -595,9 +595,9 @@ class PackagedProductSystemTest {
 
     @Test
     @Order(10)
-    @DisplayName("S0009-02: the limits that the attachment descriptions quote are the limits the server applies: the bytes of a chunk and of a page, the characters of a base64 chunk, the size of a file, the minutes of the upload and of the two tickets, the error codes")
+    @DisplayName("the limits that the attachment descriptions quote are the limits the server applies: the bytes of a chunk and of a page, the characters of a base64 chunk, the size of a file, the minutes of the upload and of the two tickets, the error codes")
     void quotedLimitsAreTheLimitsOfTheServer() throws Exception {
-        require(contract, "S0009-01");
+        require(contract, "tool-description-contract");
         Set<Long> chunkNumbers = ToolDescriptionContract.bigNumbers(contract.tool("artifact_chunk"));
         assertThat(chunkNumbers).as("artifact_chunk quotes the largest chunk in bytes").hasSize(1);
         long limit = chunkNumbers.iterator().next();
@@ -683,9 +683,9 @@ class PackagedProductSystemTest {
 
     @Test
     @Order(11)
-    @DisplayName("S0009-03: the ledger-cli commands and options that the descriptions tell to run exist in the packaged CLI, and the steps in the order of the descriptions (plan, artifact_begin, send, artifact_finish; artifact_read, attachments-download) upload and return the same bytes, with the fields that the descriptions name")
+    @DisplayName("the ledger-cli commands and options that the descriptions tell to run exist in the packaged CLI, and the steps in the order of the descriptions (plan, artifact_begin, send, artifact_finish; artifact_read, attachments-download) upload and return the same bytes, with the fields that the descriptions name")
     void followingTheDescriptionsWorks() throws Exception {
-        require(contract, "S0009-01");
+        require(contract, "tool-description-contract");
         String begin = contract.tool("artifact_begin");
         String read = contract.tool("artifact_read");
         ToolDescriptionContract.CliCall plan = ToolDescriptionContract.cliCall("artifact_begin", begin, "attachments-upload plan");

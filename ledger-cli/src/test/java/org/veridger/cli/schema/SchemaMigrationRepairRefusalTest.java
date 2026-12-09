@@ -80,7 +80,7 @@ class SchemaMigrationRepairRefusalTest {
 
     @ParameterizedTest(name = "{1} for {0}")
     @MethodSource("failures")
-    @DisplayName("I0176-07: a failure of the milestone name repair after the schema files ends migrate with a named failure (LEDGER_REFUSED with the code of a refusal of the ledger, DATABASE_FAILED for the database), not an unhandled exception")
+    @DisplayName("a failure of the milestone name repair after the schema files ends migrate with a named failure (LEDGER_REFUSED with the code of a refusal of the ledger, DATABASE_FAILED for the database), not an unhandled exception")
     void repairFailureEndsWithANamedFailure(RuntimeException failure, ErrorCode expected,
             List<String> arguments) {
         SchemaMigrator migrator = mock(SchemaMigrator.class);

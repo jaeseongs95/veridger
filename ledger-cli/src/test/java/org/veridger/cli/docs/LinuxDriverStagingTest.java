@@ -85,7 +85,7 @@ class LinuxDriverStagingTest {
     }
 
     @Test
-    @DisplayName("I0301-04 install.sh installs the JDBC driver from a copy it made into a new folder of its temporary folder: a driver replaced after the copy (by a process of the user, as the test does) is not the one installed, the installer prints the SHA-256 of the copy, and the copy is gone when the script ends")
+    @DisplayName("install.sh installs the JDBC driver from a copy it made into a new folder of its temporary folder: a driver replaced after the copy (by a process of the user, as the test does) is not the one installed, the installer prints the SHA-256 of the copy, and the copy is gone when the script ends")
     void aDriverReplacedAfterTheCopyIsNotTheOneInstalled(@TempDir Path tmp) throws Exception {
         assumeShell();
         Path driver = Files.writeString(tmp.resolve("postgresql-42.7.4.jar"), CHECKED, StandardCharsets.US_ASCII);
@@ -105,7 +105,7 @@ class LinuxDriverStagingTest {
     }
 
     @Test
-    @DisplayName("I0301-05 install.sh refuses a JDBC driver that is a symbolic link (a junction where the system has no links for the test), one that is not a regular file and one whose name has a refused character, with exit 1 and the reason, reads nothing through them and leaves no copy")
+    @DisplayName("install.sh refuses a JDBC driver that is a symbolic link (a junction where the system has no links for the test), one that is not a regular file and one whose name has a refused character, with exit 1 and the reason, reads nothing through them and leaves no copy")
     void aLinkAnOddFileOrAnOddNameIsRefused(@TempDir Path tmp) throws Exception {
         assumeShell();
         Path secret = Files.createDirectories(tmp.resolve("secret"));
@@ -137,7 +137,7 @@ class LinuxDriverStagingTest {
     }
 
     @Test
-    @DisplayName("I0301-06 install.sh copies the driver right after it has all its options, before any java runs, gives prepare-host, the driver registration and the schema updates only the copy, and removes the copy on exit")
+    @DisplayName("install.sh copies the driver right after it has all its options, before any java runs, gives prepare-host, the driver registration and the schema updates only the copy, and removes the copy on exit")
     void everyUseOfTheDriverIsTheCopy() {
         String text = text();
         int call = text.indexOf("\nstage_driver\n");

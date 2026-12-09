@@ -20,7 +20,7 @@ import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.MaxRows;
 
 /**
- * The statement of a deep issue page that the 12.0.0 change sends (T-0019). The measurements that justify them are
+ * The statement of a deep issue page that the 12.0.0 change sends. The measurements that justify them are
  * in the evidence of the tasks; a test of the text keeps a later edit from dropping the part that makes them fast.
  */
 @LedgerDataJdbcTest
@@ -49,7 +49,7 @@ class SeekStatementShapeTest {
     }
 
     @Test
-    @DisplayName("T0019-03: a deep issue page repeats the position as a plain bound before the OR form, in both "
+    @DisplayName("a deep issue page repeats the position as a plain bound before the OR form, in both "
             + "directions; the first page has no bound")
     void deepIssuePageCarriesTheRangeBound() {
         DateQuery newest = new DateQuery(null, null, null, DateQuery.Column.CREATED, false);

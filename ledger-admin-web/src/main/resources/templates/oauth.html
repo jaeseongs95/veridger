@@ -90,6 +90,55 @@
     </div>
   </section>
 
+  <section class="card oauth-token-policy" aria-labelledby="oauth-token-policy-heading">
+    <div class="oauth-status-head">
+      <h2 id="oauth-token-policy-heading" th:text="#{oauth.tokenPolicy.title}">Token lifetimes</h2>
+      <span class="oauth-status-state">
+        <span th:if="${tokenPolicy.overridden()}" class="badge badge-ACTIVE" th:text="#{oauth.tokenPolicy.sourceDb}">Database override</span>
+        <span th:unless="${tokenPolicy.overridden()}" class="badge" th:text="#{oauth.tokenPolicy.sourceConfig}">Server config (local.yaml)</span>
+      </span>
+    </div>
+    <p class="hint" th:text="#{oauth.tokenPolicy.rule}">
+      Changes apply immediately to newly issued or refreshed tokens without restarting the MCP server. Existing tokens and connections keep their current expiration.
+    </p>
+    <p th:if="${tokenPolicy.overridden() and tokenPolicy.updatedAt() != null}" class="hint">
+      <span th:text="#{oauth.tokenPolicy.updatedBy(${tokenPolicy.updatedBy()})}">Last updated by owner</span>
+      (<th:block th:replace="~{fragments :: time(${tokenPolicy.updatedAt()})}"></th:block>)
+    </p>
+    <form method="post" th:action="@{/oauth/token-policy}" class="oauth-token-policy-form">
+      <input type="hidden" name="returnTo" th:value="${returnTo}">
+      <div class="form-row">
+        <div class="field">
+          <label for="oauth-access-ttl" th:text="#{oauth.tokenPolicy.accessLabel}">Access token TTL</label>
+          <input id="oauth-access-ttl" name="accessTokenTtl" type="text" required
+                 th:value="${tokenPolicyForm.accessTokenTtl()}"
+                 th:attr="aria-invalid=${fieldErrors != null and fieldErrors.containsKey('accessTokenTtl') ? 'true' : null},aria-describedby=${fieldErrors != null and fieldErrors.containsKey('accessTokenTtl') ? 'oauth-access-ttl-error oauth-access-ttl-hint' : 'oauth-access-ttl-hint'}">
+          <p id="oauth-access-ttl-hint" class="hint" th:text="#{oauth.tokenPolicy.accessHint(${tokenPolicyAccessRange})}">Allowed: 1m – 24h (e.g. 15m, 6h)</p>
+          <p th:if="${fieldErrors != null and fieldErrors.containsKey('accessTokenTtl')}"
+             id="oauth-access-ttl-error" class="field-error" role="alert"
+             th:text="${fieldErrors.get('accessTokenTtl')}">Invalid access token TTL</p>
+        </div>
+        <div class="field">
+          <label for="oauth-refresh-ttl" th:text="#{oauth.tokenPolicy.refreshLabel}">Refresh token TTL</label>
+          <input id="oauth-refresh-ttl" name="refreshTokenTtl" type="text" required
+                 th:value="${tokenPolicyForm.refreshTokenTtl()}"
+                 th:attr="aria-invalid=${fieldErrors != null and fieldErrors.containsKey('refreshTokenTtl') ? 'true' : null},aria-describedby=${fieldErrors != null and fieldErrors.containsKey('refreshTokenTtl') ? 'oauth-refresh-ttl-error oauth-refresh-ttl-hint' : 'oauth-refresh-ttl-hint'}">
+          <p id="oauth-refresh-ttl-hint" class="hint" th:text="#{oauth.tokenPolicy.refreshHint(${tokenPolicyRefreshRange})}">Allowed: 5m – 365d, longer than access token TTL (e.g. 30d)</p>
+          <p th:if="${fieldErrors != null and fieldErrors.containsKey('refreshTokenTtl')}"
+             id="oauth-refresh-ttl-error" class="field-error" role="alert"
+             th:text="${fieldErrors.get('refreshTokenTtl')}">Invalid refresh token TTL</p>
+        </div>
+      </div>
+      <div class="action-btn-group">
+        <button type="submit" class="btn-sm" th:text="#{oauth.tokenPolicy.save}">Save lifetimes</button>
+      </div>
+    </form>
+    <form th:if="${tokenPolicy.overridden()}" method="post" th:action="@{/oauth/token-policy/reset}" class="oauth-token-policy-reset">
+      <input type="hidden" name="returnTo" th:value="${returnTo}">
+      <button type="submit" class="secondary btn-sm" th:text="#{oauth.tokenPolicy.reset}">Reset to server config</button>
+    </form>
+  </section>
+
   <nav class="oauth-sections" th:attr="aria-label=#{oauth.sections}">
     <a class="oauth-section-pill" href="#oauth-clients-heading" th:text="#{oauth.sections.clients(${clientTotal})}">Clients (2)</a>
     <a class="oauth-section-pill" href="#oauth-families-heading" th:text="#{oauth.sections.connections(${familyTotal})}">Connections (0)</a>

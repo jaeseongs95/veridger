@@ -25,7 +25,7 @@ import org.veridger.mcp.tool.AttachmentOutputs;
 import org.springframework.test.context.TestPropertySource;
 
 /**
- * I0134-03 and I0134-04 on a server whose owner has set the address of the transfer ({@code ledger.attachments.transfer.url}) and has
+ * and on a server whose owner has set the address of the transfer ({@code ledger.attachments.transfer.url}) and has
  * not allowed {@code artifact_chunk} (the default): {@code artifact_begin} and {@code artifact_read} give the address to the client
  * as {@code transferUrl}, and {@code artifact_chunk} refuses with {@code ARTIFACT_MCP_CHUNK_DISABLED} and stores nothing.
  */
@@ -52,7 +52,7 @@ class AttachmentTransferAddressTest {
     }
 
     @Test
-    @DisplayName("I0134-03: artifact_begin and artifact_read give the address of the server for the transfer as transferUrl")
+    @DisplayName("artifact_begin and artifact_read give the address of the server for the transfer as transferUrl")
     void i0134_03_beginAndReadGiveTheAddress(McpSession session, Scenario scenario) {
         String author = scenario.actorWith("i0134a", "issue");
 
@@ -68,7 +68,7 @@ class AttachmentTransferAddressTest {
     }
 
     @Test
-    @DisplayName("I0134-04: artifact_chunk is refused with ARTIFACT_MCP_CHUNK_DISABLED (not retryable, the three steps of the CLI in the message), the upload holds no byte, and the tool is still listed")
+    @DisplayName("artifact_chunk is refused with ARTIFACT_MCP_CHUNK_DISABLED (not retryable, the three steps of the CLI in the message), the upload holds no byte, and the tool is still listed")
     void i0134_04_chunkIsRefusedAndStoresNothing(McpSession session, Scenario scenario) {
         String author = scenario.actorWith("i0134b", "issue");
         AttachmentOutputs.Begun begun = session.ok("artifact_begin",

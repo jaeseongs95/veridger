@@ -33,7 +33,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.files.ProcessAccount;
 
-/** R9-D0096-F (address file): the file the program writes and every client reads. */
+/** (address file): the file the program writes and every client reads. */
 class AddressFileTest {
 
     @TempDir
@@ -44,7 +44,7 @@ class AddressFileTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-F the address written is the address read; the secret is a new 256-bit value for every start and the text of the address never shows it")
+    @DisplayName("the address written is the address read; the secret is a new 256-bit value for every start and the text of the address never shows it")
     void roundTripAndRedaction() throws IOException {
         AddressFile file = new AddressFile(folder.resolve("address"));
         String secret = ResidentAddress.newSecret();
@@ -62,7 +62,7 @@ class AddressFileTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-F a file that is missing is no address; removeIfOwnedBy removes the file of this process only, never the one of a newer program")
+    @DisplayName("a file that is missing is no address; removeIfOwnedBy removes the file of this process only, never the one of a newer program")
     void missingAndOwnership() throws IOException {
         AddressFile file = new AddressFile(folder.resolve("address"));
         assertThat(file.read()).isEmpty();
@@ -88,7 +88,7 @@ class AddressFileTest {
             "port=80\npid=1\nprocessStart=0\nsecret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
             "port=80\npid=1\nprocessStart=0\nbuild=b\n",
             "port\npid=1\nprocessStart=0\nbuild=b\nsecret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"})
-    @DisplayName("R9-D0096-F a file that is not an address (empty, cut, a port or pid that is no number, a port out of range, no build, a secret of the wrong size or not base64, no start time, no secret, a name without a value) is no address and never an error: it is a stale file")
+    @DisplayName("a file that is not an address (empty, cut, a port or pid that is no number, a port out of range, no build, a secret of the wrong size or not base64, no start time, no secret, a name without a value) is no address and never an error: it is a stale file")
     void aFileThatIsNotAnAddressIsStale(String content) throws IOException {
         Path path = folder.resolve("address");
         Files.write(path, content.getBytes(StandardCharsets.UTF_8));
@@ -96,7 +96,7 @@ class AddressFileTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-F a line of a later version is ignored: the five known lines still make the address")
+    @DisplayName("a line of a later version is ignored: the five known lines still make the address")
     void unknownLinesAreIgnored() throws IOException {
         String secret = ResidentAddress.newSecret();
         Path path = folder.resolve("address");
@@ -140,7 +140,7 @@ class AddressFileTest {
     }
 
     @Test
-    @DisplayName("I0116-01 / WCL-11 a reader that holds the address file open does not make the replacement fail: the write waits for it to let go (it lets go during the third pause of the write, on the clock of the test), then the new address is in place and no temporary file is left")
+    @DisplayName(" / WCL-11 a reader that holds the address file open does not make the replacement fail: the write waits for it to let go (it lets go during the third pause of the write, on the clock of the test), then the new address is in place and no temporary file is left")
     void replacementWaitsForAReaderThatHoldsTheFileOpen() throws Exception {
         boolean refused = anOpenReaderBlocksReplacement();
         Path target = folder.resolve("address");
@@ -218,7 +218,7 @@ class AddressFileTest {
     }
 
     @Test
-    @DisplayName("I0116-02 a refusal of the replacement that goes away within the wait limit is waited out with growing pauses; the write then succeeds")
+    @DisplayName("a refusal of the replacement that goes away within the wait limit is waited out with growing pauses; the write then succeeds")
     void aRefusalThatGoesAwayIsWaitedOut() throws IOException {
         Path target = folder.resolve("address");
         AtomicInteger refusals = new AtomicInteger(4);
@@ -238,7 +238,7 @@ class AddressFileTest {
     }
 
     @Test
-    @DisplayName("I0116-03 a refusal that lasts beyond the wait limit is the error of the write after the limit (pauses of 5, 10, 20, 40 and 25 ms on the clock of the test: 100 ms), with the temporary file removed and the old file untouched")
+    @DisplayName("a refusal that lasts beyond the wait limit is the error of the write after the limit (pauses of 5, 10, 20, 40 and 25 ms on the clock of the test: 100 ms), with the temporary file removed and the old file untouched")
     void aRefusalThatLastsFailsAfterTheLimit() throws IOException {
         Path target = folder.resolve("address");
         AtomicInteger attempts = new AtomicInteger();
@@ -262,7 +262,7 @@ class AddressFileTest {
     }
 
     @Test
-    @DisplayName("I0116-04 a refusal while the target does not exist is no busy reader: it is the error at once, with no wait")
+    @DisplayName("a refusal while the target does not exist is no busy reader: it is the error at once, with no wait")
     void aRefusalWithoutATargetIsNotWaitedOut() throws IOException {
         Path target = folder.resolve("address");
         AtomicInteger attempts = new AtomicInteger();
@@ -280,7 +280,7 @@ class AddressFileTest {
     }
 
     @Test
-    @DisplayName("I0116-05 an interrupted wait ends the write with the refusal as the error, the interrupt kept and the temporary file removed")
+    @DisplayName("an interrupted wait ends the write with the refusal as the error, the interrupt kept and the temporary file removed")
     void anInterruptedWaitEndsTheWrite() throws IOException {
         Path target = folder.resolve("address");
         AddressFile file = new AddressFile(target, AddressFile.MOVE_WAIT_LIMIT_MILLIS, (temporary, to) -> {
@@ -299,7 +299,7 @@ class AddressFileTest {
     }
 
     @Test
-    @DisplayName("I0116-06 where an open reader blocks the replacement (Windows; the test is skipped elsewhere), a reader that holds the file open longer than the wait limit makes the write fail with AccessDeniedException; the temporary file is removed and the old address stays")
+    @DisplayName("where an open reader blocks the replacement (Windows; the test is skipped elsewhere), a reader that holds the file open longer than the wait limit makes the write fail with AccessDeniedException; the temporary file is removed and the old address stays")
     void aReaderThatHoldsTheFileBeyondTheLimitFailsTheWrite() throws Exception {
         assumeTrue(anOpenReaderBlocksReplacement(), "the file system lets a file be replaced while it is open");
         Path target = folder.resolve("address");

@@ -22,7 +22,7 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
 /**
- * R9-D0074: a page of {@link AttachmentStore#read} opens the segments that cover the page and only follows the lengths of the others,
+ * a page of {@link AttachmentStore#read} opens the segments that cover the page and only follows the lengths of the others,
  * so reading a large file page by page does not read the whole file for every page. The end mark and the structure of the whole file
  * are still checked.
  */
@@ -56,7 +56,7 @@ class AttachmentReadCostTest {
     }
 
     @Test
-    @DisplayName("R9-D0074: a page inside one segment reads that segment, the lengths of the others and the end mark, not the whole file")
+    @DisplayName("a page inside one segment reads that segment, the lengths of the others and the end mark, not the whole file")
     void r9D0074_aPageDoesNotReadTheWholeFile() {
         counting.reset();
 
@@ -69,7 +69,7 @@ class AttachmentReadCostTest {
     }
 
     @Test
-    @DisplayName("R9-D0074: a page that spans two segments is the bytes of both, and a cut-off tail is still found")
+    @DisplayName("a page that spans two segments is the bytes of both, and a cut-off tail is still found")
     void r9D0074_theStructureIsStillChecked() throws IOException {
         AttachmentStore.Page page = store.read(written.key(), written.keyId(), SEGMENT - 5, 10);
         assertThat(page.data()).isEqualTo(Arrays.copyOfRange(written.plain(), SEGMENT - 5, SEGMENT + 5));

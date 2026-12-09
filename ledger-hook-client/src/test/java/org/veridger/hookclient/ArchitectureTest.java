@@ -24,7 +24,7 @@ import org.veridger.testing.PrincipleRules;
 import org.veridger.testing.SourceRules;
 
 /**
- * R9-D0096-D (D-0096): the light client that a host starts for every tool call loads java.base and the file protection of
+ * the light client that a host starts for every tool call loads java.base and the file protection of
  * {@code ledger-files} and nothing else: no Spring, no Jackson, no logging library, no module of the JDK beyond java.base
  * (the loaded classes of a real start are checked by the process test of the hook module).
  */
@@ -47,7 +47,7 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-D the client depends only on java.base (no java.lang.foreign, java.net.http, java.logging, java.sql, java.xml, javax, jdk, sun; JNA only in WindowsIsolatedProcess) and on ledger-files; no Spring, Jackson, SLF4J, Logback, Lombok or other product module")
+    @DisplayName("the client depends only on java.base (no java.lang.foreign, java.net.http, java.logging, java.sql, java.xml, javax, jdk, sun; JNA only in WindowsIsolatedProcess) and on ledger-files; no Spring, Jackson, SLF4J, Logback, Lombok or other product module")
     void onlyJavaBase() {
         String jnaBoundary = "org\\.veridger\\.hookclient\\.WindowsIsolatedProcess(\\$.*)?";
         noClasses().should().dependOnClassesThat().resideInAnyPackage(
@@ -73,7 +73,7 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-D the process (properties, environment, standard streams, exit) is read only by Main; no class logs or prints")
+    @DisplayName("the process (properties, environment, standard streams, exit) is read only by Main; no class logs or prints")
     void processOnlyInMain() {
         noClasses().that().doNotHaveFullyQualifiedName("org.veridger.hookclient.Main")
                 .should().callMethod(System.class, "getenv")
@@ -90,7 +90,7 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-D the client uses no reflection, Runtime or java.lang.foreign; JNA is confined to package-private WindowsIsolatedProcess reached only by ResidentLauncher; ProcessBuilder stays in ResidentLauncher only")
+    @DisplayName("the client uses no reflection, Runtime or java.lang.foreign; JNA is confined to package-private WindowsIsolatedProcess reached only by ResidentLauncher; ProcessBuilder stays in ResidentLauncher only")
     void processOnlyInTheLauncher() {
         noClasses().should().dependOnClassesThat().resideInAnyPackage("java.lang.reflect..", "java.lang.foreign..")
                 .orShould().dependOnClassesThat().haveFullyQualifiedName("java.lang.Runtime").check(classes);
@@ -108,7 +108,7 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-D the socket is used only by ResidentClient (HTTP over the loopback), and only HttpURLConnection, never java.net.http")
+    @DisplayName("the socket is used only by ResidentClient (HTTP over the loopback), and only HttpURLConnection, never java.net.http")
     void networkOnlyInTheClient() {
         // Main names the exception of reading the location of its own jar (URISyntaxException), which is no connection
         noClasses().that().doNotHaveFullyQualifiedName("org.veridger.hookclient.ResidentClient")
@@ -117,7 +117,7 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-D no mutable static state")
+    @DisplayName("no mutable static state")
     void noMutableStatics() {
         fields().that().areStatic().should().beFinal().check(classes);
     }
@@ -130,7 +130,7 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("ARC-033 R9-D0091 R9-D0092 no operating system detection in main and test code; the kind of the file system and the permissions of a file are asked and made in ledger-files only")
+    @DisplayName("ARC-033 no operating system detection in main and test code; the kind of the file system and the permissions of a file are asked and made in ledger-files only")
     void noOperatingSystemDetection() {
         ArchitectureRules.noOperatingSystemDetection().check(classes);
         ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly().check(classes);

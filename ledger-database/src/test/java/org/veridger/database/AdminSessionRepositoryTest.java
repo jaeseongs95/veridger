@@ -59,7 +59,7 @@ class AdminSessionRepositoryTest {
     }
 
     @Test
-    @DisplayName("I0228-04: capExpiry lowers the stored expiry of a family to an earlier instant and never moves it later; updatePolicyIf sets the policy only while it holds the expected lifetime")
+    @DisplayName("capExpiry lowers the stored expiry of a family to an earlier instant and never moves it later; updatePolicyIf sets the policy only while it holds the expected lifetime")
     void capExpiryOnlyLowers() {
         String family = UUID.randomUUID().toString();
         ctx.tx(() -> {

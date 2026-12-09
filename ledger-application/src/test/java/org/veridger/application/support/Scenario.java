@@ -71,7 +71,7 @@ public final class Scenario {
         ctx.clock().set(TestClock.START);
         ProjectService.ProjectCommand project = new ProjectCommand(projectId, code, "Project " + number);
         ctx.bean(ProjectService.class).add(project, TestOwners.OWNER);
-        // the tests of the other rules complete issues and tasks without verification records: the rule of S-0023 is on for
+        // the tests of the other rules complete issues and tasks without verification records: the rule of is on for
         // the projects of the tests that are about it ({@link #requireVerification})
         ctx.bean(VerificationRepository.class).setVerifyRequired(projectId, false);
         List.of(AUTHOR, REVIEWER, ISSUE_ONLY, NOGRANT).forEach(ctx::enroll);

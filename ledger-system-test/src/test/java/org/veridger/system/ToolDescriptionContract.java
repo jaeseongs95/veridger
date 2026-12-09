@@ -26,7 +26,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * S-0009: what the descriptions of the tools of a running server claim, read from its {@code tools/list} and set against what
+ * what the descriptions of the tools of a running server claim, read from its {@code tools/list} and set against what
  * the server does. This class reads and parses the descriptions (the numbers they quote, the command lines of
  * {@code ledger-cli} they tell to run, the field names they use); the steps of {@link PackagedProductSystemTest} run the packaged
  * server and the packaged CLI and compare. The first target is the six attachment tools, and the structure takes another group of
@@ -35,7 +35,7 @@ import java.util.stream.Stream;
  * <p>An older text can be put in place of the served one for the checks ({@link #INJECTED}): a properties file in the format of
  * {@code messages/mcp.properties} (for example {@code git show v11.0.0:ledger-mcp-server/src/main/resources/messages/mcp.properties}).
  * The checks then run against that text and the current behavior, which is how a description that was left behind by a change of
- * behavior is shown to fail (S0009-04). It is a path of the test only: the server is never given another text.
+ * behavior is shown to fail. It is a path of the test only: the server is never given another text.
  */
 final class ToolDescriptionContract {
 

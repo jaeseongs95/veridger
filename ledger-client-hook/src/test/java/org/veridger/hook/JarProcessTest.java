@@ -29,7 +29,7 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * Tests that start the light client of the staged plugin folder, the way a host does, with the resident program next to it:
- * HK-015, HK-016, HK-017, HK-020, HK-021, REM-008 and the 1 MB body of HK-014. The resident program is a server (I-0122): the
+ * HK-015, HK-016, HK-017, HK-020, HK-021, REM-008 and the 1 MB body of HK-014. The resident program is a server: the
  * installation starts it (the word {@code start}) and it runs until it is stopped. These tests check what needs the real
  * processes: the bytes of the answers, the start path, the startup lock between processes. No wall time decides them: the
  * deadlines of a host call (when a call gives up, that it does not wait for a ready program, that concurrent calls start one
@@ -154,7 +154,7 @@ class JarProcessTest {
 
     @ParameterizedTest
     @ValueSource(ints = {1, 2, 3, 4, 5})
-    @DisplayName("HK-017 calls to the running resident program (changed by I-0122: the installation starts the program with the word start and it keeps running; changed in 15.0.0: that such a call does not wait is HTD-03 on the clock of the test): a call is the light client and one request to the same program, answered with a valid attestation; the wall time of each call is recorded as a metric only")
+    @DisplayName("HK-017 calls to the running resident program (changed by the installation starts the program with the word start and it keeps running; changed in 15.0.0: that such a call does not wait is HTD-03 on the clock of the test): a call is the light client and one request to the same program, answered with a valid attestation; the wall time of each call is recorded as a metric only")
     void callsToARunningResidentProgramAreAnswered(int call, HookJar jar) throws IOException {
         CodexHost codex = new CodexHost();
         byte[] stdin = codex.event(codex.toolName("issue_save"), KOREAN_INPUT);
@@ -279,7 +279,7 @@ class JarProcessTest {
     }
 
     @Test
-    @DisplayName("REM-008 (D-0048 / BLOCKING-L4; changed by I-0122; changed in 15.0.0: four concurrent host calls that find no program start one, on the clock of the test, is HTD-05): four light clients started at once as separate processes, with no resident program running (the recovery after a restart of the PC), take the start path (the word start) and start exactly one resident program through the startup lock between processes; then 4 concurrent calls are each answered with a valid attested answer by that same program")
+    @DisplayName("REM-008 ( / BLOCKING-L4; changed by; changed in 15.0.0: four concurrent host calls that find no program start one, on the clock of the test, is HTD-05): four light clients started at once as separate processes, with no resident program running (the recovery after a restart of the PC), take the start path (the word start) and start exactly one resident program through the startup lock between processes; then 4 concurrent calls are each answered with a valid attested answer by that same program")
     void rem008_concurrentStartsStartOneResidentProgram(HookJar jar) throws Exception {
         CodexHost codex = new CodexHost();
         byte[] stdin = codex.event(codex.toolName("issue_save"), KOREAN_INPUT);

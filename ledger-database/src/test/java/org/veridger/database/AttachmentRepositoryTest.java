@@ -150,9 +150,9 @@ class AttachmentRepositoryTest {
                 current -> assertThat(current.storageKey()).isEqualTo(StorageKey.of("8".repeat(32))));
     }
 
-    /** T0014-07 (V27): the counters of the quota gate are changed by delta, replaced as a whole and refused below zero. */
+    /** (V27): the counters of the quota gate are changed by delta, replaced as a whole and refused below zero. */
     @Test
-    @DisplayName("T0014-07: the quota counters change by delta, move bytes from open to kept and refuse a negative value")
+    @DisplayName("the quota counters change by delta, move bytes from open to kept and refuse a negative value")
     void t001407_theQuotaCountersChangeByDeltaAndStayNonNegative(LedgerTestContext ctx) {
         UploadStagingRepository uploads = ctx.bean(UploadStagingRepository.class);
         QuotaCounters start = uploads.quotaCounters();
@@ -184,11 +184,11 @@ class AttachmentRepositoryTest {
     }
 
     /**
-     * T0025-01: the check reads the bundles in keyset pages of the primary key: the records after an id, the files and the current
+     * the check reads the bundles in keyset pages of the primary key: the records after an id, the files and the current
      * copies of an id range (open below, closed above), the highest revision of each file.
      */
     @Test
-    @DisplayName("T0025-01: the bundle records, the files and the current copies are read by keyset pages and id ranges of the primary key")
+    @DisplayName("the bundle records, the files and the current copies are read by keyset pages and id ranges of the primary key")
     void t002501_bundlesAreReadByKeysetPagesAndIdRanges(LedgerTestContext ctx) {
         AttachmentRepository attachments = ctx.bean(AttachmentRepository.class);
         AttachmentFileRepository files = ctx.bean(AttachmentFileRepository.class);

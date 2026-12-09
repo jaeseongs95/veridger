@@ -6,6 +6,8 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -28,6 +30,8 @@ import org.veridger.application.oauth.OAuthTokenService.TokenRequest;
 @RestController
 @ConditionalOnOAuth
 public class OAuthTokenController {
+
+    private static final Logger LOG = LoggerFactory.getLogger(OAuthTokenController.class);
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record TokenResponseBody(
@@ -74,6 +78,8 @@ public class OAuthTokenController {
             case TokenOutcome.Rejected rejected -> {
                 OAuthErrorCode errorCode = OAuthErrorCode.fromProtocolError(rejected.error());
                 boolean challenge = hasBasicHeader(authorizationHeader) && errorCode == OAuthErrorCode.INVALID_CLIENT;
+                LOG.info("oauth token rejected: grant_type={} error={} challenge={}",
+                        knownGrantType(form.getFirst("grant_type")), errorCode.wireValue(), challenge);
                 throw new OAuthProtocolException(errorCode, challenge);
             }
             case TokenOutcome.Issued issued -> ResponseEntity.ok()
@@ -111,6 +117,7 @@ public class OAuthTokenController {
             case RevokeOutcome.Rejected rejected -> {
                 OAuthErrorCode errorCode = OAuthErrorCode.fromProtocolError(rejected.error());
                 boolean challenge = hasBasicHeader(authorizationHeader) && errorCode == OAuthErrorCode.INVALID_CLIENT;
+                LOG.info("oauth revoke rejected: error={} challenge={}", errorCode.wireValue(), challenge);
                 throw new OAuthProtocolException(errorCode, challenge);
             }
             case RevokeOutcome.Succeeded ignored -> ResponseEntity.ok()
@@ -122,19 +129,32 @@ public class OAuthTokenController {
 
     private static void rejectQueryString(HttpServletRequest request) {
         if (request != null && request.getQueryString() != null) {
+            LOG.info("oauth endpoint rejected: error=invalid_request reason=query_string_forbidden");
             throw new OAuthProtocolException(OAuthErrorCode.INVALID_REQUEST);
         }
     }
 
     private static void rejectDuplicateParameters(MultiValueMap<String, String> form) {
         if (form == null) {
+            LOG.info("oauth endpoint rejected: error=invalid_request reason=missing_form_body");
             throw new OAuthProtocolException(OAuthErrorCode.INVALID_REQUEST);
         }
         for (List<String> values : form.values()) {
             if (values != null && values.size() > 1) {
+                LOG.info("oauth endpoint rejected: error=invalid_request reason=duplicate_form_parameter");
                 throw new OAuthProtocolException(OAuthErrorCode.INVALID_REQUEST);
             }
         }
+    }
+
+    private static String knownGrantType(String grantType) {
+        if (grantType == null || grantType.isBlank()) {
+            return "missing";
+        }
+        if ("authorization_code".equals(grantType) || "refresh_token".equals(grantType)) {
+            return grantType;
+        }
+        return "other";
     }
 
     private static boolean hasBasicHeader(String authorizationHeader) {

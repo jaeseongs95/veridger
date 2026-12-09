@@ -97,7 +97,7 @@ public class Import1xCommand implements Command {
         output.info(messages.get(verifyOnly ? "import-1x.verified" : "import-1x.imported",
                 String.valueOf(report.rows()), String.valueOf(report.tables().size()), report.schema()));
         // 1.x did not keep which defect the caller of a link named first: the relations of a kind that 2.0 keeps with a
-        // direction are imported as stored and listed here, one per line, for the owner to check (D-0016)
+        // direction are imported as stored and listed here, one per line, for the owner to check
         if (!report.relationsOfUnknownDirection().isEmpty()) {
             output.info(messages.get("import-1x.direction",
                     String.valueOf(report.relationsOfUnknownDirection().size())));

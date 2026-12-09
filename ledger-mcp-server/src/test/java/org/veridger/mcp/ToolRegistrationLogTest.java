@@ -25,7 +25,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
 
 /**
- * REH4-MCP-01: the start of the server registers every tool once. The catalog registers the tools with its own definitions;
+ * the start of the server registers every tool once. The catalog registers the tools with its own definitions;
  * before this unit Spring AI had registered the annotated tools on the server too, so the catalog replaced each of them and the SDK
  * logged {@code Replace existing Tool} as a WARN at every start. The context of this class is its own (the property below gives it a
  * key that no other test class has), and the appender is on the logger of the SDK before the first bean exists ({@link Capture}).
@@ -38,7 +38,7 @@ class ToolRegistrationLogTest {
     private static final Logger SDK = (Logger) LoggerFactory.getLogger("io.modelcontextprotocol");
     private static final ListAppender<ILoggingEvent> EVENTS = new ListAppender<>();
     /** What the capture test writes itself; the other test leaves it out. */
-    private static final String PROBE = "probe of REH4-MCP-01";
+    private static final String PROBE = "probe of tool registration log";
 
     /**
      * Puts the appender on the logger once Boot has set up the logging of the context (it resets the logging system when the
@@ -64,7 +64,7 @@ class ToolRegistrationLogTest {
     }
 
     @Test
-    @DisplayName("REH4-MCP-01 starting the server logs no 'Replace existing Tool' and no other WARN of the MCP SDK, the level of its logger is as it was, and the 40 tools are those of the catalog")
+    @DisplayName("starting the server logs no 'Replace existing Tool' and no other WARN of the MCP SDK, the level of its logger is as it was, and the 40 tools are those of the catalog")
     void theToolsAreRegisteredOnce(McpSession session) {
         List<Tool> tools = session.tools();
 
@@ -84,7 +84,7 @@ class ToolRegistrationLogTest {
     }
 
     @Test
-    @DisplayName("REH4-MCP-01 the capture works: a WARN of the SDK logger that a test writes is seen by the appender (so an empty list above means no event, not no capture)")
+    @DisplayName("the capture works: a WARN of the SDK logger that a test writes is seen by the appender (so an empty list above means no event, not no capture)")
     void theCaptureSeesAWarn() {
         LoggerFactory.getLogger("io.modelcontextprotocol.server.McpAsyncServer").warn(PROBE);
 

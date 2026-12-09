@@ -3,10 +3,14 @@
 package org.veridger.mcp.oauth;
 
 import java.net.URI;
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.veridger.application.oauth.OAuthTokenService.TokenPolicy;
+import org.veridger.application.oauth.OAuthTokenPolicyService;
+import org.veridger.application.oauth.OAuthTokenPolicyService.EffectiveTokenPolicy;
 import org.veridger.application.oauth.OAuthUriPolicy;
 import org.veridger.mcp.config.LedgerMcpProperties;
 
@@ -28,10 +32,19 @@ public class OAuthEndpointPolicy {
     private final String registrationEndpoint;
     private final String jwksUri;
     private final String protectedResourceMetadataUrl;
-    private final TokenPolicy tokenPolicy;
+    private final Duration defaultAccessTokenTtl;
+    private final Duration defaultRefreshTokenTtl;
+    private final OAuthTokenPolicyService tokenPolicyService;
 
     public OAuthEndpointPolicy(LedgerMcpProperties properties,
             ObjectProvider<McpServerStreamableHttpProperties> streamableProperties) {
+        this(properties, streamableProperties, null);
+    }
+
+    @Autowired
+    public OAuthEndpointPolicy(LedgerMcpProperties properties,
+            ObjectProvider<McpServerStreamableHttpProperties> streamableProperties,
+            ObjectProvider<OAuthTokenPolicyService> tokenPolicyService) {
         LedgerMcpProperties.OAuth oauth = properties.oauth();
         this.enabled = oauth.enabled();
         if (!this.enabled) {
@@ -45,7 +58,9 @@ public class OAuthEndpointPolicy {
             this.registrationEndpoint = null;
             this.jwksUri = "";
             this.protectedResourceMetadataUrl = "";
-            this.tokenPolicy = null;
+            this.defaultAccessTokenTtl = null;
+            this.defaultRefreshTokenTtl = null;
+            this.tokenPolicyService = null;
             return;
         }
         String mcpPath = resolveMcpPath(streamableProperties.getIfAvailable());
@@ -73,8 +88,9 @@ public class OAuthEndpointPolicy {
         this.registrationEndpoint = this.dcrEnabled ? this.issuer + "/oauth/register" : null;
         this.jwksUri = this.issuer + "/.well-known/jwks.json";
         this.protectedResourceMetadataUrl = this.issuer + "/.well-known/oauth-protected-resource";
-        this.tokenPolicy = new TokenPolicy(this.issuer, this.resourceUri, oauth.accessTokenTtl(),
-                oauth.refreshTokenTtl());
+        this.defaultAccessTokenTtl = oauth.accessTokenTtl();
+        this.defaultRefreshTokenTtl = oauth.refreshTokenTtl();
+        this.tokenPolicyService = tokenPolicyService == null ? null : tokenPolicyService.getIfAvailable();
     }
 
     private static String resolveMcpPath(McpServerStreamableHttpProperties props) {
@@ -131,6 +147,14 @@ public class OAuthEndpointPolicy {
     }
 
     public TokenPolicy tokenPolicy() {
-        return tokenPolicy;
+        if (!enabled) {
+            return null;
+        }
+        if (tokenPolicyService != null) {
+            EffectiveTokenPolicy effective = tokenPolicyService.resolveEffective(defaultAccessTokenTtl,
+                    defaultRefreshTokenTtl);
+            return new TokenPolicy(issuer, resourceUri, effective.accessTokenTtl(), effective.refreshTokenTtl());
+        }
+        return new TokenPolicy(issuer, resourceUri, defaultAccessTokenTtl, defaultRefreshTokenTtl);
     }
 }

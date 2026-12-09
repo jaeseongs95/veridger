@@ -32,7 +32,7 @@ import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.OperationKey;
 
 /**
- * Semantics of the criterion list that the T-0012 change must keep: the dates a criterion shows come from its
+ * Semantics of the criterion list that the change must keep: the dates a criterion shows come from its
  * history (first CREATE or IMPORT, last row of any kind), a criterion without history has no dates, and the date
  * filters and the date order still see the same rows as the list without them.
  */
@@ -79,7 +79,7 @@ class CriterionListSqlTuningTest {
     }
 
     @Test
-    @DisplayName("T0012-01: the dates shown without a date condition are the first CREATE/IMPORT and the last history row, "
+    @DisplayName("the dates shown without a date condition are the first CREATE/IMPORT and the last history row, "
             + "absent without history")
     void datesShownWithoutDateConditionComeFromTheHistoryOfEachRow() {
         List<String> ids = new ArrayList<>();
@@ -97,7 +97,7 @@ class CriterionListSqlTuningTest {
     }
 
     @Test
-    @DisplayName("T0012-02: pages through ids keep their dates and end exactly where the list ends; count equals the list")
+    @DisplayName("pages through ids keep their dates and end exactly where the list ends; count equals the list")
     void pagesKeepDatesAndTheCountEqualsTheList() {
         List<String> ids = new ArrayList<>();
         Project project = seedFive(ids);
@@ -120,7 +120,7 @@ class CriterionListSqlTuningTest {
     }
 
     @Test
-    @DisplayName("T0012-03: a date range or a date order still joins the history: same dates, rows without history "
+    @DisplayName("a date range or a date order still joins the history: same dates, rows without history "
             + "follow the rule of the order, count equals the filtered list")
     void dateRangeAndDateOrderKeepTheirRowsAndTheCountAgrees() {
         List<String> ids = new ArrayList<>();

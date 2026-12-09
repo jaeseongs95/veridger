@@ -49,7 +49,7 @@ import org.veridger.domain.value.TaskId;
 import org.veridger.testing.TestOwners;
 
 /**
- * VER-28 .. VER-33: the verification screens of the admin web (S-0023): the menu, the list with the waived completions, the page of
+ * VER-28 .. VER-33: the verification screens of the admin web: the menu, the list with the waived completions, the page of
  * one record, the owner's retraction, the card on the detail pages, the completion by the owner (refused, then completed with a
  * waiver reason), and the project toggle.
  */

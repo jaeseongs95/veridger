@@ -17,7 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * W7-CV-01 (the admin side; the MCP side is {@code CodeRowWireTest}, the reactivation confirmation is ADM-005 in {@code FormsTest}):
+ * (the admin side; the MCP side is {@code CodeRowWireTest}, the reactivation confirmation is ADM-005 in {@code FormsTest}):
  * the state of a code is the enum {@code CodeState}, and the codes page shows an active and a retired code with the same texts as
  * before, {@code ACTIVE} and {@code INACTIVE} in the state of the row and the labels of the badge.
  */
@@ -33,7 +33,7 @@ class CodesPageStateTest {
     private CommonCodeService codes;
 
     @Test
-    @DisplayName("W7-CV-01: the codes page shows an active and a retired code with the states ACTIVE and INACTIVE and their labels")
+    @DisplayName("the codes page shows an active and a retired code with the states ACTIVE and INACTIVE and their labels")
     void theCodesPageShowsBothStates() throws Exception {
         int number = SEQUENCE.incrementAndGet();
         String live = "STATE_LIVE_" + number;

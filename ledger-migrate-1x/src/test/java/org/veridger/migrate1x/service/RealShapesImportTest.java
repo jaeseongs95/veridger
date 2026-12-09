@@ -42,7 +42,7 @@ import org.veridger.migrate1x.support.ImportRunners;
 import org.veridger.testing.TestOwners;
 
 /**
- * REH3-IMP-01 .. 04, REH3-ID-03, REH3-TXT-05 (and the import side of REH3-ID-08): the 1.x ledger with the shapes of the
+ * .. 04 (and the import side of): the 1.x ledger with the shapes of the
  * real 1.x data (rehearsal 3) through the import service in the real application context, then the tools by the ids that
  * 1.x used.
  */
@@ -75,7 +75,7 @@ class RealShapesImportTest {
     }
 
     @Test
-    @DisplayName("REH3-IMP-01 the legacy ledger of the real shapes (ids in any case with # / . : _ -, 120 characters, a code of 79, a CI reference of 533, '' in five long texts, links to tasks and defects) imports and verifies: every id byte for byte, '' as NULL, the link keys as CriterionLink derives them, the id_key in upper case")
+    @DisplayName("the legacy ledger of the real shapes (ids in any case with # / . : _ -, 120 characters, a code of 79, a CI reference of 533, '' in five long texts, links to tasks and defects) imports and verifies: every id byte for byte, '' as NULL, the link keys as CriterionLink derives them, the id_key in upper case")
     void imp01_realShapes() {
         withRig(LegacyFixtures.withRealShapes(LegacyFixtures.rich()), ctx -> {
             ImportReport report = importer(ctx).importLegacy(TestOwners.OWNER);
@@ -95,7 +95,7 @@ class RealShapesImportTest {
                     .isEqualTo(1);
             assertThat(count(ctx, "SELECT COUNT(*) FROM deliverable WHERE check_ref = ?", LegacyFixtures.REAL_CI_REF_533))
                     .isEqualTo(1);
-            // REH3-LEN-02: an origin reference of 9408 characters (a text column of 1.x without a limit) is stored whole
+            // an origin reference of 9408 characters (a text column of 1.x without a limit) is stored whole
             assertThat(LegacyFixtures.REAL_ORIGIN_REF_9408).hasSize(9408);
             assertThat(count(ctx, "SELECT COUNT(*) FROM task WHERE id = ? AND origin_ref = ?", LegacyFixtures.REAL_TASK_LONG,
                     LegacyFixtures.REAL_ORIGIN_REF_9408)).isEqualTo(1);
@@ -128,7 +128,7 @@ class RealShapesImportTest {
     }
 
     @Test
-    @DisplayName("REH3-IMP-02 ids of one kind that differ only in case are reported (the later one of each pair, naming the other) and nothing is written; a space, 121 characters and a tab are reported as malformed")
+    @DisplayName("ids of one kind that differ only in case are reported (the later one of each pair, naming the other) and nothing is written; a space, 121 characters and a tab are reported as malformed")
     void imp02_caseOnlyAndMalformedIds() {
         withRig(LegacyFixtures.withCaseDuplicates(LegacyFixtures.rich()), ctx -> {
             ValidationException refused = refused(ctx);
@@ -170,7 +170,7 @@ class RealShapesImportTest {
     }
 
     @Test
-    @DisplayName("REH3-IMP-03 a condition code of 200 and a CI reference of 2000 characters import; 201, 2001 and a title of 301 are reported with the limit (never cut)")
+    @DisplayName("a condition code of 200 and a CI reference of 2000 characters import; 201, 2001 and a title of 301 are reported with the limit (never cut)")
     void imp03_lengths() {
         LegacyLedger fits = LegacyFixtures.rich();
         insertCondition(fits, "OLD-C-200", "c".repeat(200));
@@ -200,7 +200,7 @@ class RealShapesImportTest {
     }
 
     @Test
-    @DisplayName("REH3-IMP-04 a NOT NULL text that identifies a row stays refused when it is '' in 1.x (release, repo): reported, nothing written, no value invented")
+    @DisplayName("a NOT NULL text that identifies a row stays refused when it is '' in 1.x (release, repo): reported, nothing written, no value invented")
     void imp04_emptyIdentifyingTexts() {
         withRig(LegacyFixtures.withEmptyIdentifyingTexts(LegacyFixtures.rich()), ctx -> {
             ValidationException refused = refused(ctx);
@@ -213,7 +213,7 @@ class RealShapesImportTest {
     }
 
     @Test
-    @DisplayName("I0190-01 a 1.x release with white space at its start or end or of white space only is refused as the milestone name it would become (MUST_BE_TRIMMED, MUST_NOT_BE_BLANK): reported, nothing written, no milestone made")
+    @DisplayName("a 1.x release with white space at its start or end or of white space only is refused as the milestone name it would become (MUST_BE_TRIMMED, MUST_NOT_BE_BLANK): reported, nothing written, no milestone made")
     void i0190_untrimmedReleasesAreRefused() {
         withRig(LegacyFixtures.withUntrimmedReleases(LegacyFixtures.rich()), ctx -> {
             ValidationException refused = refused(ctx);
@@ -229,7 +229,7 @@ class RealShapesImportTest {
     }
 
     @Test
-    @DisplayName("REH3-ID-03 an imported task is read, edited, moved and linked by the id 1.x gave it (AGS:A07-a); the id in the other case is NOT_FOUND and nothing is written")
+    @DisplayName("an imported task is read, edited, moved and linked by the id 1.x gave it (AGS:A07-a); the id in the other case is NOT_FOUND and nothing is written")
     void id03_exactIdsAfterTheImport() {
         withRig(LegacyFixtures.withRealShapes(LegacyFixtures.rich()), ctx -> {
             importer(ctx).importLegacy(TestOwners.OWNER);
@@ -268,7 +268,7 @@ class RealShapesImportTest {
     }
 
     @Test
-    @DisplayName("REH3-TXT-05 a task, a defect and a condition that had '' in 1.x read as \"\" (as 1.x returned them)")
+    @DisplayName("a task, a defect and a condition that had '' in 1.x read as \"\" (as 1.x returned them)")
     void txt05_emptyReadsAsEmpty() {
         withRig(LegacyFixtures.withRealShapes(LegacyFixtures.rich()), ctx -> {
             importer(ctx).importLegacy(TestOwners.OWNER);
@@ -289,7 +289,7 @@ class RealShapesImportTest {
     }
 
     @Test
-    @DisplayName("REH3-ID-08 / REH3-LEN-01 the schema: id 120, id_key 360 NOT NULL and unique in task and milestone_criterion, code 200, check_ref 2000, and the five long texts are nullable")
+    @DisplayName("the schema: id 120, id_key 360 NOT NULL and unique in task and milestone_criterion, code 200, check_ref 2000, and the five long texts are nullable")
     void id08_theColumns() {
         withRig(LegacyFixtures.rich(), ctx -> {
             assertThat(size(ctx, "task", "id")).isEqualTo(120);

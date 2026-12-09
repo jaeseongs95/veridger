@@ -25,7 +25,7 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.util.PropertyPlaceholderHelper;
 
 /**
- * SPL-003, SPL-004 and SPL-006 (defect D-0031): what each process imports of the secret directory, and what it then has in its
+ * SPL-003, SPL-004 and SPL-006: what each process imports of the secret directory, and what it then has in its
  * {@code Environment}. A configuration tree makes the names of the folders and files under it the property name (Spring Boot,
  * "Configuration Trees"), so the secret directory is never a tree, each service imports the folder {@code common} and its own,
  * the command line tool the folders it needs, and the key files of the attachments are below no tree at all.

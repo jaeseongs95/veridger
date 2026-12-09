@@ -34,7 +34,7 @@ import org.veridger.testing.TestOwners;
 import org.springframework.test.context.TestPropertySource;
 
 /**
- * R9-D0073 and R9-D0076 on the check of the attachments. The context is a context of its own (the grace below is not the default), so
+ * and on the check of the attachments. The context is a context of its own (the grace below is not the default), so
  * that the files of these tests are in no other test's folder.
  */
 @AttachmentContext
@@ -42,7 +42,7 @@ import org.springframework.test.context.TestPropertySource;
 class AttachmentCheckReportTest {
 
     @Test
-    @DisplayName("R9-D0073: the purge never deletes a quarantined file whose row exists again: it is moved back, and only the files no row names are deleted")
+    @DisplayName("the purge never deletes a quarantined file whose row exists again: it is moved back, and only the files no row names are deleted")
     void r9D0073_thePurgeKeepsTheFileOfALiveRow(Scenario s) {
         LedgerAppContext ctx = s.ctx();
         String actor = s.actorWith("issue");
@@ -71,7 +71,7 @@ class AttachmentCheckReportTest {
     }
 
     @Test
-    @DisplayName("R9-D0076: a key that is missing is ARTIFACT_KEY_MISSING and stops the check; it is never reported as a damaged file")
+    @DisplayName("a key that is missing is ARTIFACT_KEY_MISSING and stops the check; it is never reported as a damaged file")
     void r9D0076_aMissingKeyIsNotADamagedFile(Scenario s) {
         LedgerAppContext ctx = s.ctx();
         String actor = s.actorWith("issue");

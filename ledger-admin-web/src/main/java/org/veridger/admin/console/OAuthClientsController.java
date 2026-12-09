@@ -16,6 +16,7 @@ import org.veridger.application.oauth.OAuthScreens;
 import org.veridger.application.oauth.OAuthScreens.CreatedManualClient;
 import org.veridger.application.oauth.OAuthScreens.EditManualClientInput;
 import org.veridger.application.oauth.OAuthScreens.ManualClientInput;
+import org.veridger.application.oauth.OAuthScreens.TokenPolicyInput;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
@@ -43,6 +44,9 @@ public class OAuthClientsController {
             "redirect_uris", "editRedirectUrisText");
 
     private static final Map<String, String> CONFIRM_INPUTS = Map.of("confirmName", "confirmName");
+    private static final Map<String, String> TOKEN_POLICY_INPUTS = Map.of(
+            "accessTokenTtl", "accessTokenTtl",
+            "refreshTokenTtl", "refreshTokenTtl");
 
     /** A manual client registration form and the console page it was sent from. */
     public record ClientForm(String clientName, String redirectUrisText, String authMethod, String returnTo) {
@@ -66,6 +70,18 @@ public class OAuthClientsController {
 
     /** The revocation of one token family (connection). */
     public record RevokeFamilyForm(String familyId, String returnTo) {
+    }
+
+    /** The owner-configured OAuth access and refresh token lifetimes form. */
+    public record TokenPolicyForm(String accessTokenTtl, String refreshTokenTtl, String returnTo) {
+
+        TokenPolicyInput input() {
+            return new TokenPolicyInput(accessTokenTtl, refreshTokenTtl);
+        }
+    }
+
+    /** Clears the database OAuth token lifetime override so the MCP server uses {@code local.yaml} / defaults. */
+    public record ResetTokenPolicyForm(String returnTo) {
     }
 
     private final OAuthScreens screens;
@@ -125,6 +141,26 @@ public class OAuthClientsController {
         screens.revokeFamily(form.familyId(), oauthProperties.mcpResourceUrl(), shown.query(), actor,
                 failure(request, shown, null, "revokeFamilyForm", form));
         flash.addFlashAttribute("flashKey", "flash.oauthFamilyRevoked");
+        return redirect(shown);
+    }
+
+    @PostMapping("/oauth/token-policy")
+    String updateTokenPolicy(@ModelAttribute TokenPolicyForm form, OwnerIdentity actor, HttpServletRequest request,
+            RedirectAttributes flash) {
+        OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(form.returnTo());
+        screens.updateTokenPolicy(form.input(), oauthProperties.mcpResourceUrl(), shown.query(), actor,
+                failure(request, shown, TOKEN_POLICY_INPUTS, "tokenPolicyForm", form));
+        flash.addFlashAttribute("flashKey", "flash.oauthTokenPolicyUpdated");
+        return redirect(shown);
+    }
+
+    @PostMapping("/oauth/token-policy/reset")
+    String resetTokenPolicy(@ModelAttribute ResetTokenPolicyForm form, OwnerIdentity actor, HttpServletRequest request,
+            RedirectAttributes flash) {
+        OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(form.returnTo());
+        screens.resetTokenPolicy(oauthProperties.mcpResourceUrl(), shown.query(), actor,
+                failure(request, shown, null, "resetTokenPolicyForm", form));
+        flash.addFlashAttribute("flashKey", "flash.oauthTokenPolicyReset");
         return redirect(shown);
     }
 

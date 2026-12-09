@@ -21,7 +21,7 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
 /**
- * R9-D0075: two requests that make the same missing folder at the same moment both succeed. The other request makes the folder between
+ * two requests that make the same missing folder at the same moment both succeed. The other request makes the folder between
  * the check that it is missing and the creation; the test double makes it at exactly that point, the moment the attributes of the new
  * folder are asked for, so no timing is involved.
  */
@@ -63,7 +63,7 @@ class PrivateFilesRaceTest {
     }
 
     @Test
-    @DisplayName("R9-D0075: a folder that another request made between the check and the creation is used, not an ARTIFACT_STORAGE_IO_ERROR")
+    @DisplayName("a folder that another request made between the check and the creation is used, not an ARTIFACT_STORAGE_IO_ERROR")
     void r9D0075_aFolderMadeByAnotherRequestIsUsed() {
         Path folder = root.resolve("attachments").resolve("ab");
 
@@ -73,7 +73,7 @@ class PrivateFilesRaceTest {
     }
 
     @Test
-    @DisplayName("R9-D0075: what another request made in its place and is no folder is still ARTIFACT_STORAGE_UNSAFE")
+    @DisplayName("what another request made in its place and is no folder is still ARTIFACT_STORAGE_UNSAFE")
     void r9D0075_aFileInThePlaceOfTheFolderIsStillUnsafe() {
         Path folder = root.resolve("attachments").resolve("cd");
 

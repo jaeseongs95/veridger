@@ -124,7 +124,7 @@ class OidcTest {
     }
 
     @Test
-    @DisplayName("PSK-SIN-03 (D-0058): with sign-in=oidc a passkey does not sign in: the options of a passkey sign-in and the sign-in itself are refused, and no session follows")
+    @DisplayName("PSK-SIN-03: with sign-in=oidc a passkey does not sign in: the options of a passkey sign-in and the sign-in itself are refused, and no session follows")
     void sin03_noPasskeySignIn() throws Exception {
         Browser browser = new Browser(mvc);
         String csrf = browser.csrfOf("/login");
@@ -219,7 +219,7 @@ class OidcTest {
     }
 
     @Test
-    @DisplayName("I0230-06: with sign-in=oidc the cookie of an OpenID Connect sign-in restores a session in a new browser, while an OpenID Connect family bound to another owner address or another issuer and a token family restore nothing (sent to /login) and are revoked as SIGN_IN_CHANGED")
+    @DisplayName("with sign-in=oidc the cookie of an OpenID Connect sign-in restores a session in a new browser, while an OpenID Connect family bound to another owner address or another issuer and a token family restore nothing (sent to /login) and are revoked as SIGN_IN_CHANGED")
     void i0230_anOidcFamilyRestoresOnlyForTheCurrentOwner() throws Exception {
         Browser browser = new Browser(mvc);
         Authorization authorization = start(browser);

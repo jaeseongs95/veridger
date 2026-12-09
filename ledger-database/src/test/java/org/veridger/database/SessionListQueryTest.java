@@ -33,7 +33,7 @@ import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 
 /**
- * T0022-10 .. T0022-12 (PG_LEDGER_MCP-T-0022): the reads behind the paged grants list: a keyset page of the latest generation of
+ * the reads behind the paged grants list: a keyset page of the latest generation of
  * each session, the narrowing by search, host, project and scope, the counts of the whole list, and the aggregates of the live
  * grants. Each test gives its sessions a host and its grants authors of its own, so that what other tests left does not matter.
  */
@@ -94,7 +94,7 @@ class SessionListQueryTest {
     }
 
     @Test
-    @DisplayName("T0022-10: a page is a keyset page of the latest generation of each session in alias order (the author where there is no alias); a deleted session is not listed")
+    @DisplayName("a page is a keyset page of the latest generation of each session in alias order (the author where there is no alias); a deleted session is not listed")
     void t0022_10_keysetPageOfTheLatestGenerations() {
         String host = newHost();
         String first = host + ":a1";
@@ -135,7 +135,7 @@ class SessionListQueryTest {
     }
 
     @Test
-    @DisplayName("T0022-11: the narrowing: search in any case with % and _ literal, the exact host, a live grant on a project, a live grant of a scope, both in one grant, an empty list passes none")
+    @DisplayName("the narrowing: search in any case with % and _ literal, the exact host, a live grant on a project, a live grant of a scope, both in one grant, an empty list passes none")
     void t0022_11_narrowing() {
         Project p1 = seed.project();
         Project p2 = seed.project();
@@ -194,7 +194,7 @@ class SessionListQueryTest {
     }
 
     @Test
-    @DisplayName("T0022-12: the live grants of the sessions of a page by key, as of a moment")
+    @DisplayName("the live grants of the sessions of a page by key, as of a moment")
     void t0022_12_grantAggregates() {
         Project p = seed.project();
         Project q = seed.project();

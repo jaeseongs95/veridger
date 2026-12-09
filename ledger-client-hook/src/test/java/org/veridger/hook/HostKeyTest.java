@@ -158,7 +158,7 @@ class HostKeyTest {
         Run second = jar.run(stdin, host.client().argument());
         jar.stamp(host, "issue_save", EMPTY, second);
         assertThat(Files.readAllBytes(file)).isEqualTo(bytes);
-        // the resident program keeps its state and its program copy in the home folder of the process (D-0096), nowhere else
+        // the resident program keeps its state and its program copy in the home folder of the process, nowhere else
         List<Path> outside = snapshot(workspace.root()).stream()
                 .filter(path -> !path.startsWith("work") && !path.startsWith("home")).toList();
         assertThat(outside).containsExactlyInAnyOrder(Path.of("keys"), Path.of("keys", Attestations.keyFileName(host.server())));

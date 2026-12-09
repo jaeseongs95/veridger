@@ -19,7 +19,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 /**
- * W7-EMB-02 and W7-BEAN-03: the console of the admin tests exists by the production path, not by a profile. The test registers
+ * the console of the admin tests exists by the production path, not by a profile. The test registers
  * the PostgreSQL driver and leaves the product's DataSource configuration out of its scan, so {@code
  * DriverRegisteredCondition} (the one condition of the product) holds because the loader opens the registered jar, the mode is
  * {@code CONSOLE} because a {@code DataSource} exists, and the DataSource is the one of the test database. {@link
@@ -38,7 +38,7 @@ class ConsoleWiringTest {
     private Ui ui;
 
     @Test
-    @DisplayName("W7-EMB-02 a registered driver and the test's own DataSource: the mode is CONSOLE, the DataSource is the test one, and the DataSource configuration of the product is not in the context")
+    @DisplayName("a registered driver and the test's own DataSource: the mode is CONSOLE, the DataSource is the test one, and the DataSource configuration of the product is not in the context")
     void theConsoleExistsByTheProductionCondition() {
         assertThat(mode).isEqualTo(AdminMode.CONSOLE);
         assertThat(ui.console()).isTrue();
@@ -52,7 +52,7 @@ class ConsoleWiringTest {
     }
 
     @Test
-    @DisplayName("W7-BEAN-03 AdminMode is CONSOLE with a DataSource in the context and SETUP without one")
+    @DisplayName("AdminMode is CONSOLE with a DataSource in the context and SETUP without one")
     void theModeFollowsTheDataSource() {
         runner().withBean(DataSource.class, DriverManagerDataSource::new)
                 .run(context -> assertThat(context.getBean(AdminMode.class)).isEqualTo(AdminMode.CONSOLE));

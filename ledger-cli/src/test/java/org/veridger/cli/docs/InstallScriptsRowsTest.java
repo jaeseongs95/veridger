@@ -29,7 +29,7 @@ import org.veridger.testing.InstallerSandbox;
 /**
  * The rows of the installers that {@code InstallScriptsTest} does not state: the name of the instance, the order and the form of
  * the calls of Java, the {@code --stdin} contract, the words that PCS-004 removed, and the two lines of each installer that read
- * a default (W7-INS-01 on {@code install.sh}, run by a POSIX sh with a function for Java; W7-INS-02 on {@code install.cmd}, run
+ * a default (on {@code install.sh}, run by a POSIX sh with a function for Java; on {@code install.cmd}, run
  * by the cmd.exe of Windows with a batch file for Java). The scripts are read as text, so most cases run everywhere.
  */
 class InstallScriptsRowsTest {
@@ -275,7 +275,7 @@ class InstallScriptsRowsTest {
         assertThat(text.split("ledger-migrate-1x", -1)).as("the tool is named once in the whole script").hasSize(2);
     }
 
-    // ---- W7-INS-01: install.sh, the two lines that read a default (run by sh) --------------------------------------------
+    // ---- install.sh, the two lines that read a default (run by sh) --------------------------------------------
 
     /** The lines of install.sh that read the default name and the two default ports, from the test of the name to the port of the admin web. */
     private static String defaultLinesOfInstallSh() {
@@ -333,7 +333,7 @@ class InstallScriptsRowsTest {
     }
 
     @Test
-    @DisplayName("W7-INS-01: install.sh stops with the name of the step when install-default fails, refuses a value that is no instance name (empty, a capital or another character, a hyphen first or last, more than 23 characters) before it is used, and takes a good one as before")
+    @DisplayName("install.sh stops with the name of the step when install-default fails, refuses a value that is no instance name (empty, a capital or another character, a hyphen first or last, more than 23 characters) before it is used, and takes a good one as before")
     void w7Ins01_theDefaultNameIsCheckedBeforeItIsUsed(@TempDir Path tmp) throws Exception {
         Assumptions.assumeTrue(hasSh(), "needs a POSIX sh");
         Map<String, String> good = Map.of("ANSWER_NAME", "veridger", "ANSWER_MCP", "8765", "ANSWER_ADMIN", "8865");
@@ -368,7 +368,7 @@ class InstallScriptsRowsTest {
         assertThat(given.out()).contains("NAME=given MCP=8765 ADMIN=8865");
     }
 
-    // ---- W7-INS-02: install.cmd, the lines that read a default (run by cmd.exe) ----------------------------------------------
+    // ---- install.cmd, the lines that read a default (run by cmd.exe) ----------------------------------------------
 
     @ParameterizedTest
     @CsvSource({
@@ -380,7 +380,7 @@ class InstallScriptsRowsTest {
             "mcp-port, MCPPORT, 0123456789, 87a5, 0, false",
             "admin-port, ADMINPORT, 0123456789, 8865, 0, true"
     })
-    @DisplayName("W7-INS-02: the line of install.cmd that reads a default takes a good value as before and stops with exit /b 1 and a message when the value has another form (the name: lower-case letters, digits and hyphens; a port: digits), run by cmd.exe with a batch file in the place of Java")
+    @DisplayName("the line of install.cmd that reads a default takes a good value as before and stops with exit /b 1 and a message when the value has another form (the name: lower-case letters, digits and hyphens; a port: digits), run by cmd.exe with a batch file in the place of Java")
     void w7Ins02_aValueOfAnotherFormStops(String what, String variable, String allowed, String answer, String fails, boolean accepted,
             @TempDir Path tmp) throws Exception {
         requireWindows(tmp);
@@ -397,7 +397,7 @@ class InstallScriptsRowsTest {
     }
 
     @Test
-    @DisplayName("W7-INS-02: a failed install-default (the batch file ends with status 1) stops the script with exit /b 1 and a message, and a command that prints nothing stops it too; only cmd.exe built-ins and the call of Java are in the routine")
+    @DisplayName("a failed install-default (the batch file ends with status 1) stops the script with exit /b 1 and a message, and a command that prints nothing stops it too; only cmd.exe built-ins and the call of Java are in the routine")
     void w7Ins02_aFailedCommandStops(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
 

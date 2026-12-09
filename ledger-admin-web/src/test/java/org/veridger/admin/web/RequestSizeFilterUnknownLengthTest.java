@@ -20,12 +20,12 @@ import org.springframework.util.unit.DataSize;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
 /**
- * R3-F5: Admin RequestSizeFilter enforces maxRequestSize on unknown-length bodies even without Transfer-Encoding.
+ * Admin RequestSizeFilter enforces maxRequestSize on unknown-length bodies even without Transfer-Encoding.
  */
 class RequestSizeFilterUnknownLengthTest {
 
     @Test
-    @DisplayName("R3-F5: admin filter refuses unknown Content-Length without Transfer-Encoding exceeding maxBytes with PAYLOAD_TOO_LARGE")
+    @DisplayName("admin filter refuses unknown Content-Length without Transfer-Encoding exceeding maxBytes with PAYLOAD_TOO_LARGE")
     void r3F5_adminUnknownLengthWithoutTransferEncodingRefused() throws Exception {
         LedgerAdminProperties props = new LedgerAdminProperties("0123456789abcdef", "fedcba9876543210",
                 List.of("127.0.0.1"), DataSize.ofBytes(16), Path.of("/etc/veridger/jdbc-driver.yaml"),

@@ -121,7 +121,7 @@ class PasskeyTest {
     }
 
     @Test
-    @DisplayName("PSK-ENR-05 (D-0057): a session of the owner (a passkey sign-in) cannot register a passkey: the registration endpoints are 403 for it, nothing is stored, and it still reads and closes passkeys on the page; only the session of a one-time code registers")
+    @DisplayName("PSK-ENR-05: a session of the owner (a passkey sign-in) cannot register a passkey: the registration endpoints are 403 for it, nothing is stored, and it still reads and closes passkeys on the page; only the session of a one-time code registers")
     void enr05_anOwnerSessionCannotRegister() throws Exception {
         Browser owner = Browser.signedIn(mvc);
         String csrf = owner.csrfOf("/passkeys");

@@ -37,7 +37,7 @@ import org.veridger.domain.model.UploadStaging;
 import org.veridger.domain.rule.UploadState;
 
 /**
- * R9-D0072: the completion of a bundle is one transaction, and a row that cannot be completed (it is gone, for instance removed by the
+ * the completion of a bundle is one transaction, and a row that cannot be completed (it is gone, for instance removed by the
  * reaper after the plan) ends it with an error and a rollback. The transaction must not take its own earlier writes (the first row of
  * the bundle, completed a moment before) for a finish that somebody else committed.
  */
@@ -59,7 +59,7 @@ class UploadCompleteTest {
     }
 
     @Test
-    @DisplayName("R9-D0072: a row of the bundle that is gone while the bundle is completed fails the completion and rolls it back: no Finished without files, no half completed bundle")
+    @DisplayName("a row of the bundle that is gone while the bundle is completed fails the completion and rolls it back: no Finished without files, no half completed bundle")
     void r9D0072_aGoneRowFailsTheCompletion(Scenario s) {
         LedgerAppContext ctx = s.ctx();
         String actor = s.actorWith("issue");
@@ -96,6 +96,6 @@ class UploadCompleteTest {
         assertThat(Uploads.row(ctx, begun.files().get(0).uploadId()).state()).as("the first row was not completed for good")
                 .isEqualTo(UploadState.STAGING);
         assertThat(ctx.bean(UploadStagingRepository.class).quotaCounters())
-                .as("T0014: the rolled back completion moved no bytes from the open uploads to the kept files").isEqualTo(counters);
+                .as("the rolled back completion moved no bytes from the open uploads to the kept files").isEqualTo(counters);
     }
 }

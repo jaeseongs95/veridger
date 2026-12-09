@@ -583,7 +583,7 @@ class LegacyImportTest {
     private static final String REVISION = "SELECT revision FROM code_revision WHERE id = 1";
 
     @Test
-    @DisplayName("REH2-MIG-02 a new schema that holds a code set through the code service (a CODE_SET row in owner_audit, what migrate and setup make) is accepted: the comparison of every table is equal, and the code revision is one higher than after the code was set")
+    @DisplayName("a new schema that holds a code set through the code service (a CODE_SET row in owner_audit, what migrate and setup make) is accepted: the comparison of every table is equal, and the code revision is one higher than after the code was set")
     void reh2Mig02_acceptsWhatSetupMade() {
         withRich(rig -> {
             rig.ctx().bean(CommonCodeService.class).set(new CodeCommand("ISSUE_CATEGORY", "MINE", "내 코드", "My code", null, null, 3,
@@ -601,7 +601,7 @@ class LegacyImportTest {
     }
 
     @Test
-    @DisplayName("REH2-MIG-03 a code of the new schema that the legacy ledger also has is overwritten with the legacy values (the row of the same key), a code only the new schema has stays as it is, the comparison of common_code is equal and verify passes")
+    @DisplayName("a code of the new schema that the legacy ledger also has is overwritten with the legacy values (the row of the same key), a code only the new schema has stays as it is, the comparison of common_code is equal and verify passes")
     void reh2Mig03_aSeedCodeOfTheLegacyLedger() {
         withRich(rig -> {
             CommonCodeService codes = rig.ctx().bean(CommonCodeService.class);
@@ -630,7 +630,7 @@ class LegacyImportTest {
     }
 
     @Test
-    @DisplayName("REH2-MIG-04 a project of its own (PROJECT_ADDED in the audit trail) and a grant on it (GRANT_ISSUED) refuse the import with DUPLICATE_KEY naming the tables that hold the rows (project; project, session_key and session_grant) and never owner_audit; nothing is written")
+    @DisplayName("a project of its own (PROJECT_ADDED in the audit trail) and a grant on it (GRANT_ISSUED) refuse the import with DUPLICATE_KEY naming the tables that hold the rows (project; project, session_key and session_grant) and never owner_audit; nothing is written")
     void reh2Mig04_ledgerDataRefuses() {
         withRich(rig -> {
             rig.ctx().bean(ProjectService.class).add(new ProjectCommand("own", "OWN", "A project of its own"), TestOwners.OWNER);
@@ -655,7 +655,7 @@ class LegacyImportTest {
     }
 
     @Test
-    @DisplayName("REH2-MIG-05 a row of session_key refuses the import (naming session_key), and so does an owner_audit row of the operation IMPORT alone, an earlier import of an empty legacy ledger (naming owner_audit); nothing is written")
+    @DisplayName("a row of session_key refuses the import (naming session_key), and so does an owner_audit row of the operation IMPORT alone, an earlier import of an empty legacy ledger (naming owner_audit); nothing is written")
     void reh2Mig05_aSessionKeyAndAnEarlierImportRefuse() {
         withRich(rig -> {
             rig.ctx().jdbc().sql("INSERT INTO session_key (id, author_id, public_key, fingerprint, registered_by, registered_at, "
@@ -1072,7 +1072,7 @@ class LegacyImportTest {
     }
 
     @Test
-    @DisplayName("MIG-023 (a) an empty text in a nullable legacy column is NULL in the new schema and the digests agree; (b) revised by REH3: an empty purpose or success_condition (a nullable column in 2.0) is NULL, the import succeeds and the verification passes; a NOT NULL column that identifies a row stays refused (REH3-IMP-04)")
+    @DisplayName("MIG-023 (a) an empty text in a nullable legacy column is NULL in the new schema and the digests agree; (b) revised by REH3: an empty purpose or success_condition (a nullable column in 2.0) is NULL, the import succeeds and the verification passes; a NOT NULL column that identifies a row stays refused")
     void mig023_emptyStrings() {
         withRich(rig -> {
             rig.importAll();
@@ -1149,7 +1149,7 @@ class LegacyImportTest {
     }
 
     @Test
-    @DisplayName("MIG-028 ids with | and other upper-case ids import unchanged; revised by REH3: a lower-case task or condition id is kept as it is (never case-folded); ids that differ only in case or are malformed are reported (REH3-IMP-02)")
+    @DisplayName("MIG-028 ids with | and other upper-case ids import unchanged; revised by REH3: a lower-case task or condition id is kept as it is (never case-folded); ids that differ only in case or are malformed are reported")
     void mig028_ids() {
         withRich(rig -> {
             rig.importAll();

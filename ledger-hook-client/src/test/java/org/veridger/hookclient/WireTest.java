@@ -14,13 +14,13 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** R9-D0096-E (wire): what travels between the light client and the resident program. */
+/** (wire): what travels between the light client and the resident program. */
 class WireTest {
 
     private final Wire wire = new Wire();
 
     @Test
-    @DisplayName("R9-D0096-E a call and an answer survive the wire byte for byte: Korean words, an empty input, every byte value, three output streams")
+    @DisplayName("a call and an answer survive the wire byte for byte: Korean words, an empty input, every byte value, three output streams")
     void roundTrip() throws IOException {
         byte[] everyByte = new byte[256];
         for (int i = 0; i < everyByte.length; i++) {
@@ -55,7 +55,7 @@ class WireTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-E a request that lies about its sizes is refused before anything is allocated: too many words, a negative or huge length, a body that ends early, bytes after the end")
+    @DisplayName("a request that lies about its sizes is refused before anything is allocated: too many words, a negative or huge length, a body that ends early, bytes after the end")
     void refusesWhatIsOutsideTheLimits() throws IOException {
         byte[] tooManyArgs = call(Wire.MAX_ARGUMENTS + 1, 0, 0, 0);
         assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(tooManyArgs))).isInstanceOf(IOException.class);
@@ -78,7 +78,7 @@ class WireTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-E the limit of the standard input is far above the largest attachment chunk (349528 characters) and the limit of the request holds the words and the lengths")
+    @DisplayName("the limit of the standard input is far above the largest attachment chunk (349528 characters) and the limit of the request holds the words and the lengths")
     void limitsAreSane() {
         assertThat(Wire.MAX_STDIN_BYTES).isGreaterThan(50 * 349_528);
         assertThat(Wire.MAX_REQUEST_BYTES).isGreaterThan(Wire.MAX_STDIN_BYTES);

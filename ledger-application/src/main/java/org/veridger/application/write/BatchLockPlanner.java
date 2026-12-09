@@ -625,7 +625,7 @@ class BatchLockPlanner {
     }
 
     // An id that an earlier operation of the batch already found is not read again: the discovery is read-only and runs before any
-    // operation, so the row cannot change between the two reads (T-0023).
+    // operation, so the row cannot change between the two reads.
     private void addIssueIfPresent(String raw, TreeSet<IssueId> ids) {
         if (raw != null && !raw.isBlank()) {
             IssueId.parse(raw).filter(id -> !ids.contains(id)).flatMap(rows::findIssue).ifPresent(row -> ids.add(row.id()));

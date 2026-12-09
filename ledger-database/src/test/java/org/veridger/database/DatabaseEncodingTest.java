@@ -26,7 +26,7 @@ import org.veridger.domain.error.InfrastructureException;
 import org.springframework.jdbc.UncategorizedSQLException;
 
 /**
- * RUN-026, RUN-027, RUN-028, RUN-032: the judgement of what a database answered to the encoding probe (defect D-0047). The judgements are
+ * RUN-026, RUN-027, RUN-028, RUN-032: the judgement of what a database answered to the encoding probe. The judgements are
  * functions of the answer, so the refusals are given the answers of a database that is not UTF-8 as values; no database here and
  * nothing replaced on the real path (the probe itself, on the test PostgreSQL, is RUN-029 in {@code SchemaMigratorTest}).
  */

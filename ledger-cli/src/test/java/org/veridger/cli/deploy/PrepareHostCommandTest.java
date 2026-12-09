@@ -163,7 +163,7 @@ class PrepareHostCommandTest {
         Outcome result = run(cli.withHostAccounts(testUser()), output);
 
         assertThat(result.code()).isEmpty();
-        // REH3-INS-01: the first run says it moved the previous file
+        // the first run says it moved the previous file
         assertThat(output.info()).contains("Kept the previous file of that name as").doesNotContain("already holds the same bytes");
         assertThat(mode(etc)).isEqualTo("rwxr-x---");
         assertThat(mode(attachments)).isEqualTo("rwx------");
@@ -173,7 +173,7 @@ class PrepareHostCommandTest {
 
     @Test
     @RequiresPosixPermissions
-    @DisplayName("R9-D0094 Linux: a run that fails after it changed the mode of a directory puts the mode back as it found it, as the Windows platform does with the ACLs: the services that were stopped for the run can start again")
+    @DisplayName("Linux: a run that fails after it changed the mode of a directory puts the mode back as it found it, as the Windows platform does with the ACLs: the services that were stopped for the run can start again")
     void r9d0094_aFailedLinuxRunPutsTheModesBack(Cli cli) throws IOException {
         Path lib = tmp.resolve("root/opt/veridger");
         Files.createDirectories(lib);
@@ -197,7 +197,7 @@ class PrepareHostCommandTest {
 
     @Test
     @RequiresPosixPermissions
-    @DisplayName("REH2-INS-01 / REH3-INS-02 Linux: after a rollback the foreign unit is in place again and its backup <unit>.backup is still there with the same bytes: prepare-host goes on, the backup is kept as it is and the rendered unit is written")
+    @DisplayName("Linux: after a rollback the foreign unit is in place again and its backup <unit>.backup is still there with the same bytes: prepare-host goes on, the backup is kept as it is and the rendered unit is written")
     void reh2Ins01_aBackupOfTheSameBytesIsKept(Cli cli) throws IOException {
         Path unit = tmp.resolve("root/etc/systemd/system/veridger.service");
         Path backup = unit.resolveSibling("veridger.service.backup");
@@ -214,13 +214,13 @@ class PrepareHostCommandTest {
         assertThat(Files.readString(backup)).isEqualTo(FOREIGN_UNIT);
         assertThat(Files.readString(unit)).contains("Rendered by `ledger-cli render-deploy`").doesNotContain("Description=hand-written");
         assertThat(output.info()).contains(backup.toString()).contains("Prepared the host for the instance veridger");
-        // REH3-INS-02: the backup was there already; the first-run sentence ("Kept the previous file") is not printed
+        // the backup was there already; the first-run sentence ("Kept the previous file") is not printed
         assertThat(output.info()).contains("already holds the same bytes").doesNotContain("Kept the previous file");
     }
 
     @Test
     @RequiresPosixPermissions
-    @DisplayName("REH2-INS-02 Linux: a foreign unit and a backup with other bytes: HOST_FAILED (exit 1) naming both files and no raw FileAlreadyExistsException; the unit and the backup are unchanged")
+    @DisplayName("Linux: a foreign unit and a backup with other bytes: HOST_FAILED (exit 1) naming both files and no raw FileAlreadyExistsException; the unit and the backup are unchanged")
     void reh2Ins02_aBackupOfOtherBytesIsRefused(Cli cli) throws IOException {
         Path unit = tmp.resolve("root/etc/systemd/system/veridger.service");
         Path backup = unit.resolveSibling("veridger.service.backup");

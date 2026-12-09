@@ -346,7 +346,7 @@ class AdminSessionServiceTest {
     }
 
     @Test
-    @DisplayName("I0209-03: hasEnded is false for a blank or unknown family and a live one, true for a revoked family and for one older than a lowered policy, and changes nothing (the live family still verifies, the old one is not revoked)")
+    @DisplayName("hasEnded is false for a blank or unknown family and a live one, true for a revoked family and for one older than a lowered policy, and changes nothing (the live family still verifies, the old one is not revoked)")
     void hasEndedReadsRevocationAndPolicyExpiry(Scenario scenario) {
         AdminSessionService service = scenario.bean(AdminSessionService.class);
         AdminSessionRepository repo = scenario.bean(AdminSessionRepository.class);
@@ -372,7 +372,7 @@ class AdminSessionServiceTest {
     }
 
     @Test
-    @DisplayName("I0228-01: a session family that a lower policy ended stays ended when the policy is raised again: hasEnded is true, verifyAndTouch is EXPIRED_OR_REVOKED, its cookie token is REJECTED and its stored expiry is its creation plus the lower limit; a family inside the lower limit keeps its own expiry and stays valid; a family that an earlier lower policy ended while only the policy row held it ends for good at the next change too")
+    @DisplayName("a session family that a lower policy ended stays ended when the policy is raised again: hasEnded is true, verifyAndTouch is EXPIRED_OR_REVOKED, its cookie token is REJECTED and its stored expiry is its creation plus the lower limit; a family inside the lower limit keeps its own expiry and stays valid; a family that an earlier lower policy ended while only the policy row held it ends for good at the next change too")
     void i0228_aLowerPolicyEndsFamiliesForGood(Scenario scenario) {
         AdminSessionService service = scenario.bean(AdminSessionService.class);
         AdminSessionRepository repo = scenario.bean(AdminSessionRepository.class);
@@ -408,7 +408,7 @@ class AdminSessionServiceTest {
     }
 
     @Test
-    @DisplayName("I0228-02: a change of the policy and the sessions follow one another: a raise that runs while a lowering is open waits for it and then reads the lowered limit, so a family created meanwhile under the earlier limit is ended by the raise itself and stays ended after the policy is raised again; a restore of a family that an open lowering ends waits for it and is REJECTED")
+    @DisplayName("a change of the policy and the sessions follow one another: a raise that runs while a lowering is open waits for it and then reads the lowered limit, so a family created meanwhile under the earlier limit is ended by the raise itself and stays ended after the policy is raised again; a restore of a family that an open lowering ends waits for it and is REJECTED")
     void i0228_aPolicyChangeAndTheSessionsFollowOneAnother(Scenario scenario)
             throws InterruptedException, ExecutionException, TimeoutException {
         AdminSessionService service = scenario.bean(AdminSessionService.class);
@@ -476,7 +476,7 @@ class AdminSessionServiceTest {
     }
 
     @Test
-    @DisplayName("I0230-01: a family restores only under the sign-in it signed in with and the credential it was bound to: under a passkey sign-in a token and an OpenID Connect family are REJECTED and revoked as SIGN_IN_CHANGED while a passkey family restores; under a changed admin token or a changed OpenID Connect owner the earlier family is REJECTED and revoked while a family of the current credential restores; a token family without a binding (as written before bindings were stored) is REJECTED; a passkey sign-in stores no binding")
+    @DisplayName("a family restores only under the sign-in it signed in with and the credential it was bound to: under a passkey sign-in a token and an OpenID Connect family are REJECTED and revoked as SIGN_IN_CHANGED while a passkey family restores; under a changed admin token or a changed OpenID Connect owner the earlier family is REJECTED and revoked while a family of the current credential restores; a token family without a binding (as written before bindings were stored) is REJECTED; a passkey sign-in stores no binding")
     void i0230_aFamilyRestoresOnlyUnderItsOwnSignInAndCredential(Scenario scenario) {
         AdminSessionService service = scenario.bean(AdminSessionService.class);
         AdminSessionRepository repo = scenario.bean(AdminSessionRepository.class);

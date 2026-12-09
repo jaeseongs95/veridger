@@ -62,7 +62,7 @@ class SchemaMigrationFailureTest {
     }
 
     @Test
-    @DisplayName("I0221-10: a database failure of the migrator ends migrate as DATABASE_FAILED with that failure as its cause and no warning")
+    @DisplayName("a database failure of the migrator ends migrate as DATABASE_FAILED with that failure as its cause and no warning")
     void aDatabaseFailureOfTheMigratorIsDatabaseFailed() {
         SchemaMigrator migrator = mock(SchemaMigrator.class);
         DataAccessResourceFailureException failure = new DataAccessResourceFailureException("connection lost");
@@ -78,7 +78,7 @@ class SchemaMigrationFailureTest {
     }
 
     @Test
-    @DisplayName("I0221-10: a pending driver audit that fails with a database error ends migrate as DATABASE_FAILED after the schema files")
+    @DisplayName("a pending driver audit that fails with a database error ends migrate as DATABASE_FAILED after the schema files")
     void aFailingDriverAuditIsDatabaseFailed() {
         SchemaMigrator migrator = mock(SchemaMigrator.class);
         when(migrator.migrate()).thenReturn(List.of(32, 33));
@@ -94,7 +94,7 @@ class SchemaMigrationFailureTest {
     }
 
     @Test
-    @DisplayName("I0221-10: without a driver audit, the name repair and the milestone order in the context, migrate runs the migrator and prints what it applied")
+    @DisplayName("without a driver audit, the name repair and the milestone order in the context, migrate runs the migrator and prints what it applied")
     void withoutTheOptionalStepsMigrateGoesOn() {
         SchemaMigrator migrator = mock(SchemaMigrator.class);
         when(migrator.migrate()).thenReturn(List.of(32));

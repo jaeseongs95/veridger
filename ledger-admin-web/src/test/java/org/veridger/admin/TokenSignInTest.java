@@ -125,7 +125,7 @@ class TokenSignInTest {
     }
 
     @Test
-    @DisplayName("PSK-ENR-05 (D-0057): a session opened with the token cannot register a passkey without the one-time code: the registration endpoints are 403 for it")
+    @DisplayName("PSK-ENR-05: a session opened with the token cannot register a passkey without the one-time code: the registration endpoints are 403 for it")
     void enr05_aTokenSessionCannotRegister() throws Exception {
         Browser owner = new Browser(mvc);
         owner.perform(owner.form("/login", Form.of("username", "owner", "token", AdminTestSettings.TOKEN),
@@ -137,7 +137,7 @@ class TokenSignInTest {
     }
 
     @Test
-    @DisplayName("PSK-SIN-03 (D-0058): with sign-in=token the passkey is for approvals only: the options of a passkey sign-in and the sign-in itself are refused before the framework's filters answer, and no session follows")
+    @DisplayName("PSK-SIN-03: with sign-in=token the passkey is for approvals only: the options of a passkey sign-in and the sign-in itself are refused before the framework's filters answer, and no session follows")
     void sin03_noPasskeySignIn() throws Exception {
         Browser browser = new Browser(mvc);
         String csrf = browser.csrfOf("/login");
@@ -153,7 +153,7 @@ class TokenSignInTest {
     }
 
     @Test
-    @DisplayName("I0230-03: with sign-in=token the cookie of a token sign-in restores a session in a new browser and its family holds the slow digest of the token under the salt of the installation kept in the database, while a token family bound to an earlier admin token, a token family without a binding and a passkey or OpenID Connect family restore nothing (sent to /login) and are revoked as SIGN_IN_CHANGED")
+    @DisplayName("with sign-in=token the cookie of a token sign-in restores a session in a new browser and its family holds the slow digest of the token under the salt of the installation kept in the database, while a token family bound to an earlier admin token, a token family without a binding and a passkey or OpenID Connect family restore nothing (sent to /login) and are revoked as SIGN_IN_CHANGED")
     void i0230_aTokenFamilyRestoresOnlyUnderTheCurrentToken() throws Exception {
         Browser owner = new Browser(mvc);
         String signedIn = owner.perform(owner.form("/login", Form.of("username", "owner", "token", AdminTestSettings.TOKEN),

@@ -15,7 +15,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * I0131-06 (ARC-035; defect PG_LEDGER_MCP-I-0131): no document, source, message or installer offers a secret as an option of the
+ * (ARC-035; defect): no document, source, message or installer offers a secret as an option of the
  * command line, and the administration guide says that the runner refuses one, in both languages.
  */
 class SecretOnCommandLineDocsTest {
@@ -46,7 +46,7 @@ class SecretOnCommandLineDocsTest {
     }
 
     @Test
-    @DisplayName("I0131-06 no guide, page of a client, installer, main source or message offers a secret as an option (--ledger.mcp.token=<token> and the like)")
+    @DisplayName("no guide, page of a client, installer, main source or message offers a secret as an option (--ledger.mcp.token=<token> and the like)")
     void nothingOffersASecretOnTheCommandLine() {
         List<String> offering = offered().stream().filter(file -> ARGV_SECRET.matcher(Repository.read(file)).find())
                 .map(Path::toString).toList();
@@ -56,7 +56,7 @@ class SecretOnCommandLineDocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("I0131-06 the administration guide says in both languages that a secret option is refused (SECRET_ON_COMMAND_LINE, exit code 2, spring.application.json) and that secret-set stores it, and the mcp-check row has no token option")
+    @DisplayName("the administration guide says in both languages that a secret option is refused (SECRET_ON_COMMAND_LINE, exit code 2, spring.application.json) and that secret-set stores it, and the mcp-check row has no token option")
     void theAdministrationGuideTellsTheRefusal(Language language) {
         String file = "docs/administration" + (language == Language.KO ? ".ko.md" : ".md");
         String text = Repository.read(file);
@@ -70,7 +70,7 @@ class SecretOnCommandLineDocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("I0131-13 the administration guide says in both languages that an option whose value is a JDBC URL with a password is refused too (the parameter password after ? or ;, or user:password@) and that the password is stored as ledger.jdbc.password")
+    @DisplayName("the administration guide says in both languages that an option whose value is a JDBC URL with a password is refused too (the parameter password after ? or ;, or user:password@) and that the password is stored as ledger.jdbc.password")
     void theAdministrationGuideTellsTheUrlRefusal(Language language) {
         String text = Repository.read("docs/administration" + (language == Language.KO ? ".ko.md" : ".md"));
 

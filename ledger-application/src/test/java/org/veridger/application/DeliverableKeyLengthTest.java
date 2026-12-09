@@ -23,7 +23,7 @@ import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
 
 /**
- * R9-D0055: a deliverable reference of the longest length that the tool accepts (300 characters) is recorded: the
+ * a deliverable reference of the longest length that the tool accepts (300 characters) is recorded: the
  * composite id {@code <target>:<id>@<kind>:<ref>} of its history rows is longer than the 300 characters of
  * {@code history.entity_id}, so it is the shortened form of {@link HistoryKey#deliverableEntityId}, and the same key
  * finds the rows of the deliverable again (an amendment of its check facts writes to the same key).
@@ -39,7 +39,7 @@ class DeliverableKeyLengthTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"issue", "spec", "task"})
-    @DisplayName("R9-D0055: a deliverable_ref of 300 characters is recorded, its history rows share one key of at most 300 characters, and an amendment finds them")
+    @DisplayName("a deliverable_ref of 300 characters is recorded, its history rows share one key of at most 300 characters, and an amendment finds them")
     void aReferenceOfTheLongestLengthIsRecorded(String entity, Scenario s) {
         DeliverableTarget target = Tokens.parse("target_entity", entity, DeliverableTarget.values());
         String id = switch (target) {

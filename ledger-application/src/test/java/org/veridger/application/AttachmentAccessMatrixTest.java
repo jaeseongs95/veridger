@@ -28,7 +28,7 @@ import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 
 /**
- * T-0016: who may read an attachment that a record of a project holds. The answer of the access check (the creator, or a
+ * who may read an attachment that a record of a project holds. The answer of the access check (the creator, or a
  * reader with a live grant on the project of a record that holds the attachment; the project of a deliverable row is the one
  * of the issue, spec or task it is about) is the same whether the attachment check counts the matching history rows or stops
  * at the first. The matrix is written so that it also passes on the code that counts.
@@ -121,7 +121,7 @@ class AttachmentAccessMatrixTest {
 
     @ParameterizedTest
     @MethodSource("cases")
-    @DisplayName("T0016-01: the creator and a reader of the project of the record read the attachment, a reader of another project does not; after the record no longer holds it only the creator does")
+    @DisplayName("the creator and a reader of the project of the record read the attachment, a reader of another project does not; after the record no longer holds it only the creator does")
     void t0016_01_theMatrixOfReaders(Case c, Scenario s) {
         Linked linked = c.link().apply(s);
         String sameProject = readerOf(s, s.projectId());
@@ -141,7 +141,7 @@ class AttachmentAccessMatrixTest {
     }
 
     @Test
-    @DisplayName("T0016-02: a reader with grants on several projects reads the attachment when one of them holds the record; a reader with grants on several other projects does not")
+    @DisplayName("a reader with grants on several projects reads the attachment when one of them holds the record; a reader with grants on several other projects does not")
     void t0016_02_aReaderOfSeveralProjects(Scenario s) {
         Linked linked = deliverable(s, "issue", s.newIssue("i").id());
         String second = s.otherProject();
@@ -154,7 +154,7 @@ class AttachmentAccessMatrixTest {
     }
 
     @Test
-    @DisplayName("T0016-03: an attachment that records of two projects hold is read by the readers of either project, and not by the reader of a third; the first row in the order of the id is not the only one asked")
+    @DisplayName("an attachment that records of two projects hold is read by the readers of either project, and not by the reader of a third; the first row in the order of the id is not the only one asked")
     void t0016_03_anAttachmentHeldInTwoProjects(Scenario s) {
         String elsewhere = s.otherProject();
         s.grant(Scenario.AUTHOR, elsewhere, "issue", "task");
