@@ -280,11 +280,22 @@ class CiWorkflowTest {
             }
         }
         assertThat(gradleSetUps).containsExactlyInAnyOrder("release-candidate-verification.yml:sonar",
-                "repository-checks.yml:ubuntu", "repository-checks.yml:windows");
-        assertThat(triggers(".github/workflows/release-candidate-verification.yml")).containsOnlyKeys("push",
-                "workflow_dispatch");
-        assertThat(Repository.read(".github/workflows/release-candidate-verification.yml"))
-                .contains("    branches:\n      - \"release/**\"\n");
+                "repository-checks.yml:sonar", "repository-checks.yml:ubuntu", "repository-checks.yml:windows");
+        assertThat(triggers(".github/workflows/release-candidate-verification.yml")).containsOnlyKeys("workflow_dispatch");
+        assertThat(job(REPOSITORY_CHECKS, "sonar").get("if")).isEqualTo(
+                "github.event_name == 'pull_request' && !github.event.pull_request.draft"
+                        + " && github.event.pull_request.head.repo.full_name == github.repository"
+                        + " && github.base_ref == 'main' && startsWith(github.head_ref, 'release/')");
+        assertThat(job(REPOSITORY_CHECKS, "sonar").get("permissions")).isNull();
+        List<Map<?, ?>> prSonarSteps = steps(REPOSITORY_CHECKS, "sonar");
+        int prAnalysis = IntStream.range(0, prSonarSteps.size())
+                .filter(i -> "analysis".equals(prSonarSteps.get(i).get("id"))).findFirst().orElseThrow();
+        Map<?, ?> prCriteria = prSonarSteps.get(prAnalysis + 1);
+        assertThat(text(prCriteria, "run")).contains("python3 -B .github/scripts/sonar_quality_criteria.py",
+                "--project \"$SONAR_PROJECT_KEY\"", "--task-id \"$SONAR_CE_TASK_ID\"", "--revision \"$RELEASE_SHA\"")
+                .doesNotContain("${{", "||", "continue-on-error");
+        assertThat(((Map<?, ?>) prCriteria.get("env")).get("RELEASE_SHA"))
+                .isEqualTo("${{ github.event.pull_request.head.sha }}");
     }
 
     @Test

@@ -114,7 +114,8 @@ that the private signing key exists only as the secret `RELEASE_SIGNING_SSH_KEY`
 the update check of the admin web verify the signature of `SHA256SUMS` with the public key that they pin (see Verifying a release
 in the installation guide).
 
-A release candidate is verified on its `release/**` branch by `.github/workflows/release-candidate-verification.yml`. It reuses
+A release candidate pull request from `release/**` to `main` is verified in a single run of `.github/workflows/repository-checks.yml`
+(while `.github/workflows/release-candidate-verification.yml` remains available for manual `workflow_dispatch` runs on `release/**` before opening a pull request, without duplicating runs on `push`). It runs
 the Ubuntu and Windows checks of the repository, analyzes the commit with SonarQube and waits for the Quality Gate, and then
 checks the processed analysis against the quality criteria of the repository with `.github/scripts/sonar_quality_criteria.py`:
 overall and new code coverage of at least 95.0%, overall and new duplicated lines below 1.0%, and no open security, reliability

@@ -112,8 +112,8 @@ class GradleWrapperIntegrityTest {
                 assertThat(checkout).as(name + " checks the repository out").isNotNegative().isLessThan(validation);
             }
         }
-        // repository-checks: ubuntu and windows; release-candidate-verification: sonar; release-publish: build
-        assertThat(checked).isEqualTo(4);
+        // repository-checks: ubuntu, windows, and sonar; release-candidate-verification: sonar; release-publish: build
+        assertThat(checked).isEqualTo(5);
     }
 
     private static int positive(int index) {

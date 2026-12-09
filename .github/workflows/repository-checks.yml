@@ -112,7 +112,7 @@ jobs:
             spotlessCheck check jacocoTestReport
 
       - name: Upload JaCoCo execution data (Ubuntu)
-        if: inputs.coverage-artifacts
+        if: inputs.coverage-artifacts || (github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && startsWith(github.head_ref, 'release/'))
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: jacoco-exec-ubuntu
@@ -278,10 +278,115 @@ jobs:
             spotlessCheck check
 
       - name: Upload JaCoCo execution data (Windows)
-        if: inputs.coverage-artifacts
+        if: inputs.coverage-artifacts || (github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && startsWith(github.head_ref, 'release/'))
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: jacoco-exec-windows
           path: "**/build/jacoco/*.exec"
           retention-days: 1
           if-no-files-found: error
+
+  sonar:
+    name: sonarqube (dual-OS aggregated coverage)
+    needs: [ubuntu, windows]
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && startsWith(github.head_ref, 'release/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      task-id: ${{ steps.analysis.outputs.task_id }}
+    env:
+      SONAR_PROJECT_KEY: veridger-release
+    steps:
+      - name: Checkout
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate the Gradle wrapper
+        uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+
+      - name: Set up JDK 25 (Temurin)
+        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' && !(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')) }}
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version-file: .python-version
+
+      - name: Download Ubuntu JaCoCo execution data
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: jacoco-exec-ubuntu
+          path: build/jacoco-ci/ubuntu
+
+      - name: Download Windows JaCoCo execution data
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: jacoco-exec-windows
+          path: build/jacoco-ci/windows
+
+      - name: Generate Dual-OS Aggregated JaCoCo Report
+        run: |
+          ./gradlew --no-daemon --max-workers=1 jacocoAggregateReport
+
+      - name: Test the Python scripts (badge publisher, release note links) and generate Python coverage
+        run: |
+          python3 -m venv "$RUNNER_TEMP/badge-coverage"
+          python="$RUNNER_TEMP/badge-coverage/bin/python"
+          "$python" -m pip --disable-pip-version-check install --require-hashes -r .github/scripts/coverage-requirements.txt
+          "$python" -B -m coverage run --data-file=build/.coverage-badges --branch \
+            --include=.github/scripts/sonar_badges.py,.github/scripts/release_notes_links.py,.github/scripts/commit_hygiene.py,.github/scripts/sonar_quality_criteria.py \
+            -m unittest discover -s .github/scripts
+          "$python" -B -m coverage xml --data-file=build/.coverage-badges \
+            --fail-under=90 -o build/reports/coverage/sonar-badges.xml
+
+      - name: Run SonarQube Analysis
+        id: analysis
+        env:
+          RELEASE_SHA: ${{ github.event.pull_request.head.sha }}
+          SONAR_TOKEN: ${{ secrets.SONAR_RELEASE_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+        run: |
+          if [[ -z "$SONAR_TOKEN" || -z "$SONAR_HOST_URL" ]]; then
+            echo "The SonarQube credential or endpoint is missing."
+            exit 1
+          fi
+          python3 -B .github/scripts/sonar_badges.py mask-host
+          metadata="$(mktemp "$RUNNER_TEMP/veridger-sonar-report.XXXXXX")"
+          trap 'rm -f -- "$metadata"' EXIT
+          ./gradlew --no-daemon --max-workers=1 sonar \
+            -Dsonar.projectKey="$SONAR_PROJECT_KEY" \
+            -Dsonar.projectName="$SONAR_PROJECT_KEY" \
+            -Dsonar.scm.revision="$RELEASE_SHA" \
+            -Dsonar.scanner.metadataFilePath="$metadata" \
+            -Dsonar.verbose=false \
+            -Dsonar.log.level=INFO \
+            -Dsonar.qualitygate.wait=true \
+            -Dsonar.qualitygate.timeout=300
+          task_id="$(sed -n 's/^ceTaskId=//p' "$metadata")"
+          if [[ ! "$task_id" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+            echo "SonarQube analysis task ID is missing or invalid."
+            exit 1
+          fi
+          echo "task_id=$task_id" >> "$GITHUB_OUTPUT"
+
+      - name: Check the analysis against the quality criteria
+        env:
+          RELEASE_SHA: ${{ github.event.pull_request.head.sha }}
+          SONAR_CE_TASK_ID: ${{ steps.analysis.outputs.task_id }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+          SONAR_TOKEN: ${{ secrets.SONAR_RELEASE_TOKEN }}
+          SONAR_READ_TOKEN: ${{ secrets.SONAR_RELEASE_BADGE_READ_TOKEN }}
+        run: |
+          python3 -B .github/scripts/sonar_quality_criteria.py \
+            --project "$SONAR_PROJECT_KEY" --task-id "$SONAR_CE_TASK_ID" --revision "$RELEASE_SHA"
