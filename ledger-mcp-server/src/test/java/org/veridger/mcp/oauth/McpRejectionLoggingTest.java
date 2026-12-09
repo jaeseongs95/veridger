@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -19,7 +20,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -63,17 +66,26 @@ class McpRejectionLoggingTest {
             (Logger) LoggerFactory.getLogger(OAuthTokenController.class),
             (Logger) LoggerFactory.getLogger(BoundedStreamableServerTransportProvider.class));
     private ListAppender<ILoggingEvent> appender;
+    private Map<Logger, Level> previousLevels;
 
     @BeforeEach
     void attachAppender() {
         appender = new ListAppender<>();
         appender.start();
-        loggers.forEach(logger -> logger.addAppender(appender));
+        previousLevels = new LinkedHashMap<>();
+        loggers.forEach(logger -> {
+            previousLevels.put(logger, logger.getLevel());
+            logger.setLevel(Level.INFO);
+            logger.addAppender(appender);
+        });
     }
 
     @AfterEach
     void detachAppender() {
-        loggers.forEach(logger -> logger.detachAppender(appender));
+        loggers.forEach(logger -> {
+            logger.detachAppender(appender);
+            logger.setLevel(previousLevels.get(logger));
+        });
         appender.stop();
     }
 
