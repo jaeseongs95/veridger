@@ -944,7 +944,7 @@ class RaceTest {
     }
 
     @Test
-    @DisplayName("R7-B1 (a): same-project {ISSUE, SPEC, TASK} + DELIVERABLE batch concurrent with GrantService.revoke never deadlocks")
+    @DisplayName("same-project {ISSUE, SPEC, TASK} + DELIVERABLE batch concurrent with GrantService.revoke never deadlocks")
     void r7B1_sameProjectDeliverableAndWriteScopesBatchVsRevokeNeverDeadlocks(Scenario s) {
         String p = s.projectId();
         BatchService batch = s.bean(BatchService.class);
@@ -998,7 +998,7 @@ class RaceTest {
     }
 
     @Test
-    @DisplayName("R7-B1 (b): concurrent reverse-scope GrantService.grant calls on live grants never deadlock and preserve return order")
+    @DisplayName("concurrent reverse-scope GrantService.grant calls on live grants never deadlock and preserve return order")
     void r7B1_concurrentReverseScopeGrantsNeverDeadlock(Scenario s) {
         String p = s.projectId();
         GrantService grants = s.bean(GrantService.class);

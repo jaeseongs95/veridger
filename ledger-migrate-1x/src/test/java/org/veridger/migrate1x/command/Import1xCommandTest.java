@@ -145,7 +145,7 @@ class Import1xCommandTest {
     }
 
     @Test
-    @DisplayName("CLI-046 a 1.x value that cannot be imported is IMPORT_DATA_REFUSED (exit 1): every offending value is printed as table[key].column with its reason, nothing is written (revised by REH3: an id of 1.x in any case and an empty purpose are no refusal; a malformed id, a NOT NULL text that identifies a row and ids that differ only in case are)")
+    @DisplayName("CLI-046 a 1.x value that cannot be imported is IMPORT_DATA_REFUSED (exit 1): every offending value is printed as table[key].column with its reason, nothing is written (an id of 1.x in any case and an empty purpose are no refusal; a malformed id, a NOT NULL text that identifies a row and ids that differ only in case are)")
     void listsWhatCannotBeImported(Tool tool, CapturedOutput captured) {
         LegacyFixtures.withEmptyPurpose(legacy);
         LegacyFixtures.withLowerCaseIds(legacy);

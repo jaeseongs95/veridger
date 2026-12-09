@@ -119,7 +119,7 @@ class GrantLockOrderTest {
     }
 
     @Test
-    @DisplayName("R8-B1 / SVC-LOCK-01: a revocation without a project locks the live grants in the order of the write gate: project by its characters, then scope, whatever the collation of the database")
+    @DisplayName("SVC-LOCK-01: a revocation without a project locks the live grants in the order of the write gate: project by its characters, then scope, whatever the collation of the database")
     void lock01_revocationLocksInTheOrderOfTheWriteGate(Scenario s) throws Exception {
         List<String> projects = projects(s);
         GrantService grants = s.bean(GrantService.class);

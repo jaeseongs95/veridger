@@ -50,7 +50,7 @@ class InstallerSandboxTest {
     }
 
     @Test
-    @DisplayName("D0124-06 the environment of an installer run has one PATH variable whatever the case of the names that it had (PATH and Path, or none), its value starts with the folder of the schtasks of the test and keeps the rest, and the variables of the script are set")
+    @DisplayName("the environment of an installer run has one PATH variable whatever the case of the names that it had (PATH and Path, or none), its value starts with the folder of the schtasks of the test and keeps the rest, and the variables of the script are set")
     void d0124_06_onePathVariableTheFakeFolderFirst(@TempDir Path tmp) throws IOException {
         InstallerSandbox sandbox = InstallerSandbox.in(tmp).createExitCode(5).queryExitCode(0);
         Path folder = sandbox.folder();
@@ -84,7 +84,7 @@ class InstallerSandboxTest {
     }
 
     @Test
-    @DisplayName("D0124-07 the schtasks of the test, found first on the PATH by cmd.exe, records every call (/Create, /Query, /Delete and any other), keeps the task file of /Create, answers with the exit codes of the test and is the first schtasks that the PATH finds")
+    @DisplayName("the schtasks of the test, found first on the PATH by cmd.exe, records every call (/Create, /Query, /Delete and any other), keeps the task file of /Create, answers with the exit codes of the test and is the first schtasks that the PATH finds")
     void d0124_07_theFakeSchtasksRecordsEveryCall(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         InstallerSandbox sandbox = InstallerSandbox.in(tmp).createExitCode(5).queryExitCode(1);
@@ -220,7 +220,7 @@ class InstallerSandboxTest {
     }
 
     @Test
-    @DisplayName("D0124-08 every test source of every module that starts a process and names install-hook.cmd or install.cmd takes the environment of its runs from InstallerSandbox")
+    @DisplayName("every test source of every module that starts a process and names install-hook.cmd or install.cmd takes the environment of its runs from InstallerSandbox")
     void d0124_08_everyInstallerTestUsesTheSandbox() throws IOException {
         List<Path> sources = testSources();
 
@@ -232,7 +232,7 @@ class InstallerSandboxTest {
     }
 
     @Test
-    @DisplayName("D0124-09 the rule of D0124-08 stops a test that runs an installer without the sandbox, and leaves one that uses it, a text that only reads the script, a comment and a string")
+    @DisplayName("the sandbox enforcement rule stops a test that runs an installer without the sandbox, and leaves one that uses it, a text that only reads the script, a comment and a string")
     void d0124_09_theRuleStopsATestWithoutTheSandbox(@TempDir Path tmp) throws IOException {
         Path without = Files.writeString(tmp.resolve("Without.java"), String.join("\n", "class Without {",
                 "    void run() throws Exception { new ProcessBuilder(\"cmd.exe\", \"/c\", \"deploy/install-hook.cmd\").start(); }", "}", ""));

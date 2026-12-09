@@ -27,7 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.testing.ChildEnvironment;
 
 /**
- * (SEC-02): the Windows host updater ({@code deploy/veridger-updater.cmd}) runs as SYSTEM, and the service account can
+ * The Windows host updater ({@code deploy/veridger-updater.cmd}) runs as SYSTEM, and the service account can
  * modify the {@code update} folder in {@code etc} and everything below it. The updater used to look at a path and then use the
  * path, so the service could put a directory junction where the staged folder had been between the two steps. It now holds
  * the folder {@code update} and its {@code staged} folder open without {@code FILE_SHARE_DELETE} and works on their files only

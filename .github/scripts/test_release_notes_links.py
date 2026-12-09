@@ -25,7 +25,7 @@ def fixed(text, folder=FOLDER, tag=TAG, repository=links.DEFAULT_REPOSITORY):
 
 
 class AbsoluteLinkTest(unittest.TestCase):
-    """I0114-01: a relative path of the note becomes a link to the same file at the tag."""
+    """a relative path of the note becomes a link to the same file at the tag."""
 
     def test_the_links_of_the_published_notes(self):
         self.assertEqual(links.absolute_link("../mcp.md#attachments", FOLDER, TAG, links.DEFAULT_REPOSITORY),
@@ -69,7 +69,7 @@ class AbsoluteLinkTest(unittest.TestCase):
 
 
 class RewriteTest(unittest.TestCase):
-    """I0114-02: the links of a note in all their forms, and the text that is not a link."""
+    """the links of a note in all their forms, and the text that is not a link."""
 
     def test_inline_links_images_and_titles(self):
         text = ("See [Verifying](../installation.md#verifying-a-release) and ![shot](../screenshots/a.png \"A shot\").\n"
@@ -179,7 +179,7 @@ class RewriteTest(unittest.TestCase):
 
 
 class PublishedNotesTest(unittest.TestCase):
-    """I0114-03: the release notes of the repository, with the links of the files that exist."""
+    """the release notes of the repository, with the links of the files that exist."""
 
     LINK = re.compile(r"\]\((?P<target>https://github\.com/jaeseongs95/veridger/blob/v\d+\.\d+\.\d+/(?P<path>[^)#\s]+))")
 
@@ -310,7 +310,7 @@ class PublishedDateTest(unittest.TestCase):
 
 
 class CommandLineTest(unittest.TestCase):
-    """I0114-04: the command line: standard output, a file, and the failures."""
+    """the command line: standard output, a file, and the failures."""
 
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))

@@ -72,7 +72,7 @@ class LegacyTableTest {
             assertThat(table.sourceKey()).as(table.name() + " source key").isSubsetOf(names(table.sourceColumns()));
         }
         Map<String, ColumnRule> task = target.columnRules(LegacyTable.TASK);
-        // REH3: purpose, success_condition, behavior, root_cause and condition_text allowed '' in 1.x, so they are nullable; the
+        // purpose, success_condition, behavior, root_cause and condition_text allowed '' in 1.x, so they are nullable; the
         // columns that identify a row stay NOT NULL, and so does the key of the id
         assertThat(task.get("purpose").nullable()).isTrue();
         assertThat(task.get("success_condition").nullable()).isTrue();

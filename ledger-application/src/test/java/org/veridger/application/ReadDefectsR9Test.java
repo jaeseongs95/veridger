@@ -228,7 +228,7 @@ class ReadDefectsR9Test {
 
     @ParameterizedTest
     @ValueSource(strings = {"spec", "task"})
-    @DisplayName("D0080-01: a deliverable whose reference holds @ is a row of its own spec or task, not of one whose id continues the id with @<kind>:<text> in another project")
+    @DisplayName("a deliverable whose reference holds @ is a row of its own spec or task, not of one whose id continues the id with @<kind>:<text> in another project")
     void aDeliverableReferenceWithAtDoesNotMoveTheRowToALongerId(String target, Scenario s) {
         String other = otherProject(s);
         String plainId = s.code() + "-" + target + "-d80";
@@ -244,7 +244,7 @@ class ReadDefectsR9Test {
 
     @ParameterizedTest
     @ValueSource(strings = {"spec", "task"})
-    @DisplayName("D0080-02: a deliverable whose reference reads as the kind and the reference of a deliverable of a longer id in another project stays a row of its own project")
+    @DisplayName("a deliverable whose reference reads as the kind and the reference of a deliverable of a longer id in another project stays a row of its own project")
     void aDeliverableReferenceThatReadsAsAnotherKeyKeepsItsOwner(String target, Scenario s) {
         String other = otherProject(s);
         String plainId = s.code() + "-" + target + "-d81";
@@ -262,7 +262,7 @@ class ReadDefectsR9Test {
 
     @ParameterizedTest
     @ValueSource(strings = {"spec", "task"})
-    @DisplayName("D0080-03: the same deliverable is a row of the version of its own spec or task, not of the version of one whose id continues the id with @<kind>:<text>")
+    @DisplayName("the same deliverable is a row of the version of its own spec or task, not of the version of one whose id continues the id with @<kind>:<text>")
     void aDeliverableReferenceWithAtBelongsToTheVersionOfItsOwner(String target, Scenario s) {
         String other = otherProject(s);
         String plainId = s.code() + "-" + target + "-d82";

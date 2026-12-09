@@ -1072,7 +1072,7 @@ class LegacyImportTest {
     }
 
     @Test
-    @DisplayName("MIG-023 (a) an empty text in a nullable legacy column is NULL in the new schema and the digests agree; (b) revised by REH3: an empty purpose or success_condition (a nullable column in 2.0) is NULL, the import succeeds and the verification passes; a NOT NULL column that identifies a row stays refused")
+    @DisplayName("MIG-023 (a) an empty text in a nullable legacy column is NULL in the new schema and the digests agree; (b) an empty purpose or success_condition (a nullable column in 2.0) is NULL, the import succeeds and the verification passes; a NOT NULL column that identifies a row stays refused")
     void mig023_emptyStrings() {
         withRich(rig -> {
             rig.importAll();
@@ -1084,7 +1084,7 @@ class LegacyImportTest {
                     + "AND check_ref IS NULL")).isEqualTo(1);
             assertThat(rig.count("SELECT COUNT(*) FROM task WHERE origin_ref = '' OR owner_actor_id = ''")).isZero();
         });
-        // revised by REH3 (decision 7j): the five long texts of 1.x that allowed '' are nullable, the import stores NULL
+        // the five long texts of 1.x that allowed '' are nullable, the import stores NULL
         LegacyLedger legacy = LegacyFixtures.withEmptyPurpose(LegacyFixtures.rich());
         withRig(legacy, rig -> {
             ImportReport report = rig.importAll();
@@ -1149,7 +1149,7 @@ class LegacyImportTest {
     }
 
     @Test
-    @DisplayName("MIG-028 ids with | and other upper-case ids import unchanged; revised by REH3: a lower-case task or condition id is kept as it is (never case-folded); ids that differ only in case or are malformed are reported")
+    @DisplayName("MIG-028 ids with | and other upper-case ids import unchanged; a lower-case task or condition id is kept as it is (never case-folded); ids that differ only in case or are malformed are reported")
     void mig028_ids() {
         withRich(rig -> {
             rig.importAll();
@@ -1157,7 +1157,7 @@ class LegacyImportTest {
             assertThat(rig.count("SELECT COUNT(*) FROM milestone_criterion WHERE id IN ('OLD-PIPE-C', 'OLD-PIPE-C|A')")).isEqualTo(2);
             assertThat(rig.count("SELECT COUNT(*) FROM task WHERE id = 'A|T'")).isEqualTo(1);
         });
-        // revised by REH3 (decision 7m): the ids of 1.x are kept in any case, and are never case-folded
+        // the ids of 1.x are kept in any case, and are never case-folded
         LegacyLedger legacy = LegacyFixtures.withLowerCaseIds(LegacyFixtures.rich());
         withRig(legacy, rig -> {
             rig.importAll();
