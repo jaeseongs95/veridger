@@ -48,8 +48,9 @@ tomcat-embed-core = { module = "org.apache.tomcat.embed:tomcat-embed-core", vers
 tomcat-embed-el = { module = "org.apache.tomcat.embed:tomcat-embed-el", version.ref = "tomcat" }
 # Patched Apache Tomcat embedded WebSocket (constraint applied across subprojects in build.gradle.kts).
 tomcat-embed-websocket = { module = "org.apache.tomcat.embed:tomcat-embed-websocket", version.ref = "tomcat" }
-# Patched Logback classic & core (constraint applied across subprojects in build.gradle.kts).
+# Patched Logback classic (constraint applied across subprojects in build.gradle.kts).
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
+# Patched Logback core (constraint applied across subprojects in build.gradle.kts).
 logback-core = { module = "ch.qos.logback:logback-core", version.ref = "logback" }
 # Patched PostgreSQL JDBC driver (test-only).
 postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" }
