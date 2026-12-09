@@ -64,8 +64,8 @@ class OAuthTokenPolicyWebTest {
                 .andExpect(status().isBadRequest())
                 .andReturn().getResponse().getContentAsString();
         assertThat(invalidHtml).contains("aria-invalid=\"true\"");
-        assertThat(jdbc.sql("SELECT access_ttl_seconds FROM oauth_token_policy WHERE id = 1")
-                .query(Integer.class).single()).isNull();
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM oauth_token_policy WHERE id = 1 AND access_ttl_seconds IS NULL AND refresh_ttl_seconds IS NULL")
+                .query(Integer.class).single()).isEqualTo(1);
 
         // 4. Valid update persists DB override and writes OAUTH_TTL_SET owner audit row.
         owner.perform(owner.form("/oauth/token-policy", Form.of(
@@ -90,25 +90,54 @@ class OAuthTokenPolicyWebTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/oauth?limit=50"));
 
-        assertThat(jdbc.sql("SELECT access_ttl_seconds FROM oauth_token_policy WHERE id = 1")
-                .query(Integer.class).single()).isNull();
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM oauth_token_policy WHERE id = 1 AND access_ttl_seconds IS NULL AND refresh_ttl_seconds IS NULL")
+                .query(Integer.class).single()).isEqualTo(1);
         String resetAudit = jdbc.sql("SELECT detail FROM owner_audit WHERE operation = 'OAUTH_TTL_SET' ORDER BY id DESC")
                 .query(String.class).list().getFirst();
         assertThat(resetAudit).isEqualTo("old=2h/45d new=config-default");
     }
 
     @Test
-    @DisplayName("POST /oauth/token-policy requires OWNER_AUTHORITY and rejects non-owner sessions")
-    void tokenPolicyRequiresOwnerAuthority() throws Exception {
-        SecurityContextImpl ctx = new SecurityContextImpl(
-                new UsernamePasswordAuthenticationToken("code:enroll", "n/a",
-                        List.of(new SimpleGrantedAuthority("ROLE_ENROLL"))));
-        MvcResult result = mvc.perform(post("/oauth/token-policy")
+    @DisplayName("POST /oauth/token-policy and /reset enforce OWNER_AUTHORITY, authentication, and CSRF protection")
+    void tokenPolicyRequiresOwnerAuthorityAndCsrf() throws Exception {
+        // 1. Unauthenticated requests to save or reset are rejected.
+        MvcResult unauthSave = mvc.perform(post("/oauth/token-policy")
                         .with(csrf())
-                        .sessionAttr(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, ctx)
                         .param("accessTokenTtl", "1h")
                         .param("refreshTokenTtl", "14d"))
                 .andReturn();
-        assertThat(result.getResponse().getStatus()).isIn(302, 403);
+        assertThat(unauthSave.getResponse().getStatus()).isIn(302, 401, 403);
+
+        MvcResult unauthReset = mvc.perform(post("/oauth/token-policy/reset")
+                        .with(csrf()))
+                .andReturn();
+        assertThat(unauthReset.getResponse().getStatus()).isIn(302, 401, 403);
+
+        // 2. Non-owner (ROLE_ENROLL) requests to save or reset are rejected.
+        SecurityContextImpl enrollCtx = new SecurityContextImpl(
+                new UsernamePasswordAuthenticationToken("code:enroll", "n/a",
+                        List.of(new SimpleGrantedAuthority("ROLE_ENROLL"))));
+        MvcResult enrollSave = mvc.perform(post("/oauth/token-policy")
+                        .with(csrf())
+                        .sessionAttr(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, enrollCtx)
+                        .param("accessTokenTtl", "1h")
+                        .param("refreshTokenTtl", "14d"))
+                .andReturn();
+        assertThat(enrollSave.getResponse().getStatus()).isIn(302, 403);
+
+        MvcResult enrollReset = mvc.perform(post("/oauth/token-policy/reset")
+                        .with(csrf())
+                        .sessionAttr(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, enrollCtx))
+                .andReturn();
+        assertThat(enrollReset.getResponse().getStatus()).isIn(302, 403);
+
+        // 3. Authenticated owner requests without CSRF token are rejected with 403.
+        Browser owner = Browser.signedIn(mvc);
+        owner.perform(post("/oauth/token-policy")
+                        .param("accessTokenTtl", "1h")
+                        .param("refreshTokenTtl", "14d"))
+                .andExpect(status().isForbidden());
+        owner.perform(post("/oauth/token-policy/reset"))
+                .andExpect(status().isForbidden());
     }
 }

@@ -4,12 +4,18 @@ package org.veridger.mcp.oauth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
@@ -47,9 +53,28 @@ class OAuthEndpointPolicyDynamicTtlTest {
         };
     }
 
+    private static Clock mutableClock(AtomicReference<Instant> now) {
+        return new Clock() {
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return now.get();
+            }
+        };
+    }
+
     @Test
-    @DisplayName("OAuthEndpointPolicy.tokenPolicy() reflects live database overrides immediately without restart")
-    void tokenPolicyReflectsLiveDatabaseOverrideWithoutRestart() {
+    @DisplayName("OAuthEndpointPolicy.tokenPolicy() caches reads within TTL, refreshes without restart, and preserves retired-key retention window")
+    void tokenPolicyCachesRefreshesAndPreservesRetentionWindow() {
         LedgerMcpProperties properties = new LedgerMcpProperties(
                 "0123456789abcdef",
                 List.of("127.0.0.1"),
@@ -71,25 +96,33 @@ class OAuthEndpointPolicyDynamicTtlTest {
                         Duration.ofMinutes(15),
                         Duration.ofDays(7)));
 
+        AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-09T12:00:00Z"));
         OAuthTokenPolicyService policyService = mock(OAuthTokenPolicyService.class);
-        ObjectProvider<OAuthTokenPolicyService> provider = providerOf(policyService);
-        ObjectProvider<McpServerStreamableHttpProperties> streamable = providerOf(null);
+        OAuthEndpointPolicy endpointPolicy = new OAuthEndpointPolicy(
+                properties, providerOf(null), providerOf(policyService), providerOf(mutableClock(now)));
 
-        OAuthEndpointPolicy endpointPolicy = new OAuthEndpointPolicy(properties, streamable, provider);
-
-        // 1. Unset in DB -> uses local.yaml defaults (15m / 30d).
+        // 1. Unset in DB -> uses local.yaml defaults (15m / 30d); repeated calls within 5s hit DB once.
         when(policyService.resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30)))
                 .thenReturn(new EffectiveTokenPolicy(Duration.ofMinutes(15), Duration.ofDays(30), false, null, null));
         TokenPolicy initial = endpointPolicy.tokenPolicy();
+        TokenPolicy cached = endpointPolicy.tokenPolicy();
         assertThat(initial.accessTokenTtl()).isEqualTo(Duration.ofMinutes(15));
         assertThat(initial.refreshTokenTtl()).isEqualTo(Duration.ofDays(30));
+        assertThat(cached).isSameAs(initial);
+        verify(policyService, times(1)).resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30));
 
-        // 2. Owner saves 2h / 60d in admin web -> immediately visible on same OAuthEndpointPolicy instance.
+        // 2. Owner shortens TTL to 1m / 5m -> after cache TTL expires, new tokens use 1m/5m while retiredKeyLifetime
+        //    and existingTokenRetentionWindow remain >= MAX_ACCESS_TTL (24h) so existing connections are never cut short.
         when(policyService.resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30)))
-                .thenReturn(new EffectiveTokenPolicy(Duration.ofHours(2), Duration.ofDays(60), true,
-                        "passkey:owner", Instant.parse("2026-12-09T12:00:00Z")));
+                .thenReturn(new EffectiveTokenPolicy(Duration.ofMinutes(1), Duration.ofMinutes(5), true,
+                        "passkey:owner", Instant.parse("2026-12-09T12:00:06Z")));
+        now.set(Instant.parse("2026-12-09T12:00:06Z"));
         TokenPolicy updated = endpointPolicy.tokenPolicy();
-        assertThat(updated.accessTokenTtl()).isEqualTo(Duration.ofHours(2));
-        assertThat(updated.refreshTokenTtl()).isEqualTo(Duration.ofDays(60));
+        assertThat(updated.accessTokenTtl()).isEqualTo(Duration.ofMinutes(1));
+        assertThat(updated.refreshTokenTtl()).isEqualTo(Duration.ofMinutes(5));
+        assertThat(updated.retiredKeyLifetime()).isGreaterThanOrEqualTo(OAuthTokenPolicyService.MAX_ACCESS_TTL);
+        assertThat(endpointPolicy.existingTokenRetentionWindow())
+                .isGreaterThanOrEqualTo(OAuthTokenPolicyService.MAX_ACCESS_TTL);
+        verify(policyService, times(2)).resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30));
     }
 }

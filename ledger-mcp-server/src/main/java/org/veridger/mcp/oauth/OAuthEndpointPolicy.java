@@ -3,7 +3,9 @@
 package org.veridger.mcp.oauth;
 
 import java.net.URI;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.beans.factory.ObjectProvider;
@@ -32,19 +34,34 @@ public class OAuthEndpointPolicy {
     private final String registrationEndpoint;
     private final String jwksUri;
     private final String protectedResourceMetadataUrl;
+    static final Duration POLICY_CACHE_TTL = Duration.ofSeconds(5);
+
     private final Duration defaultAccessTokenTtl;
     private final Duration defaultRefreshTokenTtl;
+    private final Duration existingTokenRetentionWindow;
     private final OAuthTokenPolicyService tokenPolicyService;
+    private final Clock clock;
+    private volatile CachedPolicy cachedPolicy;
+
+    private record CachedPolicy(TokenPolicy policy, Instant expiresAt) {
+    }
 
     public OAuthEndpointPolicy(LedgerMcpProperties properties,
             ObjectProvider<McpServerStreamableHttpProperties> streamableProperties) {
-        this(properties, streamableProperties, null);
+        this(properties, streamableProperties, null, null);
+    }
+
+    public OAuthEndpointPolicy(LedgerMcpProperties properties,
+            ObjectProvider<McpServerStreamableHttpProperties> streamableProperties,
+            ObjectProvider<OAuthTokenPolicyService> tokenPolicyService) {
+        this(properties, streamableProperties, tokenPolicyService, null);
     }
 
     @Autowired
     public OAuthEndpointPolicy(LedgerMcpProperties properties,
             ObjectProvider<McpServerStreamableHttpProperties> streamableProperties,
-            ObjectProvider<OAuthTokenPolicyService> tokenPolicyService) {
+            ObjectProvider<OAuthTokenPolicyService> tokenPolicyService,
+            ObjectProvider<Clock> clock) {
         LedgerMcpProperties.OAuth oauth = properties.oauth();
         this.enabled = oauth.enabled();
         if (!this.enabled) {
@@ -60,7 +77,9 @@ public class OAuthEndpointPolicy {
             this.protectedResourceMetadataUrl = "";
             this.defaultAccessTokenTtl = null;
             this.defaultRefreshTokenTtl = null;
+            this.existingTokenRetentionWindow = null;
             this.tokenPolicyService = null;
+            this.clock = null;
             return;
         }
         String mcpPath = resolveMcpPath(streamableProperties.getIfAvailable());
@@ -91,6 +110,10 @@ public class OAuthEndpointPolicy {
         this.defaultAccessTokenTtl = oauth.accessTokenTtl();
         this.defaultRefreshTokenTtl = oauth.refreshTokenTtl();
         this.tokenPolicyService = tokenPolicyService == null ? null : tokenPolicyService.getIfAvailable();
+        this.clock = clock == null ? null : clock.getIfAvailable();
+        this.existingTokenRetentionWindow = this.tokenPolicyService == null
+                ? this.defaultAccessTokenTtl
+                : maxDuration(this.defaultAccessTokenTtl, OAuthTokenPolicyService.MAX_ACCESS_TTL);
     }
 
     private static String resolveMcpPath(McpServerStreamableHttpProperties props) {
@@ -146,15 +169,39 @@ public class OAuthEndpointPolicy {
         return protectedResourceMetadataUrl;
     }
 
+    /**
+     * Upper-bound access-token lifetime used for retired signing-key verification windows and refresh-less existing
+     * connection liveness/pruning so lowering the dynamic access-token TTL never retroactively invalidates already-issued
+     * tokens or connections.
+     */
+    public Duration existingTokenRetentionWindow() {
+        return existingTokenRetentionWindow;
+    }
+
     public TokenPolicy tokenPolicy() {
         if (!enabled) {
             return null;
         }
         if (tokenPolicyService != null) {
+            Instant now = clock == null ? null : clock.instant();
+            CachedPolicy cached = this.cachedPolicy;
+            if (now != null && cached != null && now.isBefore(cached.expiresAt())) {
+                return cached.policy();
+            }
             EffectiveTokenPolicy effective = tokenPolicyService.resolveEffective(defaultAccessTokenTtl,
                     defaultRefreshTokenTtl);
-            return new TokenPolicy(issuer, resourceUri, effective.accessTokenTtl(), effective.refreshTokenTtl());
+            Duration retiredWindow = maxDuration(existingTokenRetentionWindow, effective.accessTokenTtl());
+            TokenPolicy resolved = new TokenPolicy(issuer, resourceUri, effective.accessTokenTtl(),
+                    effective.refreshTokenTtl(), retiredWindow);
+            if (now != null) {
+                this.cachedPolicy = new CachedPolicy(resolved, now.plus(POLICY_CACHE_TTL));
+            }
+            return resolved;
         }
         return new TokenPolicy(issuer, resourceUri, defaultAccessTokenTtl, defaultRefreshTokenTtl);
+    }
+
+    private static Duration maxDuration(Duration a, Duration b) {
+        return a.compareTo(b) >= 0 ? a : b;
     }
 }

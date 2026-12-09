@@ -4,7 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -17,14 +17,19 @@ import java.time.ZoneOffset;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.oauth.OAuthTokenPolicyService;
 import org.veridger.application.oauth.OAuthTokenPolicyService.EffectiveTokenPolicy;
 import org.veridger.application.oauth.OAuthTokenPolicyService.StoredTokenPolicy;
+import org.veridger.database.repository.Counter;
+import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.OAuthTokenPolicyRepository;
 import org.veridger.database.repository.OAuthTokenPolicyRepository.PolicyRow;
+import org.veridger.database.repository.OwnerAuditRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.model.OwnerAuditEntry;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
 
@@ -34,14 +39,19 @@ class OAuthTokenPolicyServiceTest {
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
 
     private OAuthTokenPolicyRepository repository;
-    private OwnerAuditWriter audit;
+    private OwnerAuditRepository auditRepository;
+    private IdAllocator ids;
     private OAuthTokenPolicyService service;
 
     @BeforeEach
     void setUp() {
         repository = mock(OAuthTokenPolicyRepository.class);
-        audit = mock(OwnerAuditWriter.class);
-        service = new OAuthTokenPolicyService(repository, audit, Clock.fixed(NOW, ZoneOffset.UTC));
+        auditRepository = mock(OwnerAuditRepository.class);
+        ids = mock(IdAllocator.class);
+        when(ids.next(Counter.OWNER_AUDIT)).thenReturn(1L);
+        Clock fixedClock = Clock.fixed(NOW, ZoneOffset.UTC);
+        OwnerAuditWriter audit = new OwnerAuditWriter(auditRepository, ids, fixedClock);
+        service = new OAuthTokenPolicyService(repository, audit, fixedClock);
     }
 
     @Test
@@ -81,8 +91,12 @@ class OAuthTokenPolicyServiceTest {
         assertThat(saved.updatedBy()).isEqualTo(OWNER.value());
         assertThat(saved.updatedAt()).isEqualTo(NOW);
 
-        verify(audit).record(eq(OWNER), eq(OwnerAction.OAUTH_TTL_SET), eq("oauth-token-policy"),
-                eq("old=config-default new=6h/60d"));
+        InOrder order = inOrder(ids, repository, auditRepository);
+        order.verify(ids).next(Counter.OWNER_AUDIT);
+        order.verify(repository).readPolicy();
+        order.verify(repository).updatePolicy(21600, 5184000, OWNER.value(), NOW);
+        order.verify(auditRepository).insert(new OwnerAuditEntry(1L, NOW, OWNER.value(), OwnerAction.OAUTH_TTL_SET,
+                "oauth-token-policy", "old=config-default new=6h/60d"));
         verify(repository).updatePolicy(21600, 5_184_000, OWNER.value(), NOW);
     }
 
@@ -94,8 +108,12 @@ class OAuthTokenPolicyServiceTest {
         StoredTokenPolicy cleared = service.resetPolicy(OWNER);
 
         assertThat(cleared.overridden()).isFalse();
-        verify(audit).record(eq(OWNER), eq(OwnerAction.OAUTH_TTL_SET), eq("oauth-token-policy"),
-                eq("old=1h/7d new=config-default"));
+        InOrder order = inOrder(ids, repository, auditRepository);
+        order.verify(ids).next(Counter.OWNER_AUDIT);
+        order.verify(repository).readPolicy();
+        order.verify(repository).updatePolicy(null, null, OWNER.value(), NOW);
+        order.verify(auditRepository).insert(new OwnerAuditEntry(1L, NOW, OWNER.value(), OwnerAction.OAUTH_TTL_SET,
+                "oauth-token-policy", "old=1h/7d new=config-default"));
         verify(repository).updatePolicy(null, null, OWNER.value(), NOW);
     }
 
@@ -142,6 +160,6 @@ class OAuthTokenPolicyServiceTest {
                 .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
                         .isEqualTo(ValidationReason.MUST_EXCEED));
 
-        verifyNoInteractions(audit);
+        verifyNoInteractions(ids, auditRepository);
     }
 }

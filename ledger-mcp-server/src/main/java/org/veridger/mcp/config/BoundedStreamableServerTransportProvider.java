@@ -247,7 +247,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
             org.veridger.mcp.oauth.OAuthEndpointPolicy policy = endpointPolicy == null ? null
                     : endpointPolicy.getIfAvailable();
             Duration accessTokenTtl = (policy != null && policy.enabled())
-                    ? policy.tokenPolicy().accessTokenTtl()
+                    ? policy.existingTokenRetentionWindow()
                     : properties.oauth().accessTokenTtl();
             return oauthTokens.isFamilyLive(familyId, accessTokenTtl);
         });

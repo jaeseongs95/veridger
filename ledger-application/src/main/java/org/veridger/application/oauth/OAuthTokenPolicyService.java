@@ -105,16 +105,15 @@ public class OAuthTokenPolicyService {
                     formatDuration(accessTtl));
         }
 
-        // Record audit first so Counter.OWNER_AUDIT serializes concurrent policy updates.
-        PolicyRow before = repository.readPolicy();
-        String detail = "old=" + formatPair(before) + " new=" + formatDuration(accessTtl) + "/"
-                + formatDuration(refreshTtl);
-        audit.record(actor, OwnerAction.OAUTH_TTL_SET, "oauth-token-policy", detail);
-
+        // Acquire Counter.OWNER_AUDIT lock first via recordFirst so concurrent policy updates serialize before reading `before`.
+        String newLabel = formatDuration(accessTtl) + "/" + formatDuration(refreshTtl);
         Instant now = clock.instant();
-        repository.updatePolicy(Math.toIntExact(accessTtl.getSeconds()), Math.toIntExact(refreshTtl.getSeconds()),
-                actor.value(), now);
-        return new StoredTokenPolicy(accessTtl, refreshTtl, actor.value(), now);
+        return audit.recordFirst(actor, OwnerAction.OAUTH_TTL_SET, "oauth-token-policy", () -> {
+            PolicyRow before = repository.readPolicy();
+            repository.updatePolicy(Math.toIntExact(accessTtl.getSeconds()), Math.toIntExact(refreshTtl.getSeconds()),
+                    actor.value(), now);
+            return new ChangeOutcome(before, new StoredTokenPolicy(accessTtl, refreshTtl, actor.value(), now));
+        }, outcome -> "old=" + formatPair(outcome.before()) + " new=" + newLabel).saved();
     }
 
     /**
@@ -123,13 +122,15 @@ public class OAuthTokenPolicyService {
      */
     public StoredTokenPolicy resetPolicy(OwnerIdentity actor) {
         Objects.requireNonNull(actor, "actor must not be null");
-        PolicyRow before = repository.readPolicy();
-        String detail = "old=" + formatPair(before) + " new=config-default";
-        audit.record(actor, OwnerAction.OAUTH_TTL_SET, "oauth-token-policy", detail);
-
         Instant now = clock.instant();
-        repository.updatePolicy(null, null, actor.value(), now);
-        return new StoredTokenPolicy(null, null, actor.value(), now);
+        return audit.recordFirst(actor, OwnerAction.OAUTH_TTL_SET, "oauth-token-policy", () -> {
+            PolicyRow before = repository.readPolicy();
+            repository.updatePolicy(null, null, actor.value(), now);
+            return new ChangeOutcome(before, new StoredTokenPolicy(null, null, actor.value(), now));
+        }, outcome -> "old=" + formatPair(outcome.before()) + " new=config-default").saved();
+    }
+
+    private record ChangeOutcome(PolicyRow before, StoredTokenPolicy saved) {
     }
 
     /** Parses a positive compact duration string such as {@code 60s}, {@code 15m}, {@code 6h}, or {@code 30d}. */
