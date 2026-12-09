@@ -4,6 +4,7 @@ package org.veridger.files;
 
 import java.io.IOException;
 import java.nio.file.FileSystem;
+import java.nio.file.FileSystemException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -52,9 +53,29 @@ public final class PrivateTemp {
         if (FileKind.of(fileSystem) == FileKind.ACL) {
             FileProtection.Acl protection = ownerOnlyAcl(fileSystem);
             Path created = Files.createTempDirectory(prefix, protection.directoryAttributes());
+            verifyDefaultParent(created);
             return settleOrDelete(created, protection);
         }
-        return Files.createTempDirectory(prefix, FileModes.creation(fileSystem, FileModes.PRIVATE_DIRECTORY));
+        Path created = Files.createTempDirectory(prefix, FileModes.creation(fileSystem, FileModes.PRIVATE_DIRECTORY));
+        return verifyDefaultParent(created);
+    }
+
+    static Path verifyDefaultParent(Path created) throws IOException {
+        boolean verified = false;
+        try {
+            Path parent = created.getParent();
+            if (parent == null) {
+                throw new FileSystemException(created.toString(), null, "temporary directory has no parent");
+            }
+            PathGuards.requirePlainDirectory(parent);
+            PathGuards.requirePlainDirectory(created);
+            verified = true;
+            return created;
+        } finally {
+            if (!verified) {
+                Files.deleteIfExists(created);
+            }
+        }
     }
 
     private static FileProtection.Acl ownerOnlyAcl(FileSystem fileSystem) throws IOException {

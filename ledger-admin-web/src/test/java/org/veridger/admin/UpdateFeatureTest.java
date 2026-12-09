@@ -946,4 +946,64 @@ class UpdateFeatureTest {
                         "data-busy-text=",
                         "data-update-progress");
     }
+
+    @Test
+    @DisplayName("startApplyLatest rejects up-to-date, schema-migration-required, and check-failed preconditions synchronously without polluting host status to FAILED")
+    void startApplyLatestRejectsPreconditionsSynchronouslyWithoutFailedPollution(@TempDir Path tempDir) throws Exception {
+        AtomicReference<String> releaseJson = new AtomicReference<>("""
+                {
+                  "tag_name": "v4.1.1",
+                  "html_url": "https://github.com/jaeseongs95/veridger/releases/tag/v4.1.1",
+                  "body": "Required schema version: V12",
+                  "draft": false,
+                  "prerelease": false,
+                  "assets": []
+                }
+                """);
+        HttpServer http = startReleaseServer(releaseJson, Map.of());
+        String base = "http://127.0.0.1:" + http.getAddress().getPort();
+        Clock fixed = Clock.fixed(Instant.parse("2026-11-26T12:00:00Z"), ZoneOffset.UTC);
+        java.util.concurrent.atomic.AtomicInteger spawned = new java.util.concurrent.atomic.AtomicInteger();
+
+        // 1. Up-to-date: rejected synchronously, no background task spawned, status stays IDLE (not FAILED)
+        Path upToDateDir = tempDir.resolve("up-to-date");
+        LedgerAdminProperties upToDateProps = props(base, upToDateDir, "4.1.1");
+        UpdateService upToDate = new UpdateService(upToDateProps, schema(12),
+                new GitHubReleaseClient(upToDateProps, schema(12), testRestClient(), mapper),
+                signedByTestKey(), new FileUpdateQueue(upToDateProps), fixed, r -> spawned.incrementAndGet());
+        UpdateService.ApplyResult upToDateRes = upToDate.startApplyLatest(TestOwners.OWNER);
+        assertThat(upToDateRes.accepted()).isFalse();
+        assertThat(upToDateRes.flashKey()).isEqualTo("updates.error.upToDate");
+        assertThat(spawned.get()).isZero();
+        assertThat(upToDate.statusSnapshot().state()).isEqualTo("IDLE");
+        assertThat(upToDate.statusSnapshot().errorKey()).isEmpty();
+
+        // 2. Schema migration required (current schema 11 < required 12): rejected synchronously, status stays IDLE
+        Path schemaDir = tempDir.resolve("schema-req");
+        LedgerAdminProperties schemaProps = props(base, schemaDir, "4.1.0");
+        UpdateService schemaReq = new UpdateService(schemaProps, schema(11),
+                new GitHubReleaseClient(schemaProps, schema(11), testRestClient(), mapper),
+                signedByTestKey(), new FileUpdateQueue(schemaProps), fixed, r -> spawned.incrementAndGet());
+        UpdateService.ApplyResult schemaRes = schemaReq.startApplyLatest(TestOwners.OWNER);
+        assertThat(schemaRes.accepted()).isFalse();
+        assertThat(schemaRes.flashKey()).isEqualTo("updates.error.schemaRequired");
+        assertThat(spawned.get()).isZero();
+        assertThat(schemaReq.statusSnapshot().state()).isEqualTo("IDLE");
+        assertThat(schemaReq.statusSnapshot().errorKey()).isEmpty();
+
+        // 3. Release feed unreachable: rejected synchronously with checkFailed, status stays IDLE
+        http.stop(0);
+        this.server = null;
+        Path offlineDir = tempDir.resolve("offline");
+        LedgerAdminProperties offlineProps = props(base, offlineDir, "4.1.0");
+        UpdateService offline = new UpdateService(offlineProps, schema(12),
+                new GitHubReleaseClient(offlineProps, schema(12), testRestClient(), mapper),
+                signedByTestKey(), new FileUpdateQueue(offlineProps), fixed, r -> spawned.incrementAndGet());
+        UpdateService.ApplyResult offlineRes = offline.startApplyLatest(TestOwners.OWNER);
+        assertThat(offlineRes.accepted()).isFalse();
+        assertThat(offlineRes.flashKey()).isEqualTo("updates.error.checkFailed");
+        assertThat(spawned.get()).isZero();
+        assertThat(offline.statusSnapshot().state()).isEqualTo("IDLE");
+        assertThat(offline.statusSnapshot().errorKey()).isEmpty();
+    }
 }

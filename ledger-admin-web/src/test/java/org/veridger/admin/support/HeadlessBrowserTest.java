@@ -266,7 +266,7 @@ class HeadlessBrowserTest {
     }
 
     private static boolean aliveSince(long pid, Instant start) {
-        return ProcessHandle.of(pid).filter(ProcessHandle::isAlive).filter(handle -> startedSince(handle, start)).isPresent();
+        return ProcessHandle.of(pid).filter(HeadlessBrowser::isLive).filter(handle -> startedSince(handle, start)).isPresent();
     }
 
     /** Whether the process started after the run began (and is not another process that was given the same id earlier). */
@@ -384,9 +384,11 @@ class HeadlessBrowserTest {
 
     private static void assertGone(Set<ProcessHandle> tree) {
         for (ProcessHandle handle : tree) {
-            handle.onExit().completeOnTimeout(handle, 5, TimeUnit.SECONDS).join();
+            if (HeadlessBrowser.isLive(handle)) {
+                handle.onExit().completeOnTimeout(handle, 5, TimeUnit.SECONDS).join();
+            }
         }
-        assertThat(tree.stream().filter(ProcessHandle::isAlive).collect(Collectors.toSet())).as("processes left").isEmpty();
+        assertThat(tree.stream().filter(HeadlessBrowser::isLive).collect(Collectors.toSet())).as("processes left").isEmpty();
     }
 
     /**

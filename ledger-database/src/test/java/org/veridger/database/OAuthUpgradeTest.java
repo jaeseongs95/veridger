@@ -339,8 +339,24 @@ class OAuthUpgradeTest {
             assertThat(jdbc.sql("SELECT operation FROM owner_audit WHERE id = 1").query(String.class).single())
                     .isEqualTo("OAUTH_CLIENT_ADDED");
 
+            List<OwnerAction> v41Actions = List.of(
+                    OwnerAction.GRANT_ISSUED, OwnerAction.GRANT_REVOKED, OwnerAction.SESSION_ALIAS_SET,
+                    OwnerAction.KEY_REGISTERED, OwnerAction.KEY_REPLACED, OwnerAction.KEY_REVOKED,
+                    OwnerAction.HOST_KEY_REGISTERED, OwnerAction.HOST_KEY_REVOKED,
+                    OwnerAction.TOKEN_ISSUED, OwnerAction.TOKEN_REVOKED, OwnerAction.CODE_SET,
+                    OwnerAction.PROJECT_ADDED, OwnerAction.PROJECT_RENAMED, OwnerAction.PROJECT_EDITED,
+                    OwnerAction.MILESTONE_CLOSED, OwnerAction.MILESTONE_ARCHIVED, OwnerAction.MILESTONE_RESTORED,
+                    OwnerAction.MILESTONE_RENAMED, OwnerAction.DRIVER_REGISTERED, OwnerAction.IMPORT,
+                    OwnerAction.PASSKEY_CODE_ISSUED, OwnerAction.PASSKEY_REGISTERED, OwnerAction.PASSKEY_REVOKED,
+                    OwnerAction.PASSKEY_RESET, OwnerAction.ATTACHMENT_REKEY, OwnerAction.ATTACHMENT_LOCATION,
+                    OwnerAction.ATTACHMENT_LIMIT, OwnerAction.ORPHANS_PURGED, OwnerAction.SESSION_POLICY_SET,
+                    OwnerAction.SESSION_REVOKED, OwnerAction.SESSION_REVOKED_ALL, OwnerAction.SESSION_COMPROMISE,
+                    OwnerAction.OAUTH_CLIENT_ADDED, OwnerAction.OAUTH_CLIENT_EDITED, OwnerAction.OAUTH_CLIENT_REVOKED,
+                    OwnerAction.OAUTH_GRANT_ISSUED, OwnerAction.OAUTH_GRANT_REVOKED,
+                    OwnerAction.OAUTH_KEY_RETIRED, OwnerAction.SIGN_IN_CHANGED,
+                    OwnerAction.CRIT_LINK_RESTORED, OwnerAction.CRIT_LINK_DISCARDED);
             long id = 10;
-            for (OwnerAction action : OwnerAction.values()) {
+            for (OwnerAction action : v41Actions) {
                 assertThat(jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) "
                         + "VALUES (:id, :ts, 'passkey:owner', :op, 'after V41')")
                         .param("id", id++).param("ts", ts).param("op", action.name()).update())

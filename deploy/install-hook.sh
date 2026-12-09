@@ -76,7 +76,7 @@ verify_sha256_entry() {
   file_name=$3
   expected=$(awk -v target="$file_name" '
     { sub(/\r$/, "") }
-    $0 ~ /^[0-9a-fA-F]{64}[[:space:]]+\*?[^[:space:]\/\\]+$/ {
+    NF == 2 && $0 ~ /^[0-9a-fA-F]+[[:space:]]+\*?[^[:space:]\/\\]+$/ && length($1) == 64 {
       fname = $2; sub(/^\*/, "", fname);
       if (fname == target) { count++; val = tolower($1) }
     }

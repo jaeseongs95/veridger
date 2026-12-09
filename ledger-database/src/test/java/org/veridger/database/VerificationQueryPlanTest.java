@@ -201,6 +201,47 @@ class VerificationQueryPlanTest {
         assertThat(unfilteredPlanText).contains("ix_verification_rec");
     }
 
+    @Test
+    @DisplayName("latestOnly fallback for historyless records breaks equal recorded_at ties by ver_no DESC before id DESC")
+    void historylessFallbackTieBreaksByVerNoBeforeId(LedgerTestContext ctx) {
+        Seed seed = new Seed(ctx);
+        Project project = seed.project();
+        VerificationRepository verifications = ctx.bean(VerificationRepository.class);
+        VerificationQueryRepository queries = ctx.bean(VerificationQueryRepository.class);
+
+        Task task = ctx.tx(() -> seed.task(project, 1L, "Tie-break task"));
+        String lowerVerHigherId = "ZZZ-VER-0001";
+        String higherVerLowerId = "AAA-VER-0002";
+
+        ctx.tx(() -> {
+            verifications.insert(
+                    new Stored(lowerVerHigherId, project.id().value(), 1L, VerificationVerdict.FAIL, "older ver_no",
+                            "pg", T0, T0, "claude:tie"),
+                    List.of(new Target(DeliverableTarget.TASK, task.id().value())),
+                    List.of(new Item(1, "check", "run", "fail", "fail", CheckOutcome.FAIL)),
+                    List.of());
+            verifications.insert(
+                    new Stored(higherVerLowerId, project.id().value(), 2L, VerificationVerdict.PASS, "newer ver_no",
+                            "pg", T0, T0, "claude:tie"),
+                    List.of(new Target(DeliverableTarget.TASK, task.id().value())),
+                    List.of(new Item(1, "check", "run", "ok", "ok", CheckOutcome.PASS)),
+                    List.of());
+            return null;
+        });
+
+        Filter singleTargetLatest = new Filter(null, task.id().value(), DeliverableTarget.TASK, null, null, null, null,
+                true);
+        KeysetPage<Row> page = queries.page(singleTargetLatest, MaxRows.DEFAULT, null);
+        Counts counts = queries.counts(singleTargetLatest);
+        String repoWinner = verifications.latestStanding(DeliverableTarget.TASK, task.id().value())
+                .orElseThrow().id();
+
+        assertThat(repoWinner).isEqualTo(higherVerLowerId);
+        assertThat(page.rows()).extracting(Row::id).containsExactly(higherVerLowerId);
+        assertThat(counts.passed()).isEqualTo(1L);
+        assertThat(counts.failed()).isZero();
+    }
+
     private static void assertNoRepeatedTargetSeqScan(List<String> planLines, String label) {
         for (String line : planLines) {
             if (line.contains("Seq Scan on verification_target")) {

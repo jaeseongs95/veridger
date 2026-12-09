@@ -45,8 +45,19 @@ class ChildEnvironmentRulesTest {
         try (Stream<Path> modules = Files.list(root)) {
             List<Path> sources = new ArrayList<>();
             for (Path module : modules.filter(Files::isDirectory).sorted().toList()) {
-                for (String set : List.of("test", "testFixtures")) {
-                    Path java = module.resolve("src").resolve(set).resolve("java");
+                Path src = module.resolve("src");
+                if (!Files.isDirectory(src)) {
+                    continue;
+                }
+                List<Path> sourceSets;
+                try (Stream<Path> sets = Files.list(src)) {
+                    sourceSets = sets.filter(Files::isDirectory)
+                            .filter(dir -> !"main".equals(dir.getFileName().toString()))
+                            .sorted()
+                            .toList();
+                }
+                for (Path sourceSet : sourceSets) {
+                    Path java = sourceSet.resolve("java");
                     if (Files.isDirectory(java)) {
                         try (Stream<Path> files = Files.walk(java)) {
                             files.filter(file -> file.toString().endsWith(".java")).sorted().forEach(sources::add);

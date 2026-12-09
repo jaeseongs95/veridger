@@ -109,7 +109,9 @@ public class VerificationQueryRepository {
                 + "LEFT JOIN history h4 ON h4.entity = 'VERIFICATION' AND h4.entity_id = t4.verification_id AND h4.op = 'CREATE' "
                 + "WHERE t4." + targetCol + " = t3." + targetCol + " AND t4.verification_id <> t3.verification_id "
                 + "AND r4.verification_id IS NULL AND h4.id IS NULL "
-                + "AND (v4.recorded_at > v3.recorded_at OR (v4.recorded_at = v3.recorded_at AND v4.id > v3.id)))";
+                + "AND (v4.recorded_at > v3.recorded_at "
+                + "OR (v4.recorded_at = v3.recorded_at AND v4.ver_no > v3.ver_no) "
+                + "OR (v4.recorded_at = v3.recorded_at AND v4.ver_no = v3.ver_no AND v4.id > v3.id)))";
         return historyWinner + " UNION ALL " + historylessFallback;
     }
 

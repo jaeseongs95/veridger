@@ -274,6 +274,17 @@ subprojects {
         }
     }
 
+    configurations.configureEach {
+        resolutionStrategy.eachDependency {
+            when {
+                requested.group == "org.apache.tomcat.embed" && requested.name in setOf("tomcat-embed-core", "tomcat-embed-el", "tomcat-embed-websocket") ->
+                    useVersion(rootProject.libs.versions.tomcat.get())
+                requested.group == "ch.qos.logback" && requested.name in setOf("logback-classic", "logback-core") ->
+                    useVersion(rootProject.libs.versions.logback.get())
+            }
+        }
+    }
+
     dependencies {
         // The Boot BOM pins every managed version; the Spring AI BOM is declared for the later MCP modules.
         "implementation"(platform(rootProject.libs.spring.boot.bom))
@@ -284,6 +295,8 @@ subprojects {
             "implementation"(rootProject.libs.tomcat.embed.core)
             "implementation"(rootProject.libs.tomcat.embed.el)
             "implementation"(rootProject.libs.tomcat.embed.websocket)
+            "implementation"(rootProject.libs.logback.classic)
+            "implementation"(rootProject.libs.logback.core)
             "testImplementation"(rootProject.libs.postgresql)
         }
         "testImplementation"("org.junit.jupiter:junit-jupiter")
@@ -293,6 +306,11 @@ subprojects {
     pluginManager.withPlugin("java-test-fixtures") {
         dependencies {
             constraints {
+                "testFixturesImplementation"(rootProject.libs.tomcat.embed.core)
+                "testFixturesImplementation"(rootProject.libs.tomcat.embed.el)
+                "testFixturesImplementation"(rootProject.libs.tomcat.embed.websocket)
+                "testFixturesImplementation"(rootProject.libs.logback.classic)
+                "testFixturesImplementation"(rootProject.libs.logback.core)
                 "testFixturesImplementation"(rootProject.libs.postgresql)
             }
         }

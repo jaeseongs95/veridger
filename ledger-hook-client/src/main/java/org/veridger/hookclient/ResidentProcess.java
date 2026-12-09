@@ -2,14 +2,23 @@
 
 package org.veridger.hookclient;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
 import java.time.Instant;
 
 /**
  * Whether the process that an address file names is still the process that wrote it. A pid alone is not enough: the number is
  * reused after a process ends, so the address file also holds the start time of the process, and a process that has that pid
- * and another start time is a stranger. Both come from {@link ProcessHandle}, which every supported platform answers.
+ * and another start time is a stranger. Both come from {@link ProcessHandle}, which every supported platform answers. On
+ * Linux, {@link ProcessHandle#isAlive()} still returns true for a terminated zombie ({@code Z}) or dead ({@code X}) process
+ * when PID 1 does not reap orphans, so {@code /proc/<pid>/stat} is checked when {@code /proc} is present.
  */
 public final class ResidentProcess implements ResidentLauncher.ProcessControl {
+
+    private static final Path PROC_ROOT = Path.of("/proc");
 
     /** The start time of this process in epoch milliseconds, 0 where the platform does not tell it. */
     public long startOfCurrent() {
@@ -41,12 +50,47 @@ public final class ResidentProcess implements ResidentLauncher.ProcessControl {
     }
 
     private static boolean sameProcess(ProcessHandle handle, long processStart) {
-        if (!handle.isAlive()) {
+        if (!handle.isAlive() || isZombieOrDead(handle.pid())) {
             return false;
         }
         // where the platform does not tell the start time, the pid is all there is to compare
         return processStart <= 0 || handle.info().startInstant().map(started -> started.toEpochMilli() == processStart)
                 .orElse(true);
+    }
+
+    private static boolean isZombieOrDead(long pid) {
+        if (pid <= 0 || !Files.isDirectory(PROC_ROOT)) {
+            return false;
+        }
+        Path stat = PROC_ROOT.resolve(Long.toString(pid)).resolve("stat");
+        try {
+            return isZombieOrDeadStat(Files.readString(stat, StandardCharsets.US_ASCII));
+        } catch (NoSuchFileException vanished) {
+            return true;
+        } catch (IOException unreadable) {
+            return false;
+        }
+    }
+
+    /**
+     * Parses a Linux {@code /proc/<pid>/stat} line and returns true when the process state is zombie ({@code Z}) or dead
+     * ({@code X}/{@code x}). Locates the last {@code ')'} so command names containing spaces or parentheses are parsed safely.
+     */
+    static boolean isZombieOrDeadStat(String statContent) {
+        if (statContent == null) {
+            return false;
+        }
+        int close = statContent.lastIndexOf(')');
+        if (close < 0) {
+            return false;
+        }
+        for (int i = close + 1; i < statContent.length(); i++) {
+            char c = statContent.charAt(i);
+            if (!Character.isWhitespace(c)) {
+                return c == 'Z' || c == 'X' || c == 'x';
+            }
+        }
+        return false;
     }
 
     private static long startOf(ProcessHandle handle) {

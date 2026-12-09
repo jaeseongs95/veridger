@@ -82,18 +82,36 @@ class BoundariesAndExceptionsTest {
     }
 
     @Test
-    @DisplayName("Pure JDK and domain modules stay free of illegal Spring or downstream layer dependencies")
+    @DisplayName("Core, domain, database, application, and hook-client modules stay free of reverse downstream dependencies")
     void pureModulesDependOnNoDownstreamOrSpring() {
         noClasses().that().resideInAnyPackage("org.veridger.attestation..", "org.veridger.files..")
                 .should().dependOnClassesThat().resideInAnyPackage(
                         "org.springframework..", "org.veridger.domain..", "org.veridger.database..",
-                        "org.veridger.application..", "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..")
+                        "org.veridger.application..", "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..",
+                        "org.veridger.seed..", "org.veridger.hookclient..", "org.veridger.hook..", "org.veridger.migrate1x..")
                 .check(ALL_MAIN);
         noClasses().that().resideInAPackage("org.veridger.domain..")
                 .should().dependOnClassesThat().resideInAnyPackage(
                         "org.springframework.jdbc..", "org.springframework.transaction..", "org.springframework.web..",
                         "org.veridger.database..", "org.veridger.application..",
-                        "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..")
+                        "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..",
+                        "org.veridger.seed..", "org.veridger.hookclient..", "org.veridger.hook..", "org.veridger.migrate1x..")
+                .check(ALL_MAIN);
+        noClasses().that().resideInAPackage("org.veridger.database..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "org.veridger.application..", "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..",
+                        "org.veridger.seed..", "org.veridger.hookclient..", "org.veridger.hook..", "org.veridger.migrate1x..")
+                .check(ALL_MAIN);
+        noClasses().that().resideInAPackage("org.veridger.application..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..",
+                        "org.veridger.seed..", "org.veridger.hookclient..", "org.veridger.hook..", "org.veridger.migrate1x..")
+                .check(ALL_MAIN);
+        noClasses().that().resideInAPackage("org.veridger.hookclient..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "org.springframework..", "org.veridger.database..", "org.veridger.application..",
+                        "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..",
+                        "org.veridger.seed..", "org.veridger.hook..", "org.veridger.migrate1x..")
                 .check(ALL_MAIN);
     }
 
