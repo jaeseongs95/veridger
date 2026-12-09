@@ -51,6 +51,7 @@ import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
 import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.Sha256;
 import org.veridger.mcp.oauth.OAuthCallerAuthentication;
 import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
@@ -157,7 +158,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                     .onPingFailure(failed -> {
                         if (failed instanceof McpStreamableServerSession session) {
                             LOG.debug("keep-alive ping failed for SSE stream of session {}; releasing stream",
-                                    session.getId());
+                                    redactSessionId(session.getId()));
                             session.releaseListeningStream();
                         }
                     })
@@ -321,7 +322,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
             entry.session.sendNotification(method, params).block();
             return true;
         } catch (IllegalStateException | McpError failure) {
-            LOG.debug("failed to notify session {}: {}", entry.session.getId(), failure.getMessage());
+            LOG.debug("failed to notify session {}: {}", redactSessionId(entry.session.getId()), failure.getMessage());
             return false;
         }
     }
@@ -362,7 +363,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                 try {
                     session.closeGracefully().block();
                 } catch (IllegalStateException | McpError failure) {
-                    LOG.debug("failed to close session {} during shutdown: {}", session.getId(), failure.getMessage());
+                    LOG.debug("failed to close session {} during shutdown: {}", redactSessionId(session.getId()), failure.getMessage());
                 }
             }
         });
@@ -411,7 +412,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         try {
             live = liveFamilies.test(checked.family);
         } catch (RuntimeException failure) {
-            LOG.debug("token family check failed for SSE stream of session {}: {}", entry.session.getId(),
+            LOG.debug("token family check failed for SSE stream of session {}: {}", redactSessionId(entry.session.getId()),
                     failure.getMessage());
             live = false;
         }
@@ -425,7 +426,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                 return false;
             }
             LOG.debug("token family of the SSE stream of session {} is no longer live; releasing stream",
-                    entry.session.getId());
+                    redactSessionId(entry.session.getId()));
             entry.listening = null;
             entry.session.releaseListeningStream();
             return true;
@@ -459,12 +460,12 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     }
 
     private void closeEvictedSession(SessionEntry entry) {
-        LOG.debug("evicting idle MCP session {}", entry.session.getId());
+        LOG.debug("evicting idle MCP session {}", redactSessionId(entry.session.getId()));
         try {
             entry.session.closeGracefully().subscribe(ignored -> {
-            }, err -> LOG.debug("error closing evicted MCP session {}: {}", entry.session.getId(), err.getMessage()));
+            }, err -> LOG.debug("error closing evicted MCP session {}: {}", redactSessionId(entry.session.getId()), err.getMessage()));
         } catch (RuntimeException failure) {
-            LOG.debug("error initiating close of evicted MCP session {}: {}", entry.session.getId(),
+            LOG.debug("error initiating close of evicted MCP session {}: {}", redactSessionId(entry.session.getId()),
                     failure.getMessage());
         }
     }
@@ -629,6 +630,14 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         }
     }
 
+    /** Returns a non-reversible short fingerprint of a session ID for diagnostic logs and exceptions. */
+    static String redactSessionId(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) {
+            return "<empty>";
+        }
+        return "sid#" + Sha256.ofText(sessionId).hex().substring(0, 8);
+    }
+
     private static boolean isValidRecoverableSessionId(String sessionId) {
         if (sessionId == null || sessionId.isEmpty() || sessionId.length() > 128) {
             return false;
@@ -671,7 +680,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
 
     private ServerResponse handleGet(ServerRequest request) {
         if (closing) {
-            return ServerResponse.status(HttpStatus.SERVICE_UNAVAILABLE).body("Server is shutting down");
+            return jsonRpcError(HttpStatus.SERVICE_UNAVAILABLE, McpSchema.ErrorCodes.INTERNAL_ERROR, "Server is shutting down");
         }
         List<MediaType> accept = request.headers().accept();
         if (!accept.contains(MediaType.TEXT_EVENT_STREAM)) {
@@ -684,9 +693,6 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         PrincipalBinding principal = resolvePrincipal(request);
         SessionEntry entry = acquireOrRecoverSession(sessionId, principal, false, "GET");
         if (entry == null) {
-            String reason = sessions.containsKey(sessionId) ? "session_principal_mismatch" : "session_not_found";
-            LOG.info("mcp transport rejected: method=DELETE status=404 reason={} principal={}",
-                    reason, principal.sessionKey());
             return jsonRpcError(HttpStatus.NOT_FOUND, McpSchema.ErrorCodes.INVALID_REQUEST, "Session not found");
         }
         McpStreamableServerSession session = entry.session;
@@ -713,7 +719,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                 stream.close();
             });
             sseBuilder.onError(err -> {
-                LOG.debug("SSE listening stream error for session {}: {}", sessionId, err.getMessage());
+                LOG.debug("SSE listening stream error for session {}: {}", redactSessionId(sessionId), err.getMessage());
                 transport.markClosed();
                 stream.close();
             });
@@ -729,7 +735,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
 
     private ServerResponse handlePost(ServerRequest request) {
         if (closing) {
-            return ServerResponse.status(HttpStatus.SERVICE_UNAVAILABLE).body("Server is shutting down");
+            return jsonRpcError(HttpStatus.SERVICE_UNAVAILABLE, McpSchema.ErrorCodes.INTERNAL_ERROR, "Server is shutting down");
         }
         List<MediaType> accept = request.headers().accept();
         if (!accept.contains(MediaType.TEXT_EVENT_STREAM) || !accept.contains(MediaType.APPLICATION_JSON)) {
@@ -768,7 +774,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                 sseBuilder.onComplete(transport::markClosed);
                 sseBuilder.onTimeout(transport::markClosed);
                 sseBuilder.onError(err -> {
-                    LOG.debug("SSE response stream error for session {}: {}", sessionId, err.getMessage());
+                    LOG.debug("SSE response stream error for session {}: {}", redactSessionId(sessionId), err.getMessage());
                     transport.markClosed();
                 });
                 try {
@@ -823,7 +829,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
             SessionEntry evicted = null;
             synchronized (admissionLock) {
                 if (closing) {
-                    return ServerResponse.status(HttpStatus.SERVICE_UNAVAILABLE).body("Server is shutting down");
+                    return jsonRpcError(HttpStatus.SERVICE_UNAVAILABLE, McpSchema.ErrorCodes.INTERNAL_ERROR, "Server is shutting down");
                 }
                 if (sessions.size() + pendingAdmissions >= maxSessions) {
                     evicted = reclaimCapacity();
@@ -851,7 +857,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
             }
             if (shuttingDown) {
                 session.closeGracefully().block();
-                return ServerResponse.status(HttpStatus.SERVICE_UNAVAILABLE).body("Server is shutting down");
+                return jsonRpcError(HttpStatus.SERVICE_UNAVAILABLE, McpSchema.ErrorCodes.INTERNAL_ERROR, "Server is shutting down");
             }
             McpSchema.JSONRPCResponse response = new McpSchema.JSONRPCResponse(McpSchema.JSONRPC_VERSION, req.id(),
                     result, null);
@@ -873,7 +879,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
 
     private ServerResponse handleDelete(ServerRequest request) {
         if (closing) {
-            return ServerResponse.status(HttpStatus.SERVICE_UNAVAILABLE).body("Server is shutting down");
+            return jsonRpcError(HttpStatus.SERVICE_UNAVAILABLE, McpSchema.ErrorCodes.INTERNAL_ERROR, "Server is shutting down");
         }
         if (disallowDelete) {
             return ServerResponse.status(HttpStatus.METHOD_NOT_ALLOWED).build();
@@ -884,15 +890,22 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         }
         PrincipalBinding principal = resolvePrincipal(request);
         SessionEntry entry;
+        String rejectionReason = null;
         synchronized (admissionLock) {
             SessionEntry existing = sessions.get(sessionId);
-            if (existing == null || !Objects.equals(existing.principalKey, principal.sessionKey())) {
+            if (existing == null) {
                 entry = null;
+                rejectionReason = "session_not_found";
+            } else if (!Objects.equals(existing.principalKey, principal.sessionKey())) {
+                entry = null;
+                rejectionReason = "session_principal_mismatch";
             } else {
                 entry = sessions.remove(sessionId);
             }
         }
         if (entry == null) {
+            LOG.info("mcp transport rejected: method=DELETE status=404 reason={} principal={}",
+                    rejectionReason, principal.sessionKey());
             return jsonRpcError(HttpStatus.NOT_FOUND, McpSchema.ErrorCodes.INVALID_REQUEST, "Session not found");
         }
         McpTransportContext transportContext = buildTransportContext(principal);
@@ -958,12 +971,12 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         public Mono<Void> sendMessage(McpSchema.JSONRPCMessage message, String messageId) {
             return Mono.fromRunnable(() -> {
                 if (closed) {
-                    throw new IllegalStateException("SSE stream already closed for session " + sessionId);
+                    throw new IllegalStateException("SSE stream already closed for session " + redactSessionId(sessionId));
                 }
                 lock.lock();
                 try {
                     if (closed) {
-                        throw new IllegalStateException("SSE stream already closed for session " + sessionId);
+                        throw new IllegalStateException("SSE stream already closed for session " + redactSessionId(sessionId));
                     }
                     String json = jsonMapper.writeValueAsString(message);
                     if (messageId != null) {
@@ -973,7 +986,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                     }
                 } catch (IOException writeFailure) {
                     closed = true;
-                    throw new IllegalStateException("Failed to write SSE event for session " + sessionId, writeFailure);
+                    throw new IllegalStateException("Failed to write SSE event for session " + redactSessionId(sessionId), writeFailure);
                 } finally {
                     lock.unlock();
                 }
@@ -990,7 +1003,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
             try {
                 sendMessage(response).block();
             } catch (IllegalStateException ignoredClosed) {
-                LOG.debug("could not send MCP error frame to closed SSE stream {}", sessionId, ignoredClosed);
+                LOG.debug("could not send MCP error frame to closed SSE stream {}", redactSessionId(sessionId), ignoredClosed);
             }
         }
 

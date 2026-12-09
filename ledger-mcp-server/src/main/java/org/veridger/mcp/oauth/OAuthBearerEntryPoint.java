@@ -36,10 +36,11 @@ public final class OAuthBearerEntryPoint implements AuthenticationEntryPoint {
     @Override
     public void commence(HttpServletRequest request, HttpServletResponse response,
             AuthenticationException authException) {
-        String reason = classifyReason(request, authException);
-        LOG.info("mcp bearer challenge: status=401 method={} reason={}",
-                request == null ? "UNKNOWN" : request.getMethod(), reason);
         delegate.commence(request, response, authException);
+        String reason = classifyReason(request, authException);
+        int status = response == null ? HttpServletResponse.SC_UNAUTHORIZED : response.getStatus();
+        LOG.info("mcp bearer challenge: status={} method={} reason={}",
+                status, request == null ? "UNKNOWN" : request.getMethod(), reason);
     }
 
     private static String classifyReason(HttpServletRequest request, AuthenticationException authException) {
