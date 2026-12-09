@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.config;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.json.TypeRef;
@@ -478,27 +479,42 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         }
     }
 
+    /**
+     * Answers a request that fails before it is bound to a session with a JSON-RPC 2.0 error body. The {@code id} is
+     * always written and is {@code null}, as JSON-RPC requires when the id of the request is unknown. The thrown error
+     * object itself must never be the body: it would be written with its stack trace and class names.
+     */
+    private static ServerResponse jsonRpcError(HttpStatus status, int code, String message) {
+        return ServerResponse.status(status)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new JsonRpcErrorBody(McpSchema.JSONRPC_VERSION, null, new JsonRpcErrorDetail(code, message)));
+    }
+
+    /** The body of {@link #jsonRpcError}: {@code {"jsonrpc":"2.0","id":null,"error":{"code":..,"message":".."}}}. */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    record JsonRpcErrorBody(String jsonrpc, Object id, JsonRpcErrorDetail error) {
+    }
+
+    /** The {@code error} member of a {@link JsonRpcErrorBody}. */
+    record JsonRpcErrorDetail(int code, String message) {
+    }
+
     private ServerResponse handleGet(ServerRequest request) {
         if (closing) {
             return ServerResponse.status(HttpStatus.SERVICE_UNAVAILABLE).body("Server is shutting down");
         }
         List<MediaType> accept = request.headers().accept();
         if (!accept.contains(MediaType.TEXT_EVENT_STREAM)) {
-            return ServerResponse.badRequest()
-                    .body(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST)
-                            .message("Invalid Accept header. Expected TEXT_EVENT_STREAM").build());
+            return jsonRpcError(HttpStatus.BAD_REQUEST, McpSchema.ErrorCodes.INVALID_REQUEST, "Invalid Accept header. Expected TEXT_EVENT_STREAM");
         }
         String sessionId = request.headers().firstHeader(HttpHeaders.MCP_SESSION_ID);
         if (sessionId == null || sessionId.isBlank()) {
-            return ServerResponse.badRequest()
-                    .body(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST)
-                            .message("Session ID required in mcp-session-id header").build());
+            return jsonRpcError(HttpStatus.BAD_REQUEST, McpSchema.ErrorCodes.INVALID_REQUEST, "Session ID required in mcp-session-id header");
         }
         PrincipalBinding principal = resolvePrincipal(request);
         SessionEntry entry = acquireSession(sessionId, principal.sessionKey(), false);
         if (entry == null) {
-            return ServerResponse.status(HttpStatus.NOT_FOUND)
-                    .body(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST).message("Session not found").build());
+            return jsonRpcError(HttpStatus.NOT_FOUND, McpSchema.ErrorCodes.INVALID_REQUEST, "Session not found");
         }
         McpStreamableServerSession session = entry.session;
         McpTransportContext transportContext = buildTransportContext(principal);
@@ -544,10 +560,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         }
         List<MediaType> accept = request.headers().accept();
         if (!accept.contains(MediaType.TEXT_EVENT_STREAM) || !accept.contains(MediaType.APPLICATION_JSON)) {
-            return ServerResponse.badRequest()
-                    .body(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST)
-                            .message("Invalid Accept header. Expected both application/json and text/event-stream")
-                            .build());
+            return jsonRpcError(HttpStatus.BAD_REQUEST, McpSchema.ErrorCodes.INVALID_REQUEST, "Invalid Accept header. Expected both application/json and text/event-stream");
         }
         McpSchema.JSONRPCMessage message;
         try {
@@ -555,8 +568,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
             message = McpSchema.deserializeJsonRpcMessage(jsonMapper, body);
         } catch (ServletException | IOException | IllegalArgumentException invalid) {
             LOG.debug("failed to deserialize MCP JSON-RPC request: {}", invalid.getMessage());
-            return ServerResponse.badRequest()
-                    .body(McpError.builder(McpSchema.ErrorCodes.PARSE_ERROR).message("Invalid message format").build());
+            return jsonRpcError(HttpStatus.BAD_REQUEST, McpSchema.ErrorCodes.PARSE_ERROR, "Invalid message format");
         }
         PrincipalBinding principal = resolvePrincipal(request);
         if (message instanceof McpSchema.JSONRPCRequest req
@@ -565,16 +577,12 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         }
         String sessionId = request.headers().firstHeader(HttpHeaders.MCP_SESSION_ID);
         if (sessionId == null || sessionId.isBlank()) {
-            return ServerResponse.badRequest()
-                    .body(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST)
-                            .message("Session ID required in mcp-session-id header").build());
+            return jsonRpcError(HttpStatus.BAD_REQUEST, McpSchema.ErrorCodes.INVALID_REQUEST, "Session ID required in mcp-session-id header");
         }
         if (message instanceof McpSchema.JSONRPCRequest req) {
             SessionEntry verified = acquireSession(sessionId, principal.sessionKey(), false);
             if (verified == null) {
-                return ServerResponse.status(HttpStatus.NOT_FOUND)
-                        .body(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST)
-                                .message("Session not found").build());
+                return jsonRpcError(HttpStatus.NOT_FOUND, McpSchema.ErrorCodes.INVALID_REQUEST, "Session not found");
             }
             McpTransportContext transportContext = buildTransportContext(principal);
             return ServerResponse.sse(sseBuilder -> {
@@ -607,8 +615,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         }
         SessionEntry entry = acquireSession(sessionId, principal.sessionKey(), true);
         if (entry == null) {
-            return ServerResponse.status(HttpStatus.NOT_FOUND)
-                    .body(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST).message("Session not found").build());
+            return jsonRpcError(HttpStatus.NOT_FOUND, McpSchema.ErrorCodes.INVALID_REQUEST, "Session not found");
         }
         McpStreamableServerSession session = entry.session;
         McpTransportContext transportContext = buildTransportContext(principal);
@@ -625,8 +632,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                         .block();
                 return ServerResponse.accepted().build();
             }
-            return ServerResponse.badRequest()
-                    .body(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST).message("Unknown message type").build());
+            return jsonRpcError(HttpStatus.BAD_REQUEST, McpSchema.ErrorCodes.INVALID_REQUEST, "Unknown message type");
         } finally {
             finishRequest(entry);
         }
@@ -635,9 +641,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     private ServerResponse handleInitRequest(McpSchema.JSONRPCRequest req, PrincipalBinding principal) {
         McpStreamableServerSession.Factory factory = this.sessionFactory;
         if (factory == null) {
-            return ServerResponse.status(HttpStatus.SERVICE_UNAVAILABLE)
-                    .body(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
-                            .message("Session factory not initialized").build());
+            return jsonRpcError(HttpStatus.SERVICE_UNAVAILABLE, McpSchema.ErrorCodes.INTERNAL_ERROR, "Session factory not initialized");
         }
         boolean reservationHeld = false;
         try {
@@ -651,9 +655,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                 if (sessions.size() + pendingAdmissions >= maxSessions) {
                     evicted = reclaimCapacity();
                     if (evicted == null) {
-                        return ServerResponse.status(HttpStatus.SERVICE_UNAVAILABLE)
-                                .body(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
-                                        .message("Maximum number of concurrent sessions reached").build());
+                        return jsonRpcError(HttpStatus.SERVICE_UNAVAILABLE, McpSchema.ErrorCodes.INTERNAL_ERROR, "Maximum number of concurrent sessions reached");
                     }
                 }
                 pendingAdmissions++;
@@ -686,9 +688,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                     .body(response);
         } catch (IllegalArgumentException | McpError failure) {
             LOG.debug("failed to initialize MCP session: {}", failure.getMessage());
-            return ServerResponse.badRequest()
-                    .body(McpError.builder(McpSchema.ErrorCodes.INVALID_PARAMS)
-                            .message("Failed to initialize session").build());
+            return jsonRpcError(HttpStatus.BAD_REQUEST, McpSchema.ErrorCodes.INVALID_PARAMS, "Failed to initialize session");
         } finally {
             if (reservationHeld) {
                 synchronized (admissionLock) {
@@ -707,9 +707,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         }
         String sessionId = request.headers().firstHeader(HttpHeaders.MCP_SESSION_ID);
         if (sessionId == null || sessionId.isBlank()) {
-            return ServerResponse.badRequest()
-                    .body(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST)
-                            .message("Session ID required in mcp-session-id header").build());
+            return jsonRpcError(HttpStatus.BAD_REQUEST, McpSchema.ErrorCodes.INVALID_REQUEST, "Session ID required in mcp-session-id header");
         }
         PrincipalBinding principal = resolvePrincipal(request);
         SessionEntry entry;
@@ -722,8 +720,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
             }
         }
         if (entry == null) {
-            return ServerResponse.status(HttpStatus.NOT_FOUND)
-                    .body(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST).message("Session not found").build());
+            return jsonRpcError(HttpStatus.NOT_FOUND, McpSchema.ErrorCodes.INVALID_REQUEST, "Session not found");
         }
         McpTransportContext transportContext = buildTransportContext(principal);
         entry.session.delete()
