@@ -43,7 +43,7 @@ import org.veridger.domain.value.VerificationId;
 import org.springframework.stereotype.Component;
 
 /**
- * Records a verification of issues, specifications or tasks of one project (S-0023): an immutable record with its targets, check
+ * Records a verification of issues, specifications or tasks of one project: an immutable record with its targets, check
  * items and evidence, and one {@code CREATE} history row of entity {@code verification}.
  *
  * <p>Locks, in the order of {@code LockOrder}: the project row (its number is taken from it), then the rows of the targets (issues,

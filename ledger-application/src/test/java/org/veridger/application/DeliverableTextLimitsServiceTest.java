@@ -19,7 +19,7 @@ import org.veridger.domain.rule.IssueStatus;
 
 /**
  * SVC-FIX-04 (record_deliverable): no limit of a commit exists since record_fix went; the commit is the deliverable_ref, and
- * deliverable_ref and location are free texts of at most 300 characters. 300 characters are recorded (R9-D0055 asserts the
+ * deliverable_ref and location are free texts of at most 300 characters. 300 characters are recorded (asserts the
  * longest reference with its history key), 301 are VALIDATION_FAILED at the field and write nothing.
  */
 @LedgerServiceTest

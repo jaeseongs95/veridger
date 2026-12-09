@@ -43,7 +43,7 @@ class MilestoneEditLockOrderTest {
     }
 
     @Test
-    @DisplayName("I0222-01: a batch edit that changes only the description of a milestone, and a rename of it, write no criterion of the milestone and so never wait for one while they hold grant rows; the criterion reads the new name through the milestone id")
+    @DisplayName("a batch edit that changes only the description of a milestone, and a rename of it, write no criterion of the milestone and so never wait for one while they hold grant rows; the criterion reads the new name through the milestone id")
     void descriptionEditHoldsNoGrantWhileACriterionOfTheMilestoneIsHeld(Scenario s) throws Exception {
         s.grant(Scenario.AUTHOR, s.projectId(), "milestone_update");
         SaveResult criterion = s.newCriterion("ed-1", MILESTONE, "C1");
@@ -74,7 +74,7 @@ class MilestoneEditLockOrderTest {
     }
 
     @Test
-    @DisplayName("I0222-02: a batch of a criterion transition and a description edit of its milestone, against an unlink of another criterion of that milestone that pinned its criterion first, both end without a deadlock")
+    @DisplayName("a batch of a criterion transition and a description edit of its milestone, against an unlink of another criterion of that milestone that pinned its criterion first, both end without a deadlock")
     void descriptionEditAndUnlinkOfAnotherCriterionDoNotDeadlock(Scenario s) throws Exception {
         s.grant(Scenario.AUTHOR, s.projectId(), "milestone_update");
         SaveResult unlinked = s.newCriterion("ul-1", MILESTONE, "C1");

@@ -13,7 +13,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * I-0186: since the milestones replaced the versions of a project, the READMEs and the documents describe the work and the
+ * since the milestones replaced the versions of a project, the READMEs and the documents describe the work and the
  * release readiness of a project per milestone. A sentence that still says "for each version" or "버전별" sends a reader to a
  * screen and a field that no longer exist. The release notes, which tell the history, and the test case catalogue are not read.
  *
@@ -79,7 +79,7 @@ class MilestoneTermsDocsTest {
     }
 
     @Test
-    @DisplayName("I0186-01: no README and no document of docs/ describes the work of a project per version (the milestones replaced the versions)")
+    @DisplayName("no README and no document of docs/ describes the work of a project per version (the milestones replaced the versions)")
     void noDocumentKeepsTheProjectVersions() {
         List<String> documents = documents();
 
@@ -93,7 +93,7 @@ class MilestoneTermsDocsTest {
     }
 
     @Test
-    @DisplayName("I0186-02: the READMEs and the administration guide describe the overview per milestone in both languages")
+    @DisplayName("the READMEs and the administration guide describe the overview per milestone in both languages")
     void theOverviewIsDescribedPerMilestone() {
         assertThat(Repository.read("README.md")).contains("release readiness for each milestone",
                 "Project overview with milestone progress");
@@ -104,7 +104,7 @@ class MilestoneTermsDocsTest {
     }
 
     @Test
-    @DisplayName("I0214-01: the check finds a project that owns versions in other words and leaves the other versions alone")
+    @DisplayName("the check finds a project that owns versions in other words and leaves the other versions alone")
     void theCheckFindsTheConceptInOtherWords() {
         for (String sentence : List.of(
                 "Projects own versions and the records associated with them.",
@@ -131,7 +131,7 @@ class MilestoneTermsDocsTest {
     }
 
     @Test
-    @DisplayName("I0214-02: no README and no document of docs/ words the project versions in any form")
+    @DisplayName("no README and no document of docs/ words the project versions in any form")
     void noDocumentWordsTheProjectVersions() {
         for (String document : documents()) {
             assertThat(projectVersionPhrases(Repository.read(document))).as("%s words the project versions", document)
@@ -140,7 +140,7 @@ class MilestoneTermsDocsTest {
     }
 
     @Test
-    @DisplayName("I0214-03: both READMEs show the same console screenshots, each with an alternative text and a caption of the milestone model")
+    @DisplayName("both READMEs show the same console screenshots, each with an alternative text and a caption of the milestone model")
     void theScreenshotsHaveMilestoneTextsInBothLanguages() {
         List<String> english = screenshots("README.md");
         List<String> korean = screenshots("README.ko.md");

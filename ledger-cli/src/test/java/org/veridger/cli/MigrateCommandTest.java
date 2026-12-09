@@ -199,7 +199,7 @@ class MigrateCommandTest {
     }
 
     @Test
-    @DisplayName("I0176-01 migrate gives every milestone carried over with a name the name rule cannot address (over 100 characters, white space at an end) a unique name the rule addresses, prints each rename and audits it under the CLI actor; a second migrate renames nothing")
+    @DisplayName("migrate gives every milestone carried over with a name the name rule cannot address (over 100 characters, white space at an end) a unique name the rule addresses, prints each rename and audits it under the CLI actor; a second migrate renames nothing")
     void migrateRepairsCarriedOverMilestoneNames(Cli cli) {
         assertThat(run(cli, new RecordingOutput(), "migrate").exitCode()).isZero();
         assertThat(run(cli, new RecordingOutput(), "project-add", "legacy", "LEG", "Carried milestones").exitCode()).isZero();

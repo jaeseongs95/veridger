@@ -95,7 +95,7 @@ class PrincipleRulesTest {
     }
 
     @Test
-    @DisplayName("R5-F2 / TXP-002 an assignment of a column to itself (or parameterized col = :p under WHERE col = :p) in the SET clause of a SQL literal is found; a counter, a real update and text outside a literal are not")
+    @DisplayName(" / TXP-002 an assignment of a column to itself (or parameterized col = :p under WHERE col = :p) in the SET clause of a SQL literal is found; a counter, a real update and text outside a literal are not")
     void lockOnlyUpdate() throws IOException {
         source("Planted.java", "class Planted { String a = \"UPDATE defect SET version = version WHERE id = :id\"; }");
         source("PlantedList.java", "class PlantedList { String a = \"UPDATE session_key SET \" + \"revoked_at = :now, note = note WHERE id = :id\"; }");

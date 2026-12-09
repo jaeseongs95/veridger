@@ -40,7 +40,7 @@ public interface IssueMergeGuard {
     boolean guardVerifyCandidate(IssueId id);
 
     /**
-     * Guards that {@code id} is still {@code OPEN} before a reviewer's return is undone (S-0007), as
+     * Guards that {@code id} is still {@code OPEN} before a reviewer's return is undone, as
      * {@link #guardVerifyCandidate} does for the move out of {@code RESOLVED}.
      *
      * @return true when the issue exists and is {@code OPEN}

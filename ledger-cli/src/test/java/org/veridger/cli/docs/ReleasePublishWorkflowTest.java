@@ -10,7 +10,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * D-0026 / T-0039: the workflow that signs the release. It handles the private signing key, so its triggers, its permissions,
+ * / the workflow that signs the release. It handles the private signing key, so its triggers, its permissions,
  * the pinning of its actions, the split of the build from the signing and the handling of the key are tested as text.
  */
 class ReleasePublishWorkflowTest {

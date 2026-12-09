@@ -34,7 +34,7 @@ class ToolsListPayloadBudgetTest {
             "ledger_record_verification", "ledger_verifications", "ledger_verification");
 
     @Test
-    @DisplayName("I0218-01: serialized tools/list payload stays within the measured optimization budget for both the 34-tool cohort and the full 40-tool catalog")
+    @DisplayName("serialized tools/list payload stays within the measured optimization budget for both the 34-tool cohort and the full 40-tool catalog")
     void toolsListPayloadStaysWithinMeasuredBudget(McpSession session, TestReporter reporter) {
         List<Tool> allTools = session.tools();
         List<Tool> cohort34 = allTools.stream().filter(tool -> !ADDED_IN_15_0.contains(tool.name())).toList();
@@ -64,7 +64,7 @@ class ToolsListPayloadBudgetTest {
     }
 
     @Test
-    @DisplayName("I0218-02: primary read responses omit null/empty auxiliary envelope fields and stay compact on seeded data")
+    @DisplayName("primary read responses omit null/empty auxiliary envelope fields and stay compact on seeded data")
     void primaryReadResponsesStayCompactAndOmitNullAuxiliaryFields(McpSession session, Scenario scenario,
             TestReporter reporter) {
         Seed seed = Seed.create(session, scenario);

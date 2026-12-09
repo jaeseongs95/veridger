@@ -102,7 +102,7 @@ class UpdateMigrationCatalogTest {
     }
 
     @Test
-    @DisplayName("I0171-01 the same migration files with a changed grant template plan the database step, the same template does not")
+    @DisplayName("the same migration files with a changed grant template plan the database step, the same template does not")
     void i0171_01_aChangedGrantTemplateAloneRequiresTheDatabaseStep(CapturedOutput output) throws IOException {
         Path installed = installed();
         Path candidate = candidateWithGrants(MORE_GRANTS, FIRST);
@@ -120,7 +120,7 @@ class UpdateMigrationCatalogTest {
     }
 
     @Test
-    @DisplayName("I0171-02 an installed application without a grant template plans the database step; candidate JARs without one or disagreeing about it, and an oversized or doubled template, are refused")
+    @DisplayName("an installed application without a grant template plans the database step; candidate JARs without one or disagreeing about it, and an oversized or doubled template, are refused")
     void i0171_02_theGrantTemplateOfTheCandidateIsRequiredAndAgreed() throws IOException {
         Path installed = installed();
         jar(installed.resolve(DeployLayout.CLI_JAR), Map.of("db/V1__example.sql", FIRST));

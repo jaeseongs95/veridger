@@ -441,7 +441,7 @@ class ReadContractTest {
     }
 
     @Test
-    @DisplayName("I0195-01: ledger_projects with include_milestones gives each milestone its exact open and total counts of issues, specs and tasks and its criteria counts")
+    @DisplayName("ledger_projects with include_milestones gives each milestone its exact open and total counts of issues, specs and tasks and its criteria counts")
     void projectMilestonesCountTheirItemsExactly(McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
         String name = "Counted Scope";
@@ -513,7 +513,7 @@ class ReadContractTest {
                 Args.of().with("project", seed.project()).with("include_milestones", true)), ReadOutputs.ProjectRow.class);
         assertThat(activeOnly.items().getFirst().milestones()).extracting(ReadOutputs.MilestoneSummary::name)
                 .containsExactlyInAnyOrder("M1", activeName);
-        // no item is linked to either milestone yet (the exact counts of linked items: I0195-01)
+        // no item is linked to either milestone yet (the exact counts of linked items:)
         assertThat(activeOnly.items().getFirst().milestones()).allSatisfy(summary -> {
             assertThat(summary.totalIssues()).as(summary.name()).isZero();
             assertThat(summary.totalSpecs()).as(summary.name()).isZero();

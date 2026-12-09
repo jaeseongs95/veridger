@@ -16,12 +16,12 @@ import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
 
-/** REH3-MCP-01: the tools and free-text ids (a task or spec with a mixed-case id, the schemas of the tools). */
+/** the tools and free-text ids (a task or spec with a mixed-case id, the schemas of the tools). */
 @McpServerTest
 class FreeTextIdsTest {
 
     @Test
-    @DisplayName("REH3-MCP-01 no input schema of any tool has a pattern for an id (the id arguments are plain strings)")
+    @DisplayName("no input schema of any tool has a pattern for an id (the id arguments are plain strings)")
     void noSchemaHasAPattern(McpSession session) {
         for (Tool tool : session.tools()) {
             assertThat(session.mapper().writeValueAsString(tool.inputSchema())).as(tool.name()).doesNotContain("\"pattern\"");
@@ -29,7 +29,7 @@ class FreeTextIdsTest {
     }
 
     @Test
-    @DisplayName("REH3-MCP-01 a task and spec with free-text ids are created, read and edited by those ids through the tools; the same id in the other case is NOT_FOUND")
+    @DisplayName("a task and spec with free-text ids are created, read and edited by those ids through the tools; the same id in the other case is NOT_FOUND")
     void aFreeTextIdWorksThroughTheTools(McpSession session, Scenario scenario) {
         String id = scenario.code() + ":A07-a";
         String other = id.toLowerCase(Locale.ROOT);

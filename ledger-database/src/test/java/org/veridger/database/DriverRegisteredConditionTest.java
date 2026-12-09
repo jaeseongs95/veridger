@@ -109,7 +109,7 @@ class DriverRegisteredConditionTest {
     }
 
     @Test
-    @DisplayName("W7-EMB-03: the embedded profile is gone: with that profile active and nothing registered the database is not made, and no case of this class is left over from the profile")
+    @DisplayName("the embedded profile is gone: with that profile active and nothing registered the database is not made, and no case of this class is left over from the profile")
     void theEmbeddedProfileIsGone() {
         runner.withInitializer(context -> context.getEnvironment().addActiveProfile("embedded"))
                 .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean("database"));

@@ -9,7 +9,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * I0114: the text of a GitHub Release is the release note with its relative links fixed to the tag. The script that does it is
+ * the text of a GitHub Release is the release note with its relative links fixed to the tag. The script that does it is
  * tested in Python ({@code .github/scripts/test_release_notes_links.py}); here the workflow that runs it and the format that
  * names the rule are read as text.
  */
@@ -34,7 +34,7 @@ class ReleaseNotesLinksTest {
     }
 
     @Test
-    @DisplayName("I0114-05: the build job, which holds no secret, turns the relative links of the note into links to the tag and hands the text over; the sign job takes it over, requires one file with no relative link left and drafts the release from it, and runs no script")
+    @DisplayName("the build job, which holds no secret, turns the relative links of the note into links to the tag and hands the text over; the sign job takes it over, requires one file with no relative link left and drafts the release from it, and runs no script")
     void theReleaseTextIsMadeWithoutASecretAndUsedBySignJob() {
         String build = job("build");
         String sign = job("sign");
@@ -55,7 +55,7 @@ class ReleaseNotesLinksTest {
     }
 
     @Test
-    @DisplayName("I0114-06: RELEASE_NOTES_FORMAT.md states the rule in both parts: relative links in the note, the command that makes the text of the release, the tag-fixed form blob/<tag>/<path>, how a published release is fixed, and what stays as it is")
+    @DisplayName("RELEASE_NOTES_FORMAT.md states the rule in both parts: relative links in the note, the command that makes the text of the release, the tag-fixed form blob/<tag>/<path>, how a published release is fixed, and what stays as it is")
     void theFormatStatesTheLinkRule() {
         String format = Repository.read("docs/RELEASE_NOTES_FORMAT.md");
         int korean = format.indexOf("\n## 한국어\n");

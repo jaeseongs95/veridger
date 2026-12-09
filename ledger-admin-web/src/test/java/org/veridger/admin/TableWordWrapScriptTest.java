@@ -45,7 +45,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * I0186-03 .. I0186-04: the tables of the admin lists in a real browser engine. A word of a heading or of a cell (letters only,
+ * the tables of the admin lists in a real browser engine. A word of a heading or of a cell (letters only,
  * such as "Registered" or "Communications") is wrapped only between words, never cut inside, at the width of a desktop and of a
  * tablet; on a phone the table scrolls inside its frame instead. A token (an id, an address, a hash) may still break, so that a
  * long one never makes a column overflow. The pages are rendered by the application (MockMvc, an owner session), saved with
@@ -183,7 +183,7 @@ class TableWordWrapScriptTest {
     }
 
     @Test
-    @DisplayName("I0186-03: at 1440 x 900 and 1024 x 768 no word of a heading or a cell of an admin list table is cut inside, no cell content reaches out of its cell, the tables stay inside the page and at 1440 no list table scrolls sideways")
+    @DisplayName("at 1440 x 900 and 1024 x 768 no word of a heading or a cell of an admin list table is cut inside, no cell content reaches out of its cell, the tables stay inside the page and at 1440 no list table scrolls sideways")
     void wordsAreWholeOnDesktopAndTablet() throws Exception {
         Seeded project = project();
         List<String> failures = new ArrayList<>();
@@ -207,7 +207,7 @@ class TableWordWrapScriptTest {
     }
 
     @Test
-    @DisplayName("I0186-04: at 390 x 844 the tables of the admin lists keep their words whole and scroll inside their frame; the page itself is not wider than the screen")
+    @DisplayName("at 390 x 844 the tables of the admin lists keep their words whole and scroll inside their frame; the page itself is not wider than the screen")
     void tablesScrollOnAPhone() throws Exception {
         Seeded project = project();
         List<String> failures = new ArrayList<>();

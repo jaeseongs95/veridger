@@ -308,7 +308,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
-    // I-0109: a Windows home is usually not owned by the account and its folders inherit entries for the system and the
+    // a Windows home is usually not owned by the account and its folders inherit entries for the system and the
     // administrators. The tests below choose by what the file system can say (its attribute views), never by the name of the OS.
 
     @Test
@@ -403,7 +403,7 @@ class OAuthAccessTokenProviderTest {
     }
 
     /**
-     * I-0109: a process that runs elevated owns what it creates as the administrators group, not as its account, and the cache
+     * a process that runs elevated owns what it creates as the administrators group, not as its account, and the cache
      * refuses a folder or file that its account does not own. A test cannot run elevated, so it watches how the protection is
      * used: every path the cache creates must be settled with the owner taken over, never judged with the owner left as it is.
      */
@@ -657,7 +657,7 @@ class OAuthAccessTokenProviderTest {
     }
 
     @Test
-    @DisplayName("I0135-11: a redirect with the right state that carries an error, no code, or an error and a code ends the sign-in and nothing is stored")
+    @DisplayName("a redirect with the right state that carries an error, no code, or an error and a code ends the sign-in and nothing is stored")
     void aCallbackWithAnErrorOrWithoutACodeEndsTheSignInAndNothingIsStored() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
             Path home = profile("bad-callback");
@@ -674,7 +674,7 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
-    // --- I-0135: every address of the metadata is held to the address rule, the redirects and the bodies are bounded, and a
+    // --- every address of the metadata is held to the address rule, the redirects and the bodies are bounded, and a
     // stray request to the loopback address does not end the sign-in ---
 
     private static String protectedResource(String resource, String authorizationServer) {
@@ -709,7 +709,7 @@ class OAuthAccessTokenProviderTest {
     }
 
     @Test
-    @DisplayName("I0135-02: an authorization endpoint that is a file, a share, a script, ftp or plain http of a remote host is unusable metadata, the browser is not opened and nothing is registered")
+    @DisplayName("an authorization endpoint that is a file, a share, a script, ftp or plain http of a remote host is unusable metadata, the browser is not opened and nothing is registered")
     void anAuthorizationEndpointThatBreaksTheAddressRuleIsUnusableMetadata() throws Exception {
         int number = 0;
         for (String endpoint : List.of("file:///C:/Windows/System32/calc.exe", "smb://server/share/authorize",
@@ -731,7 +731,7 @@ class OAuthAccessTokenProviderTest {
     }
 
     @Test
-    @DisplayName("I0135-03: a registration endpoint, a token endpoint or an issuer that is plain http of a remote host is unusable metadata, and nothing is registered or asked for a token")
+    @DisplayName("a registration endpoint, a token endpoint or an issuer that is plain http of a remote host is unusable metadata, and nothing is registered or asked for a token")
     void aRegistrationTokenOrIssuerAddressOfARemoteHostInPlainHttpIsUnusableMetadata() throws Exception {
         String remote = "http://0.0.0.0:9";
         int number = 0;
@@ -759,7 +759,7 @@ class OAuthAccessTokenProviderTest {
     }
 
     @Test
-    @DisplayName("I0135-05: a metadata document behind up to three redirects (of any of the five statuses, relative or loopback addresses) is read, a fourth redirect is not followed")
+    @DisplayName("a metadata document behind up to three redirects (of any of the five statuses, relative or loopback addresses) is read, a fourth redirect is not followed")
     void metadataRedirectsAreFollowedUpToThreeTimes() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
             String origin = server.origin();
@@ -800,7 +800,7 @@ class OAuthAccessTokenProviderTest {
     }
 
     @Test
-    @DisplayName("I0135-06: a metadata redirect to an address that breaks the rule (user information, ftp, a file, plain http of a remote host) or without a target is not followed")
+    @DisplayName("a metadata redirect to an address that breaks the rule (user information, ftp, a file, plain http of a remote host) or without a target is not followed")
     void aMetadataRedirectThatBreaksTheAddressRuleIsNotFollowed() throws Exception {
         int number = 0;
         for (String target : java.util.Arrays.asList("USERINFO", "ftp://127.0.0.1/r1", "file:///C:/Windows/win.ini",
@@ -822,7 +822,7 @@ class OAuthAccessTokenProviderTest {
     }
 
     @Test
-    @DisplayName("I0135-07: a metadata document of exactly 256 KiB is read, one byte more is unusable metadata")
+    @DisplayName("a metadata document of exactly 256 KiB is read, one byte more is unusable metadata")
     void aMetadataDocumentLongerThanTheLimitIsUnusable() throws Exception {
         int limit = 256 * 1024;
         try (StubOAuthServer server = new StubOAuthServer()) {
@@ -856,7 +856,7 @@ class OAuthAccessTokenProviderTest {
     }
 
     @Test
-    @DisplayName("I0135-08: the answer to a client registration of exactly 256 KiB is read, one byte more ends the sign-in before the browser is opened")
+    @DisplayName("the answer to a client registration of exactly 256 KiB is read, one byte more ends the sign-in before the browser is opened")
     void aRegistrationAnswerLongerThanTheLimitEndsTheSignIn() throws Exception {
         int limit = 256 * 1024;
         try (StubOAuthServer server = new StubOAuthServer()) {
@@ -878,7 +878,7 @@ class OAuthAccessTokenProviderTest {
     }
 
     @Test
-    @DisplayName("I0135-09: a redirect to the loopback address with a wrong state, or none, is answered 400 and ignored, and the sign-in finishes with the redirect that carries the right state")
+    @DisplayName("a redirect to the loopback address with a wrong state, or none, is answered 400 and ignored, and the sign-in finishes with the redirect that carries the right state")
     void aRequestWithAWrongOrMissingStateDoesNotEndTheSignIn() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
             server.tokenResponse(200, token("access-one", "refresh-one", 3600));
@@ -901,7 +901,7 @@ class OAuthAccessTokenProviderTest {
     }
 
     @Test
-    @DisplayName("I0135-10: a request of another method than GET, also with the right state, is answered 405 with Allow: GET and ignored")
+    @DisplayName("a request of another method than GET, also with the right state, is answered 405 with Allow: GET and ignored")
     void aRequestOfAnotherMethodIsRefusedAndIgnored() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
             server.tokenResponse(200, token("access-one", "refresh-one", 3600));
@@ -928,7 +928,7 @@ class OAuthAccessTokenProviderTest {
     }
 
     @Test
-    @DisplayName("I0135-12: once the sign-in is decided, a later request with the right state is answered with that result and changes nothing")
+    @DisplayName("once the sign-in is decided, a later request with the right state is answered with that result and changes nothing")
     void aLaterRequestDoesNotChangeTheDecidedResult() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
             server.tokenResponse(200, token("access-one", "refresh-one", 3600));
@@ -963,7 +963,7 @@ class OAuthAccessTokenProviderTest {
     }
 
     @Test
-    @DisplayName("I0135-13: a state that is shorter, longer, empty, differs in its first or last character, or carries an encoded NUL is refused, and the right one is accepted")
+    @DisplayName("a state that is shorter, longer, empty, differs in its first or last character, or carries an encoded NUL is refused, and the right one is accepted")
     void everyStateThatIsNotTheRightOneIsRefused() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
             server.tokenResponse(200, token("access-one", "refresh-one", 3600));
@@ -991,7 +991,7 @@ class OAuthAccessTokenProviderTest {
     }
 
     @Test
-    @DisplayName("I0135-17: the endpoints of the metadata are used in their normal form: an authorization endpoint in upper case with a query is opened in lower case with the query kept")
+    @DisplayName("the endpoints of the metadata are used in their normal form: an authorization endpoint in upper case with a query is opened in lower case with the query kept")
     void anAuthorizationEndpointWithAQueryIsOpenedInItsNormalForm() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
             String origin = server.origin();
@@ -1159,7 +1159,7 @@ class OAuthAccessTokenProviderTest {
     }
 
     @Test
-    @DisplayName("I0137-02: metadata validation rejects plain http loopback targets when https is required and a malformed callback query returns 400")
+    @DisplayName("metadata validation rejects plain http loopback targets when https is required and a malformed callback query returns 400")
     void metadataRejectsLoopbackHttpWhenHttpsRequiredAndMalformedCallbackReturns400() throws Exception {
         for (String loopback : List.of("http://127.0.0.1:8080/x", "http://localhost:8080/x", "http://[::1]:8080/x")) {
             assertThatThrownBy(() -> invokeNormalizeUri(loopback, true)).isInstanceOfSatisfying(FailureException.class,

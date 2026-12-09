@@ -67,7 +67,7 @@ class MilestoneNameRepairServiceTest {
     }
 
     @Test
-    @DisplayName("I0176-02: carried-over names that the name rule cannot address get deterministic unique names, criteria follow, the old names are audited, and the milestones are managed by name afterwards")
+    @DisplayName("carried-over names that the name rule cannot address get deterministic unique names, criteria follow, the old names are audited, and the milestones are managed by name afterwards")
     void carriedOverNamesBecomeAddressable(Scenario s) {
         String project = s.projectId();
         MilestoneService service = s.bean(MilestoneService.class);
@@ -130,7 +130,7 @@ class MilestoneNameRepairServiceTest {
     }
 
     @Test
-    @DisplayName("I0176-03: the name is stripped and cut by code points, blank becomes the fallback, and the lowest free suffix keeps it unique within the limit")
+    @DisplayName("the name is stripped and cut by code points, blank becomes the fallback, and the lowest free suffix keeps it unique within the limit")
     void namesAreNormalisedByTheRule() {
         assertThat(MilestoneNameRepairService.normalized(" \t ")).isEqualTo("milestone");
         assertThat(MilestoneNameRepairService.normalized(" 1.0\n")).isEqualTo("1.0");
@@ -148,7 +148,7 @@ class MilestoneNameRepairServiceTest {
     }
 
     @Test
-    @DisplayName("I0176-06: the repair of two projects and an owner command that pins the second project and then takes the counter of the audit trail both complete: the repair pins every project before it takes the counter, so the two never wait for each other")
+    @DisplayName("the repair of two projects and an owner command that pins the second project and then takes the counter of the audit trail both complete: the repair pins every project before it takes the counter, so the two never wait for each other")
     void repairTakesTheLocksInTheOrderOfTheOwnerCommands(Scenario s)
             throws InterruptedException, ExecutionException, TimeoutException {
         List<String> projects = List.of(s.otherProject(), s.otherProject()).stream().sorted().toList();

@@ -283,7 +283,7 @@ class BatchLockPlannerEdgeTest {
     }
 
     @Test
-    @DisplayName("I0183-01: a batch rename by the milestone id to a name with Unicode white space around it stores the stripped name, which its criterion then reads, and pins no criterion (a criterion keeps only the milestone id); a change by the name with such white space finds the milestone by the stripped name")
+    @DisplayName("a batch rename by the milestone id to a name with Unicode white space around it stores the stripped name, which its criterion then reads, and pins no criterion (a criterion keeps only the milestone id); a change by the name with such white space finds the milestone by the stripped name")
     void renameWithUnicodeWhiteSpaceRenamesTheMilestoneWithoutPinningItsCriteria(Scenario s) {
         s.grant(Scenario.AUTHOR, s.projectId(), "milestone_update");
         SaveResult crit = s.newCriterion("ws-1", "M-WS", "C1");

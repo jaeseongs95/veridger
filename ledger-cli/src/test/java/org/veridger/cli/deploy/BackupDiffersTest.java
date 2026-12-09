@@ -17,7 +17,7 @@ import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 
 /**
- * REH2-INS-02 at the level of the writer, on any file system: a file this command did not render and a backup with other bytes. The writer that
+ * at the level of the writer, on any file system: a file this command did not render and a backup with other bytes. The writer that
  * {@code prepare-host} uses ({@link DeployFiles#writeIntoHost}) lets the refusal reach the command, which reports every failure
  * of the host with {@link HostFiles#failure}: HOST_FAILED naming both files, never the raw
  * {@code FileAlreadyExistsException}.
@@ -36,7 +36,7 @@ class BackupDiffersTest {
     private final ServicePlatform linux = DeployTestBeans.platforms().of(DeployLayout.Platform.LINUX);
 
     @Test
-    @DisplayName("REH2-INS-02 a file that this command did not render and a backup with other bytes: BackupDiffersException naming both files, nothing of either changed; prepare-host reports it as HOST_FAILED naming both files, not as FileAlreadyExistsException")
+    @DisplayName("a file that this command did not render and a backup with other bytes: BackupDiffersException naming both files, nothing of either changed; prepare-host reports it as HOST_FAILED naming both files, not as FileAlreadyExistsException")
     void otherBytesAreRefused() throws IOException {
         Path unit = tmp.resolve("etc/systemd/system/veridger.service");
         Path backup = unit.resolveSibling("veridger.service" + DeployFiles.BACKUP_SUFFIX);

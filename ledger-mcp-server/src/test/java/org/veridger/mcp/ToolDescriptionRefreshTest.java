@@ -26,7 +26,7 @@ import org.veridger.mcp.support.McpSession;
 import org.veridger.testing.TestOwners;
 
 /**
- * S-0010, criterion 4: {@code ToolCatalog.refreshIfChanged} used to switch only the input schema of a tool it already
+ *, criterion 4: {@code ToolCatalog.refreshIfChanged} used to switch only the input schema of a tool it already
  * registered, so a description that changed (the version marker included) stayed as it was registered. Here the marker of
  * one tool changes while the server runs, then the common codes change; the registration that follows has to show the new
  * description of that tool and leave the descriptions of the others as they are.
@@ -74,7 +74,7 @@ class ToolDescriptionRefreshTest {
     }
 
     @Test
-    @DisplayName("S0010-07: a registration again replaces the description of a tool whose marker moved, and keeps the others")
+    @DisplayName("a registration again replaces the description of a tool whose marker moved, and keeps the others")
     void aRefreshShowsTheNewDescription(McpSession session, ApplicationContext context) {
         Map<String, String> before = descriptions(session.tools());
         context.getBean(Declared.class).declare("0.0.1-moved");

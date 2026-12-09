@@ -19,7 +19,7 @@ class WindowsEffectiveRightsTest {
     private static final String TRUSTEE_W = "https://learn.microsoft.com/en-us/windows/win32/api/accctrl/ns-accctrl-trustee_w";
 
     @Test
-    @DisplayName("I0129-18: the layout of TRUSTEE_W is 32 bytes with 64-bit pointers and 20 bytes with 32-bit pointers, and ptstrName follows the padding")
+    @DisplayName("the layout of TRUSTEE_W is 32 bytes with 64-bit pointers and 20 bytes with 32-bit pointers, and ptstrName follows the padding")
     void trusteeLayoutHasTheSizeOfTheWindowsStructure() {
         // TRUSTEE_W (see TRUSTEE_W): PTRUSTEE_W pMultipleTrustee, three int enumerations, LPWSTR ptstrName, in this order.
         // 64-bit pointers: pMultipleTrustee 0..8, the ints at 8, 12 and 16 (to 20), 4 bytes of padding up to the 8-byte alignment of
@@ -39,7 +39,7 @@ class WindowsEffectiveRightsTest {
     }
 
     @Test
-    @DisplayName("I0129-19: the buffer allocated for a TRUSTEE_W has the size of the structure, starts at an address aligned for a pointer and is zeroed")
+    @DisplayName("the buffer allocated for a TRUSTEE_W has the size of the structure, starts at an address aligned for a pointer and is zeroed")
     void trusteeBufferIsSizedAndAligned() {
         TrusteeW trustee = new TrusteeW();
         Pointer pointer = trustee.getPointer();

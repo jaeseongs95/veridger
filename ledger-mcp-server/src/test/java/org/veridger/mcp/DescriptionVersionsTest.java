@@ -18,7 +18,7 @@ import org.veridger.mcp.catalog.DescriptionVersions;
 import org.veridger.mcp.support.ToolNames;
 
 /**
- * S-0010 and the description gate: the marker {@code [Veridger <version>]} in front of every tool description is the version of
+ * and the description gate: the marker {@code [Veridger <version>]} in front of every tool description is the version of
  * the server, so a release that only moves the version of the build changes no line of the message bundles and fails no test
  * of the descriptions. The review of the descriptions is held by the SHA-256 fingerprints alone
  * ({@link ToolDescriptionFingerprintsTest}); the per-tool version declaration that a release used to move by hand for every tool
@@ -42,7 +42,7 @@ class DescriptionVersionsTest {
     }
 
     @Test
-    @DisplayName("S0010-03: the marker is the product and the version of the server in brackets in front of the description")
+    @DisplayName("the marker is the product and the version of the server in brackets in front of the description")
     void theMarkerStandsInFrontOfTheDescription() {
         DescriptionVersions versions = versionsOf("11.1.0");
 
@@ -52,7 +52,7 @@ class DescriptionVersionsTest {
     }
 
     @Test
-    @DisplayName("I0191-01: no message bundle declares a version of a tool description, so a release moves no line per tool")
+    @DisplayName("no message bundle declares a version of a tool description, so a release moves no line per tool")
     void noBundleDeclaresAPerToolVersion() throws IOException {
         for (String path : List.of("/messages/mcp.properties", "/messages/mcp_ko.properties")) {
             assertThat(bundle(path).keySet()).as(path).noneMatch(key -> key.endsWith(RETIRED_VERSION_KEY_SUFFIX));
@@ -61,7 +61,7 @@ class DescriptionVersionsTest {
 
     @ParameterizedTest(name = "server version {0}")
     @ValueSource(strings = {"14.0.0", "14.0.1", "15.0.0-rc.1"})
-    @DisplayName("I0191-02: the marker of every tool follows the version of the server alone, whatever the version is")
+    @DisplayName("the marker of every tool follows the version of the server alone, whatever the version is")
     void everyToolShowsTheVersionOfTheServer(String serverVersion) {
         DescriptionVersions versions = versionsOf(serverVersion);
 

@@ -448,7 +448,7 @@ public class DetailService {
 
     /**
      * The digest of each id, read by id: the newest five rows of an id are five rows of the index on the entity and its id,
-     * while one read for all the ids has to read the whole history of every one of them (measured for T-0015).
+     * while one read for all the ids has to read the whole history of every one of them.
      */
     private Map<String, HistoryDigest> recentDigests(HistoryEntity entity, List<String> rawIds) {
         Map<String, HistoryDigest> out = new HashMap<>();

@@ -313,7 +313,7 @@ class DeployRendererTest {
 
     // ---- INS-030 ----
 
-    /** The two properties of a Linux host that the post-processor supplies (R9-D0089): the tool then reads /etc/<name>. */
+    /** The two properties of a Linux host that the post-processor supplies: the tool then reads /etc/<name>. */
     private static String linuxHost(String placeholder) {
         Object value = HostDefaults.settingsPlaceholders(org.veridger.files.FileKind.POSIX).get(placeholder);
         return value == null ? null : value.toString();

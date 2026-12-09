@@ -67,7 +67,7 @@ import org.springframework.transaction.annotation.Transactional;
  * same pass.</li>
  * <li>Copy pass: the tables are written in the order of {@link LegacyTable} (defects with the merge target first), the
  * rows through the repository of the new schema; then the owner of each history row is stored where it is certain
- * ({@link LegacyTargetRepository#fillHistoryOwners}, T0013B-09), so the imported database is in the state a migrated one is in;
+ * ({@link LegacyTargetRepository#fillHistoryOwners}), so the imported database is in the state a migrated one is in;
  * the counters of the new schema continue after the highest legacy ids (MIG-007); the code revision is bumped so a running server reloads the common codes; the grants are copied without a
  * session key (the owner registers the key of each session, then the grant works).</li>
  * <li>Comparison: per table the number of rows and the SHA-256 digest of the canonical rows of the legacy side (as mapped)
@@ -265,7 +265,7 @@ public class LegacyImportService {
         for (LegacyTable table : LegacyTable.values()) {
             List<LegacyRow> defects = new ArrayList<>();
             // the ids of a task or a condition that were seen, by their upper-case key: a second id with the same key differs
-            // from the first only in case, and the new schema refuses that (its key column is UNIQUE, REH3-IMP-02)
+            // from the first only in case, and the new schema refuses that (its key column is UNIQUE)
             Map<String, String> idsByKey = new HashMap<>();
             // the deliverable unique keys (target_entity, target_id, kind, deliverable_ref, location_key) that were seen:
             // report duplicates cleanly in validation instead of failing raw on INSERT

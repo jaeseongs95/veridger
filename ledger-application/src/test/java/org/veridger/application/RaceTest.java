@@ -349,7 +349,7 @@ class RaceTest {
     }
 
     @Test
-    @DisplayName("REM-001 (D-0050): linking a free-text task across a concurrent uncommitted move to another project re-authorizes after the move and fails SESSION_NOT_GRANTED")
+    @DisplayName("REM-001: linking a free-text task across a concurrent uncommitted move to another project re-authorizes after the move and fails SESSION_NOT_GRANTED")
     void rem001_linkWaitsAndRechecksMovedProject(Scenario s) throws Exception {
         String p2 = s.otherProject();
         String mover = s.actorWith("issue", "task");
@@ -384,7 +384,7 @@ class RaceTest {
     }
 
     @RepeatedTest(5)
-    @DisplayName("REM-005 (D-0024 / BLOCKING-L2): concurrent mutual merges A->B and B->A never both succeed and never create a cycle")
+    @DisplayName("REM-005: concurrent mutual merges A->B and B->A never both succeed and never create a cycle")
     void rem005_mutualMergeSerializesWithoutCycle(Scenario s) {
         SaveResult a = s.newIssue("cycle-a");
         SaveResult b = s.newIssue("cycle-b");
@@ -405,7 +405,7 @@ class RaceTest {
     }
 
     @Test
-    @DisplayName("REM-005 (D-0024 / BLOCKING-L2): an uncommitted A->B merge holds B so a concurrent B->A waits and fails MERGE_TARGET_INVALID")
+    @DisplayName("REM-005: an uncommitted A->B merge holds B so a concurrent B->A waits and fails MERGE_TARGET_INVALID")
     void rem005_uncommittedMutualMergeIsSerialized(Scenario s) throws Exception {
         SaveResult a = s.newIssue("skew-a");
         SaveResult b = s.newIssue("skew-b");
@@ -433,7 +433,7 @@ class RaceTest {
     }
 
     @Test
-    @DisplayName("REM-005 (D-0024 / BLOCKING-L2): merging A into B across a concurrent B->VERIFIED transition cannot leave A merged into a VERIFIED issue without B seeing A")
+    @DisplayName("REM-005: merging A into B across a concurrent B->VERIFIED transition cannot leave A merged into a VERIFIED issue without B seeing A")
     void rem005_mergeIntoConcurrentVerify(Scenario s) throws Exception {
         SaveResult a = s.newIssue("src");
         s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(), a.id(),
@@ -496,7 +496,7 @@ class RaceTest {
     }
 
     @Test
-    @DisplayName("R2-BLOCKING-3: record_deliverable on a spec or task across a concurrent uncommitted move to another project re-authorizes after the move and fails SESSION_NOT_GRANTED")
+    @DisplayName("record_deliverable on a spec or task across a concurrent uncommitted move to another project re-authorizes after the move and fails SESSION_NOT_GRANTED")
     void r2Blocking3_recordDeliverableWaitsAndRechecksMovedProject(Scenario s) throws Exception {
         String p2 = s.otherProject();
         s.bean(org.veridger.application.admin.MilestoneService.class).add(p2, "m1", null);
@@ -555,7 +555,7 @@ class RaceTest {
     }
 
     @Test
-    @DisplayName("R3-F1: save edit on spec, task, or criterion across a concurrent uncommitted move re-authorizes after the move and fails SESSION_NOT_GRANTED")
+    @DisplayName("save edit on spec, task, or criterion across a concurrent uncommitted move re-authorizes after the move and fails SESSION_NOT_GRANTED")
     void r3F1_saveEditWaitsAndRechecksMovedProject(Scenario s) throws Exception {
         String p2 = s.otherProject();
         s.bean(org.veridger.application.admin.MilestoneService.class).add(p2, "m1", null);
@@ -631,7 +631,7 @@ class RaceTest {
     }
 
     @Test
-    @DisplayName("R4-F1 (a): concurrent 2-node spec cycle A->B vs B->A serializes on project lock and never commits a cycle")
+    @DisplayName("(a): concurrent 2-node spec cycle A->B vs B->A serializes on project lock and never commits a cycle")
     void r4F1_concurrentTwoNodeSpecCycleIsPrevented(Scenario s) throws Exception {
         // Deterministic held transaction: Tx1 sets A.parent = B (uncommitted), Tx2 sets B.parent = A -> waits and fails VALIDATION_FAILED
         SaveResult aHeld = s.newSpec("held-a");
@@ -673,7 +673,7 @@ class RaceTest {
     }
 
     @Test
-    @DisplayName("R4-F1 (b): concurrent 3-node spec cycle A->B, B->C, C->A never commits a cycle")
+    @DisplayName("(b): concurrent 3-node spec cycle A->B, B->C, C->A never commits a cycle")
     void r4F1_concurrentThreeNodeSpecCycleIsPrevented(Scenario s) {
         for (int round = 0; round < 10; round++) {
             SaveResult a = s.newSpec("r3-a-" + round);
@@ -696,7 +696,7 @@ class RaceTest {
     }
 
     @Test
-    @DisplayName("R4-F1 (c): concurrent spec project move A(P1->P2) and attaching child B(P1, parent=A) serializes without cross-project parent")
+    @DisplayName("(c): concurrent spec project move A(P1->P2) and attaching child B(P1, parent=A) serializes without cross-project parent")
     void r4F1_concurrentSpecMoveAndAttachChildIsSerialized(Scenario s) throws Exception {
         String p2 = s.otherProject();
         String mover = s.actorWith("spec");
@@ -755,7 +755,7 @@ class RaceTest {
     }
 
     @Test
-    @DisplayName("R5-F1: same-author concurrent move (high->low project) and edit/link/deliverable/correct never deadlock on session_grant")
+    @DisplayName("same-author concurrent move (high->low project) and edit/link/deliverable/correct never deadlock on session_grant")
     void r5F1_sameAuthorConcurrentMoveAndWriteBetweenTwoProjectsNeverDeadlocks(Scenario s) {
         String p1 = s.projectId();
         String p2 = s.otherProject();
@@ -810,7 +810,7 @@ class RaceTest {
     }
 
     @Test
-    @DisplayName("R6-F1: multi-op batch (reverse project/entity/counter order) concurrent with single writes and grant revocation never deadlocks")
+    @DisplayName("multi-op batch (reverse project/entity/counter order) concurrent with single writes and grant revocation never deadlocks")
     void r6F1_batchConcurrentWithSingleWritesAndGrantRevocationNeverDeadlocks(Scenario s) {
         String p1 = s.projectId();
         String p2 = s.otherProject();
@@ -894,7 +894,7 @@ class RaceTest {
     }
 
     @Test
-    @DisplayName("R6-F2: concurrent spec project move past hierarchy pin returns sealed CONCURRENT_MODIFICATION before stale grant check")
+    @DisplayName("concurrent spec project move past hierarchy pin returns sealed CONCURRENT_MODIFICATION before stale grant check")
     void r6F2_specHierarchyPinRaceReturnsSealedConcurrentModificationBeforeStaleGrantCheck(Scenario s) throws Exception {
         String p1 = s.projectId();
         String p2 = s.otherProject();

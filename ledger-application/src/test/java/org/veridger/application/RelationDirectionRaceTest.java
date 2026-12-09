@@ -23,7 +23,7 @@ import org.veridger.testing.TestOwners;
 import org.veridger.testing.database.LockWaits;
 
 /**
- * R9-D0083: the direction of a relation kind is changed while a relation of that kind is written. The two meet
+ * the direction of a relation kind is changed while a relation of that kind is written. The two meet
  * deterministically, with the lock of the database and not the clock: a second connection holds the counter
  * {@code HISTORY}, the relation is written (its row is inserted, its history row waits for the counter), the change of the
  * direction is started, and the second connection commits. Whichever of the two the database lets go first, the relation that
@@ -37,7 +37,7 @@ class RelationDirectionRaceTest {
     }
 
     @Test
-    @DisplayName("R9-D0083: a relation written while the direction of its kind is changed is never stored under the other direction")
+    @DisplayName("a relation written while the direction of its kind is changed is never stored under the other direction")
     void aRelationIsNeverStoredUnderTheOtherDirection(Scenario s) throws Exception {
         String kind = "RACE_" + s.code();
         CommonCodeService codes = s.bean(CommonCodeService.class);

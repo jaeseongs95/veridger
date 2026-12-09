@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * I0129: {@link Main} starts the hook from the pre-generated AOT initializer that the packaged jar carries, found by the class
+ * {@link Main} starts the hook from the pre-generated AOT initializer that the packaged jar carries, found by the class
  * loader that it is given, through the initializer type of Spring (no cast of its own). The generated class exists only in the
  * packaged jar, so the test compiles a stand-in of that name into a folder and loads it from there.
  */
@@ -41,7 +41,7 @@ class AotInitializerTest {
     }
 
     @Test
-    @DisplayName("I0129-11: with the generated initializer in the class loader, the hook starts from it, runs its ApplicationRunner with the arguments, exits with the code that the context gives, and closes the context")
+    @DisplayName("with the generated initializer in the class loader, the hook starts from it, runs its ApplicationRunner with the arguments, exits with the code that the context gives, and closes the context")
     void startsFromTheGeneratedInitializer(@TempDir Path folder) throws Exception {
         String source = """
                 package org.veridger.hook;
@@ -82,7 +82,7 @@ class AotInitializerTest {
     }
 
     @Test
-    @DisplayName("I0129-12: a class of that name that is not an application context initializer is refused")
+    @DisplayName("a class of that name that is not an application context initializer is refused")
     void refusesAClassThatIsNotAnInitializer(@TempDir Path folder) throws Exception {
         String source = """
                 package org.veridger.hook;

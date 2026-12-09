@@ -94,7 +94,7 @@ class McpCheckCommandUnitTest {
     }
 
     @Test
-    @DisplayName("I0135-14: resolveEndpoint takes https of any host and http of a loopback host only, and refuses http of every other host")
+    @DisplayName("resolveEndpoint takes https of any host and http of a loopback host only, and refuses http of every other host")
     void plainHttpIsForALoopbackHostOnly() {
         McpCheckCommand cmd = command("tok", new ArrayList<>());
 
@@ -111,7 +111,7 @@ class McpCheckCommandUnitTest {
     }
 
     @Test
-    @DisplayName("I0135-15: mcp-check with plain http of a remote host stops with INVALID_OPTION_VALUE before the token is read, the OAuth sign-in starts or anything is printed")
+    @DisplayName("mcp-check with plain http of a remote host stops with INVALID_OPTION_VALUE before the token is read, the OAuth sign-in starts or anything is printed")
     void aRemotePlainHttpAddressStopsTheCommandFirst() {
         List<String> lines = new ArrayList<>();
         McpCheckCommand withoutToken = command("   ", lines);

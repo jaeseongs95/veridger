@@ -9,7 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * What the admin web calls to change the state of an issue, specification, task or criterion (S-0008): the console
+ * What the admin web calls to change the state of an issue, specification, task or criterion: the console
  * exception of the ledger write workflow, which the admin does not reach directly.
  */
 @Service

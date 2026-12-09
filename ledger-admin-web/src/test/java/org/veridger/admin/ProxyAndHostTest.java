@@ -126,7 +126,7 @@ class ProxyAndHostTest {
     }
 
     @Test
-    @DisplayName("ADM-079 (D-0059): the names that the forwarded host and port were moved to are not believed either: an unlisted Host with a listed X-Ledger-Ignored-Forwarded-Host (and -Port) is refused with 403 DNS_REBINDING_BLOCKED, as a script of a rebound page could send it from the machine of the proxy")
+    @DisplayName("ADM-079: the names that the forwarded host and port were moved to are not believed either: an unlisted Host with a listed X-Ledger-Ignored-Forwarded-Host (and -Port) is refused with 403 DNS_REBINDING_BLOCKED, as a script of a rebound page could send it from the machine of the proxy")
     void adm051_theRenamedForwardedHeadersAreNotBelieved() {
         RealHttp http = new RealHttp(port);
 

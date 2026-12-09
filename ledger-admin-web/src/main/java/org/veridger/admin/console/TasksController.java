@@ -75,7 +75,7 @@ public class TasksController {
         return "task";
     }
 
-    /** The owner moves the task to another state (S-0008); a refusal shows the page again with the reason. */
+    /** The owner moves the task to another state; a refusal shows the page again with the reason. */
     @PostMapping("/tasks/status")
     String taskStatus(@RequestParam("id") String id, @RequestParam(required = false) Long version,
             @RequestParam(required = false) String to, @RequestParam(required = false) String reason,
@@ -117,7 +117,7 @@ public class TasksController {
         return "criterion";
     }
 
-    /** The owner moves the release gate to another state (S-0008); a refusal shows the page again with the reason. */
+    /** The owner moves the release gate to another state; a refusal shows the page again with the reason. */
     @PostMapping("/criteria/status")
     String criterionStatus(@RequestParam("id") String id, @RequestParam(required = false) Long version,
             @RequestParam(required = false) String to, @RequestParam(required = false) String reason,

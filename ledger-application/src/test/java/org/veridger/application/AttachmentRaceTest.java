@@ -292,10 +292,10 @@ class AttachmentRaceTest {
         }
     }
 
-    // ------------------------------------------------------------------------------------------------ R4-F3
+    // ------------------------------------------------------------------------------------------------
 
     @Test
-    @DisplayName("R4-F3 (a): concurrent artifact_begin with the same (owner, operationKey) and identical files replays idempotently without INTEGRITY_VIOLATION")
+    @DisplayName("(a): concurrent artifact_begin with the same (owner, operationKey) and identical files replays idempotently without INTEGRITY_VIOLATION")
     void r4F3_concurrentBeginSameOperationKeyIdempotent(Scenario s) {
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         for (int round = 0; round < ROUNDS; round++) {
@@ -320,7 +320,7 @@ class AttachmentRaceTest {
     }
 
     @Test
-    @DisplayName("R4-F3 (b): concurrent artifact_begin with the same (owner, operationKey) and different files fails ARTIFACT_OPERATION_CONFLICT, never INTEGRITY_VIOLATION")
+    @DisplayName("(b): concurrent artifact_begin with the same (owner, operationKey) and different files fails ARTIFACT_OPERATION_CONFLICT, never INTEGRITY_VIOLATION")
     void r4F3_concurrentBeginSameOperationKeyDifferentFilesConflicts(Scenario s) {
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         for (int round = 0; round < ROUNDS; round++) {
@@ -341,7 +341,7 @@ class AttachmentRaceTest {
     }
 
     @Test
-    @DisplayName("R4-F3 (c): concurrent artifact_begin burst enforces max-open-per-owner and staging-budget-bytes quotas without overshooting")
+    @DisplayName("(c): concurrent artifact_begin burst enforces max-open-per-owner and staging-budget-bytes quotas without overshooting")
     void r4F3_concurrentBeginRespectsQuotaLimits(Scenario s) {
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         UploadStagingRepository uploads = s.bean(UploadStagingRepository.class);

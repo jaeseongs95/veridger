@@ -54,7 +54,7 @@ import tools.jackson.databind.JsonNode;
 import org.veridger.testing.ChildEnvironment;
 
 /**
- * The resident program and its light client as processes (D-0096, user decision of 2026-11-22): what the hosts get when they run
+ * The resident program and its light client as processes: what the hosts get when they run
  * {@code ledger-client-hook.jar}. Every test has its own home folder, key folder and resident program, and ends the program with
  * the workspace.
  */
@@ -96,7 +96,7 @@ class ResidentProgramTest {
         return lib;
     }
 
-    // ---- R9-D0096-D: the light client loads java.base only ----
+    // ---- the light client loads java.base only ----
 
     private static final Pattern CLASS_LOAD = Pattern.compile("^\\[[^\\]]*\\]\\[[^\\]]*\\]\\[[^\\]]*\\] (\\S+) source: (.*)$");
     private static final Pattern FORBIDDEN_CLASS = Pattern.compile("org\\.springframework\\.|tools\\.jackson\\.|com\\.fasterxml\\."
@@ -109,7 +109,7 @@ class ResidentProgramTest {
     private static final Set<String> JDK_MODULES = Set.of("jrt:/java.base", "jrt:/jdk.net", "jrt:/java.logging");
 
     @Test
-    @DisplayName("R9-D0096-D the light client of a call loads no class of Spring, Jackson, SLF4J or Logback, no class of a JDK module beyond java.base, and from its jar only its own classes and the file protection of ledger-files (fails the test, not a time)")
+    @DisplayName("the light client of a call loads no class of Spring, Jackson, SLF4J or Logback, no class of a JDK module beyond java.base, and from its jar only its own classes and the file protection of ledger-files (fails the test, not a time)")
     void theLightClientLoadsOnlyJavaBase(HookJar jar, TestWorkspace workspace) throws IOException {
         jar.prepareResident();
         answered(jar);
@@ -152,10 +152,10 @@ class ResidentProgramTest {
         assertThat(problems).isEmpty();
     }
 
-    // ---- R9-D0096-I: the resident program outlives the call ----
+    // ---- the resident program outlives the call ----
 
     @Test
-    @DisplayName("R9-D0096-I the light client that starts the resident program (the word start: the start path of a call, without the deadline of a call) ends its standard output and error pipes when it ends, while the program it started runs on (the program does not hold them), and that program answers the next calls")
+    @DisplayName("the light client that starts the resident program (the word start: the start path of a call, without the deadline of a call) ends its standard output and error pipes when it ends, while the program it started runs on (the program does not hold them), and that program answers the next calls")
     void theResidentProgramOutlivesTheCallAndDoesNotHoldItsPipes(HookJar jar, TestWorkspace workspace) throws Exception {
         // real pipes, not files: a program that kept a handle of the pipe would keep the host waiting for the end of the stream
         Path cwd = Files.createTempDirectory(workspace.work(), "pipes");
@@ -193,7 +193,7 @@ class ResidentProgramTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-I when an enclosing caller (PowerShell on a host with ACLs, a Java relay elsewhere) invokes the light client via pipes and the client starts the resident program (the start path: the word start, changed in 15.0.0 from a host call so that no deadline of a host call decides the case), the program does not inherit and hold the enclosing caller's stdout/stderr pipes open: the pipes of the relay end, the program runs on and answers the next call")
+    @DisplayName("when an enclosing caller (PowerShell on a host with ACLs, a Java relay elsewhere) invokes the light client via pipes and the client starts the resident program (the start path: the word start, changed in 15.0.0 from a host call so that no deadline of a host call decides the case), the program does not inherit and hold the enclosing caller's stdout/stderr pipes open: the pipes of the relay end, the program runs on and answers the next call")
     void theResidentProgramDoesNotHoldAnEnclosingCallersPipe(HookJar jar, TestWorkspace workspace) throws Exception {
         Path cwd = Files.createTempDirectory(workspace.work(), "relay-pipes");
         ProcessBuilder target = jar.builder(HookJar.JAVA, List.of(), Map.of(), cwd, "start");
@@ -263,7 +263,7 @@ class ResidentProgramTest {
         return command;
     }
 
-    // ---- R9-D0096-J: stale and foreign address files ----
+    // ---- stale and foreign address files ----
 
     /** (name, the text of the address file) written before the first call, given the home and the key folder of the test. */
     interface StaleFile {
@@ -291,7 +291,7 @@ class ResidentProgramTest {
 
     @ParameterizedTest
     @MethodSource("staleFiles")
-    @DisplayName("R9-D0096-J a stale address file (garbage, cut, a dead pid, a reused pid) is no address: the client (the word start, the start path of a call) starts a resident program, a call is answered by it, the file is replaced, and the process of a reused pid is left alone")
+    @DisplayName("a stale address file (garbage, cut, a dead pid, a reused pid) is no address: the client (the word start, the start path of a call) starts a resident program, a call is answered by it, the file is replaced, and the process of a reused pid is left alone")
     void staleAddressFilesAreIgnored(StaleFile stale, HookJar jar) throws Exception {
         StateFolder state = stateOf(jar);
         Files.createDirectories(state.directory());
@@ -307,7 +307,7 @@ class ResidentProgramTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-J a resident program that is killed (no chance to remove its address file) leaves a stale file: the client (the word start, the start path of a call) finds the pid dead and starts a new program, and the next call is answered by it")
+    @DisplayName("a resident program that is killed (no chance to remove its address file) leaves a stale file: the client (the word start, the start path of a call) finds the pid dead and starts a new program, and the next call is answered by it")
     void aKilledResidentProgramIsReplaced(HookJar jar) throws Exception {
         jar.prepareResident();
         answered(jar);
@@ -322,10 +322,10 @@ class ResidentProgramTest {
         assertThat(theResident(jar).pid()).isNotEqualTo(killed.pid());
     }
 
-    // ---- R9-D0096-K: another build is replaced ----
+    // ---- another build is replaced ----
 
     @Test
-    @DisplayName("R9-D0096-K a client whose resident program file is another build (a plugin that was updated) replaces the running program (the word start, the start path of a call): the old one ends, a new one answers, only one runs, and the copy of the old build is removed")
+    @DisplayName("a client whose resident program file is another build (a plugin that was updated) replaces the running program (the word start, the start path of a call): the old one ends, a new one answers, only one runs, and the copy of the old build is removed")
     void anotherBuildReplacesTheRunningProgram(HookJar original, TestWorkspace workspace) throws Exception {
         Path lib = pluginCopy(workspace);
         HookJar jar = original.using(lib.resolve("ledger-client-hook.jar"));
@@ -350,7 +350,7 @@ class ResidentProgramTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-K a program of another build that does not answer (a stale file that names a live process) is ended by the client that replaces it (the word start, the start path of a call), and only that process; a call is then answered by the new program")
+    @DisplayName("a program of another build that does not answer (a stale file that names a live process) is ended by the client that replaces it (the word start, the start path of a call), and only that process; a call is then answered by the new program")
     void aProgramOfAnotherBuildThatDoesNotAnswerIsEnded(HookJar jar) throws Exception {
         Process impostor = new ProcessBuilder(HookJar.JAVA.toString(), "-XX:+UseSerialGC", "-cp", System.getProperty("java.class.path"),
                 "org.veridger.hook.Sleeper").redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
@@ -372,10 +372,10 @@ class ResidentProgramTest {
         }
     }
 
-    // ---- R9-D0096-L: the plugin folder is not locked ----
+    // ---- the plugin folder is not locked ----
 
     @Test
-    @DisplayName("R9-D0096-L the running resident program does not hold the jars of the plugin folder: both can be overwritten and deleted, with the folder, while it runs (an update or an uninstall is never blocked)")
+    @DisplayName("the running resident program does not hold the jars of the plugin folder: both can be overwritten and deleted, with the folder, while it runs (an update or an uninstall is never blocked)")
     void thePluginFolderIsNotLocked(HookJar original, TestWorkspace workspace) throws Exception {
         Path lib = pluginCopy(workspace);
         HookJar jar = original.using(lib.resolve("ledger-client-hook.jar"));
@@ -393,7 +393,7 @@ class ResidentProgramTest {
         assertThat(Residents.isLive(resident)).as("the program runs from its own copy").isTrue();
     }
 
-    // ---- R9-D0096-M: only the owner can call the program ----
+    // ---- only the owner can call the program ----
 
     private static HttpResponse<byte[]> post(ResidentAddress address, String path, String user, String secret, byte[] body)
             throws Exception {
@@ -406,7 +406,7 @@ class ResidentProgramTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-M a request without the secret, with a wrong one, with a secret of another start, as another user, or to /stop is refused with 401 and reaches the hook (no key is made, the program keeps running); the secret never appears in the log file or in any output")
+    @DisplayName("a request without the secret, with a wrong one, with a secret of another start, as another user, or to /stop is refused with 401 and reaches the hook (no key is made, the program keeps running); the secret never appears in the log file or in any output")
     void onlyTheOwnerCanCallTheProgram(HookJar jar) throws Exception {
         jar.prepareResident();
         Run first = jar.run(new byte[0], "codex");
@@ -452,7 +452,7 @@ class ResidentProgramTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-M a request that declares a body beyond the limit is refused with 413 before the body is read, and a call with a body that is no call is refused with 400; the program goes on")
+    @DisplayName("a request that declares a body beyond the limit is refused with 413 before the body is read, and a call with a body that is no call is refused with 400; the program goes on")
     void oversizedAndMalformedRequestsAreRefused(HookJar jar) throws Exception {
         jar.prepareResident();
         jar.run(new byte[0], "codex");
@@ -473,10 +473,10 @@ class ResidentProgramTest {
         answered(jar);
     }
 
-    // ---- R9-D0096-N: the loopback only ----
+    // ---- the loopback only ----
 
     @Test
-    @DisplayName("R9-D0096-N the resident program accepts connections on 127.0.0.1 only: a connection to the port on any other address of this machine is refused")
+    @DisplayName("the resident program accepts connections on 127.0.0.1 only: a connection to the port on any other address of this machine is refused")
     void listensOnTheLoopbackOnly(HookJar jar) throws Exception {
         jar.prepareResident();
         answered(jar);
@@ -504,7 +504,7 @@ class ResidentProgramTest {
         }
     }
 
-    // ---- R9-D0096-G: owner-only state, capability not operating system name ----
+    // ---- owner-only state, capability not operating system name ----
 
     private static FileProtection protectionOfThisFileSystem() throws IOException {
         var views = java.nio.file.FileSystems.getDefault().supportedFileAttributeViews();
@@ -519,7 +519,7 @@ class ResidentProgramTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-G the state folder, its address file, its lock files, its log and the folder of the program copy are open to no other account (POSIX rwx------ / rw-------, or an ACL with the owner only on a file system that has ACLs)")
+    @DisplayName("the state folder, its address file, its lock files, its log and the folder of the program copy are open to no other account (POSIX rwx------ / rw-------, or an ACL with the owner only on a file system that has ACLs)")
     void theStateIsOwnerOnly(HookJar jar, TestWorkspace workspace) throws Exception {
         jar.prepareResident();
         answered(jar);
@@ -541,10 +541,10 @@ class ResidentProgramTest {
         }
     }
 
-    // ---- R9-D0096-O: the program is a server, nothing ends it because it is not called ----
+    // ---- the program is a server, nothing ends it because it is not called ----
 
     @Test
-    @DisplayName("R9-D0096-O (changed by I-0122: no idle end) a resident program that nobody calls keeps running: the same process, its address file in place, and it answers a call after the quiet time")
+    @DisplayName("(changed by no idle end) a resident program that nobody calls keeps running: the same process, its address file in place, and it answers a call after the quiet time")
     void aResidentProgramThatIsNotCalledKeepsRunning(HookJar jar) throws Exception {
         assertThat(jar.startResident().exit()).isZero();
         ResidentAddress first = theResident(jar);
@@ -623,10 +623,10 @@ class ResidentProgramTest {
         assertThat(Residents.running(original.home())).isEmpty();
     }
 
-    // ---- R9-D0096-P: no program, no start ----
+    // ---- no program, no start ----
 
     @Test
-    @DisplayName("R9-D0096-P with no resident program file next to the client the call fails the way every unanswerable call does (exit 2, a line on stderr, nothing on stdout) and starts nothing")
+    @DisplayName("with no resident program file next to the client the call fails the way every unanswerable call does (exit 2, a line on stderr, nothing on stdout) and starts nothing")
     void noProgramFileIsAFailedCall(HookJar original, TestWorkspace workspace) throws Exception {
         Path lib = pluginCopy(workspace);
         Files.delete(lib.resolve("ledger-hook-resident.jar"));
@@ -639,7 +639,7 @@ class ResidentProgramTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-P a resident program file that cannot run (not a jar) makes the call fail when it sees the program end, not at its deadline (the message of an end, not of a deadline; changed in 15.0.0: the time at which it fails is HTD-10 on the clock of the test): exit 2, the message names the log of the state folder, nothing on stdout")
+    @DisplayName("a resident program file that cannot run (not a jar) makes the call fail when it sees the program end, not at its deadline (the message of an end, not of a deadline; changed in 15.0.0: the time at which it fails is HTD-10 on the clock of the test): exit 2, the message names the log of the state folder, nothing on stdout")
     void aProgramThatCannotRunIsAFailedCall(HookJar original, TestWorkspace workspace) throws Exception {
         Path lib = pluginCopy(workspace);
         Files.writeString(lib.resolve("ledger-hook-resident.jar"), "this is not a jar");
@@ -651,10 +651,10 @@ class ResidentProgramTest {
         assertThat(Residents.running(original.home())).isEmpty();
     }
 
-    // ---- R9-D0096-Q: the stop command ----
+    // ---- the stop command ----
 
     @Test
-    @DisplayName("R9-D0096-Q the word stop ends the running resident program (exit 0, no output) and does nothing, with exit 0, when none runs")
+    @DisplayName("the word stop ends the running resident program (exit 0, no output) and does nothing, with exit 0, when none runs")
     void theStopCommand(HookJar jar) throws Exception {
         Run nothing = jar.run(new byte[0], "stop");
         assertThat(nothing.exit()).isZero();
@@ -676,10 +676,10 @@ class ResidentProgramTest {
         assertThat(theResident(jar).pid()).isNotEqualTo(resident.pid());
     }
 
-    // ---- R9-D0096-R: the guard of the instance lock ----
+    // ---- the guard of the instance lock ----
 
     @Test
-    @DisplayName("R9-D0096-R a second resident program started on the same state folder ends at once (the instance lock), and leaves the address file and the first program as they were")
+    @DisplayName("a second resident program started on the same state folder ends at once (the instance lock), and leaves the address file and the first program as they were")
     void aSecondProgramOnTheSameStateFolderEndsAtOnce(HookJar jar, TestWorkspace workspace) throws Exception {
         jar.prepareResident();
         answered(jar);
@@ -693,10 +693,10 @@ class ResidentProgramTest {
         answered(jar);
     }
 
-    // ---- R9-D0096-S: JVM warnings never reach stdout ----
+    // ---- JVM warnings never reach stdout ----
 
     @Test
-    @DisplayName("R9-D0096-S a JVM that would print a log line of its own (a shared archive that cannot be used) prints none with the options of the host command: stdout holds only the answer; without -Xlog:disable the same JVM puts that line on stdout, which is why the option is there")
+    @DisplayName("a JVM that would print a log line of its own (a shared archive that cannot be used) prints none with the options of the host command: stdout holds only the answer; without -Xlog:disable the same JVM puts that line on stdout, which is why the option is there")
     void jvmLogLinesNeverReachStdout(HookJar jar, TestWorkspace workspace) throws Exception {
         jar.prepareResident();
         Path missingArchive = workspace.root().resolve("no-such-archive.jsa");
@@ -714,10 +714,10 @@ class ResidentProgramTest {
         assertThat(controlOut).as("without -Xlog:disable a JVM log line lands on stdout").contains("[error][cds]");
     }
 
-    // ---- R9-D0096-T: the key folder decides the program ----
+    // ---- the key folder decides the program ----
 
     @Test
-    @DisplayName("R9-D0096-T a client with another key folder gets another resident program (and another state folder): the program that holds the keys of one folder never signs with another")
+    @DisplayName("a client with another key folder gets another resident program (and another state folder): the program that holds the keys of one folder never signs with another")
     void oneResidentProgramPerKeyFolder(HookJar jar, TestWorkspace workspace) throws Exception {
         jar.prepareResident();
         answered(jar);

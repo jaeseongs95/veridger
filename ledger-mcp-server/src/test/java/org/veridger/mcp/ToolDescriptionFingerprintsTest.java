@@ -74,7 +74,7 @@ class ToolDescriptionFingerprintsTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("tools")
-    @DisplayName("T0074-01: every MCP tool class and I/O contract matches its recorded SHA-256 in mcp.properties")
+    @DisplayName("every MCP tool class and I/O contract matches its recorded SHA-256 in mcp.properties")
     void everyToolMatchesItsRecordedSha256(String tool) throws IOException {
         ResourceBundle english = bundle("/messages/mcp.properties");
         Map<String, Class<?>> toolClasses = ToolDescriptionFingerprints.productionTools();
@@ -94,7 +94,7 @@ class ToolDescriptionFingerprintsTest {
     }
 
     @Test
-    @DisplayName("T0074-02: the SHA-256 declarations match the registered tools 1:1, live in the English bundle only, and sit directly below each tool description")
+    @DisplayName("the SHA-256 declarations match the registered tools 1:1, live in the English bundle only, and sit directly below each tool description")
     void declarationsMatchRegisteredToolsOneToOne() throws IOException {
         List<String> declared = bundle("/messages/mcp.properties").keySet().stream()
                 .filter(key -> key.endsWith(DescriptionVersions.SHA256_KEY_SUFFIX))
@@ -233,7 +233,7 @@ class ToolDescriptionFingerprintsTest {
     }
 
     @Test
-    @DisplayName("T0074-03: editing a tool class source changes only that tool's SHA-256; LF, CRLF, and CR produce the same SHA-256")
+    @DisplayName("editing a tool class source changes only that tool's SHA-256; LF, CRLF, and CR produce the same SHA-256")
     void sourceChangeAndLineEndingNormalization() throws IOException {
         Map<String, Class<?>> tools = ToolDescriptionFingerprints.productionTools();
         Class<?> statsClass = tools.get("ledger_stats");
@@ -256,7 +256,7 @@ class ToolDescriptionFingerprintsTest {
     }
 
     @Test
-    @DisplayName("T0074-04: contract-level mutations (DTO fields, @Choice values, @JsonRawValue, @Schema, @JsonIgnore, wildcards, sealed permits) change the canonical I/O contract independently of adapter class name")
+    @DisplayName("contract-level mutations (DTO fields, @Choice values, @JsonRawValue, @Schema, @JsonIgnore, wildcards, sealed permits) change the canonical I/O contract independently of adapter class name")
     void outputDtoAndChoiceMutationsChangeContractIndependentlyOfClassName() {
         String beforeContract = ToolDescriptionFingerprints.canonicalIoContract(ToolBeforeDtoChange.class);
         String sameContract = ToolDescriptionFingerprints.canonicalIoContract(ToolSameContractDifferentClass.class);
@@ -282,7 +282,7 @@ class ToolDescriptionFingerprintsTest {
     }
 
     @Test
-    @DisplayName("T0074-05: mismatch diagnostics guide review of EN/KO keys and never spoon-feed the new SHA-256; single-tool inspector prints descriptions beside live contract")
+    @DisplayName("mismatch diagnostics guide review of EN/KO keys and never spoon-feed the new SHA-256; single-tool inspector prints descriptions beside live contract")
     void mismatchDiagnosticAndSingleToolInspector() throws IOException {
         Class<?> statsClass = ToolDescriptionFingerprints.productionTools().get("ledger_stats");
         String actual = ToolDescriptionFingerprints.compute(statsClass, ToolDescriptionFingerprints.MAIN_JAVA);
@@ -311,7 +311,7 @@ class ToolDescriptionFingerprintsTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
-    // ------------------------------------------------------------------ (de)serialization annotations (I-0194)
+    // ------------------------------------------------------------------ (de)serialization annotations
 
     record PatchedBefore(@JsonProperty("title") @JsonDeserialize(using = PatchText.class) Patch<String> title) {
     }
@@ -395,15 +395,15 @@ class ToolDescriptionFingerprintsTest {
                 Arguments.of("@JsonCreator factory added", CreatorBefore.class, CreatorAfter.class));
     }
 
-    @ParameterizedTest(name = "I0194-01: {0}")
+    @ParameterizedTest(name = "{0}")
     @MethodSource("serializationMutations")
-    @DisplayName("I0194-01: an annotation that changes the JSON (de)serialization of a reachable type changes the canonical contract")
+    @DisplayName("an annotation that changes the JSON (de)serialization of a reachable type changes the canonical contract")
     void serializationAnnotationsChangeTheContract(String mutation, Class<?> before, Class<?> after) {
         assertThat(typesOf(after)).as(mutation).isNotEqualTo(typesOf(before));
     }
 
     @Test
-    @DisplayName("I0194-02: the canonical contract of an annotation does not depend on the name of the type or on members written with their default value")
+    @DisplayName("the canonical contract of an annotation does not depend on the name of the type or on members written with their default value")
     void theCanonicalFormIgnoresNamesAndDefaults() {
         assertThat(typesOf(PlainTwin.class)).isEqualTo(typesOf(PatchedAfter.class));
         assertThat(typesOf(ExplicitDefault.class)).isEqualTo(typesOf(ImplicitDefault.class));
@@ -411,7 +411,7 @@ class ToolDescriptionFingerprintsTest {
     }
 
     @Test
-    @DisplayName("I0194-03: the deserializer of every field of SaveFields is in the contract of ledger_batch, the one tool that reaches SaveFields")
+    @DisplayName("the deserializer of every field of SaveFields is in the contract of ledger_batch, the one tool that reaches SaveFields")
     void theDeserializersOfSaveFieldsAreInTheContractOfLedgerBatchOnly() throws NoSuchFieldException {
         Map<String, Class<?>> tools = ToolDescriptionFingerprints.productionTools();
         String record = "RECORD:" + SaveFields.class.getName();
@@ -443,7 +443,7 @@ class ToolDescriptionFingerprintsTest {
     // ------------------------------------------------------------------ the central processing of the served schema
 
     @Test
-    @DisplayName("I0220-01: the central processing of the served schema matches its recorded SHA-256 in mcp.properties, which only the English bundle declares")
+    @DisplayName("the central processing of the served schema matches its recorded SHA-256 in mcp.properties, which only the English bundle declares")
     void theSchemaProcessingMatchesItsRecordedSha256() throws IOException {
         String key = DescriptionVersions.SCHEMA_PROCESSING_SHA256_KEY;
         ResourceBundle english = bundle("/messages/mcp.properties");
@@ -459,7 +459,7 @@ class ToolDescriptionFingerprintsTest {
     }
 
     @Test
-    @DisplayName("I0220-02: the fingerprint covers every class of the catalog and the reflection that shapes a served schema, and the versions of the schema libraries")
+    @DisplayName("the fingerprint covers every class of the catalog and the reflection that shapes a served schema, and the versions of the schema libraries")
     void theSchemaProcessingCoversTheCatalogAndTheReflection() throws IOException {
         List<String> sources = ToolDescriptionFingerprints.schemaProcessingSources(ToolDescriptionFingerprints.MAIN_JAVA)
                 .stream().map(file -> ToolDescriptionFingerprints.MAIN_JAVA.relativize(file).toString().replace('\\', '/'))
@@ -482,7 +482,7 @@ class ToolDescriptionFingerprintsTest {
     }
 
     @Test
-    @DisplayName("I0220-03: removing the enumeration of the choices or the closing of the objects, any other edit of the processing and another schema library version change the fingerprint; line endings and the code poller do not")
+    @DisplayName("removing the enumeration of the choices or the closing of the objects, any other edit of the processing and another schema library version change the fingerprint; line endings and the code poller do not")
     void centralSchemaMutationsChangeTheFingerprint() throws IOException {
         Map<String, String> sources = new LinkedHashMap<>();
         for (Path file : ToolDescriptionFingerprints.schemaProcessingSources(ToolDescriptionFingerprints.MAIN_JAVA)) {
@@ -528,7 +528,7 @@ class ToolDescriptionFingerprintsTest {
     }
 
     @Test
-    @DisplayName("I0220-04: the diagnostic of the central processing names the packages, the libraries and the key and never prints a hash")
+    @DisplayName("the diagnostic of the central processing names the packages, the libraries and the key and never prints a hash")
     void theSchemaProcessingDiagnosticNeverPrintsAHash() {
         String message = ToolDescriptionFingerprints.schemaProcessingMismatchMessage(DescriptionVersions.SCHEMA_PROCESSING_SHA256_KEY);
         assertThat(message).contains("org.veridger.mcp.catalog", "org.veridger.mcp.reflection", "springAi",

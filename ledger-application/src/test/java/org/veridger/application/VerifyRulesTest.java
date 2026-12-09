@@ -41,7 +41,7 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CriterionId;
 
 /**
- * VRF-002 .. VRF-050, VRF-052, F6, D-0023: verified items (issue, spec, task, criterion) refuse edits, deliverables,
+ * VRF-002 .. VRF-050, VRF-052, F6: verified items (issue, spec, task, criterion) refuse edits, deliverables,
  * cases, and merges until reopened by a reviewer, and independent verification blocks every contributor/amender/owner.
  */
 @LedgerServiceTest
@@ -460,7 +460,7 @@ class VerifyRulesTest {
     }
 
     @Test
-    @DisplayName("REM-004 (D-0023 / BLOCKING-L1): a VERIFIED issue refuses incoming MERGED targets and record_case until a reviewer reopens it")
+    @DisplayName("REM-004: a VERIFIED issue refuses incoming MERGED targets and record_case until a reviewer reopens it")
     void rem004_verifiedIssueRefusesMergeTargetAndRecordCase(Scenario s) {
         SaveResult target = s.resolvedIssue("verified-target");
         String reviewer = s.actorWith("verify");
@@ -551,7 +551,7 @@ class VerifyRulesTest {
     }
 
     @Test
-    @DisplayName("R2-BLOCKING-1: HistoryOp.EDIT authors on issue/spec/task and OPEN->RESOLVED transition authors on issue cannot self-verify")
+    @DisplayName("HistoryOp.EDIT authors on issue/spec/task and OPEN->RESOLVED transition authors on issue cannot self-verify")
     void r2Blocking1_editAuthorsAndIssueResolveReporterCannotSelfVerify(Scenario s) {
         String issueEditor = s.actorWith("issue", "verify");
         String issueResolver = s.actorWith("issue", "verify");
@@ -592,7 +592,7 @@ class VerifyRulesTest {
     }
 
     @Test
-    @DisplayName("R3-F2: merging an issue into a target in another project requires issue grant on the target project")
+    @DisplayName("merging an issue into a target in another project requires issue grant on the target project")
     void r3F2_mergeAuthorizesTargetProjectUnderLock(Scenario s) {
         String p2 = s.otherProject();
         String p2Author = s.actorWith("issue");
@@ -616,7 +616,7 @@ class VerifyRulesTest {
     }
 
     @Test
-    @DisplayName("R3-F3: spec parent must stay in the same project, be acyclic, and block orphaning project moves")
+    @DisplayName("spec parent must stay in the same project, be acyclic, and block orphaning project moves")
     void r3F3_specParentSameProjectAcyclicAndProjectMoveGuard(Scenario s) {
         String p2 = s.otherProject();
         String actor = s.actorWith("spec");

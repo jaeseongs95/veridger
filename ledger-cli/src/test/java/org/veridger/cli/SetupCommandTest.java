@@ -45,7 +45,7 @@ class SetupCommandTest {
 
     private static final Pattern DIGESTS = Pattern
             .compile("digest of the seed ([0-9a-f]{64}), digest of the same codes in the database ([0-9a-f]{64})\\.");
-    /** REH4-SEED-01: what the report says about a code that differs from the seed (the operator changed it, or it was imported). */
+    /** what the report says about a code that differs from the seed (the operator changed it, or it was imported). */
     private static final String KEPT_REASON = "changed by the operator or imported";
     private static final String CODES = "SELECT code_group, code, name_ko, name_en, description_ko, description_en, sort_order, state "
             + "FROM common_code WHERE code_group = 'ISSUE_CATEGORY' ORDER BY sort_order, code";
@@ -163,7 +163,7 @@ class SetupCommandTest {
     }
 
     @Test
-    @DisplayName("REH4-SEED-01 after the categories were replaced as an import of a ledger with other categories leaves them (two codes with the names and the order of the old ledger, written without the code service), setup keeps them and says 12 equal and 2 differ; the exit code is 0 and nothing changes")
+    @DisplayName("after the categories were replaced as an import of a ledger with other categories leaves them (two codes with the names and the order of the old ledger, written without the code service), setup keeps them and says 12 equal and 2 differ; the exit code is 0 and nothing changes")
     void reh4Seed01_categoriesThatAnImportReplaced(Cli cli) {
         run(cli, new RecordingOutput(), true, "setup", "--app-account=" + account(database));
         // what an import writes over the seed: the names, the descriptions and the order of two categories
@@ -226,7 +226,7 @@ class SetupCommandTest {
     }
 
     @Test
-    @DisplayName("REH4-SEED-02 the Korean report says that a code that differs from the seed was kept whether the operator changed it or it was imported, with the same six values")
+    @DisplayName("the Korean report says that a code that differs from the seed was kept whether the operator changed it or it was imported, with the same six values")
     void reh4Seed02_theKoreanReport() throws IOException {
         Properties korean = new Properties();
         try (InputStream stream = new ClassPathResource("messages_ko.properties").getInputStream()) {

@@ -16,7 +16,7 @@ import org.veridger.cli.seed.InstallDefaults;
 import org.veridger.cli.seed.PackagedSeed;
 
 /**
- * I0134-09: the address that the server gives in the data object of {@code artifact_begin} and {@code artifact_read}
+ * the address that the server gives in the data object of {@code artifact_begin} and {@code artifact_read}
  * ({@code transferUrl}) is the server of a transfer when there is no {@code --url}, and is held to exactly the rules of
  * {@code --url}: https, or plain http on this machine, nothing else. {@code --url} always wins.
  */
@@ -25,7 +25,7 @@ class TransferEndpointAdvertisedTest {
     private final TransferEndpoint endpoint = new TransferEndpoint(new InstallDefaults(new PackagedSeed()));
 
     @Test
-    @DisplayName("I0134-09: without --url the address of the data object is the server; --url wins over it, also over one that would be refused; no address of either kind is the local server")
+    @DisplayName("without --url the address of the data object is the server; --url wins over it, also over one that would be refused; no address of either kind is the local server")
     void i0134_09_theOrderOfTheAddresses() {
         assertThat(endpoint.resolve(null, "https://ledger.example.org")).isEqualTo(URI.create("https://ledger.example.org"));
         assertThat(endpoint.resolve(null, "https://ledger.example.org:8443/mcp")).isEqualTo(URI.create("https://ledger.example.org:8443"));
@@ -39,7 +39,7 @@ class TransferEndpointAdvertisedTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"http://localhost:8765", "http://127.0.0.1:8765", "http://[::1]:8765"})
-    @DisplayName("I0134-09: plain http is accepted from the data object for this machine only")
+    @DisplayName("plain http is accepted from the data object for this machine only")
     void i0134_09_httpOfThisMachine(String advertised) {
         assertThat(endpoint.resolve(null, advertised).getScheme()).isEqualTo("http");
     }
@@ -48,7 +48,7 @@ class TransferEndpointAdvertisedTest {
     @ValueSource(strings = {"http://example.test", "http://10.0.0.5:8765", "http://192.168.1.2", "http://localhost.example.test",
             "ftp://example.test", "example.test", "http://user:secret@127.0.0.1", "https://user:secret@example.test",
             "https://example.test?a=b", "https://example.test#fragment", "http:///nohost", "not a url"})
-    @DisplayName("I0134-09: an address of the data object that --url would refuse is ATTACHMENTS_TRANSFER_URL_INVALID, and says nothing of its value")
+    @DisplayName("an address of the data object that --url would refuse is ATTACHMENTS_TRANSFER_URL_INVALID, and says nothing of its value")
     void i0134_09_everyOtherAddressIsRefused(String advertised) {
         assertThatThrownBy(() -> endpoint.resolve(null, advertised)).isInstanceOfSatisfying(UsageException.class, refused -> {
             assertThat(refused.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_URL_INVALID);

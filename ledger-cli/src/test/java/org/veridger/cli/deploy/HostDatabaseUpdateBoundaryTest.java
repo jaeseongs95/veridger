@@ -178,7 +178,7 @@ class HostDatabaseUpdateBoundaryTest {
     }
 
     @Test
-    @DisplayName("I0145: refuses a symbolic link or NTFS junction at or above the private update directory")
+    @DisplayName("refuses a symbolic link or NTFS junction at or above the private update directory")
     void refusesJunctionOrSymlinkAtPrivateUpdateDirectory(CapturedOutput output) throws IOException {
         writeSettings(settings.resolve("application.yaml"), URL, APP, "");
         Path dump = dumpProgram("exit 0", "exit /b 0");
@@ -446,7 +446,7 @@ class HostDatabaseUpdateBoundaryTest {
     }
 
     @Test
-    @DisplayName("I0145: WindowsAccess.requireTrustedOwner refuses links, junctions, and untrusted owners")
+    @DisplayName("WindowsAccess.requireTrustedOwner refuses links, junctions, and untrusted owners")
     void windowsAccessRequireTrustedOwnerRefusesLinksAndUntrustedOwners() throws IOException {
         WindowsAccess access = new WindowsAccess();
         Path real = Files.createDirectory(temp.resolve("trusted-dir"));

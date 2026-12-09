@@ -23,7 +23,7 @@ import org.veridger.domain.value.ProjectId;
 import org.springframework.stereotype.Component;
 
 /**
- * The one rule of a completion that needs a verification record (S-0023): an issue that moves to {@code RESOLVED} and a task
+ * The one rule of a completion that needs a verification record: an issue that moves to {@code RESOLVED} and a task
  * that moves to {@code COMPLETED}, in a project whose {@code verify_required} is on, needs a latest standing verification record
  * of that issue or task that passed and that is not older than the last return of the work by a reviewer; otherwise the
  * completion is refused with {@code VERIFICATION_REQUIRED}, unless the caller gives a waiver reason, which is then recorded with

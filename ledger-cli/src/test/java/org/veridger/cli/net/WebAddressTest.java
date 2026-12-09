@@ -15,7 +15,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 /** The rule for every address the tool connects to or opens: {@code https}, or {@code http} for a loopback host only. */
 class WebAddressTest {
 
-    @DisplayName("I0135-01: https of any host and http of a loopback host are allowed; every other address is not")
+    @DisplayName("https of any host and http of a loopback host are allowed; every other address is not")
     @ParameterizedTest
     @ValueSource(strings = {"https://example.test", "HTTPS://Example.Test/mcp", "https://10.0.0.5:8443/x?y=1", "https://[2001:db8::1]",
             "https://127.0.0.1", "http://localhost", "http://LOCALHOST:8080/mcp", "http://127.0.0.1:8765", "http://127.1.2.3",
@@ -24,7 +24,7 @@ class WebAddressTest {
         assertThat(WebAddress.isAllowed(URI.create(address))).as(address).isTrue();
     }
 
-    @DisplayName("I0135-01: http of another host, another scheme, an opaque address, no host and no scheme are not allowed")
+    @DisplayName("http of another host, another scheme, an opaque address, no host and no scheme are not allowed")
     @ParameterizedTest
     @ValueSource(strings = {"http://example.test", "http://example.test:80/mcp", "http://10.0.0.5", "http://192.168.1.2:8765",
             "http://0.0.0.0", "http://[2001:db8::1]", "http://[::ffff:10.0.0.5]", "http://localhost.example.test",

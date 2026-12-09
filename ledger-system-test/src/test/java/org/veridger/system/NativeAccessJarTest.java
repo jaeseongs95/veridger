@@ -40,7 +40,7 @@ class NativeAccessJarTest {
     }
 
     @Test
-    @DisplayName("R9-D0095-A the jars of the command line tool, the MCP server, the admin web, the migration tool and the light hook client carry Enable-Native-Access: ALL-UNNAMED; the resident hook jar beside it does not")
+    @DisplayName("the jars of the command line tool, the MCP server, the admin web, the migration tool and the light hook client carry Enable-Native-Access: ALL-UNNAMED; the resident hook jar beside it does not")
     void theManifestsAllowNativeAccessWhereTheCallIs() throws IOException {
         for (String property : new String[] {
                 "ledger.cli.jar", "ledger.mcp.jar", "ledger.admin.jar", "ledger.migrate.jar", "ledger.hook.jar" }) {
@@ -51,7 +51,7 @@ class NativeAccessJarTest {
     }
 
     @Test
-    @DisplayName("R9-D0095-A the packaged command line tool stores a secret with nothing on its standard error and nothing but its own message on its standard output (on Windows it asks the operating system for the service account to protect the secret)")
+    @DisplayName("the packaged command line tool stores a secret with nothing on its standard error and nothing but its own message on its standard output (on Windows it asks the operating system for the service account to protect the secret)")
     void theToolPrintsNoWarning(@TempDir Path work) throws IOException {
         Path home = Files.createDirectory(work.resolve("home"));
         String secret = "native-access-probe-0123456789";

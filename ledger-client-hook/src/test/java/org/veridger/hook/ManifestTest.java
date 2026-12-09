@@ -32,7 +32,7 @@ class ManifestTest {
     /** java, the JVM options (group 1), -jar, the jar (group 2 quoted, 3 bare), the one word (group 4). */
     private static final Pattern JAVA_COMMAND =
             Pattern.compile("^(?:cmd\\.exe /d /c )?java ((?:-\\S+ )*)-jar (?:\"([^\"]+)\"|(\\S+)) (\\S+)$");
-    /** The JVM options of the command of the light client: a cheap, quiet JVM (R9-D0096-V, the choice is measured in the release notes). */
+    /** The JVM options of the command of the light client: a cheap, quiet JVM. */
     private static final List<String> CLIENT_JVM_OPTIONS = List.of(
             "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-XX:-UsePerfData", "-Xlog:disable");
     private static final List<String> SERVERS = List.of("ledger", "test", "t0001sink", "t0001sink_isolated-01", "codex_apps");
@@ -151,7 +151,7 @@ class ManifestTest {
 
     @ParameterizedTest
     @MethodSource("commandFields")
-    @DisplayName("R9-D0096-V every command starts the light client with the same cheap and quiet JVM options: serial GC, C1 only, no perf data file, and no JVM log line (a JVM log line goes to stdout, which is the answer to the host)")
+    @DisplayName("every command starts the light client with the same cheap and quiet JVM options: serial GC, C1 only, no perf data file, and no JVM log line (a JVM log line goes to stdout, which is the answer to the host)")
     void commandsCarryTheClientJvmOptions(Client client, String field) throws IOException {
         Matcher m = JAVA_COMMAND.matcher(command(client).path(field).stringValue());
         assertThat(m.matches()).isTrue();

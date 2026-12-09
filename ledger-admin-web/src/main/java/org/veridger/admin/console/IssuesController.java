@@ -66,7 +66,7 @@ public class IssuesController {
         return "redirect:/issues/{id}#project-milestones";
     }
 
-    /** The owner moves the issue to another state (S-0008); a refusal shows the page again with the reason of it. */
+    /** The owner moves the issue to another state; a refusal shows the page again with the reason of it. */
     @PostMapping("/issues/{id}/status")
     String status(@PathVariable("id") String id, @RequestParam(required = false) Long version,
             @RequestParam(required = false) String to, @RequestParam(required = false) String reason,

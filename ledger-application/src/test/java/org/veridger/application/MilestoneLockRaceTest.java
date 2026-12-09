@@ -59,7 +59,7 @@ class MilestoneLockRaceTest {
     // ---- MILESTONE_NOT_ACTIVE against a close of the milestone (the close holds the Tier-1 pin of the project) ----
 
     @Test
-    @DisplayName("I0178-01: a criterion transition that meets the close of its milestone waits for it and is refused with MILESTONE_NOT_ACTIVE")
+    @DisplayName("a criterion transition that meets the close of its milestone waits for it and is refused with MILESTONE_NOT_ACTIVE")
     void transitionWaitsForTheCloseOfItsMilestone(Scenario s) throws Exception {
         SaveResult criterion = s.newCriterion("ra-1", MILESTONE, "G-1");
         assertThat(s.criterion(criterion.id()).state().name()).isEqualTo(NEW_STATE);
@@ -74,7 +74,7 @@ class MilestoneLockRaceTest {
     }
 
     @Test
-    @DisplayName("I0178-02: a criterion link that meets the close of its milestone waits for it and is refused with MILESTONE_NOT_ACTIVE")
+    @DisplayName("a criterion link that meets the close of its milestone waits for it and is refused with MILESTONE_NOT_ACTIVE")
     void linkWaitsForTheCloseOfItsMilestone(Scenario s) throws Exception {
         SaveResult criterion = s.newCriterion("rb-1", MILESTONE, "G-1");
         SaveResult spec = s.newSpec("linked-spec");
@@ -88,7 +88,7 @@ class MilestoneLockRaceTest {
     }
 
     @Test
-    @DisplayName("I0198-01: a batch criterion transition that meets the close of its milestone waits for it and is refused with MILESTONE_NOT_ACTIVE")
+    @DisplayName("a batch criterion transition that meets the close of its milestone waits for it and is refused with MILESTONE_NOT_ACTIVE")
     void batchTransitionWaitsForTheCloseOfItsMilestone(Scenario s) throws Exception {
         SaveResult criterion = s.newCriterion("rc-1", MILESTONE, "G-1");
         assertThat(s.criterion(criterion.id()).state().name()).isEqualTo(NEW_STATE);
@@ -104,7 +104,7 @@ class MilestoneLockRaceTest {
     }
 
     @Test
-    @DisplayName("I0198-02: a batch criterion link that meets the close of its milestone waits for it and is refused with MILESTONE_NOT_ACTIVE")
+    @DisplayName("a batch criterion link that meets the close of its milestone waits for it and is refused with MILESTONE_NOT_ACTIVE")
     void batchLinkWaitsForTheCloseOfItsMilestone(Scenario s) throws Exception {
         SaveResult criterion = s.newCriterion("rd-1", MILESTONE, "G-1");
         SaveResult spec = s.newSpec("batch-linked-spec");
@@ -121,7 +121,7 @@ class MilestoneLockRaceTest {
 
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"issue", "spec", "task"})
-    @DisplayName("I0239-01: a create that names a milestone and meets the close of that milestone waits for it and is refused with MILESTONE_NOT_ACTIVE; the closed milestone gets no record")
+    @DisplayName("a create that names a milestone and meets the close of that milestone waits for it and is refused with MILESTONE_NOT_ACTIVE; the closed milestone gets no record")
     void createInAMilestoneWaitsForItsClose(String entity, Scenario s) throws Exception {
         s.ensureMilestone(MILESTONE);
         String title = "race-create-" + entity;
@@ -141,7 +141,7 @@ class MilestoneLockRaceTest {
     }
 
     @Test
-    @DisplayName("I0239-02: a criterion create that meets the close of its milestone waits for it and is refused with MILESTONE_NOT_ACTIVE; the closed milestone gets no criterion")
+    @DisplayName("a criterion create that meets the close of its milestone waits for it and is refused with MILESTONE_NOT_ACTIVE; the closed milestone gets no criterion")
     void criterionCreateWaitsForTheCloseOfItsMilestone(Scenario s) throws Exception {
         s.ensureMilestone(MILESTONE);
         SaveService saves = s.bean(SaveService.class);
@@ -157,7 +157,7 @@ class MilestoneLockRaceTest {
     // ---- a batch against a move of its criterion to a project that the batch did not pin ----
 
     @Test
-    @DisplayName("I0198-03: a batch criterion transition whose criterion moves to another project before the batch pins it is refused with CONCURRENT_MODIFICATION")
+    @DisplayName("a batch criterion transition whose criterion moves to another project before the batch pins it is refused with CONCURRENT_MODIFICATION")
     void batchTransitionRefusesACriterionMovedToAnUnpinnedProject(Scenario s) throws Exception {
         SaveResult criterion = s.newCriterion("re-1", MILESTONE, "G-1");
         assertThat(s.criterion(criterion.id()).state().name()).isEqualTo(NEW_STATE);
@@ -174,7 +174,7 @@ class MilestoneLockRaceTest {
     }
 
     @Test
-    @DisplayName("I0198-04: a batch criterion link whose criterion moves to another project before the batch pins it is refused with CONCURRENT_MODIFICATION")
+    @DisplayName("a batch criterion link whose criterion moves to another project before the batch pins it is refused with CONCURRENT_MODIFICATION")
     void batchLinkRefusesACriterionMovedToAnUnpinnedProject(Scenario s) throws Exception {
         SaveResult criterion = s.newCriterion("rf-1", MILESTONE, "G-1");
         SaveResult spec = s.newSpec("moved-criterion-spec");
@@ -190,7 +190,7 @@ class MilestoneLockRaceTest {
     }
 
     @Test
-    @DisplayName("I0198-05: a batch criterion edit whose criterion moves to another project before the batch pins it is refused with CONCURRENT_MODIFICATION")
+    @DisplayName("a batch criterion edit whose criterion moves to another project before the batch pins it is refused with CONCURRENT_MODIFICATION")
     void batchEditRefusesACriterionMovedToAnUnpinnedProject(Scenario s) throws Exception {
         SaveResult criterion = s.newCriterion("rg-1", MILESTONE, "G-1");
         String target = projectWithMilestone(s);
@@ -208,7 +208,7 @@ class MilestoneLockRaceTest {
     // ---- a move of a task to another project against a milestone link in the project it leaves ----
 
     @Test
-    @DisplayName("I0179-01: a task move that meets a milestone link of the task waits for it and leaves no link in the project it left")
+    @DisplayName("a task move that meets a milestone link of the task waits for it and leaves no link in the project it left")
     void taskMoveWaitsForAMilestoneLinkOfTheTask(Scenario s) throws Exception {
         String target = s.otherProject();
         s.grant(Scenario.AUTHOR, target, "task");
@@ -230,7 +230,7 @@ class MilestoneLockRaceTest {
     }
 
     @Test
-    @DisplayName("I0179-02: a milestone link that meets a move of its task waits for it and is refused, so no link is left in the project the task left")
+    @DisplayName("a milestone link that meets a move of its task waits for it and is refused, so no link is left in the project the task left")
     void milestoneLinkWaitsForAMoveOfItsTask(Scenario s) throws Exception {
         String target = s.otherProject();
         s.grant(Scenario.AUTHOR, target, "task");
@@ -248,7 +248,7 @@ class MilestoneLockRaceTest {
     }
 
     @Test
-    @DisplayName("I0179-03: a milestone link by name that read its task before a move of the task committed is refused with CONCURRENT_MODIFICATION")
+    @DisplayName("a milestone link by name that read its task before a move of the task committed is refused with CONCURRENT_MODIFICATION")
     void milestoneLinkByNameRechecksTheProjectOfItsTask(Scenario s) throws Exception {
         String target = s.otherProject();
         s.grant(Scenario.AUTHOR, target, "task");
@@ -266,7 +266,7 @@ class MilestoneLockRaceTest {
     }
 
     @Test
-    @DisplayName("I0179-04: a batch task move that meets a milestone link of the task waits for it and leaves no link in the project it left")
+    @DisplayName("a batch task move that meets a milestone link of the task waits for it and leaves no link in the project it left")
     void batchTaskMoveWaitsForAMilestoneLinkOfTheTask(Scenario s) throws Exception {
         String target = s.otherProject();
         s.grant(Scenario.AUTHOR, target, "task");

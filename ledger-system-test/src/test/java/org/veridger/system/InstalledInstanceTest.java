@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * W7-SYS-03: the Linux layout of the system test is rendered by the packaged {@code ledger-cli.jar} below a root and read back
+ * the Linux layout of the system test is rendered by the packaged {@code ledger-cli.jar} below a root and read back
  * on any host (the test needs no database and no account), so the branch that a Linux host takes is checked here too: the
  * settings and the unit are below the root, and the paths of the arguments of the unit, which are those of a real
  * installation ({@code /etc/<name>}, {@code /opt/<name>}), are mapped to the root.
@@ -26,7 +26,7 @@ class InstalledInstanceTest {
     Path work;
 
     @Test
-    @DisplayName("W7-SYS-03 the Linux layout: render-deploy --platform=linux --root writes the settings and the unit below the root, and the arguments of the unit name the root")
+    @DisplayName("the Linux layout: render-deploy --platform=linux --root writes the settings and the unit below the root, and the arguments of the unit name the root")
     void theLinuxLayoutIsRenderedBelowTheRootAndMapped() throws IOException {
         InstalledInstance instance = InstalledInstance.linuxBelow(work.resolve("root"));
         List<String> command = new ArrayList<>(List.of("render-deploy"));

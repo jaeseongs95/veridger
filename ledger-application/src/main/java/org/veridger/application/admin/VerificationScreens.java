@@ -22,7 +22,7 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Component;
 
 /**
- * The verification screens of the console (S-0023): the list of verification records and waived completions of every project or of
+ * The verification screens of the console: the list of verification records and waived completions of every project or of
  * one, newest first, with the count of each kind; the page of one record with its check items, evidence and the records of the same
  * targets; and the retraction of a record by the owner.
  */

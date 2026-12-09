@@ -31,7 +31,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * I-0119, I-0102 and I-0124 on Windows: {@code deploy/install-hook.cmd} run by the real cmd.exe and PowerShell, with a jar that
+ * and on Windows: {@code deploy/install-hook.cmd} run by the real cmd.exe and PowerShell, with a jar that
  * plays the hook ({@link FakeHookJar}) and the real Java that runs the tests, in a home folder of the test (the real home folder
  * and the real configuration of the hosts are never touched). The Scheduled Task is the one thing that must never be made for
  * real: every run takes its environment from {@link InstallerSandbox} (a {@code schtasks.cmd} of the test first on the one PATH
@@ -93,7 +93,7 @@ class InstallHookCmdTest {
                 .redirectErrorStream(true);
         ChildEnvironment.putAll(builder.environment(), env);
         sandbox.apply(builder);
-        // a variable that names no bash.exe is ignored (I-0136): the Git of this PC must not be found in its place
+        // a variable that names no bash.exe is ignored: the Git of this PC must not be found in its place
         GitBashIsolation.apply(builder, tmp);
         Process process = builder.start();
         String output = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
@@ -152,7 +152,7 @@ class InstallHookCmdTest {
     }
 
     @Test
-    @DisplayName("D0119-01 (I-0119) without Git Bash Claude Code runs its hook in PowerShell: the command stored for it is then not a quoted path in front, and cmd.exe and PowerShell both run it and get the signed attestation")
+    @DisplayName("D0119-01 without Git Bash Claude Code runs its hook in PowerShell: the command stored for it is then not a quoted path in front, and cmd.exe and PowerShell both run it and get the signed attestation")
     void d0119_01_claudeWithoutGitBashStoresAPowerShellCommand(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path home = Files.createDirectories(tmp.resolve("home"));
@@ -173,7 +173,7 @@ class InstallHookCmdTest {
     }
 
     @Test
-    @DisplayName("D0119-02 (I-0119) with Git Bash the command stored for Claude Code runs in bash.exe from a path with a space, an apostrophe, a dollar sign and parentheses, and the installation is verified through that stored command")
+    @DisplayName("D0119-02 with Git Bash the command stored for Claude Code runs in bash.exe from a path with a space, an apostrophe, a dollar sign and parentheses, and the installation is verified through that stored command")
     void d0119_02_claudeWithGitBashRunsTheStoredCommandInBash(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path bash = findGitBash();
@@ -198,7 +198,7 @@ class InstallHookCmdTest {
     }
 
     @Test
-    @DisplayName("D0119-03 (I-0119) a command that its host cannot run fails the installation: Antigravity runs a command in cmd.exe, and a folder named %PATH% is expanded there, so the stored command does not run and the installer says so")
+    @DisplayName("D0119-03 a command that its host cannot run fails the installation: Antigravity runs a command in cmd.exe, and a folder named %PATH% is expanded there, so the stored command does not run and the installer says so")
     void d0119_03_aStoredCommandThatCmdCannotRunFailsTheInstallation(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path home = Files.createDirectories(tmp.resolve("home"));
@@ -213,7 +213,7 @@ class InstallHookCmdTest {
     }
 
     @Test
-    @DisplayName("D0119-04 (I-0102) Codex: the stored command is the PowerShell invocation, runs in cmd.exe and in PowerShell, and the installation runs it in both before it says verified")
+    @DisplayName("D0119-04 Codex: the stored command is the PowerShell invocation, runs in cmd.exe and in PowerShell, and the installation runs it in both before it says verified")
     void d0119_04_codexIsVerifiedInBothShells(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path home = Files.createDirectories(tmp.resolve("home"));
@@ -239,7 +239,7 @@ class InstallHookCmdTest {
     }
 
     @Test
-    @DisplayName("D0124-01 (I-0124) the installer registers a Scheduled Task of the current user with a logon trigger that starts the resident program (javaw, hidden, no time limit, one instance) with schtasks /Create /XML /F, and registers it again with the jar of a new installation")
+    @DisplayName("D0124-01 the installer registers a Scheduled Task of the current user with a logon trigger that starts the resident program (javaw, hidden, no time limit, one instance) with schtasks /Create /XML /F, and registers it again with the jar of a new installation")
     void d0124_01_theInstallerRegistersALogonTask(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path home = Files.createDirectories(tmp.resolve("home"));
@@ -288,7 +288,7 @@ class InstallHookCmdTest {
     }
 
     @Test
-    @DisplayName("D0124-02 (I-0124) a task that cannot be registered is a warning and the installation goes on; --no-autostart makes no task and removes the task of an earlier installation (and asks the Task Scheduler for it only)")
+    @DisplayName("D0124-02 a task that cannot be registered is a warning and the installation goes on; --no-autostart makes no task and removes the task of an earlier installation (and asks the Task Scheduler for it only)")
     void d0124_02_failureAndRemoval(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path home = Files.createDirectories(tmp.resolve("home"));
@@ -345,7 +345,7 @@ class InstallHookCmdTest {
                 .doesNotContain("codex", "claude", "antigravity");
     }
 
-    // ---- I-0136: the Git Bash that Claude Code runs the hook in -------------------------------------------------------------
+    // ---- the Git Bash that Claude Code runs the hook in -------------------------------------------------------------
 
     private record Found(String path, List<String> warnings) {
     }
@@ -414,7 +414,7 @@ class InstallHookCmdTest {
     }
 
     @Test
-    @DisplayName("I0136-01 (I-0136) CLAUDE_CODE_GIT_BASH_PATH that names an existing file called bash.exe, sh.exe, bash or sh (in any case) is the Git Bash, as Claude Code v2.1.219 and later read it, and it wins over the Git on the PATH; no warning")
+    @DisplayName("CLAUDE_CODE_GIT_BASH_PATH that names an existing file called bash.exe, sh.exe, bash or sh (in any case) is the Git Bash, as Claude Code v2.1.219 and later read it, and it wins over the Git on the PATH; no warning")
     void i0136_01_aValidVariableIsTheGitBash(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         fakeGit(tmp.resolve("git"));
@@ -430,7 +430,7 @@ class InstallHookCmdTest {
     }
 
     @Test
-    @DisplayName("I0136-02 (I-0136) a variable that names an existing file of another name (a wrapper script, a text file) or a folder called bash.exe is ignored as if it were not set: the Git on the PATH is found, with a warning that names the variable")
+    @DisplayName("a variable that names an existing file of another name (a wrapper script, a text file) or a folder called bash.exe is ignored as if it were not set: the Git on the PATH is found, with a warning that names the variable")
     void i0136_02_aFileOfAnotherNameIsIgnored(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path git = fakeGit(tmp.resolve("git"));
@@ -449,7 +449,7 @@ class InstallHookCmdTest {
     }
 
     @Test
-    @DisplayName("I0136-03 (I-0136) a variable that names no file does not mean that there is no Git Bash: the Git on the PATH is found, else the one under Program Files, else none; a warning each time")
+    @DisplayName("a variable that names no file does not mean that there is no Git Bash: the Git on the PATH is found, else the one under Program Files, else none; a warning each time")
     void i0136_03_aMissingFileIsIgnored(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         String missing = tmp.resolve("no-such/bash.exe").toString();
@@ -469,7 +469,7 @@ class InstallHookCmdTest {
     }
 
     @Test
-    @DisplayName("I0136-04 (I-0136) with no variable the Git on the PATH comes before the Git under Program Files and nothing is warned; with no Git anywhere there is none")
+    @DisplayName("with no variable the Git on the PATH comes before the Git under Program Files and nothing is warned; with no Git anywhere there is none")
     void i0136_04_withoutTheVariableTheGitIsFound(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path onPath = fakeGit(tmp.resolve("on-path"));
@@ -485,7 +485,7 @@ class InstallHookCmdTest {
     }
 
     @Test
-    @DisplayName("I0136-05 (I-0136) the installer run with a variable that names an existing file that is not a bash or sh, and no Git on the PC, goes on as without the variable: exit 0, a warning that names the variable, and the PowerShell command stored for Claude Code")
+    @DisplayName("the installer run with a variable that names an existing file that is not a bash or sh, and no Git on the PC, goes on as without the variable: exit 0, a warning that names the variable, and the PowerShell command stored for Claude Code")
     void i0136_05_theInstallerGoesOnWithAnIgnoredVariable(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path home = Files.createDirectories(tmp.resolve("home"));
@@ -503,7 +503,7 @@ class InstallHookCmdTest {
     }
 
     @Test
-    @DisplayName("I0136-06 (I-0136) Codex starts the stored command on Windows as PowerShell -NoProfile -Command with the lines that map the exit code after it, and the installation is verified: the stored command runs that way and signs for codex:install-smoke")
+    @DisplayName("Codex starts the stored command on Windows as PowerShell -NoProfile -Command with the lines that map the exit code after it, and the installation is verified: the stored command runs that way and signs for codex:install-smoke")
     void i0136_06_codexStartsThePowerShellWithTheExitCodeLines(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path home = Files.createDirectories(tmp.resolve("home"));
@@ -545,7 +545,7 @@ class InstallHookCmdTest {
     }
 
     @Test
-    @DisplayName("I0196-01 Stored PowerShell hook command resists CWD powershell.exe planting and upgrades legacy bare entries without duplication; the control runs the decoy whatever the environment of the test process, and the stored command signs with and without NoDefaultCurrentDirectoryInExePath")
+    @DisplayName("Stored PowerShell hook command resists CWD powershell.exe planting and upgrades legacy bare entries without duplication; the control runs the decoy whatever the environment of the test process, and the stored command signs with and without NoDefaultCurrentDirectoryInExePath")
     void storedCommandResistsCwdPlantingAndUpgradesLegacyBareEntries(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path home = Files.createDirectories(tmp.resolve("home"));

@@ -19,7 +19,7 @@ import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaProperties;
 
 /**
- * I-0108: the schema version of {@code /updates} is the one the product carries (its newest bundled schema file), not a
+ * the schema version of {@code /updates} is the one the product carries (its newest bundled schema file), not a
  * number kept by hand in a setting. A new {@code V{n}__*.sql} file must be followed without any other change.
  */
 @AdminTest

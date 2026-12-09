@@ -40,7 +40,7 @@ import org.springframework.util.StreamUtils;
 import org.springframework.util.unit.DataSize;
 
 /**
- * I-0101: the owner makes a place for new uploads on the attachments page by a name alone. The next upload (the real upload flow, in
+ * the owner makes a place for new uploads on the attachments page by a name alone. The next upload (the real upload flow, in
  * this process, with no restart) is stored in the folder below {@code <attachment directory>/locations}, the earlier files stay where
  * they are and stay readable, and every refusal changes nothing.
  */
@@ -149,7 +149,7 @@ class AttachmentLocationScreenTest {
     }
 
     @Test
-    @DisplayName("I0101-30: a new place made by name on the page is used by the next upload with no restart; the folder is made owner-only by the upload; earlier files stay readable at their place; without login or CSRF token the request is refused")
+    @DisplayName("a new place made by name on the page is used by the next upload with no restart; the folder is made owner-only by the upload; earlier files stay readable at their place; without login or CSRF token the request is refused")
     void i0101_30_createThenUpload() throws Exception {
         seeds.project();
         byte[] before = {1, 2, 3};
@@ -191,7 +191,7 @@ class AttachmentLocationScreenTest {
     }
 
     @Test
-    @DisplayName("I0101-31: a place that is chosen and not made yet does not break the page (which reads no attachment file), the page makes no folder for it, and the place can be chosen again from the list")
+    @DisplayName("a place that is chosen and not made yet does not break the page (which reads no attachment file), the page makes no folder for it, and the place can be chosen again from the list")
     void i0101_31_pendingPlaceAndTheList() throws Exception {
         Browser browser = Browser.signedIn(mvc);
         String csrf = browser.csrfOf("/attachments");
@@ -214,7 +214,7 @@ class AttachmentLocationScreenTest {
     }
 
     @Test
-    @DisplayName("I0101-32: names that leave the folder or are not plain names (.., separators, a drive, upper case, a device name) are refused with the sentence of the rule, in English and in Korean; nothing is recorded and no folder appears")
+    @DisplayName("names that leave the folder or are not plain names (.., separators, a drive, upper case, a device name) are refused with the sentence of the rule, in English and in Korean; nothing is recorded and no folder appears")
     void i0101_32_refusals() throws Exception {
         Browser browser = Browser.signedIn(mvc);
         String csrf = browser.csrfOf("/attachments");
@@ -231,7 +231,7 @@ class AttachmentLocationScreenTest {
     }
 
     @Test
-    @DisplayName("I0101-33: a folder of that name that already exists and holds other files is refused (NOT_EMPTY) and left as it is")
+    @DisplayName("a folder of that name that already exists and holds other files is refused (NOT_EMPTY) and left as it is")
     void i0101_33_foreignFolder() throws Exception {
         Path foreign = Files.createDirectories(DIRECTORY.resolve("locations").resolve("foreign-33"));
         Path file = Files.writeString(foreign.resolve("notes.txt"), "mine");
@@ -246,7 +246,7 @@ class AttachmentLocationScreenTest {
     }
 
     @Test
-    @DisplayName("I0101-34 (runs where the file system can make a link or junction): a place that is a link or junction out of the attachment directory is refused and nothing is recorded")
+    @DisplayName("(runs where the file system can make a link or junction): a place that is a link or junction out of the attachment directory is refused and nothing is recorded")
     void i0101_34_linkOutOfTheRoot() throws Exception {
         Path outside = Files.createDirectories(BASE.resolve("outside-34"));
         Files.createDirectories(DIRECTORY.resolve("locations"));
@@ -313,7 +313,7 @@ class AttachmentLocationScreenTest {
     }
 
     @Test
-    @DisplayName("I0101-35: the path of an allowed directory of local.yaml is still selected as before (compatibility), and the page shows the form of the new name with its rule and the folder, in English and in Korean")
+    @DisplayName("the path of an allowed directory of local.yaml is still selected as before (compatibility), and the page shows the form of the new name with its rule and the folder, in English and in Korean")
     void i0101_35_allowedDirectoryAndTheForm() throws Exception {
         Files.createDirectories(ALTERNATE);
         Browser browser = Browser.signedIn(mvc);

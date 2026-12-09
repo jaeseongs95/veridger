@@ -81,7 +81,7 @@ class InstallCmdFailureTest {
     }
 
     @Test
-    @DisplayName("R9-D0067 a service whose step failed after its uninstall is registered again before it is started: :fail runs install and sc.exe config (the one service account) of each service that ran, then start, in that order; a service that was never removed answers the install with an error that is ignored")
+    @DisplayName("a service whose step failed after its uninstall is registered again before it is started:fail runs install and sc.exe config (the one service account) of each service that ran, then start, in that order; a service that was never removed answers the install with an error that is ignored")
     void r9D0067_aFailedUpgradeRegistersTheServicesAgain() throws IOException {
         List<String> code = code();
         String line = routine(code, ":fail").get(0);
@@ -100,13 +100,13 @@ class InstallCmdFailureTest {
     }
 
     /**
-     * R9-D0095 (e): the line of install.cmd that notes which services run, run by cmd.exe against real services. The words that
+     * (e): the line of install.cmd that notes which services run, run by cmd.exe against real services. The words that
      * {@code sc.exe query} prints in front of the numbers are in the language of the machine ({@code STATE} is a Korean word on a
      * Korean Windows), so a line that looks for the word never saw a running service there, and a failed upgrade started none of the
      * services that ran. Only the numbers are the same in every language.
      */
     @Test
-    @DisplayName("R9-D0095-E: the line that notes the running services finds a running service whatever the language of sc.exe is (run by cmd.exe against RpcSs, which always runs, and against a service that does not exist)")
+    @DisplayName("the line that notes the running services finds a running service whatever the language of sc.exe is (run by cmd.exe against RpcSs, which always runs, and against a service that does not exist)")
     void r9D0095_theNoteOfRunningServicesIsLanguageFree(@org.junit.jupiter.api.io.TempDir Path tmp) throws Exception {
         java.nio.file.FileSystem files = tmp.getFileSystem();
         org.junit.jupiter.api.Assumptions.assumeTrue(files.supportedFileAttributeViews().contains("acl")

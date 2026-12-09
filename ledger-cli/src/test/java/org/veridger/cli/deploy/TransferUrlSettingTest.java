@@ -11,7 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * I0134-10: the installer knows the public host name of the MCP server ({@code --mcp-host}), so it writes the address of the server
+ * the installer knows the public host name of the MCP server ({@code --mcp-host}), so it writes the address of the server
  * for the transfer of the attachments ({@code ledger.attachments.transfer.url}, {@code https://<name>}) into the settings of the MCP
  * server, where {@code artifact_begin} and {@code artifact_read} read it. Without a name nothing is written.
  */
@@ -30,7 +30,7 @@ class TransferUrlSettingTest {
     }
 
     @Test
-    @DisplayName("I0134-10: with --mcp-host the settings of the MCP server hold the https address of that name for the transfer; no other settings file does")
+    @DisplayName("with --mcp-host the settings of the MCP server hold the https address of that name for the transfer; no other settings file does")
     void i0134_10_theNameGivesTheAddress() {
         Map<String, String> values = plain();
         values.put(DeployOptions.MCP_HOST, "mcp.example.org");
@@ -49,7 +49,7 @@ class TransferUrlSettingTest {
     }
 
     @Test
-    @DisplayName("I0134-10: without --mcp-host nothing about the transfer is written: the server gives no address and the client uses --url or the local server")
+    @DisplayName("without --mcp-host nothing about the transfer is written: the server gives no address and the client uses --url or the local server")
     void i0134_10_noNameNoAddress() {
         List<RenderedFile> files = DeployTestBeans.render(plain());
 

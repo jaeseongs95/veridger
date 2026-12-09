@@ -153,7 +153,7 @@ class GlobalThrottleTest {
     }
 
     @Test
-    @DisplayName("REM-006 (D-0013 / BLOCKING-L3): virtual threads are enabled so blocking LoginDelay.await does not tie up platform threads")
+    @DisplayName("REM-006: virtual threads are enabled so blocking LoginDelay.await does not tie up platform threads")
     void rem006_virtualThreadsEnabled() {
         assertThat(environment.getProperty("spring.threads.virtual.enabled", Boolean.class)).isTrue();
     }

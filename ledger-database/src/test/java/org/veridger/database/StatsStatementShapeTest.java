@@ -14,7 +14,7 @@ import org.veridger.database.support.RecordingDataSource;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Project;
 
-/** The statement of the issue statistics (T-0020); the counts themselves are in {@code StatsBreakdownSqlTuningTest}. */
+/** The statement of the issue statistics; the counts themselves are in {@code StatsBreakdownSqlTuningTest}. */
 @LedgerDataJdbcTest
 class StatsStatementShapeTest {
 
@@ -28,7 +28,7 @@ class StatsStatementShapeTest {
     private StatsQueryRepository stats;
 
     @Test
-    @DisplayName("T0020-02: the statistics read the issues once for status and severity together")
+    @DisplayName("the statistics read the issues once for status and severity together")
     void issueStatisticsReadTheIssuesOnce() {
         Project project = new Seed(context).project();
         spy.clear();

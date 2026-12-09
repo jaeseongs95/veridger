@@ -78,7 +78,7 @@ class SetupSystemTest {
 
     @Test
     @Order(1)
-    @DisplayName("W7-CLI-01: install-default answers one line on the standard output and nothing on the standard error; a refused name gives exit 2, nothing on the standard output, and the report on the standard error")
+    @DisplayName("install-default answers one line on the standard output and nothing on the standard error; a refused name gives exit 2, nothing on the standard output, and the report on the standard error")
     void installDefaultKeepsTheLogOffTheStandardOutput() throws IOException {
         JavaProcess.Result answer = JavaProcess.run(runs, Map.of(), null, PROCESS_SECONDS, cliJar,
                 "--ledger.secrets.home=" + InstalledInstance.slash(work.resolve("nonexistent")), "install-default",
@@ -97,7 +97,7 @@ class SetupSystemTest {
 
     @Test
     @Order(2)
-    @DisplayName("W7-SYS-01 (1): render-deploy, then driver-register of the PostgreSQL driver jar")
+    @DisplayName("(1): render-deploy, then driver-register of the PostgreSQL driver jar")
     void renderAndRegister() throws IOException {
         List<String> command = new ArrayList<>(List.of("render-deploy"));
         command.addAll(instance.renderArguments(InstalledInstance.slash(JavaProcess.java()), database.url(), database.appUser(), schema, 8765));
@@ -115,7 +115,7 @@ class SetupSystemTest {
 
     @Test
     @Order(3)
-    @DisplayName("W7-SYS-01 (2): setup before the operator has let the application account use the schema: exit 3, the schema is migrated, no code is added")
+    @DisplayName("(2): setup before the operator has let the application account use the schema: exit 3, the schema is migrated, no code is added")
     void setupStopsAtTheOperatorStep() {
         JavaProcess.Result result = setup();
 
@@ -128,7 +128,7 @@ class SetupSystemTest {
 
     @Test
     @Order(4)
-    @DisplayName("W7-SYS-01 (3): after the operator's GRANT USAGE, setup adds the 14 seed codes and reports equal counts and equal digests")
+    @DisplayName("(3): after the operator's GRANT USAGE, setup adds the 14 seed codes and reports equal counts and equal digests")
     void setupAfterTheOperatorStep() {
         // the step of the DBMS that the grant template leaves to the operator: the account may look into the schema
         owner.execute("GRANT USAGE ON SCHEMA " + schema + " TO " + database.appUser());
@@ -148,9 +148,9 @@ class SetupSystemTest {
 
     @Test
     @Order(5)
-    @DisplayName("W7-SYS-02: a second setup reports no change: Added 0, the same report, and the codes, the revision, the audit trail and the history of the schema are as they were")
+    @DisplayName("a second setup reports no change: Added 0, the same report, and the codes, the revision, the audit trail and the history of the schema are as they were")
     void aSecondSetupChangesNothing() {
-        assertThat(stateAfterTheFirstSetup).as("W7-SYS-01 ran").isNotNull();
+        assertThat(stateAfterTheFirstSetup).as("ran").isNotNull();
 
         JavaProcess.Result result = setup();
 

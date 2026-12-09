@@ -69,7 +69,7 @@ class InstallScriptsTest {
     }
     private static final Pattern FORBIDDEN_TOOLS_SH = Pattern.compile(
             "\\b(git|apt|apt-get|yum|dnf|zypper|pip|npm|psql|pg_dump|createuser|createdb|certbot|cloudflared|scp)\\b"
-                    // ssh itself is no tool of an installer; ssh-keygen verifies the release signature (D-0026)
+                    // ssh itself is no tool of an installer; ssh-keygen verifies the release signature
                     + "|(?<![\\w-])ssh(?![\\w-])");
 
     private static String text(String script) {
@@ -286,7 +286,7 @@ class InstallScriptsTest {
                 "ledger-hook-resident.jar", ".codex", ".claude", ".gemini", "veridger-host-attestation",
                 "mcp__veridger__ledger_ledger_whoami", "/hooks", "Unknown host", "ala5.", "host-key-register")
                 .doesNotContain("-AsHashtable");
-        // I-0122: the resident program is a server; the installation starts it (a failed start stops the installation) after the
+        // the resident program is a server; the installation starts it (a failed start stops the installation) after the
         // old one is stopped and before the smoke test of the first host
         String startShell = "-jar \"$DEST/ledger-client-hook.jar\" start";
         assertThat(sh).contains(startShell, "could not be started");
@@ -435,7 +435,7 @@ class InstallScriptsTest {
                 java.nio.file.Files.readString(homeDir.resolve(".codex/hooks.json"), StandardCharsets.UTF_8));
         assertThat(reinstalled.at("/hooks/PreToolUse").size()).isEqualTo(2);
 
-        // Case 3 (I-0102): the stored Codex command is a real command line. Its paths hold a space, an apostrophe, a dollar
+        // Case 3: the stored Codex command is a real command line. Its paths hold a space, an apostrophe, a dollar
         // sign and parentheses; Codex runs it in cmd.exe or in PowerShell, and the Java call has to survive both.
         java.nio.file.Path oddRoot = tmp.resolve("o'dd $dir (2)");
         java.nio.file.Path oddJava = oddRoot.resolve("ja va'bin").resolve("fake-java.cmd");
@@ -500,7 +500,7 @@ class InstallScriptsTest {
      * {@code schtasks.cmd} of the test first on the one PATH variable: the installer registers a Scheduled Task, and a run must never
      * reach the real one), and no Git Bash (the fake Java of these runs is a {@code .cmd} file, which Git Bash cannot run; with no
      * Git Bash Claude Code runs its command in PowerShell, and the installer verifies it there). A variable that names no file is
-     * ignored by Claude Code and by the installer (I-0136), so "no Git Bash" is made by taking the Git of this PC out of the places
+     * ignored by Claude Code and by the installer, so "no Git Bash" is made by taking the Git of this PC out of the places
      * that the installer searches ({@link GitBashIsolation}); the variable stays, as a user that has a stale one.
      */
     private static void isolateHookInstaller(ProcessBuilder builder, InstallerSandbox sandbox, java.nio.file.Path tmp)
@@ -541,7 +541,7 @@ class InstallScriptsTest {
     }
 
     @Test
-    @DisplayName("R9-D0066 the guides document --java check timing right after creating the service user")
+    @DisplayName("the guides document --java check timing right after creating the service user")
     void r9d0066_readmeDocumentsJavaCheckTiming() {
         String english = Language.EN.guide().lines().stream().filter(line -> line.startsWith("| `--java=<path>`"))
                 .findFirst().orElseThrow();

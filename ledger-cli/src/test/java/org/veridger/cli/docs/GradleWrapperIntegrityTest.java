@@ -20,7 +20,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * I0118: the build tool is pinned like the dependencies are. The distribution that the wrapper downloads is fixed by its
+ * the build tool is pinned like the dependencies are. The distribution that the wrapper downloads is fixed by its
  * SHA-256 sum, the wrapper jar of the repository is the one that Gradle published, and every job that runs Gradle validates the
  * wrapper first.
  *
@@ -74,7 +74,7 @@ class GradleWrapperIntegrityTest {
     }
 
     @Test
-    @DisplayName("I0118-01: gradle-wrapper.properties fixes the distribution by its SHA-256 sum (distributionSha256Sum) next to the https services.gradle.org URL of that version, and keeps the check of the URL")
+    @DisplayName("gradle-wrapper.properties fixes the distribution by its SHA-256 sum (distributionSha256Sum) next to the https services.gradle.org URL of that version, and keeps the check of the URL")
     void theDistributionIsFixedByItsSum() {
         Properties properties = wrapperProperties();
 
@@ -85,7 +85,7 @@ class GradleWrapperIntegrityTest {
     }
 
     @Test
-    @DisplayName("I0118-02: the wrapper jar of the repository is the one that Gradle published for that version (its SHA-256 is the published one)")
+    @DisplayName("the wrapper jar of the repository is the one that Gradle published for that version (its SHA-256 is the published one)")
     void theWrapperJarIsThePublishedOne() throws IOException, NoSuchAlgorithmException {
         byte[] jar = Files.readAllBytes(Repository.resolve("gradle/wrapper/gradle-wrapper.jar"));
 
@@ -93,7 +93,7 @@ class GradleWrapperIntegrityTest {
     }
 
     @Test
-    @DisplayName("I0118-03: every job of the three workflows that runs Gradle validates the wrapper first, before the first step that sets up or runs Gradle")
+    @DisplayName("every job of the three workflows that runs Gradle validates the wrapper first, before the first step that sets up or runs Gradle")
     void everyGradleJobValidatesTheWrapperFirst() {
         int checked = 0;
         for (String workflow : WORKFLOWS) {
@@ -121,7 +121,7 @@ class GradleWrapperIntegrityTest {
     }
 
     @Test
-    @DisplayName("I0118-04: the validation action is pinned by commit SHA with the version as a comment in all three workflows (I-0135 pinned the two checks like the signing workflow)")
+    @DisplayName("the validation action is pinned by commit SHA with the version as a comment in all three workflows (pinned the two checks like the signing workflow)")
     void theValidationActionIsPinnedLikeItsNeighbours() {
         assertThat(Repository.read(".github/workflows/release-publish.yml").lines().filter(line -> line.contains(VALIDATION)).toList())
                 .hasSize(1).allSatisfy(line -> assertThat(line).matches(".*uses: gradle/actions/wrapper-validation@[0-9a-f]{40} # v[0-9.]+"));

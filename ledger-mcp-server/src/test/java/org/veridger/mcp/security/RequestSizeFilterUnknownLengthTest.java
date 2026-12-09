@@ -27,12 +27,12 @@ import org.springframework.util.unit.DataSize;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
 /**
- * R3-F5: RequestSizeFilter enforces maxRequestSize on unknown-length bodies even without Transfer-Encoding (e.g. HTTP/2).
+ * RequestSizeFilter enforces maxRequestSize on unknown-length bodies even without Transfer-Encoding (e.g. HTTP/2).
  */
 class RequestSizeFilterUnknownLengthTest {
 
     @Test
-    @DisplayName("R3-F5: unknown Content-Length without Transfer-Encoding exceeding maxBytes is refused with RequestTooLargeException")
+    @DisplayName("unknown Content-Length without Transfer-Encoding exceeding maxBytes is refused with RequestTooLargeException")
     void r3F5_unknownLengthWithoutTransferEncodingRefused() throws Exception {
         LedgerMcpProperties props = new LedgerMcpProperties("0123456789abcdef", List.of("127.0.0.1"), List.of(),
                 DataSize.ofBytes(16), Duration.ofSeconds(5));

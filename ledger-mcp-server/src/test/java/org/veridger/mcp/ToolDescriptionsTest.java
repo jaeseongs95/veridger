@@ -54,7 +54,7 @@ import org.veridger.mcp.tool.AttachmentOutputs;
 import org.veridger.mcp.tool.ReadOutputs;
 
 /**
- * I-0128: what the descriptions say is what the server does. The tests read the message bundles (the English one is the text
+ * what the descriptions say is what the server does. The tests read the message bundles (the English one is the text
  * that reaches the model, the Korean one says the same) and the code constants that the descriptions quote, so they need no
  * database: a rule that a description states changes with the code or fails here.
  */
@@ -309,7 +309,7 @@ class ToolDescriptionsTest {
     }
 
     @Test
-    @DisplayName("I0185-01: param attention_kind names exactly the list tools that take it and sends the criterion kinds to ledger_attention, since ledger_criteria has no attention argument")
+    @DisplayName("param attention_kind names exactly the list tools that take it and sends the criterion kinds to ledger_attention, since ledger_criteria has no attention argument")
     void attentionKindNamesOnlyTheToolsThatTakeIt() {
         Set<String> taking = toolMethods().entrySet().stream()
                 .filter(tool -> Arrays.stream(tool.getValue().getParameters())

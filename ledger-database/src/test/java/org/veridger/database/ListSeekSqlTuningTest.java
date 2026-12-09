@@ -29,7 +29,7 @@ import org.veridger.domain.model.Project;
 import org.veridger.domain.value.MaxRows;
 
 /**
- * T-0019: a deep page starts at the position after the last row of the previous page. Walking a list page by page
+ * a deep page starts at the position after the last row of the previous page. Walking a list page by page
  * has to give every row once, in the order of the list read in one piece, whichever date and direction orders it
  * and whatever equal times the rows have.
  */
@@ -86,7 +86,7 @@ class ListSeekSqlTuningTest {
     }
 
     @Test
-    @DisplayName("T0019-01: an issue list walked page by page in each of the four date orders gives every row once, "
+    @DisplayName("an issue list walked page by page in each of the four date orders gives every row once, "
             + "in the order of the one-piece list, through equal times")
     void issueListWalksEveryDateOrderThroughEqualTimes() {
         Project project = seed.project();
@@ -110,7 +110,7 @@ class ListSeekSqlTuningTest {
     }
 
     @Test
-    @DisplayName("T0019-02: spec and task lists walked page by page in each date order give every row once, in the "
+    @DisplayName("spec and task lists walked page by page in each date order give every row once, in the "
             + "order of the one-piece list")
     void specAndTaskListsWalkEveryDateOrder() {
         Project project = seed.project();

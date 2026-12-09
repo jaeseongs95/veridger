@@ -93,7 +93,7 @@ class FieldsInputTest {
     }
 
     @Test
-    @DisplayName("I0132-09: the fields of the flat save tools set the texts that are given (an empty one clears) and leave the "
+    @DisplayName("the fields of the flat save tools set the texts that are given (an empty one clears) and leave the "
             + "others and the keys of another kind of record absent")
     void theFieldsOfTheFlatTools() {
         assertThat(FieldsInput.issue("p", "t", "cat", "sev", "sym", "root", "own")).isEqualTo(new FieldsInput(
@@ -119,7 +119,7 @@ class FieldsInputTest {
     }
 
     @Test
-    @DisplayName("I0132-09: a text that is not given is not mentioned and an empty text is, in each flat tool")
+    @DisplayName("a text that is not given is not mentioned and an empty text is, in each flat tool")
     void noTextIsNotMentionedAndAnEmptyTextIs() {
         FieldsInput nothing = new FieldsInput(null, null, null, null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null);

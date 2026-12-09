@@ -71,7 +71,7 @@ class AttachmentDiskMarginTest {
     }
 
     @Test
-    @DisplayName("R5-F3: on a full disk, an idempotent begin replay succeeds without touching disk, and invalid or over-limit requests fail VALIDATION_FAILED/ARTIFACT_LIMIT without creating the attachment directory")
+    @DisplayName("on a full disk, an idempotent begin replay succeeds without touching disk, and invalid or over-limit requests fail VALIDATION_FAILED/ARTIFACT_LIMIT without creating the attachment directory")
     void r5F3_lowDiskIdempotentReplayAndInvalidOrOverLimitBegin(Scenario s) throws Exception {
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);

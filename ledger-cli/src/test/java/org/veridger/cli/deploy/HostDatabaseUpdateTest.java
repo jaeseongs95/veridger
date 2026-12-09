@@ -175,7 +175,7 @@ class HostDatabaseUpdateTest {
     }
 
     @Test
-    @DisplayName("R9-D0091 R9-D0092 the owner password, the settings and the pinned driver are stored where no other account reaches them, and no temporary file of the replacement stays (the permissions are those of ledger-files)")
+    @DisplayName("the owner password, the settings and the pinned driver are stored where no other account reaches them, and no temporary file of the replacement stays (the permissions are those of ledger-files)")
     void storesTheOwnerPasswordWhereNoOtherAccountReachesIt() throws IOException {
         writeSettings(settings.resolve(SETTINGS), URL, APP, "");
         Path dump = dumpProgram("exit 0", "exit /b 0");

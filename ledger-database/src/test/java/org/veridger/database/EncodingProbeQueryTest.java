@@ -21,7 +21,7 @@ import org.veridger.database.repository.SqlBuilder.Database;
 
 /**
  * RUN-023, RUN-024, RUN-025: the queries that prove the encoding of the database are the text of the dialect of {@link SqlBuilder}
- * (defect D-0047, user decision 「SqlBuilder 방언이 정함」). No database here. The expected queries are written out product by product,
+ * (defect, user decision 「SqlBuilder 방언이 정함」). No database here. The expected queries are written out product by product,
  * character for character: a product added to {@link Database} fails the compilation of the exhaustive switches of the builder first,
  * and this test then lacks its row. How the answer of a database is judged is {@code DatabaseEncodingTest}; the probe on the test
  * PostgreSQL is RUN-029 in {@code SchemaMigratorTest}.

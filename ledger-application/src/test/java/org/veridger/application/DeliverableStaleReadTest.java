@@ -24,7 +24,7 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.testing.database.LockWaits;
 
 /**
- * R9-D0054: an amendment of the check facts of a deliverable works on the row as it is when the target entity is locked,
+ * an amendment of the check facts of a deliverable works on the row as it is when the target entity is locked,
  * not on the row that was read before the lock. The two amendments meet deterministically: a second connection holds
  * the lock of the target (it amends first and stays open), the amendment under test reads, waits for the lock in
  * {@code pg_stat_activity}, and goes on only when the first has committed.
@@ -40,7 +40,7 @@ class DeliverableStaleReadTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"spec", "task"})
-    @DisplayName("R9-D0054: the second amendment starts from the check facts the first one committed while it waited for the target")
+    @DisplayName("the second amendment starts from the check facts the first one committed while it waited for the target")
     void theSecondAmendmentUsesTheRowOfTheFirst(String entity, Scenario s) throws Exception {
         String id = "spec".equals(entity) ? s.newSpec("s").id() : s.newTask("t").id();
         String ref = Scenario.ref('r');

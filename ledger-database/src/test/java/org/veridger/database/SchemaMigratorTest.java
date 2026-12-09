@@ -206,7 +206,7 @@ class SchemaMigratorTest {
     }
 
     @Test
-    @DisplayName("I0230-05: a V33 database with a token, an OpenID Connect and a passkey session family and a revoked one migrates to V34: every family keeps its row and has no credential binding, the revoked one keeps its reason, and the new reason SIGN_IN_CHANGED is accepted while an unknown reason is still refused; a full token digest fits, and the policy keeps its lifetime with no salt yet")
+    @DisplayName("a V33 database with a token, an OpenID Connect and a passkey session family and a revoked one migrates to V34: every family keeps its row and has no credential binding, the revoked one keeps its reason, and the new reason SIGN_IN_CHANGED is accepted while an unknown reason is still refused; a full token digest fits, and the policy keeps its lifetime with no salt yet")
     void v33AdminSessionFamiliesMigrateWithoutABindingInV34() throws IOException {
         var shipped = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
         Map<String, String> baseline = new LinkedHashMap<>();
@@ -418,9 +418,9 @@ class SchemaMigratorTest {
                 .containsEntry("display_name", "OLD").containsEntry("next_issue_no", 7L).containsEntry("version", 2L);
     }
 
-    /** T0014-08 (V27): the counters of the upload quota gate start at the sums of the rows of an existing database. */
+    /** (V27): the counters of the upload quota gate start at the sums of the rows of an existing database. */
     @Test
-    @DisplayName("T0014-08: V27 starts the counters of the upload quota gate at the sums of the kept files and of the open uploads")
+    @DisplayName("V27 starts the counters of the upload quota gate at the sums of the kept files and of the open uploads")
     void v27BackfillsTheQuotaCountersFromTheRowsOfAnExistingDatabase() throws IOException {
         var shipped = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
         Map<String, String> throughV26 = new LinkedHashMap<>();
@@ -457,13 +457,13 @@ class SchemaMigratorTest {
     }
 
     /**
-     * T0013B-01 (V28): a database that has history rows when the column owner_key arrives. The rows whose owner is certain get it
+     * (V28): a database that has history rows when the column owner_key arrives. The rows whose owner is certain get it
      * (the issue before the first |; the one spec or criterion id that is followed by | and an existing task, issue or spec; the one
      * target that has a deliverable of the key, also when the key was shortened to the column), the rows that two readings fit or
      * that name no existing entity stay NULL, and the rows of an entity itself have none.
      */
     @Test
-    @DisplayName("T0013B-01: V28 stores the owner of the history rows of an existing database whose owner is certain and leaves the others NULL")
+    @DisplayName("V28 stores the owner of the history rows of an existing database whose owner is certain and leaves the others NULL")
     void v28BackfillsTheOwnerOfTheHistoryRowsWhoseOwnerIsCertain() throws IOException {
         var shipped = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
         Map<String, String> beforeV28 = new LinkedHashMap<>();

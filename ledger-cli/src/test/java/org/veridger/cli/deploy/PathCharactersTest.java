@@ -23,7 +23,7 @@ import org.veridger.cli.UsageException;
 import org.w3c.dom.Document;
 
 /**
- * D-0095 (e): the home of a Windows installation ({@code --home}) and the Java runtime ({@code --java}) may have parentheses
+ * (e): the home of a Windows installation ({@code --home}) and the Java runtime ({@code --java}) may have parentheses
  * ({@code C:/Program Files (x86)/...}) and letters of any script (a folder of Korean letters), and nothing that a service
  * definition, a command line or a unit file would read as syntax. The allowed characters are listed (letters, marks and digits
  * of Unicode, {@code . _ + - ( )}, and a space in the Java path of Windows); every other character is refused before anything is

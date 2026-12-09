@@ -17,7 +17,7 @@ import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
 
 /**
- * T0023: the planner of a batch reads each entity that the operations name once, however many operations name it. The locks that it
+ * the planner of a batch reads each entity that the operations name once, however many operations name it. The locks that it
  * takes, the entities that it pins and the grants that it authorizes are the same as before: the discovery is read-only and runs
  * before any operation, so an id that an earlier operation found need not be looked up again.
  */
@@ -44,7 +44,7 @@ class BatchLockPlannerTest {
     }
 
     @Test
-    @DisplayName("T0023-01: the entities named by 1, 10 and 33 rounds of operations are pinned and authorized the same, and the planner reads them with the same statements")
+    @DisplayName("the entities named by 1, 10 and 33 rounds of operations are pinned and authorized the same, and the planner reads them with the same statements")
     void t002301_theStatementsOfThePlannerDoNotGrowWithTheOperations(Scenario s) {
         String issue = s.newIssue("planner issue").id();
         String spec = s.newSpec("planner spec").id();

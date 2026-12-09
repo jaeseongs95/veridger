@@ -26,7 +26,7 @@ import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.InstallerSandbox;
 
 /**
- * D-0026 / T-0039: the install and update scripts pin the version of the release they belong to, verify the SSH signature
+ * / the install and update scripts pin the version of the release they belong to, verify the SSH signature
  * of {@code SHA256SUMS} before they use a hash of it, and read the release that the signed file names in its first line
  * ({@code # veridger-release vX.Y.Z}). The test makes its own keys and signatures with {@code ssh-keygen} (a test is skipped
  * where there is none), and it never replaces the pinned key through the environment or an option, because the scripts have
@@ -66,7 +66,7 @@ class ReleaseSignatureScriptsTest {
     }
 
     @Test
-    @DisplayName("REL-01 (D-0026) the four installers default to the release they belong to, the version of the root build, and not to latest, in their first valid assignment and in every usage text: a release branch that changes the version and not the scripts fails here")
+    @DisplayName("REL-01 the four installers default to the release they belong to, the version of the root build, and not to latest, in their first valid assignment and in every usage text: a release branch that changes the version and not the scripts fails here")
     void rel01_installersPinTheVersionOfTheRelease() {
         String tag = tag();
         assertThat(first("deploy/install.sh", "(?m)^VERSION=(\\S*)$")).isEqualTo(tag);
@@ -468,7 +468,7 @@ class ReleaseSignatureScriptsTest {
     }
 
     @Test
-    @DisplayName("REL-05 (D-0026) install.sh downloads the signature first and installs nothing when it is missing, forged, of another key or namespace, of another release, names none, or when SHA256SUMS changed; a signed release goes on to the hash check, which refuses a changed jar")
+    @DisplayName("REL-05 install.sh downloads the signature first and installs nothing when it is missing, forged, of another key or namespace, of another release, names none, or when SHA256SUMS changed; a signed release goes on to the hash check, which refuses a changed jar")
     void rel05_installShAgainstAFakeRelease(@TempDir Path tmp) throws Exception {
         Tools tools = Tools.require();
         Keys keys = Keys.make(tools, tmp);
@@ -516,7 +516,7 @@ class ReleaseSignatureScriptsTest {
     }
 
     @Test
-    @DisplayName("REL-13 (D-0026) the version that install.sh asks for is on the URL, and the signed SHA256SUMS has to name it: the default is the release of the script, --version=vX asks for vX, --version=latest takes the latest download URL and any named release; a release that names another version or none is refused")
+    @DisplayName("REL-13 the version that install.sh asks for is on the URL, and the signed SHA256SUMS has to name it: the default is the release of the script, --version=vX asks for vX, --version=latest takes the latest download URL and any named release; a release that names another version or none is refused")
     void rel13_requestedVersionAndTheNamedRelease(@TempDir Path tmp) throws Exception {
         Tools tools = Tools.require();
         Keys keys = Keys.make(tools, tmp);
@@ -564,7 +564,7 @@ class ReleaseSignatureScriptsTest {
     }
 
     @Test
-    @DisplayName("REL-06 (D-0026) install-hook.sh from a release installs only a signed release of the version it asked for, and from --jars verifies SHA256SUMS, its signature and its release when they are there, and takes jars of your own as before")
+    @DisplayName("REL-06 install-hook.sh from a release installs only a signed release of the version it asked for, and from --jars verifies SHA256SUMS, its signature and its release when they are there, and takes jars of your own as before")
     void rel06_installHookShDownloadAndLocalJars(@TempDir Path tmp) throws Exception {
         Tools tools = Tools.require();
         Keys keys = Keys.make(tools, tmp);
@@ -685,7 +685,7 @@ class ReleaseSignatureScriptsTest {
     }
 
     @Test
-    @DisplayName("REL-14 (D-0026) veridger-updater.sh, run on a root of its own with a fake release, copies and installs nothing and reports FAILED when SHA256SUMS.sig is missing, forged, of another key or namespace, of another release than the requested one, or names none; a good signature goes on to the schema plan")
+    @DisplayName("REL-14 veridger-updater.sh, run on a root of its own with a fake release, copies and installs nothing and reports FAILED when SHA256SUMS.sig is missing, forged, of another key or namespace, of another release than the requested one, or names none; a good signature goes on to the schema plan")
     void rel14_updaterAgainstAFakeRelease(@TempDir Path tmp) throws Exception {
         Assumptions.assumeTrue(!isWindows(), "the updater uses O_NOFOLLOW directory operations of a POSIX host");
         Assumptions.assumeTrue(onPath("python3") != null, "the updater needs python3 for those operations");
@@ -837,7 +837,7 @@ class ReleaseSignatureScriptsTest {
     }
 
     @Test
-    @DisplayName("REL-08 (D-0026) install-hook.cmd from --jars verifies SHA256SUMS, its signature and its release when they are there (run by cmd.exe), refuses a changed jar, a forged signature and a SHA256SUMS that names no release, and installs jars of your own as before")
+    @DisplayName("REL-08 install-hook.cmd from --jars verifies SHA256SUMS, its signature and its release when they are there (run by cmd.exe), refuses a changed jar, a forged signature and a SHA256SUMS that names no release, and installs jars of your own as before")
     void rel08_installHookCmdLocalJars(@TempDir Path tmp) throws Exception {
         Assumptions.assumeTrue(isWindows(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
         Tools tools = Tools.requireKeygen();
@@ -881,7 +881,7 @@ class ReleaseSignatureScriptsTest {
     }
 
     @Test
-    @DisplayName("REL-09 (D-0026) install.cmd refuses a jars directory whose SHA256SUMS has no signature, or a signature of another key than the pinned one, before it starts anything (run by cmd.exe)")
+    @DisplayName("REL-09 install.cmd refuses a jars directory whose SHA256SUMS has no signature, or a signature of another key than the pinned one, before it starts anything (run by cmd.exe)")
     void rel09_installCmdRefusesUnsignedDirectory(@TempDir Path tmp) throws Exception {
         Assumptions.assumeTrue(isWindows(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
         Tools tools = Tools.requireKeygen();
@@ -906,7 +906,7 @@ class ReleaseSignatureScriptsTest {
     }
 
     @Test
-    @DisplayName("REL-15 (D-0026) install.cmd --download, run by cmd.exe with a fake release behind Invoke-HttpsDownload, asks for the version of the script, requests no jar when the signature is missing, forged, of another key, of another release or names none, and downloads the updater that the signed SHA256SUMS lists")
+    @DisplayName("REL-15 install.cmd --download, run by cmd.exe with a fake release behind Invoke-HttpsDownload, asks for the version of the script, requests no jar when the signature is missing, forged, of another key, of another release or names none, and downloads the updater that the signed SHA256SUMS lists")
     void rel15_installCmdDownloadPath(@TempDir Path tmp) throws Exception {
         Assumptions.assumeTrue(isWindows(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
         Tools tools = Tools.requireKeygen();
@@ -954,7 +954,7 @@ class ReleaseSignatureScriptsTest {
     }
 
     @Test
-    @DisplayName("I0298-09 install.cmd checks the copies of a signed release again in the folder it copied them to (Windows PowerShell with the OpenSSH client, without administrator rights): a release whose files match passes with its host updater, a jar that is not the one of SHA256SUMS, a signature that is missing or of another key, and a host updater beside the script that the release does not list are refused, and nothing is left of a refused copy")
+    @DisplayName("install.cmd checks the copies of a signed release again in the folder it copied them to (Windows PowerShell with the OpenSSH client, without administrator rights): a release whose files match passes with its host updater, a jar that is not the one of SHA256SUMS, a signature that is missing or of another key, and a host updater beside the script that the release does not list are refused, and nothing is left of a refused copy")
     void i0298_09_theCopiesOfASignedReleaseAreCheckedAgain(@TempDir Path tmp) throws Exception {
         Assumptions.assumeTrue(isWindows(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
         Tools tools = Tools.requireKeygen();

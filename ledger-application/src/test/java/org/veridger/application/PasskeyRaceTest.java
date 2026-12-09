@@ -29,7 +29,7 @@ import org.veridger.domain.error.LookupException;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
- * R9-D0081, R9-D0082, PSK-RACE-01 and PSK-RACE-02: two owner operations on the passkeys that run at the same time (two revocations, two codes, two
+ *, PSK-RACE-01 and PSK-RACE-02: two owner operations on the passkeys that run at the same time (two revocations, two codes, two
  * registrations). The two meet deterministically, with
  * the lock of the database and not the clock: a second connection holds the row of the counter {@code OWNER_AUDIT}, which
  * every one of these operations needs (for its audit row), the two operations are started and waited for in
@@ -95,7 +95,7 @@ class PasskeyRaceTest {
     }
 
     @Test
-    @DisplayName("R9-D0081: two passkeys revoked at the same time leave one live; the other revocation is PASSKEY_LAST_KEY")
+    @DisplayName("two passkeys revoked at the same time leave one live; the other revocation is PASSKEY_LAST_KEY")
     void theLastPasskeyIsKeptWhenTwoAreRevokedTogether(Scenario s) throws Exception {
         PasskeyService service = s.bean(PasskeyService.class);
         List<String> keys = livePasskeys(s, 2);
@@ -110,7 +110,7 @@ class PasskeyRaceTest {
     }
 
     @Test
-    @DisplayName("R9-D0081: one passkey revoked twice at the same time is revoked once; the other call is NOT_FOUND, not a duplicate key")
+    @DisplayName("one passkey revoked twice at the same time is revoked once; the other call is NOT_FOUND, not a duplicate key")
     void theSamePasskeyRevokedTwiceIsRevokedOnce(Scenario s) throws Exception {
         PasskeyService service = s.bean(PasskeyService.class);
         List<String> keys = livePasskeys(s, 3);
@@ -125,7 +125,7 @@ class PasskeyRaceTest {
     }
 
     @Test
-    @DisplayName("R9-D0082: two codes asked for at the same time leave one code that can be spent: the later one ends the earlier")
+    @DisplayName("two codes asked for at the same time leave one code that can be spent: the later one ends the earlier")
     void aNewCodeEndsTheEarlierOneWhenTwoAreAskedForTogether(Scenario s) throws Exception {
         PasskeyService service = s.bean(PasskeyService.class);
         livePasskeys(s, 0);

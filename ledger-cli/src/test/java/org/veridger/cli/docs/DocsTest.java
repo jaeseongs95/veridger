@@ -360,7 +360,7 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("PCS-023 (replaces REH4-DOC-01) the README option table shows --mcp-host and --admin-host as one host name each, no comma list")
+    @DisplayName("PCS-023 (replaces) the README option table shows --mcp-host and --admin-host as one host name each, no comma list")
     void readmeShowsOneHostNameForEachService(Language language) {
         assertThat(language.guide().codeSpans()).anyMatch(span -> "--mcp-host=<host>".equals(span))
                 .anyMatch(span -> "--admin-host=<host>".equals(span))
@@ -478,7 +478,7 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("W7-DOC-01 the License section of the README and each part of the 2.0.0 note say that the admin web links to the source code through ledger.source.url, which a modified version points at its own source")
+    @DisplayName("the License section of the README and each part of the 2.0.0 note say that the admin web links to the source code through ledger.source.url, which a modified version points at its own source")
     void licenseNamesTheSourceLink(Language language) {
         String heading = language == Language.EN ? "License" : "라이선스";
 
@@ -593,7 +593,7 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("REH2-DOC-01 (changed by M1X) the guide of the README and each part of the 2.0.0 note say that the import runs once on the schema that migrate and setup made (the state after the installer), and that the rollback copies the kept unit back (the backup stays); none says the schema is freshly migrated")
+    @DisplayName("(changed by M1X) the guide of the README and each part of the 2.0.0 note say that the import runs once on the schema that migrate and setup made (the state after the installer), and that the rollback copies the kept unit back (the backup stays); none says the schema is freshly migrated")
     void theGuideSaysWhatTheImportAndTheRollbackLeave(Language language) {
         boolean english = language == Language.EN;
 
@@ -606,7 +606,7 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("REH3-DOC-01 (changed by M1X) the guide of the README and each part of the 2.0.0 note say that the ids of 1.x are kept (1 to 120 characters, any case), that ids that differ only in case are refused, that an empty text of 1.x reads as an empty string, and which columns are longer (code 200, ci_ref 2000)")
+    @DisplayName("(changed by M1X) the guide of the README and each part of the 2.0.0 note say that the ids of 1.x are kept (1 to 120 characters, any case), that ids that differ only in case are refused, that an empty text of 1.x reads as an empty string, and which columns are longer (code 200, ci_ref 2000)")
     void theGuideSaysWhatHappensToIdsAndTexts(Language language) {
         boolean english = language == Language.EN;
 
@@ -625,7 +625,7 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("W7-SEC-01 (changed by M1X and PSEC, LGN-015) the guide of each README says that the admin token of 1.x is not imported, whatever the 1.x installation is (import-secrets-1x keeps the one of the installer)")
+    @DisplayName("(changed by M1X and PSEC, LGN-015) the guide of each README says that the admin token of 1.x is not imported, whatever the 1.x installation is (import-secrets-1x keeps the one of the installer)")
     void theAdminTokenOfOneXIsNotImported(Language language) {
         assertThat(upgradeGuide(language)).contains("`PGLEDGER_ADMIN_TOKEN`").contains("`ledger.admin.token`")
                 .contains(language == Language.EN ? "is not imported" : "가져오지 않습니다");
@@ -651,7 +651,7 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("W7-INS-03 both READMEs list --java=<path> among the options of install.sh and say that the Java runtime is at a path every account can execute, not under /home; so does each part of the 2.0.0 note")
+    @DisplayName("both READMEs list --java=<path> among the options of install.sh and say that the Java runtime is at a path every account can execute, not under /home; so does each part of the 2.0.0 note")
     void javaRuntimeIsAtAPathEveryAccountCanExecute(Language language) {
         String installation = language.guide().part(language == Language.EN ? "Installation" : "설치").text();
 
@@ -1052,7 +1052,7 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("R9-D0095-F the README of each language says that the line of --stdin is UTF-8 and how Windows PowerShell 5.1 pipes text ($OutputEncoding: ASCII unless changed; UTF-8 without a byte order mark)")
+    @DisplayName("the README of each language says that the line of --stdin is UTF-8 and how Windows PowerShell 5.1 pipes text ($OutputEncoding: ASCII unless changed; UTF-8 without a byte order mark)")
     void r9d0095_theReadmeSaysHowAStdinSecretIsEncoded(Language language) {
         String readme = language.guide().text();
 
@@ -1061,7 +1061,7 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("R9-D0089 the README of each language names the settings directory of each host as the default of ledger.secrets.home (/etc/<name> on Linux, C:/ProgramData/<name>/etc on Windows)")
+    @DisplayName("the README of each language names the settings directory of each host as the default of ledger.secrets.home (/etc/<name> on Linux, C:/ProgramData/<name>/etc on Windows)")
     void r9d0089_theReadmeNamesTheDefaultOfEachHost(Language language) {
         String readme = language.guide().text();
 
@@ -1071,7 +1071,7 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("R9-D0090 the README of each language says that the programs set their own JVM to UTC, so a command needs no -Duser.timezone")
+    @DisplayName("the README of each language says that the programs set their own JVM to UTC, so a command needs no -Duser.timezone")
     void r9d0090_theReadmeSaysTheProgramsPinUtc(Language language) {
         String readme = language.guide().text();
 

@@ -217,7 +217,7 @@ class ValueKnowledgeTest {
     }
 
     @Test
-    @DisplayName("DOM-S0007-01: the undoing of a return is a review decision, whatever the entity")
+    @DisplayName("the undoing of a return is a review decision, whatever the entity")
     void reversalOfAReturnIsAReviewDecision() {
         assertThat(LifecycleState.isReviewReversal("OPEN", "RESOLVED")).isTrue();
         assertThat(LifecycleState.isReviewReversal("OPEN", "VERIFIED")).isTrue();

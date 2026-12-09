@@ -17,7 +17,7 @@ import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 
 /**
- * I0134-01: the settings of the transfer of the attachments ({@code ledger.attachments.transfer.*}) bound from a map the way Spring
+ * the settings of the transfer of the attachments ({@code ledger.attachments.transfer.*}) bound from a map the way Spring
  * Boot binds them from the environment, without a context: no address and no MCP chunks by default, an https address (or an http
  * address of this machine) reduced to {@code scheme://authority}, and every other address refused at the start.
  */
@@ -29,7 +29,7 @@ class AttachmentTransferPropertiesTest {
     }
 
     @Test
-    @DisplayName("I0134-01: without a setting there is no address and artifact_chunk is off; blank is no address")
+    @DisplayName("without a setting there is no address and artifact_chunk is off; blank is no address")
     void i0134_01_theDefaults() {
         AttachmentTransferProperties none = bind(new HashMap<>());
 
@@ -39,7 +39,7 @@ class AttachmentTransferPropertiesTest {
     }
 
     @Test
-    @DisplayName("I0134-01: the settings bind from their names; the address is reduced to scheme://authority with a lower-case scheme")
+    @DisplayName("the settings bind from their names; the address is reduced to scheme://authority with a lower-case scheme")
     void i0134_01_theSettingsBind() {
         AttachmentTransferProperties set = bind(Map.of("ledger.attachments.transfer.url", " https://ledger.example.org:8443/ ",
                 "ledger.attachments.transfer.mcp-chunks", "true"));
@@ -52,7 +52,7 @@ class AttachmentTransferPropertiesTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"http://localhost:8765", "http://127.0.0.1:8765", "http://[::1]:8765", "HTTP://LOCALHOST"})
-    @DisplayName("I0134-01: an http address is accepted for this machine only")
+    @DisplayName("an http address is accepted for this machine only")
     void i0134_01_httpOfThisMachine(String url) {
         assertThat(new AttachmentTransferProperties(url, false).url()).startsWith("http://");
     }
@@ -61,7 +61,7 @@ class AttachmentTransferPropertiesTest {
     @ValueSource(strings = {"http://example.test", "http://10.0.0.5:8765", "http://localhost.example.test", "ftp://example.test",
             "mcp.example.org", "https://", "https:///nohost", "https://user:secret@example.test", "https://example.test/mcp",
             "https://example.test?a=b", "https://example.test#fragment", "not a url"})
-    @DisplayName("I0134-01: every other address (plain http of another host, user information, a path, a query, a fragment, no scheme) stops the start")
+    @DisplayName("every other address (plain http of another host, user information, a path, a query, a fragment, no scheme) stops the start")
     void i0134_01_everyOtherAddressIsRefused(String url) {
         assertThatThrownBy(() -> new AttachmentTransferProperties(url, false)).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("ledger.attachments.transfer.url").hasMessageNotContaining("secret");

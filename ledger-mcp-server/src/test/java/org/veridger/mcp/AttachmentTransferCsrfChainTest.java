@@ -16,7 +16,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.csrf.CsrfFilter;
 
 /**
- * I0129: the chain of the two transfer paths of the running server keeps Spring Security's CSRF filter for the upload path
+ * the chain of the two transfer paths of the running server keeps Spring Security's CSRF filter for the upload path
  * (it is not told to ignore the path): a POST with no ticket is stopped by that filter itself, before the authorization of
  * the chain and before the body is read.
  */
@@ -26,7 +26,7 @@ class AttachmentTransferCsrfChainTest {
     private static final String UPLOAD_PATH = "/attachments/upload-chunk";
 
     @Test
-    @DisplayName("I0129-10: the transfer chain has the CSRF filter, and the filter itself answers a POST to the upload path with no ticket, a forged ticket or the ticket only in the _csrf parameter with 403, and lets a GET on it pass")
+    @DisplayName("the transfer chain has the CSRF filter, and the filter itself answers a POST to the upload path with no ticket, a forged ticket or the ticket only in the _csrf parameter with 403, and lets a GET on it pass")
     void theCsrfFilterGuardsTheUploadPath(@Autowired @Qualifier("attachmentTransferSecurity") SecurityFilterChain chain)
             throws Exception {
         CsrfFilter csrf = chain.getFilters().stream().filter(CsrfFilter.class::isInstance).map(CsrfFilter.class::cast)

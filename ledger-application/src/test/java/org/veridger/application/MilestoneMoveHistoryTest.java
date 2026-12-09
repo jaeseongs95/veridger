@@ -32,7 +32,7 @@ import org.veridger.testing.TestOwners;
 class MilestoneMoveHistoryTest {
 
     @Test
-    @DisplayName("I0210-01: a task moved to another project records one UNLINK history row per milestone it leaves, in the form of an op=milestone unlink")
+    @DisplayName("a task moved to another project records one UNLINK history row per milestone it leaves, in the form of an op=milestone unlink")
     void aTaskMoveRecordsTheUnlinkOfEachMilestone(Scenario s) {
         String target = s.otherProject();
         s.grant(Scenario.AUTHOR, target, "task");
@@ -63,7 +63,7 @@ class MilestoneMoveHistoryTest {
     }
 
     @Test
-    @DisplayName("I0210-02: a spec moved by a batch records the UNLINK history row of the milestone it leaves with the write of the move")
+    @DisplayName("a spec moved by a batch records the UNLINK history row of the milestone it leaves with the write of the move")
     void aBatchSpecMoveRecordsTheUnlinkOfItsMilestone(Scenario s) {
         String target = s.otherProject();
         s.grant(Scenario.AUTHOR, target, "spec");

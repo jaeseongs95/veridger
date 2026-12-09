@@ -212,7 +212,7 @@ class PerformanceOptimizationTest {
 
         List<EntityLookupRepository.TypedFound> foundList = lookup.findAny(List.of(
                 issue.id().value(), spec.id().value(), task.id().value(), criterion.id().value(),
-                "I-9999", issue.id().value().toLowerCase(Locale.ROOT)));
+                "", issue.id().value().toLowerCase(Locale.ROOT)));
         Map<String, HistoryEntity> byId = foundList.stream()
                 .collect(Collectors.toMap(tf -> tf.row().id(), EntityLookupRepository.TypedFound::entity));
 

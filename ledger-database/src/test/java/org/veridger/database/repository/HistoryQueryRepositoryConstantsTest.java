@@ -19,7 +19,7 @@ import org.veridger.domain.model.HistoryEntry;
 class HistoryQueryRepositoryConstantsTest {
 
     @Test
-    @DisplayName("T0013B-12 the milestone history statements and filter match the fixed template assembly")
+    @DisplayName("the milestone history statements and filter match the fixed template assembly")
     void theTextsAreTheOnesTheMethodsBuilt() {
         assertThat(OldAssembly.MILESTONES).startsWith("SELECT DISTINCT h.id, m.name FROM history h JOIN")
                 .contains("'issue'", "'spec'", "'task'", "'SPEC_TASK'", "'#'");
@@ -34,7 +34,7 @@ class HistoryQueryRepositoryConstantsTest {
     }
 
     @Test
-    @DisplayName("T0013B-13 MILESTONES and CRITERION_MILESTONES hold compile-time ConstantValue in bytecode")
+    @DisplayName("MILESTONES and CRITERION_MILESTONES hold compile-time ConstantValue in bytecode")
     void theStatementIsACompileTimeConstant() throws IOException {
         assertThat(holdsConstantValue(Probe.class, "LITERAL")).as("a field of constants").isTrue();
         assertThat(holdsConstantValue(Probe.class, "CALLED")).as("a field of a method call").isFalse();

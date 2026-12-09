@@ -111,7 +111,7 @@ class ToolCatalogAdapterValidationTest {
     }
 
     @Test
-    @DisplayName("T0074-06: ToolCatalog refuses a ToolAdapter whose toolName() is null even when multiple adapters are sorted")
+    @DisplayName("ToolCatalog refuses a ToolAdapter whose toolName() is null even when multiple adapters are sorted")
     void refusesNullToolName() {
         ToolCatalog catalog = catalogOf(List.of(new ValidDuplicateA(), new NullNameAdapter()));
 
@@ -122,7 +122,7 @@ class ToolCatalogAdapterValidationTest {
     }
 
     @Test
-    @DisplayName("T0074-07: ToolCatalog refuses a ToolAdapter declaring zero @McpTool methods")
+    @DisplayName("ToolCatalog refuses a ToolAdapter declaring zero @McpTool methods")
     void refusesAdapterWithZeroTools() {
         ToolCatalog catalog = catalogOf(List.of(new ZeroToolAdapter()));
 
@@ -133,7 +133,7 @@ class ToolCatalogAdapterValidationTest {
     }
 
     @Test
-    @DisplayName("T0074-08: ToolCatalog refuses a ToolAdapter declaring multiple @McpTool methods")
+    @DisplayName("ToolCatalog refuses a ToolAdapter declaring multiple @McpTool methods")
     void refusesAdapterWithMultipleTools() {
         ToolCatalog catalog = catalogOf(List.of(new TwoToolAdapter()));
 
@@ -144,7 +144,7 @@ class ToolCatalogAdapterValidationTest {
     }
 
     @Test
-    @DisplayName("T0074-09: ToolCatalog refuses a ToolAdapter whose toolName() differs from @McpTool(name)")
+    @DisplayName("ToolCatalog refuses a ToolAdapter whose toolName() differs from @McpTool(name)")
     void refusesMismatchedToolName() {
         ToolCatalog catalog = catalogOf(List.of(new MismatchedNameAdapter()));
 
@@ -155,7 +155,7 @@ class ToolCatalogAdapterValidationTest {
     }
 
     @Test
-    @DisplayName("T0074-10: ToolCatalog refuses a ToolAdapter whose @McpTool omits explicit name (binding mismatch)")
+    @DisplayName("ToolCatalog refuses a ToolAdapter whose @McpTool omits explicit name (binding mismatch)")
     void refusesBlankMcpToolName() {
         ToolCatalog catalog = catalogOf(List.of(new BlankMcpToolNameAdapter()));
 
@@ -166,7 +166,7 @@ class ToolCatalogAdapterValidationTest {
     }
 
     @Test
-    @DisplayName("T0074-11: ToolCatalog refuses duplicate toolName() across two ToolAdapter beans")
+    @DisplayName("ToolCatalog refuses duplicate toolName() across two ToolAdapter beans")
     void refusesDuplicateToolName() {
         ToolCatalog catalog = catalogOf(List.of(new ValidDuplicateA(), new ValidDuplicateB()));
 

@@ -35,7 +35,7 @@ class ConsoleMilestoneHistoryTest {
     };
 
     @Test
-    @DisplayName("I0211-01: a link and an unlink in the milestone workspace record LINK and UNLINK history rows in the form of op=milestone")
+    @DisplayName("a link and an unlink in the milestone workspace record LINK and UNLINK history rows in the form of op=milestone")
     void workspaceLinkAndUnlinkAreRecorded(Scenario s) {
         s.grant(Scenario.AUTHOR, s.projectId(), "milestone_create", "milestone_update");
         s.bean(MilestoneService.class).add(s.projectId(), "M-W", null);
@@ -62,7 +62,7 @@ class ConsoleMilestoneHistoryTest {
     }
 
     @Test
-    @DisplayName("I0211-02: attaching and detaching a milestone in the panel of a record record LINK and UNLINK history rows in the form of op=milestone")
+    @DisplayName("attaching and detaching a milestone in the panel of a record record LINK and UNLINK history rows in the form of op=milestone")
     void recordPanelLinkAndUnlinkAreRecorded(Scenario s) {
         s.grant(Scenario.AUTHOR, s.projectId(), "milestone_create", "milestone_update");
         s.bean(MilestoneService.class).add(s.projectId(), "M-P", null);

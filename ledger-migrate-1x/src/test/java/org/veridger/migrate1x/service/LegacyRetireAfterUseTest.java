@@ -49,7 +49,7 @@ import org.springframework.transaction.annotation.AnnotationTransactionAttribute
 import org.springframework.transaction.interceptor.TransactionAttribute;
 
 /**
- * R9-D0064 and R9-D0070: the precondition of {@code retire-1x} (what it holds the new ledger to) and the transaction its
+ * the precondition of {@code retire-1x} (what it holds the new ledger to) and the transaction its
  * reading runs in, on the real application context over the PostgreSQL of the test PC, with the 1.x ledger of
  * {@link LegacyFixtures} (with the database objects, read as the owner account of the tests).
  */
@@ -104,7 +104,7 @@ class LegacyRetireAfterUseTest {
     }
 
     @Test
-    @DisplayName("R9-D0064 after 2.0 was used (a new issue and task, an edit, a transition, a case: new rows, a higher version, the counters of the project and of an issue moved on) the listing of retire-1x is made: the new ledger still holds what 1.x held")
+    @DisplayName("after 2.0 was used (a new issue and task, an edit, a transition, a case: new rows, a higher version, the counters of the project and of an issue moved on) the listing of retire-1x is made: the new ledger still holds what 1.x held")
     void r9D0064_retireAcceptsALedgerThatWasUsed() {
         withRig(ctx -> {
             importer(ctx).importLegacy(TestOwners.OWNER);
@@ -117,7 +117,7 @@ class LegacyRetireAfterUseTest {
     }
 
     @Test
-    @DisplayName("R9-D0064 after 2.0 was used the precondition still refuses what it is for: a row of 1.x that is gone (a deliverable), a row that never changes in 2.0 and was changed (a case, a history row), a row at its imported version that was changed (an issue nobody edited)")
+    @DisplayName("after 2.0 was used the precondition still refuses what it is for: a row of 1.x that is gone (a deliverable), a row that never changes in 2.0 and was changed (a case, a history row), a row at its imported version that was changed (an issue nobody edited)")
     void r9D0064_retireStillRefusesALedgerThatLostWhatWasMoved() {
         withRig(ctx -> {
             importer(ctx).importLegacy(TestOwners.OWNER);
@@ -185,7 +185,7 @@ class LegacyRetireAfterUseTest {
     }
 
     @Test
-    @DisplayName("R9-D0070 the reading of the comparison runs in one read-only snapshot of the 1.x database, REPEATABLE READ, in the import and in the check that retire-1x makes (the snapshot of the service is joined by the transaction of retire-1x, so that transaction has to be the snapshot)")
+    @DisplayName("the reading of the comparison runs in one read-only snapshot of the 1.x database, REPEATABLE READ, in the import and in the check that retire-1x makes (the snapshot of the service is joined by the transaction of retire-1x, so that transaction has to be the snapshot)")
     void r9D0070_theCheckOfRetireReadsOneSnapshot() {
         withRig(ctx -> {
             IsolationProbe probe = ctx.bean(IsolationProbe.class);
@@ -204,7 +204,7 @@ class LegacyRetireAfterUseTest {
     }
 
     @Test
-    @DisplayName("R9-D0070 the removal runs in the same isolation as the listing: both methods of LegacyRetireService are REPEATABLE READ on the transaction manager of the 1.x database, the listing read only")
+    @DisplayName("the removal runs in the same isolation as the listing: both methods of LegacyRetireService are REPEATABLE READ on the transaction manager of the 1.x database, the listing read only")
     void r9D0070_bothMethodsAreOneSnapshot() throws NoSuchMethodException {
         AnnotationTransactionAttributeSource source = new AnnotationTransactionAttributeSource();
         Method plan = LegacyRetireService.class.getMethod("plan", Set.class);

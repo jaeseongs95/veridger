@@ -19,7 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * I-0135 (SEC-03): every action of every workflow of the repository is pinned to a full commit, as the signing workflow always
+ * (SEC-03): every action of every workflow of the repository is pinned to a full commit, as the signing workflow always
  * did, so that a moved or stolen tag of an action cannot change what the checks and the release verification run. The rule is
  * read from the text of the files; the same helpers run on small samples, so that the rule is shown to catch what it says.
  */
@@ -84,7 +84,7 @@ class WorkflowActionPinsTest {
     }
 
     @Test
-    @DisplayName("I0135-40: every external action of every workflow file is pinned to a full commit with its version as a comment")
+    @DisplayName("every external action of every workflow file is pinned to a full commit with its version as a comment")
     void everyActionOfEveryWorkflowIsPinned() {
         List<Path> files = workflowFiles();
         assertThat(files).extracting(file -> file.getFileName().toString()).contains("repository-checks.yml",
@@ -101,7 +101,7 @@ class WorkflowActionPinsTest {
     }
 
     @Test
-    @DisplayName("I0135-41: one repository of actions is pinned to one commit in all workflows")
+    @DisplayName("one repository of actions is pinned to one commit in all workflows")
     void oneActionRepositoryHasOneCommit() {
         List<String> texts = workflowFiles().stream().map(Repository::read).toList();
         Map<String, Set<String>> commits = commitsByRepository(texts);
@@ -111,7 +111,7 @@ class WorkflowActionPinsTest {
     }
 
     @Test
-    @DisplayName("I0135-42: a tag, a branch, a short or upper case commit, a missing or incomplete version comment and a docker image are named, a pinned action, a local workflow and the list form are not")
+    @DisplayName("a tag, a branch, a short or upper case commit, a missing or incomplete version comment and a docker image are named, a pinned action, a local workflow and the list form are not")
     void unpinnedActionsAreNamed() {
         String workflow = """
                 jobs:
@@ -170,7 +170,7 @@ class WorkflowActionPinsTest {
     }
 
     @Test
-    @DisplayName("I0135-43: the commits are grouped by action repository, a path of an action does not split it, two commits of one repository are visible")
+    @DisplayName("the commits are grouped by action repository, a path of an action does not split it, two commits of one repository are visible")
     void commitsAreGroupedByRepository() {
         String first = """
                 steps:

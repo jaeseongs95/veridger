@@ -22,7 +22,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 /**
- * LGN-001 and LGN-002 (defect D-0013, replacing ADM-028 and PSK-LCK-01): there is no lock by client address. Behind the
+ * LGN-001 and LGN-002: there is no lock by client address. Behind the
  * operator's proxy on the same host the remote address is the proxy for everybody, so a lock per address would lock the
  * owner out whenever anybody sent wrong credentials. Whatever number of wrong credentials came before, the right one
  * signs in.
