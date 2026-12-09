@@ -444,7 +444,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                 oldest = entry;
             }
         }
-        return oldest == null ? null : sessions.remove(oldest.session.getId());
+        return oldest == null ? null : sessions.remove(oldest.sessionId);
     }
 
     private void closeEvictedSession(SessionEntry entry) {
@@ -478,6 +478,157 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         LOG.info("mcp transport rejected: method={} status=404 reason={} principal={}",
                 method, rejectionReason, expectedPrincipalKey);
         return null;
+    }
+
+    /**
+     * Acquires an active session or, for an authenticated OAuth caller whose token family is still live, transparently
+     * re-establishes an in-memory session under the presented {@code mcp-session-id} after a server restart or idle
+     * eviction. Cross-principal session IDs are never recovered, and {@code maxSessions} admission caps still apply.
+     */
+    private SessionEntry acquireOrRecoverSession(String sessionId, PrincipalBinding principal, boolean trackRequest,
+            String method) {
+        synchronized (admissionLock) {
+            SessionEntry entry = sessions.get(sessionId);
+            if (entry != null) {
+                if (!Objects.equals(entry.principalKey, principal.sessionKey())) {
+                    LOG.info("mcp transport rejected: method={} status=404 reason=session_principal_mismatch principal={}",
+                            method, principal.sessionKey());
+                    return null;
+                }
+                entry.lastActivity = clock.instant();
+                if (trackRequest) {
+                    entry.inFlight++;
+                }
+                return entry;
+            }
+        }
+        if (principal.oauthFamily() == null || !isValidRecoverableSessionId(sessionId)) {
+            LOG.info("mcp transport rejected: method={} status=404 reason=session_not_found principal={}",
+                    method, principal.sessionKey());
+            return null;
+        }
+        McpStreamableServerSession.Factory factory = this.sessionFactory;
+        if (factory == null || closing) {
+            LOG.info("mcp transport rejected: method={} status=404 reason=session_not_found principal={}",
+                    method, principal.sessionKey());
+            return null;
+        }
+        boolean familyLive;
+        try {
+            familyLive = liveFamilies.test(principal.oauthFamily());
+        } catch (RuntimeException failure) {
+            LOG.debug("token family check failed during MCP session recovery: {}", failure.getMessage());
+            familyLive = false;
+        }
+        if (!familyLive) {
+            LOG.info("mcp transport rejected: method={} status=404 reason=oauth_family_not_live principal={}",
+                    method, principal.sessionKey());
+            return null;
+        }
+        boolean reservationHeld = false;
+        SessionEntry evicted = null;
+        try {
+            synchronized (admissionLock) {
+                SessionEntry existing = sessions.get(sessionId);
+                if (existing != null) {
+                    if (!Objects.equals(existing.principalKey, principal.sessionKey())) {
+                        LOG.info("mcp transport rejected: method={} status=404 reason=session_principal_mismatch principal={}",
+                                method, principal.sessionKey());
+                        return null;
+                    }
+                    existing.lastActivity = clock.instant();
+                    if (trackRequest) {
+                        existing.inFlight++;
+                    }
+                    return existing;
+                }
+                if (closing) {
+                    return null;
+                }
+                if (sessions.size() + pendingAdmissions >= maxSessions) {
+                    evicted = reclaimCapacity();
+                    if (evicted == null) {
+                        LOG.warn("mcp transport rejected: method={} status=404 reason=session_recovery_capacity_full principal={}",
+                                method, principal.sessionKey());
+                        return null;
+                    }
+                }
+                pendingAdmissions++;
+                reservationHeld = true;
+            }
+            if (evicted != null) {
+                closeEvictedSession(evicted);
+            }
+            McpSchema.InitializeRequest syntheticInit = jsonMapper.convertValue(
+                    Map.of("protocolVersion", ProtocolVersions.MCP_2025_03_26,
+                            "capabilities", Map.of(),
+                            "clientInfo", Map.of("name", "recovered-oauth-client", "version", "1.0")),
+                    McpSchema.InitializeRequest.class);
+            McpStreamableServerSession.McpStreamableServerSessionInit init = factory.startSession(syntheticInit);
+            init.initResult().block();
+            McpStreamableServerSession recoveredSession = init.session();
+            SessionEntry result;
+            boolean closeDuplicate = false;
+            synchronized (admissionLock) {
+                pendingAdmissions--;
+                reservationHeld = false;
+                if (closing) {
+                    closeDuplicate = true;
+                    result = null;
+                } else {
+                    SessionEntry raced = sessions.get(sessionId);
+                    if (raced != null) {
+                        closeDuplicate = true;
+                        if (Objects.equals(raced.principalKey, principal.sessionKey())) {
+                            raced.lastActivity = clock.instant();
+                            if (trackRequest) {
+                                raced.inFlight++;
+                            }
+                            result = raced;
+                        } else {
+                            result = null;
+                        }
+                    } else {
+                        SessionEntry created = new SessionEntry(sessionId, recoveredSession, principal.sessionKey(),
+                                clock.instant());
+                        if (trackRequest) {
+                            created.inFlight++;
+                        }
+                        sessions.put(sessionId, created);
+                        result = created;
+                    }
+                }
+            }
+            if (closeDuplicate) {
+                closeEvictedSession(new SessionEntry(recoveredSession.getId(), recoveredSession,
+                        principal.sessionKey(), clock.instant()));
+            } else if (result != null) {
+                LOG.info("mcp transport session recovered: method={} principal={}", method, principal.sessionKey());
+            }
+            return result;
+        } catch (IllegalArgumentException | McpError failure) {
+            LOG.debug("failed to recover MCP session for {}: {}", principal.sessionKey(), failure.getMessage());
+            return null;
+        } finally {
+            if (reservationHeld) {
+                synchronized (admissionLock) {
+                    pendingAdmissions--;
+                }
+            }
+        }
+    }
+
+    private static boolean isValidRecoverableSessionId(String sessionId) {
+        if (sessionId == null || sessionId.isEmpty() || sessionId.length() > 128) {
+            return false;
+        }
+        for (int i = 0; i < sessionId.length(); i++) {
+            char ch = sessionId.charAt(i);
+            if (ch < 0x21 || ch > 0x7E) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void finishRequest(SessionEntry entry) {
@@ -520,7 +671,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
             return jsonRpcError(HttpStatus.BAD_REQUEST, McpSchema.ErrorCodes.INVALID_REQUEST, "Session ID required in mcp-session-id header");
         }
         PrincipalBinding principal = resolvePrincipal(request);
-        SessionEntry entry = acquireSession(sessionId, principal.sessionKey(), false, "GET");
+        SessionEntry entry = acquireOrRecoverSession(sessionId, principal, false, "GET");
         if (entry == null) {
             String reason = sessions.containsKey(sessionId) ? "session_principal_mismatch" : "session_not_found";
             LOG.info("mcp transport rejected: method=DELETE status=404 reason={} principal={}",
@@ -591,13 +742,13 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
             return jsonRpcError(HttpStatus.BAD_REQUEST, McpSchema.ErrorCodes.INVALID_REQUEST, "Session ID required in mcp-session-id header");
         }
         if (message instanceof McpSchema.JSONRPCRequest req) {
-            SessionEntry verified = acquireSession(sessionId, principal.sessionKey(), false, "POST");
+            SessionEntry verified = acquireOrRecoverSession(sessionId, principal, false, "POST");
             if (verified == null) {
                 return jsonRpcError(HttpStatus.NOT_FOUND, McpSchema.ErrorCodes.INVALID_REQUEST, "Session not found");
             }
             McpTransportContext transportContext = buildTransportContext(principal);
             return ServerResponse.sse(sseBuilder -> {
-                SessionEntry active = acquireSession(sessionId, principal.sessionKey(), true, "POST");
+                SessionEntry active = acquireOrRecoverSession(sessionId, principal, true, "POST");
                 if (active == null) {
                     sseBuilder.complete();
                     return;
@@ -624,7 +775,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                 }
             }, Duration.ZERO);
         }
-        SessionEntry entry = acquireSession(sessionId, principal.sessionKey(), true, "POST");
+        SessionEntry entry = acquireOrRecoverSession(sessionId, principal, true, "POST");
         if (entry == null) {
             return jsonRpcError(HttpStatus.NOT_FOUND, McpSchema.ErrorCodes.INVALID_REQUEST, "Session not found");
         }
@@ -682,7 +833,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
             synchronized (admissionLock) {
                 shuttingDown = closing;
                 if (!shuttingDown) {
-                    sessions.put(session.getId(), new SessionEntry(session, principal.sessionKey(), clock.instant()));
+                    sessions.put(session.getId(), new SessionEntry(session.getId(), session, principal.sessionKey(), clock.instant()));
                 }
                 pendingAdmissions--;
                 reservationHeld = false;
@@ -755,6 +906,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
 
     private static final class SessionEntry {
 
+        private final String sessionId;
         private final McpStreamableServerSession session;
         private final String principalKey;
         /** The opening of the current listening stream, with the token family that opened it. */
@@ -766,7 +918,8 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         private Instant lastActivity;
         private int inFlight;
 
-        SessionEntry(McpStreamableServerSession session, String principalKey, Instant lastActivity) {
+        SessionEntry(String sessionId, McpStreamableServerSession session, String principalKey, Instant lastActivity) {
+            this.sessionId = sessionId;
             this.session = session;
             this.principalKey = principalKey;
             this.lastActivity = lastActivity;
