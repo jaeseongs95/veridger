@@ -121,3 +121,5 @@
 | 클라이언트 PC | Linux, macOS, Windows | 클라이언트 훅과 `ledger-cli`는 Java 25로 클라이언트 PC에서 실행합니다. 훅 설치 프로그램은 세 시스템을 다룹니다(systemd 사용자 서비스, launchd 에이전트, 예약된 작업). |
 
 플랫폼별 절차는 [설치와 설정](installation.ko.md#설치)을 참조합니다.
+
+> **`VARCHAR(4096)` 컬럼 참고(Oracle 및 Db2):** `oauth_auth_code.client_state`를 `VARCHAR(4096)`으로 확장하는 스키마는 Oracle Database에서 `MAX_STRING_SIZE=EXTENDED` 설정이 필요하며(기본 표준 한도는 4000바이트), IBM Db2에서는 `8K` 이상 페이지 크기의 테이블스페이스가 필요합니다.
