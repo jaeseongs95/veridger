@@ -772,10 +772,10 @@ class RaceTest {
         for (int round = 0; round < 8; round++) {
             int idx = round;
             SaveResult spec = save.save(sameAuthor, s.create("spec",
-                    "FREE-R5-SP-" + idx + "-" + Scenario.uuid().substring(0, 6),
+                    "FREE-SPEC-A-" + idx + "-" + Scenario.uuid().substring(0, 6),
                     Map.of("project_id", high, "title", "spec-" + idx)));
             SaveResult task = save.save(sameAuthor, s.create("task",
-                    "FREE-R5-TK-" + idx + "-" + Scenario.uuid().substring(0, 6),
+                    "FREE-TASK-A-" + idx + "-" + Scenario.uuid().substring(0, 6),
                     Map.of("project_id", high, "title", "task-" + idx, "purpose", "p", "success_condition", "sc")));
 
             List<Outcome<WriteResult>> outcomes = Parallel.all(List.of(
@@ -841,10 +841,10 @@ class RaceTest {
             SaveResult issueHigh = save.save(batchAuthor, s.create("issue", null, hiFields));
             SaveResult issueLow = save.save(batchAuthor, s.create("issue", null, loFields));
             SaveResult specHigh = save.save(batchAuthor, s.create("spec",
-                    "FREE-R6-SP-" + idx + "-" + Scenario.uuid().substring(0, 6),
+                    "FREE-SPEC-B-" + idx + "-" + Scenario.uuid().substring(0, 6),
                     Map.of("project_id", high, "title", "spec-" + idx)));
             SaveResult taskLow = save.save(batchAuthor, s.create("task",
-                    "FREE-R6-TK-" + idx + "-" + Scenario.uuid().substring(0, 6),
+                    "FREE-TASK-B-" + idx + "-" + Scenario.uuid().substring(0, 6),
                     Map.of("project_id", low, "title", "task-" + idx, "purpose", "p", "success_condition", "sc")));
 
             // Batch intentionally lists ops in reverse entity (task -> spec -> issue), reverse project (high -> low),

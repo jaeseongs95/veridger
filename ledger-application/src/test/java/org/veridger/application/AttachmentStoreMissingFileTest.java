@@ -48,7 +48,7 @@ class AttachmentStoreMissingFileTest {
 
     @Test
     @DisplayName("a later chunk of an upload whose file is gone is ARTIFACT_CORRUPTED and makes no file")
-    void r9D0077_aLaterChunkMakesNoFile() {
+    void aLaterChunkMakesNoFile() {
         StorageKey key = fixture.storageKeys().next();
 
         assertMissing(() -> store.append(key, fixture.keyId(), 100, 1, CHUNK, Sha256.ofBytes(CHUNK)));
@@ -58,7 +58,7 @@ class AttachmentStoreMissingFileTest {
 
     @Test
     @DisplayName("the finish of an upload with chunks whose file is gone is ARTIFACT_CORRUPTED and makes no file")
-    void r9D0077_aFinishMakesNoFile() {
+    void aFinishMakesNoFile() {
         StorageKey key = fixture.storageKeys().next();
 
         assertMissing(() -> store.finish(key, fixture.keyId(), 100, 2, 2L * CHUNK.length, Sha256.ofBytes(CHUNK)));
@@ -68,7 +68,7 @@ class AttachmentStoreMissingFileTest {
 
     @Test
     @DisplayName("the first chunk makes the file, and so does the finish of an empty upload that has no chunk")
-    void r9D0077_theFirstChunkAndTheEmptyUploadMakeTheFile() throws Exception {
+    void theFirstChunkAndTheEmptyUploadMakeTheFile() throws Exception {
         StorageKey first = fixture.storageKeys().next();
         long stored = store.append(first, fixture.keyId(), 0, 0, CHUNK, Sha256.ofBytes(CHUNK));
         assertThat(Files.size(fixture.fileOf(first))).isEqualTo(stored);

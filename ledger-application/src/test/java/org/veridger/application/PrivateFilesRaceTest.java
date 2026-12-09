@@ -64,7 +64,7 @@ class PrivateFilesRaceTest {
 
     @Test
     @DisplayName("a folder that another request made between the check and the creation is used, not an ARTIFACT_STORAGE_IO_ERROR")
-    void r9D0075_aFolderMadeByAnotherRequestIsUsed() {
+    void aFolderMadeByAnotherRequestIsUsed() {
         Path folder = root.resolve("attachments").resolve("ab");
 
         otherRequestFirst(folder, false).ensureDirectory(folder);
@@ -74,7 +74,7 @@ class PrivateFilesRaceTest {
 
     @Test
     @DisplayName("what another request made in its place and is no folder is still ARTIFACT_STORAGE_UNSAFE")
-    void r9D0075_aFileInThePlaceOfTheFolderIsStillUnsafe() {
+    void aFileInThePlaceOfTheFolderIsStillUnsafe() {
         Path folder = root.resolve("attachments").resolve("cd");
 
         assertThatThrownBy(() -> otherRequestFirst(folder, true).ensureDirectory(folder)).isInstanceOfSatisfying(

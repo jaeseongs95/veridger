@@ -57,7 +57,7 @@ class AttachmentReadCostTest {
 
     @Test
     @DisplayName("a page inside one segment reads that segment, the lengths of the others and the end mark, not the whole file")
-    void r9D0074_aPageDoesNotReadTheWholeFile() {
+    void aPageDoesNotReadTheWholeFile() {
         counting.reset();
 
         AttachmentStore.Page page = store.read(written.key(), written.keyId(), 3 * (long) SEGMENT + 10, 1000);
@@ -70,7 +70,7 @@ class AttachmentReadCostTest {
 
     @Test
     @DisplayName("a page that spans two segments is the bytes of both, and a cut-off tail is still found")
-    void r9D0074_theStructureIsStillChecked() throws IOException {
+    void theStructureIsStillChecked() throws IOException {
         AttachmentStore.Page page = store.read(written.key(), written.keyId(), SEGMENT - 5, 10);
         assertThat(page.data()).isEqualTo(Arrays.copyOfRange(written.plain(), SEGMENT - 5, SEGMENT + 5));
 

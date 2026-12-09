@@ -43,7 +43,7 @@ class AttachmentCheckReportTest {
 
     @Test
     @DisplayName("the purge never deletes a quarantined file whose row exists again: it is moved back, and only the files no row names are deleted")
-    void r9D0073_thePurgeKeepsTheFileOfALiveRow(Scenario s) {
+    void thePurgeKeepsTheFileOfALiveRow(Scenario s) {
         LedgerAppContext ctx = s.ctx();
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
@@ -72,7 +72,7 @@ class AttachmentCheckReportTest {
 
     @Test
     @DisplayName("a key that is missing is ARTIFACT_KEY_MISSING and stops the check; it is never reported as a damaged file")
-    void r9D0076_aMissingKeyIsNotADamagedFile(Scenario s) {
+    void aMissingKeyIsNotADamagedFile(Scenario s) {
         LedgerAppContext ctx = s.ctx();
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);

@@ -267,7 +267,7 @@ PUBLISHED_AT = {
 
 
 class PublishedDateTest(unittest.TestCase):
-    """RND-01 .. RND-05: the date of the title of a note is the UTC date on which its release was published."""
+    """The date of the title of a note is the UTC date on which its release was published."""
 
     NOTE = "# veridger 14.0.1 (2026-12-04)\n\nSchema-Version: V33\n"
 
@@ -363,7 +363,7 @@ class CommandLineTest(unittest.TestCase):
         self.assertIn("release_notes_links:", err)
 
     def test_the_date_of_the_note_is_checked_against_the_time_of_publication(self):
-        """RND-06: a note with another date than the time of publication gives no text."""
+        """A note with another date than the time of publication gives no text."""
         self.note.write_text("# veridger 11.0.2 (2026-11-30)\n\nSee [guide](../guide.md#start).\n", encoding="utf-8",
                              newline="\n")
         target = self.root / "out" / "notes.md"

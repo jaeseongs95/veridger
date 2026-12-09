@@ -51,7 +51,7 @@ import org.veridger.testing.TestOwners;
  * constructor of {@link DetailService}.
  */
 @LedgerServiceTest
-class ReadDefectsR9Test {
+class ReadEdgeCasesTest {
 
     private static final String GROUP = "ISSUE_CATEGORY";
 
