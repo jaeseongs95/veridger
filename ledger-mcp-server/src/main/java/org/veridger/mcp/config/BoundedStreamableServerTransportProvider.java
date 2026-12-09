@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.security.Principal;
 import java.time.Clock;
 import java.time.Duration;
@@ -99,7 +100,6 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     private static final int SESSION_MAC_TAG_BYTES = 16;
     private static final long DEFAULT_MAX_SESSIONS_PER_PRINCIPAL = 16L;
     private static final Base64.Encoder URL_ENCODER = Base64.getUrlEncoder().withoutPadding();
-    private static final Base64.Decoder URL_DECODER = Base64.getUrlDecoder();
     private static final Logger LOG = LoggerFactory.getLogger(BoundedStreamableServerTransportProvider.class);
     private static final Duration MIN_SWEEP_INTERVAL = Duration.ofMillis(50);
     private static final Duration MAX_SWEEP_INTERVAL = Duration.ofMinutes(1);
@@ -542,8 +542,12 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     }
 
     private static SecretKeySpec deriveSessionMacKey(String secret) {
-        String material = (secret == null || secret.isBlank()) ? "fallback-session-recovery-key" : secret;
-        byte[] keyBytes = HexFormat.of().parseHex(Sha256.ofText(SESSION_MAC_DOMAIN + material).hex());
+        if (secret == null || secret.isBlank()) {
+            byte[] ephemeralKey = new byte[32];
+            new SecureRandom().nextBytes(ephemeralKey);
+            return new SecretKeySpec(ephemeralKey, SESSION_MAC_ALGORITHM);
+        }
+        byte[] keyBytes = HexFormat.of().parseHex(Sha256.ofText(SESSION_MAC_DOMAIN + secret).hex());
         return new SecretKeySpec(keyBytes, SESSION_MAC_ALGORITHM);
     }
 
@@ -562,17 +566,10 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         }
         String rawId = sessionId.substring(0, dot);
         String encodedTag = sessionId.substring(dot + 1);
-        byte[] presentedTag;
-        try {
-            presentedTag = URL_DECODER.decode(encodedTag);
-        } catch (IllegalArgumentException invalidBase64) {
-            return false;
-        }
-        if (presentedTag.length != SESSION_MAC_TAG_BYTES) {
-            return false;
-        }
-        byte[] expectedTag = computeSessionTag(rawId, principalSessionKey);
-        return MessageDigest.isEqual(expectedTag, presentedTag);
+        String expectedEncodedTag = URL_ENCODER.encodeToString(computeSessionTag(rawId, principalSessionKey));
+        return MessageDigest.isEqual(
+                expectedEncodedTag.getBytes(StandardCharsets.UTF_8),
+                encodedTag.getBytes(StandardCharsets.UTF_8));
     }
 
     private byte[] computeSessionTag(String rawSessionId, String principalSessionKey) {

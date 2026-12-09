@@ -49,7 +49,9 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.servlet.function.HandlerFunction;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.veridger.application.oauth.OAuthTokenService;
+import org.veridger.mcp.oauth.OAuthEndpointPolicy;
 import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.mcp.oauth.OAuthCallerAuthentication;
@@ -181,6 +183,37 @@ class BoundedTransportOAuthStreamTest {
 
         verify(tokens).isFamilyLive("fam-a", Duration.ofMinutes(7));
         verify(session).releaseListeningStream();
+    }
+
+    @Test
+    @DisplayName("Shortening dynamic accessTokenTtl via OAuthEndpointPolicy keeps existing refresh-less SSE streams alive using the retention window")
+    void dynamicAccessTokenTtlShorteningKeepsRefreshlessSseStreamAlive() throws Exception {
+        transport = new BoundedStreamableServerTransportProvider(mcpMapper, "/mcp", false, null,
+                Duration.ofSeconds(30), 4L, CLOCK);
+        OAuthTokenService tokens = mock(OAuthTokenService.class);
+        OAuthEndpointPolicy endpointPolicy = mock(OAuthEndpointPolicy.class);
+        Duration retentionWindow = Duration.ofHours(24);
+        when(endpointPolicy.enabled()).thenReturn(true);
+        when(endpointPolicy.existingTokenRetentionWindow()).thenReturn(retentionWindow);
+        // Shortened dynamic TTL (1m) would have expired an existing 6h token, but retentionWindow (24h) keeps it live
+        when(tokens.isFamilyLive("fam-no-refresh", retentionWindow)).thenReturn(true);
+        when(tokens.isFamilyLive("fam-no-refresh", Duration.ofMinutes(1))).thenReturn(false);
+
+        LedgerMcpProperties properties = mock(LedgerMcpProperties.class);
+        when(properties.oauth()).thenReturn(new LedgerMcpProperties.OAuth(true, null, null, null, false,
+                LedgerMcpProperties.OAuth.DEFAULT_DCR_MAX_CLIENTS, Duration.ofMinutes(1), Duration.ofDays(30),
+                Duration.ofMinutes(15), Duration.ofDays(7)));
+        StaticListableBeanFactory beans = new StaticListableBeanFactory(Map.of("endpointPolicy", endpointPolicy));
+        transport.useOAuthTokens(tokens, properties, beans.getBeanProvider(OAuthEndpointPolicy.class));
+
+        McpStreamableServerSession session = listeningSession("s-dynamic-ttl");
+        installSequence(session);
+        openListening(session, "fam-no-refresh", 1);
+
+        transport.notifyClients(NOTIFICATION, Map.of()).block();
+
+        verify(tokens).isFamilyLive("fam-no-refresh", retentionWindow);
+        verify(session, never()).releaseListeningStream();
     }
 
     @Test

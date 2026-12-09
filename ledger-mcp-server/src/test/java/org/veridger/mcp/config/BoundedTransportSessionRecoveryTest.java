@@ -3,6 +3,8 @@
 package org.veridger.mcp.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.never;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -12,12 +14,20 @@ import static org.mockito.Mockito.when;
 import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.spec.HttpHeaders;
 import io.modelcontextprotocol.spec.McpSchema;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.modelcontextprotocol.spec.McpStreamableServerSession;
+import io.modelcontextprotocol.spec.McpStreamableServerTransport;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.Base64;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -33,7 +43,9 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.StringHttpMessageConverter;
+import org.slf4j.LoggerFactory;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.servlet.function.HandlerFunction;
 import org.springframework.web.servlet.function.ServerRequest;
@@ -244,6 +256,208 @@ class BoundedTransportSessionRecoveryTest {
         }
     }
 
+    @Test
+    @DisplayName("Non-canonical Base64URL tag aliases decoding to the same MAC bytes are rejected")
+    void rejectsNonCanonicalBase64UrlTagAliases() throws Exception {
+        OAuthCallerAuthentication caller = oauthAuth("oauth:aaaa1111bbbb", "client-a", "fam-live");
+
+        BoundedStreamableServerTransportProvider beforeRestart = newTransport(4L, 2L, SHARED_SECRET);
+        beforeRestart.setSessionFactory(mockFactory());
+        beforeRestart.useLiveFamilies("fam-live"::equals);
+        String issued = initializeSession(beforeRestart, caller);
+
+        int dot = issued.lastIndexOf('.');
+        String rawId = issued.substring(0, dot);
+        String tag = issued.substring(dot + 1);
+        assertThat(tag).hasSize(22);
+
+        String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        int lastIdx = alphabet.indexOf(tag.charAt(tag.length() - 1));
+        assertThat(lastIdx).isGreaterThanOrEqualTo(0);
+        char aliasLast = alphabet.charAt(lastIdx ^ 1);
+        String nonCanonicalTag = tag.substring(0, tag.length() - 1) + aliasLast;
+        assertThat(nonCanonicalTag).isNotEqualTo(tag);
+        assertThat(Base64.getUrlDecoder().decode(nonCanonicalTag))
+                .isEqualTo(Base64.getUrlDecoder().decode(tag));
+
+        BoundedStreamableServerTransportProvider afterRestart = newTransport(4L, 2L, SHARED_SECRET);
+        McpStreamableServerSession.Factory restartFactory = mockFactory();
+        afterRestart.setSessionFactory(restartFactory);
+        afterRestart.useLiveFamilies("fam-live"::equals);
+
+        ServerResponse response = sendPost(afterRestart, rawId + "." + nonCanonicalTag, NOTIFICATION, caller);
+        assertThat(response.statusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        verify(restartFactory, never()).startSession(any());
+    }
+
+    @Test
+    @DisplayName("Blank secret generates a per-instance ephemeral MAC key instead of a static fallback")
+    void blankSecretUsesEphemeralRandomKeyAcrossRestarts() throws Exception {
+        OAuthCallerAuthentication caller = oauthAuth("oauth:aaaa1111bbbb", "client-a", "fam-live");
+
+        BoundedStreamableServerTransportProvider first = newTransport(4L, 2L, "");
+        first.setSessionFactory(mockFactory());
+        first.useLiveFamilies("fam-live"::equals);
+        String issued = initializeSession(first, caller);
+
+        BoundedStreamableServerTransportProvider second = newTransport(4L, 2L, "");
+        McpStreamableServerSession.Factory secondFactory = mockFactory();
+        second.setSessionFactory(secondFactory);
+        second.useLiveFamilies("fam-live"::equals);
+
+        ServerResponse response = sendPost(second, issued, NOTIFICATION, caller);
+        assertThat(response.statusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        verify(secondFactory, never()).startSession(any());
+    }
+
+    @Test
+    @DisplayName("Idle-evicted OAuth session transparently recovers on the next POST request")
+    void idleEvictedOAuthSessionRecoversOnNextPost() throws Exception {
+        OAuthCallerAuthentication caller = oauthAuth("oauth:aaaa1111bbbb", "client-a", "fam-live");
+        AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-09T10:00:00Z"));
+        Clock mutableClock = new Clock() {
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return now.get();
+            }
+        };
+
+        BoundedStreamableServerTransportProvider transport = new BoundedStreamableServerTransportProvider(
+                mcpMapper, "/mcp", false, null, Duration.ofMinutes(5), 4L, 2L, SHARED_SECRET, mutableClock);
+        transports.add(transport);
+        McpStreamableServerSession.Factory factory = mockFactory();
+        transport.setSessionFactory(factory);
+        transport.useLiveFamilies("fam-live"::equals);
+
+        String issued = initializeSession(transport, caller);
+        verify(factory, times(1)).startSession(any());
+
+        now.set(now.get().plus(Duration.ofMinutes(6)));
+        transport.evictIdleSessions();
+
+        ServerResponse recovered = sendPost(transport, issued, NOTIFICATION, caller);
+        assertThat(recovered.statusCode()).isEqualTo(HttpStatus.ACCEPTED);
+        verify(factory, times(2)).startSession(any());
+    }
+
+    @Test
+    @DisplayName("DELETE /mcp never recovers a missing or post-restart session and returns 404")
+    void deleteDoesNotRecoverRestartedSession() throws Exception {
+        OAuthCallerAuthentication caller = oauthAuth("oauth:aaaa1111bbbb", "client-a", "fam-live");
+
+        BoundedStreamableServerTransportProvider beforeRestart = newTransport(4L, 2L, SHARED_SECRET);
+        beforeRestart.setSessionFactory(mockFactory());
+        beforeRestart.useLiveFamilies("fam-live"::equals);
+        String issued = initializeSession(beforeRestart, caller);
+
+        BoundedStreamableServerTransportProvider afterRestart = newTransport(4L, 2L, SHARED_SECRET);
+        McpStreamableServerSession.Factory restartFactory = mockFactory();
+        afterRestart.setSessionFactory(restartFactory);
+        afterRestart.useLiveFamilies("fam-live"::equals);
+
+        ServerResponse response = sendDelete(afterRestart, issued, caller);
+        assertThat(response.statusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        verify(restartFactory, never()).startSession(any());
+    }
+
+    @Test
+    @DisplayName("DEBUG logs and SseSessionTransport exceptions redact raw session IDs")
+    void debugLogsAndSseTransportExceptionsRedactRawSessionId() throws Exception {
+        OAuthCallerAuthentication caller = oauthAuth("oauth:aaaa1111bbbb", "client-a", "fam-live");
+        AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-09T10:00:00Z"));
+        Clock mutableClock = new Clock() {
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return now.get();
+            }
+        };
+
+        BoundedStreamableServerTransportProvider transport = new BoundedStreamableServerTransportProvider(
+                mcpMapper, "/mcp", false, null, Duration.ofMinutes(5), 4L, 2L, SHARED_SECRET, mutableClock);
+        transports.add(transport);
+
+        String rawInternalId = "secret-session-token-1234567890abcdef";
+        AtomicReference<McpStreamableServerTransport> capturedSseTransport = new AtomicReference<>();
+        McpStreamableServerSession session = mockSession(rawInternalId);
+        when(session.listeningStream(any())).thenAnswer(inv -> {
+            capturedSseTransport.set(inv.getArgument(0));
+            return mock(McpStreamableServerSession.McpStreamableServerSessionStream.class);
+        });
+        McpStreamableServerSession.Factory factory = mock(McpStreamableServerSession.Factory.class);
+        when(factory.startSession(any())).thenReturn(
+                new McpStreamableServerSession.McpStreamableServerSessionInit(session, Mono.just(initResult())));
+        transport.setSessionFactory(factory);
+        transport.useLiveFamilies("fam-live"::equals);
+
+        Logger transportLogger = (Logger) LoggerFactory.getLogger(BoundedStreamableServerTransportProvider.class);
+        Level previousLevel = transportLogger.getLevel();
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        transportLogger.addAppender(appender);
+        transportLogger.setLevel(Level.DEBUG);
+        try {
+            String issued = initializeSession(transport, caller);
+
+            ServerResponse getResponse = sendGet(transport, issued, caller);
+            assertThat(getResponse.statusCode()).isEqualTo(HttpStatus.OK);
+            MockHttpServletRequest mockReq = new MockHttpServletRequest(HttpMethod.GET.name(), "/mcp");
+            mockReq.setAsyncSupported(true);
+            getResponse.writeTo(mockReq, new MockHttpServletResponse(),
+                    new ServerResponse.Context() {
+                        @Override
+                        public List<org.springframework.http.converter.HttpMessageConverter<?>> messageConverters() {
+                            return List.of(new StringHttpMessageConverter());
+                        }
+                    });
+
+            McpStreamableServerTransport sseTransport = capturedSseTransport.get();
+            assertThat(sseTransport).isNotNull();
+            sseTransport.close();
+
+            McpSchema.JSONRPCNotification notification = new McpSchema.JSONRPCNotification(
+                    McpSchema.JSONRPC_VERSION, "notifications/test", null);
+            assertThatThrownBy(() -> sseTransport.sendMessage(notification).block())
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining(BoundedStreamableServerTransportProvider.redactSessionId(issued))
+                    .hasMessageNotContaining(issued);
+
+            now.set(now.get().plus(Duration.ofMinutes(6)));
+            transport.evictIdleSessions();
+
+            List<String> messages = appender.list.stream()
+                    .map(ILoggingEvent::getFormattedMessage)
+                    .toList();
+            assertThat(messages).anySatisfy(msg -> assertThat(msg)
+                    .contains("evicting idle MCP session")
+                    .contains(BoundedStreamableServerTransportProvider.redactSessionId(rawInternalId)));
+            assertThat(messages).noneSatisfy(msg -> assertThat(msg).contains(rawInternalId));
+            assertThat(messages).noneSatisfy(msg -> assertThat(msg).contains(issued));
+        } finally {
+            transportLogger.detachAppender(appender);
+            transportLogger.setLevel(previousLevel);
+        }
+    }
+
     private BoundedStreamableServerTransportProvider newTransport(long maxSessions, long maxPerPrincipal,
             String secret) {
         BoundedStreamableServerTransportProvider instance = new BoundedStreamableServerTransportProvider(
@@ -288,6 +502,21 @@ class BoundedTransportSessionRecoveryTest {
             MockHttpServletRequest request = new MockHttpServletRequest(HttpMethod.GET.name(), "/mcp");
             request.setUserPrincipal(auth);
             request.addHeader("Accept", MediaType.TEXT_EVENT_STREAM_VALUE);
+            request.addHeader(HttpHeaders.MCP_SESSION_ID, sessionId);
+            ServerRequest serverRequest = ServerRequest.create(request, List.of(new StringHttpMessageConverter()));
+            HandlerFunction<ServerResponse> handler = target.getRouterFunction().route(serverRequest).orElseThrow();
+            return handler.handle(serverRequest);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private ServerResponse sendDelete(BoundedStreamableServerTransportProvider target, String sessionId,
+            OAuthCallerAuthentication auth) throws Exception {
+        SecurityContextHolder.getContext().setAuthentication(auth);
+        try {
+            MockHttpServletRequest request = new MockHttpServletRequest(HttpMethod.DELETE.name(), "/mcp");
+            request.setUserPrincipal(auth);
             request.addHeader(HttpHeaders.MCP_SESSION_ID, sessionId);
             ServerRequest serverRequest = ServerRequest.create(request, List.of(new StringHttpMessageConverter()));
             HandlerFunction<ServerResponse> handler = target.getRouterFunction().route(serverRequest).orElseThrow();
