@@ -1,8 +1,8 @@
 # Versions of everything that is not managed by the Spring Boot BOM. Each entry carries its reason.
 [versions]
 springBoot = "4.1.3"
-springAi = "2.0.2"
-# MCP Java SDK: the client of the CLI command mcp-check; this is the version that Spring AI 2.0.2 brings to the server (same SDK on both sides)
+springAi = "2.0.3"
+# MCP Java SDK: the client of the CLI command mcp-check; this is the version that Spring AI 2.0.3 brings to the server (same SDK on both sides)
 mcpSdk = "2.1.0"
 archunit = "1.5.1"
 
@@ -15,8 +15,11 @@ springSecurity = "7.1.3"
 # Pinning jackson-bom 3.2.4 explicitly selects the patched 3.2.x line in one place.
 jackson = "3.2.4"
 
-# Apache Tomcat embedded modules: overrides the Boot 4.1.3 BOM baseline (11.0.27) to the patched 11.0.29 release.
-tomcat = "11.0.29"
+# Apache Tomcat embedded modules: overrides the Boot 4.1.3 BOM baseline (11.0.27) to the patched 11.0.30 release.
+tomcat = "11.0.30"
+
+# Logback: overrides the Boot 4.1.3 BOM baseline (1.5.38) to the patched 1.6.8 release.
+logback = "1.6.8"
 
 # PostgreSQL JDBC driver (test-only; never bundled on any runtime classpath): overrides the Boot 4.1.3 BOM baseline (42.7.14).
 postgresql = "42.7.15"
@@ -45,6 +48,9 @@ tomcat-embed-core = { module = "org.apache.tomcat.embed:tomcat-embed-core", vers
 tomcat-embed-el = { module = "org.apache.tomcat.embed:tomcat-embed-el", version.ref = "tomcat" }
 # Patched Apache Tomcat embedded WebSocket (constraint applied across subprojects in build.gradle.kts).
 tomcat-embed-websocket = { module = "org.apache.tomcat.embed:tomcat-embed-websocket", version.ref = "tomcat" }
+# Patched Logback classic & core (constraint applied across subprojects in build.gradle.kts).
+logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
+logback-core = { module = "ch.qos.logback:logback-core", version.ref = "logback" }
 # Patched PostgreSQL JDBC driver (test-only).
 postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" }
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "springBoot" }
