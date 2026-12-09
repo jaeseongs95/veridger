@@ -458,18 +458,26 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         }
     }
 
-    private SessionEntry acquireSession(String sessionId, String expectedPrincipalKey, boolean trackRequest) {
+    private SessionEntry acquireSession(String sessionId, String expectedPrincipalKey, boolean trackRequest,
+            String method) {
+        String rejectionReason;
         synchronized (admissionLock) {
             SessionEntry entry = sessions.get(sessionId);
-            if (entry == null || !Objects.equals(entry.principalKey, expectedPrincipalKey)) {
-                return null;
+            if (entry == null) {
+                rejectionReason = "session_not_found";
+            } else if (!Objects.equals(entry.principalKey, expectedPrincipalKey)) {
+                rejectionReason = "session_principal_mismatch";
+            } else {
+                entry.lastActivity = clock.instant();
+                if (trackRequest) {
+                    entry.inFlight++;
+                }
+                return entry;
             }
-            entry.lastActivity = clock.instant();
-            if (trackRequest) {
-                entry.inFlight++;
-            }
-            return entry;
         }
+        LOG.info("mcp transport rejected: method={} status=404 reason={} principal={}",
+                method, rejectionReason, expectedPrincipalKey);
+        return null;
     }
 
     private void finishRequest(SessionEntry entry) {
@@ -512,8 +520,11 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
             return jsonRpcError(HttpStatus.BAD_REQUEST, McpSchema.ErrorCodes.INVALID_REQUEST, "Session ID required in mcp-session-id header");
         }
         PrincipalBinding principal = resolvePrincipal(request);
-        SessionEntry entry = acquireSession(sessionId, principal.sessionKey(), false);
+        SessionEntry entry = acquireSession(sessionId, principal.sessionKey(), false, "GET");
         if (entry == null) {
+            String reason = sessions.containsKey(sessionId) ? "session_principal_mismatch" : "session_not_found";
+            LOG.info("mcp transport rejected: method=DELETE status=404 reason={} principal={}",
+                    reason, principal.sessionKey());
             return jsonRpcError(HttpStatus.NOT_FOUND, McpSchema.ErrorCodes.INVALID_REQUEST, "Session not found");
         }
         McpStreamableServerSession session = entry.session;
@@ -580,13 +591,13 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
             return jsonRpcError(HttpStatus.BAD_REQUEST, McpSchema.ErrorCodes.INVALID_REQUEST, "Session ID required in mcp-session-id header");
         }
         if (message instanceof McpSchema.JSONRPCRequest req) {
-            SessionEntry verified = acquireSession(sessionId, principal.sessionKey(), false);
+            SessionEntry verified = acquireSession(sessionId, principal.sessionKey(), false, "POST");
             if (verified == null) {
                 return jsonRpcError(HttpStatus.NOT_FOUND, McpSchema.ErrorCodes.INVALID_REQUEST, "Session not found");
             }
             McpTransportContext transportContext = buildTransportContext(principal);
             return ServerResponse.sse(sseBuilder -> {
-                SessionEntry active = acquireSession(sessionId, principal.sessionKey(), true);
+                SessionEntry active = acquireSession(sessionId, principal.sessionKey(), true, "POST");
                 if (active == null) {
                     sseBuilder.complete();
                     return;
@@ -613,7 +624,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                 }
             }, Duration.ZERO);
         }
-        SessionEntry entry = acquireSession(sessionId, principal.sessionKey(), true);
+        SessionEntry entry = acquireSession(sessionId, principal.sessionKey(), true, "POST");
         if (entry == null) {
             return jsonRpcError(HttpStatus.NOT_FOUND, McpSchema.ErrorCodes.INVALID_REQUEST, "Session not found");
         }

@@ -4,7 +4,11 @@ package org.veridger.mcp.oauth;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.stereotype.Component;
@@ -18,6 +22,8 @@ import org.springframework.stereotype.Component;
 @Component
 public final class OAuthBearerEntryPoint implements AuthenticationEntryPoint {
 
+    private static final Logger LOG = LoggerFactory.getLogger(OAuthBearerEntryPoint.class);
+
     private final BearerTokenAuthenticationEntryPoint delegate = new BearerTokenAuthenticationEntryPoint();
 
     public OAuthBearerEntryPoint(OAuthEndpointPolicy policy) {
@@ -30,6 +36,23 @@ public final class OAuthBearerEntryPoint implements AuthenticationEntryPoint {
     @Override
     public void commence(HttpServletRequest request, HttpServletResponse response,
             AuthenticationException authException) {
+        String reason = classifyReason(request, authException);
+        LOG.info("mcp bearer challenge: status=401 method={} reason={}",
+                request == null ? "UNKNOWN" : request.getMethod(), reason);
         delegate.commence(request, response, authException);
+    }
+
+    private static String classifyReason(HttpServletRequest request, AuthenticationException authException) {
+        String authorization = request == null ? null : request.getHeader(HttpHeaders.AUTHORIZATION);
+        if (authorization == null || authorization.isBlank()) {
+            return "missing_bearer_token";
+        }
+        if (authException instanceof OAuth2AuthenticationException oauthException
+                && oauthException.getError() != null
+                && oauthException.getError().getErrorCode() != null
+                && !oauthException.getError().getErrorCode().isBlank()) {
+            return oauthException.getError().getErrorCode();
+        }
+        return "authentication_failed";
     }
 }
