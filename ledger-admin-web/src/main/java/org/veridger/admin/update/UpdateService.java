@@ -216,8 +216,22 @@ public final class UpdateService implements DisposableBean {
             if (fileStatus.state() == UpdateStatus.State.RECOVERY_REQUIRED) {
                 return new ApplyResult(false, "updates.queue.RECOVERY_REQUIRED", fileStatus.targetVersion());
             }
-            CachedRelease cached = latestCache.get();
-            target = cached == null ? "" : cached.release().version().text();
+            SemVer currentVer = SemVer.parse(currentVersion).orElse(new SemVer(0, 0, 0));
+            ReleaseInfo latest;
+            try {
+                latest = latestCached();
+            } catch (IOException e) {
+                LOG.warn("update aborted before staging: could not check latest release", e);
+                return new ApplyResult(false, "updates.error.checkFailed", "");
+            }
+            Availability availability = classify(currentVer, latest, schema.current());
+            if (availability == Availability.UP_TO_DATE) {
+                return new ApplyResult(false, "updates.error.upToDate", latest.version().text());
+            }
+            if (availability == Availability.SCHEMA_MIGRATION_REQUIRED) {
+                return new ApplyResult(false, "updates.error.schemaRequired", latest.version().text());
+            }
+            target = latest.version().text();
             stagingState.set(new StagingState(true, target, clock.instant(), ""));
         }
         try {

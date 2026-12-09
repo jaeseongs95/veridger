@@ -1214,13 +1214,35 @@ function initializeAdminPage() {
   // System updates: immediate feedback on submit and lightweight status polling while staging or awaiting host updater.
   const applyUpdateForm = document.getElementById("apply-update-form");
   if (applyUpdateForm) {
+    const submitBtn = applyUpdateForm.querySelector('button[type="submit"]');
+    const defaultSubmitText = submitBtn ? submitBtn.textContent : "";
+    const resetApplyUpdateModal = () => {
+      delete applyUpdateForm.dataset.submitting;
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = defaultSubmitText;
+      }
+      const dialog = applyUpdateForm.closest("dialog");
+      if (dialog) {
+        dialog.querySelectorAll("[data-modal-close]").forEach((btn) => { btn.disabled = false; });
+        const statusEl = dialog.querySelector("[data-update-modal-status]");
+        if (statusEl) {
+          statusEl.textContent = "";
+          statusEl.hidden = true;
+        }
+      }
+    };
+    applyUpdateForm.addEventListener("veridger:write-failed", resetApplyUpdateModal, { signal: pageListeners.signal });
+    const applyDialog = applyUpdateForm.closest("dialog");
+    if (applyDialog) {
+      applyDialog.addEventListener("close", resetApplyUpdateModal, { signal: pageListeners.signal });
+    }
     applyUpdateForm.addEventListener("submit", (event) => {
       if (applyUpdateForm.dataset.submitting === "true") {
         event.preventDefault();
         return;
       }
       applyUpdateForm.dataset.submitting = "true";
-      const submitBtn = applyUpdateForm.querySelector('button[type="submit"]');
       if (submitBtn) {
         submitBtn.disabled = true;
         if (submitBtn.dataset.busyText) { submitBtn.textContent = submitBtn.dataset.busyText; }

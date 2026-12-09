@@ -182,6 +182,7 @@
         form.querySelector("[data-spa-write-error]")?.remove();
         warning.dataset.spaWriteError = "";
         form.prepend(warning);
+        form.dispatchEvent(new CustomEvent("veridger:write-failed", { bubbles: true }));
       } else if (entry === undefined) {
         window.location.assign(url);
       } else {
