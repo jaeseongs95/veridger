@@ -93,10 +93,12 @@ class BoundedTransportOAuthStreamTest {
     /** Opens a session as the caller of {@code family} (null: the static token) and its listening stream. */
     private void openListening(McpStreamableServerSession session, String family, int id) throws Exception {
         actAs(family);
-        assertThat(dispatch(initRequest(id)).statusCode()).isEqualTo(HttpStatus.OK);
+        ServerResponse initResponse = dispatch(initRequest(id));
+        assertThat(initResponse.statusCode()).isEqualTo(HttpStatus.OK);
+        String issuedId = initResponse.headers().getFirst(HttpHeaders.MCP_SESSION_ID);
         MockHttpServletRequest get = new MockHttpServletRequest(HttpMethod.GET.name(), "/mcp");
         get.addHeader("Accept", MediaType.TEXT_EVENT_STREAM_VALUE);
-        get.addHeader(HttpHeaders.MCP_SESSION_ID, session.getId());
+        get.addHeader(HttpHeaders.MCP_SESSION_ID, issuedId);
         get.setAsyncSupported(true);
         dispatch(get).writeTo(get, new MockHttpServletResponse(), sseContext);
         SecurityContextHolder.clearContext();
@@ -192,13 +194,15 @@ class BoundedTransportOAuthStreamTest {
         McpStreamableServerSession session = listeningSession("s-swap");
         installSequence(session);
         actAsCaller("fam-old");
-        assertThat(dispatch(initRequest(1)).statusCode()).isEqualTo(HttpStatus.OK);
-        getListening(session);
+        ServerResponse initResponse = dispatch(initRequest(1));
+        assertThat(initResponse.statusCode()).isEqualTo(HttpStatus.OK);
+        String issuedId = initResponse.headers().getFirst(HttpHeaders.MCP_SESSION_ID);
+        getListening(issuedId);
         SecurityContextHolder.clearContext();
         FutureTask<Void> reopen = new FutureTask<>(() -> {
             try {
                 actAsCaller("fam-new");
-                getListening(session);
+                getListening(issuedId);
                 return null;
             } finally {
                 SecurityContextHolder.clearContext();
@@ -241,10 +245,10 @@ class BoundedTransportOAuthStreamTest {
                 AuthorId.of("oauth:swap"), "oc_client", family, "mcp:tools")));
     }
 
-    private void getListening(McpStreamableServerSession session) throws Exception {
+    private void getListening(String sessionId) throws Exception {
         MockHttpServletRequest get = new MockHttpServletRequest(HttpMethod.GET.name(), "/mcp");
         get.addHeader("Accept", MediaType.TEXT_EVENT_STREAM_VALUE);
-        get.addHeader(HttpHeaders.MCP_SESSION_ID, session.getId());
+        get.addHeader(HttpHeaders.MCP_SESSION_ID, sessionId);
         get.setAsyncSupported(true);
         dispatch(get).writeTo(get, new MockHttpServletResponse(), sseContext);
     }
