@@ -125,8 +125,18 @@ class GrantsOAuthScriptTest {
                   && row.getBoundingClientRect().bottom <= window.innerHeight).length,
                 rowTops: rows.filter(window.awm.shown).slice(0, 2).map((row) => Math.round(row.getBoundingClientRect().top)) };
             };
-            // the tasks the browser queued (the close event of a dialog) run before the scenario goes on
-            window.awm.settle = () => new Promise((resolve) => { window.setTimeout(resolve, 0); });
+            // Wait for queued DOM tasks (such as a dialog close event restoring focus) to run; when a predicate is
+            // supplied, poll briefly so focus restoration cannot race a single setTimeout(0) under load.
+            window.awm.settle = async (predicate) => {
+              if (typeof predicate === "function") {
+                for (let tries = 0; tries < 50; tries++) {
+                  if (predicate()) { return; }
+                  await new Promise((resolve) => { window.setTimeout(resolve, 10); });
+                }
+                return;
+              }
+              await new Promise((resolve) => { window.requestAnimationFrame(() => window.setTimeout(resolve, 0)); });
+            };
             window.awm.type = (input, text) => {
               input.value = text;
               input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -245,7 +255,7 @@ class GrantsOAuthScriptTest {
                 r.onWhenTyped = !submit.disabled;
                 dialog.querySelector("button.secondary[data-modal-close]").click();
                 r.closed = !dialog.open;
-                await awm.settle();
+                await awm.settle(() => document.activeElement === trigger);
                 r.focusAfterCancel = document.activeElement === trigger;
                 trigger.click();
                 awm.type(input, r.expected);
@@ -265,7 +275,7 @@ class GrantsOAuthScriptTest {
                 r.revokeProject = awm.q("#revoke-project").value;
                 r.revokeFocus = document.activeElement.hasAttribute("data-initial-focus");
                 awm.q("#modal-confirm-revoke button.secondary[data-modal-close]").click();
-                await awm.settle();
+                await awm.settle(() => document.activeElement === edit);
                 r.focusBackOnEdit = document.activeElement === edit;
                 awm.done(r);
                 """);
