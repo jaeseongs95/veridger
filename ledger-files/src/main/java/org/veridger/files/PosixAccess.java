@@ -50,9 +50,16 @@ public final class PosixAccess {
         FileModes.apply(path, mode);
     }
 
-    /** The owner, the group and the mode of {@code path}; nothing is changed by reading. */
+    /**
+     * The owner, the group and the mode of {@code path}; nothing is changed by reading.
+     *
+     * @throws FileSystemException when {@code path} is a symbolic link or non-regular special file
+     */
     public static State read(Path path) throws IOException {
         PosixFileAttributes attributes = Files.readAttributes(path, PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        if (attributes.isSymbolicLink() || attributes.isOther()) {
+            throw new FileSystemException(path.toString(), null, "symbolic link or reparse point");
+        }
         return new State(attributes.owner(), attributes.group(), attributes.permissions());
     }
 
