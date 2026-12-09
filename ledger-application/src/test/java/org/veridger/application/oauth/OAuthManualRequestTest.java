@@ -88,7 +88,9 @@ class OAuthManualRequestTest {
     @DisplayName("manual client edit validates input before lookup, refuses missing/revoked/DCR clients, and audits OAUTH_CLIENT_EDITED for a live MANUAL client")
     void manualUpdateChecks() {
         refusedUpdate(null, "client_id", ValidationReason.REQUIRED);
+        refusedUpdate(new UpdateManualClientCommand(null, "Desk", REDIRECTS), "client_id", ValidationReason.REQUIRED);
         refusedUpdate(new UpdateManualClientCommand(" ", "Desk", REDIRECTS), "client_id", ValidationReason.REQUIRED);
+        refusedUpdate(new UpdateManualClientCommand("oc_1", null, REDIRECTS), "client_name", ValidationReason.REQUIRED);
         refusedUpdate(new UpdateManualClientCommand("oc_1", " ", REDIRECTS), "client_name", ValidationReason.REQUIRED);
         refusedUpdate(new UpdateManualClientCommand("oc_1", "x".repeat(201), REDIRECTS), "client_name",
                 ValidationReason.MUST_BE_AT_MOST_CHARS);
@@ -137,5 +139,17 @@ class OAuthManualRequestTest {
         assertThat(updated.authMethod()).isEqualTo(OAuthClientAuthMethod.CLIENT_SECRET_POST);
         verify(clients).lockLive("oc_manual");
         verify(clients).updateMetadata("oc_manual", "Gemini", newJson);
+
+        // Concurrent revocation between lookup and lock/update fails cleanly with NOT_FOUND
+        when(clients.lockLive("oc_manual")).thenReturn(false);
+        assertThatThrownBy(() -> service.updateManualClient(
+                new UpdateManualClientCommand("oc_manual", "Gemini", WILDCARD_REDIRECTS), OWNER))
+                .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
+
+        when(clients.lockLive("oc_manual")).thenReturn(true);
+        when(clients.updateMetadata("oc_manual", "Gemini", newJson)).thenReturn(false);
+        assertThatThrownBy(() -> service.updateManualClient(
+                new UpdateManualClientCommand("oc_manual", "Gemini", WILDCARD_REDIRECTS), OWNER))
+                .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
     }
 }

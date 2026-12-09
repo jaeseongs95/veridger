@@ -255,7 +255,7 @@ public final class UpdateService implements DisposableBean {
                     new UpdateStatus(UpdateStatus.State.STAGING, st.targetVersion(), st.updatedAt().toString(), ""),
                     "");
         }
-        if (st.errorKey() != null && !st.errorKey().isEmpty()
+        if (!st.errorKey().isEmpty()
                 && fileStatus.state() != UpdateStatus.State.PENDING
                 && fileStatus.state() != UpdateStatus.State.RECOVERY_REQUIRED
                 && !isFileStatusNewer(fileStatus, st.updatedAt())) {

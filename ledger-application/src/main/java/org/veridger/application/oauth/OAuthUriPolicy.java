@@ -202,14 +202,12 @@ public final class OAuthUriPolicy {
         if (!"https".equalsIgnoreCase(req.getScheme())
                 || !patternBase.getHost().equalsIgnoreCase(req.getHost())
                 || effectiveHttpsPort(patternBase) != effectiveHttpsPort(req)
-                || req.getRawUserInfo() != null
-                || req.getRawQuery() != null
-                || req.getRawFragment() != null) {
+                || req.getRawQuery() != null) {
             return false;
         }
         String prefix = patternBase.getRawPath();
         String reqPath = req.getRawPath();
-        if (reqPath == null || !reqPath.startsWith(prefix)) {
+        if (!reqPath.startsWith(prefix)) {
             return false;
         }
         String segment = reqPath.substring(prefix.length());
@@ -226,13 +224,12 @@ public final class OAuthUriPolicy {
     }
 
     private static boolean isValidWildcardPrefixPath(String path) {
-        if (path == null || path.length() <= 1 || !path.startsWith("/") || !path.endsWith("/")
-                || path.contains("//")) {
+        if (path.length() <= 1 || path.contains("//")) {
             return false;
         }
         String inner = path.substring(1, path.length() - 1);
         for (String segment : inner.split("/", -1)) {
-            if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment)) {
+            if (".".equals(segment) || "..".equals(segment)) {
                 return false;
             }
         }

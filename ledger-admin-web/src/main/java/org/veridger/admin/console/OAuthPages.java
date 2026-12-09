@@ -42,9 +42,8 @@ public class OAuthPages {
         model.put("sizes", Paging.SIZES);
         Map<String, String> redirectsTextByClient = new LinkedHashMap<>();
         for (Object item : (List<?>) model.getOrDefault("clients", List.of())) {
-            if (item instanceof OAuthClient client) {
-                redirectsTextByClient.put(client.clientId(), String.join("\n", client.redirectUris()));
-            }
+            OAuthClient client = (OAuthClient) item;
+            redirectsTextByClient.put(client.clientId(), String.join("\n", client.redirectUris()));
         }
         model.put("clientRedirectsText", redirectsTextByClient);
         return new PageModel(model, screen.sessions());

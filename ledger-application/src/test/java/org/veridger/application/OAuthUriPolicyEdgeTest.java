@@ -145,9 +145,16 @@ class OAuthUriPolicyEdgeTest {
                 "https://example.com/r/../*",
                 "https://example.com/r/%2e%2e/*",
                 "https://example.com/r/%2e/*",
-                "https://example.com/r%2f/*")) {
+                "https://example.com/r%2f/*",
+                " https://example.com/r/* ",
+                "https://example.com/bad path/*",
+                "https:///r/*",
+                "r/*")) {
             assertThat(OAuthUriPolicy.validateManualRedirectUri(rejected)).as(rejected).isEmpty();
         }
+        assertThat(OAuthUriPolicy.validateManualRedirectUri(null)).isEmpty();
+        assertThat(OAuthUriPolicy.validateManualRedirectUri("   ")).isEmpty();
+        assertThat(OAuthUriPolicy.validateManualRedirectUri("https://example.com/" + "a".repeat(2000) + "/*")).isEmpty();
 
         assertThat(OAuthUriPolicy.requireValidManualRedirectUris(List.of(
                 "https://oauth-redirect.googleusercontent.com/r/*",
@@ -155,7 +162,16 @@ class OAuthUriPolicyEdgeTest {
                 "https://client.example.test/cb")))
                 .containsExactly("https://oauth-redirect.googleusercontent.com/r/*", "https://client.example.test/cb");
 
+        assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(null))
+                .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(
+                        refused.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS));
         assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(List.of()))
+                .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(
+                        refused.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS));
+        List<String> tooMany = java.util.stream.IntStream.rangeClosed(1, 11)
+                .mapToObj(i -> "https://client.example.test/cb/" + i)
+                .toList();
+        assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(tooMany))
                 .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(
                         refused.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS));
         assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(List.of("https://example.com/*")))

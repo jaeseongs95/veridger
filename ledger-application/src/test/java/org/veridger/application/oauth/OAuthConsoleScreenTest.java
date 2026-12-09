@@ -177,6 +177,30 @@ class OAuthConsoleScreenTest {
         assertThat(failure.read().attributes()).containsKey("clients");
 
         assertThatThrownBy(() -> screens.updateManualClient(
+                new EditManualClientInput(null, "Gemini", "https://ok.example/cb"),
+                RESOURCE, ConsoleQuery.NONE, OWNER, new Registered()))
+                .isInstanceOfSatisfying(ValidationException.class, invalid -> {
+                    assertThat(invalid.issues().getFirst().path()).isEqualTo("clientId");
+                    assertThat(invalid.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED);
+                });
+
+        assertThatThrownBy(() -> screens.updateManualClient(
+                new EditManualClientInput("  ", "Gemini", "https://ok.example/cb"),
+                RESOURCE, ConsoleQuery.NONE, OWNER, new Registered()))
+                .isInstanceOfSatisfying(ValidationException.class, invalid -> {
+                    assertThat(invalid.issues().getFirst().path()).isEqualTo("clientId");
+                    assertThat(invalid.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED);
+                });
+
+        assertThatThrownBy(() -> screens.updateManualClient(
+                new EditManualClientInput("oc_1", null, "https://ok.example/cb"),
+                RESOURCE, ConsoleQuery.NONE, OWNER, new Registered()))
+                .isInstanceOfSatisfying(ValidationException.class, invalid -> {
+                    assertThat(invalid.issues().getFirst().path()).isEqualTo("clientName");
+                    assertThat(invalid.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED);
+                });
+
+        assertThatThrownBy(() -> screens.updateManualClient(
                 new EditManualClientInput("oc_1", " ", "https://ok.example/cb"),
                 RESOURCE, ConsoleQuery.NONE, OWNER, new Registered()))
                 .isInstanceOfSatisfying(ValidationException.class, invalid -> {

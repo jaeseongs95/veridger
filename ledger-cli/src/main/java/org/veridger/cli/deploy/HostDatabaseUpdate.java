@@ -517,7 +517,7 @@ public final class HostDatabaseUpdate {
         var seen = new HashSet<String>();
         for (PropertySource<?> document : documents) {
             for (String key : keys) {
-                if ((document.containsProperty(key) || document.getProperty(key) != null) && !seen.add(key)) {
+                if (document.containsProperty(key) && !seen.add(key)) {
                     throw new IOException("Refused conflicting duplicate setting '" + key + "' across YAML documents in "
                             + name + "; use one document per YAML settings file for automatic schema updates");
                 }
@@ -526,11 +526,6 @@ public final class HostDatabaseUpdate {
     }
 
     private static boolean hasConditionalActivation(PropertySource<?> document) {
-        if (document.getProperty("spring.config.activate.on-profile") != null
-                || document.getProperty("spring.config.activate.on-cloud-platform") != null
-                || document.getProperty("spring.profiles") != null) {
-            return true;
-        }
         if (document instanceof EnumerablePropertySource<?> enumerable) {
             for (String propertyName : enumerable.getPropertyNames()) {
                 if (isConditionalActivationKey(propertyName)) {

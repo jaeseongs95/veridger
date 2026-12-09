@@ -690,6 +690,8 @@ class HostDatabaseUpdateBoundaryTest {
 
         // 5. Conditional activation keys in multi-document YAML -> all refused
         List<String> conditionalYamls = List.of(
+                "a: 1\n---\nspring.config.activate: true\nb: 2\n",
+                "a: 1\n---\nspring:\n  config:\n    activate:\n      - prod\nb: 2\n",
                 "a: 1\n---\nspring.config.activate.on-profile: prod\nb: 2\n",
                 "a: 1\n---\nspring:\n  config:\n    activate:\n      on-cloud-platform: kubernetes\nb: 2\n",
                 "a: 1\n---\nspring.profiles: prod\nb: 2\n",

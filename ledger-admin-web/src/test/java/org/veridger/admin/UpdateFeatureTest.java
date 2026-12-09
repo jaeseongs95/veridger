@@ -5,6 +5,7 @@ package org.veridger.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.sun.net.httpserver.HttpServer;
@@ -751,6 +752,25 @@ class UpdateFeatureTest {
                 StandardCharsets.UTF_8);
         assertThat(failing.statusSnapshot().errorKey()).isEqualTo("updates.error.signatureFailed");
 
+        // Host PENDING or RECOVERY_REQUIRED takes precedence over a stale staging error
+        Files.writeString(failDir.resolve("status.properties"),
+                "state=PENDING\ntargetVersion=4.1.1\nupdatedAt=2026-11-26T11:59:00Z\ndetail=queued\n",
+                StandardCharsets.UTF_8);
+        assertThat(failing.statusSnapshot().state()).isEqualTo("PENDING");
+        assertThat(failing.statusSnapshot().errorKey()).isEmpty();
+
+        Files.writeString(failDir.resolve("status.properties"),
+                "state=RECOVERY_REQUIRED\ntargetVersion=4.1.1\nupdatedAt=2026-11-26T11:59:00Z\ndetail=recover\n",
+                StandardCharsets.UTF_8);
+        assertThat(failing.statusSnapshot().state()).isEqualTo("RECOVERY_REQUIRED");
+        assertThat(failing.statusSnapshot().errorKey()).isEmpty();
+
+        // Retrying startApplyLatest after a previous staging failure succeeds cleanly
+        Files.delete(failDir.resolve("status.properties"));
+        assertThat(failing.startApplyLatest(TestOwners.OWNER).accepted()).isTrue();
+        failTask.get().run();
+        assertThat(failing.statusSnapshot().errorKey()).isEqualTo("updates.error.signatureFailed");
+
         // Guard branches: disabled, file-pending, recovery-required, and unexpected runtime error in background
         LedgerAdminProperties disabledProps = new LedgerAdminProperties("admin-token-0123456789", "agent-token-0123456789",
                 List.of("127.0.0.1", "localhost"),
@@ -812,16 +832,50 @@ class UpdateFeatureTest {
         assertThat(throwingService.startApplyLatest(TestOwners.OWNER).accepted()).isTrue();
         assertThat(throwingService.statusSnapshot().errorKey()).isEqualTo("updates.error.checksumFailed");
 
-        // Autowired constructor creates and destroys an owned background executor cleanly
+        // Autowired constructor runs background staging on its owned daemon thread and shuts down cleanly on destroy()
         Properties buildProps = new Properties();
         buildProps.setProperty("version", "4.1.0");
+        java.util.concurrent.CountDownLatch ranOnOwnedDaemon = new java.util.concurrent.CountDownLatch(1);
+        AtomicReference<String> threadName = new AtomicReference<>();
+        AtomicReference<Boolean> threadDaemon = new AtomicReference<>();
         UpdateService owned = new UpdateService(failProps, schema(11),
                 new GitHubReleaseClient(failProps, schema(11), testRestClient(), mapper),
-                signedByTestKey(), new FileUpdateQueue(failProps), fixed,
-                new org.springframework.boot.info.BuildProperties(buildProps));
-        owned.destroy();
+                signedByTestKey(), new org.veridger.admin.update.UpdateQueue() {
+                    private int reads = 0;
 
-        // Web endpoint: /updates/status requires owner auth and returns JSON snapshot
+                    @Override
+                    public UpdateStatus readStatus() {
+                        if (++reads == 2) {
+                            threadName.set(Thread.currentThread().getName());
+                            threadDaemon.set(Thread.currentThread().isDaemon());
+                            ranOnOwnedDaemon.countDown();
+                            return new UpdateStatus(UpdateStatus.State.PENDING, "4.1.1", "2026-11-26T12:00:00Z", "");
+                        }
+                        return UpdateStatus.idle();
+                    }
+
+                    @Override
+                    public Path createVerificationDirectory() {
+                        throw new IllegalStateException("unused");
+                    }
+
+                    @Override
+                    public void stageAndRequest(org.veridger.admin.update.ReleaseInfo release,
+                            Map<String, Path> verifiedJars, Map<String, String> sha256ByName,
+                            String sha256SumsContent, String requestedBy, Instant requestedAt) {
+                        throw new IllegalStateException("unused");
+                    }
+                }, fixed, new org.springframework.boot.info.BuildProperties(buildProps));
+        try {
+            assertThat(owned.startApplyLatest(TestOwners.OWNER).accepted()).isTrue();
+            assertThat(ranOnOwnedDaemon.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            assertThat(threadName.get()).isEqualTo("veridger-update-staging");
+            assertThat(threadDaemon.get()).isTrue();
+        } finally {
+            owned.destroy();
+        }
+
+        // Web endpoints: /updates/status requires owner auth, and UpdateController POST /updates/apply flashes and redirects
         Browser anonymous = new Browser(mvc);
         anonymous.perform(anonymous.get("/updates/status").accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isUnauthorized());
@@ -829,6 +883,46 @@ class UpdateFeatureTest {
         String snapJson = browser.perform(browser.get("/updates/status").accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(snapJson).contains("\"state\"", "\"currentVersion\"", "\"inProgress\"");
+
+        org.springframework.web.method.support.HandlerMethodArgumentResolver ownerResolver =
+                new org.springframework.web.method.support.HandlerMethodArgumentResolver() {
+                    @Override
+                    public boolean supportsParameter(org.springframework.core.MethodParameter parameter) {
+                        return parameter.getParameterType().equals(org.veridger.domain.value.OwnerIdentity.class);
+                    }
+
+                    @Override
+                    public Object resolveArgument(org.springframework.core.MethodParameter parameter,
+                            org.springframework.web.method.support.ModelAndViewContainer mavContainer,
+                            org.springframework.web.context.request.NativeWebRequest webRequest,
+                            org.springframework.web.bind.support.WebDataBinderFactory binderFactory) {
+                        return TestOwners.OWNER;
+                    }
+                };
+        MockMvc disabledControllerMvc = org.springframework.test.web.servlet.setup.MockMvcBuilders
+                .standaloneSetup(new org.veridger.admin.update.UpdateController(disabledService))
+                .setCustomArgumentResolvers(ownerResolver)
+                .build();
+        disabledControllerMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/updates/apply"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/updates"))
+                .andExpect(flash().attribute("updateErrorKey", "updates.error.disabled"));
+
+        AtomicReference<Runnable> webApplyTask = new AtomicReference<>();
+        UpdateService webApplyService = new UpdateService(props(base, tempDir.resolve("web-apply"), "4.1.0"),
+                schema(11), new GitHubReleaseClient(props(base, tempDir.resolve("web-apply"), "4.1.0"),
+                        schema(11), testRestClient(), mapper),
+                signedByTestKey(), new FileUpdateQueue(props(base, tempDir.resolve("web-apply"), "4.1.0")),
+                fixed, webApplyTask::set);
+        MockMvc activeControllerMvc = org.springframework.test.web.servlet.setup.MockMvcBuilders
+                .standaloneSetup(new org.veridger.admin.update.UpdateController(webApplyService))
+                .setCustomArgumentResolvers(ownerResolver)
+                .build();
+        activeControllerMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/updates/apply"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/updates"))
+                .andExpect(flash().attribute("flashKey", "updates.flash.started"));
+        assertThat(webApplyTask.get()).isNotNull();
 
         // Rendering STAGING view includes polling metadata, busy text, and progress notice
         MvcResult updatesResult = browser.perform(browser.get("/updates")).andExpect(status().isOk()).andReturn();
