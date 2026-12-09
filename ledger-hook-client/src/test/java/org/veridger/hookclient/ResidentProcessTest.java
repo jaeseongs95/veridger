@@ -11,7 +11,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** R9-D0096-H (pid): a process is the program that wrote the address file only if its pid and its start time are the ones in the file. */
+/** A process is the program that wrote the address file only if its pid and its start time are the ones in the file. */
 class ResidentProcessTest {
 
     private final ResidentProcess processes = new ResidentProcess();
@@ -22,7 +22,7 @@ class ResidentProcessTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-H this process is live with its own start time, and not live with the start time of another moment (a reused pid)")
+    @DisplayName("this process is live with its own start time, and not live with the start time of another moment (a reused pid)")
     void aReusedPidIsNotTheProgram() {
         long pid = ProcessHandle.current().pid();
         long start = processes.startOfCurrent();
@@ -35,7 +35,7 @@ class ResidentProcessTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-H a process that has ended is not live, and destroy leaves a process with another start time alone")
+    @DisplayName("a process that has ended is not live, and destroy leaves a process with another start time alone")
     void aDeadPidIsNotLiveAndAStrangerIsNotDestroyed() throws IOException, InterruptedException {
         Process child = new ProcessBuilder(java(), "-version").redirectErrorStream(true)
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
@@ -46,6 +46,21 @@ class ResidentProcessTest {
         long pid = ProcessHandle.current().pid();
         processes.destroy(address(pid, processes.startOfCurrent() + 1));
         assertThat(ProcessHandle.current().isAlive()).as("this process was not destroyed").isTrue();
+    }
+
+    @Test
+    @DisplayName("Linux /proc/<pid>/stat parser treats Z and X states as not alive even when comm contains spaces or parentheses")
+    void zombieAndDeadStatLinesAreDetectedSafely() {
+        assertThat(ResidentProcess.isZombieOrDeadStat("1234 (java) Z 1 1234 1234 0 -1")).isTrue();
+        assertThat(ResidentProcess.isZombieOrDeadStat("1234 (my (weird) proc) Z 1 1234")).isTrue();
+        assertThat(ResidentProcess.isZombieOrDeadStat("1234 (a)b) X 1 1234")).isTrue();
+        assertThat(ResidentProcess.isZombieOrDeadStat("1234 (a)b) x 1 1234")).isTrue();
+        assertThat(ResidentProcess.isZombieOrDeadStat("1234 (my (Z) proc) S 1 1234")).isFalse();
+        assertThat(ResidentProcess.isZombieOrDeadStat("1234 (java) R 1 1234")).isFalse();
+        assertThat(ResidentProcess.isZombieOrDeadStat("")).isFalse();
+        assertThat(ResidentProcess.isZombieOrDeadStat("1234 (no-close")).isFalse();
+        assertThat(ResidentProcess.isZombieOrDeadStat("1234 (trailing-only)   ")).isFalse();
+        assertThat(ResidentProcess.isZombieOrDeadStat(null)).isFalse();
     }
 
     private static String java() {
