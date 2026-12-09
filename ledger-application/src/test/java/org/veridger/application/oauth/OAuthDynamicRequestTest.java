@@ -63,6 +63,7 @@ class OAuthDynamicRequestTest {
                 request("Client", List.of(), null, null, null),
                 request("Client", eleven, null, null, null),
                 request("Client", List.of("http://page.example/oauth/callback"), null, null, null),
+                request("Client", List.of("https://oauth-redirect.googleusercontent.com/r/*"), null, null, null),
                 request("Client", withNull, null, null, null))) {
             assertThat(rejected(redirectError).error()).as(String.valueOf(redirectError.redirectUris()))
                     .isEqualTo(OAuthProtocolError.INVALID_REDIRECT_URI);

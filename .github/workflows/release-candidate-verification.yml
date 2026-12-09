@@ -1,9 +1,9 @@
 name: Release Candidate Verification
 
+# Manual on-demand verification of a release/** branch before opening a pull request to main.
+# Automatic release verification runs once inside repository-checks.yml on non-draft release/** pull requests to main
+# so pushing a release branch and opening its pull request never triggers duplicate Ubuntu/Windows check runs.
 on:
-  push:
-    branches:
-      - "release/**"
   workflow_dispatch:
 
 permissions:

@@ -139,7 +139,9 @@ class HostDatabaseUpdateTest {
 
         Files.writeString(file, "ledger.jdbc.username: ledger_app\n---\nledger.jdbc.username: other_app\n");
         assertThat(provision(dump, OWNER, URL, APP, "")).isOne();
-        assertThat(output.getErr()).contains("one document per YAML settings file");
+        assertThat(output.getErr())
+                .contains("Refused conflicting duplicate setting 'ledger.jdbc.username' across YAML documents in application.yaml")
+                .contains("one document per YAML settings file");
 
         writeSettings(file, URL, "not an account", "");
         assertThat(provision(dump, OWNER, URL, "not an account", "")).isOne();
@@ -559,12 +561,67 @@ class HostDatabaseUpdateTest {
         Files.createDirectory(dirLocalEtc.resolve(LOCAL));
         assertThat(run("init-attachment-key", dirLocalEtc, "veridger")).isOne();
 
-        // Multi-document local.yaml is refused
-        Path multiDocEtc = Files.createDirectory(temp.resolve("multi-doc-etc"));
-        Path multiDocKeys = Files.createDirectory(multiDocEtc.resolve("attachment-keys"));
-        writeAttachmentSettings(multiDocEtc.resolve(SETTINGS), attDir, multiDocKeys);
-        Files.writeString(multiDocEtc.resolve(LOCAL), "a: 1\n---\nb: 2\n");
-        assertThat(run("init-attachment-key", multiDocEtc, "veridger")).isOne();
+        // Multi-document local.yaml with conflicting duplicate target key is refused
+        Path dupMultiDocEtc = Files.createDirectory(temp.resolve("dup-multi-doc-etc"));
+        Path dupMultiDocKeys = Files.createDirectory(dupMultiDocEtc.resolve("attachment-keys"));
+        writeAttachmentSettings(dupMultiDocEtc.resolve(SETTINGS), attDir, dupMultiDocKeys);
+        Files.writeString(dupMultiDocEtc.resolve(LOCAL),
+                "ledger.attachments.active-key-id: key-1111111111111111\n---\nledger.attachments.active-key-id: key-2222222222222222\n");
+        assertThat(run("init-attachment-key", dupMultiDocEtc, "veridger")).isOne();
+        assertThat(output.getErr()).contains("Refused conflicting duplicate setting 'ledger.attachments.active-key-id'")
+                .contains("local.yaml");
+
+        // Multi-document local.yaml with conditional activation is refused
+        Path condMultiDocEtc = Files.createDirectory(temp.resolve("cond-multi-doc-etc"));
+        Path condMultiDocKeys = Files.createDirectory(condMultiDocEtc.resolve("attachment-keys"));
+        writeAttachmentSettings(condMultiDocEtc.resolve(SETTINGS), attDir, condMultiDocKeys);
+        Files.writeString(condMultiDocEtc.resolve(LOCAL),
+                "a: 1\n---\nspring:\n  config:\n    activate:\n      on-profile: prod\nb: 2\n");
+        assertThat(run("init-attachment-key", condMultiDocEtc, "veridger")).isOne();
+        assertThat(output.getErr()).contains("Refused multi-document YAML with conditional activation in local.yaml");
+    }
+
+    @Test
+    void acceptsUnconditionalMultiDocumentLocalYamlWithoutConflictingTargetKeys(CapturedOutput output) throws IOException {
+        Path dump = dumpProgram("exit 0", "exit /b 0");
+        Path attDir = Files.createDirectory(temp.resolve("multi-att"));
+        Path keyDir = Files.createDirectory(settings.resolve("attachment-keys"));
+        Files.writeString(settings.resolve(SETTINGS), """
+                ledger.jdbc.url: '%s'
+                ledger.jdbc.username: '%s'
+                ledger.schema.name: ''
+                ledger.attachments.directory: '%s'
+                ledger.attachments.key-directory: '%s'
+                """.formatted(URL, APP, attDir.toString().replace('\\', '/'), keyDir.toString().replace('\\', '/')));
+        // Real production layout: active-key-id in doc 1, OAuth settings in doc 2 (no DB keys in local.yaml)
+        Files.writeString(settings.resolve(LOCAL), """
+                ledger.attachments.active-key-id: 'key-0123456789abcdef'
+                ---
+                ledger:
+                  mcp:
+                    oauth:
+                      enabled: true
+                  admin:
+                    oauth:
+                      enabled: true
+                """);
+
+        assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isZero();
+        assertThat(run("init-attachment-key", settings, "veridger")).isZero();
+        assertThat(output.getErr()).isEmpty();
+
+        // Non-conflicting DB override in doc 2 alongside attachment key in doc 1 succeeds and overrides application.yaml
+        Files.writeString(settings.resolve(LOCAL), """
+                ledger.attachments.active-key-id: 'key-0123456789abcdef'
+                ---
+                ledger:
+                  jdbc:
+                    username: overridden_app
+                """);
+        assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isOne();
+        assertThat(output.getErr()).contains("differ from the effective database settings");
+        assertThat(provision(dump, OWNER, URL, "overridden_app", UUID.randomUUID().toString())).isZero();
+        assertThat(privateDirectory.resolve("settings.properties")).content().contains("appAccount=overridden_app");
     }
 
     @Test

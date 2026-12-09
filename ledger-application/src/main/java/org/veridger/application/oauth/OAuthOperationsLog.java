@@ -26,6 +26,10 @@ final class OAuthOperationsLog {
         LOG.info("oauth client {} registered ({}, auth method {}) by {}", clientId, kind, method.wireValue(), by);
     }
 
+    static void clientUpdated(String clientId, int redirectUriCount, String by) {
+        LOG.info("oauth client {} updated (redirects {}) by {}", clientId, redirectUriCount, by);
+    }
+
     static void clientRevoked(String clientId, int cascadedFamilies, String by) {
         LOG.info("oauth client {} revoked by {}; token families revoked with it: {}", clientId, by, cascadedFamilies);
     }

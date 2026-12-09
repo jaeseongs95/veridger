@@ -459,6 +459,88 @@ class OAuthAdminWebFlowTest {
                 .param("s", "oauth:id-web|" + clientId).query(Integer.class).single()).isEqualTo(1);
     }
 
+    @Test
+    @DisplayName("OAW-17: owner can edit a manual client's name and redirect URIs (including trailing /* path pattern) without changing credentials, and /oauth/authorize distinguishes format vs unregistered mismatch")
+    void oaw17_editManualClientAndAuthorizeTrailingPathWildcard() throws Exception {
+        Browser owner = Browser.signedIn(mvc);
+        String csrf = owner.csrfOf("/oauth");
+
+        owner.perform(owner.form("/oauth/clients", Form.of(
+                        "clientName", "Gemini Connector",
+                        "redirectUrisText", "https://initial.example.test/cb",
+                        "authMethod", "client_secret_post"), csrf))
+                .andExpect(redirectedUrl("/oauth?limit=50"));
+
+        String clientId = jdbc.sql("SELECT client_id FROM oauth_client WHERE client_name = 'Gemini Connector'")
+                .query(String.class).single();
+        String secretHashBefore = jdbc.sql("SELECT secret_hash FROM oauth_client WHERE client_id = :cid")
+                .param("cid", clientId).query(String.class).single();
+
+        String consoleHtml = owner.perform(owner.get("/oauth")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(consoleHtml).contains("data-modal-open=\"modal-edit-client\"")
+                .contains("data-redirect-uris=\"https://initial.example.test/cb\"");
+
+        // Invalid URI keeps edit modal open with recovery state
+        String invalidEdit = owner.perform(owner.form("/oauth/clients/edit", Form.of(
+                        "clientId", clientId,
+                        "clientName", "Gemini Connector v2",
+                        "redirectUrisText", "https://oauth-redirect.googleusercontent.com/*"), csrf))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        assertThat(invalidEdit).contains("id=\"modal-edit-client\"").contains("data-open-on-load=\"true\"");
+
+        // Valid edit updates name and trailing single-segment path wildcard while preserving client_id and secret_hash
+        owner.perform(owner.form("/oauth/clients/edit", Form.of(
+                        "clientId", clientId,
+                        "clientName", "Gemini Connector v2",
+                        "redirectUrisText", "https://oauth-redirect.googleusercontent.com/r/*",
+                        "returnTo", "/oauth?clients=all&limit=25"), csrf))
+                .andExpect(redirectedUrl("/oauth?clients=all&limit=25"));
+
+        String secretHashAfter = jdbc.sql("SELECT secret_hash FROM oauth_client WHERE client_id = :cid")
+                .param("cid", clientId).query(String.class).single();
+        assertThat(secretHashAfter).isEqualTo(secretHashBefore);
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'OAUTH_CLIENT_EDITED' AND subject = :cid")
+                .param("cid", clientId).query(Integer.class).single()).isEqualTo(1);
+
+        // /oauth/authorize accepts concrete single-segment callback under /r/*
+        String challenge = pkceS256("verifier-0123456789abcdefghijklmnopqrstuvwxyzABCDEF");
+        String concreteCallback = "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-42";
+        owner.perform(owner.get("/oauth/authorize")
+                        .param("client_id", clientId)
+                        .param("redirect_uri", concreteCallback)
+                        .param("response_type", "code")
+                        .param("code_challenge", challenge)
+                        .param("code_challenge_method", "S256")
+                        .param("resource", RESOURCE_URI))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .string(containsString("Gemini Connector v2")));
+
+        // Valid https URI that is not registered reports OAUTH_REDIRECT_URI_NOT_REGISTERED (not format error)
+        String mismatchKo = owner.perform(owner.get("/oauth/authorize")
+                        .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")
+                        .param("client_id", clientId)
+                        .param("redirect_uri", "https://other.example.test/r/abc")
+                        .param("response_type", "code")
+                        .param("code_challenge", challenge)
+                        .param("code_challenge_method", "S256"))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        assertThat(mismatchKo).contains("이 클라이언트에 등록된 리다이렉트 URI와 일치하지 않습니다")
+                .doesNotContain("프래그먼트(#)가 없는 절대 https URI");
+
+        // Malformed URI reports format error
+        String malformedKo = owner.perform(owner.get("/oauth/authorize")
+                        .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")
+                        .param("client_id", clientId)
+                        .param("redirect_uri", "http://evil.example.test/cb")
+                        .param("response_type", "code")
+                        .param("code_challenge", challenge)
+                        .param("code_challenge_method", "S256"))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        assertThat(malformedKo).contains("프래그먼트(#)가 없는 절대 https URI 또는 루프백 http URI여야 합니다");
+    }
+
     private String registerPublicClient(String name, String redirectUri) {
         DcrOutcome outcome = oauthAdmin.registerDynamicClient(new DcrRequest(
                 name,

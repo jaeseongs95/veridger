@@ -14,6 +14,7 @@ import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.oauth.OAuthScreens;
 import org.veridger.application.oauth.OAuthScreens.CreatedManualClient;
+import org.veridger.application.oauth.OAuthScreens.EditManualClientInput;
 import org.veridger.application.oauth.OAuthScreens.ManualClientInput;
 import org.veridger.domain.value.OwnerIdentity;
 
@@ -33,6 +34,14 @@ public class OAuthClientsController {
             "redirect_uris", "redirectUrisText",
             "authMethod", "authMethod");
 
+    private static final Map<String, String> EDIT_INPUTS = Map.of(
+            "clientId", "clientId",
+            "client_id", "clientId",
+            "clientName", "clientName",
+            "client_name", "clientName",
+            "redirectUrisText", "redirectUrisText",
+            "redirect_uris", "redirectUrisText");
+
     private static final Map<String, String> CONFIRM_INPUTS = Map.of("confirmName", "confirmName");
 
     /** A manual client registration form and the console page it was sent from. */
@@ -40,6 +49,14 @@ public class OAuthClientsController {
 
         ManualClientInput input() {
             return new ManualClientInput(clientName, redirectUrisText, authMethod);
+        }
+    }
+
+    /** A manual client edit form keeping client ID and secret intact while updating name and allowed redirect URIs. */
+    public record EditClientForm(String clientId, String clientName, String redirectUrisText, String returnTo) {
+
+        EditManualClientInput input() {
+            return new EditManualClientInput(clientId, clientName, redirectUrisText);
         }
     }
 
@@ -78,6 +95,16 @@ public class OAuthClientsController {
                 shown.query(), actor, failure(request, shown, CLIENT_INPUTS, "registerForm", form));
         flash.addFlashAttribute("flashKey", "flash.oauthClientAdded");
         flash.addFlashAttribute("createdOAuthClient", created);
+        return redirect(shown);
+    }
+
+    @PostMapping("/oauth/clients/edit")
+    String editClient(@ModelAttribute EditClientForm form, OwnerIdentity actor, HttpServletRequest request,
+            RedirectAttributes flash) {
+        OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(form.returnTo());
+        screens.updateManualClient(form.input(), oauthProperties.mcpResourceUrl(), shown.query(), actor,
+                failure(request, shown, EDIT_INPUTS, "editClientForm", form));
+        flash.addFlashAttribute("flashKey", "flash.oauthClientUpdated");
         return redirect(shown);
     }
 

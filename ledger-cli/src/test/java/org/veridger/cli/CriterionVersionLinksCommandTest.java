@@ -305,7 +305,7 @@ class CriterionVersionLinksCommandTest {
 
         assertThat(upgraded.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(upgraded.code()).contains(ErrorCode.BACKUP_AFTER_UPGRADE);
-        assertThat(upgraded.refusal().orElseThrow().arguments()).containsExactly("40");
+        assertThat(upgraded.refusal().orElseThrow().arguments()).containsExactly("41");
 
         Outcome wrong = run(cli(cli).withStandardInput("wrong-password-value\n"), new RecordingOutput(),
                 backupArguments("list", "--stdin"));

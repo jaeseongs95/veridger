@@ -5,6 +5,7 @@ package org.veridger.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.sun.net.httpserver.HttpServer;
@@ -640,5 +641,309 @@ class UpdateFeatureTest {
         } finally {
             http.stop(0);
         }
+    }
+
+    @Test
+    @DisplayName("UPD-08: startApplyLatest returns immediately, exposes STAGING/PENDING/FAILED snapshots, blocks duplicates, and /updates/status enforces owner auth")
+    void upd08_asyncStagingImmediateFeedbackAndStatusEndpoint(@TempDir Path tempDir) throws Exception {
+        byte[] cliBytes = "cli-4.1.1-jar".getBytes(StandardCharsets.UTF_8);
+        byte[] mcpBytes = "mcp-4.1.1-jar".getBytes(StandardCharsets.UTF_8);
+        byte[] adminBytes = "admin-4.1.1-jar".getBytes(StandardCharsets.UTF_8);
+        String sums = "# veridger-release v4.1.1\n" + sha256Hex(cliBytes) + "  ledger-cli.jar\n"
+                + sha256Hex(mcpBytes) + "  ledger-mcp-server.jar\n"
+                + sha256Hex(adminBytes) + "  ledger-admin-web.jar\n";
+        Map<String, byte[]> files = Map.of(
+                "ledger-cli.jar", cliBytes,
+                "ledger-mcp-server.jar", mcpBytes,
+                "ledger-admin-web.jar", adminBytes,
+                "SHA256SUMS", sums.getBytes(StandardCharsets.UTF_8),
+                "SHA256SUMS.sig", signature(sums));
+        AtomicReference<String> json = new AtomicReference<>("");
+        HttpServer http = startReleaseServer(json, files);
+        String base = "http://127.0.0.1:" + http.getAddress().getPort();
+        json.set("""
+                {
+                  "tag_name": "v4.1.1",
+                  "html_url": "https://github.com/jaeseongs95/veridger/releases/tag/v4.1.1",
+                  "body": "Patch release. Schema-Version: V11",
+                  "draft": false,
+                  "prerelease": false,
+                  "assets": [
+                    {"name":"ledger-cli.jar","browser_download_url":"%s/download/ledger-cli.jar","size":13},
+                    {"name":"ledger-mcp-server.jar","browser_download_url":"%s/download/ledger-mcp-server.jar","size":13},
+                    {"name":"ledger-admin-web.jar","browser_download_url":"%s/download/ledger-admin-web.jar","size":15},
+                    {"name":"SHA256SUMS","browser_download_url":"%s/download/SHA256SUMS","size":260},
+                    {"name":"SHA256SUMS.sig","browser_download_url":"%s/download/SHA256SUMS.sig","size":300}
+                  ]
+                }
+                """.formatted(base, base, base, base, base));
+
+        Path updateDir = tempDir.resolve("update");
+        LedgerAdminProperties p = props(base, updateDir, "4.1.0");
+        Clock fixed = Clock.fixed(Instant.parse("2026-11-26T12:00:00Z"), ZoneOffset.UTC);
+        AtomicReference<Runnable> queuedTask = new AtomicReference<>();
+        UpdateService service = new UpdateService(p, schema(11),
+                new GitHubReleaseClient(p, schema(11), testRestClient(), mapper),
+                signedByTestKey(), new FileUpdateQueue(p), fixed, queuedTask::set);
+
+        assertThat(service.inspect().latestVersion()).isEqualTo("4.1.1");
+
+        // Returns immediately before the background download/verification runs
+        UpdateService.ApplyResult started = service.startApplyLatest(TestOwners.OWNER);
+        assertThat(started.accepted()).isTrue();
+        assertThat(started.flashKey()).isEqualTo("updates.flash.started");
+        assertThat(started.targetVersion()).isEqualTo("4.1.1");
+        assertThat(queuedTask.get()).isNotNull();
+        assertThat(updateDir.resolve("request.properties")).doesNotExist();
+
+        // While staging is active, inspect and statusSnapshot report STAGING and block duplicate requests
+        UpdateService.UpdateView whileStaging = service.inspect();
+        assertThat(whileStaging.queueStatus().state()).isEqualTo(UpdateStatus.State.STAGING);
+        assertThat(whileStaging.canApply()).isFalse();
+        UpdateService.StatusSnapshot stagingSnap = service.statusSnapshot();
+        assertThat(stagingSnap.state()).isEqualTo("STAGING");
+        assertThat(stagingSnap.inProgress()).isTrue();
+        assertThat(service.startApplyLatest(TestOwners.OWNER).flashKey()).isEqualTo("updates.error.alreadyPending");
+
+        // Completing the background task clears in-memory staging and surfaces PENDING from request.properties
+        queuedTask.get().run();
+        UpdateService.StatusSnapshot pendingSnap = service.statusSnapshot();
+        assertThat(pendingSnap.state()).isEqualTo("PENDING");
+        assertThat(pendingSnap.inProgress()).isTrue();
+        assertThat(pendingSnap.targetVersion()).isEqualTo("4.1.1");
+
+        // Background failure surfaces stagingErrorKey and allows retry
+        Path failDir = tempDir.resolve("update-fail");
+        LedgerAdminProperties failProps = props(base, failDir, "4.1.0");
+        AtomicReference<Runnable> failTask = new AtomicReference<>();
+        UpdateService failing = new UpdateService(failProps, schema(11),
+                new GitHubReleaseClient(failProps, schema(11), testRestClient(), mapper),
+                new ChecksumVerifier(new ReleaseSignatureVerifier(TestSshSignatures.authorizedKey(TestSshSignatures.newKey()))),
+                new FileUpdateQueue(failProps), fixed, failTask::set);
+        assertThat(failing.startApplyLatest(TestOwners.OWNER).accepted()).isTrue();
+        failTask.get().run();
+        UpdateService.UpdateView afterFail = failing.inspect();
+        assertThat(afterFail.queueStatus().state()).isEqualTo(UpdateStatus.State.FAILED);
+        assertThat(afterFail.stagingErrorKey()).isEqualTo("updates.error.signatureFailed");
+        assertThat(afterFail.canApply()).isTrue();
+        assertThat(failing.statusSnapshot().errorKey()).isEqualTo("updates.error.signatureFailed");
+
+        // Rejected executor fails cleanly without getting stuck in STAGING
+        UpdateService rejected = new UpdateService(failProps, schema(11),
+                new GitHubReleaseClient(failProps, schema(11), testRestClient(), mapper),
+                signedByTestKey(), new FileUpdateQueue(failProps), fixed, task -> {
+                    throw new java.util.concurrent.RejectedExecutionException("shutting down");
+                });
+        UpdateService.ApplyResult rejectedResult = rejected.startApplyLatest(TestOwners.OWNER);
+        assertThat(rejectedResult.accepted()).isFalse();
+        assertThat(rejectedResult.flashKey()).isEqualTo("updates.error.checkFailed");
+        assertThat(rejected.statusSnapshot().inProgress()).isFalse();
+
+        // Newer host status overrides stale staging error; malformed/blank updatedAt keeps staging error; destroy closes owned executor
+        Files.createDirectories(failDir);
+        Files.writeString(failDir.resolve("status.properties"),
+                "state=SUCCEEDED\ntargetVersion=4.1.1\nupdatedAt=2026-11-26T12:05:00Z\ndetail=ok\n",
+                StandardCharsets.UTF_8);
+        assertThat(failing.statusSnapshot().state()).isEqualTo("SUCCEEDED");
+        assertThat(failing.statusSnapshot().errorKey()).isEmpty();
+
+        Files.writeString(failDir.resolve("status.properties"),
+                "state=FAILED\ntargetVersion=4.1.1\nupdatedAt=not-a-timestamp\ndetail=old\n",
+                StandardCharsets.UTF_8);
+        assertThat(failing.statusSnapshot().errorKey()).isEqualTo("updates.error.signatureFailed");
+
+        // Host PENDING or RECOVERY_REQUIRED takes precedence over a stale staging error
+        Files.writeString(failDir.resolve("status.properties"),
+                "state=PENDING\ntargetVersion=4.1.1\nupdatedAt=2026-11-26T11:59:00Z\ndetail=queued\n",
+                StandardCharsets.UTF_8);
+        assertThat(failing.statusSnapshot().state()).isEqualTo("PENDING");
+        assertThat(failing.statusSnapshot().errorKey()).isEmpty();
+
+        Files.writeString(failDir.resolve("status.properties"),
+                "state=RECOVERY_REQUIRED\ntargetVersion=4.1.1\nupdatedAt=2026-11-26T11:59:00Z\ndetail=recover\n",
+                StandardCharsets.UTF_8);
+        assertThat(failing.statusSnapshot().state()).isEqualTo("RECOVERY_REQUIRED");
+        assertThat(failing.statusSnapshot().errorKey()).isEmpty();
+
+        // Retrying startApplyLatest after a previous staging failure succeeds cleanly
+        Files.delete(failDir.resolve("status.properties"));
+        assertThat(failing.startApplyLatest(TestOwners.OWNER).accepted()).isTrue();
+        failTask.get().run();
+        assertThat(failing.statusSnapshot().errorKey()).isEqualTo("updates.error.signatureFailed");
+
+        // Guard branches: disabled, file-pending, recovery-required, and unexpected runtime error in background
+        LedgerAdminProperties disabledProps = new LedgerAdminProperties("admin-token-0123456789", "agent-token-0123456789",
+                List.of("127.0.0.1", "localhost"),
+                org.springframework.util.unit.DataSize.ofKilobytes(64),
+                failDir.resolve("jdbc-driver.yaml"), failDir.resolve("drivers"),
+                new LedgerAdminProperties.Lockout(Duration.ofSeconds(60), 50, Duration.ofSeconds(1)),
+                new LedgerAdminProperties.Oidc(null, null),
+                new LedgerAdminProperties.Mcp(null, Duration.ofSeconds(2)),
+                org.veridger.admin.app.SignInMethod.TOKEN,
+                new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"),
+                new LedgerAdminProperties.Update(false, "jaeseongs95/veridger", base,
+                        List.of("127.0.0.1", "localhost"), failDir, Duration.ofSeconds(5),
+                        "4.1.0", failDir.resolve(".schema-updates")));
+        UpdateService disabledService = new UpdateService(disabledProps, schema(11),
+                new GitHubReleaseClient(disabledProps, schema(11), testRestClient(), mapper),
+                signedByTestKey(), new FileUpdateQueue(disabledProps), fixed);
+        assertThat(disabledService.startApplyLatest(TestOwners.OWNER).flashKey()).isEqualTo("updates.error.disabled");
+        disabledService.destroy();
+
+        assertThat(service.startApplyLatest(TestOwners.OWNER).flashKey()).isEqualTo("updates.error.alreadyPending");
+
+        Path recoveryDir = tempDir.resolve("update-recovery");
+        Files.createDirectories(recoveryDir);
+        Files.writeString(recoveryDir.resolve("status.properties"),
+                "state=RECOVERY_REQUIRED\ntargetVersion=4.1.1\nupdatedAt=2026-11-26T12:00:00Z\ndetail=recover\n",
+                StandardCharsets.UTF_8);
+        LedgerAdminProperties recoveryProps = props(base, recoveryDir, "4.1.0");
+        UpdateService recoveryService = new UpdateService(recoveryProps, schema(11),
+                new GitHubReleaseClient(recoveryProps, schema(11), testRestClient(), mapper),
+                signedByTestKey(), new FileUpdateQueue(recoveryProps), fixed);
+        assertThat(recoveryService.startApplyLatest(TestOwners.OWNER).flashKey())
+                .isEqualTo("updates.queue.RECOVERY_REQUIRED");
+
+        UpdateService throwingService = new UpdateService(failProps, schema(11),
+                new GitHubReleaseClient(failProps, schema(11), testRestClient(), mapper),
+                signedByTestKey(), new org.veridger.admin.update.UpdateQueue() {
+                    private int reads = 0;
+
+                    @Override
+                    public UpdateStatus readStatus() {
+                        if (++reads == 2) {
+                            throw new IllegalStateException("boom");
+                        }
+                        return UpdateStatus.idle();
+                    }
+
+                    @Override
+                    public Path createVerificationDirectory() {
+                        throw new IllegalStateException("unused");
+                    }
+
+                    @Override
+                    public void stageAndRequest(org.veridger.admin.update.ReleaseInfo release,
+                            Map<String, Path> verifiedJars, Map<String, String> sha256ByName,
+                            String sha256SumsContent, String requestedBy, Instant requestedAt) {
+                        throw new IllegalStateException("unused");
+                    }
+                }, fixed, Runnable::run);
+        assertThat(throwingService.startApplyLatest(TestOwners.OWNER).accepted()).isTrue();
+        assertThat(throwingService.statusSnapshot().errorKey()).isEqualTo("updates.error.checksumFailed");
+
+        // Autowired constructor runs background staging on its owned daemon thread and shuts down cleanly on destroy()
+        Properties buildProps = new Properties();
+        buildProps.setProperty("version", "4.1.0");
+        java.util.concurrent.CountDownLatch ranOnOwnedDaemon = new java.util.concurrent.CountDownLatch(1);
+        AtomicReference<String> threadName = new AtomicReference<>();
+        AtomicReference<Boolean> threadDaemon = new AtomicReference<>();
+        UpdateService owned = new UpdateService(failProps, schema(11),
+                new GitHubReleaseClient(failProps, schema(11), testRestClient(), mapper),
+                signedByTestKey(), new org.veridger.admin.update.UpdateQueue() {
+                    private int reads = 0;
+
+                    @Override
+                    public UpdateStatus readStatus() {
+                        if (++reads == 2) {
+                            threadName.set(Thread.currentThread().getName());
+                            threadDaemon.set(Thread.currentThread().isDaemon());
+                            ranOnOwnedDaemon.countDown();
+                            return new UpdateStatus(UpdateStatus.State.PENDING, "4.1.1", "2026-11-26T12:00:00Z", "");
+                        }
+                        return UpdateStatus.idle();
+                    }
+
+                    @Override
+                    public Path createVerificationDirectory() {
+                        throw new IllegalStateException("unused");
+                    }
+
+                    @Override
+                    public void stageAndRequest(org.veridger.admin.update.ReleaseInfo release,
+                            Map<String, Path> verifiedJars, Map<String, String> sha256ByName,
+                            String sha256SumsContent, String requestedBy, Instant requestedAt) {
+                        throw new IllegalStateException("unused");
+                    }
+                }, fixed, new org.springframework.boot.info.BuildProperties(buildProps));
+        try {
+            assertThat(owned.startApplyLatest(TestOwners.OWNER).accepted()).isTrue();
+            assertThat(ranOnOwnedDaemon.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            assertThat(threadName.get()).isEqualTo("veridger-update-staging");
+            assertThat(threadDaemon.get()).isTrue();
+        } finally {
+            owned.destroy();
+        }
+
+        // Web endpoints: /updates/status requires owner auth, and UpdateController POST /updates/apply flashes and redirects
+        Browser anonymous = new Browser(mvc);
+        anonymous.perform(anonymous.get("/updates/status").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isUnauthorized());
+        Browser browser = Browser.signedIn(mvc);
+        String snapJson = browser.perform(browser.get("/updates/status").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(snapJson).contains("\"state\"", "\"currentVersion\"", "\"inProgress\"");
+
+        org.springframework.web.method.support.HandlerMethodArgumentResolver ownerResolver =
+                new org.springframework.web.method.support.HandlerMethodArgumentResolver() {
+                    @Override
+                    public boolean supportsParameter(org.springframework.core.MethodParameter parameter) {
+                        return parameter.getParameterType().equals(org.veridger.domain.value.OwnerIdentity.class);
+                    }
+
+                    @Override
+                    public Object resolveArgument(org.springframework.core.MethodParameter parameter,
+                            org.springframework.web.method.support.ModelAndViewContainer mavContainer,
+                            org.springframework.web.context.request.NativeWebRequest webRequest,
+                            org.springframework.web.bind.support.WebDataBinderFactory binderFactory) {
+                        return TestOwners.OWNER;
+                    }
+                };
+        MockMvc disabledControllerMvc = org.springframework.test.web.servlet.setup.MockMvcBuilders
+                .standaloneSetup(new org.veridger.admin.update.UpdateController(disabledService))
+                .setCustomArgumentResolvers(ownerResolver)
+                .build();
+        disabledControllerMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/updates/apply"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/updates"))
+                .andExpect(flash().attribute("updateErrorKey", "updates.error.disabled"));
+
+        AtomicReference<Runnable> webApplyTask = new AtomicReference<>();
+        UpdateService webApplyService = new UpdateService(props(base, tempDir.resolve("web-apply"), "4.1.0"),
+                schema(11), new GitHubReleaseClient(props(base, tempDir.resolve("web-apply"), "4.1.0"),
+                        schema(11), testRestClient(), mapper),
+                signedByTestKey(), new FileUpdateQueue(props(base, tempDir.resolve("web-apply"), "4.1.0")),
+                fixed, webApplyTask::set);
+        MockMvc activeControllerMvc = org.springframework.test.web.servlet.setup.MockMvcBuilders
+                .standaloneSetup(new org.veridger.admin.update.UpdateController(webApplyService))
+                .setCustomArgumentResolvers(ownerResolver)
+                .build();
+        activeControllerMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/updates/apply"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/updates"))
+                .andExpect(flash().attribute("flashKey", "updates.flash.started"));
+        assertThat(webApplyTask.get()).isNotNull();
+
+        // Rendering STAGING view includes polling metadata, busy text, and progress notice
+        MvcResult updatesResult = browser.perform(browser.get("/updates")).andExpect(status().isOk()).andReturn();
+        Map<String, Object> updatesModel = new LinkedHashMap<>(updatesResult.getModelAndView().getModel());
+        UpdateService.UpdateView originalCheck = (UpdateService.UpdateView) updatesModel.get("update");
+        updatesModel.put("update", new UpdateService.UpdateView(
+                originalCheck.currentVersion(), originalCheck.currentSchemaVersion(), originalCheck.repository(),
+                UpdateService.Availability.UPDATE_AVAILABLE, "4.1.1", originalCheck.releaseUrl(),
+                originalCheck.requiredSchemaVersion(), false,
+                new UpdateStatus(UpdateStatus.State.STAGING, "4.1.1", "2026-11-26T12:00:00Z", ""),
+                ""));
+        MockHttpServletRequest updatesReq = updatesResult.getRequest();
+        updatesReq.setAttribute(DispatcherServlet.WEB_APPLICATION_CONTEXT_ATTRIBUTE, webApplicationContext);
+        MockHttpServletResponse updatesRes = new MockHttpServletResponse();
+        View updatesView = viewResolver.resolveViewName("updates", Locale.KOREAN);
+        assertThat(updatesView).isNotNull();
+        updatesView.render(updatesModel, updatesReq, updatesRes);
+        assertThat(updatesRes.getContentAsString())
+                .contains("data-update-status-url=\"/updates/status\"",
+                        "data-update-state=\"STAGING\"",
+                        "data-busy-text=",
+                        "data-update-progress");
     }
 }

@@ -46,8 +46,9 @@ class OAuthUriPolicyEdgeTest {
     @ParameterizedTest(name = "[{index}] {0}")
     @ValueSource(strings = {"", " ", " https://client.example.test/cb", "https://client.example.test/cb ",
         "https://client .example.test/cb", "client.example.test/cb", "https://u@client.example.test/cb",
-        "https://client.example.test/cb#f", "http://client.example.test/cb", "custom://client/cb"})
-    @DisplayName("OAP-14: a redirect URI that is blank, untrimmed, malformed, relative, with user information or a fragment, or not https or loopback http is refused")
+        "https://client.example.test/cb#f", "http://client.example.test/cb", "custom://client/cb",
+        "https://oauth-redirect.googleusercontent.com/r/*", "https://client.example.test/cb?x=*"})
+    @DisplayName("OAP-14: a redirect URI that is blank, untrimmed, malformed, relative, with user information, a fragment, a wildcard, or not https or loopback http is refused")
     void malformedRedirectUris(String raw) {
         assertThat(OAuthUriPolicy.validateRedirectUri(raw)).isEmpty();
         assertThat(OAuthUriPolicy.redirectUriMatches(raw, "http://127.0.0.1:1/cb")).isFalse();
@@ -104,5 +105,119 @@ class OAuthUriPolicyEdgeTest {
         assertThat(OAuthUriPolicy.containsScope("mcp:tools offline_accessx", "offline_access")).isFalse();
         assertThat(OAuthUriPolicy.containsScope(null, "mcp:tools")).isFalse();
         assertThat(OAuthUriPolicy.containsScope(" ", "mcp:tools")).isFalse();
+    }
+
+    @Test
+    @DisplayName("manual redirect URI policy accepts bounded trailing single-segment HTTPS path wildcards and rejects broader or malformed wildcards")
+    void manualWildcardRedirectUriValidation() {
+        for (String accepted : List.of(
+                "https://oauth-redirect.googleusercontent.com/r/*",
+                "https://example.com/oauth/r/*",
+                "https://example.com:8443/oauth/r/*",
+                "https://client.example.test/cb",
+                "http://127.0.0.1:8080/cb")) {
+            assertThat(OAuthUriPolicy.validateManualRedirectUri(accepted)).as(accepted).contains(accepted);
+        }
+
+        assertThat(OAuthUriPolicy.validateManualRedirectUri(null)).isEmpty();
+        assertThat(OAuthUriPolicy.validateManualRedirectUri("https://example.com/" + "a".repeat(2000) + "/*")).isEmpty();
+
+        for (String rejected : List.of(
+                "",
+                " ",
+                " https://oauth-redirect.googleusercontent.com/r/*",
+                "https://oauth-redirect.googleusercontent.com/r/* ",
+                "https://example.com/*",
+                "https://example.com/r/*/cb",
+                "https://example.com/r/foo*",
+                "https://*.google.com/r/cb",
+                "https://*.google.com/r/*",
+                "https://example.com/r/**",
+                "http://127.0.0.1/r/*",
+                "http://localhost/r/*",
+                "http://example.com/r/*",
+                "https://user@example.com/r/*",
+                "https://example.com/r/?a=1/*",
+                "https://example.com/r/#frag/*",
+                "https://example.com//r/*",
+                "https://example.com/r//*",
+                "https://example.com/./*",
+                "https://example.com/r/../*",
+                "https://example.com/r/%2e%2e/*",
+                "https://example.com/r/%2e/*",
+                "https://example.com/r%2f/*",
+                " https://example.com/r/* ",
+                "https://example.com/bad path/*",
+                "https:///r/*",
+                "r/*")) {
+            assertThat(OAuthUriPolicy.validateManualRedirectUri(rejected)).as(rejected).isEmpty();
+        }
+        assertThat(OAuthUriPolicy.validateManualRedirectUri(null)).isEmpty();
+        assertThat(OAuthUriPolicy.validateManualRedirectUri("   ")).isEmpty();
+        assertThat(OAuthUriPolicy.validateManualRedirectUri("https://example.com/" + "a".repeat(2000) + "/*")).isEmpty();
+
+        assertThat(OAuthUriPolicy.requireValidManualRedirectUris(List.of(
+                "https://oauth-redirect.googleusercontent.com/r/*",
+                "https://oauth-redirect.googleusercontent.com/r/*",
+                "https://client.example.test/cb")))
+                .containsExactly("https://oauth-redirect.googleusercontent.com/r/*", "https://client.example.test/cb");
+
+        assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(null))
+                .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(
+                        refused.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS));
+        assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(List.of()))
+                .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(
+                        refused.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS));
+        List<String> tooMany = java.util.stream.IntStream.rangeClosed(1, 11)
+                .mapToObj(i -> "https://client.example.test/cb/" + i)
+                .toList();
+        assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(tooMany))
+                .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(
+                        refused.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS));
+        assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(List.of("https://example.com/*")))
+                .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(
+                        refused.issues().getFirst().reason()).isEqualTo(ValidationReason.OAUTH_REDIRECT_URI_INVALID));
+    }
+
+    @Test
+    @DisplayName("manual path wildcard matches only a single safe segment on the same HTTPS host, effective port, and fixed prefix")
+    void manualWildcardRedirectUriMatching() {
+        String pattern = "https://oauth-redirect.googleusercontent.com/r/*";
+
+        for (String matched : List.of(
+                "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-123",
+                "https://oauth-redirect.googleusercontent.com/r/a.b_c-1",
+                "https://oauth-redirect.googleusercontent.com:443/r/abc",
+                "HTTPS://OAUTH-REDIRECT.GOOGLEUSERCONTENT.COM/r/abc",
+                "https://oauth-redirect.googleusercontent.com/r/" + "a".repeat(512))) {
+            assertThat(OAuthUriPolicy.redirectUriMatches(pattern, matched)).as(matched).isTrue();
+        }
+
+        for (String rejected : List.of(
+                pattern,
+                "https://oauth-redirect.googleusercontent.com/r/",
+                "https://oauth-redirect.googleusercontent.com/r/a/b",
+                "https://oauth-redirect.googleusercontent.com/r/.",
+                "https://oauth-redirect.googleusercontent.com/r/..",
+                "https://oauth-redirect.googleusercontent.com/r/a%2fb",
+                "https://oauth-redirect.googleusercontent.com/r/..%2fadmin",
+                "https://oauth-redirect.googleusercontent.com/r/abc?x=1",
+                "https://oauth-redirect.googleusercontent.com/r/abc#x",
+                "https://user@oauth-redirect.googleusercontent.com/r/abc",
+                "https://other.googleusercontent.com/r/abc",
+                "https://oauth-redirect.googleusercontent.com:8443/r/abc",
+                "http://oauth-redirect.googleusercontent.com/r/abc",
+                "https://oauth-redirect.googleusercontent.com/other/abc",
+                "https://oauth-redirect.googleusercontent.com/r/" + "a".repeat(513))) {
+            assertThat(OAuthUriPolicy.redirectUriMatches(pattern, rejected)).as(rejected).isFalse();
+        }
+
+        // Explicit non-default port matches only the same port
+        assertThat(OAuthUriPolicy.redirectUriMatches("https://example.com:8443/r/*", "https://example.com:8443/r/id1"))
+                .isTrue();
+        assertThat(OAuthUriPolicy.redirectUriMatches("https://example.com:8443/r/*", "https://example.com/r/id1"))
+                .isFalse();
+        // Requested URI containing '*' never matches even if identical to registered wildcard
+        assertThat(OAuthUriPolicy.redirectUriMatches("https://example.com/*", "https://example.com/*")).isFalse();
     }
 }

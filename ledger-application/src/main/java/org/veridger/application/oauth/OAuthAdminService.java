@@ -34,6 +34,7 @@ import org.veridger.domain.rule.OAuthRegistrationKind;
 import org.veridger.domain.rule.OAuthResponseType;
 import org.veridger.domain.rule.OAuthRevocationReason;
 import org.veridger.domain.rule.OwnerAction;
+import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
 
@@ -70,6 +71,10 @@ public class OAuthAdminService {
 
     /** Owner command to register a manual OAuth client via Admin Web or {@code ledger-cli}. */
     public record ManualClientCommand(String clientName, List<String> redirectUris, OAuthClientAuthMethod authMethod) {
+    }
+
+    /** Owner command to edit a live manual OAuth client's display name and redirect URIs. */
+    public record UpdateManualClientCommand(String clientId, String clientName, List<String> redirectUris) {
     }
 
     /** Newly registered client alongside its one-time plaintext {@code clientSecret} (null for public clients). */
@@ -198,7 +203,7 @@ public class OAuthAdminService {
             throw ValidationException.invalid("client_name", ValidationReason.MUST_BE_AT_MOST_CHARS,
                     Integer.toString(CLIENT_NAME_MAX));
         }
-        List<String> redirects = OAuthUriPolicy.requireValidRedirectUris(command.redirectUris());
+        List<String> redirects = OAuthUriPolicy.requireValidManualRedirectUris(command.redirectUris());
         OAuthClientAuthMethod authMethod = command.authMethod() == null
                 ? OAuthClientAuthMethod.NONE
                 : command.authMethod();
@@ -207,6 +212,55 @@ public class OAuthAdminService {
                 () -> persistNewClient(trimmedName, redirects, OAuthRegistrationKind.MANUAL, authMethod, actor.value()),
                 created -> "client_id=" + created.client().clientId() + " auth_method=" + authMethod.wireValue()
                         + " redirects=" + redirects.size());
+    }
+
+    /**
+     * Updates the display name and redirect URIs of a live manually registered OAuth client and records
+     * {@code OAUTH_CLIENT_EDITED}. Dynamically registered clients, revoked clients, and unknown client IDs are refused.
+     *
+     * @throws ValidationException VALIDATION_FAILED when input is invalid or the client is dynamically registered
+     * @throws LookupException     NOT_FOUND when no live client has that ID
+     */
+    public OAuthClient updateManualClient(UpdateManualClientCommand command, OwnerIdentity actor) {
+        if (command == null || command.clientId() == null || command.clientId().isBlank()) {
+            throw ValidationException.invalid("client_id", ValidationReason.REQUIRED);
+        }
+        String trimmedId = command.clientId().strip();
+        if (command.clientName() == null || command.clientName().isBlank()) {
+            throw ValidationException.invalid("client_name", ValidationReason.REQUIRED);
+        }
+        String trimmedName = command.clientName().strip();
+        if (trimmedName.length() > CLIENT_NAME_MAX) {
+            throw ValidationException.invalid("client_name", ValidationReason.MUST_BE_AT_MOST_CHARS,
+                    Integer.toString(CLIENT_NAME_MAX));
+        }
+        List<String> redirects = OAuthUriPolicy.requireValidManualRedirectUris(command.redirectUris());
+        ClientRow existing = clients.findByClientId(trimmedId)
+                .filter(row -> row.revokedAt() == null)
+                .orElseThrow(() -> noLive("oauth_client", trimmedId));
+        if (existing.registrationKind() != OAuthRegistrationKind.MANUAL) {
+            throw ValidationException.invalid("client_id", ValidationReason.CANNOT_BE_SAVED, "DCR oauth_client");
+        }
+        JsonDocument redirectsJson = json.write(redirects);
+        OAuthClient updated = audit.recordFirst(actor, OwnerAction.OAUTH_CLIENT_EDITED, existing.clientId(), () -> {
+            if (!clients.lockLive(existing.clientId())
+                    || !clients.updateMetadata(existing.clientId(), trimmedName, redirectsJson)) {
+                throw noLive("oauth_client", trimmedId);
+            }
+            return new OAuthClient(
+                    existing.clientId(),
+                    existing.secretHash(),
+                    trimmedName,
+                    redirects,
+                    existing.registrationKind(),
+                    existing.authMethod(),
+                    existing.createdAt(),
+                    existing.createdBy(),
+                    null,
+                    null);
+        }, saved -> "client_name=" + saved.clientName() + " redirects=" + saved.redirectUris().size());
+        OAuthOperationsLog.clientUpdated(updated.clientId(), updated.redirectUris().size(), actor.value());
+        return updated;
     }
 
     /**

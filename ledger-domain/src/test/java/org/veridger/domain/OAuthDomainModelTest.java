@@ -50,6 +50,7 @@ class OAuthDomainModelTest {
         }
         assertThat(List.of(OwnerAction.values())).contains(
                 OwnerAction.OAUTH_CLIENT_ADDED,
+                OwnerAction.OAUTH_CLIENT_EDITED,
                 OwnerAction.OAUTH_CLIENT_REVOKED,
                 OwnerAction.OAUTH_GRANT_ISSUED,
                 OwnerAction.OAUTH_GRANT_REVOKED);

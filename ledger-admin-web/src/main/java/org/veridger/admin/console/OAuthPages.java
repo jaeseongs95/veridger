@@ -40,6 +40,12 @@ public class OAuthPages {
         model.put("mcpCheckCommand", "curl -s " + metadataAddress(settings.mcpResourceUrl()));
         model.put("returnTo", filter.href());
         model.put("sizes", Paging.SIZES);
+        Map<String, String> redirectsTextByClient = new LinkedHashMap<>();
+        for (Object item : (List<?>) model.getOrDefault("clients", List.of())) {
+            OAuthClient client = (OAuthClient) item;
+            redirectsTextByClient.put(client.clientId(), String.join("\n", client.redirectUris()));
+        }
+        model.put("clientRedirectsText", redirectsTextByClient);
         return new PageModel(model, screen.sessions());
     }
 

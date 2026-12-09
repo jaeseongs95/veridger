@@ -639,6 +639,55 @@ function Remove-SafeFile($p) {
   }
 }
 
+# --- begin schema preflight ---
+function Format-PreflightFailure($errFile) {
+  $fallback = 'Schema preflight failed; see the host updater log'
+  if (-not (Test-Path -LiteralPath $errFile -PathType Leaf)) { return $fallback }
+  $first = ''
+  $pref = ''
+  foreach ($raw in [System.IO.File]::ReadAllLines($errFile, [System.Text.UTF8Encoding]::new($false))) {
+    $line = [regex]::Replace($raw, '[\x00-\x1F\x7F]', ' ').Trim()
+    if ($line.Length -eq 0 -or $line -eq 'host-update:') { continue }
+    if ($first.Length -eq 0) { $first = $line }
+    if ($pref.Length -eq 0 -and $line.StartsWith('host-update: ', [System.StringComparison]::Ordinal)) {
+      $cand = $line.Substring(13).Trim()
+      if ($cand.Length -gt 0) { $pref = $cand }
+    }
+  }
+  $detail = if ($pref.Length -gt 0) { $pref } else { $first }
+  if ($detail.Length -eq 0) { return $fallback }
+  if ($detail.Length -gt 200) { $detail = $detail.Substring(0, 200) }
+  return 'Schema preflight failed: ' + $detail
+}
+
+function Invoke-SchemaPreflight($javaPath, $cliJar, $libDir, $workDir, $etcPath) {
+  $planOut = Join-Path $workDir 'plan.out'
+  $planErr = Join-Path $workDir 'plan.err'
+  $quote = { param($v) '"' + [regex]::Replace([string]$v, '(\\*)$', '$1$1') + '"' }
+  $arguments = '-jar ' + (& $quote $cliJar) + ' host-update plan ' + (& $quote $libDir) + ' ' + (& $quote $workDir) + ' ' + (& $quote $etcPath)
+  try {
+    $run = Start-Process -FilePath $javaPath -ArgumentList $arguments -RedirectStandardOutput $planOut -RedirectStandardError $planErr -NoNewWindow -Wait -PassThru
+    if (Test-Path -LiteralPath $planErr -PathType Leaf) {
+      $errText = [System.IO.File]::ReadAllText($planErr, [System.Text.UTF8Encoding]::new($false))
+      if ($errText.Length -gt 0) { [Console]::Error.Write($errText) }
+    }
+    $outText = ''
+    if (Test-Path -LiteralPath $planOut -PathType Leaf) {
+      $outText = [System.IO.File]::ReadAllText($planOut, [System.Text.UTF8Encoding]::new($false)).Trim()
+    }
+    if ($run.ExitCode -ne 0) {
+      throw (Format-PreflightFailure $planErr)
+    }
+    if ($outText -notin @('JARS_ONLY', 'MIGRATE')) {
+      throw 'Invalid schema update plan'
+    }
+    return $outText
+  } finally {
+    Remove-Item -LiteralPath $planOut, $planErr -Force -ErrorAction SilentlyContinue
+  }
+}
+# --- end schema preflight ---
+
 $work = Join-Path $lib ('.veridger-upd-' + [guid]::NewGuid().ToString('N'))
 $targetVer = ''
 $updPin = $null
@@ -718,10 +767,7 @@ try {
   if (Test-IsReparse $java) { throw 'Refused reparse point at pinned Java executable' }
   if (-not (Test-Path -LiteralPath $java -PathType Leaf)) { throw ('Missing pinned Java executable: ' + $java) }
   $cli = Join-Path $lib 'ledger-cli.jar'
-  $plan = & $java -jar $cli host-update plan $lib $work $etcDir
-  if ($LASTEXITCODE -ne 0 -or $plan -notin @('JARS_ONLY', 'MIGRATE')) {
-    throw 'Schema preflight failed; see the host updater log'
-  }
+  $plan = Invoke-SchemaPreflight $java $cli $lib $work $etcDir
   $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ')
   $backup = Join-Path $lib ('backup-' + $stamp + '.' + [guid]::NewGuid().ToString('N').Substring(0, 8))
   New-Item -ItemType Directory -Path $backup | Out-Null

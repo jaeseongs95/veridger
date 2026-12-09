@@ -618,7 +618,7 @@ class SchemaCatalogTest {
     }
 
     @Test
-    @DisplayName("OAuth 2.1 tables enforce signing-key states, client secret invariants, token family reasons, and the 5 OAuth audit actions")
+    @DisplayName("OAuth 2.1 tables enforce signing-key states, client secret invariants, token family reasons, and the 6 OAuth audit actions")
     void oauthServerSchemaConstraintsHold() {
         String keyInsert = "INSERT INTO oauth_signing_key (key_id, public_key, key_state, created_at, retired_at) "
                 + "VALUES (:kid, 'MCowBQYDK2VwAyEA', :state, TIMESTAMP '2026-12-05 10:00:00', :retired)";
@@ -637,8 +637,8 @@ class SchemaCatalogTest {
                 .param("method", "CLIENT_SECRET_POST").update()))).startsWith("23");
 
         long auditId = 930_000L;
-        for (String op : List.of("OAUTH_CLIENT_ADDED", "OAUTH_CLIENT_REVOKED", "OAUTH_GRANT_ISSUED",
-                "OAUTH_GRANT_REVOKED", "OAUTH_KEY_RETIRED")) {
+        for (String op : List.of("OAUTH_CLIENT_ADDED", "OAUTH_CLIENT_EDITED", "OAUTH_CLIENT_REVOKED",
+                "OAUTH_GRANT_ISSUED", "OAUTH_GRANT_REVOKED", "OAUTH_KEY_RETIRED")) {
             jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) VALUES (:id, "
                     + "TIMESTAMP '2026-12-05 10:00:00', 'passkey:owner', :op, 'oauth')")
                     .param("id", auditId++).param("op", op).update();

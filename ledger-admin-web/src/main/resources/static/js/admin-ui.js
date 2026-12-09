@@ -553,7 +553,23 @@ function initializeAdminPage() {
       if (submit) { submit.textContent = target === "project" ? submit.dataset.labelProject : submit.dataset.labelSession; }
     }
 
-    // OAuth: confirm the revocation of a client (its name typed again) or of one connection
+    // OAuth: edit a manual client's name and redirect URIs, or confirm revocation of a client or connection
+    if (modalId === "modal-edit-client") {
+      const editClientId = trigger.dataset.editClientId || "";
+      setField("edit-client-id", editClientId);
+      setText("edit-client-id-label", editClientId);
+      const nameInput = document.getElementById("edit-client-name");
+      if (nameInput) {
+        nameInput.value = trigger.dataset.clientName || "";
+        nameInput.removeAttribute("aria-invalid");
+      }
+      const redirectsInput = document.getElementById("edit-redirect-uris");
+      if (redirectsInput) {
+        redirectsInput.value = trigger.dataset.redirectUris || "";
+        redirectsInput.removeAttribute("aria-invalid");
+      }
+    }
+
     if (modalId === "modal-revoke-client") {
       const name = trigger.dataset.clientName || "";
       setField("revoke-client-id", trigger.dataset.clientId || "");
@@ -1194,6 +1210,77 @@ function initializeAdminPage() {
   }
   const verificationRefused = document.getElementById("status-verification-refused");
   if (verificationRefused) { verificationRefused.focus(); }
+
+  // System updates: immediate feedback on submit and lightweight status polling while staging or awaiting host updater.
+  const applyUpdateForm = document.getElementById("apply-update-form");
+  if (applyUpdateForm) {
+    applyUpdateForm.addEventListener("submit", (event) => {
+      if (applyUpdateForm.dataset.submitting === "true") {
+        event.preventDefault();
+        return;
+      }
+      applyUpdateForm.dataset.submitting = "true";
+      const submitBtn = applyUpdateForm.querySelector('button[type="submit"]');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        if (submitBtn.dataset.busyText) { submitBtn.textContent = submitBtn.dataset.busyText; }
+      }
+      const dialog = applyUpdateForm.closest("dialog");
+      if (dialog) {
+        dialog.querySelectorAll("[data-modal-close]").forEach((btn) => { btn.disabled = true; });
+        const statusEl = dialog.querySelector("[data-update-modal-status]");
+        if (statusEl && applyUpdateForm.dataset.submittingStatus) {
+          statusEl.textContent = applyUpdateForm.dataset.submittingStatus;
+          statusEl.hidden = false;
+        }
+      }
+    }, { capture: true, signal: pageListeners.signal });
+  }
+
+  const updateCard = document.querySelector("[data-update-status-url]");
+  if (updateCard) {
+    const initialState = updateCard.dataset.updateState || "";
+    const initialVersion = updateCard.dataset.updateVersion || "";
+    if (initialState === "STAGING" || initialState === "PENDING") {
+      const statusUrl = updateCard.dataset.updateStatusUrl;
+      const progressText = updateCard.querySelector("[data-update-progress] p");
+      const pollAbort = new AbortController();
+      let timerId = 0;
+      const stopPoll = () => {
+        if (timerId) { window.clearTimeout(timerId); timerId = 0; }
+        pollAbort.abort();
+      };
+      document.addEventListener("veridger:before-page", stopPoll, { once: true, signal: pageListeners.signal });
+      const poll = async () => {
+        if (pollAbort.signal.aborted) { return; }
+        try {
+          const res = await fetch(statusUrl, {
+            cache: "no-store",
+            headers: { Accept: "application/json" },
+            signal: pollAbort.signal
+          });
+          if (res.ok) {
+            const snap = await res.json();
+            if (snap.state !== initialState || (snap.currentVersion && snap.currentVersion !== initialVersion)) {
+              window.location.reload();
+              return;
+            }
+          } else if (res.status >= 500 && progressText && updateCard.dataset.updateRestarting) {
+            progressText.textContent = updateCard.dataset.updateRestarting;
+          }
+        } catch (err) {
+          if (pollAbort.signal.aborted) { return; }
+          if (progressText && updateCard.dataset.updateRestarting) {
+            progressText.textContent = updateCard.dataset.updateRestarting;
+          }
+        }
+        if (!pollAbort.signal.aborted) {
+          timerId = window.setTimeout(poll, 2000);
+        }
+      };
+      timerId = window.setTimeout(poll, 2000);
+    }
+  }
 }
 
 function initializeMilestoneFilter(source) {

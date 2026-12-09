@@ -198,6 +198,20 @@ public class OAuthClientRepository {
     }
 
     /**
+     * Updates the display name and redirect URIs of a live manually registered client; dynamically registered, revoked,
+     * or missing clients are not updated.
+     */
+    public boolean updateMetadata(String clientId, String clientName, JsonDocument redirectUrisJson) {
+        return jdbc.sql("UPDATE oauth_client SET client_name = :clientName, redirect_uris_json = :redirectUrisJson "
+                + "WHERE client_id = :clientId AND reg_kind = :regKind AND revoked_at IS NULL")
+                .param("clientName", clientName)
+                .param("redirectUrisJson", redirectUrisJson.text())
+                .param("clientId", clientId)
+                .param("regKind", OAuthRegistrationKind.MANUAL.name())
+                .update() == 1;
+    }
+
+    /**
      * Locks the row of a live client until the transaction ends and answers whether the client is live (a write of
      * nothing, as the counters are locked). A revocation of the client waits for the lock, and a lock taken after a
      * revocation committed finds the client revoked.

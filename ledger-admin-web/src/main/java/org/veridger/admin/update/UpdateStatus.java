@@ -9,6 +9,7 @@ public record UpdateStatus(State state, String targetVersion, String updatedAt, 
 
     public enum State {
         IDLE,
+        STAGING,
         PENDING,
         SUCCEEDED,
         ROLLED_BACK,
