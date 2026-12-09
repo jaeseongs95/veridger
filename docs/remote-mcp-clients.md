@@ -191,7 +191,7 @@ The owner can override both values directly on the **OAuth clients** (`/oauth`) 
 
 - **Allowed ranges**: access token TTL `1m`–`24h`, refresh token TTL `5m`–`365d`, and refresh token TTL must be strictly longer than access token TTL. Duration strings use units `s`, `m`, `h`, or `d` (for example `15m`, `6h`, `30d`).
 - **Precedence**: a saved database policy (`oauth_token_policy`) overrides `local.yaml`. Clicking **Reset to server config** clears the database override and restores `local.yaml` / built-in defaults.
-- **When changes take effect**: the MCP server reads the policy dynamically, so changes apply immediately to newly issued or refreshed tokens without restarting the MCP server. Existing tokens and connections keep their already-issued expiration.
+- **When changes take effect**: the MCP server caches the database policy for up to 5 seconds, so changes take effect within 5 seconds for newly issued or refreshed tokens without restarting the MCP server. Existing tokens, retired signing-key verification windows (retained for at least the 24h upper bound or the configured `access-token-ttl`), and existing connections keep their already-issued expiration.
 - **Audit**: every update or reset is recorded in `owner_audit` as `OAUTH_TTL_SET` with the previous and new lifetimes and the owner identity.
 
 ## 8. Replace the signing key
