@@ -5037,6 +5037,15 @@ main.narrow.oauth-consent-page {
   color: var(--text-muted);
 }
 
+.oauth-token-policy {
+  padding: var(--space-4);
+  margin-bottom: var(--space-5);
+}
+
+.oauth-token-policy-reset {
+  margin-top: var(--space-2);
+}
+
 .secret-once {
   margin-bottom: var(--space-4);
 }
