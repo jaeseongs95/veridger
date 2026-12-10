@@ -22,13 +22,13 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Browser-engine regression tests for {@code /updates}: verifies that {@code #modal-apply-update} unlocks cleanly when
- * an SPA fetch fails, and that live status polling surfaces restart feedback on 5xx responses and reloads once the
- * host updater leaves {@code STAGING}/{@code PENDING}.
+ * an SPA fetch fails, and that live status polling surfaces restart feedback on 5xx responses and triggers a page
+ * reload once the host updater leaves {@code STAGING}/{@code PENDING}.
  */
 class UpdatePageScriptTest {
 
     private static final List<String> SCRIPTS = List.of("admin-shell.js", "admin-ui.js", "admin-navigation.js");
-    private static final Pattern RESULTS = Pattern.compile("<pre id=\"upd-results\">(.*?)</pre>", Pattern.DOTALL);
+    private static final Pattern RESULTS = Pattern.compile("<pre id=\"upd-results\">(\\{.*?\\})</pre>", Pattern.DOTALL);
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     @Test
@@ -39,7 +39,11 @@ class UpdatePageScriptTest {
                 <html lang="en">
                 <head><meta charset="UTF-8"><title>Updates</title></head>
                 <body>
-                <div id="navigation-status" data-write-failed="Request failed. Please retry." hidden></div>
+                <aside id="sidebar">
+                  <a class="brand-link" href="updates.html">Veridger</a>
+                  <nav class="sidebar-nav"><a href="updates.html" aria-current="page">Updates</a></nav>
+                </aside>
+                <div id="navigation-status" data-loading="Loading..." data-write-failed="Request failed. Please retry." hidden></div>
                 <main id="main">
                   <button type="button" id="open-update" data-modal-open="modal-apply-update">Update now</button>
                   <dialog id="modal-apply-update">
@@ -65,6 +69,13 @@ class UpdatePageScriptTest {
                 "use strict";
                 window.upd = { errors: [] };
                 window.addEventListener("error", (e) => window.upd.errors.push(String(e.message)));
+                window.addEventListener("unhandledrejection", (e) => window.upd.errors.push(String(e.reason)));
+                window.addEventListener("submit", (e) => {
+                  if (!e.defaultPrevented) {
+                    e.preventDefault();
+                    window.upd.errors.push("unintercepted native submit");
+                  }
+                });
                 window.fetch = () => Promise.reject(new TypeError("offline"));
                 """;
         String scenario = """
@@ -81,7 +92,9 @@ class UpdatePageScriptTest {
                   form.requestSubmit(submitBtn);
                   const duringSubmitDisabled = submitBtn.disabled;
                   const duringCancelDisabled = cancelBtn.disabled;
-                  await new Promise((r) => setTimeout(r, 80));
+                  for (let tries = 0; tries < 50 && !form.querySelector("[data-spa-write-error]"); tries++) {
+                    await new Promise((r) => setTimeout(r, 10));
+                  }
                   const afterError = {
                     errors: window.upd.errors,
                     duringSubmitDisabled,
@@ -95,11 +108,15 @@ class UpdatePageScriptTest {
                     writeErrorVisible: Boolean(form.querySelector("[data-spa-write-error]"))
                   };
                   document.getElementById("upd-results").textContent = JSON.stringify(afterError);
-                })();
+                })().catch((failure) => {
+                  document.getElementById("upd-results").textContent = JSON.stringify({
+                    errors: window.upd.errors.concat([String((failure && failure.stack) || failure)])
+                  });
+                });
                 """;
 
         JsonNode result = runBrowserScenario(dir, html, before, scenario);
-        assertThat(result.get("errors").size()).isZero();
+        assertThat(result.get("errors").size()).as("%s", result.get("errors")).isZero();
         assertThat(result.get("duringSubmitDisabled").asBoolean()).isTrue();
         assertThat(result.get("duringCancelDisabled").asBoolean()).isTrue();
         assertThat(result.get("afterSubmitDisabled").asBoolean()).isFalse();
@@ -141,52 +158,58 @@ class UpdatePageScriptTest {
                 """;
         String before = """
                 "use strict";
-                window.upd = { errors: [], calls: 0, textAfter503: "", reloaded: false };
+                window.upd = { errors: [], calls: 0, textAfter503: "", reloaded: false, nextState: "" };
                 window.addEventListener("error", (e) => window.upd.errors.push(String(e.message)));
+                window.addEventListener("unhandledrejection", (e) => window.upd.errors.push(String(e.reason)));
                 const realSetTimeout = window.setTimeout.bind(window);
                 window.setTimeout = (fn, delay, ...args) => realSetTimeout(fn, delay >= 1000 ? 30 : delay, ...args);
-                const alreadyReloaded = window.name === "upd-reloaded";
-                if (alreadyReloaded) {
+                document.addEventListener("veridger:update-reload", (e) => {
+                  // Top-level location.reload() under --virtual-time-budget stalls headless Chromium's virtual-time
+                  // budget tracker; cancel the actual navigation once the state-transition reload trigger fires.
+                  e.preventDefault();
                   window.upd.reloaded = true;
-                  document.addEventListener("DOMContentLoaded", () => {
-                    const card = document.querySelector("[data-update-status-url]");
-                    if (card) { card.dataset.updateState = "SUCCEEDED"; }
-                  }, { capture: true });
-                }
+                  window.upd.nextState = (e.detail && e.detail.state) || "";
+                  document.getElementById("upd-results").textContent = JSON.stringify({
+                    errors: window.upd.errors,
+                    calls: window.upd.calls,
+                    textAfter503: window.upd.textAfter503,
+                    reloaded: window.upd.reloaded,
+                    nextState: window.upd.nextState
+                  });
+                });
                 window.fetch = async () => {
                   window.upd.calls += 1;
                   if (window.upd.calls === 1) {
                     return { ok: false, status: 503, json: async () => ({}) };
                   }
                   window.upd.textAfter503 = document.querySelector("[data-update-progress] p").textContent.trim();
-                  window.name = "upd-reloaded";
-                  window.upd.reloaded = true;
-                  document.getElementById("upd-results").textContent = JSON.stringify({
-                    errors: window.upd.errors,
-                    calls: window.upd.calls,
-                    textAfter503: window.upd.textAfter503,
-                    reloaded: true
-                  });
                   return { ok: true, status: 200, json: async () => ({ state: "PENDING", currentVersion: "15.0.2" }) };
                 };
                 """;
         String scenario = """
                 "use strict";
                 (async () => {
-                  if (window.name === "upd-reloaded") {
+                  for (let tries = 0; tries < 50 && !window.upd.reloaded; tries++) {
+                    await new Promise((r) => setTimeout(r, 20));
+                  }
+                  if (!window.upd.reloaded) {
                     document.getElementById("upd-results").textContent = JSON.stringify({
                       errors: window.upd.errors,
-                      reloaded: true
+                      calls: window.upd.calls,
+                      textAfter503: window.upd.textAfter503,
+                      reloaded: false,
+                      nextState: window.upd.nextState
                     });
-                    return;
                   }
-                  await new Promise((r) => setTimeout(r, 300));
                 })();
                 """;
 
         JsonNode result = runBrowserScenario(dir, html, before, scenario);
-        assertThat(result.get("errors").size()).isZero();
+        assertThat(result.get("errors").size()).as("%s", result.get("errors")).isZero();
+        assertThat(result.get("calls").asInt()).isEqualTo(2);
+        assertThat(result.get("textAfter503").asString()).isEqualTo("Server is restarting...");
         assertThat(result.get("reloaded").asBoolean()).isTrue();
+        assertThat(result.get("nextState").asString()).isEqualTo("PENDING");
     }
 
     private static JsonNode runBrowserScenario(Path dir, String html, String beforeJs, String scenarioJs) throws Exception {
@@ -210,20 +233,20 @@ class UpdatePageScriptTest {
                 "--headless=new",
                 "--no-sandbox",
                 "--disable-gpu",
-                "--disable-dev-shm-usage",
                 "--no-first-run",
                 "--no-default-browser-check",
                 "--disable-extensions",
                 "--disable-background-networking",
                 "--window-size=1280,800",
                 "--user-data-dir=" + profile,
-                "--virtual-time-budget=2000",
+                "--virtual-time-budget=5000",
                 "--dump-dom",
                 page.toUri().toString());
-        HeadlessBrowser.run(command, out, err, profile, Duration.ofSeconds(60));
+        HeadlessBrowser.run(command, out, err, profile, Duration.ofSeconds(120));
         String dom = Files.readString(out, StandardCharsets.UTF_8);
         Matcher matcher = RESULTS.matcher(dom);
-        assertThat(matcher.find()).as("scenario results in DOM (stderr=%s)", Files.readString(err)).isTrue();
+        assertThat(matcher.find()).as("scenario results in DOM (stderr=%s)", Files.readString(err, StandardCharsets.UTF_8))
+                .isTrue();
         return JSON.readTree(matcher.group(1).replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
                 .replace("&amp;", "&"));
     }

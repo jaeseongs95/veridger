@@ -135,7 +135,7 @@ class GrantsOAuthScriptTest {
                 }
                 return;
               }
-              await new Promise((resolve) => { window.requestAnimationFrame(() => window.setTimeout(resolve, 0)); });
+              await new Promise((resolve) => { window.setTimeout(resolve, 0); });
             };
             window.awm.type = (input, text) => {
               input.value = text;
@@ -350,7 +350,7 @@ class GrantsOAuthScriptTest {
                 for (let tries = 0; tries < 50 && document.getElementById("main").dataset.awmShown; tries++) {
                   await new Promise((resolve) => { window.setTimeout(resolve, 20); });
                 }
-                await awm.settle();
+                await awm.settle(() => Boolean(document.activeElement && document.activeElement.dataset.author));
                 r.focusAfterBack = document.activeElement && document.activeElement.dataset.author || awm.focused();
                 r.listShownAfterBack = awm.shown(awm.q(".grants-list"));
                 r.detailShownAfterBack = awm.shown(awm.q(".grants-detail"));
