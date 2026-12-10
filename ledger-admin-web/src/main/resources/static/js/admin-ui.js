@@ -1304,7 +1304,14 @@ function initializeAdminPage() {
           if (res.ok) {
             const snap = await res.json();
             if (snap.state !== initialState || (snap.currentVersion && snap.currentVersion !== initialVersion)) {
-              window.location.reload();
+              const reloadEvent = new CustomEvent("veridger:update-reload", {
+                bubbles: true,
+                cancelable: true,
+                detail: snap
+              });
+              if (updateCard.dispatchEvent(reloadEvent)) {
+                window.location.reload();
+              }
               return;
             }
           } else if (res.status >= 500 && progressText && updateCard.dataset.updateRestarting) {
