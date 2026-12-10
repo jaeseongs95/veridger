@@ -49,7 +49,7 @@ class ResidentProcessTest {
     }
 
     @Test
-    @DisplayName("Linux /proc/<pid>/stat parser treats Z and X states as not alive even when comm contains spaces or parentheses")
+    @DisplayName("Process stat parser treats Z and X states as not alive even when comm contains spaces or parentheses")
     void zombieAndDeadStatLinesAreDetectedSafely() {
         assertThat(ResidentProcess.isZombieOrDeadStat("1234 (java) Z 1 1234 1234 0 -1")).isTrue();
         assertThat(ResidentProcess.isZombieOrDeadStat("1234 (my (weird) proc) Z 1 1234")).isTrue();
