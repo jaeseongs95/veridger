@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -29,6 +30,8 @@ import org.veridger.application.oauth.OAuthAdminService.UpdateManualClientComman
 import org.veridger.application.oauth.OAuthScreens.ConsoleQuery;
 import org.veridger.application.oauth.OAuthScreens.EditManualClientInput;
 import org.veridger.application.oauth.OAuthScreens.ManualClientInput;
+import org.veridger.application.oauth.OAuthScreens.TokenPolicyInput;
+import org.veridger.application.oauth.OAuthTokenPolicyService.StoredTokenPolicy;
 import org.veridger.database.repository.CreatedKey;
 import org.veridger.database.repository.OAuthClientRepository;
 import org.veridger.database.repository.OAuthTokenRepository;
@@ -266,6 +269,43 @@ class OAuthConsoleScreenTest {
         screens.revokeFamily("f1", RESOURCE, ConsoleQuery.NONE, OWNER, family);
         verify(admin).revokeTokenFamily("f1", OWNER);
         assertThat(family.read().attributes()).containsKey("families");
+    }
+
+
+    @Test
+    @DisplayName("updateTokenPolicy and resetTokenPolicy normalize null form fields, preserve tokenPolicyForm on FailurePage, and delegate to OAuthTokenPolicyService")
+    void tokenPolicyUpdateAndResetPreserveFailurePage() {
+        stubEmptyPage();
+
+        Registered nullFormFailure = new Registered();
+        StoredTokenPolicy updated = new StoredTokenPolicy(Duration.ofHours(2), Duration.ofDays(14), OWNER.value(), NOW);
+        when(tokenPolicyService.updatePolicy("", "", OWNER)).thenReturn(updated);
+
+        assertThat(screens.updateTokenPolicy(null, RESOURCE, ConsoleQuery.NONE, OWNER, nullFormFailure))
+                .isEqualTo(updated);
+        assertThat(nullFormFailure.read().attributes().get("tokenPolicyForm"))
+                .isEqualTo(new TokenPolicyInput("", ""));
+
+        Registered nullFieldsFailure = new Registered();
+        assertThat(screens.updateTokenPolicy(new TokenPolicyInput(null, null), RESOURCE, ConsoleQuery.NONE, OWNER,
+                nullFieldsFailure)).isEqualTo(updated);
+        assertThat(nullFieldsFailure.read().attributes().get("tokenPolicyForm"))
+                .isEqualTo(new TokenPolicyInput("", ""));
+
+        Registered typedFailure = new Registered();
+        when(tokenPolicyService.updatePolicy("2h", "14d", OWNER)).thenReturn(updated);
+        assertThat(screens.updateTokenPolicy(new TokenPolicyInput("2h", "14d"), RESOURCE, ConsoleQuery.NONE, OWNER,
+                typedFailure)).isEqualTo(updated);
+        assertThat(typedFailure.read().attributes().get("tokenPolicyForm"))
+                .isEqualTo(new TokenPolicyInput("2h", "14d"));
+
+        Registered resetFailure = new Registered();
+        StoredTokenPolicy cleared = new StoredTokenPolicy(null, null, OWNER.value(), NOW);
+        when(tokenPolicyService.resetPolicy(OWNER)).thenReturn(cleared);
+        assertThat(screens.resetTokenPolicy(RESOURCE, ConsoleQuery.NONE, OWNER, resetFailure))
+                .isEqualTo(cleared);
+        assertThat(resetFailure.read().attributes()).containsKey("clients");
+        verify(tokenPolicyService).resetPolicy(OWNER);
     }
 
     private void stubEmptyPage() {

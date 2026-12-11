@@ -55,7 +55,7 @@ class OAuthTokenPolicyServiceTest {
     }
 
     @Test
-    @DisplayName("resolveEffective falls back to local.yaml defaults when database override is null")
+    @DisplayName("resolveEffective falls back to local.yaml defaults when database override is null or partially unset")
     void resolveEffectiveFallsBackToConfigDefaults() {
         when(repository.readPolicy()).thenReturn(new PolicyRow(null, null, null, null));
 
@@ -64,6 +64,22 @@ class OAuthTokenPolicyServiceTest {
         assertThat(effective.overridden()).isFalse();
         assertThat(effective.accessTokenTtl()).isEqualTo(Duration.ofMinutes(20));
         assertThat(effective.refreshTokenTtl()).isEqualTo(Duration.ofDays(14));
+
+        when(repository.readPolicy()).thenReturn(new PolicyRow(3600, null, OWNER.value(), NOW));
+        StoredTokenPolicy partialAccessOnly = service.currentStoredPolicy();
+        assertThat(partialAccessOnly.overridden()).isFalse();
+        assertThat(partialAccessOnly.accessTokenTtl()).isEqualTo(Duration.ofHours(1));
+        assertThat(partialAccessOnly.refreshTokenTtl()).isNull();
+
+        EffectiveTokenPolicy fallbackFromPartial = service.resolveEffective(Duration.ofMinutes(20), Duration.ofDays(14));
+        assertThat(fallbackFromPartial.overridden()).isFalse();
+        assertThat(fallbackFromPartial.accessTokenTtl()).isEqualTo(Duration.ofMinutes(20));
+        assertThat(fallbackFromPartial.refreshTokenTtl()).isEqualTo(Duration.ofDays(14));
+
+        // Resetting a partially unset row still records old=config-default in owner_audit
+        service.resetPolicy(OWNER);
+        verify(auditRepository).insert(new OwnerAuditEntry(1L, NOW, OWNER.value(), OwnerAction.OAUTH_TTL_SET,
+                "oauth-token-policy", "old=config-default new=config-default"));
     }
 
     @Test
@@ -118,8 +134,13 @@ class OAuthTokenPolicyServiceTest {
     }
 
     @Test
-    @DisplayName("updatePolicy rejects invalid duration syntax, out-of-range values, and refresh <= access")
+    @DisplayName("updatePolicy rejects invalid duration syntax, overflow, out-of-range values, and refresh <= access")
     void updatePolicyRejectsInvalidInputs() {
+        assertThatThrownBy(() -> service.updatePolicy(null, "30d", OWNER))
+                .isInstanceOf(ValidationException.class)
+                .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
+                        .isEqualTo(ValidationReason.REQUIRED));
+
         assertThatThrownBy(() -> service.updatePolicy("", "30d", OWNER))
                 .isInstanceOf(ValidationException.class)
                 .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
@@ -131,6 +152,18 @@ class OAuthTokenPolicyServiceTest {
                         .isEqualTo(ValidationReason.MUST_BE_POSITIVE));
 
         assertThatThrownBy(() -> service.updatePolicy("15w", "30d", OWNER))
+                .isInstanceOf(ValidationException.class)
+                .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
+                        .isEqualTo(ValidationReason.MUST_BE_DURATION));
+
+        // Exceeds Long.MAX_VALUE during Long.parseLong
+        assertThatThrownBy(() -> service.updatePolicy("99999999999999999999s", "30d", OWNER))
+                .isInstanceOf(ValidationException.class)
+                .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
+                        .isEqualTo(ValidationReason.MUST_BE_DURATION));
+
+        // Fits in long but overflows Math.multiplyExact when multiplied by 86_400
+        assertThatThrownBy(() -> service.updatePolicy("9223372036854775807d", "30d", OWNER))
                 .isInstanceOf(ValidationException.class)
                 .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
                         .isEqualTo(ValidationReason.MUST_BE_DURATION));
@@ -161,5 +194,15 @@ class OAuthTokenPolicyServiceTest {
                         .isEqualTo(ValidationReason.MUST_EXCEED));
 
         verifyNoInteractions(ids, auditRepository);
+    }
+
+    @Test
+    @DisplayName("formatDuration selects the largest exact unit and falls back to seconds for sub-minute or zero values")
+    void formatDurationSelectsLargestExactUnit() {
+        assertThat(OAuthTokenPolicyService.formatDuration(Duration.ofDays(2))).isEqualTo("2d");
+        assertThat(OAuthTokenPolicyService.formatDuration(Duration.ofHours(6))).isEqualTo("6h");
+        assertThat(OAuthTokenPolicyService.formatDuration(Duration.ofMinutes(15))).isEqualTo("15m");
+        assertThat(OAuthTokenPolicyService.formatDuration(Duration.ofSeconds(90))).isEqualTo("90s");
+        assertThat(OAuthTokenPolicyService.formatDuration(Duration.ZERO)).isEqualTo("0s");
     }
 }

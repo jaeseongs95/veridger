@@ -59,10 +59,14 @@ public final class ResidentProcess implements ResidentLauncher.ProcessControl {
     }
 
     private static boolean isZombieOrDead(long pid) {
-        if (pid <= 0 || !Files.isDirectory(PROC_ROOT)) {
+        return isZombieOrDead(PROC_ROOT, pid);
+    }
+
+    static boolean isZombieOrDead(Path statusTableRoot, long pid) {
+        if (pid <= 0 || !Files.isDirectory(statusTableRoot)) {
             return false;
         }
-        Path stat = PROC_ROOT.resolve(Long.toString(pid)).resolve("stat");
+        Path stat = statusTableRoot.resolve(Long.toString(pid)).resolve("stat");
         try {
             return isZombieOrDeadStat(Files.readString(stat, StandardCharsets.US_ASCII));
         } catch (NoSuchFileException vanished) {
