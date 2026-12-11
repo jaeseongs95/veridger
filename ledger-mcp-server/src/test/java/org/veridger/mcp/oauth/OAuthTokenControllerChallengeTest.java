@@ -55,6 +55,14 @@ class OAuthTokenControllerChallengeTest {
         return form;
     }
 
+    private static MultiValueMap<String, String> formWithGrantType(String grantType) {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        if (grantType != null) {
+            form.add("grant_type", grantType);
+        }
+        return form;
+    }
+
     private static void refused(ThrowingCallable call, OAuthErrorCode code, boolean challenge) {
         assertThatThrownBy(call).isInstanceOfSatisfying(OAuthProtocolException.class, refused -> {
             assertThat(refused.code()).isEqualTo(code);
@@ -99,5 +107,25 @@ class OAuthTokenControllerChallengeTest {
         refused(() -> endpoint.revoke(form(), null, withQuery), OAuthErrorCode.INVALID_REQUEST, false);
         refused(() -> endpoint.revoke(form(), null, withEmptyQuery), OAuthErrorCode.INVALID_REQUEST, false);
         verifyNoInteractions(unused);
+    }
+
+    @Test
+    @DisplayName("POST /oauth/token handles missing, blank, refresh_token, and unsupported grant_type values without leaking raw form strings")
+    void tokenGrantTypeClassificationCoversMissingRefreshAndUnsupportedTypes() {
+        MultiValueMap<String, String> absentGrantForm = formWithGrantType(null);
+        MultiValueMap<String, String> blankGrantForm = formWithGrantType("   ");
+        OAuthTokenController missingGrant = controller(refusing(OAuthProtocolError.INVALID_REQUEST));
+        refused(() -> missingGrant.token(absentGrantForm, null), OAuthErrorCode.INVALID_REQUEST, false);
+        refused(() -> missingGrant.token(blankGrantForm, null), OAuthErrorCode.INVALID_REQUEST, false);
+
+        MultiValueMap<String, String> refreshGrantForm = formWithGrantType("refresh_token");
+        OAuthTokenController refreshRejected = controller(refusing(OAuthProtocolError.INVALID_GRANT));
+        refused(() -> refreshRejected.token(refreshGrantForm, null),
+                OAuthErrorCode.INVALID_GRANT, false);
+
+        MultiValueMap<String, String> unsupportedGrantForm = formWithGrantType("client_credentials");
+        OAuthTokenController unsupported = controller(refusing(OAuthProtocolError.UNSUPPORTED_GRANT_TYPE));
+        refused(() -> unsupported.token(unsupportedGrantForm, null),
+                OAuthErrorCode.UNSUPPORTED_GRANT_TYPE, false);
     }
 }

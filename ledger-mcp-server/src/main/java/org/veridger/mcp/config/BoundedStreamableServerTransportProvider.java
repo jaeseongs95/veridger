@@ -100,6 +100,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     private static final int SESSION_MAC_TAG_BYTES = 16;
     private static final long DEFAULT_MAX_SESSIONS_PER_PRINCIPAL = 16L;
     private static final Base64.Encoder URL_ENCODER = Base64.getUrlEncoder().withoutPadding();
+    private static final SecureRandom SESSION_MAC_RANDOM = new SecureRandom();
     private static final Logger LOG = LoggerFactory.getLogger(BoundedStreamableServerTransportProvider.class);
     private static final Duration MIN_SWEEP_INTERVAL = Duration.ofMillis(50);
     private static final Duration MAX_SWEEP_INTERVAL = Duration.ofMinutes(1);
@@ -544,7 +545,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     private static SecretKeySpec deriveSessionMacKey(String secret) {
         if (secret == null || secret.isBlank()) {
             byte[] ephemeralKey = new byte[32];
-            new SecureRandom().nextBytes(ephemeralKey);
+            SESSION_MAC_RANDOM.nextBytes(ephemeralKey);
             return new SecretKeySpec(ephemeralKey, SESSION_MAC_ALGORITHM);
         }
         byte[] keyBytes = HexFormat.of().parseHex(Sha256.ofText(SESSION_MAC_DOMAIN + secret).hex());
@@ -673,18 +674,8 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         SessionEntry evicted = null;
         try {
             synchronized (admissionLock) {
-                SessionEntry existing = sessions.get(sessionId);
-                if (existing != null) {
-                    if (!Objects.equals(existing.principalKey, principal.sessionKey())) {
-                        LOG.info("mcp transport rejected: method={} status=404 reason=session_principal_mismatch principal={}",
-                                method, principal.sessionKey());
-                        return null;
-                    }
-                    existing.lastActivity = clock.instant();
-                    if (trackRequest) {
-                        existing.inFlight++;
-                    }
-                    return existing;
+                if (sessions.containsKey(sessionId)) {
+                    return acquireSession(sessionId, principal.sessionKey(), trackRequest, method);
                 }
                 if (closing) {
                     return null;
@@ -743,34 +734,20 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                     closeDuplicate = true;
                     result = null;
                 } else {
-                    SessionEntry raced = sessions.get(sessionId);
-                    if (raced != null) {
-                        closeDuplicate = true;
-                        if (Objects.equals(raced.principalKey, principal.sessionKey())) {
-                            raced.lastActivity = clock.instant();
-                            if (trackRequest) {
-                                raced.inFlight++;
-                            }
-                            result = raced;
-                        } else {
-                            result = null;
-                        }
-                    } else {
-                        SessionEntry created = new SessionEntry(sessionId, recoveredSession, principal.sessionKey(),
-                                clock.instant());
-                        if (trackRequest) {
-                            created.inFlight++;
-                        }
-                        sessions.put(sessionId, created);
-                        result = created;
+                    SessionEntry created = new SessionEntry(sessionId, recoveredSession, principal.sessionKey(),
+                            clock.instant());
+                    if (trackRequest) {
+                        created.inFlight++;
                     }
+                    sessions.put(sessionId, created);
+                    result = created;
                 }
             }
             ownRecovery.complete(result);
             if (closeDuplicate) {
                 closeEvictedSession(new SessionEntry(recoveredSession.getId(), recoveredSession,
                         principal.sessionKey(), clock.instant()));
-            } else if (result != null) {
+            } else {
                 LOG.info("mcp transport session recovered: method={} principal={}", method, principal.sessionKey());
             }
             return result;
