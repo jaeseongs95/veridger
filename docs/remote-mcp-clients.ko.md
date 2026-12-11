@@ -193,7 +193,7 @@ OAuth 클라이언트가 보낸 `_hostAttestation` 값은 호스트 증명으로
    ledger-cli oauth-key-retire <key-id>
    ```
 
-   옛 키는 `ledger.mcp.oauth.access-token-ttl` 동안 더 자신의 토큰을 검증한 뒤 키 집합에서 빠지며 다시 서명하지 않습니다. 은퇴는 소유자 감사
+   옛 키는 24h와 `ledger.mcp.oauth.access-token-ttl` 중 더 긴 시간 동안 더 자신의 토큰을 검증한 뒤 키 집합에서 빠지며 다시 서명하지 않습니다. 은퇴는 소유자 감사
    기록에 `OAUTH_KEY_RETIRED`로 남습니다. 지금 서명하는 키는 거부됩니다(`OAUTH_KEY_ACTIVE`).
 
 연결은 교체 뒤에도 이어지며, 다음 갱신에서 새 키로 서명한 토큰을 받습니다. 키 폴더는 데이터베이스와 함께 백업합니다
