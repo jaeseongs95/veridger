@@ -220,7 +220,7 @@ class OidcTest {
 
     @Test
     @DisplayName("with sign-in=oidc the cookie of an OpenID Connect sign-in restores a session in a new browser, while an OpenID Connect family bound to another owner address or another issuer and a token family restore nothing (sent to /login) and are revoked as SIGN_IN_CHANGED")
-    void i0230_anOidcFamilyRestoresOnlyForTheCurrentOwner() throws Exception {
+    void anOidcFamilyRestoresOnlyForTheCurrentOwner() throws Exception {
         Browser browser = new Browser(mvc);
         Authorization authorization = start(browser);
         String signedIn = callback(browser, authorization.state(), claims -> { }, authorization)

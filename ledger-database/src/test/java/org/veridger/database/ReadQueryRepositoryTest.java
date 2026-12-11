@@ -389,7 +389,7 @@ class ReadQueryRepositoryTest {
     }
 
     @Test
-    void v430_issueTaskIdFilterCriterionRollupsLinkCountsAndAttentionDetails() {
+    void issueTaskIdFilterCriterionRollupsLinkCountsAndAttentionDetails() {
         Project project = seed.project();
         Issue i1 = seed.issue(project, 1, "linked issue one", T0);
         Issue i2 = seed.issue(project, 2, "linked issue two", T0.plusSeconds(1));

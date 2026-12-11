@@ -167,7 +167,7 @@ class LinksAndHistoryTest {
     /** a link names the entity its history rows belong to from its own ends, not from the text of the key. */
     @Test
     @DisplayName("the history owner of a link comes from its own ends, also for ids that hold |")
-    void t0013b02_aLinkNamesTheEntityItsHistoryRowsBelongTo() {
+    void aLinkNamesTheEntityItsHistoryRowsBelongTo() {
         CodeValue kind = CodeValue.of("caused_by");
         assertThat(new IssueTaskLink(I1, TaskId.of("E2E-T-0001"), AuthorId.OWNER).historyOwner()).isEqualTo("E2E-I-0001");
         assertThat(new IssueSpecLink(I1, SpecId.of("E2E-S-0001"), AuthorId.OWNER).historyOwner()).isEqualTo("E2E-I-0001");
@@ -191,7 +191,7 @@ class LinksAndHistoryTest {
     /** the owner of a history row is one entity id (1 to 300 characters) or none; a row built without one has none. */
     @Test
     @DisplayName("the owner of a history row is one entity id of 1 to 300 characters or none")
-    void t0013b03_theOwnerOfAHistoryRowIsOneEntityIdOrNone() {
+    void theOwnerOfAHistoryRowIsOneEntityIdOrNone() {
         assertThat(ownedEntry("S1").ownerKey()).isEqualTo("S1");
         assertThat(ownedEntry(null).ownerKey()).isNull();
         assertThat(ownedEntry("r".repeat(HistoryEntry.MAX_ENTITY_ID_LENGTH)).ownerKey())

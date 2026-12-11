@@ -61,7 +61,7 @@ class AttachmentsTransferUrlTest {
 
     @Test
     @DisplayName("attachments-download without --url goes to the transferUrl of the plan, and with --url goes to that and never asks the transferUrl")
-    void i0134_07_downloadUsesTheAddressOfThePlan(Cli cli) throws Exception {
+    void downloadUsesTheAddressOfThePlan(Cli cli) throws Exception {
         try (TransferTestServer server = TransferTestServer.start(request -> Reply.of(200, BODY))) {
             // the plan names the server of the test (plain http, which a loopback address may use)
             Path target = tmp.resolve("by-plan.txt");
@@ -82,7 +82,7 @@ class AttachmentsTransferUrlTest {
 
     @Test
     @DisplayName("a transferUrl of the plan that --url would refuse (plain http of another host, user information, a query) is ATTACHMENTS_TRANSFER_URL_INVALID; nothing is sent and no file appears; --url still wins")
-    void i0134_07_downloadRefusesAForeignPlainAddress(Cli cli) throws Exception {
+    void downloadRefusesAForeignPlainAddress(Cli cli) throws Exception {
         try (TransferTestServer server = TransferTestServer.start(request -> Reply.of(200, BODY))) {
             for (String address : List.of("http://example.test", "http://10.0.0.5:8765", "https://user:secret@example.test",
                     "https://example.test?a=b", "ftp://example.test")) {
@@ -104,7 +104,7 @@ class AttachmentsTransferUrlTest {
 
     @Test
     @DisplayName("a plan without transferUrl (or with an empty one) is as before: the local server is the default and --url is taken")
-    void i0134_07_downloadWithoutAnAddressIsAsBefore(Cli cli) throws Exception {
+    void downloadWithoutAnAddressIsAsBefore(Cli cli) throws Exception {
         Path target = tmp.resolve("local.txt");
         Outcome local = run(cli, new RecordingOutput(), "attachments-download", "--plan=" + plan(null), "--out=" + target);
         assertThat(local.refusal().orElseThrow().arguments()).anyMatch(argument -> argument.startsWith("http://127.0.0.1:"));
@@ -159,7 +159,7 @@ class AttachmentsTransferUrlTest {
 
     @Test
     @DisplayName("attachments-upload send without --url goes to the transferUrl of the staging data, and with --url goes to that and never asks the transferUrl")
-    void i0134_08_uploadUsesTheAddressOfTheStagingData(Cli cli) throws Exception {
+    void uploadUsesTheAddressOfTheStagingData(Cli cli) throws Exception {
         Path list = paths();
         OneFileServer fake = new OneFileServer();
         try (TransferTestServer server = TransferTestServer.start(fake::handle)) {
@@ -184,7 +184,7 @@ class AttachmentsTransferUrlTest {
 
     @Test
     @DisplayName("a transferUrl of the staging data that --url would refuse is ATTACHMENTS_TRANSFER_URL_INVALID and no request is made; --url still wins; without any address the local server is the default")
-    void i0134_08_uploadRefusesAForeignPlainAddress(Cli cli) throws Exception {
+    void uploadRefusesAForeignPlainAddress(Cli cli) throws Exception {
         Path list = paths();
         OneFileServer fake = new OneFileServer();
         try (TransferTestServer server = TransferTestServer.start(fake::handle)) {

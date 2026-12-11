@@ -153,7 +153,7 @@ class AttachmentRepositoryTest {
     /** (V27): the counters of the quota gate are changed by delta, replaced as a whole and refused below zero. */
     @Test
     @DisplayName("the quota counters change by delta, move bytes from open to kept and refuse a negative value")
-    void t001407_theQuotaCountersChangeByDeltaAndStayNonNegative(LedgerTestContext ctx) {
+    void theQuotaCountersChangeByDeltaAndStayNonNegative(LedgerTestContext ctx) {
         UploadStagingRepository uploads = ctx.bean(UploadStagingRepository.class);
         QuotaCounters start = uploads.quotaCounters();
 
@@ -189,7 +189,7 @@ class AttachmentRepositoryTest {
      */
     @Test
     @DisplayName("the bundle records, the files and the current copies are read by keyset pages and id ranges of the primary key")
-    void t002501_bundlesAreReadByKeysetPagesAndIdRanges(LedgerTestContext ctx) {
+    void bundlesAreReadByKeysetPagesAndIdRanges(LedgerTestContext ctx) {
         AttachmentRepository attachments = ctx.bean(AttachmentRepository.class);
         AttachmentFileRepository files = ctx.bean(AttachmentFileRepository.class);
         AttachmentStorageRepository storages = ctx.bean(AttachmentStorageRepository.class);

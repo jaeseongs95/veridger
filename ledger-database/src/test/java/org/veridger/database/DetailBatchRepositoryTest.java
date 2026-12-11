@@ -108,7 +108,7 @@ class DetailBatchRepositoryTest {
     }
 
     @Test
-    @DisplayName("-R1: the issues of a list of ids and the cases of a list of issues are read by one statement each, and are exactly the rows of the ids in the list")
+    @DisplayName("the issues of a list of ids and the cases of a list of issues are read by one statement each, and are exactly the rows of the ids in the list")
     void issuesAndCasesOfAListOfIds() {
         Project project = seed.project();
         Issue i1 = seed.issue(project, 1, "one", START);
@@ -135,7 +135,7 @@ class DetailBatchRepositoryTest {
     }
 
     @Test
-    @DisplayName("-R1: the rows of a list of ids of a kind are exactly the rows of the ids in the list, for issues, specs, tasks and criteria")
+    @DisplayName("the rows of a list of ids of a kind are exactly the rows of the ids in the list, for issues, specs, tasks and criteria")
     void aListOfIdsReadsExactlyThoseRows() {
         Project project = seed.project();
         Issue i1 = seed.issue(project, 1, "one", START);
@@ -164,7 +164,7 @@ class DetailBatchRepositoryTest {
     }
 
     @Test
-    @DisplayName("-R2: the deliverables and the cases of several targets are read at once, in id order, each with its own target")
+    @DisplayName("the deliverables and the cases of several targets are read at once, in id order, each with its own target")
     void deliverablesAndCasesOfSeveralTargets() {
         Project project = seed.project();
         Issue i1 = seed.issue(project, 1, "one", START);
@@ -207,7 +207,7 @@ class DetailBatchRepositoryTest {
     }
 
     @Test
-    @DisplayName("-R2: the merge chains of several roots are followed together, one statement for each level of the deepest chain, each root with its own issues in the order of the levels")
+    @DisplayName("the merge chains of several roots are followed together, one statement for each level of the deepest chain, each root with its own issues in the order of the levels")
     void mergeChainsOfSeveralRoots() {
         Project project = seed.project();
         Issue a = seed.issue(project, 1, "a", START);
@@ -232,7 +232,7 @@ class DetailBatchRepositoryTest {
     }
 
     @Test
-    @DisplayName("-R3: the links of several items are read at once and keyed by the item that holds them; a list of more than 500 ids is read in chunks, and a relation between two asked issues goes to both exactly once")
+    @DisplayName("the links of several items are read at once and keyed by the item that holds them; a list of more than 500 ids is read in chunks, and a relation between two asked issues goes to both exactly once")
     void linksOfSeveralItems() {
         Project project = seed.project();
         Issue i1 = seed.issue(project, 1, "one", START);
@@ -289,7 +289,7 @@ class DetailBatchRepositoryTest {
     }
 
     @Test
-    @DisplayName("-R4: the milestones that hold several items of a project are read at once, each item with its milestones by name, and an item that no milestone holds is not in the result")
+    @DisplayName("the milestones that hold several items of a project are read at once, each item with its milestones by name, and an item that no milestone holds is not in the result")
     void milestonesOfSeveralItems() {
         Project project = seed.project();
         String id = project.id().value();

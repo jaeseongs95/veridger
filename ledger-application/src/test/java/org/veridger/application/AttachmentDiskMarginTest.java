@@ -72,7 +72,7 @@ class AttachmentDiskMarginTest {
 
     @Test
     @DisplayName("on a full disk, an idempotent begin replay succeeds without touching disk, and invalid or over-limit requests fail VALIDATION_FAILED/ARTIFACT_LIMIT without creating the attachment directory")
-    void r5F3_lowDiskIdempotentReplayAndInvalidOrOverLimitBegin(Scenario s) throws Exception {
+    void lowDiskIdempotentReplayAndInvalidOrOverLimitBegin(Scenario s) throws Exception {
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         AttachmentProperties properties = s.bean(AttachmentProperties.class);
@@ -85,13 +85,13 @@ class AttachmentDiskMarginTest {
         assertThat(dir).as("invalid begin must not create attachment directory").doesNotExist();
 
         // 2) Over-limit (100 GB > max-file-bytes) fails ARTIFACT_LIMIT without touching disk or creating directory
-        Begin huge = new Begin("r5f3-huge-" + Scenario.uuid(),
+        Begin huge = new Begin("margin-huge-" + Scenario.uuid(),
                 List.of(new BeginFile("huge.bin", "application/octet-stream", 100_000_000_000L, "a".repeat(64))), null);
         Expect.failure(() -> flow.begin(actor, huge), ConflictCode.ARTIFACT_LIMIT);
         assertThat(dir).as("over-limit begin must not create attachment directory").doesNotExist();
 
         // 3) Existing begun bundle replays idempotently on a full disk instead of failing ARTIFACT_STORAGE_FULL
-        String opKey = "r5f3-replay-" + Scenario.uuid();
+        String opKey = "margin-replay-" + Scenario.uuid();
         byte[] body = Uploads.body(512, 55);
         Begin replayCmd = Uploads.begin(opKey, body);
         BeginFile declared = replayCmd.files().getFirst();

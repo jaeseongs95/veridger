@@ -68,7 +68,7 @@ class AttachmentQuotaCountersTest {
 
     @Test
     @DisplayName("begin reserves the declared bytes of every file of the bundle, finish moves them to the kept bytes once, a second finish changes nothing")
-    void t001401_beginReservesAndFinishMoves(Scenario s) {
+    void beginReservesAndFinishMoves(Scenario s) {
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         QuotaCounters before = counters(s);
@@ -97,7 +97,7 @@ class AttachmentQuotaCountersTest {
 
     @Test
     @DisplayName("a replayed begin does not reserve again, a refused begin (budget) changes no counter")
-    void t001402_replayAndRefusalChangeNothing(Scenario s) {
+    void replayAndRefusalChangeNothing(Scenario s) {
         drain(s);
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
@@ -125,7 +125,7 @@ class AttachmentQuotaCountersTest {
 
     @Test
     @DisplayName("the reaper releases the reserved bytes of an expired upload and leaves the kept bytes alone")
-    void t001403_expiredUploadReleasesItsBytes(Scenario s) {
+    void expiredUploadReleasesItsBytes(Scenario s) {
         LedgerAppContext ctx = s.ctx();
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
@@ -151,7 +151,7 @@ class AttachmentQuotaCountersTest {
 
     @Test
     @DisplayName("concurrent begins (1, 8 and 32 at a time) never exceed the staging budget and the counter equals the sum afterwards")
-    void t001404_concurrentBeginsKeepTheBudget(Scenario s) {
+    void concurrentBeginsKeepTheBudget(Scenario s) {
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         for (int concurrency : new int[] {1, 8, 32}) {
             drain(s);
@@ -181,7 +181,7 @@ class AttachmentQuotaCountersTest {
 
     @Test
     @DisplayName("finishes and begins at the same time keep both counters equal to the sums")
-    void t001405_finishesAndBeginsTogether(Scenario s) {
+    void finishesAndBeginsTogether(Scenario s) {
         drain(s);
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         String actor = s.actorWith("issue");
@@ -209,7 +209,7 @@ class AttachmentQuotaCountersTest {
 
     @Test
     @DisplayName("the attachment check reports a counter that differs from its sum and corrects it only when it moves files")
-    void t001406_theCheckFindsAndCorrectsADrift(Scenario s) {
+    void theCheckFindsAndCorrectsADrift(Scenario s) {
         LedgerAppContext ctx = s.ctx();
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         String actor = s.actorWith("issue");

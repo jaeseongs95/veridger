@@ -107,7 +107,7 @@ class InstallHookCliCommandTest {
 
     @Test
     @DisplayName("install-hook.sh puts ledger-cli.jar in the folder of its version and a ledger-cli command in the command folder (from a path with a space, an apostrophe and a dollar sign) that runs the jar with the Java of the installation and passes every argument on; an update writes it again, a file of another origin is kept as .backup, and a directory of your own jars without ledger-cli.jar installs no command")
-    void i0134_11_installShWritesTheCommand(@TempDir Path tmp) throws Exception {
+    void installShWritesTheCommand(@TempDir Path tmp) throws Exception {
         requirePosix(tmp);
         Path base = Files.createDirectories(tmp.resolve("o'dd $dir (2)"));
         Path bin = base.resolve("bin");
@@ -148,7 +148,7 @@ class InstallHookCliCommandTest {
 
     @Test
     @DisplayName("without --cli-bin the command goes to .local/bin of the home folder, and a command folder that is not on the PATH is a warning that names it, not a failure")
-    void i0134_11_theDefaultCommandFolder(@TempDir Path tmp) throws Exception {
+    void theDefaultCommandFolder(@TempDir Path tmp) throws Exception {
         requirePosix(tmp);
         Path base = Files.createDirectories(tmp.resolve("base"));
         Path jars = jars(tmp, "jars", true);
@@ -198,7 +198,7 @@ class InstallHookCliCommandTest {
 
     @Test
     @DisplayName("install-hook.cmd puts ledger-cli.jar in Programs\\veridger-cli of its version and a ledger-cli.cmd in the command folder (by default Microsoft\\WindowsApps of the user, so no PATH is edited) that runs the jar with the Java of the installation, passes every argument on and the exit code back; an update writes it again, a file of another origin is kept as .backup, and a directory of your own jars without ledger-cli.jar installs no command")
-    void i0134_12_installCmdWritesTheCommand(@TempDir Path tmp) throws Exception {
+    void installCmdWritesTheCommand(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path home = Files.createDirectories(tmp.resolve("home dir"));
         Path local = Files.createDirectories(tmp.resolve("local app"));

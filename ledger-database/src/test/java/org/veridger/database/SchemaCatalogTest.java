@@ -567,7 +567,7 @@ class SchemaCatalogTest {
     }
 
     @Test
-    void r4F1_specParentCompositeFkRefusesCrossProjectParent() {
+    void specParentCompositeFkRefusesCrossProjectParent() {
         Seed seed = new Seed(ctx);
         Project p1 = seed.project();
         Project p2 = seed.project();

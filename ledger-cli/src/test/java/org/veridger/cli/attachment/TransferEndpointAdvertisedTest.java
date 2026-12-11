@@ -26,7 +26,7 @@ class TransferEndpointAdvertisedTest {
 
     @Test
     @DisplayName("without --url the address of the data object is the server; --url wins over it, also over one that would be refused; no address of either kind is the local server")
-    void i0134_09_theOrderOfTheAddresses() {
+    void theOrderOfTheAddresses() {
         assertThat(endpoint.resolve(null, "https://ledger.example.org")).isEqualTo(URI.create("https://ledger.example.org"));
         assertThat(endpoint.resolve(null, "https://ledger.example.org:8443/mcp")).isEqualTo(URI.create("https://ledger.example.org:8443"));
         assertThat(endpoint.resolve("https://own.example.org", "https://ledger.example.org")).isEqualTo(URI.create("https://own.example.org"));
@@ -40,7 +40,7 @@ class TransferEndpointAdvertisedTest {
     @ParameterizedTest
     @ValueSource(strings = {"http://localhost:8765", "http://127.0.0.1:8765", "http://[::1]:8765"})
     @DisplayName("plain http is accepted from the data object for this machine only")
-    void i0134_09_httpOfThisMachine(String advertised) {
+    void httpOfThisMachine(String advertised) {
         assertThat(endpoint.resolve(null, advertised).getScheme()).isEqualTo("http");
     }
 
@@ -49,7 +49,7 @@ class TransferEndpointAdvertisedTest {
             "ftp://example.test", "example.test", "http://user:secret@127.0.0.1", "https://user:secret@example.test",
             "https://example.test?a=b", "https://example.test#fragment", "http:///nohost", "not a url"})
     @DisplayName("an address of the data object that --url would refuse is ATTACHMENTS_TRANSFER_URL_INVALID, and says nothing of its value")
-    void i0134_09_everyOtherAddressIsRefused(String advertised) {
+    void everyOtherAddressIsRefused(String advertised) {
         assertThatThrownBy(() -> endpoint.resolve(null, advertised)).isInstanceOfSatisfying(UsageException.class, refused -> {
             assertThat(refused.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_URL_INVALID);
             assertThat(refused.arguments()).isEmpty();
