@@ -36,21 +36,17 @@ public final class OAuthBearerEntryPoint implements AuthenticationEntryPoint {
     @Override
     public void commence(HttpServletRequest request, HttpServletResponse response,
             AuthenticationException authException) {
-        String reason = classifyReason(request, authException);
-        LOG.info("mcp bearer challenge: status=401 method={} reason={}",
-                request == null ? "UNKNOWN" : request.getMethod(), reason);
         delegate.commence(request, response, authException);
+        LOG.info("mcp bearer challenge: status={} method={} reason={}",
+                response.getStatus(), request.getMethod(), classifyReason(request, authException));
     }
 
     private static String classifyReason(HttpServletRequest request, AuthenticationException authException) {
-        String authorization = request == null ? null : request.getHeader(HttpHeaders.AUTHORIZATION);
+        String authorization = request.getHeader(HttpHeaders.AUTHORIZATION);
         if (authorization == null || authorization.isBlank()) {
             return "missing_bearer_token";
         }
-        if (authException instanceof OAuth2AuthenticationException oauthException
-                && oauthException.getError() != null
-                && oauthException.getError().getErrorCode() != null
-                && !oauthException.getError().getErrorCode().isBlank()) {
+        if (authException instanceof OAuth2AuthenticationException oauthException) {
             return oauthException.getError().getErrorCode();
         }
         return "authentication_failed";

@@ -391,30 +391,63 @@ class HeadlessBrowserTest {
         if (lowerCommand.endsWith("/sleep")) {
             return true;
         }
-        // Alpine and other BusyBox environments invoke /bin/sleep as /bin/busybox with argv[0]="sleep"
-        // (or expose "sleep" in the commandLine when the binary symlink resolves to busybox).
+        // On Alpine/BusyBox, OpenJDK resolves the executable symlink for both /bin/sh and /bin/sleep to /bin/busybox and
+        // omits argv[0] from arguments(): `/bin/sleep 60` reports arguments=["60"], whereas `/bin/sh -c "sleep 60"`
+        // reports arguments=["-c", "sleep 60"]. Match only the sleep duration invocation and never a `-c` shell.
         if (lowerCommand.endsWith("/busybox")) {
-            if (arguments.filter(args -> args.length > 0 && "sleep".equals(args[0])).isPresent()) {
-                return true;
+            if (arguments.isPresent()) {
+                String[] args = arguments.orElseThrow();
+                return (args.length == 1 && isSleepDuration(args[0]))
+                        || (args.length == 2 && "sleep".equals(args[0]) && isSleepDuration(args[1]));
             }
             return commandLine.map(line -> {
-                String trimmed = line.strip();
-                return trimmed.equals("sleep") || trimmed.startsWith("sleep ")
-                        || trimmed.contains("/sleep ") || trimmed.endsWith("/sleep")
-                        || trimmed.contains("busybox sleep");
+                String[] tokens = line.strip().split("\\s+");
+                if (tokens.length == 2) {
+                    String head = tokens[0].toLowerCase(Locale.ROOT);
+                    return ("sleep".equals(head) || head.endsWith("/sleep") || head.endsWith("/busybox"))
+                            && isSleepDuration(tokens[1]);
+                }
+                return tokens.length == 3 && tokens[0].toLowerCase(Locale.ROOT).endsWith("/busybox")
+                        && "sleep".equals(tokens[1]) && isSleepDuration(tokens[2]);
             }).orElse(false);
         }
         return false;
+    }
+
+    private static boolean isSleepDuration(String arg) {
+        if (arg == null || arg.isEmpty()) {
+            return false;
+        }
+        boolean hasDigit = false;
+        boolean hasDot = false;
+        for (int i = 0; i < arg.length(); i++) {
+            char ch = arg.charAt(i);
+            if (ch >= '0' && ch <= '9') {
+                hasDigit = true;
+            } else if (ch == '.' && !hasDot) {
+                hasDot = true;
+            } else {
+                return false;
+            }
+        }
+        return hasDigit;
     }
 
     @Test
     @DisplayName("isStandInChild matches standalone sleep, BusyBox sleep on Alpine, and Windows ping.exe while ignoring shells")
     void isStandInChildMatchesBusyBoxSleepAndIgnoresShell() {
         assertThat(isStandInChild(false, Optional.of("/usr/bin/sleep"), Optional.empty(), Optional.empty())).isTrue();
+        assertThat(isStandInChild(false, Optional.of("/bin/busybox"), Optional.of(new String[] {"60"}),
+                Optional.of("/bin/busybox 60"))).isTrue();
         assertThat(isStandInChild(false, Optional.of("/bin/busybox"), Optional.of(new String[] {"sleep", "60"}),
                 Optional.empty())).isTrue();
         assertThat(isStandInChild(false, Optional.of("/bin/busybox"), Optional.empty(),
                 Optional.of("/bin/sleep 60"))).isTrue();
+        assertThat(isStandInChild(false, Optional.of("/bin/busybox"), Optional.empty(),
+                Optional.of("/bin/busybox 60"))).isTrue();
+        assertThat(isStandInChild(false, Optional.of("/bin/busybox"),
+                Optional.of(new String[] {"-c", "/bin/sleep 60"}),
+                Optional.of("/bin/busybox -c /bin/sleep 60"))).isFalse();
         assertThat(isStandInChild(false, Optional.of("/bin/busybox"), Optional.of(new String[] {"sh", "-c", "sleep 60"}),
                 Optional.of("/bin/sh -c sleep 60"))).isFalse();
         assertThat(isStandInChild(false, Optional.of("/bin/sh"), Optional.empty(), Optional.empty())).isFalse();

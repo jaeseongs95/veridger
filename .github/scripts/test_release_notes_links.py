@@ -25,7 +25,7 @@ def fixed(text, folder=FOLDER, tag=TAG, repository=links.DEFAULT_REPOSITORY):
 
 
 class AbsoluteLinkTest(unittest.TestCase):
-    """I0114-01: a relative path of the note becomes a link to the same file at the tag."""
+    """a relative path of the note becomes a link to the same file at the tag."""
 
     def test_the_links_of_the_published_notes(self):
         self.assertEqual(links.absolute_link("../mcp.md#attachments", FOLDER, TAG, links.DEFAULT_REPOSITORY),
@@ -69,7 +69,7 @@ class AbsoluteLinkTest(unittest.TestCase):
 
 
 class RewriteTest(unittest.TestCase):
-    """I0114-02: the links of a note in all their forms, and the text that is not a link."""
+    """the links of a note in all their forms, and the text that is not a link."""
 
     def test_inline_links_images_and_titles(self):
         text = ("See [Verifying](../installation.md#verifying-a-release) and ![shot](../screenshots/a.png \"A shot\").\n"
@@ -179,7 +179,7 @@ class RewriteTest(unittest.TestCase):
 
 
 class PublishedNotesTest(unittest.TestCase):
-    """I0114-03: the release notes of the repository, with the links of the files that exist."""
+    """the release notes of the repository, with the links of the files that exist."""
 
     LINK = re.compile(r"\]\((?P<target>https://github\.com/jaeseongs95/veridger/blob/v\d+\.\d+\.\d+/(?P<path>[^)#\s]+))")
 
@@ -267,7 +267,7 @@ PUBLISHED_AT = {
 
 
 class PublishedDateTest(unittest.TestCase):
-    """RND-01 .. RND-05: the date of the title of a note is the UTC date on which its release was published."""
+    """The date of the title of a note is the UTC date on which its release was published."""
 
     NOTE = "# veridger 14.0.1 (2026-12-04)\n\nSchema-Version: V33\n"
 
@@ -310,7 +310,7 @@ class PublishedDateTest(unittest.TestCase):
 
 
 class CommandLineTest(unittest.TestCase):
-    """I0114-04: the command line: standard output, a file, and the failures."""
+    """the command line: standard output, a file, and the failures."""
 
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -363,7 +363,7 @@ class CommandLineTest(unittest.TestCase):
         self.assertIn("release_notes_links:", err)
 
     def test_the_date_of_the_note_is_checked_against_the_time_of_publication(self):
-        """RND-06: a note with another date than the time of publication gives no text."""
+        """A note with another date than the time of publication gives no text."""
         self.note.write_text("# veridger 11.0.2 (2026-11-30)\n\nSee [guide](../guide.md#start).\n", encoding="utf-8",
                              newline="\n")
         target = self.root / "out" / "notes.md"

@@ -60,7 +60,7 @@ class UploadCompleteTest {
 
     @Test
     @DisplayName("a row of the bundle that is gone while the bundle is completed fails the completion and rolls it back: no Finished without files, no half completed bundle")
-    void r9D0072_aGoneRowFailsTheCompletion(Scenario s) {
+    void aGoneRowFailsTheCompletion(Scenario s) {
         LedgerAppContext ctx = s.ctx();
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);

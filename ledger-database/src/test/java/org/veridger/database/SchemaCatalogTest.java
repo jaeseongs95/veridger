@@ -51,7 +51,7 @@ class SchemaCatalogTest {
             "upload_staging", "upload_quota_gate", "attachment", "attachment_file", "attachment_storage", "attachment_location",
             "milestone", "milestone_item",
             "admin_session_policy", "admin_session_family", "admin_session_token",
-            "oauth_signing_key", "oauth_client", "oauth_auth_code", "oauth_token_family", "oauth_refresh_token",
+            "oauth_signing_key", "oauth_client", "oauth_auth_code", "oauth_token_family", "oauth_refresh_token", "oauth_token_policy",
             "verification", "verification_target", "verification_item", "verification_evidence", "verification_retraction",
             "verification_waiver", "criterion_version_link");
 
@@ -78,7 +78,7 @@ class SchemaCatalogTest {
             "oauth_auth_code.issued_at", "oauth_auth_code.handoff_expires_at", "oauth_auth_code.handed_off_at",
             "oauth_auth_code.expires_at", "oauth_auth_code.consumed_at",
             "oauth_token_family.created_at", "oauth_token_family.refreshed_at", "oauth_token_family.expires_at",
-            "oauth_token_family.revoked_at", "oauth_refresh_token.issued_at", "oauth_refresh_token.rotated_at",
+            "oauth_token_family.revoked_at", "oauth_refresh_token.issued_at", "oauth_refresh_token.rotated_at", "oauth_token_policy.updated_at",
             "verification.performed_at", "verification.recorded_at", "verification_retraction.retracted_at",
             "verification_waiver.waived_at", "criterion_version_link.restored_at");
 

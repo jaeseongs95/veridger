@@ -152,7 +152,7 @@ class InstallHookCmdTest {
     }
 
     @Test
-    @DisplayName("D0119-01 without Git Bash Claude Code runs its hook in PowerShell: the command stored for it is then not a quoted path in front, and cmd.exe and PowerShell both run it and get the signed attestation")
+    @DisplayName("without Git Bash Claude Code runs its hook in PowerShell: the command stored for it is then not a quoted path in front, and cmd.exe and PowerShell both run it and get the signed attestation")
     void d0119_01_claudeWithoutGitBashStoresAPowerShellCommand(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path home = Files.createDirectories(tmp.resolve("home"));
@@ -173,7 +173,7 @@ class InstallHookCmdTest {
     }
 
     @Test
-    @DisplayName("D0119-02 with Git Bash the command stored for Claude Code runs in bash.exe from a path with a space, an apostrophe, a dollar sign and parentheses, and the installation is verified through that stored command")
+    @DisplayName("with Git Bash the command stored for Claude Code runs in bash.exe from a path with a space, an apostrophe, a dollar sign and parentheses, and the installation is verified through that stored command")
     void d0119_02_claudeWithGitBashRunsTheStoredCommandInBash(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path bash = findGitBash();
@@ -198,7 +198,7 @@ class InstallHookCmdTest {
     }
 
     @Test
-    @DisplayName("D0119-03 a command that its host cannot run fails the installation: Antigravity runs a command in cmd.exe, and a folder named %PATH% is expanded there, so the stored command does not run and the installer says so")
+    @DisplayName("a command that its host cannot run fails the installation: Antigravity runs a command in cmd.exe, and a folder named %PATH% is expanded there, so the stored command does not run and the installer says so")
     void d0119_03_aStoredCommandThatCmdCannotRunFailsTheInstallation(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path home = Files.createDirectories(tmp.resolve("home"));
@@ -213,7 +213,7 @@ class InstallHookCmdTest {
     }
 
     @Test
-    @DisplayName("D0119-04 Codex: the stored command is the PowerShell invocation, runs in cmd.exe and in PowerShell, and the installation runs it in both before it says verified")
+    @DisplayName("Codex: the stored command is the PowerShell invocation, runs in cmd.exe and in PowerShell, and the installation runs it in both before it says verified")
     void d0119_04_codexIsVerifiedInBothShells(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path home = Files.createDirectories(tmp.resolve("home"));
@@ -239,7 +239,7 @@ class InstallHookCmdTest {
     }
 
     @Test
-    @DisplayName("D0124-01 the installer registers a Scheduled Task of the current user with a logon trigger that starts the resident program (javaw, hidden, no time limit, one instance) with schtasks /Create /XML /F, and registers it again with the jar of a new installation")
+    @DisplayName("the installer registers a Scheduled Task of the current user with a logon trigger that starts the resident program (javaw, hidden, no time limit, one instance) with schtasks /Create /XML /F, and registers it again with the jar of a new installation")
     void d0124_01_theInstallerRegistersALogonTask(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path home = Files.createDirectories(tmp.resolve("home"));
@@ -288,7 +288,7 @@ class InstallHookCmdTest {
     }
 
     @Test
-    @DisplayName("D0124-02 a task that cannot be registered is a warning and the installation goes on; --no-autostart makes no task and removes the task of an earlier installation (and asks the Task Scheduler for it only)")
+    @DisplayName("a task that cannot be registered is a warning and the installation goes on; --no-autostart makes no task and removes the task of an earlier installation (and asks the Task Scheduler for it only)")
     void d0124_02_failureAndRemoval(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path home = Files.createDirectories(tmp.resolve("home"));

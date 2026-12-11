@@ -58,7 +58,12 @@ public class OAuthTokenService {
 
     /** Server policy configuration passed into token issuance and verification calls. */
     public record TokenPolicy(String issuer, String expectedResourceUri, Duration accessTokenTtl,
-            Duration refreshTokenTtl) {
+            Duration refreshTokenTtl, Duration retiredKeyLifetime) {
+
+        public TokenPolicy(String issuer, String expectedResourceUri, Duration accessTokenTtl,
+                Duration refreshTokenTtl) {
+            this(issuer, expectedResourceUri, accessTokenTtl, refreshTokenTtl, accessTokenTtl);
+        }
     }
 
     /** Parameters of {@code POST /oauth/token} ({@code authorization_code} or {@code refresh_token}). */
@@ -172,7 +177,7 @@ public class OAuthTokenService {
         Optional<String> expectedAudience = OAuthUriPolicy.canonicalHttpUri(request.policy().expectedResourceUri());
         if (expectedAudience.isPresent()) {
             Optional<AccessTokenClaims> claims = codec.verifyJwt(rawToken, request.policy().issuer(),
-                    expectedAudience.orElseThrow(), now, request.policy().accessTokenTtl());
+                    expectedAudience.orElseThrow(), now, request.policy().retiredKeyLifetime());
             if (claims.isPresent() && Objects.equals(client.clientId(), claims.orElseThrow().cid())) {
                 tokens.revokeFamily(claims.orElseThrow().fam(), now, actor, OAuthRevocationReason.TOKEN_REVOKED);
                 OAuthOperationsLog.familyRevoked(claims.orElseThrow().fam(), client.clientId(),
@@ -201,7 +206,7 @@ public class OAuthTokenService {
     @Transactional(readOnly = true)
     public Optional<AuthenticatedOAuthCaller> authenticateAccessToken(String rawJwt, TokenPolicy policy) {
         return authenticateAccessToken(rawJwt, policy.issuer(), policy.expectedResourceUri(),
-                policy.accessTokenTtl());
+                policy.retiredKeyLifetime());
     }
 
     private Optional<AuthenticatedOAuthCaller> authenticateAccessToken(String rawJwt, String expectedIssuer,

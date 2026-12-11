@@ -14,7 +14,7 @@ import java.time.Instant;
  * reused after a process ends, so the address file also holds the start time of the process, and a process that has that pid
  * and another start time is a stranger. Both come from {@link ProcessHandle}, which every supported platform answers. On
  * Linux, {@link ProcessHandle#isAlive()} still returns true for a terminated zombie ({@code Z}) or dead ({@code X}) process
- * when PID 1 does not reap orphans, so {@code /proc/<pid>/stat} is checked when {@code /proc} is present.
+ * when PID 1 does not reap orphans, so the kernel process status table under {@code /proc} is checked when present.
  */
 public final class ResidentProcess implements ResidentLauncher.ProcessControl {
 
@@ -59,10 +59,14 @@ public final class ResidentProcess implements ResidentLauncher.ProcessControl {
     }
 
     private static boolean isZombieOrDead(long pid) {
-        if (pid <= 0 || !Files.isDirectory(PROC_ROOT)) {
+        return isZombieOrDead(PROC_ROOT, pid);
+    }
+
+    static boolean isZombieOrDead(Path statusTableRoot, long pid) {
+        if (pid <= 0 || !Files.isDirectory(statusTableRoot)) {
             return false;
         }
-        Path stat = PROC_ROOT.resolve(Long.toString(pid)).resolve("stat");
+        Path stat = statusTableRoot.resolve(Long.toString(pid)).resolve("stat");
         try {
             return isZombieOrDeadStat(Files.readString(stat, StandardCharsets.US_ASCII));
         } catch (NoSuchFileException vanished) {
@@ -73,7 +77,7 @@ public final class ResidentProcess implements ResidentLauncher.ProcessControl {
     }
 
     /**
-     * Parses a Linux {@code /proc/<pid>/stat} line and returns true when the process state is zombie ({@code Z}) or dead
+     * Parses a process {@code stat} line and returns true when the process state is zombie ({@code Z}) or dead
      * ({@code X}/{@code x}). Locates the last {@code ')'} so command names containing spaces or parentheses are parsed safely.
      */
     static boolean isZombieOrDeadStat(String statContent) {

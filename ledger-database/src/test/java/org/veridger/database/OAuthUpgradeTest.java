@@ -387,8 +387,8 @@ class OAuthUpgradeTest {
 
             assertThat(jdbc.sql("SELECT COUNT(*) FROM oauth_token_policy WHERE id = 1")
                     .query(Integer.class).single()).isEqualTo(1);
-            assertThat(jdbc.sql("SELECT access_ttl_seconds FROM oauth_token_policy WHERE id = 1")
-                    .query(Integer.class).single()).isNull();
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM oauth_token_policy WHERE id = 1 AND access_ttl_seconds IS NULL AND refresh_ttl_seconds IS NULL")
+                    .query(Integer.class).single()).isEqualTo(1);
             assertThat(jdbc.sql("UPDATE oauth_token_policy SET access_ttl_seconds = 3600, refresh_ttl_seconds = 86400 "
                     + "WHERE id = 1").update()).isEqualTo(1);
             assertThatThrownBy(() -> jdbc.sql("UPDATE oauth_token_policy SET access_ttl_seconds = 3600, "

@@ -25,7 +25,7 @@ import org.veridger.domain.model.Project;
 import org.veridger.domain.value.ProjectId;
 
 /**
- * R8-N2: the one component that pins a project row ({@link ProjectPinner}): NOT_FOUND when the project does not exist,
+ * The one component that pins a project row ({@link ProjectPinner}): NOT_FOUND when the project does not exist,
  * CONCURRENT_MODIFICATION when the version changed for every one of the 16 attempts, and the two users of the pin (the writes,
  * through {@link Rows}, and the grants of the owner, through {@link GrantService}) take it from this component.
  */
@@ -53,7 +53,7 @@ class ProjectPinnerTest {
     }
 
     @Test
-    @DisplayName("R8-N2: the pin of a project that exists changes nothing in the row, and the pin of a project that does not exist is NOT_FOUND naming the project")
+    @DisplayName("the pin of a project that exists changes nothing in the row, and the pin of a project that does not exist is NOT_FOUND naming the project")
     void theProjectIsPinnedOrNotFound(Scenario s) {
         ProjectPinner pinner = s.bean(ProjectPinner.class);
         Project before = project(s);
@@ -67,7 +67,7 @@ class ProjectPinnerTest {
     }
 
     @Test
-    @DisplayName("R8-N2: a project whose version changes for every attempt is CONCURRENT_MODIFICATION after 16 attempts, and one that settles at the 16th attempt is pinned")
+    @DisplayName("a project whose version changes for every attempt is CONCURRENT_MODIFICATION after 16 attempts, and one that settles at the 16th attempt is pinned")
     void theNumberOfAttemptsIsBounded(Scenario s) {
         Project project = project(s);
 
@@ -87,7 +87,7 @@ class ProjectPinnerTest {
     }
 
     @Test
-    @DisplayName("R8-N2: the writes (Rows.pinProject) and the grants of the owner (GrantService) pin the project through the one component")
+    @DisplayName("the writes (Rows.pinProject) and the grants of the owner (GrantService) pin the project through the one component")
     void theWritesAndTheGrantsUseTheOnePinner(Scenario s) {
         for (Class<?> user : List.of(Rows.class, GrantService.class)) {
             assertThat(Arrays.stream(user.getConstructors()).flatMap(constructor -> Arrays.stream(

@@ -49,7 +49,9 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.servlet.function.HandlerFunction;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.veridger.application.oauth.OAuthTokenService;
+import org.veridger.mcp.oauth.OAuthEndpointPolicy;
 import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.mcp.oauth.OAuthCallerAuthentication;
@@ -93,10 +95,12 @@ class BoundedTransportOAuthStreamTest {
     /** Opens a session as the caller of {@code family} (null: the static token) and its listening stream. */
     private void openListening(McpStreamableServerSession session, String family, int id) throws Exception {
         actAs(family);
-        assertThat(dispatch(initRequest(id)).statusCode()).isEqualTo(HttpStatus.OK);
+        ServerResponse initResponse = dispatch(initRequest(id));
+        assertThat(initResponse.statusCode()).isEqualTo(HttpStatus.OK);
+        String issuedId = initResponse.headers().getFirst(HttpHeaders.MCP_SESSION_ID);
         MockHttpServletRequest get = new MockHttpServletRequest(HttpMethod.GET.name(), "/mcp");
         get.addHeader("Accept", MediaType.TEXT_EVENT_STREAM_VALUE);
-        get.addHeader(HttpHeaders.MCP_SESSION_ID, session.getId());
+        get.addHeader(HttpHeaders.MCP_SESSION_ID, issuedId);
         get.setAsyncSupported(true);
         dispatch(get).writeTo(get, new MockHttpServletResponse(), sseContext);
         SecurityContextHolder.clearContext();
@@ -182,6 +186,37 @@ class BoundedTransportOAuthStreamTest {
     }
 
     @Test
+    @DisplayName("Shortening dynamic accessTokenTtl via OAuthEndpointPolicy keeps existing refresh-less SSE streams alive using the retention window")
+    void dynamicAccessTokenTtlShorteningKeepsRefreshlessSseStreamAlive() throws Exception {
+        transport = new BoundedStreamableServerTransportProvider(mcpMapper, "/mcp", false, null,
+                Duration.ofSeconds(30), 4L, CLOCK);
+        OAuthTokenService tokens = mock(OAuthTokenService.class);
+        OAuthEndpointPolicy endpointPolicy = mock(OAuthEndpointPolicy.class);
+        Duration retentionWindow = Duration.ofHours(24);
+        when(endpointPolicy.enabled()).thenReturn(true);
+        when(endpointPolicy.existingTokenRetentionWindow()).thenReturn(retentionWindow);
+        // Shortened dynamic TTL (1m) would have expired an existing 6h token, but retentionWindow (24h) keeps it live
+        when(tokens.isFamilyLive("fam-no-refresh", retentionWindow)).thenReturn(true);
+        when(tokens.isFamilyLive("fam-no-refresh", Duration.ofMinutes(1))).thenReturn(false);
+
+        LedgerMcpProperties properties = mock(LedgerMcpProperties.class);
+        when(properties.oauth()).thenReturn(new LedgerMcpProperties.OAuth(true, null, null, null, false,
+                LedgerMcpProperties.OAuth.DEFAULT_DCR_MAX_CLIENTS, Duration.ofMinutes(1), Duration.ofDays(30),
+                Duration.ofMinutes(15), Duration.ofDays(7)));
+        StaticListableBeanFactory beans = new StaticListableBeanFactory(Map.of("endpointPolicy", endpointPolicy));
+        transport.useOAuthTokens(tokens, properties, beans.getBeanProvider(OAuthEndpointPolicy.class));
+
+        McpStreamableServerSession session = listeningSession("s-dynamic-ttl");
+        installSequence(session);
+        openListening(session, "fam-no-refresh", 1);
+
+        transport.notifyClients(NOTIFICATION, Map.of()).block();
+
+        verify(tokens).isFamilyLive("fam-no-refresh", retentionWindow);
+        verify(session, never()).releaseListeningStream();
+    }
+
+    @Test
     @DisplayName("MSC-07: a stream that the same caller opens with a new token family while the family of its earlier stream is checked is not released for the earlier family, and a later revocation of its own family still ends it")
     void aStreamOpenedDuringTheCheckOfTheEarlierOneKeepsItsOwnCheck() throws Exception {
         transport = new BoundedStreamableServerTransportProvider(mcpMapper, "/mcp", false, null,
@@ -192,13 +227,15 @@ class BoundedTransportOAuthStreamTest {
         McpStreamableServerSession session = listeningSession("s-swap");
         installSequence(session);
         actAsCaller("fam-old");
-        assertThat(dispatch(initRequest(1)).statusCode()).isEqualTo(HttpStatus.OK);
-        getListening(session);
+        ServerResponse initResponse = dispatch(initRequest(1));
+        assertThat(initResponse.statusCode()).isEqualTo(HttpStatus.OK);
+        String issuedId = initResponse.headers().getFirst(HttpHeaders.MCP_SESSION_ID);
+        getListening(issuedId);
         SecurityContextHolder.clearContext();
         FutureTask<Void> reopen = new FutureTask<>(() -> {
             try {
                 actAsCaller("fam-new");
-                getListening(session);
+                getListening(issuedId);
                 return null;
             } finally {
                 SecurityContextHolder.clearContext();
@@ -241,10 +278,10 @@ class BoundedTransportOAuthStreamTest {
                 AuthorId.of("oauth:swap"), "oc_client", family, "mcp:tools")));
     }
 
-    private void getListening(McpStreamableServerSession session) throws Exception {
+    private void getListening(String sessionId) throws Exception {
         MockHttpServletRequest get = new MockHttpServletRequest(HttpMethod.GET.name(), "/mcp");
         get.addHeader("Accept", MediaType.TEXT_EVENT_STREAM_VALUE);
-        get.addHeader(HttpHeaders.MCP_SESSION_ID, session.getId());
+        get.addHeader(HttpHeaders.MCP_SESSION_ID, sessionId);
         get.setAsyncSupported(true);
         dispatch(get).writeTo(get, new MockHttpServletResponse(), sseContext);
     }

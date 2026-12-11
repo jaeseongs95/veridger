@@ -82,7 +82,7 @@ class InstallCmdFailureTest {
 
     @Test
     @DisplayName("a service whose step failed after its uninstall is registered again before it is started:fail runs install and sc.exe config (the one service account) of each service that ran, then start, in that order; a service that was never removed answers the install with an error that is ignored")
-    void r9D0067_aFailedUpgradeRegistersTheServicesAgain() throws IOException {
+    void aFailedUpgradeRegistersTheServicesAgain() throws IOException {
         List<String> code = code();
         String line = routine(code, ":fail").get(0);
 
@@ -107,7 +107,7 @@ class InstallCmdFailureTest {
      */
     @Test
     @DisplayName("the line that notes the running services finds a running service whatever the language of sc.exe is (run by cmd.exe against RpcSs, which always runs, and against a service that does not exist)")
-    void r9D0095_theNoteOfRunningServicesIsLanguageFree(@org.junit.jupiter.api.io.TempDir Path tmp) throws Exception {
+    void theNoteOfRunningServicesIsLanguageFree(@org.junit.jupiter.api.io.TempDir Path tmp) throws Exception {
         java.nio.file.FileSystem files = tmp.getFileSystem();
         org.junit.jupiter.api.Assumptions.assumeTrue(files.supportedFileAttributeViews().contains("acl")
                 && !files.supportedFileAttributeViews().contains("posix"), "needs cmd.exe and the service manager of Windows");
@@ -116,9 +116,9 @@ class InstallCmdFailureTest {
         String note = code().get(index(code(), "\"%VI_SYS32%\\sc.exe\" query"));
         Path script = tmp.resolve("note.cmd");
         Files.writeString(script, String.join("\r\n", "@echo off", "setlocal EnableExtensions",
-                String.join("\r\n", system), "set \"SVC=RpcSs\" & set \"ADMIN=NoSuchServiceOfR9D0095\"", note,
+                String.join("\r\n", system), "set \"SVC=RpcSs\" & set \"ADMIN=NoSuchServiceForRunningCheck\"", note,
                 "if defined UP_RpcSs (echo RUNNING-RpcSs) else (echo NOT-RUNNING-RpcSs)",
-                "if defined UP_NoSuchServiceOfR9D0095 (echo RUNNING-none) else (echo NOT-RUNNING-none)", ""),
+                "if defined UP_NoSuchServiceForRunningCheck (echo RUNNING-none) else (echo NOT-RUNNING-none)", ""),
                 StandardCharsets.US_ASCII);
 
         ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", script.toString()).redirectErrorStream(true);

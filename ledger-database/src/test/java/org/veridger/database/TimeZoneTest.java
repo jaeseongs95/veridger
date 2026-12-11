@@ -54,6 +54,7 @@ import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.database.repository.OAuthAuthCodeRepository;
 import org.veridger.database.repository.OAuthClientRepository;
 import org.veridger.database.repository.OAuthSigningKeyRepository;
+import org.veridger.database.repository.OAuthTokenPolicyRepository;
 import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.database.schema.LedgerSchemaGuardConfiguration;
 import org.veridger.domain.model.Adr;
@@ -286,6 +287,7 @@ class TimeZoneTest {
             expected.put("oauth_token_family.revoked_at", I.plusSeconds(23));
             expected.put("oauth_refresh_token.issued_at", I);
             expected.put("oauth_refresh_token.rotated_at", I.plusSeconds(24));
+            expected.put("oauth_token_policy.updated_at", I.plusSeconds(30));
             expected.put("adr.created_at", I);
             expected.put("adr.decided_at", I.plusSeconds(25));
             expected.put("adr.updated_at", I.plusSeconds(26));
@@ -449,6 +451,7 @@ class TimeZoneTest {
         OAuthClientRepository clients = ctx.bean(OAuthClientRepository.class);
         OAuthAuthCodeRepository codes = ctx.bean(OAuthAuthCodeRepository.class);
         OAuthTokenRepository tokens = ctx.bean(OAuthTokenRepository.class);
+        OAuthTokenPolicyRepository tokenPolicy = ctx.bean(OAuthTokenPolicyRepository.class);
         String keyId = "f".repeat(32);
         String clientId = "oc_tz";
         String handoffHash = "1".repeat(64);
@@ -478,6 +481,8 @@ class TimeZoneTest {
             assertThat(tokens.revokeFamily(family, I.plusSeconds(23), "passkey:owner",
                     OAuthRevocationReason.OWNER_REVOKED)).isTrue();
             assertThat(clients.revoke(clientId, I.plusSeconds(19), "passkey:owner")).isTrue();
+            tokenPolicy.updatePolicy(3600, 86400, "passkey:owner", I.plusSeconds(30));
+            assertThat(tokenPolicy.readPolicy().updatedAt()).isEqualTo(I.plusSeconds(30));
             return null;
         });
     }

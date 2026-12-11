@@ -560,10 +560,10 @@ class ResidentProgramTest {
         assertThat(Residents.startsOf(jar.home())).as("no second start").isEqualTo(1);
     }
 
-    // ---- R9-I0122: the start command ----
+    // ---- the start command ----
 
     @Test
-    @DisplayName("R9-I0122-A the word start starts the resident program when none runs and returns (exit 0, no output) when it is ready: the first call finds it running and starts nothing; start again changes nothing (same program, one start line)")
+    @DisplayName("the word start starts the resident program when none runs and returns (exit 0, no output) when it is ready: the first call finds it running and starts nothing; start again changes nothing (same program, one start line)")
     void theStartCommandStartsTheProgramAndIsIdempotent(HookJar jar) throws Exception {
         assertThat(Residents.running(jar.home())).as("nothing runs before").isEmpty();
 
@@ -586,7 +586,7 @@ class ResidentProgramTest {
     }
 
     @Test
-    @DisplayName("R9-I0122-B start after stop starts a new program, and start of a client of another build replaces the running program (the update flow): the old one ends, a new one runs, only one")
+    @DisplayName("start after stop starts a new program, and start of a client of another build replaces the running program (the update flow): the old one ends, a new one runs, only one")
     void theStartCommandAfterStopAndForAnotherBuild(HookJar original, TestWorkspace workspace) throws Exception {
         Path lib = pluginCopy(workspace);
         HookJar jar = original.using(lib.resolve("ledger-client-hook.jar"));
@@ -610,7 +610,7 @@ class ResidentProgramTest {
     }
 
     @Test
-    @DisplayName("R9-I0122-C a start with a resident program file that cannot run fails the way a call does (exit 2, the message names the log of the state folder, nothing on stdout) and leaves nothing running")
+    @DisplayName("a start with a resident program file that cannot run fails the way a call does (exit 2, the message names the log of the state folder, nothing on stdout) and leaves nothing running")
     void theStartCommandFailsWhenTheProgramCannotRun(HookJar original, TestWorkspace workspace) throws Exception {
         Path lib = pluginCopy(workspace);
         Files.writeString(lib.resolve("ledger-hook-resident.jar"), "this is not a jar");

@@ -4,21 +4,40 @@ package org.veridger.mcp.oauth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.HttpHeaders;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.util.unit.DataSize;
 import org.veridger.application.oauth.OAuthTokenPolicyService;
 import org.veridger.application.oauth.OAuthTokenPolicyService.EffectiveTokenPolicy;
+import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller;
 import org.veridger.application.oauth.OAuthTokenService.TokenPolicy;
+import org.veridger.domain.value.AuthorId;
 import org.veridger.mcp.config.LedgerMcpProperties;
 
 class OAuthEndpointPolicyDynamicTtlTest {
@@ -47,10 +66,27 @@ class OAuthEndpointPolicyDynamicTtlTest {
         };
     }
 
-    @Test
-    @DisplayName("OAuthEndpointPolicy.tokenPolicy() reflects live database overrides immediately without restart")
-    void tokenPolicyReflectsLiveDatabaseOverrideWithoutRestart() {
-        LedgerMcpProperties properties = new LedgerMcpProperties(
+    private static Clock mutableClock(AtomicReference<Instant> now) {
+        return new Clock() {
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return now.get();
+            }
+        };
+    }
+
+    private static LedgerMcpProperties oauthProperties(boolean enabled) {
+        return new LedgerMcpProperties(
                 "0123456789abcdef",
                 List.of("127.0.0.1"),
                 List.of(),
@@ -60,7 +96,7 @@ class OAuthEndpointPolicyDynamicTtlTest {
                 1000L,
                 Duration.ofSeconds(30),
                 new LedgerMcpProperties.OAuth(
-                        true,
+                        enabled,
                         "https://mcp.example.com/mcp",
                         "https://admin.example.com",
                         Path.of("keys"),
@@ -70,26 +106,132 @@ class OAuthEndpointPolicyDynamicTtlTest {
                         Duration.ofDays(30),
                         Duration.ofMinutes(15),
                         Duration.ofDays(7)));
+    }
 
+    @Test
+    @DisplayName("OAuthEndpointPolicy.tokenPolicy() caches reads within TTL, refreshes without restart, and preserves retired-key retention window")
+    void tokenPolicyCachesRefreshesAndPreservesRetentionWindow() {
+        LedgerMcpProperties properties = oauthProperties(true);
+
+        AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-09T12:00:00Z"));
         OAuthTokenPolicyService policyService = mock(OAuthTokenPolicyService.class);
-        ObjectProvider<OAuthTokenPolicyService> provider = providerOf(policyService);
-        ObjectProvider<McpServerStreamableHttpProperties> streamable = providerOf(null);
+        OAuthEndpointPolicy endpointPolicy = new OAuthEndpointPolicy(
+                properties, providerOf(null), providerOf(policyService), providerOf(mutableClock(now)));
 
-        OAuthEndpointPolicy endpointPolicy = new OAuthEndpointPolicy(properties, streamable, provider);
-
-        // 1. Unset in DB -> uses local.yaml defaults (15m / 30d).
+        // 1. Unset in DB -> uses local.yaml defaults (15m / 30d); repeated calls within 5s hit DB once.
         when(policyService.resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30)))
                 .thenReturn(new EffectiveTokenPolicy(Duration.ofMinutes(15), Duration.ofDays(30), false, null, null));
         TokenPolicy initial = endpointPolicy.tokenPolicy();
+        TokenPolicy cached = endpointPolicy.tokenPolicy();
         assertThat(initial.accessTokenTtl()).isEqualTo(Duration.ofMinutes(15));
         assertThat(initial.refreshTokenTtl()).isEqualTo(Duration.ofDays(30));
+        assertThat(cached).isSameAs(initial);
+        verify(policyService, times(1)).resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30));
 
-        // 2. Owner saves 2h / 60d in admin web -> immediately visible on same OAuthEndpointPolicy instance.
+        // 2. Owner shortens TTL to 1m / 5m -> after cache TTL expires, new tokens use 1m/5m while retiredKeyLifetime
+        //    and existingTokenRetentionWindow remain >= MAX_ACCESS_TTL (24h) so existing connections are never cut short.
         when(policyService.resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30)))
-                .thenReturn(new EffectiveTokenPolicy(Duration.ofHours(2), Duration.ofDays(60), true,
-                        "passkey:owner", Instant.parse("2026-12-09T12:00:00Z")));
+                .thenReturn(new EffectiveTokenPolicy(Duration.ofMinutes(1), Duration.ofMinutes(5), true,
+                        "passkey:owner", Instant.parse("2026-12-09T12:00:06Z")));
+        now.set(Instant.parse("2026-12-09T12:00:06Z"));
         TokenPolicy updated = endpointPolicy.tokenPolicy();
-        assertThat(updated.accessTokenTtl()).isEqualTo(Duration.ofHours(2));
-        assertThat(updated.refreshTokenTtl()).isEqualTo(Duration.ofDays(60));
+        assertThat(updated.accessTokenTtl()).isEqualTo(Duration.ofMinutes(1));
+        assertThat(updated.refreshTokenTtl()).isEqualTo(Duration.ofMinutes(5));
+        assertThat(updated.retiredKeyLifetime()).isGreaterThanOrEqualTo(OAuthTokenPolicyService.MAX_ACCESS_TTL);
+        assertThat(endpointPolicy.existingTokenRetentionWindow())
+                .isGreaterThanOrEqualTo(OAuthTokenPolicyService.MAX_ACCESS_TTL);
+        verify(policyService, times(2)).resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30));
+    }
+
+    @Test
+    @DisplayName("OAuthEndpointPolicy 3-argument constructor without Clock resolves live policy on every call without caching")
+    void threeArgConstructorWithoutClockResolvesEveryCall() {
+        OAuthTokenPolicyService policyService = mock(OAuthTokenPolicyService.class);
+        when(policyService.resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30)))
+                .thenReturn(new EffectiveTokenPolicy(Duration.ofMinutes(10), Duration.ofDays(14), true,
+                        "passkey:owner", Instant.parse("2026-12-09T12:00:00Z")));
+
+        OAuthEndpointPolicy clockless = new OAuthEndpointPolicy(
+                oauthProperties(true), providerOf(null), providerOf(policyService));
+
+        assertThat(clockless.tokenPolicy().accessTokenTtl()).isEqualTo(Duration.ofMinutes(10));
+        assertThat(clockless.tokenPolicy().refreshTokenTtl()).isEqualTo(Duration.ofDays(14));
+        verify(policyService, times(2)).resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30));
+    }
+
+    @Test
+    @DisplayName("OAuthBearerEntryPoint advertises RFC 9728 metadata when OAuth is enabled and logs structured challenge reasons")
+    void bearerEntryPointAdvertisesMetadataAndClassifiesChallengeReasons() {
+        OAuthEndpointPolicy enabledPolicy = new OAuthEndpointPolicy(oauthProperties(true), providerOf(null));
+        OAuthBearerEntryPoint entryPoint = new OAuthBearerEntryPoint(enabledPolicy);
+
+        Logger logger = (Logger) LoggerFactory.getLogger(OAuthBearerEntryPoint.class);
+        Level previousLevel = logger.getLevel();
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        logger.setLevel(Level.INFO);
+        try {
+            // 1. Missing Authorization header -> missing_bearer_token + resource_metadata URL
+            MockHttpServletRequest missingAuth = new MockHttpServletRequest("POST", "/mcp");
+            MockHttpServletResponse missingResp = new MockHttpServletResponse();
+            entryPoint.commence(missingAuth, missingResp, new BadCredentialsException("missing"));
+            assertThat(missingResp.getStatus()).isEqualTo(401);
+            assertThat(missingResp.getHeader(HttpHeaders.WWW_AUTHENTICATE))
+                    .contains("https://mcp.example.com/.well-known/oauth-protected-resource");
+
+            // 2. Blank Authorization header -> missing_bearer_token
+            MockHttpServletRequest blankAuth = new MockHttpServletRequest("GET", "/mcp");
+            blankAuth.addHeader(HttpHeaders.AUTHORIZATION, "   ");
+            entryPoint.commence(blankAuth, new MockHttpServletResponse(), new BadCredentialsException("blank"));
+
+            // 3. Explicit OAuth2Error code -> logs that error code
+            MockHttpServletRequest invalidTokenReq = new MockHttpServletRequest("POST", "/mcp");
+            invalidTokenReq.addHeader(HttpHeaders.AUTHORIZATION, "Bearer expired-jwt");
+            entryPoint.commence(invalidTokenReq, new MockHttpServletResponse(),
+                    new OAuth2AuthenticationException(new OAuth2Error("invalid_token")));
+
+            // 4. Non-OAuth AuthenticationException with non-blank Authorization -> authentication_failed
+            MockHttpServletRequest badStaticTokenReq = new MockHttpServletRequest("POST", "/mcp");
+            badStaticTokenReq.addHeader(HttpHeaders.AUTHORIZATION, "Bearer wrong-static");
+            entryPoint.commence(badStaticTokenReq, new MockHttpServletResponse(),
+                    new BadCredentialsException("bad static token"));
+
+            List<String> logs = appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+            assertThat(logs).contains(
+                    "mcp bearer challenge: status=401 method=POST reason=missing_bearer_token",
+                    "mcp bearer challenge: status=401 method=GET reason=missing_bearer_token",
+                    "mcp bearer challenge: status=401 method=POST reason=invalid_token",
+                    "mcp bearer challenge: status=401 method=POST reason=authentication_failed");
+        } finally {
+            logger.detachAppender(appender);
+            logger.setLevel(previousLevel);
+        }
+
+        // Disabled OAuth leaves Spring Security's default entry point untouched
+        OAuthEndpointPolicy disabledPolicy = new OAuthEndpointPolicy(oauthProperties(false), providerOf(null));
+        OAuthBearerEntryPoint disabledEntryPoint = new OAuthBearerEntryPoint(disabledPolicy);
+        MockHttpServletResponse disabledResp = new MockHttpServletResponse();
+        disabledEntryPoint.commence(new MockHttpServletRequest("POST", "/mcp"), disabledResp,
+                new BadCredentialsException("missing"));
+        assertThat(disabledResp.getStatus()).isEqualTo(401);
+        assertThat(disabledResp.getHeader(HttpHeaders.WWW_AUTHENTICATE))
+                .doesNotContain("https://mcp.example.com/.well-known/oauth-protected-resource");
+    }
+
+    @Test
+    @DisplayName("OAuthCallerAuthentication exposes verified caller attributes and isolates sessionKey by author and client")
+    void callerAuthenticationExposesCallerAttributes() {
+        OAuthCallerAuthentication auth = new OAuthCallerAuthentication(
+                new AuthenticatedOAuthCaller(AuthorId.of("oauth:agent1"), "oc_client_1", "fam_1", "mcp:tools"));
+
+        assertThat(auth.isAuthenticated()).isTrue();
+        assertThat(auth.authorId()).isEqualTo(AuthorId.of("oauth:agent1"));
+        assertThat(auth.clientId()).isEqualTo("oc_client_1");
+        assertThat(auth.familyId()).isEqualTo("fam_1");
+        assertThat(auth.sessionKey()).isEqualTo("oauth:oauth:agent1|oc_client_1");
+        assertThat(auth.getPrincipal()).isEqualTo("oauth:agent1");
+        assertThat(auth.getCredentials()).isEqualTo("");
+        assertThat(auth.getName()).isEqualTo("oauth:oauth:agent1");
     }
 }

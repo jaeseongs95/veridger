@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -19,7 +20,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,7 +35,9 @@ import org.springframework.http.converter.StringHttpMessageConverter;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.server.resource.BearerTokenError;
 import org.springframework.security.oauth2.server.resource.authentication.BearerTokenAuthenticationToken;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
@@ -61,17 +66,26 @@ class McpRejectionLoggingTest {
             (Logger) LoggerFactory.getLogger(OAuthTokenController.class),
             (Logger) LoggerFactory.getLogger(BoundedStreamableServerTransportProvider.class));
     private ListAppender<ILoggingEvent> appender;
+    private Map<Logger, Level> previousLevels;
 
     @BeforeEach
     void attachAppender() {
         appender = new ListAppender<>();
         appender.start();
-        loggers.forEach(logger -> logger.addAppender(appender));
+        previousLevels = new LinkedHashMap<>();
+        loggers.forEach(logger -> {
+            previousLevels.put(logger, logger.getLevel());
+            logger.setLevel(Level.INFO);
+            logger.addAppender(appender);
+        });
     }
 
     @AfterEach
     void detachAppender() {
-        loggers.forEach(logger -> logger.detachAppender(appender));
+        loggers.forEach(logger -> {
+            logger.detachAppender(appender);
+            logger.setLevel(previousLevels.get(logger));
+        });
         appender.stop();
     }
 
@@ -124,9 +138,17 @@ class McpRejectionLoggingTest {
         failed.addHeader("Authorization", rawAuth);
         entryPoint.commence(failed, new MockHttpServletResponse(), new BadCredentialsException("invalid"));
 
+        MockHttpServletRequest forbidden = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
+        forbidden.addHeader("Authorization", rawAuth);
+        BearerTokenError scopeError = new BearerTokenError("insufficient_scope", HttpStatus.FORBIDDEN, "scope required", null);
+        MockHttpServletResponse forbiddenResponse = new MockHttpServletResponse();
+        entryPoint.commence(forbidden, forbiddenResponse, new OAuth2AuthenticationException(scopeError));
+        assertThat(forbiddenResponse.getStatus()).isEqualTo(403);
+
         List<String> messages = appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
-        assertThat(messages).anySatisfy(msg -> assertThat(msg).contains("reason=missing_bearer_token"));
-        assertThat(messages).anySatisfy(msg -> assertThat(msg).contains("reason=authentication_failed"));
+        assertThat(messages).anySatisfy(msg -> assertThat(msg).contains("status=401").contains("reason=missing_bearer_token"));
+        assertThat(messages).anySatisfy(msg -> assertThat(msg).contains("status=401").contains("reason=authentication_failed"));
+        assertThat(messages).anySatisfy(msg -> assertThat(msg).contains("status=403").contains("reason=insufficient_scope"));
         assertThat(messages).noneMatch(msg -> msg.contains("top-secret-raw-token-value"));
     }
 
@@ -174,15 +196,30 @@ class McpRejectionLoggingTest {
             request.setContentType(MediaType.APPLICATION_JSON_VALUE);
             request.setContent("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}".getBytes());
 
-            ServerRequest serverRequest = ServerRequest.create(request, List.of(new StringHttpMessageConverter()));
-            HandlerFunction<ServerResponse> handler = transport.getRouterFunction().route(serverRequest).orElseThrow();
-            ServerResponse response = handler.handle(serverRequest);
-            assertThat(response.statusCode().value()).isEqualTo(404);
+            ServerRequest postReq = ServerRequest.create(request, List.of(new StringHttpMessageConverter()));
+            assertThat(transport.getRouterFunction().route(postReq).orElseThrow().handle(postReq).statusCode().value())
+                    .isEqualTo(404);
+
+            MockHttpServletRequest getHttp = new MockHttpServletRequest(HttpMethod.GET.name(), "/mcp");
+            getHttp.addHeader("Accept", MediaType.TEXT_EVENT_STREAM_VALUE);
+            getHttp.addHeader(HttpHeaders.MCP_SESSION_ID, rawSessionId);
+            ServerRequest getReq = ServerRequest.create(getHttp, List.of(new StringHttpMessageConverter()));
+            assertThat(transport.getRouterFunction().route(getReq).orElseThrow().handle(getReq).statusCode().value())
+                    .isEqualTo(404);
+
+            MockHttpServletRequest delHttp = new MockHttpServletRequest(HttpMethod.DELETE.name(), "/mcp");
+            delHttp.addHeader(HttpHeaders.MCP_SESSION_ID, rawSessionId);
+            ServerRequest delReq = ServerRequest.create(delHttp, List.of(new StringHttpMessageConverter()));
+            assertThat(transport.getRouterFunction().route(delReq).orElseThrow().handle(delReq).statusCode().value())
+                    .isEqualTo(404);
 
             List<String> messages = appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
             assertThat(messages).anySatisfy(msg -> assertThat(msg)
-                    .contains("status=404")
-                    .contains("reason=session_not_found"));
+                    .contains("method=POST").contains("status=404").contains("reason=session_not_found"));
+            assertThat(messages).anySatisfy(msg -> assertThat(msg)
+                    .contains("method=GET").contains("status=404").contains("reason=session_not_found"));
+            assertThat(messages).anySatisfy(msg -> assertThat(msg)
+                    .contains("method=DELETE").contains("status=404").contains("reason=session_not_found"));
             assertThat(messages).noneMatch(msg -> msg.contains(rawSessionId));
         } finally {
             transport.closeGracefully().block();

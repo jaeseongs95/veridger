@@ -22,12 +22,14 @@ public final class OAuthCallerAuthentication extends AbstractAuthenticationToken
     public static final String TRANSPORT_AUTHOR_KEY = "veridger.oauth.author";
 
     private final String authorValue;
+    private final String clientId;
     private final String familyId;
 
     public OAuthCallerAuthentication(AuthenticatedOAuthCaller caller) {
         super(List.of(new SimpleGrantedAuthority("ROLE_OAUTH_AGENT")));
         Objects.requireNonNull(caller, "caller");
         this.authorValue = caller.authorId().value();
+        this.clientId = Objects.requireNonNull(caller.clientId(), "clientId");
         this.familyId = caller.familyId();
         setAuthenticated(true);
     }
@@ -36,8 +38,20 @@ public final class OAuthCallerAuthentication extends AbstractAuthenticationToken
         return AuthorId.of(authorValue);
     }
 
+    public String clientId() {
+        return clientId;
+    }
+
     public String familyId() {
         return familyId;
+    }
+
+    /**
+     * Transport-level session ownership key scoped to both the OAuth author and client so two distinct clients sharing
+     * an author cannot share or recover each other's MCP sessions.
+     */
+    public String sessionKey() {
+        return "oauth:" + authorValue + "|" + clientId;
     }
 
     @Override

@@ -32,7 +32,7 @@ public class OAuthPruneSchedule implements SchedulingConfigurer {
     @Override
     public void configureTasks(ScheduledTaskRegistrar registrar) {
         registrar.addFixedDelayTask(() -> {
-            pruner.endConnectionsWithoutRefreshToken(endpointPolicy.tokenPolicy().accessTokenTtl());
+            pruner.endConnectionsWithoutRefreshToken(endpointPolicy.existingTokenRetentionWindow());
             pruner.prune(properties.oauth().pruneRetention());
         }, properties.oauth().pruneInterval());
     }
