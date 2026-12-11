@@ -260,7 +260,7 @@ class VerifyRulesTest {
 
     @Test
     @DisplayName("VRF-052: spec and task deliverable amenders and owners cannot self-verify")
-    void d0029_specAndTaskDeliverableAmendersCannotVerify(Scenario s) {
+    void specAndTaskDeliverableAmendersCannotVerify(Scenario s) {
         String owner = s.actorWith("spec", "task", "verify");
         String recorder = s.actorWith("deliverable", "verify");
         String amender = s.actorWith("deliverable", "verify");
@@ -560,7 +560,7 @@ class VerifyRulesTest {
         String recorder = s.actorWith("deliverable", "issue", "spec", "task");
         String independent = s.actorWith("verify");
 
-        SaveResult issue = s.newIssue("r2-b1-issue");
+        SaveResult issue = s.newIssue("verify-issue");
         s.bean(SaveService.class).save(issueEditor, s.edit("issue", issue.id(), 1, Map.of("title", "edited issue")));
         s.bean(RecordDeliverableService.class).recordDeliverable(recorder,
                 s.withEvidence(recorder, deliverable("issue", issue.id(), Scenario.ref('a'), null, null, false)));
@@ -574,7 +574,7 @@ class VerifyRulesTest {
                 TransitionCode.SAME_SESSION);
         assertThat(review(s, independent, "issue", issue.id(), resolvedVersion, "VERIFIED").to()).isEqualTo("VERIFIED");
 
-        SaveResult spec = s.newSpec("r2-b1-spec");
+        SaveResult spec = s.newSpec("verify-spec");
         s.bean(SaveService.class).save(specEditor,
                 s.edit("spec", spec.id(), 1, Map.of("acceptance_criteria", "tampered criteria")));
         s.bean(TransitionService.class).transition(recorder,
@@ -582,7 +582,7 @@ class VerifyRulesTest {
         Expect.failure(() -> review(s, specEditor, "spec", spec.id(), 3, "VERIFIED"), TransitionCode.SAME_SESSION);
         assertThat(review(s, independent, "spec", spec.id(), 3, "VERIFIED").to()).isEqualTo("VERIFIED");
 
-        SaveResult task = s.newTask("r2-b1-task");
+        SaveResult task = s.newTask("verify-task");
         s.bean(SaveService.class).save(taskEditor,
                 s.edit("task", task.id(), 1, Map.of("success_condition", "tampered condition")));
         s.bean(TransitionService.class).transition(recorder,
@@ -593,14 +593,14 @@ class VerifyRulesTest {
 
     @Test
     @DisplayName("merging an issue into a target in another project requires issue grant on the target project")
-    void r3F2_mergeAuthorizesTargetProjectUnderLock(Scenario s) {
+    void mergeAuthorizesTargetProjectUnderLock(Scenario s) {
         String p2 = s.otherProject();
         String p2Author = s.actorWith("issue");
         s.grant(p2Author, p2, "issue");
         String p1Only = s.actorWith("issue");
 
-        SaveResult source = s.newIssue("r3-f2-src");
-        var p2Fields = s.issueFields("r3-f2-target");
+        SaveResult source = s.newIssue("merge-src");
+        var p2Fields = s.issueFields("merge-target");
         p2Fields.put("project_id", p2);
         SaveResult target = s.bean(SaveService.class).save(p2Author, s.create("issue", null, p2Fields));
 
@@ -617,7 +617,7 @@ class VerifyRulesTest {
 
     @Test
     @DisplayName("spec parent must stay in the same project, be acyclic, and block orphaning project moves")
-    void r3F3_specParentSameProjectAcyclicAndProjectMoveGuard(Scenario s) {
+    void specParentSameProjectAcyclicAndProjectMoveGuard(Scenario s) {
         String p2 = s.otherProject();
         String actor = s.actorWith("spec");
         s.grant(actor, p2, "spec");

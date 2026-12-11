@@ -53,7 +53,7 @@ class AttachmentTransferAddressTest {
 
     @Test
     @DisplayName("artifact_begin and artifact_read give the address of the server for the transfer as transferUrl")
-    void i0134_03_beginAndReadGiveTheAddress(McpSession session, Scenario scenario) {
+    void beginAndReadGiveTheAddress(McpSession session, Scenario scenario) {
         String author = scenario.actorWith("i0134a", "issue");
 
         AttachmentOutputs.Begun begun = session.ok("artifact_begin",
@@ -69,7 +69,7 @@ class AttachmentTransferAddressTest {
 
     @Test
     @DisplayName("artifact_chunk is refused with ARTIFACT_MCP_CHUNK_DISABLED (not retryable, the three steps of the CLI in the message), the upload holds no byte, and the tool is still listed")
-    void i0134_04_chunkIsRefusedAndStoresNothing(McpSession session, Scenario scenario) {
+    void chunkIsRefusedAndStoresNothing(McpSession session, Scenario scenario) {
         String author = scenario.actorWith("i0134b", "issue");
         AttachmentOutputs.Begun begun = session.ok("artifact_begin",
                 Begin.of(UUID.randomUUID().toString(), "evidence.txt", "text/plain", BODY, author), AttachmentOutputs.Begun.class);

@@ -95,7 +95,7 @@ class SessionListQueryTest {
 
     @Test
     @DisplayName("a page is a keyset page of the latest generation of each session in alias order (the author where there is no alias); a deleted session is not listed")
-    void t0022_10_keysetPageOfTheLatestGenerations() {
+    void keysetPageOfTheLatestGenerations() {
         String host = newHost();
         String first = host + ":a1";
         String deleted = host + ":a2";
@@ -136,7 +136,7 @@ class SessionListQueryTest {
 
     @Test
     @DisplayName("the narrowing: search in any case with % and _ literal, the exact host, a live grant on a project, a live grant of a scope, both in one grant, an empty list passes none")
-    void t0022_11_narrowing() {
+    void narrowing() {
         Project p1 = seed.project();
         Project p2 = seed.project();
         String host = newHost();
@@ -195,7 +195,7 @@ class SessionListQueryTest {
 
     @Test
     @DisplayName("the live grants of the sessions of a page by key, as of a moment")
-    void t0022_12_grantAggregates() {
+    void grantAggregates() {
         Project p = seed.project();
         Project q = seed.project();
         int number = SEQUENCE.incrementAndGet();

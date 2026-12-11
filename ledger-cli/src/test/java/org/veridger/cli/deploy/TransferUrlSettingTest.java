@@ -31,7 +31,7 @@ class TransferUrlSettingTest {
 
     @Test
     @DisplayName("with --mcp-host the settings of the MCP server hold the https address of that name for the transfer; no other settings file does")
-    void i0134_10_theNameGivesTheAddress() {
+    void theNameGivesTheAddress() {
         Map<String, String> values = plain();
         values.put(DeployOptions.MCP_HOST, "mcp.example.org");
         values.put(DeployOptions.ADMIN_HOST, "admin.example.org");
@@ -50,7 +50,7 @@ class TransferUrlSettingTest {
 
     @Test
     @DisplayName("without --mcp-host nothing about the transfer is written: the server gives no address and the client uses --url or the local server")
-    void i0134_10_noNameNoAddress() {
+    void noNameNoAddress() {
         List<RenderedFile> files = DeployTestBeans.render(plain());
 
         assertThat(file(files, "/etc/veridger/mcp.yaml")).doesNotContain("transfer").doesNotContain("  attachments:");

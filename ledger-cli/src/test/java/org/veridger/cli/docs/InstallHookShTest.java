@@ -135,7 +135,7 @@ class InstallHookShTest {
 
     @Test
     @DisplayName("the commands stored for Codex, Claude Code and Antigravity run in sh -c from paths with a space, an apostrophe, a dollar sign and parentheses, and the installation is verified through them")
-    void d0119_05_storedCommandsRunInSh(@TempDir Path tmp) throws Exception {
+    void storedCommandsRunInSh(@TempDir Path tmp) throws Exception {
         requirePosix(tmp);
         Path base = Files.createDirectories(tmp.resolve("o'dd $dir (2)"));
         Map<String, String> env = environment(tmp, base, "Linux");
@@ -160,7 +160,7 @@ class InstallHookShTest {
 
     @Test
     @DisplayName("on Linux the installer writes a systemd user service that starts the resident program at login (the paths quoted for systemd: % and $ doubled) and enables it with systemctl --user, and writes it again on an update")
-    void d0124_03_linuxUserService(@TempDir Path tmp) throws Exception {
+    void linuxUserService(@TempDir Path tmp) throws Exception {
         requirePosix(tmp);
         Assumptions.assumeTrue(runs(List.of("sh", "-c", "[ \"$(uname -s)\" = Linux ]")), "needs Linux");
         Path base = Files.createDirectories(tmp.resolve("base"));
@@ -206,7 +206,7 @@ class InstallHookShTest {
 
     @Test
     @DisplayName("a registration that fails is a warning and the installation goes on; --no-autostart registers nothing and removes the unit of an earlier installation")
-    void d0124_04_failureAndRemoval(@TempDir Path tmp) throws Exception {
+    void failureAndRemoval(@TempDir Path tmp) throws Exception {
         requirePosix(tmp);
         Assumptions.assumeTrue(runs(List.of("sh", "-c", "[ \"$(uname -s)\" = Linux ]")), "needs Linux");
         Path base = Files.createDirectories(tmp.resolve("base"));
@@ -264,7 +264,7 @@ class InstallHookShTest {
 
     @Test
     @DisplayName("on macOS the installer writes a launchd agent (RunAtLoad, AbandonProcessGroup, the arguments of the start) and bootstraps it into the gui domain of the user after removing an older one")
-    void d0124_05_macAgent(@TempDir Path tmp) throws Exception {
+    void macAgent(@TempDir Path tmp) throws Exception {
         requirePosix(tmp);
         Path base = Files.createDirectories(tmp.resolve("base"));
         Map<String, String> env = environment(tmp, base, "Darwin");

@@ -33,7 +33,7 @@ class AttachmentChunkTransferTest {
 
     @Test
     @DisplayName("with the setting off (the default) the chunk is refused with ARTIFACT_MCP_CHUNK_DISABLED before any argument is looked at, and the upload holds no byte")
-    void i0134_02_offRefusesAndStoresNothing(Scenario s) {
+    void offRefusesAndStoresNothing(Scenario s) {
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         AttachmentChunkTransfer transfer = s.bean(AttachmentChunkTransfer.class);
@@ -60,7 +60,7 @@ class AttachmentChunkTransferTest {
 
     @Test
     @DisplayName("with the setting on the chunk is received as the flow receives it, and its checks (a missing sequence) still answer")
-    void i0134_02_onReceivesAsBefore(Scenario s) {
+    void onReceivesAsBefore(Scenario s) {
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         AttachmentChunkTransfer transfer = new AttachmentChunkTransfer(flow, new AttachmentTransferProperties(null, true));

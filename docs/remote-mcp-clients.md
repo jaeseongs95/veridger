@@ -208,7 +208,7 @@ Do this when the key file may have been exposed, or on your own schedule.
    ledger-cli oauth-key-retire <key-id>
    ```
 
-   The old key verifies its tokens for one more `ledger.mcp.oauth.access-token-ttl`, then leaves the key set and never signs
+   The old key verifies its tokens for 24h or `ledger.mcp.oauth.access-token-ttl`, whichever is longer, then leaves the key set and never signs
    again. The retirement is recorded in the owner audit trail as `OAUTH_KEY_RETIRED`. The key that signs is refused
    (`OAUTH_KEY_ACTIVE`).
 

@@ -357,7 +357,7 @@ class RaceTest {
         String p1Only = s.actorWith("issue", "task");
         SaveResult i = s.newIssue("i1");
         SaveResult t = s.bean(SaveService.class).save(mover,
-                s.create("task", "FREE-R1-" + Scenario.uuid().substring(0, 8), s.taskFields("t1")));
+                s.create("task", "FREE-LINK-" + Scenario.uuid().substring(0, 8), s.taskFields("t1")));
         SaveResult c = s.newCriterion("c1", "r", "code");
         CountDownLatch moved = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
@@ -472,7 +472,7 @@ class RaceTest {
         String p1Only = s.actorWith("task");
         SaveResult c = s.newCriterion("c1", "r1", "code1");
         SaveResult t = s.bean(SaveService.class).save(mover,
-                s.create("task", "FREE-R9-" + Scenario.uuid().substring(0, 8), s.taskFields("t1")));
+                s.create("task", "FREE-RELINK-" + Scenario.uuid().substring(0, 8), s.taskFields("t1")));
 
         CountDownLatch moved = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
@@ -556,7 +556,7 @@ class RaceTest {
 
     @Test
     @DisplayName("save edit on spec, task, or criterion across a concurrent uncommitted move re-authorizes after the move and fails SESSION_NOT_GRANTED")
-    void r3F1_saveEditWaitsAndRechecksMovedProject(Scenario s) throws Exception {
+    void saveEditWaitsAndRechecksMovedProject(Scenario s) throws Exception {
         String p2 = s.otherProject();
         s.bean(org.veridger.application.admin.MilestoneService.class).add(p2, "m1", null);
         String mover = s.actorWith("spec", "task");
@@ -632,7 +632,7 @@ class RaceTest {
 
     @Test
     @DisplayName("(a): concurrent 2-node spec cycle A->B vs B->A serializes on project lock and never commits a cycle")
-    void r4F1_concurrentTwoNodeSpecCycleIsPrevented(Scenario s) throws Exception {
+    void concurrentTwoNodeSpecCycleIsPrevented(Scenario s) throws Exception {
         // Deterministic held transaction: Tx1 sets A.parent = B (uncommitted), Tx2 sets B.parent = A -> waits and fails VALIDATION_FAILED
         SaveResult aHeld = s.newSpec("held-a");
         SaveResult bHeld = s.newSpec("held-b");
@@ -674,7 +674,7 @@ class RaceTest {
 
     @Test
     @DisplayName("(b): concurrent 3-node spec cycle A->B, B->C, C->A never commits a cycle")
-    void r4F1_concurrentThreeNodeSpecCycleIsPrevented(Scenario s) {
+    void concurrentThreeNodeSpecCycleIsPrevented(Scenario s) {
         for (int round = 0; round < 10; round++) {
             SaveResult a = s.newSpec("r3-a-" + round);
             SaveResult b = s.newSpec("r3-b-" + round);
@@ -697,7 +697,7 @@ class RaceTest {
 
     @Test
     @DisplayName("(c): concurrent spec project move A(P1->P2) and attaching child B(P1, parent=A) serializes without cross-project parent")
-    void r4F1_concurrentSpecMoveAndAttachChildIsSerialized(Scenario s) throws Exception {
+    void concurrentSpecMoveAndAttachChildIsSerialized(Scenario s) throws Exception {
         String p2 = s.otherProject();
         String mover = s.actorWith("spec");
         s.grant(mover, p2, "spec");
@@ -756,7 +756,7 @@ class RaceTest {
 
     @Test
     @DisplayName("same-author concurrent move (high->low project) and edit/link/deliverable/correct never deadlock on session_grant")
-    void r5F1_sameAuthorConcurrentMoveAndWriteBetweenTwoProjectsNeverDeadlocks(Scenario s) {
+    void sameAuthorConcurrentMoveAndWriteBetweenTwoProjectsNeverDeadlocks(Scenario s) {
         String p1 = s.projectId();
         String p2 = s.otherProject();
         String low = p1.compareTo(p2) <= 0 ? p1 : p2;
@@ -811,7 +811,7 @@ class RaceTest {
 
     @Test
     @DisplayName("multi-op batch (reverse project/entity/counter order) concurrent with single writes and grant revocation never deadlocks")
-    void r6F1_batchConcurrentWithSingleWritesAndGrantRevocationNeverDeadlocks(Scenario s) {
+    void batchConcurrentWithSingleWritesAndGrantRevocationNeverDeadlocks(Scenario s) {
         String p1 = s.projectId();
         String p2 = s.otherProject();
         String low = p1.compareTo(p2) <= 0 ? p1 : p2;
@@ -895,7 +895,7 @@ class RaceTest {
 
     @Test
     @DisplayName("concurrent spec project move past hierarchy pin returns sealed CONCURRENT_MODIFICATION before stale grant check")
-    void r6F2_specHierarchyPinRaceReturnsSealedConcurrentModificationBeforeStaleGrantCheck(Scenario s) throws Exception {
+    void specHierarchyPinRaceReturnsSealedConcurrentModificationBeforeStaleGrantCheck(Scenario s) throws Exception {
         String p1 = s.projectId();
         String p2 = s.otherProject();
         String p3 = s.otherProject();
@@ -918,8 +918,8 @@ class RaceTest {
 
         SaveService save = s.bean(SaveService.class);
         SaveResult spec = save.save(mover, s.create("spec",
-                "FREE-R6F2-" + Scenario.uuid().substring(0, 8),
-                Map.of("project_id", pMid, "title", "r6-f2-spec")));
+                "FREE-HIER-" + Scenario.uuid().substring(0, 8),
+                Map.of("project_id", pMid, "title", "hierarchy-spec")));
 
         // Hold move pMid -> pLow uncommitted (locks project pLow then pMid, updates spec.project_id = pLow).
         CountDownLatch moved = new CountDownLatch(1);
@@ -945,7 +945,7 @@ class RaceTest {
 
     @Test
     @DisplayName("same-project {ISSUE, SPEC, TASK} + DELIVERABLE batch concurrent with GrantService.revoke never deadlocks")
-    void r7B1_sameProjectDeliverableAndWriteScopesBatchVsRevokeNeverDeadlocks(Scenario s) {
+    void sameProjectDeliverableAndWriteScopesBatchVsRevokeNeverDeadlocks(Scenario s) {
         String p = s.projectId();
         BatchService batch = s.bean(BatchService.class);
         SaveService save = s.bean(SaveService.class);
@@ -954,23 +954,23 @@ class RaceTest {
         for (int round = 0; round < 12; round++) {
             int idx = round;
             String author = s.actorWith("issue", "spec", "task", "deliverable");
-            SaveResult issue = save.save(author, s.create("issue", null, s.issueFields("r7b1-i-" + idx)));
+            SaveResult issue = save.save(author, s.create("issue", null, s.issueFields("batch-i-" + idx)));
             SaveResult spec = save.save(author, s.create("spec",
-                    "FREE-R7B1-SP-" + idx + "-" + Scenario.uuid().substring(0, 6),
-                    Map.of("project_id", p, "title", "r7b1-s-" + idx)));
+                    "FREE-BATCH-SP-" + idx + "-" + Scenario.uuid().substring(0, 6),
+                    Map.of("project_id", p, "title", "batch-s-" + idx)));
             SaveResult task = save.save(author, s.create("task",
-                    "FREE-R7B1-TK-" + idx + "-" + Scenario.uuid().substring(0, 6),
-                    Map.of("project_id", p, "title", "r7b1-t-" + idx, "purpose", "p", "success_condition", "sc")));
+                    "FREE-BATCH-TK-" + idx + "-" + Scenario.uuid().substring(0, 6),
+                    Map.of("project_id", p, "title", "batch-t-" + idx, "purpose", "p", "success_condition", "sc")));
 
             // Batch requires ISSUE, SPEC, TASK, and DELIVERABLE on the SAME project p.
             // Stress of the one lock order (LockOrder): this round has no fixed schedule, so it can miss an inversion; the
             // inversions are proved in order, with held rows, by GrantLockOrderTest (SVC-LOCK-01 .. 03).
             List<BatchOpInput> ops = List.of(
-                    new BatchOpInput.Save("issue", Fields.of("title", "r7b1-i-ed-" + idx), Scenario.REASON, issue.id(),
+                    new BatchOpInput.Save("issue", Fields.of("title", "batch-i-ed-" + idx), Scenario.REASON, issue.id(),
                             1L),
-                    new BatchOpInput.Save("spec", Fields.of("title", "r7b1-s-ed-" + idx), Scenario.REASON, spec.id(),
+                    new BatchOpInput.Save("spec", Fields.of("title", "batch-s-ed-" + idx), Scenario.REASON, spec.id(),
                             1L),
-                    new BatchOpInput.Save("task", Fields.of("title", "r7b1-t-ed-" + idx), Scenario.REASON, task.id(),
+                    new BatchOpInput.Save("task", Fields.of("title", "batch-t-ed-" + idx), Scenario.REASON, task.id(),
                             1L),
                     new BatchOpInput.RecordDeliverable("issue", issue.id(), "code_change", Scenario.ref('d'),
                             Scenario.REASON, "repo/r7b1", "r7b1 deliv", null, null, null, false, s.archivedAttachment(author)));
@@ -999,7 +999,7 @@ class RaceTest {
 
     @Test
     @DisplayName("concurrent reverse-scope GrantService.grant calls on live grants never deadlock and preserve return order")
-    void r7B1_concurrentReverseScopeGrantsNeverDeadlock(Scenario s) {
+    void concurrentReverseScopeGrantsNeverDeadlock(Scenario s) {
         String p = s.projectId();
         GrantService grants = s.bean(GrantService.class);
 

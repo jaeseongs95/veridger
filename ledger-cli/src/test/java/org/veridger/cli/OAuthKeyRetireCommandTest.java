@@ -58,7 +58,7 @@ class OAuthKeyRetireCommandTest {
             Outcome retired = runner.run(tmp.resolve("r1"), null, retiredOut, "oauth-key-retire", OLD);
             assertThat(retired.exitCode()).isZero();
             // the messages are checked by what both languages carry: the key id, the setting and the time
-            assertThat(retiredOut.info()).contains(OLD, "ledger.mcp.oauth.access-token-ttl");
+            assertThat(retiredOut.info()).contains(OLD, "ledger.mcp.oauth.access-token-ttl", "24h");
             assertThat(state(jdbc, OLD)).isEqualTo("RETIRED");
             assertThat(audit(jdbc)).containsExactly(
                     Map.of("actor", "cli:ops", "operation", "OAUTH_KEY_RETIRED", "subject", OLD));

@@ -955,7 +955,7 @@ class ReleaseSignatureScriptsTest {
 
     @Test
     @DisplayName("install.cmd checks the copies of a signed release again in the folder it copied them to (Windows PowerShell with the OpenSSH client, without administrator rights): a release whose files match passes with its host updater, a jar that is not the one of SHA256SUMS, a signature that is missing or of another key, and a host updater beside the script that the release does not list are refused, and nothing is left of a refused copy")
-    void i0298_09_theCopiesOfASignedReleaseAreCheckedAgain(@TempDir Path tmp) throws Exception {
+    void theCopiesOfASignedReleaseAreCheckedAgain(@TempDir Path tmp) throws Exception {
         Assumptions.assumeTrue(isWindows(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
         Tools tools = Tools.requireKeygen();
         Keys keys = Keys.make(tools, tmp);

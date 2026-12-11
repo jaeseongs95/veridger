@@ -73,7 +73,7 @@ class AttachmentCheckPagingTest {
 
     @Test
     @DisplayName("a walk by pages of any size gives the same entries as one page, the current copy is the highest revision, a bundle without a file row has one entry without file and copy")
-    void t002502_pagesOfAnySizeGiveTheSameEntries(Scenario s) {
+    void pagesOfAnySizeGiveTheSameEntries(Scenario s) {
         LedgerAppContext ctx = s.ctx();
         insertBundles(ctx);
         AttachmentMaintenanceService maintenance = s.bean(AttachmentMaintenanceService.class);
@@ -115,7 +115,7 @@ class AttachmentCheckPagingTest {
 
     @Test
     @DisplayName("the check over more than two pages counts every bundle once and lists missing and damaged bundles by creation time, then id")
-    void t002503_theCheckListsEveryBundleInCreationOrder(Scenario s) {
+    void theCheckListsEveryBundleInCreationOrder(Scenario s) {
         insertBundles(s.ctx());
 
         AttachmentCheck.Report report = s.bean(AttachmentCheck.class).run(false);

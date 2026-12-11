@@ -16,6 +16,7 @@ import org.veridger.database.repository.AttachmentStorageRepository.StoredKeySta
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.database.repository.UploadStagingRepository.QuotaCounters;
 import org.veridger.database.support.DatabaseTest;
+import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.domain.model.Attachment;
 import org.veridger.domain.model.AttachmentFile;
@@ -88,45 +89,52 @@ class AttachmentRepositoryTest {
         })).isInstanceOf(DuplicateKeyException.class);
     }
 
+    /**
+     * The totals and key lists read here (total bytes, files of a key, current key ids) cover the whole schema, so the
+     * test runs on a schema of its own: rows that other tests leave in the shared schema would change them.
+     */
     @Test
-    void storageCopiesTrackCurrentRevisionAndReplacementGrace(LedgerTestContext ctx) {
-        AttachmentRepository attachments = ctx.bean(AttachmentRepository.class);
-        AttachmentFileRepository files = ctx.bean(AttachmentFileRepository.class);
-        AttachmentStorageRepository storages = ctx.bean(AttachmentStorageRepository.class);
-        UploadStagingRepository uploads = ctx.bean(UploadStagingRepository.class);
-        String attachmentId = "bbbbbbbb-0000-0000-0000-000000000002";
-        AttachmentStorage first = new AttachmentStorage(attachmentId, 0, 0, StorageKey.of("4".repeat(32)), "key-a", T0);
-        AttachmentStorage second = new AttachmentStorage(attachmentId, 0, 1, StorageKey.of("5".repeat(32)), "key-b",
-                T0.plusSeconds(30));
+    void storageCopiesTrackCurrentRevisionAndReplacementGrace(Databases databases) {
+        try (LedgerTestContext ctx = LedgerTestContext.create(databases)) {
+            AttachmentRepository attachments = ctx.bean(AttachmentRepository.class);
+            AttachmentFileRepository files = ctx.bean(AttachmentFileRepository.class);
+            AttachmentStorageRepository storages = ctx.bean(AttachmentStorageRepository.class);
+            UploadStagingRepository uploads = ctx.bean(UploadStagingRepository.class);
+            String attachmentId = "bbbbbbbb-0000-0000-0000-000000000002";
+            AttachmentStorage first = new AttachmentStorage(attachmentId, 0, 0, StorageKey.of("4".repeat(32)), "key-a",
+                    T0);
+            AttachmentStorage second = new AttachmentStorage(attachmentId, 0, 1, StorageKey.of("5".repeat(32)), "key-b",
+                    T0.plusSeconds(30));
 
-        ctx.tx(() -> {
-            attachments.insert(new Attachment(attachmentId, AUTHOR, T0));
-            files.insert(new AttachmentFile(attachmentId, 0, "report.md", "text/markdown", 120L, SHA_A));
-            files.insert(new AttachmentFile(attachmentId, 1, "log.txt", "text/plain", 80L, SHA_B));
-            storages.insert(first);
-            storages.insert(new AttachmentStorage(attachmentId, 1, 0, StorageKey.of("6".repeat(32)), "key-a", T0));
-            return null;
-        });
+            ctx.tx(() -> {
+                attachments.insert(new Attachment(attachmentId, AUTHOR, T0));
+                files.insert(new AttachmentFile(attachmentId, 0, "report.md", "text/markdown", 120L, SHA_A));
+                files.insert(new AttachmentFile(attachmentId, 1, "log.txt", "text/plain", 80L, SHA_B));
+                storages.insert(first);
+                storages.insert(new AttachmentStorage(attachmentId, 1, 0, StorageKey.of("6".repeat(32)), "key-a", T0));
+                return null;
+            });
 
-        assertThat(files.ofAttachment(attachmentId)).hasSize(2);
-        assertThat(files.totalBytes()).isEqualTo(200L);
-        assertThat(storages.current(attachmentId, 0)).contains(first);
-        assertThat(storages.currentFilesOfKey("key-a")).isEqualTo(2L);
+            assertThat(files.ofAttachment(attachmentId)).hasSize(2);
+            assertThat(files.totalBytes()).isEqualTo(200L);
+            assertThat(storages.current(attachmentId, 0)).contains(first);
+            assertThat(storages.currentFilesOfKey("key-a")).isEqualTo(2L);
 
-        ctx.tx(() -> {
-            storages.insert(second);
-            return null;
-        });
+            ctx.tx(() -> {
+                storages.insert(second);
+                return null;
+            });
 
-        assertThat(storages.current(attachmentId, 0)).contains(second);
-        assertThat(storages.highestRev(attachmentId, 0)).isEqualTo(1);
-        assertThat(storages.isReplaced(first.storageKey())).isTrue();
-        assertThat(storages.isReplaced(second.storageKey())).isFalse();
-        assertThat(storages.holdsStorageKey(first.storageKey())).isTrue();
-        assertThat(uploads.holdsStorageKey(first.storageKey())).isFalse();
-        assertThat(storages.currentKeyIds()).containsExactlyInAnyOrder("key-a", "key-b");
-        assertThat(storages.replacedAt(first.storageKey())).contains(second.createdAt());
-        assertThat(storages.replacedAt(second.storageKey())).isEmpty();
+            assertThat(storages.current(attachmentId, 0)).contains(second);
+            assertThat(storages.highestRev(attachmentId, 0)).isEqualTo(1);
+            assertThat(storages.isReplaced(first.storageKey())).isTrue();
+            assertThat(storages.isReplaced(second.storageKey())).isFalse();
+            assertThat(storages.holdsStorageKey(first.storageKey())).isTrue();
+            assertThat(uploads.holdsStorageKey(first.storageKey())).isFalse();
+            assertThat(storages.currentKeyIds()).containsExactlyInAnyOrder("key-a", "key-b");
+            assertThat(storages.replacedAt(first.storageKey())).contains(second.createdAt());
+            assertThat(storages.replacedAt(second.storageKey())).isEmpty();
+        }
     }
 
     /** ATA-033: two rekeys that read the same current copy insert the same (attachment_id, seq, rev); the second fails. */
@@ -153,7 +161,7 @@ class AttachmentRepositoryTest {
     /** (V27): the counters of the quota gate are changed by delta, replaced as a whole and refused below zero. */
     @Test
     @DisplayName("the quota counters change by delta, move bytes from open to kept and refuse a negative value")
-    void t001407_theQuotaCountersChangeByDeltaAndStayNonNegative(LedgerTestContext ctx) {
+    void theQuotaCountersChangeByDeltaAndStayNonNegative(LedgerTestContext ctx) {
         UploadStagingRepository uploads = ctx.bean(UploadStagingRepository.class);
         QuotaCounters start = uploads.quotaCounters();
 
@@ -189,7 +197,7 @@ class AttachmentRepositoryTest {
      */
     @Test
     @DisplayName("the bundle records, the files and the current copies are read by keyset pages and id ranges of the primary key")
-    void t002501_bundlesAreReadByKeysetPagesAndIdRanges(LedgerTestContext ctx) {
+    void bundlesAreReadByKeysetPagesAndIdRanges(LedgerTestContext ctx) {
         AttachmentRepository attachments = ctx.bean(AttachmentRepository.class);
         AttachmentFileRepository files = ctx.bean(AttachmentFileRepository.class);
         AttachmentStorageRepository storages = ctx.bean(AttachmentStorageRepository.class);

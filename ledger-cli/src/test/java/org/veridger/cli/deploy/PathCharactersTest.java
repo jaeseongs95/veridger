@@ -64,7 +64,7 @@ class PathCharactersTest {
     @ParameterizedTest
     @MethodSource("acceptedWindowsPaths")
     @DisplayName("a Windows home and Java path with parentheses, letters outside ASCII and (Java only) spaces are accepted and rendered")
-    void d0095e01_parenthesesAndNonAsciiLettersAreAccepted(String home, String java) throws Exception {
+    void parenthesesAndNonAsciiLettersAreAccepted(String home, String java) throws Exception {
         Map<String, String> values = personalPc(home, java);
 
         DeployParameters parameters = DeployTestBeans.parameters(values);
@@ -89,7 +89,7 @@ class PathCharactersTest {
     @ParameterizedTest
     @MethodSource("refusedCharacters")
     @DisplayName("every character that a service definition, a command line or a unit would read as syntax stays refused in the Windows home and in the Java path")
-    void d0095e02_syntaxCharactersAreRefused(String character) {
+    void syntaxCharactersAreRefused(String character) {
         for (String option : List.of(DeployOptions.HOME, DeployOptions.JAVA)) {
             String bad = DeployOptions.HOME.equals(option) ? "C:/Apps/a" + character + "b" : "C:/Java/a" + character + "b/bin/java.exe";
             Map<String, String> values = personalPc("C:/ProgramData/veridger", "C:/Java/jdk-25/bin/java.exe");
@@ -106,7 +106,7 @@ class PathCharactersTest {
     @ParameterizedTest
     @ValueSource(strings = { "C:/Apps/a b", "C:/Apps/x/../y", "C:/Apps/./y", "relative/path", "/opt/x", "C:" })
     @DisplayName("the home has no space and no dot segment, and is a drive path")
-    void d0095e03_theHomeStaysPlain(String home) {
+    void theHomeStaysPlain(String home) {
         Map<String, String> values = personalPc(home, "C:/Java/jdk-25/bin/java.exe");
 
         assertThatThrownBy(() -> DeployTestBeans.parameters(values)).isInstanceOfSatisfying(UsageException.class,
@@ -115,7 +115,7 @@ class PathCharactersTest {
 
     @Test
     @DisplayName("a Linux Java path may have parentheses and letters outside ASCII too, and the unit file holds them unchanged; a space or a systemd specifier is still refused")
-    void d0095e04_linuxPaths() {
+    void linuxPaths() {
         Map<String, String> values = new HashMap<>();
         values.put(DeployOptions.JAVA, "/opt/\uc790\ubc14 (25)".replace(' ', '-') + "/bin/java");
         values.put(DeployOptions.JDBC_URL, "jdbc:postgresql://db.example.org:5432/ledger");
@@ -136,7 +136,7 @@ class PathCharactersTest {
 
     @Test
     @DisplayName("the WinSW file escapes the characters of XML in what it writes (second line of defence: such a value does not pass the check)")
-    void d0095e05_winswEscapesXml() throws Exception {
+    void winswEscapesXml() throws Exception {
         DeployLayout layout = DeployLayout.windows("veridger", "C:/ProgramData/veridger");
         DeployParameters parameters = new DeployParameters(layout, "C:/a&b <c>\"d'/java.exe",
                 "jdbc:postgresql://127.0.0.1:5432/ledger", "ledger_app", null, 8864, 8865, null, null);

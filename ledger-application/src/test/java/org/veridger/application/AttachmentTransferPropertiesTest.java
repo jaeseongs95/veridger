@@ -30,7 +30,7 @@ class AttachmentTransferPropertiesTest {
 
     @Test
     @DisplayName("without a setting there is no address and artifact_chunk is off; blank is no address")
-    void i0134_01_theDefaults() {
+    void theDefaults() {
         AttachmentTransferProperties none = bind(new HashMap<>());
 
         assertThat(none.url()).isNull();
@@ -40,7 +40,7 @@ class AttachmentTransferPropertiesTest {
 
     @Test
     @DisplayName("the settings bind from their names; the address is reduced to scheme://authority with a lower-case scheme")
-    void i0134_01_theSettingsBind() {
+    void theSettingsBind() {
         AttachmentTransferProperties set = bind(Map.of("ledger.attachments.transfer.url", " https://ledger.example.org:8443/ ",
                 "ledger.attachments.transfer.mcp-chunks", "true"));
 
@@ -53,7 +53,7 @@ class AttachmentTransferPropertiesTest {
     @ParameterizedTest
     @ValueSource(strings = {"http://localhost:8765", "http://127.0.0.1:8765", "http://[::1]:8765", "HTTP://LOCALHOST"})
     @DisplayName("an http address is accepted for this machine only")
-    void i0134_01_httpOfThisMachine(String url) {
+    void httpOfThisMachine(String url) {
         assertThat(new AttachmentTransferProperties(url, false).url()).startsWith("http://");
     }
 
@@ -62,7 +62,7 @@ class AttachmentTransferPropertiesTest {
             "mcp.example.org", "https://", "https:///nohost", "https://user:secret@example.test", "https://example.test/mcp",
             "https://example.test?a=b", "https://example.test#fragment", "not a url"})
     @DisplayName("every other address (plain http of another host, user information, a path, a query, a fragment, no scheme) stops the start")
-    void i0134_01_everyOtherAddressIsRefused(String url) {
+    void everyOtherAddressIsRefused(String url) {
         assertThatThrownBy(() -> new AttachmentTransferProperties(url, false)).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("ledger.attachments.transfer.url").hasMessageNotContaining("secret");
     }

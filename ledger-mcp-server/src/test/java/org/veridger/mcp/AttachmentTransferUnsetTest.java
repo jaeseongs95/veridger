@@ -28,7 +28,7 @@ class AttachmentTransferUnsetTest {
 
     @Test
     @DisplayName("without the setting artifact_begin and artifact_read have no address (transferUrl is null), so the CLI uses --url or the local server")
-    void i0134_05_noAddressWithoutTheSetting(McpSession session, Scenario scenario) {
+    void noAddressWithoutTheSetting(McpSession session, Scenario scenario) {
         String author = scenario.actorWith("i0134c", "issue");
 
         AttachmentOutputs.Begun begun = session.ok("artifact_begin",
@@ -46,7 +46,7 @@ class AttachmentTransferUnsetTest {
 
     @Test
     @DisplayName("with the owner's setting on (the test contexts) artifact_chunk takes the bytes as before and acknowledges the chunk")
-    void i0134_06_chunkIsTakenWhenTheOwnerAllowedIt(McpSession session, Scenario scenario) {
+    void chunkIsTakenWhenTheOwnerAllowedIt(McpSession session, Scenario scenario) {
         String author = scenario.actorWith("i0134d", "issue");
         AttachmentOutputs.Begun begun = session.ok("artifact_begin",
                 Begin.of(UUID.randomUUID().toString(), "evidence.txt", "text/plain", BODY, author), AttachmentOutputs.Begun.class);
