@@ -74,6 +74,14 @@ public record TestCaseKey(String value) {
         return text != null && LEDGER_ID.matcher(text).find();
     }
 
+    /**
+     * {@code text} with each ledger id in it replaced by {@code [id]}: a free text that a test file brings (a name, a message)
+     * never carries a ledger id into the ledger or into a converted file.
+     */
+    public static String withoutLedgerIds(String text) {
+        return text == null ? null : LEDGER_ID.matcher(text).replaceAll("[id]");
+    }
+
     private static String normalized(String raw) {
         return Normalizer.normalize(raw.strip(), Normalizer.Form.NFC);
     }

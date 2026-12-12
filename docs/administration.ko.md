@@ -59,12 +59,29 @@
 | `attachments-send` | `attachments-send <file> --upload-id=<id> --upload-ticket-file=<file> [--url=<url>]` | `artifact_begin`이 준 서명된 업로드 티켓으로 파일 하나를 `POST /attachments/upload-chunk`에 HTTP로 전송합니다(티켓은 파일의 첫 줄에서 읽고 파일이 `-`이면 표준 입력에서 읽으며 인자로는 받지 않습니다. 유일한 자격이 티켓이며 MCP 연결, 베어러 토큰, 브라우저 로그인이 필요 없습니다) |
 | `attachments-upload` | `attachments-upload <mode> --file-list=<list> [--operation-key=<key>] [--staging=<json>] [--url=<url>]` | 파일을 계획하거나, `artifact_begin` 데이터(`--staging`)의 업로드 티켓으로 HTTP 전송합니다. 서버 주소는 `--url`, 없으면 `artifact_begin` 데이터의 `transferUrl`, 그것도 없으면 로컬 서버입니다 |
 | `attachments-download` | `attachments-download --plan=<json> --out=<file> [--url=<url>]` | `artifact_read` 계획의 서명된 다운로드 티켓으로 `GET /attachments/download`에서 검증한 원본을 HTTP로 저장합니다. MCP 연결, 베어러 토큰, 브라우저 로그인이 필요 없습니다. 서버 주소는 `--url`, 없으면 계획의 `transferUrl`(소유자가 `ledger.attachments.transfer.url`을 설정합니다. `artifact_chunk`는 `ledger.attachments.transfer.mcp-chunks`가 `true`가 아니면 꺼져 있습니다. [설치 안내](installation.ko.md) 참고), 그것도 없으면 로컬 서버입니다 |
+| `tests-convert` | `tests-convert <file-or-glob>... [--out=<file>] [--manifest] [--framework=<name>]` | JUnit XML 파일(Maven Surefire, Gradle, jest-junit, Vitest, pytest `--junitxml`; 일반 또는 gzip; 따옴표로 감싼 글롭은 명령이 직접 읽음)을 Veridger 테스트 매니페스트 v1 파일 하나로 변환([테스트 결과 파일](#테스트-결과-파일) 참고). `--manifest`는 결과 대신 매니페스트의 케이스 줄을 씀. 이 컴퓨터에서만 동작하며 `--out`이 없으면 개수와 앞쪽 키만 출력 |
 | `mcp-check` | `mcp-check [--url=<url>] [--oauth]` | OAuth 또는 비밀 저장소의 토큰(`secret-set ledger.mcp.token`)으로 연결해 도구를 확인합니다. `--url`은 `https`이며, 루프백 호스트(`localhost`, `127.0.0.0/8`, `::1`)에만 `http`를 허용합니다. 토큰이나 OAuth 인증 정보를 원격 호스트에 평문으로 보내지 않습니다 |
 | `render-deploy` | `render-deploy --java=<path> --jdbc-url=<url> --app-account=<account> [--name=<name>] [--platform=<platform>] [--home=<path>] [--schema=<name>] [--mcp-port=<n>] [--admin-port=<n>] [--mcp-host=<host>] [--admin-host=<host>] [--root=<directory>] [--check]` | 서비스 정의(systemd 유닛, Windows에서는 WinSW 설정)와 설정을 씁니다. 설치기가 호출합니다 |
 | `prepare-host` | `prepare-host --jars=<dir> --driver-jar=<file> [--winsw=<file>] --java=<path> --jdbc-url=<url> --app-account=<account> [--name=<name>] [--platform=<platform>] [--home=<path>] [--schema=<name>] [--mcp-port=<n>] [--admin-port=<n>] [--mcp-host=<host>] [--admin-host=<host>] [--root=<directory>]` | 호스트의 파일을 준비합니다(root로, Windows에서는 관리자 권한으로 실행). 폴더를 소유자·모드 또는 ACL(Windows에서는 LocalService의 접근과 설치한 사용자의 비밀 폴더)과 함께 만들고, jar와 드라이버(Windows에서는 WinSW도)를 복사하고, `render-deploy`가 쓰는 것을 씁니다. 설치기가 호출합니다 |
 | `install-default` | `install-default <name>` | 시드 번들에서 설치 기본값 하나(`instance-name`, `mcp-port`, `admin-port`)를 출력합니다. 설치기가 기본값을 이것으로 받습니다 |
 
 호스트 키는 PC(PC 계정과 MCP 서버 이름)를 증명하고, 그 PC의 각 세션이 무엇을 할 수 있는지는 부여가 정합니다. 라벨은 영문자나 숫자로 시작하고 영문자, 숫자, `.`, `_`, `-`가 이어지며 최대 100자이고 지문의 모양(16진수 64자)이 아니어야 합니다. 예: `work-pc`. `host-key-register`와 `host-key-revoke`는 소유자 감사 기록에 `HOST_KEY_REGISTERED`와 `HOST_KEY_REVOKED`를 남깁니다. MCP 도구나 관리 웹 화면으로는 키를 등록할 수 없습니다. PC 쪽 절차는 [에이전트 연동](client-hooks.ko.md#연결-확인)을 참조합니다.
+
+## 테스트 결과 파일
+
+`tests-convert`는 JUnit XML을 읽어 Veridger 테스트 매니페스트 v1로 씁니다. 줄마다 JSON 객체 하나인 NDJSON이며 각 줄에 `format_version` 1과 `kind`가 있습니다. 첫 줄은 헤더이고, 그 뒤로 케이스 줄(테스트 소스에 있는 케이스 목록인 매니페스트)이나 결과 줄이 옵니다.
+
+```
+{"format_version":1,"kind":"header","tool":"ledger-cli tests-convert","tool_version":"15.1.0"}
+{"format_version":1,"kind":"case","key":"org.example.CartTest.totals()","framework":"junit5","name":"totals()","path":"src/test/java/org/example/CartTest.java","tags":["slow"]}
+{"format_version":1,"kind":"result","key":"org.example.CartTest.totals()","outcome":"PASS","flaky":true,"attempts":2,"duration_ms":12}
+```
+
+- JUnit XML 케이스의 키는 `classname.name`입니다. 클래스 이름이 비었거나 이름이 클래스 이름으로 시작하면(jest-junit은 둘 다에 스위트 제목을 씀) `name`만 씁니다. 매니페스트를 동기화하기 전에 `--out` 없이 `tests-convert`를 실행하면 키가 어떻게 나오는지 볼 수 있습니다.
+- 재시도는 파일에서 읽습니다. Surefire의 `flakyFailure`, `flakyError`, `rerunFailure`, `rerunError`, `rerun` 요소, 그리고 두 번 이상 쓰인 케이스(Gradle 재시도)가 시도로 셉니다. 실패한 시도 뒤에 통과한 케이스는 `flaky`가 붙은 `PASS`이고, 아니면 가장 나쁜 결과(`ERROR`, `FAIL`, `SKIP` 순)입니다.
+- 실패는 메시지(없으면 본문 첫 줄)만 최대 2000자 남깁니다. 테스트 출력(`system-out`, `system-err`)과 스택 트레이스는 남기지 않고, 이름이나 메시지의 장부 ID는 `[id]`로 바뀝니다. 장부 ID를 담은 키는 거부합니다.
+- 파일은 프로젝트를 정하지 않습니다. `project`, `project_id`, `projectId`가 있는 줄은 거부하며 프로젝트는 명령이나 호출의 인자로만 정합니다.
+- 제한: 파일은 64MiB 이하, gzip 파일은 크기의 100배와 512MiB 이하로만 풀립니다. XML은 DTD와 외부 엔티티를 읽지 않고 문서 유형 선언을 거부하며, 32단계를 넘는 중첩, 속성 64개를 넘는 요소, 100,000개를 넘는 케이스를 거부하고 텍스트는 64KiB까지만 남깁니다. 매니페스트 한 줄은 1MiB 이하의 올바른 UTF-8이고 중첩 16단계, 문자열 65,536자 이하이며 같은 필드를 두 번 쓸 수 없습니다. `format_version`이 없거나 모르는 값이면 거부합니다. 거부 메시지에는 줄 번호만 있고 파일 내용은 없습니다.
 
 ## 관리 웹
 
