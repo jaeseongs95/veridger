@@ -418,8 +418,8 @@ class ToolDescriptionsTest {
     @DisplayName("MCR-014: ledger_codes names the fields of a code row (the JSON names of CodeRow); the filters name the limits of the code: 32 characters of a priority, the Z of a time")
     void codeAndFilterTexts() {
         Set<String> fields = matches("[a-z]+_[a-z]+", en("tool.ledger_codes").replace("include_inactive", ""));
-        assertThat(fields).isEqualTo(Set.of("name_ko", "name_en", "description_ko", "description_en"));
-        assertThat(jsonNames(ReadOutputs.CodeRow.class)).containsAll(fields).contains("direction");
+        assertThat(fields).isEqualTo(Set.of("name_ko", "name_en", "description_ko", "description_en", "attribute_labels"));
+        assertThat(jsonNames(ReadOutputs.CodeRow.class)).containsAll(fields).contains("direction", "attributes");
         assertThat(en("tool.ledger_codes")).contains("direction");
         assertThat(en("param.priority_filter")).contains(Integer.toString(TextRule.PRIORITY.max()));
         assertThat(ko("param.priority_filter")).contains(Integer.toString(TextRule.PRIORITY.max()));

@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments :: head(#{attrs.title})}"></head>
+<body>
+<th:block th:replace="~{fragments :: header('projects')}"></th:block>
+<main id="main">
+  <div class="page-header">
+    <div class="page-header-text">
+      <h1 th:text="#{attrs.title}">Project attributes</h1>
+      <p class="hint" th:text="#{attrs.intro}">Attributes are never deleted; one that is not used any more is set to INACTIVE.</p>
+    </div>
+    <div class="page-header-actions">
+      <a class="button secondary" th:href="@{/projects}" th:text="#{attrs.back}">Projects</a>
+      <button type="button" data-modal-open="modal-attr-def" data-attr-def-action="add"
+              th:text="#{attrs.action.add}">+ Add attribute</button>
+    </div>
+  </div>
+
+  <div class="table-wrap" id="attr-defs-table-wrap">
+    <table>
+      <caption class="sr-only" th:text="#{attrs.title}">Project attributes</caption>
+      <thead>
+        <tr>
+          <th scope="col" th:text="#{attrs.name}">Name</th>
+          <th scope="col" th:text="#{attrs.label}">Label</th>
+          <th scope="col" th:text="#{attrs.type}">Format</th>
+          <th scope="col" th:text="#{attrs.rules}">Rules</th>
+          <th scope="col" th:text="#{attrs.default}">Default</th>
+          <th scope="col" th:text="#{attrs.showWhen}">Shown when</th>
+          <th scope="col" th:text="#{attrs.sort}">Order</th>
+          <th scope="col" th:text="#{common.state}">State</th>
+          <th scope="col" th:text="#{common.actions}">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr th:each="d : ${definitions}" data-attr-def-row>
+          <td class="cell-id">
+            <span th:text="${d.name()}">kind</span>
+            <span th:if="${d.system()}" class="badge" th:text="#{attrs.system}">system</span>
+          </td>
+          <td th:text="${#locale.language == 'ko'} ? ${d.nameKo()} : ${d.nameEn()}">Kind</td>
+          <td class="cell-nowrap" th:text="${d.codeGroup() != null} ? ${d.type().name() + ' · ' + @labels.codeGroup(d.codeGroup().token())} : ${d.type().name()}">CODE</td>
+          <td>
+            <div class="pill-list">
+              <span th:if="${d.multi()}" class="stat-pill" th:text="#{attrs.multi(${d.maxCount()})}">several</span>
+              <span th:if="${d.main()}" class="stat-pill" th:text="#{attrs.main}">main</span>
+              <span th:if="${d.required()}" class="stat-pill" th:text="#{attrs.required}">required</span>
+            </div>
+          </td>
+          <td th:text="${d.defaultValue() != null} ? ${d.defaultValue()} : #{common.noneValue}">N</td>
+          <td th:text="${d.showWhen() != null} ? ${d.showWhen() + ' = Y'} : #{common.noneValue}">—</td>
+          <td class="num" th:text="${d.sortOrder()}">10</td>
+          <td class="cell-nowrap"><span th:class="'badge badge-' + ${d.state()}" th:text="${@labels.codeState(d.state().token())}">Active</span></td>
+          <td class="cell-actions">
+            <button type="button" class="secondary btn-sm"
+                    data-modal-open="modal-attr-def" data-attr-def-action="edit"
+                    th:attr="data-name=${d.name()},data-name-ko=${d.nameKo()},data-name-en=${d.nameEn()},data-type=${d.type().name()},data-code-group=${d.codeGroup() != null ? d.codeGroup().token() : ''},data-multi=${d.multi()},data-main=${d.main()},data-required=${d.required()},data-max-count=${d.maxCount()},data-default-value=${d.defaultValue() != null ? d.defaultValue() : ''},data-show-when=${d.showWhen() != null ? d.showWhen() : ''},data-sort-order=${d.sortOrder()},data-state=${d.state().token()},data-version=${d.version()},data-system=${d.system()}"
+                    th:text="#{attrs.edit}">Edit</button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <dialog id="modal-attr-def" class="modal-dialog modal-dialog-wide"
+          th:attr="data-open-on-load=${attrForm != null}"
+          aria-labelledby="modal-attr-def-title">
+    <div class="modal-header">
+      <div class="modal-title-group">
+        <h2 id="modal-attr-def-title"
+            th:attr="data-title-add=#{attrs.modal.addTitle},data-title-edit=#{attrs.modal.editTitle}"
+            th:text="#{attrs.modal.addTitle}">Add a project attribute</h2>
+        <p class="hint" th:text="#{attrs.modal.hint}">The system attributes keep their name, format and code group.</p>
+      </div>
+      <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"></path>
+        </svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div th:if="${attrForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
+        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
+        <p th:text="${formErrorDetail}">Validation failed.</p>
+      </div>
+      <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
+
+      <form id="attr-def-form" method="post" th:action="@{/project-attributes}" class="form-wide"
+            th:with="attrErrors=${attrForm != null ? fieldErrors : null}">
+        <input type="hidden" id="attr-def-version" name="version" th:value="${attrForm != null} ? ${attrForm.version()}">
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="attr-def-name" th:text="#{attrs.name}">Name</label>
+            <input id="attr-def-name" name="name" type="text" required maxlength="30" autocomplete="off"
+                   pattern="[a-z][a-z0-9_]*"
+                   th:aria-describedby="${attrErrors != null and attrErrors.containsKey('name')} ? 'attr-def-name-help attr-def-name-error' : 'attr-def-name-help'"
+                   th:value="${attrForm != null} ? ${attrForm.name()}"
+                   th:aria-invalid="${attrErrors != null and attrErrors.containsKey('name')} ? 'true'">
+            <p id="attr-def-name-help" class="hint" th:text="#{attrs.name.help}">Lower case letters, digits and underscores.</p>
+            <p th:if="${attrErrors != null and attrErrors.containsKey('name')}" id="attr-def-name-error" class="field-error"
+               th:text="${attrErrors.get('name')}">Not valid.</p>
+          </div>
+          <div class="form-field">
+            <label for="attr-def-type" th:text="#{attrs.type}">Format</label>
+            <select id="attr-def-type" name="type"
+                   th:aria-invalid="${attrErrors != null and attrErrors.containsKey('type')} ? 'true'">
+              <option th:each="t : ${types}" th:value="${t.name()}" th:text="#{'attrs.type.' + ${t.name()}}"
+                      th:selected="${attrForm != null and attrForm.type() == t.name()}">TEXT</option>
+            </select>
+            <p th:if="${attrErrors != null and attrErrors.containsKey('type')}" id="attr-def-type-error" class="field-error"
+               th:text="${attrErrors.get('type')}">Not valid.</p>
+          </div>
+          <div class="form-field">
+            <label for="attr-def-nameKo" th:text="#{attrs.nameKo}">Name (ko)</label>
+            <input id="attr-def-nameKo" name="nameKo" type="text" required maxlength="200" autocomplete="off"
+                   th:value="${attrForm != null} ? ${attrForm.nameKo()}"
+                   th:aria-invalid="${attrErrors != null and attrErrors.containsKey('nameKo')} ? 'true'">
+            <p th:if="${attrErrors != null and attrErrors.containsKey('nameKo')}" id="attr-def-nameKo-error" class="field-error"
+               th:text="${attrErrors.get('nameKo')}">Not valid.</p>
+          </div>
+          <div class="form-field">
+            <label for="attr-def-nameEn" th:text="#{attrs.nameEn}">Name (en)</label>
+            <input id="attr-def-nameEn" name="nameEn" type="text" maxlength="200" autocomplete="off"
+                   th:value="${attrForm != null} ? ${attrForm.nameEn()}"
+                   th:aria-invalid="${attrErrors != null and attrErrors.containsKey('nameEn')} ? 'true'">
+            <p th:if="${attrErrors != null and attrErrors.containsKey('nameEn')}" id="attr-def-nameEn-error" class="field-error"
+               th:text="${attrErrors.get('nameEn')}">Not valid.</p>
+          </div>
+          <div class="form-field">
+            <label for="attr-def-codeGroup" th:text="#{attrs.codeGroup}">Code group</label>
+            <select id="attr-def-codeGroup" name="codeGroup"
+                   th:aria-invalid="${attrErrors != null and attrErrors.containsKey('codeGroup')} ? 'true'">
+              <option value="" th:text="#{common.noneValue}">—</option>
+              <option th:each="g : ${groups}" th:value="${g.token()}" th:text="${@labels.codeGroup(g.token())}"
+                      th:selected="${attrForm != null and attrForm.codeGroup() == g.token()}">Project kind</option>
+            </select>
+            <p th:if="${attrErrors != null and attrErrors.containsKey('codeGroup')}" id="attr-def-codeGroup-error" class="field-error"
+               th:text="${attrErrors.get('codeGroup')}">Not valid.</p>
+          </div>
+          <div class="form-field">
+            <label for="attr-def-maxCount" th:text="#{attrs.maxCount}">Most values</label>
+            <input id="attr-def-maxCount" name="maxCount" type="number" min="1" max="50"
+                   th:value="${attrForm != null} ? ${attrForm.maxCount()}"
+                   th:aria-invalid="${attrErrors != null and attrErrors.containsKey('maxCount')} ? 'true'">
+            <p th:if="${attrErrors != null and attrErrors.containsKey('maxCount')}" id="attr-def-maxCount-error" class="field-error"
+               th:text="${attrErrors.get('maxCount')}">Not valid.</p>
+          </div>
+          <div class="form-field">
+            <label for="attr-def-multi" th:text="#{attrs.multiLabel}">Several values</label>
+            <select id="attr-def-multi" name="multi"
+                   th:aria-invalid="${attrErrors != null and attrErrors.containsKey('multi')} ? 'true'">
+              <option value="false" th:text="#{projects.attributes.no}">No</option>
+              <option value="true" th:text="#{projects.attributes.yes}"
+                      th:selected="${attrForm != null and #bools.isTrue(attrForm.multi())}">Yes</option>
+            </select>
+            <p th:if="${attrErrors != null and attrErrors.containsKey('multi')}" id="attr-def-multi-error" class="field-error"
+               th:text="${attrErrors.get('multi')}">Not valid.</p>
+          </div>
+          <div class="form-field">
+            <label for="attr-def-main" th:text="#{attrs.mainLabel}">One main value</label>
+            <select id="attr-def-main" name="main"
+                   th:aria-invalid="${attrErrors != null and attrErrors.containsKey('main')} ? 'true'">
+              <option value="false" th:text="#{projects.attributes.no}">No</option>
+              <option value="true" th:text="#{projects.attributes.yes}"
+                      th:selected="${attrForm != null and #bools.isTrue(attrForm.main())}">Yes</option>
+            </select>
+            <p th:if="${attrErrors != null and attrErrors.containsKey('main')}" id="attr-def-main-error" class="field-error"
+               th:text="${attrErrors.get('main')}">Not valid.</p>
+          </div>
+          <div class="form-field">
+            <label for="attr-def-required" th:text="#{attrs.requiredLabel}">Required on a new project</label>
+            <select id="attr-def-required" name="required">
+              <option value="false" th:text="#{projects.attributes.no}">No</option>
+              <option value="true" th:text="#{projects.attributes.yes}"
+                      th:selected="${attrForm != null and #bools.isTrue(attrForm.required())}">Yes</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="attr-def-defaultValue" th:text="#{attrs.default}">Default</label>
+            <input id="attr-def-defaultValue" name="defaultValue" type="text" maxlength="200" autocomplete="off"
+                   th:value="${attrForm != null} ? ${attrForm.defaultValue()}"
+                   th:aria-invalid="${attrErrors != null and attrErrors.containsKey('defaultValue')} ? 'true'">
+            <p th:if="${attrErrors != null and attrErrors.containsKey('defaultValue')}" id="attr-def-defaultValue-error" class="field-error"
+               th:text="${attrErrors.get('defaultValue')}">Not valid.</p>
+          </div>
+          <div class="form-field">
+            <label for="attr-def-showWhen" th:text="#{attrs.showWhen}">Shown when</label>
+            <select id="attr-def-showWhen" name="showWhen"
+                   th:aria-invalid="${attrErrors != null and attrErrors.containsKey('showWhen')} ? 'true'">
+              <option value="" th:text="#{attrs.showWhen.always}">always</option>
+              <option th:each="f : ${flags}" th:value="${f.name()}" th:text="${f.name() + ' = Y'}"
+                      th:selected="${attrForm != null and attrForm.showWhen() == f.name()}">test_cases = Y</option>
+            </select>
+            <p th:if="${attrErrors != null and attrErrors.containsKey('showWhen')}" id="attr-def-showWhen-error" class="field-error"
+               th:text="${attrErrors.get('showWhen')}">Not valid.</p>
+          </div>
+          <div class="form-field">
+            <label for="attr-def-sortOrder" th:text="#{attrs.sort}">Order</label>
+            <input id="attr-def-sortOrder" name="sortOrder" type="number" min="0" max="100000"
+                   th:value="${attrForm != null} ? ${attrForm.sortOrder()}">
+          </div>
+          <div class="form-field">
+            <label for="attr-def-state" th:text="#{common.state}">State</label>
+            <select id="attr-def-state" name="state">
+              <option th:each="s : ${states}" th:value="${s.token()}" th:text="${@labels.codeState(s.token())}"
+                      th:selected="${attrForm != null and attrForm.state() == s.token()}">Active</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <span class="muted"></span>
+          <div class="modal-footer-actions">
+            <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
+            <button type="submit" th:text="#{attrs.submit}">Save</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </dialog>
+</main>
+<th:block th:replace="~{fragments :: footer}"></th:block>
+</body>
+</html>

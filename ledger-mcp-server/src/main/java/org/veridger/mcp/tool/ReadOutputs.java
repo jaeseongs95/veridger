@@ -270,7 +270,8 @@ public final class ReadOutputs {
             @JsonProperty("issues") long issues, @JsonProperty("specs") long specs,
             @JsonProperty("tasks") long tasks, @JsonProperty("criteria") long criteria,
             @JsonProperty("created_per_day") List<DayCount> createdPerDay,
-            @JsonProperty("readiness") ReadinessSummary readiness) {
+            @JsonProperty("readiness") ReadinessSummary readiness,
+            @JsonProperty("projects_by_kind") Map<String, Long> projectsByKind) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -278,7 +279,31 @@ public final class ReadOutputs {
             @JsonProperty("display_name") String displayName,
             @JsonProperty("title") String title,
             @JsonProperty("verification_required") boolean verificationRequired,
+            @JsonProperty("attributes") @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, List<String>> attributes,
+            @JsonProperty("tests_enabled") boolean testsEnabled, @JsonProperty("test_gate") boolean testGate,
             @JsonProperty("milestones") List<MilestoneSummary> milestones) {
+    }
+
+    /** One page of projects, with the definitions of the project attributes when they were asked for. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record ProjectItems(@JsonProperty("items") List<ProjectRow> items, @JsonProperty("truncated") boolean truncated,
+            @JsonProperty("next_cursor") String nextCursor,
+            @JsonProperty("attribute_defs") List<AttributeDef> attributeDefs) {
+
+        public ProjectItems {
+            items = items == null ? List.of() : List.copyOf(items);
+        }
+    }
+
+    /** The definition of a project attribute: what its values in {@code attributes} of a project mean. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record AttributeDef(@JsonProperty("name") String name, @JsonProperty("name_ko") String nameKo,
+            @JsonProperty("name_en") String nameEn, @JsonProperty("type") String type,
+            @JsonProperty("code_group") String codeGroup, @JsonProperty("multi") boolean multi,
+            @JsonProperty("main") boolean main, @JsonProperty("required") boolean required,
+            @JsonProperty("system") boolean system, @JsonProperty("max_count") int maxCount,
+            @JsonProperty("default") String defaultValue, @JsonProperty("show_when") String showWhen,
+            @JsonProperty("state") String state) {
     }
 
     /** A milestone that holds an issue, specification or task: its id (stable across renames) and its current name. */
@@ -305,7 +330,10 @@ public final class ReadOutputs {
             @JsonProperty("name_ko") String nameKo, @JsonProperty("name_en") String nameEn,
             @JsonProperty("description_ko") String descriptionKo,
             @JsonProperty("description_en") String descriptionEn, @JsonProperty("sort_order") int sortOrder,
-            @JsonProperty("state") String state, @JsonProperty("direction") String direction) {
+            @JsonProperty("state") String state, @JsonProperty("direction") String direction,
+            @JsonProperty("attributes") @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, String> attributes,
+            @JsonProperty("attribute_labels") @JsonInclude(JsonInclude.Include.NON_EMPTY)
+            Map<String, String> attributeLabels) {
     }
 
     public static <S, T> Items<T> page(Page<S> page, Function<S, T> view) {
@@ -462,7 +490,7 @@ public final class ReadOutputs {
         return new Stats(s.issuesByStatus(), s.issuesBySeverity(), s.specsByStatus(), s.tasksByState(),
                 s.criteriaByState(), s.issues(), s.specs(), s.tasks(), s.criteria(),
                 s.createdPerDay().stream().map(d -> new DayCount(d.day(), d.issues(), d.specs(), d.tasks())).toList(),
-                readiness(s.readiness()));
+                readiness(s.readiness()), s.projectsByKind());
     }
 
     private static ReadinessSummary readiness(StatsService.ReadinessSummary r) {
@@ -474,7 +502,7 @@ public final class ReadOutputs {
     public static ProjectRow projectRow(CatalogService.ProjectView p, List<CatalogService.MilestoneView> milestones) {
         String distinctTitle = Objects.equals(p.title(), p.displayName()) ? null : p.title();
         return new ProjectRow(p.id(), p.code(), p.displayName(), distinctTitle, p.verificationRequired(),
-                milestones == null ? null
+                p.attributes(), p.testsEnabled(), p.testGate(), milestones == null ? null
                 : milestones.stream().map(m -> new MilestoneSummary(m.milestoneId(), m.name(), m.sortOrder(),
                         m.description(), m.status(),
                         m.openIssues(), m.totalIssues(), m.openSpecs(), m.totalSpecs(), m.openTasks(),
@@ -487,7 +515,27 @@ public final class ReadOutputs {
     }
 
     public static CodeRow codeRow(CatalogService.CodeView c) {
+        Map<String, String> labels = new java.util.LinkedHashMap<>();
+        for (org.veridger.domain.rule.CodeAttributeSlot slot
+                : org.veridger.domain.rule.CodeGroup.valueOf(c.group()).attributeSlots()) {
+            labels.put(slot.column(), slot.nameEn() + " (" + slot.format().name() + ")");
+        }
         return new CodeRow(c.group(), c.code(), c.nameKo(), c.nameEn(), c.descriptionKo(), c.descriptionEn(),
-                c.sortOrder(), c.state().token(), c.direction().token());
+                c.sortOrder(), c.state().token(), c.direction().token(), c.attributes(), labels);
+    }
+
+    /** A page of projects, with the attribute definitions when {@code definitions} is not {@code null}. */
+    public static ProjectItems projects(CatalogService.ProjectCatalog catalog) {
+        return projects(catalog.page(), catalog.definitions());
+    }
+
+    public static ProjectItems projects(Page<CatalogService.ProjectListing> page,
+            List<org.veridger.domain.model.ProjectAttrDef> definitions) {
+        return new ProjectItems(page.items().stream().map(ReadOutputs::projectRow).toList(), page.truncated(),
+                page.nextCursor(), definitions == null ? null : definitions.stream()
+                        .map(d -> new AttributeDef(d.name(), d.nameKo(), d.nameEn(), d.type().name(),
+                                d.codeGroup() == null ? null : d.codeGroup().name(), d.multi(), d.main(), d.required(),
+                                d.system(), d.maxCount(), d.defaultValue(), d.showWhen(), d.state().name()))
+                        .toList());
     }
 }

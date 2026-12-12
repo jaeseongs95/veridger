@@ -190,10 +190,11 @@ class UsageTest {
     }
 
     @Test
-    @DisplayName("CLI-001 the usage text names the commands of the owner tool (changed by install, INS-029: token-generate follows secret-set and render-deploy ends the list; INS-044: prepare-host ends the list; PCS: seal-host is gone; SETUP: setup follows migrate and install-default ends the list; PCS: tls-issue and tls-renew are gone; PSK: passkey-code follows token-list; ATA: the three attachment commands follow grants; CVL: criterion-version-links follows setup)")
+    @DisplayName("CLI-001 the usage text names the commands of the owner tool (changed by install, INS-029: token-generate follows secret-set and render-deploy ends the list; INS-044: prepare-host ends the list; PCS: seal-host is gone; SETUP: setup follows migrate and install-default ends the list; PCS: tls-issue and tls-renew are gone; PSK: passkey-code follows token-list; ATA: the three attachment commands follow grants; CVL: criterion-version-links follows setup; PAT: project-attr-set follows project-add)")
     void theCommandSetIsTheOneOfThePlan() {
         assertThat(Stream.of(CliCommand.values()).map(CliCommand::cliName)).containsExactly("secret-set",
-                "token-generate", "driver-register", "migrate", "setup", "criterion-version-links", "passkey-code", "project-add", "code-set",
+                "token-generate", "driver-register", "migrate", "setup", "criterion-version-links", "passkey-code", "project-add", "project-attr-set",
+                "code-set",
                 "codes", "grant", "revoke", "grants", "host-key-register", "host-key-revoke", "host-key-list", "oauth-client-add", "oauth-client-list", "oauth-grant-list", "oauth-client-revoke", "oauth-grant-revoke", "oauth-key-retire", "attachments-check", "attachments-rekey", "attachments-key-create",
                 "attachments-prepare", "attachments-send", "attachments-upload", "attachments-download", "mcp-check", "render-deploy", "prepare-host", "install-default");
     }
@@ -214,6 +215,8 @@ class UsageTest {
                 Arguments.of(new String[] { "migrate", "extra" }, ErrorCode.TOO_MANY_ARGUMENTS),
                 Arguments.of(new String[] { "project-add", "e2e", "E2E" }, ErrorCode.MISSING_ARGUMENT),
                 Arguments.of(new String[] { "project-add", "e2e", "E2E", "title", "more" }, ErrorCode.TOO_MANY_ARGUMENTS),
+                Arguments.of(new String[] { "project-attr-set", "e2e" }, ErrorCode.MISSING_ARGUMENT),
+                Arguments.of(new String[] { "project-attr-set", "e2e", "kind" }, ErrorCode.INVALID_OPTION_VALUE),
                 Arguments.of(new String[] { "code-set", "ISSUE_CATEGORY", "BUG" }, ErrorCode.MISSING_ARGUMENT),
                 Arguments.of(new String[] { "code-set", "G", "C", "n", "d", "extra" }, ErrorCode.TOO_MANY_ARGUMENTS),
                 Arguments.of(new String[] { "code-set", "G", "C", "n", "--sort=abc" }, ErrorCode.INVALID_OPTION_VALUE),

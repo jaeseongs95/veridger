@@ -36,8 +36,9 @@
 | `setup` | `setup [--owner-account=<account>] [--app-account=<account>] [--stdin]` | 첫 설정입니다. `migrate`처럼 마이그레이션하고, 앱 계정이 스키마를 쓸 수 있는지 확인하며(쓸 수 없으면 종료 코드 `3`과 빠진 단계를 알림), 없는 시드 코드를 추가하고(있는 코드는 바꾸지 않음), 시드와 데이터베이스를 개수와 다이제스트로 대조합니다. 다시 실행해도 아무것도 바뀌지 않습니다 |
 | `criterion-version-links` | `criterion-version-links <action> [--project=<id>] [--source=<source>] [--backup-url=<jdbc-url>] [--backup-account=<account>] [--backup-schema=<schema>] [--owner-account=<account>] [--stdin] [--dry-run]` | 마일스톤 업그레이드가 옮기지 못한 12.x 출시 기준의 다른 버전 연결을 다룹니다. 동작 `list`는 각 연결과 그 버전이 된 마일스톤을 보여 주고 아무것도 바꾸지 않습니다. `restore`는 복원할 수 있는 연결을 읽기 전용 보관 표에 복원하며(기준 상세에 표시되고 마일스톤 준비도에는 영향이 없음) `--owner-account`가 필요합니다. `discard`는 남은 연결을 포기로 기록합니다. 복원하거나 포기한 연결마다 소유자 감사 기록 한 행(`CRIT_LINK_RESTORED`, `CRIT_LINK_DISCARDED`)을 남기고, 다시 실행하면 아무것도 쓰지 않습니다. `--source=history`(기본값)는 장부 이력을, `--source=backup`은 업그레이드 전 데이터베이스 사본을 읽기 전용 연결로 읽습니다(`--backup-account`의 비밀번호는 입력하거나 `--stdin`이면 소유자 계정 줄 다음 줄을 표준 입력에서 읽으며 저장하지 않음). `--dry-run`은 아무것도 쓰지 않습니다([다른 버전에 걸린 기준 연결 복원](operations.ko.md#다른-버전에-걸린-기준-연결-복원) 참조) |
 | `passkey-code` | `passkey-code [--remove-existing]` | 관리 웹에 소유자의 패스키를 등록하는 일회용 코드를 발급합니다(한 번만 보여 주고, 15분간 유효하며, 해시로만 저장합니다. 새 코드는 쓰지 않은 이전 코드를 끝냅니다). 패스키는 하나만 허용하므로 유효한 패스키가 있으면 코드를 발급하지 않습니다. `--remove-existing`은 유효한 패스키를 먼저 모두 닫고 코드를 발급합니다(패스키를 바꾸거나 잃은 경우) |
-| `project-add` | `project-add <id> <code> <title>` | 프로젝트를 추가합니다 |
-| `code-set` | `code-set <group> <code> <name-ko> [<description-ko>] [--name-en=<text>] [--description-en=<text>] [--sort=<n>] [--inactive] [--direction=<direction>]` | 공통코드를 추가하거나 수정합니다. `--direction`(`GIVEN` 또는 `CANONICAL`)은 `RELATION_KIND` 그룹용입니다(`ledger_link` 도구 참고) |
+| `project-add` | `project-add <id> <code> <title> [--attr=<name>=<value>[,<value>...]]...` | 프로젝트를 추가합니다. `--attr`마다 프로젝트 속성 하나를 설정하며(`--attr=kind=software,publishing --attr=test_cases=Y`), `kind`의 첫 값이 주 구분입니다 |
+| `project-attr-set` | `project-attr-set <id> <name>=<value>[,<value>...]...` | 프로젝트 속성을 설정합니다. 이름을 준 속성은 통째로 바뀌고, `<name>=`은 값을 지워 기본값으로 돌아가며, 나머지 속성은 그대로입니다. 행의 잠금 번호(`version`)가 오르고 `PROJECT_EDITED`에 `name=value`로 남습니다 |
+| `code-set` | `code-set <group> <code> <name-ko> [<description-ko>] [--name-en=<text>] [--description-en=<text>] [--sort=<n>] [--inactive] [--direction=<direction>] [--atrb01=<text> .. --atrb10=<text>]` | 공통코드를 추가하거나 수정합니다. `--direction`(`GIVEN` 또는 `CANONICAL`)은 `RELATION_KIND` 그룹용입니다(`ledger_link` 도구 참고). `--atrbNN`은 코드의 속성 열을 설정하고 `--atrbNN=`은 지웁니다. 그룹이 뜻을 정한 열은 그 형식이어야 합니다(`PROJECT_KIND`의 `atrb01`은 `Y` 또는 `N`: 그 구분의 프로젝트에 테스트 케이스를 제안할지) |
 | `codes` | `codes [<group>]` | 공통코드를 나열합니다 |
 | `grant` | `grant <author> <project> <scope>... [--note=<text>] [--expires=<ISO-8601 with Z or an offset>]` | 작성자(`<vendor>:<session-id>`)에게 프로젝트의 범위를 바로 부여합니다 |
 | `revoke` | `revoke <author> [<project> [<scope>]]` | 유효한 부여를 회수합니다 |
@@ -69,6 +70,7 @@
 
 개요는 검증 대기와 차단된 작업을 보여주고, 선택한 프로젝트의 마일스톤별 출시 기준 진행률을 표시합니다.
 목록에서 검색 결과의 총건수와 현재 쪽에 표시된 건수를 확인할 수 있습니다. 프로젝트명과 설명은 한 화면에서 함께 수정합니다.
+프로젝트에는 속성이 있고, 프로젝트 생성·수정 화면에서 보고 설정합니다. 시스템 속성은 `kind`(`PROJECT_KIND` 코드, 여러 값, 주 구분 하나), `test_cases`(원장이 프로젝트의 테스트 결과를 남길지, 기본 `N`), `test_gate`(결과가 없으면 완료를 막을지, 기본 `Y`, `test_cases`가 켜졌을 때만 보임)이고, 소유자는 **프로젝트 속성** 화면(`/project-attributes`, 프로젝트 화면에서 연결)에서 속성을 더할 수 있습니다. 정의는 지우지 않고 더 쓰지 않으면 `INACTIVE`로 두며, 형식과 코드 그룹은 값을 가진 프로젝트가 없을 때만 바꿀 수 있습니다. 코드의 `atrb01`이 `Y`인 구분을 고르면 테스트 케이스를 켜도록 제안합니다. 공통코드 화면에서는 코드마다 속성 열 `atrb01`~`atrb10`을 그룹이 정한 이름과 함께 보고 고칩니다.
 이슈·명세·작업·출시 기준·이력에서 연결된 마일스톤을 확인하고 마일스톤으로 검색할 수 있습니다. 이력은 대상에 현재 연결된 마일스톤을 표시하며, 관찰 사례와 같은 관련 기록은 상위 항목의 마일스톤을 따릅니다.
 **마일스톤** 화면에서 마일스톤을 `ACTIVE`, `CLOSED`, `ARCHIVED` 상태로 전환하고 복원할 수 있으며, 종료·보관 시에도 연결된 기준과 관계, 변경 이력은 보존됩니다.
 세션 권한의 검색 조건은 여러 권한을 선택할 수 있고, 선택한 권한을 하나라도 가진 세션을 표시합니다.

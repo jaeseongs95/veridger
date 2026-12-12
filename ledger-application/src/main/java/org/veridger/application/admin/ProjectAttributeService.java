@@ -1,0 +1,287 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application.admin;
+
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import org.veridger.application.write.Rows;
+import org.veridger.database.repository.CommonCodeRepository;
+import org.veridger.database.repository.ProjectAttrRepository;
+import org.veridger.database.repository.ProjectRepository;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.LookupException;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.model.CodeCatalog;
+import org.veridger.domain.model.Project;
+import org.veridger.domain.model.ProjectAttrDef;
+import org.veridger.domain.model.ProjectAttrInput;
+import org.veridger.domain.model.ProjectAttrValue;
+import org.veridger.domain.model.ProjectAttributes;
+import org.veridger.domain.rule.AttributeFormat;
+import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.rule.OwnerAction;
+import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.ProjectId;
+import org.veridger.domain.value.Tokens;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * The attributes of projects: their definitions and the values of each project. Only the owner writes them (the admin web and
+ * the CLI; no MCP tool does). A change of the values of a project raises its version and is recorded in the audit trail of the
+ * owner as {@link OwnerAction#PROJECT_EDITED} with {@code name=value}; a change of a definition is recorded as
+ * {@link OwnerAction#PROJECT_ATTR_DEF}. A call that changes nothing writes nothing.
+ */
+@Service
+@Transactional
+public class ProjectAttributeService {
+
+    /**
+     * A definition to add or change. The English name falls back to the Korean one, the type to TEXT, the state to ACTIVE, the
+     * maximum to 1 (10 for a multi-valued attribute). A system attribute keeps its type, code group and number of values.
+     */
+    public record DefinitionCommand(String name, String nameKo, String nameEn, String type, String codeGroup,
+            Boolean multi, Boolean main, Boolean required, Integer maxCount, String defaultValue, String showWhen,
+            Integer sortOrder, String state, Long version) {
+    }
+
+    /** The values that a change would store: the rows by attribute and the {@code name=value} texts for the audit row. */
+    public record ValuesPlan(String projectId, Map<String, List<ProjectAttrValue>> rows, List<String> details) {
+
+        public boolean changes() {
+            return !rows.isEmpty();
+        }
+    }
+
+    private static final int DEFAULT_MULTI_MAX = 10;
+    private static final int DEFAULT_SORT_ORDER = 100;
+
+    private final ProjectAttrRepository attrs;
+    private final ProjectRepository projects;
+    private final CommonCodeRepository codes;
+    private final OwnerAuditWriter audit;
+    private final Clock clock;
+
+    public ProjectAttributeService(ProjectAttrRepository attrs, ProjectRepository projects, CommonCodeRepository codes,
+            OwnerAuditWriter audit, Clock clock) {
+        this.attrs = attrs;
+        this.projects = projects;
+        this.codes = codes;
+        this.audit = audit;
+        this.clock = clock;
+    }
+
+    /** Every definition, in the order of display. */
+    @Transactional(readOnly = true)
+    public List<ProjectAttrDef> definitions() {
+        return attrs.definitions();
+    }
+
+    /** The attributes in effect of one project. */
+    @Transactional(readOnly = true)
+    public ProjectAttributes of(String projectId) {
+        ProjectId id = ProjectId.of(projectId);
+        return new ProjectAttributes(id.value(), attrs.definitions(), attrs.values(id.value()));
+    }
+
+    /** The attributes in effect of every project, by project id; a project without stored values has the defaults. */
+    @Transactional(readOnly = true)
+    public Map<String, ProjectAttributes> all(List<String> projectIds) {
+        List<ProjectAttrDef> definitions = attrs.definitions();
+        Map<String, List<ProjectAttrValue>> stored = attrs.allValues();
+        Map<String, ProjectAttributes> all = new LinkedHashMap<>();
+        for (String projectId : projectIds) {
+            all.put(projectId, new ProjectAttributes(projectId, definitions, stored.getOrDefault(projectId, List.of())));
+        }
+        return all;
+    }
+
+    /**
+     * Sets the values of some attributes of a project, each attribute replaced as a whole (an input without values clears it, so
+     * the default is in effect again). Raises the version of the project, but only while it still has {@code version} (the
+     * version now when {@code null}), and records the change in the audit trail of the owner.
+     *
+     * @throws ConflictException CONCURRENT_MODIFICATION when the project changed after {@code version} was read
+     */
+    public boolean set(String projectId, List<ProjectAttrInput> inputs, Long version, OwnerIdentity actor) {
+        Project project = projects.findById(ProjectId.of(projectId))
+                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("project", projectId)));
+        ValuesPlan plan = plan(project.id().value(), inputs, false);
+        if (!plan.changes()) {
+            return false;
+        }
+        long expected = version != null ? version : project.version();
+        if (!projects.touch(project.id(), expected)) {
+            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", project.id().value()));
+        }
+        write(plan);
+        audit.record(actor, OwnerAction.PROJECT_EDITED, project.id().value(), String.join(", ", plan.details()));
+        return true;
+    }
+
+    /**
+     * Checks the inputs against the definitions and the values that the project holds, and works out what would change. A new
+     * project ({@code adding}) must give every required attribute; an attribute that is given twice, unknown or retired is
+     * refused. Nothing is written.
+     */
+    @Transactional(readOnly = true)
+    public ValuesPlan plan(String projectId, List<ProjectAttrInput> inputs, boolean adding) {
+        Map<String, ProjectAttrDef> definitions = new LinkedHashMap<>();
+        for (ProjectAttrDef def : attrs.definitions()) {
+            definitions.put(def.name(), def);
+        }
+        List<ProjectAttrValue> current = adding ? List.of() : attrs.values(projectId);
+        Map<String, List<ProjectAttrValue>> rows = new LinkedHashMap<>();
+        List<String> details = new ArrayList<>();
+        java.util.Set<String> given = new java.util.HashSet<>();
+        for (ProjectAttrInput input : inputs == null ? List.<ProjectAttrInput>of() : inputs) {
+            String field = "attributes." + input.attr();
+            if (!given.add(input.attr())) {
+                throw ValidationException.invalid("attributes", ValidationReason.LISTED_TWICE, input.attr());
+            }
+            ProjectAttrDef def = definitions.get(input.attr());
+            if (def == null || !def.active()) {
+                throw ValidationException.invalid(field, ValidationReason.UNKNOWN_VALUE, input.attr());
+            }
+            CodeCatalog catalog = def.codeGroup() == null ? null : codes.catalog(def.codeGroup());
+            List<ProjectAttrValue> held = current.stream().filter(row -> Objects.equals(row.attr(), def.name())).toList();
+            List<ProjectAttrValue> next = input.rows(def, catalog, held);
+            if (!sameRows(held, next)) {
+                rows.put(def.name(), next);
+                details.add(def.name() + "=" + display(next));
+            }
+        }
+        if (adding) {
+            for (ProjectAttrDef def : definitions.values()) {
+                if (def.active() && def.required() && def.defaultValue() == null && !given.contains(def.name())) {
+                    throw ValidationException.invalid("attributes." + def.name(), ValidationReason.REQUIRED);
+                }
+            }
+        }
+        return new ValuesPlan(projectId, rows, details);
+    }
+
+    /** Stores the rows of a plan (in the transaction of the caller, which also raised the version of the project). */
+    public void write(ValuesPlan plan) {
+        for (Map.Entry<String, List<ProjectAttrValue>> entry : plan.rows().entrySet()) {
+            attrs.replace(plan.projectId(), entry.getKey(), entry.getValue(), AuthorId.OWNER, clock.instant());
+        }
+    }
+
+    /**
+     * Adds a definition or changes the one of that name. A change is conditional on {@code version} (the version now when
+     * {@code null}). A system attribute keeps its type, code group and number of values; a definition that projects hold values
+     * of keeps its type and code group too.
+     *
+     * @throws ValidationException SYSTEM_ATTRIBUTE when a change would alter the form of a system attribute
+     * @throws ConflictException VERSION_CONFLICT when the definition changed after it was read; DUPLICATE_KEY when another call
+     *         added it at the same moment
+     */
+    public ProjectAttrDef define(DefinitionCommand command, OwnerIdentity actor) {
+        String name = ProjectAttrDef.checkedName("attr_name", command.name());
+        Optional<ProjectAttrDef> existing = attrs.findDefinition(name);
+        if (existing.isEmpty()) {
+            ProjectAttrDef created = build(command, name, null);
+            requireShowWhen(created);
+            try {
+                attrs.insertDefinition(created);
+            } catch (DuplicateKeyException duplicate) {
+                throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("project attribute " + name), duplicate);
+            }
+            audit.record(actor, OwnerAction.PROJECT_ATTR_DEF, name, "added " + describe(created));
+            return created;
+        }
+        ProjectAttrDef current = existing.orElseThrow();
+        ProjectAttrDef wanted = build(command, name, current);
+        if (Objects.equals(wanted, current)) {
+            return current;
+        }
+        if (current.system() && !current.sameForm(wanted)) {
+            throw ValidationException.invalid("attr_name", ValidationReason.SYSTEM_ATTRIBUTE);
+        }
+        if ((current.type() != wanted.type() || current.codeGroup() != wanted.codeGroup()
+                || (current.multi() && !wanted.multi())) && attrs.inUse(name)) {
+            throw ValidationException.invalid("val_type", ValidationReason.EXISTS_ONLY_FOR, "unused attribute");
+        }
+        requireShowWhen(wanted);
+        long expected = command.version() != null ? command.version() : current.version();
+        if (!attrs.updateDefinition(wanted, expected)) {
+            long now = attrs.findDefinition(name).map(ProjectAttrDef::version).orElse(-1L);
+            throw Rows.versionConflict("project_attr_def", name, expected, now);
+        }
+        audit.record(actor, OwnerAction.PROJECT_ATTR_DEF, name, "changed " + describe(wanted));
+        return attrs.findDefinition(name).orElseThrow();
+    }
+
+    private ProjectAttrDef build(DefinitionCommand command, String name, ProjectAttrDef current) {
+        AttributeFormat type = command.type() == null || command.type().isBlank()
+                ? (current != null ? current.type() : AttributeFormat.TEXT)
+                : Tokens.parse("val_type", command.type(), AttributeFormat.values());
+        CodeGroup group = type != AttributeFormat.CODE ? null
+                : command.codeGroup() == null || command.codeGroup().isBlank()
+                        ? (current != null ? current.codeGroup() : null)
+                        : Tokens.parse("code_group", command.codeGroup(), CodeGroup.values());
+        boolean multi = command.multi() != null ? command.multi() : current != null && current.multi();
+        boolean main = command.main() != null ? command.main() : current != null && current.main();
+        boolean required = command.required() != null ? command.required() : current != null && current.required();
+        int maxCount = command.maxCount() != null ? command.maxCount()
+                : current != null && current.multi() == multi ? current.maxCount() : multi ? DEFAULT_MULTI_MAX : 1;
+        int sort = command.sortOrder() != null ? command.sortOrder()
+                : current != null ? current.sortOrder() : DEFAULT_SORT_ORDER;
+        CodeState state = command.state() == null || command.state().isBlank()
+                ? (current != null ? current.state() : CodeState.ACTIVE)
+                : Tokens.parse("state", command.state(), CodeState.values());
+        String nameKo = command.nameKo() != null ? command.nameKo() : current != null ? current.nameKo() : null;
+        String nameEn = command.nameEn() != null ? command.nameEn() : current != null ? current.nameEn() : null;
+        String defaultValue = command.defaultValue() != null ? command.defaultValue()
+                : current != null ? current.defaultValue() : null;
+        String showWhen = command.showWhen() != null ? command.showWhen() : current != null ? current.showWhen() : null;
+        return ProjectAttrDef.of(name, nameKo, nameEn, type, group, multi, main, required,
+                current != null && current.system(), maxCount, defaultValue, showWhen, sort, state,
+                current != null ? current.version() : 0L, current != null ? current.createdBy() : AuthorId.OWNER,
+                current != null ? current.createdAt() : clock.instant());
+    }
+
+    /** {@code show_when} names an existing FLAG attribute. */
+    private void requireShowWhen(ProjectAttrDef def) {
+        if (def.showWhen() == null) {
+            return;
+        }
+        Optional<ProjectAttrDef> flag = attrs.findDefinition(def.showWhen());
+        if (flag.isEmpty() || flag.orElseThrow().type() != AttributeFormat.FLAG) {
+            throw ValidationException.invalid("show_when", ValidationReason.UNKNOWN_VALUE, def.showWhen());
+        }
+    }
+
+    private static boolean sameRows(List<ProjectAttrValue> held, List<ProjectAttrValue> next) {
+        return held.size() == next.size() && Objects.equals(new java.util.HashSet<>(held), new java.util.HashSet<>(next));
+    }
+
+    private static String display(List<ProjectAttrValue> rows) {
+        if (rows.isEmpty()) {
+            return "";
+        }
+        List<String> values = new ArrayList<>();
+        for (ProjectAttrValue row : rows.stream().sorted((a, b) -> Boolean.compare(b.main(), a.main())).toList()) {
+            values.add(row.display());
+        }
+        return String.join(",", values);
+    }
+
+    private static String describe(ProjectAttrDef def) {
+        return "type=" + def.type().name() + (def.codeGroup() == null ? "" : ", code_group=" + def.codeGroup().name())
+                + ", multi=" + def.multi() + ", required=" + def.required() + ", state=" + def.state().name()
+                + (Objects.toString(def.defaultValue(), "").isEmpty() ? "" : ", default=" + def.defaultValue());
+    }
+}

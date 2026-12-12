@@ -15,12 +15,22 @@ import org.veridger.domain.value.TextRule;
  * One entry of an extensible code list. The key (group and code) never changes and entries are never deleted;
  * an entry is retired by setting its state to INACTIVE. English text falls back to the Korean text. The direction is
  * what a relation of a RELATION_KIND code keeps of its two ends ({@link CodeDirection}); a code of another group has no
- * relation and is {@link CodeDirection#CANONICAL}, which is also what a missing direction means.
+ * relation and is {@link CodeDirection#CANONICAL}, which is also what a missing direction means. The attributes
+ * ({@code atrb01} .. {@code atrb10}) describe the code itself; the group declares what some of them mean.
  */
 public record CommonCode(CodeGroup group, CodeValue code, String nameKo, String nameEn, String descriptionKo,
-        String descriptionEn, int sortOrder, CodeState state, CodeDirection direction, ActorId createdBy) {
+        String descriptionEn, int sortOrder, CodeState state, CodeDirection direction, ActorId createdBy,
+        CodeAttributes attributes) {
+
+    /** A code without attribute values. */
+    public CommonCode(CodeGroup group, CodeValue code, String nameKo, String nameEn, String descriptionKo,
+            String descriptionEn, int sortOrder, CodeState state, CodeDirection direction, ActorId createdBy) {
+        this(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, direction, createdBy,
+                CodeAttributes.NONE);
+    }
 
     public CommonCode {
+        attributes = attributes == null ? CodeAttributes.NONE : attributes;
         nameKo = TextRule.CODE_NAME.required(nameKo);
         nameEn = nameEn == null || nameEn.isBlank() ? nameKo : TextRule.CODE_NAME.required(nameEn);
         descriptionKo = TextRule.CODE_DESCRIPTION.optional(descriptionKo);

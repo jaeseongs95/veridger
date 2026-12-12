@@ -16,6 +16,7 @@ public enum CliCommand implements CommandName {
     CRITERION_VERSION_LINKS("criterion-version-links"),
     PASSKEY_CODE("passkey-code"),
     PROJECT_ADD("project-add"),
+    PROJECT_ATTR_SET("project-attr-set"),
     CODE_SET("code-set"),
     CODES("codes"),
     GRANT("grant"),

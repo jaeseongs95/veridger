@@ -131,7 +131,11 @@ public enum ValidationReason {
     /** A duration string that is not a positive integer with unit s, m, h, or d (e.g. 15m, 6h, 30d). */
     MUST_BE_DURATION,
     /** {0} = the field or value this value must strictly exceed. */
-    MUST_EXCEED;
+    MUST_EXCEED,
+    /** Not a calendar date {@code YYYY-MM-DD}. */
+    NOT_A_DATE,
+    /** A system attribute that the program reads: its definition cannot be removed or change its form. */
+    SYSTEM_ATTRIBUTE;
 
     private static final String PREFIX = "reason.";
 

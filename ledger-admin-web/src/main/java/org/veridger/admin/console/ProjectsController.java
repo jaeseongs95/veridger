@@ -47,7 +47,7 @@ public class ProjectsController {
     @PostMapping("/projects")
     String add(@ModelAttribute ProjectCommand command, OwnerIdentity actor, HttpServletRequest request,
             RedirectAttributes flash) {
-        screens.add(command, actor, pages.failure(request, "projects", ADD_INPUTS));
+        screens.add(command, request.getParameterMap(), actor, pages.failure(request, "projects", ADD_INPUTS));
         flash.addFlashAttribute("flashKey", "flash.projectAdded");
         return "redirect:/projects";
     }
@@ -63,7 +63,7 @@ public class ProjectsController {
     @PostMapping("/projects/edit")
     String edit(@ModelAttribute EditCommand command, OwnerIdentity actor, HttpServletRequest request,
             RedirectAttributes flash) {
-        screens.edit(command, actor, pages.failure(request, "projects", EDIT_INPUTS));
+        screens.edit(command, request.getParameterMap(), actor, pages.failure(request, "projects", EDIT_INPUTS));
         flash.addFlashAttribute("flashKey", "flash.projectEdited");
         return "redirect:/projects";
     }

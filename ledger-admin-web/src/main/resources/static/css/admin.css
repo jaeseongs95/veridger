@@ -5245,3 +5245,32 @@ main.narrow.oauth-consent-page {
   font-size: 0.8rem;
   line-height: 1.4;
 }
+
+/* ==========================================================================
+   Project and code attributes
+   ========================================================================== */
+
+.project-attributes-cell,
+.cell-attributes {
+  min-width: 10rem;
+}
+
+.project-attr {
+  display: inline-flex;
+  gap: 4px;
+  margin-right: var(--space-2);
+}
+
+.project-attributes .attr-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.project-attributes [data-attr-name][hidden],
+[data-code-slot] [hidden] {
+  display: none;
+}

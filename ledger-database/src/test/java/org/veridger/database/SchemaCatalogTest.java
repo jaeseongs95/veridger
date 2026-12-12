@@ -53,7 +53,7 @@ class SchemaCatalogTest {
             "admin_session_policy", "admin_session_family", "admin_session_token",
             "oauth_signing_key", "oauth_client", "oauth_auth_code", "oauth_token_family", "oauth_refresh_token", "oauth_token_policy",
             "verification", "verification_target", "verification_item", "verification_evidence", "verification_retraction",
-            "verification_waiver", "criterion_version_link");
+            "verification_waiver", "criterion_version_link", "project_attr_def", "project_attr");
 
     /** The timestamp columns of the schema, exactly as the catalogue lists them (SCH-018). */
     static final Set<String> TIMESTAMP_COLUMNS = Set.of("issue.created_at", "issue.updated_at", "spec.created_at",
@@ -65,6 +65,7 @@ class SchemaCatalogTest {
             "session_token.issued_at", "session_token.expires_at", "session_token.revoked_at",
             "session_token.last_used_at", "host_key.registered_at", "host_key.revoked_at", "owner_audit.occurred_at", "history.occurred_at",
             "request_receipt.created_at", "schema_history.applied_at", "owner_passkey.registered_at",
+            "project_attr_def.created_at", "project_attr.created_at",
             "owner_passkey_counter.updated_at", "owner_passkey_revocation.revoked_at", "owner_passkey_code.issued_at",
             "owner_passkey_code.expires_at", "owner_passkey_code.used_at", "upload_staging.expires_at",
             "upload_staging.created_at", "upload_staging.updated_at", "attachment.created_at",
@@ -342,7 +343,9 @@ class SchemaCatalogTest {
         assertThat(jdbc.sql("SELECT COUNT(*) FROM common_code WHERE code_group = 'ISSUE_CATEGORY'")
                 .query(Integer.class).single()).isZero();
         assertThat(jdbc.sql("SELECT DISTINCT code_group FROM common_code").query(String.class).list())
-                .containsExactlyInAnyOrder("ISSUE_SEVERITY", "DELIVERABLE_KIND", "RELATION_KIND");
+                .containsExactlyInAnyOrder("ISSUE_SEVERITY", "DELIVERABLE_KIND", "RELATION_KIND", "PROJECT_KIND");
+        assertThat(jdbc.sql("SELECT code FROM common_code WHERE code_group = 'PROJECT_KIND' AND atrb01 = 'Y'")
+                .query(String.class).list()).containsExactly("software");
     }
 
     /** SCH-035: V4 adds the direction to every code; only caused_by and blocks of the seed are GIVEN. */

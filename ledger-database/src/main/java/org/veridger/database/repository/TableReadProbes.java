@@ -19,6 +19,8 @@ final class TableReadProbes {
             Map.entry("milestone_item", "SELECT COUNT(*) FROM milestone_item WHERE 1 = 0"),
             Map.entry("common_code", "SELECT COUNT(*) FROM common_code WHERE 1 = 0"),
             Map.entry("code_revision", "SELECT COUNT(*) FROM code_revision WHERE 1 = 0"),
+            Map.entry("project_attr_def", "SELECT COUNT(*) FROM project_attr_def WHERE 1 = 0"),
+            Map.entry("project_attr", "SELECT COUNT(*) FROM project_attr WHERE 1 = 0"),
             Map.entry("id_counter", "SELECT COUNT(*) FROM id_counter WHERE 1 = 0"),
             Map.entry("task", "SELECT COUNT(*) FROM task WHERE 1 = 0"),
             Map.entry("spec", "SELECT COUNT(*) FROM spec WHERE 1 = 0"),

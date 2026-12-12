@@ -328,6 +328,58 @@
 </section>
 
 <!-- an instant: UTC in the markup (ISO-8601 with Z), shown in the zone of the browser by the script -->
+<!-- The attribute fields of the project add and edit forms: one per active definition (prefix keeps the ids of the two forms apart) -->
+<fieldset th:fragment="projectAttributes(prefix, fields, typed, typedMain)" th:if="${!#lists.isEmpty(fields)}"
+          class="form-field form-field-full project-attributes" data-project-attributes>
+  <legend th:text="#{projects.attributes}">Attributes</legend>
+  <div th:each="f : ${fields}" class="form-field project-attribute"
+       th:with="name=${f.name()},fieldId=${prefix + 'attr-' + name},values=${f.initial(typed)}"
+       th:attr="data-attr-name=${name},data-attr-control=${f.control()},data-show-when=${f.def().showWhen()},data-attr-default=${f.def().defaultValue()}">
+    <input type="hidden" name="attr_names" th:value="${name}">
+    <th:block th:if="${f.control() == 'checkboxes'}">
+      <fieldset class="attr-choices">
+        <legend th:text="${f.def().nameKo()}">Kind</legend>
+        <label th:each="c : ${f.codes()}" class="checkbox-label">
+          <input type="checkbox" th:name="${'attr_' + name}" th:value="${c.code().value()}"
+                 th:checked="${values.contains(c.code().value())}"
+                 th:attr="data-suggest-tests=${f.suggestTests().contains(c.code().value())}">
+          <span th:text="${c.nameKo()}">Software</span>
+        </label>
+      </fieldset>
+      <th:block th:if="${f.def().main()}">
+        <label th:for="${fieldId + '-main'}" th:text="#{projects.attributes.main}">Main</label>
+        <select th:id="${fieldId + '-main'}" th:name="${'attrmain_' + name}" data-attr-main>
+          <option value="" th:text="#{projects.attributes.mainFirst}">The first one checked</option>
+          <option th:each="c : ${f.codes()}" th:value="${c.code().value()}" th:text="${c.nameKo()}"
+                  th:selected="${typedMain != null and typedMain.get(name) == c.code().value()}">Software</option>
+        </select>
+      </th:block>
+    </th:block>
+    <th:block th:if="${f.control() == 'select'}">
+      <label th:for="${fieldId}" th:text="${f.def().nameKo()}">Attribute</label>
+      <select th:id="${fieldId}" th:name="${'attr_' + name}">
+        <option value="" th:text="#{projects.attributes.none}">None</option>
+        <option th:each="c : ${f.codes()}" th:value="${c.code().value()}" th:text="${c.nameKo()}"
+                th:selected="${values.contains(c.code().value())}">Code</option>
+      </select>
+    </th:block>
+    <th:block th:if="${f.control() == 'flag'}">
+      <label th:for="${fieldId}" th:text="${f.def().nameKo()}">Flag</label>
+      <select th:id="${fieldId}" th:name="${'attr_' + name}" data-attr-flag>
+        <option value="Y" th:selected="${values.contains('Y')}" th:text="#{projects.attributes.yes}">Yes</option>
+        <option value="N" th:selected="${!values.contains('Y')}" th:text="#{projects.attributes.no}">No</option>
+      </select>
+    </th:block>
+    <th:block th:if="${f.control() == 'number' or f.control() == 'date' or f.control() == 'text'}">
+      <label th:for="${fieldId}" th:text="${f.def().nameKo()}">Text</label>
+      <input th:id="${fieldId}" th:name="${'attr_' + name}"
+             th:type="${f.control()}" th:value="${values.isEmpty() ? '' : values.get(0)}"
+             th:attr="maxlength=${f.control() == 'text' ? 1000 : null}" autocomplete="off">
+    </th:block>
+  </div>
+  <p class="hint" th:text="#{projects.attributes.hint}">Turn test cases on to manage test results of the project.</p>
+</fieldset>
+
 <time th:fragment="time(instant)" th:if="${instant != null}" th:attr="datetime=${instant}" th:text="${instant}">2026-01-01T00:00:00Z</time>
 
 <!-- a link for an evidence address: only http and https become links, anything else stays plain text -->

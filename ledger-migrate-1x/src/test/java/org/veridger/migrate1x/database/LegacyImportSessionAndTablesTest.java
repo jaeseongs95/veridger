@@ -39,6 +39,7 @@ class LegacyImportSessionAndTablesTest {
             "id_counter",
             "code_revision",
             "common_code",
+            "project_attr_def",
             "owner_audit",
             "driver_audit_key",
             "admin_session_policy",

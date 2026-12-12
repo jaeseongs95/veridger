@@ -15,10 +15,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.StatsQueryRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CommonCode;
+import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.IssueStatus;
@@ -59,10 +61,26 @@ public class StatsService {
             long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification) {
     }
 
+    /** The key of {@link Stats#projectsByKind()} that counts the projects without a main kind. */
+    public static final String UNSPECIFIED_KIND = "unspecified";
+
+    /**
+     * The counts; {@code projectsByKind} is given only for the whole ledger (no project named): the projects by their main kind,
+     * each project once, and under {@link #UNSPECIFIED_KIND} the projects without a main kind.
+     */
     public record Stats(long issues, long specs, long tasks, long criteria,
             Map<String, Long> issuesByStatus, Map<String, Long> issuesBySeverity,
             Map<String, Long> specsByStatus, Map<String, Long> tasksByState,
-            Map<String, Long> criteriaByState, List<DayCount> createdPerDay, ReadinessSummary readiness) {
+            Map<String, Long> criteriaByState, List<DayCount> createdPerDay, ReadinessSummary readiness,
+            Map<String, Long> projectsByKind) {
+
+        public Stats(long issues, long specs, long tasks, long criteria,
+                Map<String, Long> issuesByStatus, Map<String, Long> issuesBySeverity,
+                Map<String, Long> specsByStatus, Map<String, Long> tasksByState,
+                Map<String, Long> criteriaByState, List<DayCount> createdPerDay, ReadinessSummary readiness) {
+            this(issues, specs, tasks, criteria, issuesByStatus, issuesBySeverity, specsByStatus, tasksByState,
+                    criteriaByState, createdPerDay, readiness, null);
+        }
 
         public Stats(long issues, long specs, long tasks, long criteria,
                 Map<String, Long> issuesByStatus, Map<String, Long> issuesBySeverity,
@@ -76,16 +94,23 @@ public class StatsService {
     private final StatsQueryRepository queries;
     private final CommonCodeRepository codes;
     private final MilestoneRepository milestones;
+    private final ProjectAttrRepository attributes;
 
     public StatsService(StatsQueryRepository queries, CommonCodeRepository codes) {
-        this(queries, codes, null);
+        this(queries, codes, null, null);
+    }
+
+    public StatsService(StatsQueryRepository queries, CommonCodeRepository codes, MilestoneRepository milestones) {
+        this(queries, codes, milestones, null);
     }
 
     @Autowired
-    public StatsService(StatsQueryRepository queries, CommonCodeRepository codes, MilestoneRepository milestones) {
+    public StatsService(StatsQueryRepository queries, CommonCodeRepository codes, MilestoneRepository milestones,
+            ProjectAttrRepository attributes) {
         this.queries = queries;
         this.codes = codes;
         this.milestones = milestones;
+        this.attributes = attributes;
     }
 
     public Stats stats(StatsQuery q) {
@@ -139,7 +164,27 @@ public class StatsService {
                 tasksByState,
                 criteriaByState,
                 perDay,
-                readiness);
+                readiness,
+                project == null ? projectsByKind() : null);
+    }
+
+    /** The projects by their main kind, the active kinds in their order first (0 when none), then {@link #UNSPECIFIED_KIND}. */
+    private Map<String, Long> projectsByKind() {
+        if (attributes == null) {
+            return null;
+        }
+        Map<String, Long> counted = attributes.countByMainCode(ProjectAttrDef.KIND);
+        Map<String, Long> byKind = new LinkedHashMap<>();
+        for (CommonCode code : codes.catalog(CodeGroup.PROJECT_KIND).entries()) {
+            byKind.put(code.code().value(), 0L);
+        }
+        counted.forEach((code, n) -> {
+            if (code != null) {
+                byKind.put(code, n);
+            }
+        });
+        byKind.put(UNSPECIFIED_KIND, counted.getOrDefault(null, 0L));
+        return byKind;
     }
 
     /** Lightweight single-table issue count for a project (or the whole ledger when blank/null). */

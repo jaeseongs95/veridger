@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.domain.model;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import org.veridger.domain.rule.AttributeFormat;
+
+/**
+ * The attributes of one project as they are in effect: the stored values of each definition, or its default value when the
+ * project stores none. This is what the program reads to decide whether the project has test cases ({@link #testsEnabled()}) and
+ * whether the test gate is on ({@link #testGate()}).
+ */
+public record ProjectAttributes(String projectId, List<ProjectAttrDef> definitions, List<ProjectAttrValue> stored) {
+
+    public ProjectAttributes {
+        definitions = List.copyOf(definitions);
+        stored = List.copyOf(stored);
+    }
+
+    /** The stored values of one attribute, in stored order (the main code first). */
+    public List<ProjectAttrValue> storedOf(String attr) {
+        List<ProjectAttrValue> rows = new ArrayList<>();
+        for (ProjectAttrValue row : stored) {
+            if (Objects.equals(row.attr(), attr)) {
+                rows.add(row);
+            }
+        }
+        rows.sort((a, b) -> Boolean.compare(b.main(), a.main()));
+        return Collections.unmodifiableList(rows);
+    }
+
+    /** The definition of an attribute, whatever its state. */
+    public Optional<ProjectAttrDef> definition(String attr) {
+        return definitions.stream().filter(d -> Objects.equals(d.name(), attr)).findFirst();
+    }
+
+    /** The value of a single-valued attribute in effect: the stored value, else the default of the definition, else none. */
+    public Optional<String> value(String attr) {
+        List<ProjectAttrValue> rows = storedOf(attr);
+        if (!rows.isEmpty()) {
+            return Optional.ofNullable(rows.getFirst().display());
+        }
+        return definition(attr).map(ProjectAttrDef::defaultValue);
+    }
+
+    /** Whether a flag attribute is on ({@code Y}) in effect. */
+    public boolean flag(String attr) {
+        return value(attr).map(AttributeFormat.YES::equals).orElse(false);
+    }
+
+    /** Whether the project manages test cases: the attribute {@code test_cases} is on. */
+    public boolean testsEnabled() {
+        return flag(ProjectAttrDef.TEST_CASES);
+    }
+
+    /** Whether the test gate holds completions and milestone closes: test cases are on and {@code test_gate} is on. */
+    public boolean testGate() {
+        return testsEnabled() && flag(ProjectAttrDef.TEST_GATE);
+    }
+
+    /** The main code of a code attribute, when it has one. */
+    public Optional<String> mainCode(String attr) {
+        return storedOf(attr).stream().filter(ProjectAttrValue::main).map(ProjectAttrValue::display).findFirst();
+    }
+
+    /**
+     * The values in effect by attribute name, in the order of the definitions: the stored ones, or the default as one value; an
+     * attribute without either is left out.
+     */
+    public Map<String, List<String>> effective() {
+        Map<String, List<String>> values = new LinkedHashMap<>();
+        for (ProjectAttrDef def : definitions) {
+            List<ProjectAttrValue> rows = storedOf(def.name());
+            if (!rows.isEmpty()) {
+                values.put(def.name(), rows.stream().map(ProjectAttrValue::display).toList());
+            } else if (def.defaultValue() != null) {
+                values.put(def.name(), List.of(def.defaultValue()));
+            }
+        }
+        return Collections.unmodifiableMap(values);
+    }
+}

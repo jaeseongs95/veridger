@@ -83,6 +83,7 @@ public class LegacyTargetRepository {
         names.add("verification_waiver");
         names.add("attachment");
         names.add("attachment_file");
+        names.add("project_attr");
         names.add("upload_staging");
         names.add("request_receipt");
         names.add("ledger_session");

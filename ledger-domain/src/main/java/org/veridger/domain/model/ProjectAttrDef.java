@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.domain.model;
+
+import java.time.Instant;
+import java.util.Objects;
+import java.util.regex.Pattern;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.rule.AttributeFormat;
+import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.value.ActorId;
+import org.veridger.domain.value.TextRule;
+
+/**
+ * The definition of a project attribute ({@code project_attr_def}): a property that every project may have, shown on the create
+ * and edit screens of a project. Attributes are added as data, not as columns of {@code project}, so a new one needs no change of
+ * the program. A system attribute ({@link #KIND}, {@link #TEST_CASES}, {@link #TEST_GATE}) is read by the program: it cannot be
+ * removed and its type, code group and number of values never change; only its names, order and state of display may.
+ *
+ * <p>A {@link AttributeFormat#CODE} attribute takes codes of one common code group, several when {@code multi} (at most
+ * {@code maxCount}), one of them marked main when {@code main}. The four flags are stored as 0 or 1. Any other type takes one value. {@code defaultValue} is the value
+ * of a project that has none stored. {@code showWhen} names a FLAG attribute: the screens show this one only while that flag is on.
+ */
+public record ProjectAttrDef(String name, String nameKo, String nameEn, AttributeFormat type, CodeGroup codeGroup,
+        int multiUse, int mainUse, int requiredFlag, int systemFlag, int maxCount, String defaultValue,
+        String showWhen, int sortOrder, CodeState state, long version, ActorId createdBy, Instant createdAt) {
+
+    /** The kinds of the project, codes of {@link CodeGroup#PROJECT_KIND}, several, one of them main. */
+    public static final String KIND = "kind";
+    /** Whether the project manages test cases ({@code Y}/{@code N}, off unless set). */
+    public static final String TEST_CASES = "test_cases";
+    /** Whether the test gate blocks completions and milestone closes of a project with test cases ({@code Y} unless set). */
+    public static final String TEST_GATE = "test_gate";
+    /** The most values a multi-valued attribute can be defined to hold. */
+    public static final int MAX_COUNT_LIMIT = 50;
+
+    private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_]{0,29}");
+
+    public ProjectAttrDef {
+        checkFlag("multi_use", multiUse);
+        checkFlag("main_use", mainUse);
+        checkFlag("required_flag", requiredFlag);
+        checkFlag("system_flag", systemFlag);
+        boolean multi = multiUse == 1;
+        boolean main = mainUse == 1;
+        name = checkedName("attr_name", name);
+        nameKo = TextRule.ATTRIBUTE_NAME.required(nameKo);
+        nameEn = nameEn == null || nameEn.isBlank() ? nameKo : TextRule.ATTRIBUTE_NAME.required(nameEn);
+        Objects.requireNonNull(type, "type");
+        if ((type == AttributeFormat.CODE) != (codeGroup != null)) {
+            throw ValidationException.invalid("code_group", ValidationReason.EXISTS_ONLY_FOR, AttributeFormat.CODE.name());
+        }
+        if (multi && type != AttributeFormat.CODE) {
+            throw ValidationException.invalid("multi_use", ValidationReason.EXISTS_ONLY_FOR, AttributeFormat.CODE.name());
+        }
+        if (main && !multi) {
+            throw ValidationException.invalid("main_use", ValidationReason.REQUIRED_WHEN_SET, "multi_use");
+        }
+        maxCount = multi ? maxCount : 1;
+        if (maxCount < 1 || maxCount > MAX_COUNT_LIMIT) {
+            throw ValidationException.invalid("max_count", ValidationReason.OUT_OF_RANGE, "1",
+                    String.valueOf(MAX_COUNT_LIMIT));
+        }
+        defaultValue = type == AttributeFormat.CODE ? TextRule.ATTRIBUTE_NAME.optional(defaultValue)
+                : type.normalize("default_val", TextRule.ATTRIBUTE_NAME.optional(defaultValue));
+        showWhen = showWhen == null || showWhen.isBlank() ? null : checkedName("show_when", showWhen);
+        if (Objects.equals(name, showWhen)) {
+            throw ValidationException.invalid("show_when", ValidationReason.MUST_DIFFER_FROM, "attr_name");
+        }
+        state = state == null ? CodeState.ACTIVE : state;
+    }
+
+    /** A definition from its flags as booleans. */
+    public static ProjectAttrDef of(String name, String nameKo, String nameEn, AttributeFormat type, CodeGroup codeGroup,
+            boolean multi, boolean main, boolean required, boolean system, int maxCount, String defaultValue,
+            String showWhen, int sortOrder, CodeState state, long version, ActorId createdBy, Instant createdAt) {
+        return new ProjectAttrDef(name, nameKo, nameEn, type, codeGroup, flag(multi), flag(main), flag(required),
+                flag(system), maxCount, defaultValue, showWhen, sortOrder, state, version, createdBy, createdAt);
+    }
+
+    private static int flag(boolean on) {
+        return on ? 1 : 0;
+    }
+
+    private static void checkFlag(String field, int value) {
+        if (value != 0 && value != 1) {
+            throw ValidationException.invalid(field, ValidationReason.OUT_OF_RANGE, "0", "1");
+        }
+    }
+
+    /** Whether the attribute holds several codes. */
+    public boolean multi() {
+        return multiUse == 1;
+    }
+
+    /** Whether one of its codes is marked main. */
+    public boolean main() {
+        return mainUse == 1;
+    }
+
+    /** Whether every project must have a value. */
+    public boolean required() {
+        return requiredFlag == 1;
+    }
+
+    /** Whether the program reads the attribute (it cannot be removed and keeps its form). */
+    public boolean system() {
+        return systemFlag == 1;
+    }
+
+    /** The name of an attribute as stored: a lower case letter, then lower case letters, digits and underscores, at most 30. */
+    public static String checkedName(String field, String name) {
+        String value = name == null ? null : name.strip();
+        if (value == null || value.isEmpty()) {
+            throw ValidationException.invalid(field, ValidationReason.REQUIRED);
+        }
+        if (!NAME.matcher(value).matches()) {
+            throw ValidationException.invalid(field, ValidationReason.MUST_MATCH, NAME.pattern());
+        }
+        return value;
+    }
+
+    public boolean active() {
+        return state == CodeState.ACTIVE;
+    }
+
+    /**
+     * Whether {@code next} keeps everything of this definition that the program reads: the type, the code group, whether it is
+     * multi-valued and whether it has a main value. Only those must stay for a system attribute.
+     */
+    public boolean sameForm(ProjectAttrDef next) {
+        return type == next.type && codeGroup == next.codeGroup && multiUse == next.multiUse && mainUse == next.mainUse
+                && maxCount == next.maxCount;
+    }
+}

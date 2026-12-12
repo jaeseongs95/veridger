@@ -675,7 +675,7 @@ class ReadQueryTest {
     }
 
     @Test
-    @DisplayName("MCR-K01: codes of the four groups, retired ones only on request, a change is visible at once")
+    @DisplayName("MCR-K01: codes of the five groups, retired ones only on request, a change is visible at once")
     void k01_codes(Scenario s) {
         String added = "UI_" + s.code();
         String retired = "OLD_" + s.code();
@@ -703,7 +703,7 @@ class ReadQueryTest {
                 .doesNotContain("same_site", "same_family", "same_work_unit", "regression_of");
         assertThat(catalog.codes(new CodesQuery(null, true, 1000, null)).items()).extracting(
                 CatalogService.CodeView::group).containsOnly("ISSUE_CATEGORY", "ISSUE_SEVERITY", "DELIVERABLE_KIND",
-                        "RELATION_KIND");
+                        "RELATION_KIND", "PROJECT_KIND");
         Expect.failure(() -> catalog.codes(new CodesQuery("X", null, null, null)), ValidationCode.VALIDATION_FAILED);
     }
 

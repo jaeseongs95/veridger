@@ -25,15 +25,16 @@ public class LedgerProjectsTool implements ToolAdapter {
     }
 
     @McpTool(name = "ledger_projects", description = "tool.ledger_projects", generateOutputSchema = true)
-    public ReadOutputs.Items<ReadOutputs.ProjectRow> projects(
+    public ReadOutputs.ProjectItems projects(
             @McpToolParam(description = "param.project", required = false) String project,
             @McpToolParam(description = "param.project_display_name", required = false) String display_name,
             @McpToolParam(description = "param.include_milestones", required = false) Boolean include_milestones,
             @McpToolParam(description = "param.include_inactive_milestones", required = false) Boolean include_inactive,
+            @McpToolParam(description = "param.include_attribute_defs", required = false) Boolean include_attribute_defs,
             @McpToolParam(description = "param.max_rows", required = false) Integer max_rows,
             @McpToolParam(description = "param.cursor", required = false) String cursor) {
-        return ReadOutputs.page(catalog.projectListing(
+        return ReadOutputs.projects(catalog.projectCatalog(
                 new CatalogService.ProjectsQuery(max_rows, cursor, project, display_name), include_milestones,
-                include_inactive), ReadOutputs::projectRow);
+                include_inactive, include_attribute_defs));
     }
 }

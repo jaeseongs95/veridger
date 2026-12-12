@@ -64,5 +64,10 @@ public enum OwnerAction {
      * ({@code criterion-version-links discard}); nothing else changes. The subject and detail are those of
      * {@link #CRIT_LINK_RESTORED}.
      */
-    CRIT_LINK_DISCARDED
+    CRIT_LINK_DISCARDED,
+    /**
+     * The owner added or changed the definition of a project attribute ({@code project_attr_def}); the subject is the attribute
+     * name, the detail what changed. A change of the values of a project is {@link #PROJECT_EDITED}.
+     */
+    PROJECT_ATTR_DEF
 }

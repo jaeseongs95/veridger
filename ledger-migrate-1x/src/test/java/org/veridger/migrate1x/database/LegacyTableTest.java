@@ -48,7 +48,8 @@ class LegacyTableTest {
             LegacyTable.HISTORY, List.of("attachment_id", "owner_key", "project_id"),
             LegacyTable.DEFECT_FIX, List.of("attachment_id"),
             LegacyTable.SESSION_GRANT, List.of("session_no"),
-            LegacyTable.COMMON_CODE, List.of("direction", "version"));
+            LegacyTable.COMMON_CODE, List.of("direction", "version", "atrb01", "atrb02", "atrb03", "atrb04", "atrb05",
+                    "atrb06", "atrb07", "atrb08", "atrb09", "atrb10"));
 
     private static List<String> names(List<LegacyColumn> columns) {
         return columns.stream().map(LegacyColumn::name).toList();

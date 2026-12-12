@@ -547,7 +547,8 @@ class ReadServicesBranchTest {
         org.veridger.database.repository.VerificationRepository verificationRepo =
                 mock(org.veridger.database.repository.VerificationRepository.class);
         when(verificationRepo.projectsWithoutVerification()).thenReturn(java.util.Set.of());
-        CatalogService catalog = new CatalogService(projectRepo, codeRepo, cursors, milestoneRepo, verificationRepo);
+        CatalogService catalog = new CatalogService(projectRepo, codeRepo, cursors, milestoneRepo, verificationRepo,
+                mock(org.veridger.database.repository.ProjectAttrRepository.class));
 
         // ProjectView 5-arg convenience constructor sets active=true (and, as the 6-arg one, the verification rule on)
         ProjectView defaultActiveView = new ProjectView("p1", "PRJ", "Title", "Display", 3L);

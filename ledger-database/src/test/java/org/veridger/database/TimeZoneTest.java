@@ -296,6 +296,8 @@ class TimeZoneTest {
             expected.put("verification_retraction.retracted_at", I.plusSeconds(27));
             expected.put("verification_waiver.waived_at", I.plusSeconds(28));
             expected.put("criterion_version_link.restored_at", I.plusSeconds(29));
+            expected.put("project_attr_def.created_at", I.plusSeconds(30));
+            expected.put("project_attr.created_at", I.plusSeconds(31));
             assertThat(expected.keySet()).containsExactlyInAnyOrderElementsOf(SchemaCatalogTest.TIMESTAMP_COLUMNS);
             Map<String, LocalDateTime> actual = expected.keySet().stream().collect(Collectors.toMap(
                     column -> column, column -> rawWall(ctx, "SELECT MAX(" + column.substring(column.indexOf('.') + 1)
@@ -441,6 +443,17 @@ class TimeZoneTest {
             return null;
         });
         writeOAuthTimestampColumns(ctx, ids);
+        org.veridger.database.repository.ProjectAttrRepository attrs =
+                ctx.bean(org.veridger.database.repository.ProjectAttrRepository.class);
+        ctx.tx(() -> {
+            attrs.insertDefinition(org.veridger.domain.model.ProjectAttrDef.of("release_note", "릴리스 노트", null,
+                    org.veridger.domain.rule.AttributeFormat.TEXT, null, false, false, false, false, 1, null, null, 50,
+                    null, 0L, org.veridger.domain.value.AuthorId.OWNER, I.plusSeconds(30)));
+            attrs.replace(project.id().value(), "release_note",
+                    List.of(org.veridger.domain.model.ProjectAttrValue.ofText("release_note", "yes")),
+                    org.veridger.domain.value.AuthorId.OWNER, I.plusSeconds(31));
+            return null;
+        });
         assertThat(JdbcClient.create(ctx.pool()).sql("SELECT COUNT(*) FROM issue").query(Integer.class).single())
                 .isEqualTo(1);
     }
