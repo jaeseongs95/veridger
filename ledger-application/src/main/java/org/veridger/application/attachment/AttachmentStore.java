@@ -134,6 +134,18 @@ public class AttachmentStore {
                 : new AttachmentStore(properties, files, keys, cipher, Path.of(storageDirectory), false);
     }
 
+    /**
+     * The product's own folder {@code <attachment directory>/<name>}, made owner-only when it is first written: the store of files
+     * that are no attachments, such as uploaded test results. Its files lie one folder below it, so the check of the attachment
+     * folders, which lists the files of each folder of the attachment directory, never takes them for files without a row.
+     */
+    public AttachmentStore folder(String name) {
+        if (name == null || !name.matches("[a-z][a-z-]{2,30}") || QUARANTINE.equals(name)) {
+            throw new IllegalArgumentException("not a folder of the product: " + name);
+        }
+        return new AttachmentStore(properties, files, keys, cipher, directory.resolve(name), true);
+    }
+
     private void prepareRoot() {
         if (installationDefault) {
             files.ensureDirectory(directory);

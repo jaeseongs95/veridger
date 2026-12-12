@@ -3,6 +3,7 @@
 package org.veridger.application.write;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -73,10 +74,22 @@ public sealed interface WriteResult {
             int newCases, String headRevisionId, Long historyId, String author, String login) implements WriteResult {
     }
 
-    /** A run of test cases written inline and published: its counts and where the milestone stands after it. */
+    /**
+     * A run of test cases: its counts and where the milestone stands after it, its state, and for a run whose results come as a
+     * file, that file.
+     */
     record TestResultsResult(WriteStatus status, String projectId, String milestoneId, String runId, String runKey,
             String revisionId, boolean replayed, int pass, int fail, int error, int skip, int flaky, int members, int met,
-            int unmet, Long historyId, String author, String login) implements WriteResult {
+            int unmet, Long historyId, String author, String login, String state, Upload upload) implements WriteResult {
+
+        /**
+         * The file of a run whose results come over HTTP: its id, size and SHA-256, how many of its bytes are in, and whether it
+         * waits for them ({@code STAGED}), was read ({@code PARSED}) or was refused ({@code FAILED}); while it is staged, when it
+         * is given up if it is not sent and read by then ({@code stagedUntil}, otherwise null).
+         */
+        public record Upload(String ingestId, long size, String sha256, String format, long received, String state,
+                Instant stagedUntil) {
+        }
     }
 
     /**

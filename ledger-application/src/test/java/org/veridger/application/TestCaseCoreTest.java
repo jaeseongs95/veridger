@@ -16,6 +16,7 @@ import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestResultsCommand.ResultInput;
+import org.veridger.application.write.TestResultsFlow;
 import org.veridger.application.write.TestSyncCommand;
 import org.veridger.application.write.TestSyncCommand.CaseInput;
 import org.veridger.application.write.TestSyncCommand.RenameInput;
@@ -233,5 +234,22 @@ class TestCaseCoreTest {
         assertThat(third.unmet()).isEqualTo(1);
         // a clean pass ends it
         assertThat(run(s, null, pass("b::two")).met()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("TCM-APP-09: a server that keeps no files refuses a run that would come as a file and an ingest id with TEST_INGEST_OFF, and nothing is begun")
+    void filesAreOffWithoutAttachments(Scenario s) {
+        enable(s);
+        sync(s, List.of(tc("a::one")));
+        var upload = Expect.failure(() -> tests(s).results(Scenario.AUTHOR, new TestResultsCommand(
+                UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, "ci-1", "linux", null,
+                new TestResultsCommand.UploadInput(10L, "0".repeat(64), "TEST_NDJSON"), null, Scenario.REASON)),
+                ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(upload).reason()).isEqualTo(ValidationReason.TEST_INGEST_OFF);
+        var ingest = Expect.failure(() -> s.bean(TestResultsFlow.class).record(Scenario.AUTHOR, new TestResultsCommand(
+                UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, null, null, null, null,
+                UUID.randomUUID().toString(), Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(ingest).reason()).isEqualTo(ValidationReason.TEST_INGEST_OFF);
+        assertThat(s.count("SELECT COUNT(*) FROM test_run WHERE project_id = ?", s.projectId())).isZero();
     }
 }

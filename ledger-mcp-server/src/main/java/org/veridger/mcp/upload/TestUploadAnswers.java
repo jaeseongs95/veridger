@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.mcp.upload;
+
+import java.time.Clock;
+import java.util.Objects;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.stereotype.Component;
+import org.veridger.application.attachment.AttachmentProperties;
+import org.veridger.application.attachment.AttachmentTransferProperties;
+import org.veridger.application.write.WriteResult;
+import org.veridger.domain.rule.TestIngestState;
+import org.veridger.domain.rule.TestRunState;
+import org.veridger.mcp.tool.WriteOutputs;
+
+/**
+ * The answer of {@code ledger_test_results} with the file of its run: while the file is staged and the run open it carries a
+ * ticket for {@code /tests/ingest-chunk}, the address of this server and the size of a chunk; otherwise only where the file
+ * stands. The ticket holds until the staged file is given up, never past it, whenever the answer is given. A server that does not take files gives no ticket.
+ */
+@Component
+public class TestUploadAnswers {
+
+    private final ObjectProvider<TestIngestTickets> tickets;
+    private final ObjectProvider<AttachmentTransferProperties> transfer;
+    private final Clock clock;
+
+    public TestUploadAnswers(ObjectProvider<TestIngestTickets> tickets,
+            ObjectProvider<AttachmentTransferProperties> transfer, Clock clock) {
+        this.tickets = tickets;
+        this.transfer = transfer;
+        this.clock = clock;
+    }
+
+    public WriteOutputs.TestResultsRecorded answer(WriteResult.TestResultsResult recorded) {
+        return WriteOutputs.testResultsRecorded(recorded, upload(recorded));
+    }
+
+    private WriteOutputs.TestUpload upload(WriteResult.TestResultsResult recorded) {
+        WriteResult.TestResultsResult.Upload file = recorded.upload();
+        if (file == null) {
+            return null;
+        }
+        TestIngestTickets issuer = tickets.getIfAvailable();
+        boolean open = issuer != null && Objects.equals(file.state(), TestIngestState.STAGED.name())
+                && Objects.equals(recorded.state(), TestRunState.OPEN.name()) && file.stagedUntil() != null
+                && file.stagedUntil().isAfter(clock.instant());
+        if (!open) {
+            return new WriteOutputs.TestUpload(file.ingestId(), file.size(), file.sha256(), file.format(), file.received(),
+                    file.state(), null, null, null, null);
+        }
+        TestIngestTickets.Ticket ticket = issuer.issue(recorded.author(), file.ingestId(), file.size(), file.sha256(),
+                file.stagedUntil());
+        AttachmentTransferProperties settings = transfer.getIfAvailable();
+        return new WriteOutputs.TestUpload(file.ingestId(), file.size(), file.sha256(), file.format(), file.received(),
+                file.state(), ticket.value(), ticket.expiresAt(), settings == null ? null : settings.url(),
+                AttachmentProperties.CHUNK_BYTES);
+    }
+}

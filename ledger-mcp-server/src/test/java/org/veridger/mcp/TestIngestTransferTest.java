@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.mcp;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.veridger.application.admin.MilestoneService;
+import org.veridger.application.admin.ProjectAttributeService;
+import org.veridger.attestation.ProductVersion;
+import org.veridger.domain.model.ProjectAttrInput;
+import org.veridger.mcp.support.AttachmentCalls;
+import org.veridger.mcp.support.Calls;
+import org.veridger.mcp.support.McpServerTest;
+import org.veridger.mcp.support.McpSession;
+import org.veridger.mcp.support.Scenario;
+import org.veridger.mcp.tool.WriteOutputs;
+import org.veridger.testing.TestOwners;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * A run whose results come as a file, end to end over the running server: {@code ledger_test_results} with {@code upload}
+ * stages the file and answers a signed ticket, the chunks go to {@code /tests/ingest-chunk} with that ticket as their only
+ * credential, the progress can be read back, and {@code ledger_test_results} with {@code ingest_id} publishes the run.
+ */
+@McpServerTest
+class TestIngestTransferTest {
+
+    private static final String MILESTONE = "M1";
+    private static final String UPLOAD_HEADER = "X-Veridger-Upload";
+
+    private static HttpClient http;
+
+    @BeforeAll
+    static void openClient() {
+        http = HttpClient.newHttpClient();
+    }
+
+    @AfterAll
+    static void closeClient() {
+        http.close();
+    }
+
+    private static Map<String, Object> call(String author, Object... pairs) {
+        Map<String, Object> arguments = new LinkedHashMap<>();
+        for (int i = 0; i < pairs.length; i += 2) {
+            arguments.put((String) pairs[i], pairs[i + 1]);
+        }
+        arguments.put("reason", Scenario.REASON);
+        arguments.put("operationKey", Calls.freshKey());
+        arguments.put("_hostAttestation", author);
+        return arguments;
+    }
+
+    private static URI uri(Environment environment, String query) {
+        return URI.create("http://localhost:" + environment.getRequiredProperty("local.server.port") + "/tests/ingest-chunk"
+                + query);
+    }
+
+    private static HttpResponse<String> post(Environment environment, String ticket, String ingestId, long sequence,
+            byte[] chunk) throws IOException, InterruptedException {
+        String boundary = UUID.randomUUID().toString();
+        String form = field(boundary, "ingestId", ingestId) + field(boundary, "sequence", Long.toString(sequence))
+                + field(boundary, "chunkSha256", AttachmentCalls.sha256(chunk))
+                + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"chunk.bin\"\r\n"
+                + "Content-Type: application/octet-stream\r\n\r\n";
+        var request = HttpRequest.newBuilder(uri(environment, ""))
+                .header("X-Veridger-Client-Version", ProductVersion.current().text()).timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .POST(HttpRequest.BodyPublishers.concat(HttpRequest.BodyPublishers.ofString(form),
+                        HttpRequest.BodyPublishers.ofByteArray(chunk),
+                        HttpRequest.BodyPublishers.ofString("\r\n--" + boundary + "--\r\n")));
+        if (ticket != null) {
+            request.header(UPLOAD_HEADER, ticket);
+        }
+        return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static HttpResponse<String> progress(Environment environment, String ticket, String ingestId)
+            throws IOException, InterruptedException {
+        var request = HttpRequest.newBuilder(uri(environment, "?ingestId=" + ingestId))
+                .header("X-Veridger-Client-Version", ProductVersion.current().text()).timeout(Duration.ofSeconds(10)).GET();
+        if (ticket != null) {
+            request.header(UPLOAD_HEADER, ticket);
+        }
+        return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static String field(String boundary, String name, String value) {
+        return "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n" + value + "\r\n";
+    }
+
+    private static byte[] file(String... results) {
+        StringBuilder text = new StringBuilder("{\"format_version\":1,\"kind\":\"header\",\"tool\":\"acme-runner\"}\n");
+        for (String result : results) {
+            text.append(result).append('\n');
+        }
+        return text.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static String result(String key, String outcome) {
+        return "{\"format_version\":1,\"kind\":\"result\",\"key\":\"" + key + "\",\"outcome\":\"" + outcome + "\"}";
+    }
+
+    private static WriteOutputs.TestResultsRecorded stage(McpSession session, String author, String project,
+            String runKey, byte[] bytes) {
+        return session.ok("ledger_test_results", call(author, "project_id", project, "milestone", MILESTONE, "run_key",
+                runKey, "upload", Map.of("size", bytes.length, "sha256", AttachmentCalls.sha256(bytes), "format",
+                        "TEST_NDJSON")), WriteOutputs.TestResultsRecorded.class);
+    }
+
+    @Test
+    @DisplayName("TCM-MCP-04: upload stages a file and answers a signed ticket and the size of a chunk; the chunks go over HTTP with the ticket alone, the progress reads back, a missing or foreign ticket is 403, an out-of-order chunk is 409 with its code, and ingest_id publishes the run")
+    void aFileTravelsWithItsTicketAndIsPublished(McpSession session, Scenario scenario,
+            @Autowired Environment environment) throws Exception {
+        String project = scenario.projectId();
+        scenario.bean(MilestoneService.class).add(project, MILESTONE, null);
+        scenario.bean(ProjectAttributeService.class).set(project,
+                List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
+        String author = scenario.actorWith("ingest", "deliverable");
+        session.ok("ledger_test_sync", call(author, "project_id", project, "milestone", MILESTONE, "cases",
+                List.of(Map.of("key", "acme::one", "framework", "junit"), Map.of("key", "acme::two", "framework",
+                        "junit"))), WriteOutputs.TestSynced.class);
+        byte[] bytes = file(result("acme::one", "PASS"), result("acme::two", "FAIL"));
+
+        WriteOutputs.TestResultsRecorded staged = stage(session, author, project, "ci-1", bytes);
+        assertThat(staged.state()).isEqualTo("OPEN");
+        WriteOutputs.TestUpload upload = staged.upload();
+        assertThat(upload.state()).isEqualTo("STAGED");
+        assertThat(upload.ticket()).isNotBlank();
+        assertThat(upload.ticketExpiresAt()).isNotNull();
+        // no transfer address is set in this context, so the answer leaves it out and the client uses the local server
+        assertThat(upload.transferUrl()).isNull();
+        assertThat(upload.chunkBytes()).isPositive();
+        String ingestId = upload.ingestId();
+        // the answer printed to a log never shows the ticket
+        assertThat(upload.toString()).doesNotContain(upload.ticket());
+
+        byte[] first = Arrays.copyOfRange(bytes, 0, 30);
+        byte[] rest = Arrays.copyOfRange(bytes, 30, bytes.length);
+        assertThat(post(environment, null, ingestId, 0, first).statusCode()).isEqualTo(403);
+        assertThat(post(environment, "forged." + upload.ticket(), ingestId, 0, first).statusCode()).isEqualTo(403);
+        var accepted = post(environment, upload.ticket(), ingestId, 0, first);
+        assertThat(accepted.statusCode()).isEqualTo(200);
+        JsonNode stands = session.mapper().readTree(accepted.body());
+        assertThat(stands.path("received").asLong()).isEqualTo(30);
+        assertThat(stands.path("sequence").asInt()).isEqualTo(1);
+        var ahead = post(environment, upload.ticket(), ingestId, 4, rest);
+        assertThat(ahead.statusCode()).isEqualTo(409);
+        assertThat(ahead.body()).contains("ARTIFACT_CHUNK_CONFLICT");
+        var resumed = progress(environment, upload.ticket(), ingestId);
+        assertThat(resumed.statusCode()).isEqualTo(200);
+        assertThat(session.mapper().readTree(resumed.body()).path("received").asLong()).isEqualTo(30);
+        assertThat(progress(environment, null, ingestId).statusCode()).isEqualTo(403);
+        assertThat(post(environment, upload.ticket(), ingestId, 1, rest).statusCode()).isEqualTo(200);
+
+        // a ticket names its own file: it opens no other staged file, even one of the same author
+        Scenario second = scenario.anotherProject();
+        String other = second.projectId();
+        second.grant(author, "deliverable");
+        scenario.bean(MilestoneService.class).add(other, MILESTONE, null);
+        scenario.bean(ProjectAttributeService.class).set(other,
+                List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
+        session.ok("ledger_test_sync", call(author, "project_id", other, "milestone", MILESTONE, "cases",
+                List.of(Map.of("key", "acme::one", "framework", "junit"))), WriteOutputs.TestSynced.class);
+        String foreign = stage(session, author, other, "ci-1", bytes).upload().ingestId();
+        assertThat(post(environment, upload.ticket(), foreign, 0, bytes).statusCode()).isEqualTo(403);
+
+        WriteOutputs.TestResultsRecorded published = session.ok("ledger_test_results", call(author, "project_id", project,
+                "ingest_id", ingestId), WriteOutputs.TestResultsRecorded.class);
+        assertThat(published.state()).isEqualTo("PUBLISHED");
+        assertThat(published.runId()).isEqualTo(staged.runId());
+        assertThat(published.pass()).isEqualTo(1);
+        assertThat(published.fail()).isEqualTo(1);
+        assertThat(published.upload().state()).isEqualTo("PARSED");
+        assertThat(published.upload().ticket()).isNull();
+    }
+}

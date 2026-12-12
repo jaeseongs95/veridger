@@ -166,7 +166,18 @@ public enum ValidationReason {
     /** {0} = the waiver: a waiver of the case is already asked or approved for the milestone. */
     TEST_WAIVER_STANDING,
     /** {0} = the head revision of the plan now: the held revision was made from another head and can no longer be published. */
-    TEST_PLAN_STALE;
+    TEST_PLAN_STALE,
+    /**
+     * {0} = what is wrong with an uploaded test file (a problem of the reader, such as {@code DOCTYPE}), {1} = its line (0 when no
+     * line applies): the file was refused and nothing of it was published. Nothing of its content is named.
+     */
+    TEST_FILE_INVALID,
+    /** {0} = the head revision of the plan now: the run began on another revision, so its results can no longer be published. */
+    TEST_RUN_STALE,
+    /** Uploaded test files are kept with the attachments, and attachments are not enabled on this server. */
+    TEST_INGEST_OFF,
+    /** {0} = the state of the uploaded file or its run: it cannot take this step in that state. */
+    TEST_INGEST_STATE;
 
     private static final String PREFIX = "reason.";
 

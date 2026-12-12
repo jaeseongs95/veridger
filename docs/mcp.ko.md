@@ -27,7 +27,7 @@
 | `ledger_review_correct` | reviewer | 검수 행이 잘못되었음을 표시합니다 |
 | `ledger_adr_save` | author | 아키텍처 결정 기록을 만들거나 바꿉니다(`project_id`, `title`, `context`, `decision`, `alternatives`, `consequences`, `owner_actor_id`, `origin_ref`, `status`, `supersedes`, `superseded_by`, `links`, `id`, `expected_version`, `reason`). [아키텍처 결정 기록](#아키텍처-결정-기록)을 참고하세요 |
 | `ledger_test_sync` | author | 테스트 케이스를 켠 프로젝트에서 마일스톤의 테스트 계획을 바꿉니다(`project_id`, `milestone_id` 또는 `milestone`, `key`와 `framework`를 가진 `cases` 최대 200개, `renames`, `source_ref`, `reason`). 바뀌지 않은 계획은 현재 개정을 답하고, 케이스의 10분의 1(최대 100개)보다 많이 빼거나 끄는 계획, 또는 열린 이슈·작업의 테스트 범위에서 케이스를 빼는 계획은 `ledger_review` 승인을 기다리도록 보류합니다 |
-| `ledger_test_results` | author | 마일스톤의 현재 계획에 대한 테스트 실행 하나를 기록합니다(`project_id`, `milestone_id` 또는 `milestone`, 선택 `run_key`와 `environment`, `case_id` 또는 `key`, `outcome`, `flaky`, `attempts`, `duration_ms`, `message`를 가진 `results` 최대 200개, `reason`). 같은 `run_key`는 같은 실행에 더합니다 |
+| `ledger_test_results` | author | 마일스톤의 현재 계획에 대한 테스트 실행 하나를 기록합니다(`project_id`, `milestone_id` 또는 `milestone`, 선택 `run_key`와 `environment`, `reason`). 방법은 셋 중 하나입니다. `case_id` 또는 `key`, `outcome`, `flaky`, `attempts`, `duration_ms`, `message`를 가진 `results` 최대 200개를 직접 쓰거나, `upload`(`ledger-cli tests-upload`가 HTTP로 보낼 파일의 `size`, `sha256`, `format`; 답에 `ingest_id`와 서명된 `ticket`이 옵니다)를 주거나, 파일이 도착한 뒤 `ingest_id`를 주면 파일을 읽고 실행을 발행합니다. 같은 `run_key`에 같은 결과나 파일이면 그 실행을 다시 답하고(`replayed`), 다르면 거부합니다(`TEST_RUN_KEY_REUSED`) |
 
 첨부 도구. 업로드 시작, 번들 확정, 확정 번들 상태 조회와 본문 읽기에는 활성 권한이 있는 세션이 필요합니다. 파일 바이트는 MCP를 거치지 않습니다. `artifact_begin`과 `artifact_read`가 서명된 티켓을 주고, `attachments-upload`와 `attachments-download` CLI 명령이 그 티켓으로 파일을 HTTP로 전송하며 파일별 `uploadId`로 이어서 보냅니다.
 
@@ -330,7 +330,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
   `artifact_read`는 다운로드 티켓 하나(작성자, 첨부, 파일에 묶이며 5분)를 발급합니다. 두 종류는 서로 바꿔 쓸 수 없습니다. 권한은 두 번 판단합니다. 티켓을 발급할 때(작성자의
   권한을 가진 인증된 MCP 호출)와 전송할 때마다(티켓 서명, 만료, 대상, 작성자의 활성 권한)입니다. 티켓이 없거나 위조, 만료, 다른 대상, 다른 종류이거나 헤더를 두 번 보내면 `403`이며 응답에 티켓을 되돌려 주지 않습니다. 업로드 세션은 청크마다 업로드 TTL(기본 10분)만큼 연장되고 유휴 세션은 `409 ARTIFACT_EXPIRED`이지만 티켓은 연장되지 않으므로, 티켓 만료를 넘기는 전송은 세션이 살아 있어도 `403`으로 멈춥니다. 같은 `operationKey`와 파일 목록으로 `artifact_begin`을 다시 호출하면 같은 uploadId에 새 업로드 티켓을 주고, 전송은 서버가 가진 위치부터 이어집니다. 서버는 티켓의 첨부, 크기, SHA-256이 업로드가 선언한 값과 같은지 확인합니다.
   `/mcp`와 다른 모든 경로는 베어러 토큰을 그대로 요구합니다.
-- **리버스 프록시와 접근 게이트웨이.** `GET /attachments/download`, `GET /attachments/upload-chunk`, `POST /attachments/upload-chunk`는 앞단 프록시나 게이트웨이의
+- **리버스 프록시와 접근 게이트웨이.** `GET /attachments/download`, `GET /attachments/upload-chunk`, `POST /attachments/upload-chunk`, `GET /tests/ingest-chunk`, `POST /tests/ingest-chunk`는 앞단 프록시나 게이트웨이의
   사용자 로그인 없이 서버에 닿아야 합니다(그 접근 정책이 이 경로들을 통과시켜야 합니다). 헤더 `X-Veridger-Download` 또는 `X-Veridger-Upload`의 서명 티켓이 그 인증이기 때문입니다.
   청크는 최대 약 272 KiB의 `multipart/form-data` 요청이므로 프록시가 이 본문 크기를 허용해야 합니다. `Host` 허용 목록과 `Origin` 규칙은 `/mcp`와 같고, CLI는 `Origin`을 보내지 않습니다.
 - **OAuth 인증 재사용.** `mcp-check`의 `--oauth`는 현재 사용자 홈의 `.veridger/oauth/`에 인증 정보를 비공개로 보관하고 공유합니다. 첨부 명령은 OAuth를 쓰지 않습니다.
