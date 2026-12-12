@@ -22,6 +22,7 @@ import java.util.stream.Collectors;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testing.ChildEnvironment;
@@ -38,6 +39,7 @@ import tools.jackson.databind.ObjectMapper;
  * variable, which records its arguments and keeps the task file); no run of the installer reaches the {@code schtasks.exe} of
  * Windows.
  */
+@Tag("script")
 class InstallHookCmdTest {
 
     private static final String WHOAMI = "{\"hook_event_name\":\"PreToolUse\",\"session_id\":\"install-smoke\","

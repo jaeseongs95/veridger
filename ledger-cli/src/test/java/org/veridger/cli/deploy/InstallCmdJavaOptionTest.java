@@ -18,6 +18,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -33,6 +34,7 @@ import org.veridger.testing.InstallerSandbox;
  * download), so the test needs the cmd.exe of Windows and is skipped elsewhere; the order of the steps is read as text everywhere.
  * The root of the repository is passed in by the Gradle test task of this module.
  */
+@Tag("script")
 class InstallCmdJavaOptionTest {
 
     private static final String OPTION_START = "set \"JAVA_ARG=\"";

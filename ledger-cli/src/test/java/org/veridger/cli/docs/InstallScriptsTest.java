@@ -17,6 +17,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -36,6 +37,7 @@ import org.veridger.testing.InstallerSandbox;
  * client hook installers ({@code install-hook.sh}, {@code install-hook.cmd}), and host updaters
  * ({@code veridger-updater.sh}, {@code veridger-updater.cmd}).
  */
+@Tag("script")
 class InstallScriptsTest {
 
     private static final String SH = "deploy/install.sh";

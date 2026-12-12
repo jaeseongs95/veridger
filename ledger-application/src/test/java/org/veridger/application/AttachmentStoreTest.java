@@ -12,8 +12,11 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.DosFileAttributes;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
@@ -36,6 +39,7 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
+import org.veridger.files.FileModes;
 
 /**
  * ATA-004, ATA-005, ATA-006, ATA-027, and the store parts of ATA-029 and ATA-031: the encrypted files of the bodies on a temporary
@@ -71,6 +75,19 @@ class AttachmentStoreTest {
         assertThatThrownBy(() -> store.verify(written.key(), written.keyId()))
                 .isInstanceOfSatisfying(InfrastructureException.class,
                         failure -> assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_CORRUPTED));
+    }
+
+    /**
+     * Whether the file is marked read only: its mode is {@link FileModes#PRIVATE_READ_ONLY} where there are modes, else its read-only
+     * flag is set. It reads the mark itself, not whether this process could write: a process with the right to bypass file
+     * permissions (root on Linux) can write any file, so {@code File.canWrite()} is true for it whatever the mode says.
+     */
+    private static boolean readOnly(Path file) throws IOException {
+        if (file.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            return PosixFilePermissions.toString(Files.getPosixFilePermissions(file, LinkOption.NOFOLLOW_LINKS))
+                    .equals(FileModes.PRIVATE_READ_ONLY);
+        }
+        return Files.readAttributes(file, DosFileAttributes.class, LinkOption.NOFOLLOW_LINKS).isReadOnly();
     }
 
     private static byte[] joined(List<byte[]> segments, int... indexes) {
@@ -277,7 +294,7 @@ class AttachmentStoreTest {
 
     @Test
     @DisplayName("ATA-031: a body written with key A is written again with key B under a new name; it reads with the same plain SHA-256 and the old file is untouched")
-    void ata031_rekeyWritesANewFile() {
+    void ata031_rekeyWritesANewFile() throws IOException {
         Written old = fixture.write(fixture.keyId(), Uploads.body(100, 41), Uploads.body(250, 42), Uploads.body(9, 43));
         String keyB = fixture.newKey();
         StorageKey fresh = fixture.storageKeys().next();
@@ -291,7 +308,7 @@ class AttachmentStoreTest {
         assertThat(StoredFiles.readAll(fixture.fileOf(fresh))).as("sealed again, not copied").isNotEqualTo(oldBytes);
         assertThat(StoredFiles.readAll(fixture.fileOf(old.key()))).as("the old file is not touched").isEqualTo(oldBytes);
         assertThat(store.read(old.key(), old.keyId(), 0, PAGE).data()).isEqualTo(old.plain());
-        assertThat(fixture.fileOf(fresh).toFile().canWrite()).as("the new file is read only").isFalse();
+        assertThat(readOnly(fixture.fileOf(fresh))).as("the new file is read only").isTrue();
         Set<StorageKey> listed = store.list().stream().map(AttachmentStore.StoredFile::key).collect(Collectors.toSet());
         assertThat(listed).containsExactlyInAnyOrder(old.key(), fresh);
     }

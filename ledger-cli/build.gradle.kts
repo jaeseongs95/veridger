@@ -105,7 +105,23 @@ run {
 // text. The root of the repository is passed in, never guessed, and the files are inputs, so a change of a document or of
 // the code a document mirrors runs the tests again.
 val hostUpdateCliJar = tasks.bootJar.flatMap { it.archiveFile }
+// The tests that run the shipped installer scripts in child processes (cmd.exe, Windows PowerShell, sh) are tagged
+// "script" and run in a test task of their own. They open no test database, so that task does not hold the test database
+// (databaseFreeTestTasks in the root build): on Windows they start Windows PowerShell hundreds of times and take most of
+// the module's test time, and in the database task that time held back the tests of every other database module.
+val scriptTestTag = "script"
 tasks.test {
+    useJUnitPlatform { excludeTags(scriptTestTag) }
+}
+val scriptTestTask = tasks.register<Test>("scriptTest") {
+    description = "Runs the tests that run the shipped installer scripts in child processes; they open no test database."
+    group = "verification"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform { includeTags(scriptTestTag) }
+}
+tasks.named("check") { dependsOn(scriptTestTask) }
+tasks.withType<Test>().matching { it.name == "test" || it.name == "scriptTest" }.configureEach {
     inputs.file(hostUpdateCliJar).withPropertyName("hostUpdateCliJar")
     systemProperty("ledger.test.cli-jar", hostUpdateCliJar.get().asFile.absolutePath)
     // Tests of effective Windows service account rights and well-known account SIDs call the Windows API via JNA, which
