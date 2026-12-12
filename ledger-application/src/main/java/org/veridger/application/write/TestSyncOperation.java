@@ -34,6 +34,7 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.TestPlanChange;
 import org.veridger.domain.rule.TestPlanState;
+import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Sha256;
@@ -47,8 +48,8 @@ import org.springframework.stereotype.Component;
  * the catalog of the project learns the keys it has not seen, and the manifest is compared with the head revision of the plan:
  * cases added, removed, turned off or on, and renamed only where the author declares the rename. The same manifest again answers
  * the revision it made before and writes nothing. A revision that removes or turns off more cases than the limit (10 percent
- * of the head, at most {@value #REMOVAL_CAP}), or that takes cases from the test scope of an open issue or task, is held for a
- * reviewer and the head stays; any other revision is published at once and becomes the head, after which only results published
+ * of the head, at most {@value #REMOVAL_CAP}), that turns off any case in the source, that removes a case the head does not
+ * count as met, or that takes cases from the test scope of an open issue or task, is held for a reviewer and the head stays; any other revision is published at once and becomes the head, after which only results published
  * for it count ({@link TestStandings}), the scopes are counted again and the waivers of cases that left it end.
  *
  * <p>Locks: the row of the project (its counters and the head of each of its plans are written under it), then the grant
@@ -221,8 +222,17 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         }
         diffs.sort(Comparator.comparing(TestPlanRepository.Diff::caseId));
         String heldReason = heldReason(before.size(), removedCount + newlyOff);
+        if (heldReason == null) {
+            // a case turned off in the source leaves what the milestone counts only when a reviewer says so
+            heldReason = offReason(newlyOff);
+        }
         if (heldReason == null && head.headRevId() != null) {
             heldReason = scopeReason(scopes.losses(project.value(), milestone.id(), members));
+        }
+        if (heldReason == null && removedCount > 0) {
+            // the milestone's own plan is open work too: a case it does not count as met leaves it only by review
+            heldReason = unmetReason(unmetRemoved(project.value(), milestone.id(), before.keySet(), members.keySet(),
+                    renamedFrom));
         }
         TestPlanState state = heldReason == null ? TestPlanState.PUBLISHED : TestPlanState.HELD;
         TestPlanRepository.Revision revision = new TestPlanRepository.Revision(revId, project.value(), milestone.id(), revNo,
@@ -268,6 +278,34 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             return "removes or turns off " + reductions + " of the " + headMembers + " cases of the head (limit " + limit + ")";
         }
         return null;
+    }
+
+    /** Why a revision waits for a reviewer because it turns off {@code newlyOff} cases in the source, or null when none. */
+    static String offReason(int newlyOff) {
+        return newlyOff > 0 ? "turns off " + cases(newlyOff) + " in the source" : null;
+    }
+
+    /** Why a revision waits for a reviewer because it removes {@code unmet} cases the head does not count as met, or null. */
+    static String unmetReason(int unmet) {
+        return unmet > 0 ? "removes " + cases(unmet) + " not met at the head" : null;
+    }
+
+    private static String cases(int count) {
+        return count + (count == 1 ? " case" : " cases");
+    }
+
+    /** How many cases that leave the plan (not renamed) were counted at the head and are not met there. */
+    private int unmetRemoved(String project, String milestoneId, Set<String> before, Set<String> after,
+            Set<String> renamedFrom) {
+        Map<String, TestStanding> now = standings.of(project, milestoneId);
+        int unmet = 0;
+        for (String id : before) {
+            TestStanding s = now.get(id);
+            if (!after.contains(id) && !renamedFrom.contains(id) && s != null && !s.satisfied()) {
+                unmet++;
+            }
+        }
+        return unmet;
     }
 
     /**

@@ -83,6 +83,14 @@ class TestScopeReviewTest {
                 s.projectId(), null, MILESTONE, null, "linux", results, Scenario.REASON));
     }
 
+    private static void passAndFail(Scenario s, List<String> passing, List<String> failing) {
+        List<ResultInput> results = new ArrayList<>();
+        passing.forEach(k -> results.add(new ResultInput(null, k, "PASS", null, null, 5L, null)));
+        failing.forEach(k -> results.add(new ResultInput(null, k, "FAIL", null, null, 5L, "expected 1 but was 2")));
+        s.bean(TestSyncService.class).results(Scenario.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(),
+                s.projectId(), null, MILESTONE, null, "linux", results, Scenario.REASON));
+    }
+
     private static TestScopeResult scope(Scenario s, String task, BatchOpInput.TestScope op) {
         return (TestScopeResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(op))
                 .results().get(0);
@@ -310,5 +318,47 @@ class TestScopeReviewTest {
                 "a::two", "FAIL", null, null, "known failure on the build machine"));
         review(s, Scenario.REVIEWER, "test_waiver", again.waiverId(), again.version(), "APPROVED");
         assertThat(view(s, "revision", null).tally().waived()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("TCM-APP-10: a case turned off in the source, or a removed case that is not met at the head, waits for a reviewer even under the removal limit and outside any open scope, so a failing case cannot leave the milestone unreviewed; a removed case that is met still publishes")
+    void turningOffOrDroppingAnUnmetCaseIsReviewed(Scenario s) {
+        enable(s);
+        String first = sync(s, keys(10)).revisionId();
+        passAndFail(s, IntStream.rangeClosed(1, 8).mapToObj(i -> "suite::case" + i).toList(),
+                List.of("suite::case9", "suite::case10"));
+        assertThat(view(s, "revision", null).tally().met()).isEqualTo(8);
+
+        // one case of ten is under the limit, and no open issue or task holds it: still held
+        List<CaseInput> off = new ArrayList<>(keys(9));
+        off.add(new CaseInput("suite::case10", "junit", null, null, null, true));
+        TestSyncResult held = sync(s, off);
+        assertThat(held.state()).isEqualTo("HELD");
+        assertThat(held.heldReason()).isEqualTo("turns off 1 case in the source");
+        assertThat(held.headRevisionId()).isEqualTo(first);
+        assertThat(view(s, "revision", null).tally().members()).isEqualTo(10);
+
+        s.grant(Scenario.AUTHOR, s.projectId(), "test_review");
+        review(s, Scenario.REVIEWER, "test_plan", held.revisionId(), headVersion(s), "PUBLISHED");
+        assertThat(view(s, "revision", null).tally().members()).isEqualTo(9);
+        // only results published for the new head count
+        passAndFail(s, IntStream.rangeClosed(1, 8).mapToObj(i -> "suite::case" + i).toList(), List.of("suite::case9"));
+        assertThat(view(s, "revision", null).tally().met()).isEqualTo(8);
+
+        // dropping the other failing case from the manifest is held too, and the head still counts it
+        List<CaseInput> dropFailing = new ArrayList<>(off);
+        dropFailing.remove(8);
+        TestSyncResult dropped = sync(s, dropFailing);
+        assertThat(dropped.state()).isEqualTo("HELD");
+        assertThat(dropped.heldReason()).isEqualTo("removes 1 case not met at the head");
+        assertThat(view(s, "gaps", null).gaps()).extracting(TestReadService.GapRow::key).containsExactly("suite::case9");
+
+        // a met case leaves without a reviewer
+        List<CaseInput> dropPassing = new ArrayList<>(off);
+        dropPassing.remove(7);
+        TestSyncResult published = sync(s, dropPassing);
+        assertThat(published.state()).isEqualTo("PUBLISHED");
+        assertThat(published.headRevisionId()).isEqualTo(published.revisionId());
+        assertThat(view(s, "revision", null).tally().members()).isEqualTo(8);
     }
 }
