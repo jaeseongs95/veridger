@@ -53,7 +53,6 @@
           <th scope="col" th:text="#{projects.name}">Project name</th>
           <th scope="col" th:text="#{projects.status}">Usage status</th>
           <th scope="col" th:text="#{projects.verifyColumn}">Verification</th>
-          <th scope="col" th:text="#{projects.attributes}">Attributes</th>
           <th scope="col" th:text="#{projects.description}">Project description</th>
           <th scope="col" th:text="#{projects.actions}">Actions</th>
         </tr>
@@ -65,6 +64,14 @@
           <td class="code" th:text="${p.id()}">p1</td>
           <td>
             <a class="project-name-link" th:href="@{/(project=${p.id()})}" th:text="${p.displayName()}">P1</a>
+            <div class="pill-list" th:if="${p.testsEnabled() or !p.attributes().isEmpty()}">
+              <span th:each="def : ${attributeHeaders}" th:if="${p.attributes().containsKey(def.name())}" class="project-attr"
+                    th:attr="data-attr=${def.name()}">
+                <span class="muted" th:text="${(#locale.language == 'ko' ? def.nameKo() : def.nameEn()) + ':'}">Kind:</span>
+                <span th:text="${#strings.listJoin(p.attributes().get(def.name()), ', ')}">software</span>
+              </span>
+              <span th:if="${p.testsEnabled()}" class="badge badge-PASS" th:text="${p.testGate()} ? #{projects.tests.gate} : #{projects.tests.on}">Tests</span>
+            </div>
           </td>
           <td class="project-status-cell">
             <form method="post" th:action="@{/projects/active}" class="project-active-form">
@@ -95,14 +102,6 @@
                       th:text="${required} ? #{projects.verifyOn} : #{projects.verifyOff}">Required</span>
               </button>
             </form>
-          </td>
-          <td class="project-attributes-cell">
-            <span th:each="def : ${attributeHeaders}" th:if="${p.attributes().containsKey(def.name())}" class="project-attr"
-                  th:attr="data-attr=${def.name()}">
-              <span class="muted" th:text="${(#locale.language == 'ko' ? def.nameKo() : def.nameEn()) + ':'}">Kind:</span>
-              <span th:text="${#strings.listJoin(p.attributes().get(def.name()), ', ')}">software</span>
-            </span>
-            <span th:if="${p.testsEnabled()}" class="badge badge-PASS" th:text="${p.testGate()} ? #{projects.tests.gate} : #{projects.tests.on}">Tests</span>
           </td>
           <td class="project-description" th:text="${p.title()}">Title</td>
           <td class="cell-actions">

@@ -5250,15 +5250,13 @@ main.narrow.oauth-consent-page {
    Project and code attributes
    ========================================================================== */
 
-.project-attributes-cell,
-.cell-attributes {
-  min-width: 10rem;
+.project-name-link + .pill-list {
+  margin-top: var(--space-1);
 }
 
 .project-attr {
   display: inline-flex;
   gap: 4px;
-  margin-right: var(--space-2);
 }
 
 .project-attributes .attr-choices {
