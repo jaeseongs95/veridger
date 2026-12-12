@@ -171,11 +171,11 @@ public class BatchService {
             case BatchOpInput.Transition t -> transition.run(actor, boundKey, Channel.AUTHOR,
                     new TransitionCommand(id, t.entity(), t.id(), t.expectedVersion(), t.to(), t.reason(),
                             t.evidenceUri(), t.evidenceSha256(), t.mergedInto(), t.attachmentId(),
-                            t.verificationWaivedReason()), batch);
+                            t.verificationWaivedReason(), t.testsWaivedReason()), batch);
             case BatchOpInput.RecordDeliverable d -> recordDeliverable.run(actor, boundKey, Channel.AUTHOR,
                     new RecordDeliverableCommand(id, d.targetEntity(), d.targetId(), d.kind(), d.deliverableRef(),
                             d.reason(), d.location(), d.summary(), d.checkRef(), d.checkResult(), d.checkedAt(),
-                            d.markDone(), d.attachmentId(), d.verificationWaivedReason()), batch);
+                            d.markDone(), d.attachmentId(), d.verificationWaivedReason(), d.testsWaivedReason()), batch);
             case BatchOpInput.RecordCase c -> recordCase.run(actor, boundKey, Channel.AUTHOR,
                     new RecordCaseCommand(id, c.issueId(), c.observation(), c.reason(), c.evidence(),
                             c.sourceQuote(), c.observedAt(), c.attachmentId()), batch);

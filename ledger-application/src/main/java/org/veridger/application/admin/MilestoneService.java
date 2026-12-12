@@ -511,7 +511,9 @@ public class MilestoneService {
             MilestoneReadinessState state = readiness == null ? MilestoneReadinessState.EMPTY
                     : readiness.readinessState();
             if (state != MilestoneReadinessState.READY_TO_CLOSE) {
-                blocked.add(milestone.name() + " (" + state.name() + ")");
+                long testsUnmet = readiness == null ? 0L : readiness.testsUnmet();
+                blocked.add(milestone.name() + " (" + state.name()
+                        + (testsUnmet > 0L ? ", tests_unmet=" + testsUnmet : "") + ")");
             }
         }
         if (!blocked.isEmpty()) {

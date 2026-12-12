@@ -211,6 +211,14 @@ recorded with the completion and listed in `ledger_verifications` (`show=WAIVED`
 checked. A reviewer's `VERIFIED`, the undoing of a return, and records completed before the rule was on are not affected.
 In `ledger_batch`, an `op=record_verification` before a transition of the same target counts for that completion.
 
+When a project has test cases and its test gate on (`tests_enabled` and `test_gate` in `ledger_projects`), the same
+completions of an issue or task that has a test scope (`op=test_scope`) also need every case of the scope met for the head
+revision of the plan of its milestone: passed, or waived by a reviewer, by results published after the last rework return.
+Otherwise the completion is refused with `TESTS_INCOMPLETE`. Give `tests_waived_reason` to complete anyway: the reason is
+kept with the counts it was decided on and the plan revision. The two gates are separate, so a completion may need both
+reasons. A waiver reason does not meet the cases: a milestone whose published plan has a case that is neither met nor waived
+by a reviewer stays `BLOCKED` and is not closed.
+
 ## Project permissions
 
 Permissions apply to the current host session and project. Creation and editing each have their own grant. Project settings, milestone closing, archiving and restoration, and session grant administration are owner operations.
@@ -303,6 +311,7 @@ An architecture decision record (ADR) keeps one decision of a project: its conte
 | `VERIFY_NEEDS_REVIEWER_LOGIN` | Set, withdraw or correct a verification with `ledger_review` or `ledger_review_correct` from a session with a live `verify` grant on the project; `ledger_transition`, `ledger_correct` and `ledger_batch` cannot. |
 | `SAME_SESSION` | Assign a reviewer who meets the independence requirements for the record. |
 | `VERIFICATION_REQUIRED` | The project requires verification records and the issue or task has no latest record that passed. `error.details` names the gap: `NONE` (no record), `LATEST_FAILED` (the latest record failed) or `STALE_AFTER_RETURN` (the latest passing record is older than the last rework return). Check the work and record it with `ledger_record_verification` (`result` `PASS`), then complete again. To complete without a check, give `verification_waived_reason`. To record a deliverable without completing, pass `mark_done=false`. |
+| `TESTS_INCOMPLETE` | The project's test gate is on and the test scope of the issue or task has a case that is not met for the head of the plan, or no case at all. `error.details` gives `members`, `not_run`, `fail`, `error`, `skip`, `unstable` and `plan_revision`. Publish results, have a reviewer waive the case, or give `tests_waived_reason`. |
 | `MILESTONE_NOT_ACTIVE` | Target an `ACTIVE` milestone, or ask the owner to restore a `CLOSED` or `ARCHIVED` milestone in the admin web before creating or linking records. |
 
 ## Attachments

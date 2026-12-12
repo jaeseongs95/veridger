@@ -182,6 +182,15 @@ public class ConsoleTransitionService {
      */
     public TransitionResult change(OwnerIdentity owner, String operationKey, String entity, String id, Long version,
             String to, String reason, String verificationWaivedReason) {
+        return change(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason, null);
+    }
+
+    /**
+     * As {@link #change(OwnerIdentity, String, String, String, Long, String, String, String)}, with the waiver reason of a
+     * completion whose test scope is not met in a project whose test gate is on ({@link TestGate}).
+     */
+    public TransitionResult change(OwnerIdentity owner, String operationKey, String entity, String id, Long version,
+            String to, String reason, String verificationWaivedReason, String testsWaivedReason) {
         Objects.requireNonNull(owner);
         if (to == null || to.isBlank()) {
             throw ValidationException.invalid("to", ValidationReason.REQUIRED);
@@ -190,7 +199,7 @@ public class ConsoleTransitionService {
             throw ValidationException.invalid("reason", ValidationReason.REQUIRED);
         }
         return operation.runAsConsole(new TransitionCommand(operationKey, entity, id, version, to, reason,
-                EVIDENCE_PREFIX + owner.value(), null, null, null, verificationWaivedReason));
+                EVIDENCE_PREFIX + owner.value(), null, null, null, verificationWaivedReason, testsWaivedReason));
     }
 
     private static LookupException notFound(HistoryEntity kind, String id) {

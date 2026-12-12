@@ -62,6 +62,7 @@ public enum TextRule {
     METHOD_SUMMARY(10000, false),
     ENVIRONMENT(2000, true),
     VERIFICATION_WAIVED_REASON(2000, true),
+    TESTS_WAIVED_REASON(2000, true),
     CHECK_WHAT(2000, true),
     CHECK_DETAIL(4000, false);
 
