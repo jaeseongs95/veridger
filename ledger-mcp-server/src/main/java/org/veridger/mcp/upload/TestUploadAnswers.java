@@ -14,9 +14,11 @@ import org.veridger.domain.rule.TestRunState;
 import org.veridger.mcp.tool.WriteOutputs;
 
 /**
- * The answer of {@code ledger_test_results} with the file of its run: while the file is staged and the run open it carries a
- * ticket for {@code /tests/ingest-chunk}, the address of this server and the size of a chunk; otherwise only where the file
- * stands. The ticket holds until the staged file is given up, never past it, whenever the answer is given. A server that does not take files gives no ticket.
+ * The answer of {@code ledger_test_results} with the file of its run, and of {@code ledger_test_sync} with the file of its
+ * manifest: while the file is staged (and the run, for a file of results, is open) it carries a ticket for
+ * {@code /tests/ingest-chunk}, the address of this server and the size of a chunk; otherwise only where the file stands. The
+ * ticket holds until the staged file is given up, never past it, whenever the answer is given. A server that does not take
+ * files gives no ticket.
  */
 @Component
 public class TestUploadAnswers {
@@ -33,24 +35,27 @@ public class TestUploadAnswers {
     }
 
     public WriteOutputs.TestResultsRecorded answer(WriteResult.TestResultsResult recorded) {
-        return WriteOutputs.testResultsRecorded(recorded, upload(recorded));
+        WriteResult.TestResultsResult.Upload file = recorded.upload();
+        return WriteOutputs.testResultsRecorded(recorded, file == null ? null
+                : upload(recorded.author(), file, Objects.equals(recorded.state(), TestRunState.OPEN.name())));
     }
 
-    private WriteOutputs.TestUpload upload(WriteResult.TestResultsResult recorded) {
-        WriteResult.TestResultsResult.Upload file = recorded.upload();
-        if (file == null) {
-            return null;
-        }
+    /** A sync of a plan of test cases, with the file of its manifest and, while that file is staged, its ticket. */
+    public WriteOutputs.TestSynced answer(WriteResult.TestSyncResult synced) {
+        WriteResult.TestResultsResult.Upload file = synced.upload();
+        return WriteOutputs.testSynced(synced, file == null ? null : upload(synced.author(), file, true));
+    }
+
+    /** The file as the answer names it; the ticket only while the file is staged, waits ({@code waiting}) and is not due. */
+    private WriteOutputs.TestUpload upload(String author, WriteResult.TestResultsResult.Upload file, boolean waiting) {
         TestIngestTickets issuer = tickets.getIfAvailable();
-        boolean open = issuer != null && Objects.equals(file.state(), TestIngestState.STAGED.name())
-                && Objects.equals(recorded.state(), TestRunState.OPEN.name()) && file.stagedUntil() != null
-                && file.stagedUntil().isAfter(clock.instant());
+        boolean open = issuer != null && waiting && Objects.equals(file.state(), TestIngestState.STAGED.name())
+                && file.stagedUntil() != null && file.stagedUntil().isAfter(clock.instant());
         if (!open) {
             return new WriteOutputs.TestUpload(file.ingestId(), file.size(), file.sha256(), file.format(), file.received(),
                     file.state(), null, null, null, null);
         }
-        TestIngestTickets.Ticket ticket = issuer.issue(recorded.author(), file.ingestId(), file.size(), file.sha256(),
-                file.stagedUntil());
+        TestIngestTickets.Ticket ticket = issuer.issue(author, file.ingestId(), file.size(), file.sha256(), file.stagedUntil());
         AttachmentTransferProperties settings = transfer.getIfAvailable();
         return new WriteOutputs.TestUpload(file.ingestId(), file.size(), file.sha256(), file.format(), file.received(),
                 file.state(), ticket.value(), ticket.expiresAt(), settings == null ? null : settings.url(),

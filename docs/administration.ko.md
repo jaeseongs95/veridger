@@ -61,7 +61,8 @@
 | `attachments-download` | `attachments-download --plan=<json> --out=<file> [--url=<url>]` | `artifact_read` 계획의 서명된 다운로드 티켓으로 `GET /attachments/download`에서 검증한 원본을 HTTP로 저장합니다. MCP 연결, 베어러 토큰, 브라우저 로그인이 필요 없습니다. 서버 주소는 `--url`, 없으면 계획의 `transferUrl`(소유자가 `ledger.attachments.transfer.url`을 설정합니다. `artifact_chunk`는 `ledger.attachments.transfer.mcp-chunks`가 `true`가 아니면 꺼져 있습니다. [설치 안내](installation.ko.md) 참고), 그것도 없으면 로컬 서버입니다 |
 | `tests-convert` | `tests-convert <file-or-glob>... [--out=<file>] [--manifest] [--framework=<name>]` | JUnit XML 파일(Maven Surefire, Gradle, jest-junit, Vitest, pytest `--junitxml`; 일반 또는 gzip; 따옴표로 감싼 글롭은 명령이 직접 읽음)을 Veridger 테스트 매니페스트 v1 파일 하나로 변환([테스트 결과 파일](#테스트-결과-파일) 참고). `--manifest`는 결과 대신 매니페스트의 케이스 줄을 씀. 이 컴퓨터에서만 동작하며 `--out`이 없으면 개수와 앞쪽 키만 출력 |
 | `tests-upload` | `tests-upload <plan-or-send> <file-or-glob>... [--out=<file>] [--staging=<file>] [--url=<server>]` | `plan`은 결과 파일을 서버와 같은 방식으로 읽고 `ledger_test_results`의 `upload` 인자에 넣을 `size`, `sha256`, `format`을 출력(JUnit XML 파일 여러 개는 `--out`에 결과 파일 하나로 합침). `send`는 그 호출의 답을 `--staging` 파일로 저장해 그 안의 서명된 티켓으로, 서버가 받은 청크부터 `POST /tests/ingest-chunk`에 HTTP로 전송(티켓은 인자로 받지 않음. [큰 실행 보내기](#큰-실행-보내기) 참고) |
-| `tests-status` | `tests-status --staging=<file> [--url=<server>]` | 올린 결과 파일의 전송 상태를 출력: 상태, 서버가 받은 바이트, 다음에 기다리는 청크 |
+| `tests-status` | `tests-status --staging=<file> [--url=<server>]` | 올린 결과 파일이나 매니페스트 파일의 전송 상태를 출력: 상태, 서버가 받은 바이트, 다음에 기다리는 청크 |
+| `tests-sync` | `tests-sync <plan-or-send> <file> [--staging=<file>] [--url=<server>]` | `plan`은 테스트 매니페스트를 서버와 같은 방식으로 읽고 `ledger_test_sync`의 `upload` 인자에 넣을 `size`, `sha256`과 케이스 수 `cases`를 출력. `send`는 그 호출의 답을 `--staging` 파일로 저장해 그 안의 티켓으로 `POST /tests/ingest-chunk`에 전송하고 동기화에 쓸 `ingestId`를 출력([큰 계획 동기화하기](#큰-계획-동기화하기) 참고) |
 | `mcp-check` | `mcp-check [--url=<url>] [--oauth]` | OAuth 또는 비밀 저장소의 토큰(`secret-set ledger.mcp.token`)으로 연결해 도구를 확인합니다. `--url`은 `https`이며, 루프백 호스트(`localhost`, `127.0.0.0/8`, `::1`)에만 `http`를 허용합니다. 토큰이나 OAuth 인증 정보를 원격 호스트에 평문으로 보내지 않습니다 |
 | `render-deploy` | `render-deploy --java=<path> --jdbc-url=<url> --app-account=<account> [--name=<name>] [--platform=<platform>] [--home=<path>] [--schema=<name>] [--mcp-port=<n>] [--admin-port=<n>] [--mcp-host=<host>] [--admin-host=<host>] [--root=<directory>] [--check]` | 서비스 정의(systemd 유닛, Windows에서는 WinSW 설정)와 설정을 씁니다. 설치기가 호출합니다 |
 | `prepare-host` | `prepare-host --jars=<dir> --driver-jar=<file> [--winsw=<file>] --java=<path> --jdbc-url=<url> --app-account=<account> [--name=<name>] [--platform=<platform>] [--home=<path>] [--schema=<name>] [--mcp-port=<n>] [--admin-port=<n>] [--mcp-host=<host>] [--admin-host=<host>] [--root=<directory>]` | 호스트의 파일을 준비합니다(root로, Windows에서는 관리자 권한으로 실행). 폴더를 소유자·모드 또는 ACL(Windows에서는 LocalService의 접근과 설치한 사용자의 비밀 폴더)과 함께 만들고, jar와 드라이버(Windows에서는 WinSW도)를 복사하고, `render-deploy`가 쓰는 것을 씁니다. 설치기가 호출합니다 |
@@ -95,6 +96,17 @@
 4. `ingest_id`를 주어(같은 `project_id`로) `ledger_test_results`를 호출합니다. 서버는 파일을 읽어 SHA-256과 모든 케이스를 계획에 대조한 뒤 실행을 한 번 발행합니다.
 
 티켓은 올린 파일과 함께, 기본으로 첫 호출 24시간 뒤에 만료됩니다. 같은 `run_key`와 파일로 다시 호출하면 새 티켓을 받지만 만료 시각은 그대로입니다. 그 시각부터 파일은 조각을 받지 않고 읽히지도 않습니다(`ARTIFACT_EXPIRED`). 정리되기 전이라도 마찬가지입니다. 거부된 파일은 아무것도 발행하지 않습니다. 실행은 `FAILED_IMPORT`가 되고 답은 문제와 줄 번호를 담은 `TEST_FILE_INVALID`이며 파일 내용은 담지 않습니다. 같은 `run_key`로 새 파일을 올리면 다시 시작합니다. 2단계 뒤에 계획이 바뀌었으면 실행은 `TEST_RUN_STALE`로 포기되고, 같은 `run_key`로 새 계획에서 다시 시작합니다. 실행이 쓴 결과는 지우지 않습니다. 결과를 쓰는 도중 서버가 멈췄거나 다음 호출이 파일을 다르게 읽어 결과 일부를 쓴 뒤 포기된 실행은 그 결과를 그대로 두고, 그 `run_key`는 다시 쓸 수 없습니다(`TEST_RUN_KEY_REUSED`). 새 `run_key`로 다시 시작합니다. 올린 채 남은 파일은 `ledger.tests.ingest.abandon-after`(기본 `24h`) 뒤에 포기되고, 읽었거나 거부된 파일의 내용은 `ledger.tests.ingest.retention`(기본 `30d`) 뒤에 지워집니다. 파일 기록, SHA-256, 결과는 남습니다. 받는 도중 서버가 멈춰 기록 없이 남은 조각 파일은 `abandon-after`보다 오래되면 지워집니다. 그 밖의 제한은 `ledger.tests.ingest.budget-bytes`(보관 중인 테스트 파일 전체, 기본 `2GB`, 첨부와 별도), `staged-per-project`(기본 `1`), `staged-per-author`(기본 `4`), `shard-rows`(한 트랜잭션에 쓰는 결과 수, 기본 `10000`)입니다. 첨부 디렉터리가 없는 서버는 파일을 받지 않고 `TEST_INGEST_OFF`로 답합니다.
+
+### 큰 계획 동기화하기
+
+케이스가 200개를 넘는 매니페스트도 같은 방식으로 `ledger_test_sync`에 보냅니다.
+
+1. `ledger-cli tests-sync plan manifest.ndjson`은 서버와 같은 방식으로 매니페스트를 검사하고 `size`, `sha256`, `cases`를 출력합니다.
+2. `size`와 `sha256`을 `upload`에 넣어(`milestone`, `reason`과 함께) `ledger_test_sync`를 호출합니다. 답은 올린 파일을 알려 주며 아직 개정을 만들지 않습니다. 답을 `staging.json`으로 비공개로 저장하세요.
+3. `ledger-cli tests-sync send manifest.ndjson --staging=staging.json`이 매니페스트를 보내고 `ingestId`를 출력합니다. 끊기면 같은 명령으로 이어 보냅니다.
+4. `ingest_id`와 필요한 `renames`, `source_ref`를 주어 `ledger_test_sync`를 호출합니다. 서버는 매니페스트를 읽어 SHA-256을 확인하고, 같은 케이스를 인라인으로 보낸 것과 똑같이 계획을 동기화합니다. 그래서 같은 규칙으로 개정을 발행하거나 보류합니다.
+
+거부된 매니페스트는 아무것도 바꾸지 않습니다. 파일은 `FAILED`가 되고 답은 문제와 줄 번호를 담은 `TEST_FILE_INVALID`입니다. 결과 파일은 매니페스트로 받지 않습니다(`NOT_MANIFEST`). 내용이 보관되는 동안 4단계를 다시 호출하면 그 매니페스트가 만든 개정을 돌려줍니다. 매니페스트 파일도 결과 파일과 같은 제한에 들어가고, 티켓도 같은 방식으로 만료됩니다.
 
 ## 관리 웹
 

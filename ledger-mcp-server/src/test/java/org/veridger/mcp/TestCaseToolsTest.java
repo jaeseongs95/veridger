@@ -69,14 +69,16 @@ class TestCaseToolsTest {
     }
 
     @Test
-    @DisplayName("TCM-MCP-01: ledger_test_sync and ledger_test_results are write tools (required operationKey and reason, the attestation parameter, the outcome choices; results, upload or ingest_id with the file formats), ledger_tests is a read tool with the required project and the view choices; all three are in the tool contract")
+    @DisplayName("TCM-MCP-01: ledger_test_sync and ledger_test_results are write tools (required operationKey and reason, the attestation parameter, the outcome choices; cases, upload or ingest_id for the plan and results, upload or ingest_id with the file formats for a run), ledger_tests is a read tool with the required project and the view choices; all three are in the tool contract")
     void theToolsHaveTheirContract(McpSession session) {
         assertThat(ToolContract.WRITE).contains("ledger_test_sync", "ledger_test_results");
         assertThat(ToolContract.READ).contains("ledger_tests");
         SchemaView sync = SchemaView.of(session.mapper(), session.tool("ledger_test_sync").inputSchema());
-        assertThat(sync.required()).containsExactlyInAnyOrder("project_id", "cases", "reason", "operationKey");
-        assertThat(sync.properties()).containsKeys("milestone_id", "milestone", "renames", "source_ref",
-                "_hostAttestation");
+        assertThat(sync.required()).containsExactlyInAnyOrder("project_id", "reason", "operationKey");
+        assertThat(sync.properties()).containsKeys("milestone_id", "milestone", "cases", "renames", "upload", "ingest_id",
+                "source_ref", "_hostAttestation");
+        // a manifest file is always a manifest, so its upload names no format
+        assertThat(sync.at("upload").orElseThrow().properties()).containsOnlyKeys("size", "sha256");
         SchemaView results = SchemaView.of(session.mapper(), session.tool("ledger_test_results").inputSchema());
         assertThat(results.required()).containsExactlyInAnyOrder("project_id", "reason", "operationKey");
         assertThat(results.properties()).containsKeys("results", "upload", "ingest_id", "_hostAttestation");

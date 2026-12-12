@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.mcp.tool;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+import org.veridger.application.write.TestResultsCommand;
+import org.veridger.domain.rule.TestIngestFormat;
+
+/** A file of a test manifest to send over HTTP on the wire: its size in bytes and its SHA-256. */
+public record TestManifestUploadInput(@JsonProperty("size") Long size, @JsonProperty("sha256") String sha256) {
+
+    public static TestResultsCommand.UploadInput input(TestManifestUploadInput upload) {
+        return upload == null ? null : new TestResultsCommand.UploadInput(upload.size(), upload.sha256(),
+                TestIngestFormat.MANIFEST_NDJSON.name());
+    }
+}

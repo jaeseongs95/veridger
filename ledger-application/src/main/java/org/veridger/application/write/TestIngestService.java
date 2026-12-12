@@ -2,22 +2,13 @@
 
 package org.veridger.application.write;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.io.UncheckedIOException;
-import java.security.DigestInputStream;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.tests.ingest.IngestFormatException;
 import org.veridger.application.tests.ingest.IngestProblem;
 import org.veridger.application.tests.ingest.JUnitXmlReader;
-import org.veridger.application.tests.ingest.TestFileInput;
 import org.veridger.application.tests.ingest.TestFileSyntax;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
@@ -96,11 +87,8 @@ public class TestIngestService {
     }
 
     private List<TestRecord.ResultLine> parse(TestIngestRepository.Ingest file) {
-        List<TestIngestStore.Stored> chunks = steps.chunks(file.id()).stream().map(c -> new TestIngestStore.Stored(c.storageKey(), c.keyId())).toList();
-        MessageDigest digest = sha256();
         List<TestRecord.ResultLine> lines = new ArrayList<>();
-        try (InputStream raw = store.open(chunks); DigestInputStream counted = new DigestInputStream(raw, digest);
-                TestFileInput.Opened opened = TestFileInput.open(counted, file.byteSize())) {
+        IngestFileReader.read(store, steps.chunks(file.id()), file, opened -> {
             if (file.format() == TestIngestFormat.JUNIT_XML) {
                 if (opened.syntax() != TestFileSyntax.JUNIT_XML) {
                     throw new IngestFormatException(IngestProblem.WRONG_FORMAT, 1);
@@ -122,13 +110,7 @@ public class TestIngestService {
                     }
                 });
             }
-            counted.transferTo(OutputStream.nullOutputStream());
-        } catch (IOException unreadable) {
-            throw new UncheckedIOException(unreadable);
-        }
-        if (!Objects.equals(HexFormat.of().formatHex(digest.digest()), file.fileSha256())) {
-            throw new IngestFormatException(IngestProblem.HASH_MISMATCH, 0);
-        }
+        });
         if (lines.isEmpty()) {
             throw new IngestFormatException(IngestProblem.NO_RESULTS, 1);
         }
@@ -173,13 +155,5 @@ public class TestIngestService {
                     .append(Objects.toString(r.message(), "")).append('\n');
         }
         return Sha256.ofText(text.toString()).hex();
-    }
-
-    private static MessageDigest sha256() {
-        try {
-            return MessageDigest.getInstance("SHA-256");
-        } catch (NoSuchAlgorithmException missing) {
-            throw new IllegalStateException(missing);
-        }
     }
 }
