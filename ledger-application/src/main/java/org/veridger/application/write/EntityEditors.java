@@ -56,7 +56,7 @@ public class EntityEditors {
             case CRITERION -> CRITERION_KEYS;
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR, ADR_LINK,
-                    VERIFICATION ->
+                    VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE ->
                 throw ValidationException.invalid("entity", ValidationReason.CANNOT_BE_SAVED,
                         Tokens.allowed(SAVEABLE), entity.token());
         };
@@ -84,7 +84,7 @@ public class EntityEditors {
             case CRITERION -> CriterionFields.of(input.projectId(), input.milestone(), input.milestoneId(),
                     input.goalLabel(), input.code(), input.criterionText());
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK, VERIFICATION ->
+                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE ->
                 throw new IllegalStateException("keys() refused it");
         };
     }

@@ -76,7 +76,7 @@ class OperationKeyTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#keyed")
-    @DisplayName("OPK-001: each of the fourteen keyed write tools called without operationKey is VALIDATION_FAILED at operationKey "
+    @DisplayName("OPK-001: each of the sixteen keyed write tools called without operationKey is VALIDATION_FAILED at operationKey "
             + "(is required) and writes nothing: no history row, no receipt")
     void noWriteWithoutAnOperationKey(WriteCase write, McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
@@ -110,7 +110,7 @@ class OperationKeyTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("badKeys")
-    @DisplayName("OPK-002: each of the fourteen keyed write tools with an operationKey that is empty, blank or 129 characters is "
+    @DisplayName("OPK-002: each of the sixteen keyed write tools with an operationKey that is empty, blank or 129 characters is "
             + "VALIDATION_FAILED at operationKey (must be 1..128 characters) and writes nothing")
     void aKeyOutsideTheRangeIsRefused(BadKey bad, McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
@@ -127,7 +127,7 @@ class OperationKeyTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#keyed")
-    @DisplayName("OPK-002: an operationKey of exactly 128 characters is accepted by each of the fourteen keyed write tools and is "
+    @DisplayName("OPK-002: an operationKey of exactly 128 characters is accepted by each of the sixteen keyed write tools and is "
             + "the key of the receipt")
     void aKeyOf128CharactersIsAccepted(WriteCase write, McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
@@ -407,9 +407,9 @@ class OperationKeyTest {
     }
 
     @Test
-    @DisplayName("OPK-022 (server): the vectors name the fourteen keyed ledger write tools and artifact_begin as the tools "
+    @DisplayName("OPK-022 (server): the vectors name the sixteen keyed ledger write tools and artifact_begin as the tools "
             + "with an operationKey argument, and ledger_whoami, artifact_chunk, artifact_finish, artifact_status, "
-            + "artifact_read and artifact_download_chunk as the ones without; the claim list is the fourteen without "
+            + "artifact_read and artifact_download_chunk as the ones without; the claim list is the sixteen without "
             + "artifact_begin")
     void theVectorListsNameTheTools() {
         List<String> argument = vector("operationKeyArgument");
@@ -418,7 +418,7 @@ class OperationKeyTest {
         assertThat(argument).containsExactlyInAnyOrder("ledger_issue_save", "ledger_spec_save", "ledger_task_save",
                 "ledger_criterion_save", "ledger_transition", "ledger_record_deliverable", "ledger_record_case",
                 "ledger_record_verification", "ledger_link", "ledger_correct", "ledger_batch", "ledger_review",
-                "ledger_review_correct", "ledger_adr_save", "artifact_begin");
+                "ledger_review_correct", "ledger_adr_save", "ledger_test_sync", "ledger_test_results", "artifact_begin");
         assertThat(without).containsExactlyInAnyOrder("ledger_whoami", "artifact_chunk", "artifact_finish",
                 "artifact_status", "artifact_read", "artifact_download_chunk");
         assertThat(vector("operationKeyClaim")).containsExactlyInAnyOrderElementsOf(

@@ -61,7 +61,7 @@ public class Links {
             case CRITERION -> "/criteria/detail";
             case ADR -> "/adrs/{id}";
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK,
-                    ISSUE_CASE, MILESTONE, ADR_LINK, VERIFICATION ->
+                    ISSUE_CASE, MILESTONE, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE ->
                 throw new IllegalArgumentException("the attention list has no item of the kind " + entity);
         };
     }
@@ -79,7 +79,7 @@ public class Links {
             case CRITERION, CRITERION_LINK -> HistoryEntity.CRITERION;
             case ADR, ADR_LINK -> HistoryEntity.ADR;
             case DELIVERABLE -> Tokens.find(id.split(":", 2)[0], HistoryEntity.values()).orElse(kind);
-            case MILESTONE -> kind;
+            case MILESTONE, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE -> kind;
             case VERIFICATION -> throw new IllegalStateException("handled above");
         };
         if (!hasItemPage(owner.token())) {

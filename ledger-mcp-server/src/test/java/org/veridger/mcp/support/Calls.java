@@ -332,6 +332,34 @@ public final class Calls {
         }
     }
 
+    /** A test plan of a milestone ({@code ledger_test_sync}). */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record TestSync(String projectId, String milestone, List<java.util.Map<String, Object>> cases,
+            String reason, @JsonProperty("operationKey") String operationKey,
+            @JsonProperty("_hostAttestation") String hostAttestation) {
+
+        public static TestSync of(String projectId, String milestone, List<String> keys, String author) {
+            return new TestSync(projectId, milestone,
+                    keys.stream().map(key -> java.util.Map.<String, Object>of("key", key, "framework", "junit")).toList(),
+                    Scenario.REASON, freshKey(), author);
+        }
+    }
+
+    /** The results of one test run of a milestone ({@code ledger_test_results}). */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record TestResults(String projectId, String milestone, List<java.util.Map<String, Object>> results,
+            String reason, @JsonProperty("operationKey") String operationKey,
+            @JsonProperty("_hostAttestation") String hostAttestation) {
+
+        public static TestResults pass(String projectId, String milestone, String key, String author) {
+            return new TestResults(projectId, milestone,
+                    List.of(java.util.Map.<String, Object>of("key", key, "outcome", "PASS")), Scenario.REASON,
+                    freshKey(), author);
+        }
+    }
+
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     public record Whoami(@JsonProperty("_hostAttestation") String hostAttestation) {

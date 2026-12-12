@@ -352,7 +352,7 @@
         <div class="scope-chip-grid" role="group" th:attr="aria-label=#{grants.scopes}">
           <div th:each="sc : ${scopes}"
                  class="scope-chip"
-                 th:classappend="${sc.token() == 'verify'} ? ' scope-chip-sensitive' : ''"
+                 th:classappend="${sc.token() == 'verify' or sc.token() == 'test_review'} ? ' scope-chip-sensitive' : ''"
                  th:with="token=${sc.token()},selected=${syncForm != null and syncForm.scopes() != null and syncForm.scopes().contains(token)}"
                  th:attr="data-scope-chip=${sc.token()}">
             <label th:fragment="scopeChipControl(token, selected)" class="scope-chip-control">
@@ -506,7 +506,7 @@
           <div th:replace="~{::scopeGroupPicker}"></div>
           <div class="scope-chip-grid">
             <div th:each="sc : ${scopes}" class="scope-chip"
-                 th:classappend="${sc.token() == 'verify'} ? ' scope-chip-sensitive' : ''">
+                 th:classappend="${sc.token() == 'verify' or sc.token() == 'test_review'} ? ' scope-chip-sensitive' : ''">
               <label th:replace="~{::scopeChipControl(${sc.token()}, ${authorGrantForm != null and authorGrantForm.scopes() != null and authorGrantForm.scopes().contains(sc.token())})}"></label>
               <details th:replace="~{::scopeChipHelp(${sc.token()})}"></details>
             </div>

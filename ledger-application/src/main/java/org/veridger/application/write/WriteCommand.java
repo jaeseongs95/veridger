@@ -5,7 +5,7 @@ package org.veridger.application.write;
 /** What every write request carries: the operation key (the idempotency key, required) and the reason. */
 public sealed interface WriteCommand
         permits SaveCommand, TransitionCommand, RecordDeliverableCommand, RecordCaseCommand, LinkCommand, CorrectCommand,
-        AdrSaveCommand, RecordVerificationCommand {
+        AdrSaveCommand, RecordVerificationCommand, TestSyncCommand, TestResultsCommand {
 
     /** The idempotency key as text; the server never makes one up, so an absent or empty key is refused (VALIDATION_FAILED, path {@code operationKey}). */
     String operationKey();

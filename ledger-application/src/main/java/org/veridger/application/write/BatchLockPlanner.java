@@ -271,7 +271,7 @@ class BatchLockPlanner {
             case CRITERION -> addCriterionWithOptionalProject(s.id(), criterionIds, projectIds, discoveredCriteria,
                     true);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK, VERIFICATION -> {
+                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE -> {
             }
         }
     }
@@ -293,7 +293,7 @@ class BatchLockPlanner {
             case CRITERION -> addCriterionWithOptionalProject(t.id(), criterionIds, projectIds, discoveredCriteria,
                     true);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK, VERIFICATION -> {
+                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE -> {
             }
         }
     }
@@ -454,7 +454,7 @@ class BatchLockPlanner {
             case TASK -> resolveTaskProject(s.id(), taskProjects);
             case CRITERION -> resolveCriterionProject(s.id(), criterionProjects);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK, VERIFICATION ->
+                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE ->
                 Optional.empty();
         };
         current.ifPresent(p -> targets.add(new Target(p, scope)));
@@ -486,7 +486,7 @@ class BatchLockPlanner {
             case TASK -> resolveTaskProject(t.id(), taskProjects);
             case CRITERION -> resolveCriterionProject(t.id(), criterionProjects);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK, VERIFICATION ->
+                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE ->
                 Optional.empty();
         };
         // Batches always run on Channel.AUTHOR (Scope.VERIFY is rejected by VERIFY_NEEDS_REVIEWER_LOGIN)

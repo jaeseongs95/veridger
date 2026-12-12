@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.domain.rule;
+
+import java.util.Collection;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.function.Predicate;
+
+/**
+ * A selector of a test scope and its match: the key exactly, the start of the key, a glob of {@code *} (any run of characters)
+ * and {@code ?} (one character), an engine tag, or the start of the source path. Matching is linear in the length of the key and
+ * the pattern (no regular expression, so no pattern can make it slow), and case-sensitive.
+ */
+public record TestSelector(TestSelectorMode mode, TestPatternKind kind, String pattern) {
+
+    /** The most characters of a pattern. */
+    public static final int MAX_PATTERN = 1000;
+
+    public TestSelector {
+        Objects.requireNonNull(mode, "mode");
+        Objects.requireNonNull(kind, "kind");
+        Objects.requireNonNull(pattern, "pattern");
+    }
+
+    /** The facts of a case that a selector reads. */
+    public record Candidate(String key, String path, Collection<String> tags) {
+    }
+
+    /** Whether the selector matches {@code candidate} (its mode aside). */
+    public boolean matches(Candidate candidate) {
+        return switch (kind) {
+            case KEY -> Objects.equals(pattern, candidate.key());
+            case PREFIX -> candidate.key().startsWith(pattern);
+            case GLOB -> glob(pattern, candidate.key());
+            case TAG -> candidate.tags() != null && candidate.tags().contains(pattern);
+            case PATH -> candidate.path() != null && candidate.path().startsWith(pattern);
+        };
+    }
+
+    /**
+     * The cases of {@code plan} that a scope of {@code selectors} holds: those that an INCLUDE selector matches and no EXCLUDE
+     * selector matches. A scope without an INCLUDE selector is empty.
+     */
+    public static <C> List<C> select(List<TestSelector> selectors, Collection<C> plan,
+            Function<C, Candidate> facts) {
+        List<TestSelector> includes = selectors.stream().filter(s -> s.mode() == TestSelectorMode.INCLUDE).toList();
+        List<TestSelector> excludes = selectors.stream().filter(s -> s.mode() == TestSelectorMode.EXCLUDE).toList();
+        Predicate<Candidate> in = c -> includes.stream().anyMatch(s -> s.matches(c));
+        Predicate<Candidate> out = c -> excludes.stream().anyMatch(s -> s.matches(c));
+        return plan.stream().filter(c -> {
+            Candidate candidate = facts.apply(c);
+            return in.test(candidate) && !out.test(candidate);
+        }).toList();
+    }
+
+    /** A glob match with {@code *} and {@code ?} by the greedy two-pointer method with one back-track point. */
+    static boolean glob(String pattern, String text) {
+        int p = 0;
+        int t = 0;
+        int star = -1;
+        int mark = 0;
+        while (t < text.length()) {
+            if (p < pattern.length() && (pattern.charAt(p) == '?' || pattern.charAt(p) == text.charAt(t))) {
+                p++;
+                t++;
+            } else if (p < pattern.length() && pattern.charAt(p) == '*') {
+                star = p++;
+                mark = t;
+            } else if (star >= 0) {
+                p = star + 1;
+                t = ++mark;
+            } else {
+                return false;
+            }
+        }
+        while (p < pattern.length() && pattern.charAt(p) == '*') {
+            p++;
+        }
+        return p == pattern.length();
+    }
+
+    @Override
+    public String toString() {
+        return mode.name().toLowerCase(Locale.ROOT) + " " + kind.name().toLowerCase(Locale.ROOT) + " " + pattern;
+    }
+}

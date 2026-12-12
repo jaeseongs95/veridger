@@ -16,7 +16,7 @@ public final class ToolContract {
             "ledger_transition", "ledger_record_deliverable", "ledger_record_case", "ledger_record_verification",
             "ledger_link",
             "ledger_correct", "ledger_batch", "ledger_review", "ledger_review_correct", "ledger_whoami",
-            "ledger_adr_save");
+            "ledger_adr_save", "ledger_test_sync", "ledger_test_results");
 
     /**
      * Bundle attachment tools aligned 1:1 with Sennard {@code ArtifactTools}. The client hook signs exactly these with the
@@ -35,7 +35,7 @@ public final class ToolContract {
             "ledger_get", "ledger_issue", "ledger_spec", "ledger_task", "ledger_criterion",
             "ledger_history", "ledger_search", "ledger_issues", "ledger_specs", "ledger_tasks",
             "ledger_criteria", "ledger_attention", "ledger_stats", "ledger_projects", "ledger_codes", "ledger_adr",
-            "ledger_adrs", "ledger_verifications", "ledger_verification");
+            "ledger_adrs", "ledger_verifications", "ledger_verification", "ledger_tests");
 
     private ToolContract() {
     }

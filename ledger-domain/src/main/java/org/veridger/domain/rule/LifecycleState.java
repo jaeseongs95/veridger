@@ -63,7 +63,7 @@ public sealed interface LifecycleState extends Token
             case TASK -> Tokens.find(stored, TaskState.values()).map(state -> state);
             case CRITERION -> Tokens.find(stored, CriterionState.values()).map(state -> state);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK, VERIFICATION ->
+                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE ->
                 Optional.empty();
         };
     }

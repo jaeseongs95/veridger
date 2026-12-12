@@ -28,18 +28,19 @@ class ToolsListPayloadBudgetTest {
     /** Pre-optimization baseline (34 tools serialized in 13.1.1) for the same 34-tool cohort. */
     private static final int PRE_OPTIMIZATION_34_TOOL_CHARS = 188_749;
 
-    /** Six tools introduced in 15.0.0 (ADR and verification records), excluded when comparing the 34-tool cohort. */
-    private static final Set<String> ADDED_IN_15_0 = Set.of(
+    /** The tools introduced since 15.0.0 (ADR and verification records in 15.0.0, test cases in 15.1.0), excluded when comparing the 34-tool cohort. */
+    private static final Set<String> ADDED_SINCE_15_0 = Set.of(
             "ledger_adr_save", "ledger_adr", "ledger_adrs",
-            "ledger_record_verification", "ledger_verifications", "ledger_verification");
+            "ledger_record_verification", "ledger_verifications", "ledger_verification",
+            "ledger_test_sync", "ledger_test_results", "ledger_tests");
 
     @Test
-    @DisplayName("serialized tools/list payload stays within the measured optimization budget for both the 34-tool cohort and the full 40-tool catalog")
+    @DisplayName("serialized tools/list payload stays within the measured optimization budget for both the 34-tool cohort and the full 43-tool catalog")
     void toolsListPayloadStaysWithinMeasuredBudget(McpSession session, TestReporter reporter) {
         List<Tool> allTools = session.tools();
-        List<Tool> cohort34 = allTools.stream().filter(tool -> !ADDED_IN_15_0.contains(tool.name())).toList();
+        List<Tool> cohort34 = allTools.stream().filter(tool -> !ADDED_SINCE_15_0.contains(tool.name())).toList();
 
-        assertThat(allTools).hasSize(40);
+        assertThat(allTools).hasSize(43);
         assertThat(cohort34).hasSize(34);
 
         String allJson = session.mapper().writeValueAsString(allTools);
@@ -54,13 +55,14 @@ class ToolsListPayloadBudgetTest {
                 "tools34Chars", Integer.toString(cohortChars),
                 "tools34Bytes", Integer.toString(cohortBytes),
                 "tools34ReductionPct", String.format("%.1f", reductionPct),
-                "tools40Chars", Integer.toString(allChars),
-                "tools40Bytes", Integer.toString(allBytes)));
+                "tools43Chars", Integer.toString(allChars),
+                "tools43Bytes", Integer.toString(allBytes)));
 
-        // Guard the measured reduction for the 34-tool cohort (>= 20% below 13.1.1's 188,749 chars) and the 40-tool ceiling.
+        // Guard the measured reduction for the 34-tool cohort (>= 20% below 13.1.1's 188,749 chars) and the 43-tool ceiling.
         assertThat(cohortChars).as("34-tool cohort chars (%s vs 13.1.1 %s)", cohortChars, PRE_OPTIMIZATION_34_TOOL_CHARS)
                 .isLessThanOrEqualTo(151_000);
-        assertThat(allChars).as("40-tool full catalog chars").isLessThanOrEqualTo(185_000);
+        // 15.1.0 raised the ceiling from 185,000 for the three test case tools (188,648 measured with them).
+        assertThat(allChars).as("43-tool full catalog chars").isLessThanOrEqualTo(192_000);
     }
 
     @Test

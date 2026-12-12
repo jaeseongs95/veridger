@@ -53,7 +53,8 @@ class SchemaCatalogTest {
             "admin_session_policy", "admin_session_family", "admin_session_token",
             "oauth_signing_key", "oauth_client", "oauth_auth_code", "oauth_token_family", "oauth_refresh_token", "oauth_token_policy",
             "verification", "verification_target", "verification_item", "verification_evidence", "verification_retraction",
-            "verification_waiver", "criterion_version_link", "project_attr_def", "project_attr");
+            "verification_waiver", "criterion_version_link", "project_attr_def", "project_attr",
+            "test_case", "test_plan_rev", "test_plan_decision", "test_plan_head", "test_plan_member", "test_plan_diff", "test_case_alias", "test_selector", "test_scope_member", "test_run", "test_run_shard", "test_result", "test_case_state", "test_ms_summary", "test_case_waiver", "test_ingest", "test_ingest_file");
 
     /** The timestamp columns of the schema, exactly as the catalogue lists them (SCH-018). */
     static final Set<String> TIMESTAMP_COLUMNS = Set.of("issue.created_at", "issue.updated_at", "spec.created_at",
@@ -81,7 +82,8 @@ class SchemaCatalogTest {
             "oauth_token_family.created_at", "oauth_token_family.refreshed_at", "oauth_token_family.expires_at",
             "oauth_token_family.revoked_at", "oauth_refresh_token.issued_at", "oauth_refresh_token.rotated_at", "oauth_token_policy.updated_at",
             "verification.performed_at", "verification.recorded_at", "verification_retraction.retracted_at",
-            "verification_waiver.waived_at", "criterion_version_link.restored_at");
+            "verification_waiver.waived_at", "criterion_version_link.restored_at",
+            "test_case.created_at", "test_plan_rev.created_at", "test_plan_decision.decided_at", "test_selector.created_at", "test_run.created_at", "test_run.published_at", "test_run_shard.created_at", "test_case_state.result_at", "test_case_waiver.requested_at", "test_case_waiver.decided_at", "test_ingest.created_at", "test_ingest.purge_after", "test_ingest_file.created_at");
 
     private LedgerTestContext ctx;
     private JdbcClient jdbc;

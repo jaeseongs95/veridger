@@ -62,7 +62,7 @@ class WriteSchemaTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("keyedWriteTools")
-    @DisplayName("MCW-002: the fourteen keyed write tools declare operationKey as a required string, 1..128 characters (ledger_batch: "
+    @DisplayName("MCW-002: the sixteen keyed write tools declare operationKey as a required string, 1..128 characters (ledger_batch: "
             + "one key for the whole batch, the operations carry none; the others: the server never makes a key up)")
     void everyKeyedWriteToolRequiresAnOperationKey(String tool, McpSession session) {
         SchemaView schema = input(session, tool);

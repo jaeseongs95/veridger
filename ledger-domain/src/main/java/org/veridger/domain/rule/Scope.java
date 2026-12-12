@@ -30,7 +30,18 @@ public enum Scope implements Token {
     ADR_UPDATE("adr_update", SPEC),
     /** Recording a verification; the stored name fits the 16 characters of {@code session_grant.grant_scope}. */
     VERIFICATION_REC("verification_record", DELIVERABLE),
-    VERIFY("verify");
+    VERIFY("verify"),
+    /** Syncing the plan of test cases of a milestone from a manifest. */
+    TEST_SYNC("test_sync", DELIVERABLE),
+    /** Uploading the results of a run of test cases. */
+    TEST_UPLOAD("test_upload", DELIVERABLE),
+    /** Setting the selectors that pick the test cases of an issue or a task. */
+    TEST_SCOPE("test_scope", TASK),
+    /**
+     * Deciding a held revision of a plan of test cases and the waivers of single cases; like {@link #VERIFY} it is
+     * granted only on its own, to a reviewer.
+     */
+    TEST_REVIEW("test_review");
 
     private final String token;
 
@@ -51,7 +62,8 @@ public enum Scope implements Token {
     }
 
     public static List<Scope> assignable() {
-        return Arrays.stream(values()).filter(scope -> scope.bundledScope != null || scope == VERIFY).toList();
+        return Arrays.stream(values()).filter(scope -> scope.bundledScope != null || scope == VERIFY
+                || scope == TEST_REVIEW).toList();
     }
 
     public List<Scope> effectiveScopes() {
@@ -78,7 +90,7 @@ public enum Scope implements Token {
         return switch (entity) {
             case ISSUE, SPEC, TASK, CRITERION, ADR -> entity.updateScope();
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR_LINK, VERIFICATION ->
+                    ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE ->
                 throw ValidationException.invalid("entity", ValidationReason.HAS_NO_STATE, entity.token());
         };
     }

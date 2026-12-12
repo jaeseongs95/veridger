@@ -305,6 +305,9 @@ final class BatchBuffer {
             case WriteResult.MilestoneResult r -> r;
             // ledger_adr_save is no operation of a batch: its result never holds a deferred history id
             case WriteResult.AdrResult r -> r;
+            // the test case writes are no operations of a batch
+            case WriteResult.TestSyncResult r -> r;
+            case WriteResult.TestResultsResult r -> r;
             case WriteResult.RecordVerificationResult r -> new WriteResult.RecordVerificationResult(r.status(), r.id(),
                     r.projectId(), r.result(), r.targets(), resolve(r.historyId(), historyIds), r.author(), r.login());
         };

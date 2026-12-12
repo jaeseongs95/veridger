@@ -50,6 +50,13 @@ import org.veridger.database.repository.SessionTokenStateRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.database.repository.VerificationRepository;
+import org.veridger.database.repository.TestPlanRepository;
+import org.veridger.database.repository.TestRunRepository;
+import org.veridger.database.time.UtcTime;
+import org.veridger.domain.rule.TestOutcome;
+import org.veridger.domain.rule.TestPlanState;
+import org.veridger.domain.rule.TestRunSource;
+import org.veridger.domain.rule.TestRunState;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.database.repository.OAuthAuthCodeRepository;
 import org.veridger.database.repository.OAuthClientRepository;
@@ -298,6 +305,19 @@ class TimeZoneTest {
             expected.put("criterion_version_link.restored_at", I.plusSeconds(29));
             expected.put("project_attr_def.created_at", I.plusSeconds(30));
             expected.put("project_attr.created_at", I.plusSeconds(31));
+            expected.put("test_case.created_at", I.plusSeconds(32));
+            expected.put("test_plan_rev.created_at", I.plusSeconds(33));
+            expected.put("test_plan_decision.decided_at", I.plusSeconds(34));
+            expected.put("test_run.created_at", I.plusSeconds(35));
+            expected.put("test_run.published_at", I.plusSeconds(36));
+            expected.put("test_run_shard.created_at", I.plusSeconds(37));
+            expected.put("test_case_state.result_at", I.plusSeconds(38));
+            expected.put("test_selector.created_at", I.plusSeconds(39));
+            expected.put("test_case_waiver.requested_at", I.plusSeconds(40));
+            expected.put("test_case_waiver.decided_at", I.plusSeconds(41));
+            expected.put("test_ingest.created_at", I.plusSeconds(42));
+            expected.put("test_ingest.purge_after", I.plusSeconds(43));
+            expected.put("test_ingest_file.created_at", I.plusSeconds(44));
             assertThat(expected.keySet()).containsExactlyInAnyOrderElementsOf(SchemaCatalogTest.TIMESTAMP_COLUMNS);
             Map<String, LocalDateTime> actual = expected.keySet().stream().collect(Collectors.toMap(
                     column -> column, column -> rawWall(ctx, "SELECT MAX(" + column.substring(column.indexOf('.') + 1)
@@ -305,6 +325,56 @@ class TimeZoneTest {
             assertThat(actual).isEqualTo(expected.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey,
                     e -> wall(e.getValue()))));
         }
+    }
+
+    /** The time columns of the test cases: the plan and the runs through their repositories, the rest by their statements. */
+    private static void writeTestTimestamps(LedgerTestContext ctx, Project project, String milestone) {
+        String p = project.id().value();
+        String code = project.code().value();
+        String rev = code + "-TP-0001";
+        String caseId = code + "-TC-000001";
+        String run = code + "-TR-0001";
+        TestPlanRepository plans = ctx.bean(TestPlanRepository.class);
+        TestRunRepository runs = ctx.bean(TestRunRepository.class);
+        ctx.tx(() -> {
+            plans.insertRevision(new TestPlanRepository.Revision(rev, p, milestone, 1, null, "a".repeat(64), null, 1, 1, 0,
+                    0, 0, TestPlanState.HELD, "held", Seed.ALICE.value(), I.plusSeconds(33)));
+            plans.insertDecision(new TestPlanRepository.Decision(rev, TestPlanState.PUBLISHED, "fine", "user:owner",
+                    I.plusSeconds(34)));
+            plans.insertCases(List.of(new TestPlanRepository.Case(caseId, p, 1, "k", "b".repeat(64), null, null, null,
+                    null, rev, "ACTIVE", Seed.ALICE.value(), I.plusSeconds(32))));
+            TestRunRepository.Run open = new TestRunRepository.Run(run, p, milestone, 1, rev, "rk", "c".repeat(64), null,
+                    TestRunSource.LOCAL, null, null, null, 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0, Seed.ALICE.value(),
+                    I.plusSeconds(35), null, 0);
+            runs.insertRun(open);
+            runs.insertShard(run, 1, "d".repeat(64), 1, Seed.ALICE.value(), I.plusSeconds(37));
+            List<TestRunRepository.Result> results = List.of(new TestRunRepository.Result(caseId, 1, TestOutcome.PASS,
+                    false, 1, null, null));
+            runs.insertResults(run, results);
+            runs.publish(open, 1, 1, 0, 0, 0, 0, I.plusSeconds(36));
+            runs.applyResults(p, milestone, open, results, 1, I.plusSeconds(38));
+            JdbcClient jdbc = ctx.bean(JdbcClient.class);
+            jdbc.sql("INSERT INTO test_selector (project_id, owner_entity, owner_id, selector_no, milestone_id, sel_mode, "
+                    + "pattern_kind, pattern, created_by, created_at) VALUES (:p, 'TASK', 'T', 1, :m, 'INCLUDE', 'KEY', 'k', "
+                    + "'claude:a', :at)").param("p", p).param("m", milestone)
+                    .param("at", UtcTime.toDb(I.plusSeconds(39))).update();
+            jdbc.sql("INSERT INTO test_case_waiver (id, project_id, milestone_id, case_id, plan_rev_id, waiver_kind, reason, "
+                    + "state, requested_by, requested_at, decided_by, decided_at, decide_reason, version) VALUES ("
+                    + "'00000000-0000-0000-0000-000000000001', :p, :m, :c, :r, 'FAIL', 'r', 'APPROVED', 'claude:a', :at, "
+                    + "'user:owner', :decided, 'ok', 1)").param("p", p).param("m", milestone).param("c", caseId)
+                    .param("r", rev).param("at", UtcTime.toDb(I.plusSeconds(40)))
+                    .param("decided", UtcTime.toDb(I.plusSeconds(41))).update();
+            jdbc.sql("INSERT INTO test_ingest (id, project_id, milestone_id, run_id, file_format, parser_version, state, "
+                    + "error_line, error_text, created_by, created_at, purge_after, file_sha256, byte_size) VALUES ("
+                    + "'00000000-0000-0000-0000-000000000002', :p, :m, :run, 'JUNIT_XML', '1', 'PARSED', NULL, NULL, "
+                    + "'claude:a', :at, :purge, :sha, 1)").param("sha", "9".repeat(64)).param("p", p).param("m", milestone).param("run", run)
+                    .param("at", UtcTime.toDb(I.plusSeconds(42))).param("purge", UtcTime.toDb(I.plusSeconds(43))).update();
+            jdbc.sql("INSERT INTO test_ingest_file (ingest_id, chunk_no, storage_key, key_id, byte_size, chunk_sha256, "
+                    + "created_at) VALUES ('00000000-0000-0000-0000-000000000002', 1, :key, 'k1', 1, :sha, :at)")
+                    .param("key", "e".repeat(32)).param("sha", "f".repeat(64))
+                    .param("at", UtcTime.toDb(I.plusSeconds(44))).update();
+            return null;
+        });
     }
 
     private void writeAllTimestampColumns(LedgerTestContext ctx) {
@@ -395,6 +465,7 @@ class TimeZoneTest {
                     CriterionVersionArchiveRepository.SourceKind.BACKUP, null, I.plusSeconds(29), "cli:alice"));
             return null;
         });
+        writeTestTimestamps(ctx, project, criterion.milestoneId());
         ctx.tx(() -> ctx.bean(ReceiptRepository.class).insert(Receipt.reserve(
                 new OperationKey(UUID.randomUUID().toString()), ReceiptOperation.SAVE, Sha256.of("a".repeat(64)),
                 Seed.ALICE, Channel.AUTHOR, I)));
