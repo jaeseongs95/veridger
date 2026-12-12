@@ -1115,7 +1115,7 @@ class SchemaMigratorTest {
         assertThat(tableExists("issue")).isTrue();
         assertThat(tableExists("spec")).isTrue();
         assertThat(JdbcClient.create(pool).sql("SELECT COUNT(*) FROM common_code").query(Integer.class).single())
-                .isEqualTo(18);
+                .isEqualTo(25);
     }
 
     @Test

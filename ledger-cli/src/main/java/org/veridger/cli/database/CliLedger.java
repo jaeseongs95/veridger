@@ -8,6 +8,7 @@ import org.veridger.application.admin.CriterionVersionLinkService;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.HostKeyService;
 import org.veridger.application.admin.PasskeyService;
+import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthKeyAdminService;
@@ -27,6 +28,7 @@ public final class CliLedger {
 
     private final ProjectService projects;
     private final CommonCodeService codes;
+    private final ProjectAttributeService attributes;
     private final GrantService grants;
     private final PasskeyService passkeys;
     private final HostKeyService hostKeys;
@@ -37,12 +39,14 @@ public final class CliLedger {
     private final SchemaReadiness readiness;
     private final LedgerRefusals refusals;
 
-    public CliLedger(ProjectService projects, CommonCodeService codes, GrantService grants, PasskeyService passkeys,
+    public CliLedger(ProjectService projects, CommonCodeService codes, ProjectAttributeService attributes,
+            GrantService grants, PasskeyService passkeys,
             HostKeyService hostKeys, OAuthAdminService oauth, OAuthKeyAdminService oauthKeys,
             CriterionVersionLinkService criterionVersionLinks, CliActor actor, SchemaReadiness readiness,
             LedgerRefusals refusals) {
         this.projects = projects;
         this.codes = codes;
+        this.attributes = attributes;
         this.grants = grants;
         this.passkeys = passkeys;
         this.hostKeys = hostKeys;
@@ -60,6 +64,11 @@ public final class CliLedger {
 
     public CommonCodeService codes() {
         return codes;
+    }
+
+    /** The attributes of the projects ({@code project-attr-set}). */
+    public ProjectAttributeService attributes() {
+        return attributes;
     }
 
     public GrantService grants() {

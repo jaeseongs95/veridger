@@ -3,6 +3,7 @@
 package org.veridger.cli.project;
 
 import java.util.List;
+import java.util.Set;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliMessages;
@@ -40,6 +41,13 @@ public class ProjectAddCommand implements Command {
         return CliCommand.PROJECT_ADD;
     }
 
+    static final String ATTR = "attr";
+
+    @Override
+    public Set<String> options() {
+        return Set.of(ATTR);
+    }
+
     @Override
     public void run(List<String> operands, ApplicationArguments arguments) {
         if (operands.size() < 3) {
@@ -50,7 +58,8 @@ public class ProjectAddCommand implements Command {
         }
         CliLedger target = DatabaseBeans.require(ledger);
         Project added = target.call(() -> target.projects()
-                .add(new ProjectCommand(operands.get(0), operands.get(1), operands.get(2)), target.actor()));
+                .add(new ProjectCommand(operands.get(0), operands.get(1), operands.get(2), null,
+                        AttributeArguments.parse(arguments.getOptionValues(ATTR))), target.actor()));
         output.info(messages.get("project-add.added", added.id().value(), added.code().value(), added.title()));
     }
 }

@@ -55,6 +55,7 @@
           <th scope="col" th:text="#{codes.sort}">Order</th>
           <th scope="col" th:text="#{common.state}">State</th>
           <th scope="col" th:text="#{codes.direction}">Direction</th>
+          <th scope="col" th:text="#{codes.attributes}">Attributes</th>
           <th scope="col" th:text="#{common.actions}">Actions</th>
         </tr>
       </thead>
@@ -71,12 +72,20 @@
           <td class="cell-nowrap"><span th:class="'badge badge-' + ${c.state()}" th:text="${@labels.codeState(c.state())}">Active</span></td>
           <td th:if="${c.group() == 'RELATION_KIND'}" th:text="#{'codes.direction.' + ${c.direction().token()}}">no direction</td>
           <td th:unless="${c.group() == 'RELATION_KIND'}" class="muted" th:text="#{common.noneValue}">—</td>
+          <td class="cell-attributes"><div class="pill-list">
+            <th:block th:each="f : ${attributeSlots}"
+                      th:with="v=${c.attributes().get(f.column())},meaning=${f.byGroup().get(c.group())}">
+              <span th:if="${v != null}" class="stat-pill"
+                    th:text="${(meaning == null ? f.column() : (#locale.language == 'ko' ? meaning.nameKo() : meaning.nameEn())) + ': ' + v}">test cases: Y</span>
+            </th:block>
+            <span th:if="${#maps.isEmpty(c.attributes())}" class="muted" th:text="#{common.noneValue}">—</span>
+          </div></td>
           <td class="cell-actions">
             <div class="action-btn-group">
               <button type="button" class="secondary btn-sm"
                       data-modal-open="modal-code-editor"
                       data-code-action="edit"
-                      th:attr="data-group=${c.group()},data-code=${c.code()},data-name-ko=${c.nameKo()},data-name-en=${c.nameEn() != null ? c.nameEn() : ''},data-description-ko=${c.descriptionKo() != null ? c.descriptionKo() : ''},data-description-en=${c.descriptionEn() != null ? c.descriptionEn() : ''},data-sort-order=${c.sortOrder()},data-state=${c.state()},data-direction=${c.group() == 'RELATION_KIND' ? c.direction().token() : ''}"
+                      th:attr="data-group=${c.group()},data-code=${c.code()},data-name-ko=${c.nameKo()},data-name-en=${c.nameEn() != null ? c.nameEn() : ''},data-description-ko=${c.descriptionKo() != null ? c.descriptionKo() : ''},data-description-en=${c.descriptionEn() != null ? c.descriptionEn() : ''},data-sort-order=${c.sortOrder()},data-state=${c.state()},data-direction=${c.group() == 'RELATION_KIND' ? c.direction().token() : ''},data-attrs=${codeAttrJson.get(c.group() + '/' + c.code())}"
                       th:text="#{codes.edit}">Edit</button>
               <button th:if="${#strings.toString(c.state()) == 'ACTIVE'}" type="button" class="ghost danger-text btn-sm"
                       data-modal-open="modal-code-state"
@@ -173,6 +182,23 @@
             </select>
             <p id="direction-help" class="hint" th:text="#{codes.direction.help}">Only for the group RELATION_KIND.</p>
           </div>
+          <fieldset id="code-attributes-field" class="form-field form-field-full" data-code-attributes>
+            <legend th:text="#{codes.attributes}">Attributes</legend>
+            <p class="hint" th:text="#{codes.attributes.hint}">Columns atrb01 to atrb10.</p>
+            <div class="form-grid">
+              <div class="form-field" th:each="f : ${attributeSlots}" data-code-slot>
+                <label th:for="${'atrb-' + f.slot()}">
+                  <span data-slot-default th:text="${f.column()}">atrb01</span>
+                  <span th:each="e : ${f.byGroup()}" data-slot-label hidden
+                        th:attr="data-group=${e.key}"
+                        th:text="${f.column() + ' · ' + (#locale.language == 'ko' ? e.value.nameKo() : e.value.nameEn()) + ' (' + e.value.format().name() + ')'}">atrb01 · test cases (YN)</span>
+                </label>
+                <input th:id="${'atrb-' + f.slot()}" name="atrb" type="text" maxlength="200" autocomplete="off"
+                       th:attr="data-slot-column=${f.column()}"
+                       th:value="${codeForm != null and codeForm.attribute(f.slot()) != null} ? ${codeForm.attribute(f.slot())} : ''">
+              </div>
+            </div>
+          </fieldset>
           <div id="reactivation-field" class="form-field form-field-full alert">
             <label class="check">
               <input id="confirmReactivation" type="checkbox" name="confirmReactivation" value="yes"

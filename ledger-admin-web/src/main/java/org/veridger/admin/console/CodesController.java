@@ -28,7 +28,9 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
  * The common codes: the list (retired ones included), the form that adds or changes one, and the refusal to delete
  * one. A retired code is made active again only with the explicit confirmation of the form. The form is bound to the
  * closed sets ({@link CodeGroup}, {@link CodeState}, {@link CodeDirection}): a value that is none of them fails the binding, which
- * {@link FormErrors} reports as the failure of invalid input with the allowed values.
+ * {@link FormErrors} reports as the failure of invalid input with the allowed values. The attribute columns come as the ten
+ * values of {@code atrb} in the order of the columns; a form without them (the confirmation that retires or restores a code)
+ * leaves the attributes as they are, and a blank value clears its column.
  */
 @Controller
 public class CodesController {
@@ -40,12 +42,25 @@ public class CodesController {
      */
     public record CodeForm(CodeGroup group, String code, String nameKo, String nameEn, String descriptionKo,
             String descriptionEn, Integer sortOrder, CodeState state, CodeDirection direction,
-            String confirmReactivation) {
+            String confirmReactivation, List<String> atrb) {
+
+        /** The form of a client that sends no attribute columns: the code keeps the values it has. */
+        public CodeForm(CodeGroup group, String code, String nameKo, String nameEn, String descriptionKo,
+                String descriptionEn, Integer sortOrder, CodeState state, CodeDirection direction,
+                String confirmReactivation) {
+            this(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, direction,
+                    confirmReactivation, null);
+        }
+
+        /** The value typed for one attribute column (1 .. 10), or null when the form sent none. */
+        public String attribute(int slot) {
+            return atrb == null || slot > atrb.size() ? null : atrb.get(slot - 1);
+        }
 
         /** The command of the service: it takes the texts of the wire; a value that was left empty stays empty (the service defaults it). */
         CodeCommand command() {
             return new CodeCommand(token(group), code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder,
-                    token(state), token(direction));
+                    token(state), token(direction), atrb);
         }
 
         /** Whether the checkbox that confirms making a retired code active again is ticked. */

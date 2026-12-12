@@ -249,7 +249,7 @@ class LegacyImportTest {
             long total = 0;
             for (LegacyTable table : LegacyTable.values()) {
                 long legacyRows = rig.legacy().count(table.sourceName());
-                long expectedTargetRows = table == LegacyTable.COMMON_CODE ? legacyRows + 9 : legacyRows;
+                long expectedTargetRows = table == LegacyTable.COMMON_CODE ? legacyRows + 16 : legacyRows; // + the codes only the new schema seeds (with the seven project kinds)
                 assertThat(rig.count("SELECT COUNT(*) FROM " + table.targetName())).as(table.name())
                         .isEqualTo(expectedTargetRows);
                 total += legacyRows;
@@ -489,7 +489,8 @@ class LegacyImportTest {
                 List<String> legacy = rig.legacy().rows("SELECT created_by FROM " + rig.legacy().schema() + "."
                         + table.sourceName()).stream().map(row -> text(row, "created_by")).toList();
                 String sql = table == LegacyTable.COMMON_CODE
-                        ? "SELECT created_by FROM common_code WHERE code_group <> 'DELIVERABLE_KIND' AND code <> 'same_work_unit'"
+                        ? "SELECT created_by FROM common_code WHERE code_group NOT IN ('DELIVERABLE_KIND', 'PROJECT_KIND') "
+                                + "AND code <> 'same_work_unit'"
                         : "SELECT created_by FROM " + table.targetName();
                 List<String> imported = rig.ctx().jdbc().sql(sql)
                         .query(String.class).list();
@@ -692,7 +693,7 @@ class LegacyImportTest {
 
             assertThat(target.inserted()).as("rows were written before the failure").isPositive();
             assertThat(rig.ledgerRows()).isZero();
-            assertThat(rig.count("SELECT COUNT(*) FROM common_code")).isEqualTo(18);
+            assertThat(rig.count("SELECT COUNT(*) FROM common_code")).isEqualTo(25);
             assertThat(rig.count("SELECT SUM(issued_no) FROM id_counter")).isZero();
             assertThat(rig.count("SELECT revision FROM code_revision")).isZero();
 
@@ -712,7 +713,7 @@ class LegacyImportTest {
         withRich(rig -> {
             rig.importAll();
 
-            assertThat(rig.count("SELECT COUNT(*) FROM common_code")).isEqualTo(34);
+            assertThat(rig.count("SELECT COUNT(*) FROM common_code")).isEqualTo(41);
             List<Category> categories = LegacyFixtures.categories();
             assertThat(categories).hasSize(14);
             assertThat(rig.count("SELECT COUNT(*) FROM common_code WHERE code_group = 'ISSUE_CATEGORY'")).isEqualTo(15);

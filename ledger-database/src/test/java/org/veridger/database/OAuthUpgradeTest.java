@@ -397,6 +397,9 @@ class OAuthUpgradeTest {
 
             long id = 10;
             for (OwnerAction action : OwnerAction.values()) {
+                if (action == OwnerAction.PROJECT_ATTR_DEF) {
+                    continue; // added by V43
+                }
                 assertThat(jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) "
                         + "VALUES (:id, :ts, 'passkey:owner', :op, 'after V42')")
                         .param("id", id++).param("ts", ts).param("op", action.name()).update())

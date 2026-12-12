@@ -166,7 +166,7 @@ class ConsoleScreensTest {
         PageModel page = screens.page();
 
         assertThat(page.attributes()).containsOnlyKeys("projects", "activeProjectCount", "inactiveProjectCount",
-                "verificationOff");
+                "verificationOff", "attributeFields", "attributeHeaders", "projectAttributes", "projectAttrJson");
         // the scenario project does not require verification records; the page names it among those whose rule is off
         assertThat(page.attributes().get("verificationOff")).asInstanceOf(
                 org.assertj.core.api.InstanceOfAssertFactories.collection(String.class)).contains(s.projectId());

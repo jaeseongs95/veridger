@@ -270,6 +270,56 @@ class OwnerCommandsTest {
         assertThat(database.rows(CODES)).isEmpty();
     }
 
+    private static final String ATTRS = "SELECT attr_name AS attr, COALESCE(val_code, val_text) AS val, main_flag FROM project_attr "
+            + "WHERE project_id = ? ORDER BY attr_name, main_flag DESC, val_key";
+
+    @Test
+    @DisplayName("CLI-PAT-01 project-add --attr stores the attributes of the new project (the first kind is main); project-attr-set replaces each named attribute, keeps the others, clears one given as name= and says when nothing changed; an unknown attribute is refused and a text without = is a usage error")
+    void setsTheAttributesOfAProject(Cli cli) {
+        assertThat(run(cli, "project-add", "e2e", "E2E", "End-to-end test project", "--attr=kind=data,software",
+                "--attr=test_cases=Y").exitCode()).isZero();
+        assertThat(database.rows(ATTRS, "e2e")).extracting(row -> row.get("attr") + ":" + row.get("val") + ":" + row.get("main_flag"))
+                .containsExactly("kind:data:1", "kind:software:0", "test_cases:Y:0");
+
+        RecordingOutput output = new RecordingOutput();
+        assertThat(run(cli, output, "project-attr-set", "e2e", "kind=research", "test_gate=N").exitCode()).isZero();
+        assertThat(output.info()).contains("Set the attributes of the project e2e.");
+        assertThat(database.rows(ATTRS, "e2e")).extracting(row -> row.get("attr") + ":" + row.get("val"))
+                .containsExactly("kind:research", "test_cases:Y", "test_gate:N");
+        assertThat(database.rows(AUDIT)).extracting(row -> row.get("operation") + " " + row.get("detail"))
+                .anySatisfy(line -> assertThat(line).startsWith("PROJECT_EDITED").contains("test_gate=N"));
+
+        RecordingOutput same = new RecordingOutput();
+        assertThat(run(cli, same, "project-attr-set", "e2e", "test_gate=N").exitCode()).isZero();
+        assertThat(same.info()).contains("nothing changed");
+        assertThat(run(cli, "project-attr-set", "e2e", "test_gate=").exitCode()).isZero();
+        assertThat(database.rows(ATTRS, "e2e")).extracting(row -> row.get("attr")).doesNotContain("test_gate");
+
+        Outcome unknown = run(cli, "project-attr-set", "e2e", "no_such=1");
+        assertThat(unknown.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
+        assertThat(detailOfFirstRefusal(unknown)).startsWith("VALIDATION_FAILED");
+        assertThat(run(cli, "project-attr-set", "e2e", "test_gate").exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(run(cli, "project-attr-set", "e2e").exitCode()).isEqualTo(ExitStatus.USAGE.code());
+    }
+
+    @Test
+    @DisplayName("CLI-PAT-02 code-set --atrbNN sets an attribute column of a code, an absent option keeps it and --atrbNN= clears it; a value the group's slot does not accept (atrb01 of PROJECT_KIND is Y or N) is refused")
+    void setsTheAttributesOfACode(Cli cli) {
+        String query = "SELECT atrb01, atrb02 FROM common_code WHERE code_group = 'PROJECT_KIND' AND code = 'kind_cli'";
+        assertThat(run(cli, "code-set", "PROJECT_KIND", "kind_cli", "ko-name", "--atrb01=Y", "--atrb02=note").exitCode())
+                .isZero();
+        assertThat(database.rows(query).getFirst()).containsEntry("atrb01", "Y").containsEntry("atrb02", "note");
+        assertThat(run(cli, "code-set", "PROJECT_KIND", "kind_cli", "new-ko-name", "--atrb02=").exitCode()).isZero();
+        Map<String, Object> row = database.rows(query).getFirst();
+        assertThat(row.get("atrb01")).isEqualTo("Y");
+        assertThat(row.get("atrb02")).isNull();
+
+        Outcome maybe = run(cli, "code-set", "PROJECT_KIND", "kind_cli", "n", "--atrb01=maybe");
+        assertThat(maybe.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
+        assertThat(detailOfFirstRefusal(maybe)).startsWith("VALIDATION_FAILED");
+        assertThat(database.rows(query).getFirst().get("atrb01")).isEqualTo("Y");
+    }
+
     // CLI-008 / CLI-016 -----------------------------------------------------------------------------------------
 
     @Test

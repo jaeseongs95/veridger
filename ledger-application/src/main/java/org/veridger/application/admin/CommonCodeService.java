@@ -15,7 +15,9 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.model.CodeAttributes;
 import org.veridger.domain.model.CommonCode;
+import org.veridger.domain.rule.CodeAttributeSlot;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
@@ -29,7 +31,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The extensible code lists. A code is added or updated (names, descriptions, order, state); it is never deleted
+ * The extensible code lists. A code is added or updated (names, descriptions, order, state, attributes); it is never deleted
  * or renamed, because rows keep pointing at it, and there is no method that could. A change bumps the code
  * revision in the same transaction so other processes notice; setting a code to what it already is changes
  * nothing and does not bump. A code is created in one place only (read first; the insert at the same moment as another call
@@ -46,15 +48,31 @@ public class CommonCodeService {
     /**
      * A code to set; the English texts fall back to the Korean ones, the state to ACTIVE. The direction ({@code GIVEN} or
      * {@code CANONICAL}, see {@link CodeDirection}) is only for a code of the group RELATION_KIND; without one a new code is
-     * CANONICAL and an existing code keeps its direction.
+     * CANONICAL and an existing code keeps its direction. {@code attributes} are the values of {@code atrb01} ..
+     * {@code atrb10} in slot order (fewer than ten leave the rest out): {@code null} keeps the slot of an existing code, a blank
+     * value clears it; without the list every slot is kept. The slots that the group declares are checked by their format.
      */
     public record CodeCommand(String group, String code, String nameKo, String nameEn, String descriptionKo,
-            String descriptionEn, Integer sortOrder, String state, String direction) {
+            String descriptionEn, Integer sortOrder, String state, String direction, List<String> attributes) {
+
+        public CodeCommand {
+            if (attributes != null && attributes.size() > CodeAttributeSlot.SLOTS) {
+                throw ValidationException.invalid("attributes", ValidationReason.MUST_HOLD_ITEMS, "0",
+                        Integer.toString(CodeAttributeSlot.SLOTS));
+            }
+            attributes = attributes == null ? null : java.util.Collections.unmodifiableList(new java.util.ArrayList<>(attributes));
+        }
+
+        /** A command that does not name attributes. */
+        public CodeCommand(String group, String code, String nameKo, String nameEn, String descriptionKo,
+                String descriptionEn, Integer sortOrder, String state, String direction) {
+            this(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, direction, null);
+        }
 
         /** A command that does not name a direction. */
         public CodeCommand(String group, String code, String nameKo, String nameEn, String descriptionKo,
                 String descriptionEn, Integer sortOrder, String state) {
-            this(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, null);
+            this(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, null, null);
         }
     }
 
@@ -160,7 +178,8 @@ public class CommonCodeService {
             OwnerIdentity actor) {
         int sort = command.sortOrder() != null ? command.sortOrder() : DEFAULT_SORT_ORDER;
         CommonCode created = new CommonCode(group, code, command.nameKo(), command.nameEn(), command.descriptionKo(),
-                command.descriptionEn(), sort, state, directionOf(command, CodeDirection.CANONICAL), AuthorId.OWNER);
+                command.descriptionEn(), sort, state, directionOf(command, CodeDirection.CANONICAL), AuthorId.OWNER,
+                attributesOf(command, CodeAttributes.NONE).checkedFor(group));
         try {
             codes.insert(created);
         } catch (DuplicateKeyException duplicate) {
@@ -168,7 +187,8 @@ public class CommonCodeService {
                     List.of("common code " + group.name() + "/" + code.value()), duplicate);
         }
         revision.bump();
-        audit.record(actor, OwnerAction.CODE_SET, group.name() + "/" + code.value(), "added state=" + state.name());
+        audit.record(actor, OwnerAction.CODE_SET, group.name() + "/" + code.value(),
+                "added state=" + state.name() + attributeDetail(created.attributes().changedFrom(CodeAttributes.NONE)));
         return new CodeResult(created, revision.current());
     }
 
@@ -178,7 +198,8 @@ public class CommonCodeService {
         int sort = command.sortOrder() != null ? command.sortOrder() : current.sortOrder();
         CommonCode wanted = new CommonCode(current.group(), current.code(), command.nameKo(), command.nameEn(),
                 command.descriptionKo(), command.descriptionEn(), sort, state,
-                directionOf(command, current.direction()), current.createdBy());
+                directionOf(command, current.direction()), current.createdBy(),
+                checkedAttributes(command, current));
         if (Objects.equals(wanted, current)) {
             // the code is what the owner asked for already: nothing to write, no revision, no audit row
             return new CodeResult(wanted, revision.current());
@@ -193,8 +214,40 @@ public class CommonCodeService {
                     List.of("common_code", subject, Long.toString(row.version()), Long.toString(now)));
         }
         revision.bump();
-        audit.record(actor, OwnerAction.CODE_SET, subject, "changed state=" + state.name());
+        audit.record(actor, OwnerAction.CODE_SET, subject,
+                "changed state=" + state.name() + attributeDetail(wanted.attributes().changedFrom(current.attributes())));
         return new CodeResult(wanted, revision.current());
+    }
+
+    /**
+     * The attributes of the command over {@code current}: a slot the command leaves out or gives as {@code null} keeps its value.
+     */
+    private static CodeAttributes attributesOf(CodeCommand command, CodeAttributes current) {
+        if (command.attributes() == null) {
+            return current;
+        }
+        CodeAttributes next = current;
+        for (int i = 0; i < command.attributes().size(); i++) {
+            String value = command.attributes().get(i);
+            if (value != null) {
+                next = next.with(i + 1, value);
+            }
+        }
+        return next;
+    }
+
+    /**
+     * The attributes that a change stores: when the command changes any, the slots that the group declares are checked; a code
+     * whose attributes stay is never checked again (a slot declared later never breaks a change of the names).
+     */
+    private static CodeAttributes checkedAttributes(CodeCommand command, CommonCode current) {
+        CodeAttributes next = attributesOf(command, current.attributes());
+        return Objects.equals(next, current.attributes()) ? next : next.checkedFor(current.group());
+    }
+
+    /** The slots that changed, for the audit row: empty when none did. */
+    private static String attributeDetail(List<String> changed) {
+        return changed.isEmpty() ? "" : " attributes=" + String.join(",", changed);
     }
 
     /** A code is never deleted: one that was there a moment ago and is gone is a broken database, not a business case. */

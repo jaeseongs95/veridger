@@ -9,8 +9,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import org.veridger.domain.model.CodeAttributes;
 import org.veridger.domain.model.CodeCatalog;
 import org.veridger.domain.model.CommonCode;
+import org.veridger.domain.rule.CodeAttributeSlot;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
@@ -21,7 +23,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * Common codes. Entries are inserted and updated (names, descriptions, order, state); there is no delete and the
+ * Common codes. Entries are inserted and updated (names, descriptions, order, state, attributes); there is no delete and the
  * key never changes. The caller bumps {@link CodeRevisionRepository} in the same transaction.
  *
  * <p>Read-only / non-transactional catalog reads are cached per repository instance (no {@code ThreadLocal} or mutable
@@ -33,7 +35,11 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 public class CommonCodeRepository {
 
     private static final String COLUMNS = "code_group, code, name_ko, name_en, description_ko, description_en, "
-            + "sort_order, state, direction, created_by";
+            + "sort_order, state, direction, created_by, atrb01, atrb02, atrb03, atrb04, atrb05, atrb06, atrb07, atrb08, "
+            + "atrb09, atrb10";
+    private static final String ATTRIBUTE_PARAMS = ":a01, :a02, :a03, :a04, :a05, :a06, :a07, :a08, :a09, :a10";
+    private static final String ATTRIBUTE_SETS = "atrb01 = :a01, atrb02 = :a02, atrb03 = :a03, atrb04 = :a04, "
+            + "atrb05 = :a05, atrb06 = :a06, atrb07 = :a07, atrb08 = :a08, atrb09 = :a09, atrb10 = :a10";
 
     private record Snapshot(long revision, Map<CodeGroup, CodeCatalog> catalogs) {
     }
@@ -121,13 +127,30 @@ public class CommonCodeRepository {
                 CodeValue.of(rs.getString("code")), rs.getString("name_ko"), rs.getString("name_en"),
                 rs.getString("description_ko"), rs.getString("description_en"), rs.getInt("sort_order"),
                 CodeState.valueOf(rs.getString("state")), CodeDirection.valueOf(rs.getString("direction")),
-                ActorId.ofStored(rs.getString("created_by")));
+                ActorId.ofStored(rs.getString("created_by")), readAttributes(rs));
+    }
+
+    private static CodeAttributes readAttributes(java.sql.ResultSet rs) throws java.sql.SQLException {
+        List<String> values = new ArrayList<>(CodeAttributeSlot.SLOTS);
+        for (int slot = 1; slot <= CodeAttributeSlot.SLOTS; slot++) {
+            values.add(rs.getString(CodeAttributeSlot.column(slot)));
+        }
+        return new CodeAttributes(values);
+    }
+
+    private static JdbcClient.StatementSpec attributeParams(JdbcClient.StatementSpec spec, CodeAttributes attributes) {
+        JdbcClient.StatementSpec bound = spec;
+        for (int slot = 1; slot <= CodeAttributeSlot.SLOTS; slot++) {
+            bound = bound.param("a%02d".formatted(slot), attributes.get(slot));
+        }
+        return bound;
     }
 
     public void insert(CommonCode code) {
         cache.set(null);
-        jdbc.sql("INSERT INTO common_code (" + COLUMNS + ") VALUES (:group, :code, :nameKo, :nameEn, :descKo, "
-                + ":descEn, :sortOrder, :state, :direction, :createdBy)")
+        attributeParams(jdbc.sql("INSERT INTO common_code (" + COLUMNS + ") VALUES (:group, :code, :nameKo, :nameEn, "
+                + ":descKo, :descEn, :sortOrder, :state, :direction, :createdBy, " + ATTRIBUTE_PARAMS + ")"),
+                code.attributes())
                 .param("group", code.group().name())
                 .param("code", code.code().value())
                 .param("nameKo", code.nameKo())
@@ -158,16 +181,17 @@ public class CommonCodeRepository {
     }
 
     /**
-     * Changes text, order, state and direction of an entry and raises its version, but only when the row still has the version
+     * Changes text, order, state, direction and attributes of an entry and raises its version, but only when the row still has the version
      * that the caller read ({@code expectedVersion}, from {@link #findVersioned}). False when it does not: another change got
      * there first (or the entry does not exist), and nothing was written. The key and creator stay. Whether a direction may
      * change is the service's rule (see {@code CommonCodeService}).
      */
     public boolean update(CommonCode code, long expectedVersion) {
         cache.set(null);
-        return jdbc.sql("UPDATE common_code SET name_ko = :nameKo, name_en = :nameEn, description_ko = :descKo, "
-                + "description_en = :descEn, sort_order = :sortOrder, state = :state, direction = :direction, "
-                + "version = version + 1 WHERE code_group = :group AND code = :code AND version = :expected")
+        return attributeParams(jdbc.sql("UPDATE common_code SET name_ko = :nameKo, name_en = :nameEn, "
+                + "description_ko = :descKo, description_en = :descEn, sort_order = :sortOrder, state = :state, "
+                + "direction = :direction, " + ATTRIBUTE_SETS + ", version = version + 1 WHERE code_group = :group "
+                + "AND code = :code AND version = :expected"), code.attributes())
                 .param("expected", expectedVersion)
                 .param("nameKo", code.nameKo())
                 .param("nameEn", code.nameEn())

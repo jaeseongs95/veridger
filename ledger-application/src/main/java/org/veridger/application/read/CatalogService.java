@@ -14,12 +14,16 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.model.Project;
+import org.veridger.domain.model.ProjectAttrDef;
+import org.veridger.domain.model.ProjectAttrValue;
+import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
@@ -48,10 +52,22 @@ public class CatalogService {
 
     /**
      * A project as listed. {@code verificationRequired} tells whether the completion of its issues and tasks needs a passing
-     * verification record.
+     * verification record. {@code attributes} are the values in effect of its attributes (stored, else the default), by name;
+     * {@code testsEnabled} whether it manages test cases and {@code testGate} whether its test gate is on.
      */
     public record ProjectView(String id, String code, String title, @JsonIgnore String displayName,
-            @JsonIgnore boolean active, @JsonIgnore long version, @JsonIgnore boolean verificationRequired) {
+            @JsonIgnore boolean active, @JsonIgnore long version, @JsonIgnore boolean verificationRequired,
+            @JsonIgnore Map<String, List<String>> attributes, @JsonIgnore boolean testsEnabled,
+            @JsonIgnore boolean testGate) {
+
+        public ProjectView {
+            attributes = attributes == null ? Map.of() : attributes;
+        }
+
+        public ProjectView(String id, String code, String title, String displayName, boolean active, long version,
+                boolean verificationRequired) {
+            this(id, code, title, displayName, active, version, verificationRequired, Map.of(), false, false);
+        }
 
         public ProjectView(String id, String code, String title, String displayName, boolean active, long version) {
             this(id, code, title, displayName, active, version, true);
@@ -71,9 +87,21 @@ public class CatalogService {
     public record ProjectListing(ProjectView project, List<MilestoneView> milestones) {
     }
 
-    /** A code as listed; {@code direction} is how a relation of the code keeps its two ends (CANONICAL outside RELATION_KIND). */
+    /**
+     * A code as listed; {@code direction} is how a relation of the code keeps its two ends (CANONICAL outside RELATION_KIND).
+     * {@code attributes} are the attribute slots that have a value, by column ({@code atrb01} ...).
+     */
     public record CodeView(String group, String code, String nameKo, String nameEn, String descriptionKo,
-            String descriptionEn, int sortOrder, CodeState state, CodeDirection direction) {
+            String descriptionEn, int sortOrder, CodeState state, CodeDirection direction, Map<String, String> attributes) {
+
+        public CodeView {
+            attributes = attributes == null ? Map.of() : attributes;
+        }
+
+        public CodeView(String group, String code, String nameKo, String nameEn, String descriptionKo,
+                String descriptionEn, int sortOrder, CodeState state, CodeDirection direction) {
+            this(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, direction, Map.of());
+        }
     }
 
     private final ProjectRepository projects;
@@ -81,14 +109,21 @@ public class CatalogService {
     private final Cursors cursors;
     private final MilestoneRepository milestones;
     private final VerificationRepository verifications;
+    private final ProjectAttrRepository attributes;
 
     public CatalogService(ProjectRepository projects, CommonCodeRepository codes, Cursors cursors,
-            MilestoneRepository milestones, VerificationRepository verifications) {
+            MilestoneRepository milestones, VerificationRepository verifications, ProjectAttrRepository attributes) {
         this.projects = projects;
         this.codes = codes;
         this.cursors = cursors;
         this.milestones = milestones;
         this.verifications = verifications;
+        this.attributes = attributes;
+    }
+
+    /** The definitions of the project attributes, in the order of display. */
+    public List<ProjectAttrDef> attributeDefinitions() {
+        return attributes.definitions();
     }
 
     public Map<String, List<MilestoneView>> milestonesByProject(List<ProjectView> projects, boolean includeInactive) {
@@ -121,6 +156,20 @@ public class CatalogService {
         return new Page<>(listed, page.truncated(), page.nextCursor(), page.matchingCount());
     }
 
+    /** One page of projects (as {@link #projectListing(ProjectsQuery, Boolean, Boolean)}) and the attribute definitions when asked. */
+    public record ProjectCatalog(Page<ProjectListing> page, List<ProjectAttrDef> definitions) {
+    }
+
+    /**
+     * One page of projects with their milestones when {@code includeMilestones} is true, and every attribute definition
+     * (retired ones included) when {@code includeAttributeDefs} is true; otherwise {@code definitions} is null.
+     */
+    public ProjectCatalog projectCatalog(ProjectsQuery q, Boolean includeMilestones, Boolean includeInactive,
+            Boolean includeAttributeDefs) {
+        return new ProjectCatalog(projectListing(q, includeMilestones, includeInactive),
+                Boolean.TRUE.equals(includeAttributeDefs) ? attributes.definitions() : null);
+    }
+
     public String projectName(ProjectId id) {
         return projects.findById(id).map(Project::displayName).orElse(id.value());
     }
@@ -139,9 +188,15 @@ public class CatalogService {
         int start = cursors.decode(q.cursor(), PageCursor.Kind.PROJECTS, criteria)
                 .map(after -> startAfter(all, shown, key, after)).orElse(0);
         java.util.Set<String> withoutVerification = verifications.projectsWithoutVerification();
-        return slice(listed, start, maxRows, PageCursor.Kind.PROJECTS, criteria, key,
-                p -> new ProjectView(p.id().value(), p.code().value(), p.title(), p.displayName(), p.isActive(),
-                        p.version(), !withoutVerification.contains(p.id().value())));
+        List<ProjectAttrDef> definitions = attributes.definitions();
+        Map<String, List<ProjectAttrValue>> stored = attributes.allValues();
+        return slice(listed, start, maxRows, PageCursor.Kind.PROJECTS, criteria, key, p -> {
+            ProjectAttributes attrs = new ProjectAttributes(p.id().value(), definitions,
+                    stored.getOrDefault(p.id().value(), List.of()));
+            return new ProjectView(p.id().value(), p.code().value(), p.title(), p.displayName(), p.isActive(),
+                    p.version(), !withoutVerification.contains(p.id().value()), attrs.effective(), attrs.testsEnabled(),
+                    attrs.testGate());
+        });
     }
 
     public Page<CodeView> codes(CodesQuery q) {
@@ -163,7 +218,7 @@ public class CatalogService {
                 .map(after -> startAfter(all, shown, key, after)).orElse(0);
         return slice(listed, start, maxRows, PageCursor.Kind.CODES, criteria, key,
                 c -> new CodeView(c.group().name(), c.code().value(), c.nameKo(), c.nameEn(), c.descriptionKo(),
-                        c.descriptionEn(), c.sortOrder(), c.state(), c.direction()));
+                        c.descriptionEn(), c.sortOrder(), c.state(), c.direction(), c.attributes().present()));
     }
 
     /**

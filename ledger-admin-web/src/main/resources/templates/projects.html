@@ -9,6 +9,7 @@
       <h1 th:text="#{projects.title}">Projects</h1>
     </div>
     <div class="page-header-actions">
+      <a class="button secondary" th:href="@{/project-attributes}" th:text="#{projects.attributes.manage}">Attributes</a>
       <button type="button" data-modal-open="modal-project-add" data-modal-reset="true"
               th:text="#{projects.action.add}">+ Add project</button>
     </div>
@@ -52,6 +53,7 @@
           <th scope="col" th:text="#{projects.name}">Project name</th>
           <th scope="col" th:text="#{projects.status}">Usage status</th>
           <th scope="col" th:text="#{projects.verifyColumn}">Verification</th>
+          <th scope="col" th:text="#{projects.attributes}">Attributes</th>
           <th scope="col" th:text="#{projects.description}">Project description</th>
           <th scope="col" th:text="#{projects.actions}">Actions</th>
         </tr>
@@ -94,11 +96,19 @@
               </button>
             </form>
           </td>
+          <td class="project-attributes-cell">
+            <span th:each="def : ${attributeHeaders}" th:if="${p.attributes().containsKey(def.name())}" class="project-attr"
+                  th:attr="data-attr=${def.name()}">
+              <span class="muted" th:text="${(#locale.language == 'ko' ? def.nameKo() : def.nameEn()) + ':'}">Kind:</span>
+              <span th:text="${#strings.listJoin(p.attributes().get(def.name()), ', ')}">software</span>
+            </span>
+            <span th:if="${p.testsEnabled()}" class="badge badge-PASS" th:text="${p.testGate()} ? #{projects.tests.gate} : #{projects.tests.on}">Tests</span>
+          </td>
           <td class="project-description" th:text="${p.title()}">Title</td>
           <td class="cell-actions">
             <div class="project-actions">
               <button type="button" class="secondary btn-sm" data-modal-open="modal-project-edit"
-                      th:attr="data-project=${p.id()},data-name=${p.displayName()},data-description=${p.title()},data-active=${p.active()},data-version=${p.version()}"
+                      th:attr="data-project=${p.id()},data-name=${p.displayName()},data-description=${p.title()},data-active=${p.active()},data-version=${p.version()},data-attrs=${projectAttrJson.get(p.id())}"
                       th:text="#{projects.action.edit}">Edit</button>
               <details class="disclosure project-links">
                 <summary class="button secondary btn-sm" th:text="#{projects.open}">Quick links</summary>
@@ -198,6 +208,7 @@
             <p th:if="${addErrors != null and addErrors.containsKey('title')}" id="title-error"
                class="field-error" th:text="${addErrors.get('title')}">Not valid.</p>
           </div>
+          <fieldset th:replace="~{fragments :: projectAttributes('add-', ${attributeFields}, ${projectForm != null ? typedAttrs : null}, ${projectForm != null ? typedAttrMain : null})}"></fieldset>
         </div>
         <div class="modal-footer">
           <span class="muted"></span>
@@ -254,6 +265,7 @@
                     th:text="#{projects.inactive}">Inactive</option>
           </select>
         </div>
+        <fieldset th:replace="~{fragments :: projectAttributes('edit-', ${attributeFields}, ${editForm != null ? typedAttrs : null}, ${editForm != null ? typedAttrMain : null})}"></fieldset>
         <div class="modal-footer">
           <div class="modal-footer-actions">
             <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>

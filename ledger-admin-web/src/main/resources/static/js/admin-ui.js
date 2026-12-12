@@ -38,6 +38,54 @@ function initializeAdminPage() {
     el.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
+  // Project attributes: the edit form takes the stored values of the project from data-attrs (JSON: name -> values, and
+  // "<name>.main" -> main code); an attribute without stored values shows its default.
+  function fillProjectAttributes(dialog, attrsJson) {
+    let values = {};
+    try { values = attrsJson ? JSON.parse(attrsJson) : {}; } catch (e) { values = {}; }
+    dialog.querySelectorAll("[data-attr-name]").forEach((field) => {
+      const name = field.dataset.attrName;
+      const fallback = field.dataset.attrDefault ? [field.dataset.attrDefault] : [];
+      const list = Array.isArray(values[name]) ? values[name] : fallback;
+      field.querySelectorAll("input[type=checkbox]").forEach((box) => { box.checked = list.includes(box.value); });
+      field.querySelectorAll("select:not([data-attr-main]), input:not([type=checkbox]):not([type=hidden])").forEach((input) => {
+        if (input.tagName === "SELECT" && input.hasAttribute("data-attr-flag")) {
+          input.value = list.includes("Y") ? "Y" : "N";
+        } else {
+          input.value = list.length > 0 ? list[0] : "";
+        }
+      });
+      const main = field.querySelector("[data-attr-main]");
+      if (main) { main.value = values[name + ".main"] || ""; }
+    });
+    syncProjectAttributes(dialog);
+  }
+
+  // An attribute shown only while a flag is on (data-show-when) is hidden while that flag is off.
+  function syncProjectAttributes(root) {
+    root.querySelectorAll("[data-project-attributes]").forEach((set) => {
+      set.querySelectorAll("[data-show-when]").forEach((field) => {
+        const flag = set.querySelector("[data-attr-name='" + field.dataset.showWhen + "'] [data-attr-flag]");
+        field.hidden = flag ? flag.value !== "Y" : false;
+      });
+    });
+  }
+
+  listen("change", (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) { return; }
+    const set = target.closest("[data-project-attributes]");
+    if (!set) { return; }
+    // A kind whose code suggests test cases turns them on when it is checked (the owner can still turn them off).
+    if (target.matches("input[type=checkbox][data-suggest-tests='true']") && target.checked) {
+      const flag = set.querySelector("[data-attr-name='test_cases'] [data-attr-flag]");
+      if (flag && flag.value !== "Y") { flag.value = "Y"; }
+    }
+    syncProjectAttributes(set.parentElement || set);
+  });
+
+  syncProjectAttributes(document);
+
   function setText(id, value) {
     const el = document.getElementById(id);
     if (!el || value === undefined) { return; }
@@ -276,7 +324,31 @@ function initializeAdminPage() {
   const codeReactivationWrap = document.getElementById("reactivation-field");
   const codeEditorForm = document.getElementById("code-editor-form");
 
+  function syncCodeSlotLabels() {
+    if (!codeGroupSelect) { return; }
+    document.querySelectorAll("[data-code-slot]").forEach((slot) => {
+      let named = false;
+      slot.querySelectorAll("[data-slot-label]").forEach((label) => {
+        const mine = label.dataset.group === codeGroupSelect.value;
+        label.hidden = !mine;
+        named = named || mine;
+      });
+      const plain = slot.querySelector("[data-slot-default]");
+      if (plain) { plain.hidden = named; }
+    });
+  }
+
+  function fillCodeAttributes(json) {
+    let values = {};
+    try { values = json ? JSON.parse(json) : {}; } catch (e) { values = {}; }
+    document.querySelectorAll("[data-code-slot] input[data-slot-column]").forEach((input) => {
+      const value = values[input.dataset.slotColumn];
+      input.value = typeof value === "string" ? value : "";
+    });
+  }
+
   function syncCodeFormState() {
+    syncCodeSlotLabels();
     if (codeGroupSelect && codeDirectionWrap) {
       const isRelation = codeGroupSelect.value === "RELATION_KIND";
       codeDirectionWrap.classList.toggle("form-field-muted", !isRelation);
@@ -467,6 +539,7 @@ function initializeAdminPage() {
       setField("edit-project-name", trigger.dataset.name);
       setField("edit-project-description", trigger.dataset.description);
       setField("edit-project-active", trigger.dataset.active || "true");
+      fillProjectAttributes(dialog, trigger.dataset.attrs);
       const error = dialog.querySelector("[data-project-edit-error]");
       if (error) { error.hidden = true; }
     }
@@ -632,6 +705,7 @@ function initializeAdminPage() {
         }
         setField("state", "ACTIVE");
         setField("direction", "");
+        fillCodeAttributes("");
         if (confirmBox) { confirmBox.checked = false; }
       } else {
         setField("group", trigger.dataset.group || "");
@@ -643,10 +717,47 @@ function initializeAdminPage() {
         setField("sortOrder", trigger.dataset.sortOrder || "");
         setField("state", trigger.dataset.state || "ACTIVE");
         setField("direction", trigger.dataset.direction || "");
+        fillCodeAttributes(trigger.dataset.attrs || "");
         if (codeEditorForm) { codeEditorForm.dataset.originalState = trigger.dataset.state || "ACTIVE"; }
         if (confirmBox) { confirmBox.checked = false; }
       }
       syncCodeFormState();
+    }
+
+    // Project attributes: Add / Edit modal; a system attribute keeps its name, format and code group
+    if (modalId === "modal-attr-def") {
+      const action = trigger.dataset.attrDefAction || "add";
+      const form = document.getElementById("attr-def-form");
+      const titleEl = document.getElementById("modal-attr-def-title");
+      if (titleEl) {
+        titleEl.textContent = action === "edit"
+          ? (titleEl.dataset.titleEdit || titleEl.textContent)
+          : (titleEl.dataset.titleAdd || titleEl.textContent);
+      }
+      const d = trigger.dataset;
+      const editing = action === "edit";
+      if (!editing && form) { form.reset(); }
+      setField("attr-def-version", editing ? (d.version || "") : "");
+      setField("attr-def-name", editing ? (d.name || "") : "");
+      setField("attr-def-nameKo", editing ? (d.nameKo || "") : "");
+      setField("attr-def-nameEn", editing ? (d.nameEn || "") : "");
+      setField("attr-def-type", editing ? (d.type || "TEXT") : "TEXT");
+      setField("attr-def-codeGroup", editing ? (d.codeGroup || "") : "");
+      setField("attr-def-multi", editing ? (d.multi || "false") : "false");
+      setField("attr-def-main", editing ? (d.main || "false") : "false");
+      setField("attr-def-required", editing ? (d.required || "false") : "false");
+      setField("attr-def-maxCount", editing ? (d.maxCount || "") : "");
+      setField("attr-def-defaultValue", editing ? (d.defaultValue || "") : "");
+      setField("attr-def-showWhen", editing ? (d.showWhen || "") : "");
+      setField("attr-def-sortOrder", editing ? (d.sortOrder || "") : "");
+      setField("attr-def-state", editing ? (d.state || "ACTIVE") : "ACTIVE");
+      const fixed = editing && d.system === "true";
+      ["attr-def-type", "attr-def-codeGroup"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) { el.toggleAttribute("data-locked", fixed); el.setAttribute("aria-disabled", fixed ? "true" : "false"); }
+      });
+      const nameInput = document.getElementById("attr-def-name");
+      if (nameInput) { nameInput.readOnly = editing; }
     }
 
     // Codes: Deactivate / Reactivate quick confirmation modal
