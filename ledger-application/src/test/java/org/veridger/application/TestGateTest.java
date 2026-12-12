@@ -3,16 +3,23 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
+import org.veridger.application.support.HeldTransaction;
+import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
@@ -39,6 +46,8 @@ import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.rule.MilestoneStatus;
+import org.veridger.domain.rule.TaskState;
+import org.veridger.testing.database.LockWaits;
 import org.veridger.testing.TestOwners;
 
 /**
@@ -269,5 +278,73 @@ class TestGateTest {
         assertThat(readiness(s).readinessState()).isEqualTo(MilestoneReadinessState.READY_TO_CLOSE);
         assertThat(milestones.changeStatus(s.projectId(), blocked.id(), MilestoneStatus.CLOSED, false, TestOwners.OWNER))
                 .isTrue();
+    }
+
+    @Test
+    @DisplayName("TCM-APP-16: a completion waits for a publication of results that is not committed yet and is decided on its results: a failure published at the same time refuses it with TESTS_INCOMPLETE")
+    void completionWaitsForAPublication(Scenario s) throws Exception {
+        enable(s);
+        sync(s, "a::one");
+        String task = taskIn(s);
+        scope(s, task, "a::");
+        publish(s, "PASS", "a::one");
+
+        LedgerAppContext ctx = s.ctx();
+        HeldTransaction<Boolean> failing = HeldTransaction.start(ctx, () -> {
+            publish(s, "FAIL", "a::one");
+            return true;
+        });
+        int holder = failing.awaitHeld();
+        Future<TransitionResult> completion = Parallel.start(() -> complete(s, task));
+        try {
+            LockWaits.awaitWaitingFor(ctx.jdbc(), holder);
+        } finally {
+            failing.release();
+        }
+        Throwable refused = catchThrowable(() -> completion.get(60, TimeUnit.SECONDS));
+        assertThat(refused).as("the completion is decided on the failure").isInstanceOf(ExecutionException.class);
+        assertThat(((LedgerException) refused.getCause()).code()).isEqualTo(TransitionCode.TESTS_INCOMPLETE);
+        assertThat(s.task(task).state()).isNotEqualTo(TaskState.COMPLETED);
+    }
+
+    @Test
+    @DisplayName("TCM-APP-17: a publication of results waits for a completion that is not committed yet, so its failure is a result after the completion; completions and publications of one milestone at the same time end in no deadlock")
+    void publicationWaitsForACompletion(Scenario s) throws Exception {
+        enable(s);
+        sync(s, "a::one");
+        String task = taskIn(s);
+        scope(s, task, "a::");
+        publish(s, "PASS", "a::one");
+
+        LedgerAppContext ctx = s.ctx();
+        HeldTransaction<TransitionResult> completing = HeldTransaction.start(ctx, () -> complete(s, task));
+        int holder = completing.awaitHeld();
+        Future<Boolean> failing = Parallel.start(() -> {
+            publish(s, "FAIL", "a::one");
+            return true;
+        });
+        try {
+            LockWaits.awaitWaitingFor(ctx.jdbc(), holder);
+        } finally {
+            completing.release();
+        }
+        assertThat(failing.get(60, TimeUnit.SECONDS)).isTrue();
+        assertThat(s.task(task).state()).isEqualTo(TaskState.COMPLETED);
+
+        for (int round = 0; round < 8; round++) {
+            String other = taskIn(s);
+            scope(s, other, "a::");
+            publish(s, "PASS", "a::one");
+            List<Parallel.Outcome<Object>> outcomes = Parallel.all(List.of(() -> {
+                publish(s, "FAIL", "a::one");
+                return "published";
+            }, () -> complete(s, other)));
+            assertThat(outcomes.get(0).failure()).as("the publication of round %d", round).isNull();
+            Throwable completion = outcomes.get(1).failure();
+            if (completion != null) {
+                assertThat(((LedgerException) completion).code()).as("round %d", round)
+                        .isEqualTo(TransitionCode.TESTS_INCOMPLETE);
+            }
+        }
     }
 }

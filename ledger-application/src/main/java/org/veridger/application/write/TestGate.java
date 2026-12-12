@@ -16,6 +16,7 @@ import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
+import org.veridger.database.repository.TestPlanHeadPin;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.TransitionCode;
@@ -37,9 +38,13 @@ import org.springframework.stereotype.Component;
  * otherwise the completion is refused with {@code TESTS_INCOMPLETE}, unless the caller gives {@code tests_waived_reason}, which
  * is then recorded with the counts it was decided on. The two gates are asked one after the other and both must pass.
  *
- * <p>The gate only reads the states of the cases and the membership of the scope; a publication takes the row of the project,
- * which a completion holds as well, so the gate sees a publication either whole or not at all. A failure published after the
- * completion is a result after the completion, as with a verification record.
+ * <p>The gate reads the states of the cases and the membership of the scope after it has locked the head of the plan of the
+ * milestone ({@code test_plan_head}), which a publication of results and a move of the head lock when they write it. A completion
+ * holds the row of its issue or task, not the row of the project that a publication locks; without the lock of the head, a
+ * failure published at the same moment could commit after the gate had read the cases and be missed. So a completion waits for a
+ * publication that is not committed yet and is decided on its results, and a publication that comes later is a result after the
+ * completion, as with a verification record. The head is locked after the issue or task: a publication and a move of the head lock
+ * no issue or task, so the order project, issue, task, head of the plan has no cycle.
  */
 @Component
 public class TestGate {
@@ -61,17 +66,19 @@ public class TestGate {
     private final ProjectAttributeService attributes;
     private final TestScopeRepository scopes;
     private final TestStandings standings;
+    private final TestPlanHeadPin heads;
     private final VerificationRepository verifications;
     private final HistoryRepository history;
     private final TestCompletionWaiverRepository waivers;
     private final Clock clock;
 
     public TestGate(ProjectAttributeService attributes, TestScopeRepository scopes, TestStandings standings,
-            VerificationRepository verifications, HistoryRepository history, TestCompletionWaiverRepository waivers,
-            Clock clock) {
+            TestPlanHeadPin heads, VerificationRepository verifications, HistoryRepository history,
+            TestCompletionWaiverRepository waivers, Clock clock) {
         this.attributes = attributes;
         this.scopes = scopes;
         this.standings = standings;
+        this.heads = heads;
         this.verifications = verifications;
         this.history = history;
         this.waivers = waivers;
@@ -80,6 +87,14 @@ public class TestGate {
 
     /** The status of the completion of an issue or task of {@code project} as it is now (the console shows it before a move). */
     public Status status(HistoryEntity entity, String id, ProjectId project) {
+        return status(entity, id, project, false);
+    }
+
+    /**
+     * The status of a completion; with {@code pin}, the head of the plan of the milestone of the scope is locked before the head and
+     * the results are read, so a publication that is not committed yet is waited for and counted (a read-only caller does not lock).
+     */
+    private Status status(HistoryEntity entity, String id, ProjectId project, boolean pin) {
         if (entity != HistoryEntity.ISSUE && entity != HistoryEntity.TASK) {
             return Status.NOT_REQUIRED;
         }
@@ -92,6 +107,9 @@ public class TestGate {
             return Status.NOT_REQUIRED;
         }
         String milestone = selectors.getFirst().milestoneId();
+        if (pin) {
+            heads.pin(project.value(), milestone);
+        }
         Optional<String> head = standings.headRevision(project.value(), milestone);
         Set<String> members = scopes.members(owner);
         if (head.isEmpty()) {
@@ -137,7 +155,7 @@ public class TestGate {
         if (!VerificationGate.covers(entity, to)) {
             return null;
         }
-        Status status = status(entity, id, project);
+        Status status = status(entity, id, project, true);
         if (!status.blocks()) {
             return null;
         }
