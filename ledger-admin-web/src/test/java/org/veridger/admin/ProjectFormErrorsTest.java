@@ -67,7 +67,7 @@ class ProjectFormErrorsTest {
 
     @Test
     @DisplayName("a code that is not in the format is marked on the code input with a sentence of the rule, in English, and the value is kept as typed")
-    void i0125_01_codeFormatMarksTheCodeInput() throws Exception {
+    void codeFormatMarksTheCodeInput() throws Exception {
         String html = submitInvalid(Form.of("id", "SONAR-KOR", "code", "sonarqube-ko-translator", "title", "A title",
                 "displayName", "Translator"), "en");
 
@@ -83,7 +83,7 @@ class ProjectFormErrorsTest {
 
     @Test
     @DisplayName("the same failure in Korean names the code input in Korean and shows neither the field name nor the pattern")
-    void i0125_02_codeFormatInKorean() throws Exception {
+    void codeFormatInKorean() throws Exception {
         String html = submitInvalid(Form.of("id", "SONAR-KOR", "code", "sonarqube-ko-translator", "title", "제목",
                 "displayName", "번역기"), "ko");
 
@@ -96,7 +96,7 @@ class ProjectFormErrorsTest {
 
     @Test
     @DisplayName("a project id that is not in the format is marked on the id input and the code input is left alone")
-    void i0125_03_idFormatMarksTheIdInput() throws Exception {
+    void idFormatMarksTheIdInput() throws Exception {
         String html = submitInvalid(Form.of("id", "bad id", "code", "OKCODE", "title", "A title"), "en");
 
         assertThat(field(html, "id")).contains("aria-invalid=\"true\"").contains("aria-describedby=\"id-hint id-error\"");
@@ -108,7 +108,7 @@ class ProjectFormErrorsTest {
 
     @Test
     @DisplayName("a required input that is left empty is marked with the sentence of the reason, not with the name of the field")
-    void i0125_04_missingCode() throws Exception {
+    void missingCode() throws Exception {
         String html = submitInvalid(Form.of("id", "okid", "code", "", "title", "A title"), "en");
 
         assertThat(field(html, "code")).contains("aria-invalid=\"true\"");
@@ -117,7 +117,7 @@ class ProjectFormErrorsTest {
 
     @Test
     @DisplayName("a text that is too long is marked on its input with the limit")
-    void i0125_05_titleTooLong() throws Exception {
+    void titleTooLong() throws Exception {
         String html = submitInvalid(Form.of("id", "okid", "code", "OKCODE", "title", "x".repeat(201)), "en");
 
         assertThat(field(html, "title")).contains("aria-invalid=\"true\"");
@@ -127,7 +127,7 @@ class ProjectFormErrorsTest {
 
     @Test
     @DisplayName("the add form shows the rule of the id and the code before anything is typed, with the same pattern and length as the domain rule, and marks no input")
-    void i0125_06_rulesBeforeInput() throws Exception {
+    void rulesBeforeInput() throws Exception {
         Browser browser = Browser.signedIn(mvc);
 
         String html = browser.perform(browser.get("/projects").header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
@@ -151,7 +151,7 @@ class ProjectFormErrorsTest {
 
     @Test
     @DisplayName("a valid project is still added, and a code in upper case is kept as it is typed (the form never changes the value)")
-    void i0125_07_validProjectIsAdded() throws Exception {
+    void validProjectIsAdded() throws Exception {
         long unique = System.nanoTime();
         String id = "fe" + unique;
         String code = "FE" + unique;
@@ -166,7 +166,7 @@ class ProjectFormErrorsTest {
 
     @Test
     @DisplayName("the edit form marks a description that is too long on its own textarea and the add form of the same page marks nothing")
-    void i0125_08_editFormMarksItsInput() throws Exception {
+    void editFormMarksItsInput() throws Exception {
         Seeded project = seeds.project();
         Browser browser = Browser.signedIn(mvc);
         String version = jdbc.sql("SELECT version FROM project WHERE id = :id").param("id", project.project())
@@ -186,7 +186,7 @@ class ProjectFormErrorsTest {
 
     @Test
     @DisplayName("a script client that sends the same form still gets the problem detail with the path and the reason, unchanged")
-    void i0125_09_scriptClientKeepsTheProblemDetail() throws Exception {
+    void scriptClientKeepsTheProblemDetail() throws Exception {
         Browser browser = Browser.signedIn(mvc);
 
         String body = browser.perform(browser.form("/projects", Form.of("id", "okid", "code", "abc", "title", "t"),

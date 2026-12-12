@@ -45,7 +45,7 @@ class BatchLockPlannerTest {
 
     @Test
     @DisplayName("the entities named by 1, 10 and 33 rounds of operations are pinned and authorized the same, and the planner reads them with the same statements")
-    void t002301_theStatementsOfThePlannerDoNotGrowWithTheOperations(Scenario s) {
+    void theStatementsOfThePlannerDoNotGrowWithTheOperations(Scenario s) {
         String issue = s.newIssue("planner issue").id();
         String spec = s.newSpec("planner spec").id();
         String task = s.newTask("planner task").id();

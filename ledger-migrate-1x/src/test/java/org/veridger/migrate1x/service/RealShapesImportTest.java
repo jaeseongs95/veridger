@@ -214,7 +214,7 @@ class RealShapesImportTest {
 
     @Test
     @DisplayName("a 1.x release with white space at its start or end or of white space only is refused as the milestone name it would become (MUST_BE_TRIMMED, MUST_NOT_BE_BLANK): reported, nothing written, no milestone made")
-    void i0190_untrimmedReleasesAreRefused() {
+    void untrimmedReleasesAreRefused() {
         withRig(LegacyFixtures.withUntrimmedReleases(LegacyFixtures.rich()), ctx -> {
             ValidationException refused = refused(ctx);
 

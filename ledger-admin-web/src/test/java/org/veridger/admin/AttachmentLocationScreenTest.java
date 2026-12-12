@@ -150,7 +150,7 @@ class AttachmentLocationScreenTest {
 
     @Test
     @DisplayName("a new place made by name on the page is used by the next upload with no restart; the folder is made owner-only by the upload; earlier files stay readable at their place; without login or CSRF token the request is refused")
-    void i0101_30_createThenUpload() throws Exception {
+    void createThenUpload() throws Exception {
         seeds.project();
         byte[] before = {1, 2, 3};
         byte[] after = {4, 5, 6};
@@ -192,7 +192,7 @@ class AttachmentLocationScreenTest {
 
     @Test
     @DisplayName("a place that is chosen and not made yet does not break the page (which reads no attachment file), the page makes no folder for it, and the place can be chosen again from the list")
-    void i0101_31_pendingPlaceAndTheList() throws Exception {
+    void pendingPlaceAndTheList() throws Exception {
         Browser browser = Browser.signedIn(mvc);
         String csrf = browser.csrfOf("/attachments");
         Path place = DIRECTORY.resolve("locations").resolve("pending-31");
@@ -215,7 +215,7 @@ class AttachmentLocationScreenTest {
 
     @Test
     @DisplayName("names that leave the folder or are not plain names (.., separators, a drive, upper case, a device name) are refused with the sentence of the rule, in English and in Korean; nothing is recorded and no folder appears")
-    void i0101_32_refusals() throws Exception {
+    void refusals() throws Exception {
         Browser browser = Browser.signedIn(mvc);
         String csrf = browser.csrfOf("/attachments");
 
@@ -232,7 +232,7 @@ class AttachmentLocationScreenTest {
 
     @Test
     @DisplayName("a folder of that name that already exists and holds other files is refused (NOT_EMPTY) and left as it is")
-    void i0101_33_foreignFolder() throws Exception {
+    void foreignFolder() throws Exception {
         Path foreign = Files.createDirectories(DIRECTORY.resolve("locations").resolve("foreign-33"));
         Path file = Files.writeString(foreign.resolve("notes.txt"), "mine");
         Browser browser = Browser.signedIn(mvc);
@@ -247,7 +247,7 @@ class AttachmentLocationScreenTest {
 
     @Test
     @DisplayName("(runs where the file system can make a link or junction): a place that is a link or junction out of the attachment directory is refused and nothing is recorded")
-    void i0101_34_linkOutOfTheRoot() throws Exception {
+    void linkOutOfTheRoot() throws Exception {
         Path outside = Files.createDirectories(BASE.resolve("outside-34"));
         Files.createDirectories(DIRECTORY.resolve("locations"));
         Path linkPath = DIRECTORY.resolve("locations").resolve("link-34");
@@ -314,7 +314,7 @@ class AttachmentLocationScreenTest {
 
     @Test
     @DisplayName("the path of an allowed directory of local.yaml is still selected as before (compatibility), and the page shows the form of the new name with its rule and the folder, in English and in Korean")
-    void i0101_35_allowedDirectoryAndTheForm() throws Exception {
+    void allowedDirectoryAndTheForm() throws Exception {
         Files.createDirectories(ALTERNATE);
         Browser browser = Browser.signedIn(mvc);
         String csrf = browser.csrfOf("/attachments");

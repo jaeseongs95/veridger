@@ -296,11 +296,11 @@ class AttachmentRaceTest {
 
     @Test
     @DisplayName("(a): concurrent artifact_begin with the same (owner, operationKey) and identical files replays idempotently without INTEGRITY_VIOLATION")
-    void r4F3_concurrentBeginSameOperationKeyIdempotent(Scenario s) {
+    void concurrentBeginSameOperationKeyIdempotent(Scenario s) {
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         for (int round = 0; round < ROUNDS; round++) {
             String actor = s.actorWith("issue");
-            String opKey = "r4f3-idem-" + round + "-" + Scenario.uuid();
+            String opKey = "begin-idem-" + round + "-" + Scenario.uuid();
             byte[] body = Uploads.body(256, 900L + round);
             Begin command = Uploads.begin(opKey, body);
             List<Outcome<Begun>> outcomes = Parallel.all(List.of(
@@ -321,11 +321,11 @@ class AttachmentRaceTest {
 
     @Test
     @DisplayName("(b): concurrent artifact_begin with the same (owner, operationKey) and different files fails ARTIFACT_OPERATION_CONFLICT, never INTEGRITY_VIOLATION")
-    void r4F3_concurrentBeginSameOperationKeyDifferentFilesConflicts(Scenario s) {
+    void concurrentBeginSameOperationKeyDifferentFilesConflicts(Scenario s) {
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         for (int round = 0; round < ROUNDS; round++) {
             String actor = s.actorWith("issue");
-            String opKey = "r4f3-conf-" + round + "-" + Scenario.uuid();
+            String opKey = "begin-conf-" + round + "-" + Scenario.uuid();
             Begin first = Uploads.begin(opKey, Uploads.body(128, 1000L + round));
             Begin second = Uploads.begin(opKey, Uploads.body(192, 2000L + round));
             List<Outcome<Begun>> outcomes = Parallel.all(List.of(
@@ -342,7 +342,7 @@ class AttachmentRaceTest {
 
     @Test
     @DisplayName("(c): concurrent artifact_begin burst enforces max-open-per-owner and staging-budget-bytes quotas without overshooting")
-    void r4F3_concurrentBeginRespectsQuotaLimits(Scenario s) {
+    void concurrentBeginRespectsQuotaLimits(Scenario s) {
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         UploadStagingRepository uploads = s.bean(UploadStagingRepository.class);
         AttachmentProperties properties = s.bean(AttachmentProperties.class);
@@ -354,7 +354,7 @@ class AttachmentRaceTest {
         List<java.util.concurrent.Callable<Begun>> openCalls = new java.util.ArrayList<>(burst);
         for (int i = 0; i < burst; i++) {
             int idx = i;
-            openCalls.add(() -> flow.begin(actor, Uploads.begin("r4f3-open-" + idx + "-" + Scenario.uuid(),
+            openCalls.add(() -> flow.begin(actor, Uploads.begin("begin-open-" + idx + "-" + Scenario.uuid(),
                     Uploads.body(64, 3000L + idx))));
         }
         List<Outcome<Begun>> openOutcomes = Parallel.all(openCalls, burst);
@@ -382,8 +382,8 @@ class AttachmentRaceTest {
         }
         String ownerA = s.actorWith("issue");
         String ownerB = s.actorWith("issue");
-        Begin beginA = new Begin("r4f3-stage-a-" + Scenario.uuid(), List.copyOf(bundleFiles), null);
-        Begin beginB = new Begin("r4f3-stage-b-" + Scenario.uuid(), List.copyOf(bundleFiles), null);
+        Begin beginA = new Begin("begin-stage-a-" + Scenario.uuid(), List.copyOf(bundleFiles), null);
+        Begin beginB = new Begin("begin-stage-b-" + Scenario.uuid(), List.copyOf(bundleFiles), null);
         List<Outcome<Begun>> budgetOutcomes = Parallel.all(List.of(
                 () -> flow.begin(ownerA, beginA),
                 () -> flow.begin(ownerB, beginB)));

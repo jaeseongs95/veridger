@@ -33,7 +33,7 @@ class RequestSizeFilterUnknownLengthTest {
 
     @Test
     @DisplayName("unknown Content-Length without Transfer-Encoding exceeding maxBytes is refused with RequestTooLargeException")
-    void r3F5_unknownLengthWithoutTransferEncodingRefused() throws Exception {
+    void unknownLengthWithoutTransferEncodingRefused() throws Exception {
         LedgerMcpProperties props = new LedgerMcpProperties("0123456789abcdef", List.of("127.0.0.1"), List.of(),
                 DataSize.ofBytes(16), Duration.ofSeconds(5));
         AtomicReference<Exception> resolved = new AtomicReference<>();

@@ -345,7 +345,7 @@ class PasskeyServiceTest {
 
     @Test
     @DisplayName("closing a passkey answers whether it closed the caller's own session family: true for a family that signed in with a passkey, false for a family that signed in with the admin token (which stays live), for no family, a blank id and an unknown id")
-    void i0232_revokeAnswersWhetherTheCallersFamilyIsClosed(Scenario s) {
+    void revokeAnswersWhetherTheCallersFamilyIsClosed(Scenario s) {
         PasskeyService service = s.bean(PasskeyService.class);
         AdminSessionService sessions = s.bean(AdminSessionService.class);
         reset(s);

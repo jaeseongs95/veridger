@@ -44,7 +44,7 @@ class AttachmentToolInputsTest {
 
     @Test
     @DisplayName("a chunk from the fields of a call needs its sequence (REQUIRED at sequence, before the upload is looked at) and is received as the chunk record is")
-    void i0132_05_chunkNeedsItsSequence(Scenario s) {
+    void chunkNeedsItsSequence(Scenario s) {
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         byte[] body = Uploads.body(300, 21);
@@ -65,7 +65,7 @@ class AttachmentToolInputsTest {
 
     @Test
     @DisplayName("a status call names exactly one of uploadId and attachmentId: none, both, or an empty one beside a named one are refused at uploadId; one of them answers")
-    void i0132_06_statusNamesExactlyOneId(Scenario s) {
+    void statusNamesExactlyOneId(Scenario s) {
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         byte[] body = Uploads.body(120, 22);
@@ -91,7 +91,7 @@ class AttachmentToolInputsTest {
 
     @Test
     @DisplayName("a download request without seq is for the first file (0) and answers what the request for seq 0 answers; seq 1 is the second file; a file that is not there is not found")
-    void i0132_07_aMissingSeqIsTheFirstFile(Scenario s) {
+    void aMissingSeqIsTheFirstFile(Scenario s) {
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         byte[] one = Uploads.body(50, 23);
@@ -119,7 +119,7 @@ class AttachmentToolInputsTest {
 
     @Test
     @DisplayName("a read with a ticket checks offsetBytes first (the ticket is not asked), then asks the ticket (its failure is the failure of the call), then reads as the claims say; a missing maxBytes is a whole chunk")
-    void i0132_08_aReadWithATicketChecksInOrder(Scenario s) {
+    void aReadWithATicketChecksInOrder(Scenario s) {
         String actor = s.actorWith("issue");
         String other = s.actorWith("task");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);

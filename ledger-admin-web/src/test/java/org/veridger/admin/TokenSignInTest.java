@@ -154,7 +154,7 @@ class TokenSignInTest {
 
     @Test
     @DisplayName("with sign-in=token the cookie of a token sign-in restores a session in a new browser and its family holds the slow digest of the token under the salt of the installation kept in the database, while a token family bound to an earlier admin token, a token family without a binding and a passkey or OpenID Connect family restore nothing (sent to /login) and are revoked as SIGN_IN_CHANGED")
-    void i0230_aTokenFamilyRestoresOnlyUnderTheCurrentToken() throws Exception {
+    void aTokenFamilyRestoresOnlyUnderTheCurrentToken() throws Exception {
         Browser owner = new Browser(mvc);
         String signedIn = owner.perform(owner.form("/login", Form.of("username", "owner", "token", AdminTestSettings.TOKEN),
                 owner.csrfOf("/login")).header(HttpHeaders.USER_AGENT, UA)).andExpect(status().is3xxRedirection())
