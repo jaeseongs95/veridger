@@ -151,6 +151,12 @@ val databaseModules = setOf("ledger-database", "ledger-application", "ledger-mcp
 // Core pure-Java modules verified with PIT (Pitest) mutation testing in addition to JaCoCo line/branch coverage.
 val pitestModules = setOf("ledger-domain", "ledger-attestation", "ledger-files", "ledger-seed", "ledger-hook-client")
 
+// Test tasks of a database module that never open the test database: they run the shipped installer scripts in child
+// processes (cmd.exe, Windows PowerShell, sh) and touch no database. They get no database settings and do not hold the test
+// database service, so the database test tasks run beside them. On Windows these scripts start Windows PowerShell many times,
+// which takes most of the time of the module's tests; held in the database task, that time blocked every other database task.
+val databaseFreeTestTasks = setOf("scriptTest")
+
 // The one test database is a shared external resource: each test JVM opens up to 10 connections to its role, which has a
 // connection limit. With parallel execution on, the test tasks of the database modules must not run at the same time.
 // Every such task uses this service, and the service allows one user at a time; no other task is held back by it, and it is
@@ -363,7 +369,7 @@ subprojects {
             showStandardStreams = false
             exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
         }
-        if (usesDatabase) {
+        if (usesDatabase && name !in databaseFreeTestTasks) {
             // The test database is the local PostgreSQL instance. Each setting is a Gradle property with a default and reaches
             // the test JVM as a system property. The two password file properties carry the PATH of a one-line file only: the
             // test support reads the file, and the value is never a property, a log line or a message. A test that cannot reach

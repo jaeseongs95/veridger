@@ -18,6 +18,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -34,6 +35,7 @@ import org.veridger.testing.InstallerSandbox;
  * on its own. None of the tests runs a script with the profile of the user: every run has a HOME of its own, and the
  * programs that would write into it (python3) are shell functions of the copy.
  */
+@Tag("script")
 class ReleaseSignatureScriptsTest {
 
     private static final String PINNED_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr"

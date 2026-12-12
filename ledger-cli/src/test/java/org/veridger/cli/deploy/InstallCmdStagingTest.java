@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testing.ChildEnvironment;
@@ -30,6 +31,7 @@ import org.veridger.testing.InstallerSandbox;
  * {@code cmd.exe} of Windows, without administrator rights. The owner the folder gets is the account of the test (the script
  * names Administrators, which a process without those rights cannot give); everything else is the code of the script.
  */
+@Tag("script")
 class InstallCmdStagingTest {
 
     private static final String VERIFY = "if not defined DL_DIR call :verify_local";
