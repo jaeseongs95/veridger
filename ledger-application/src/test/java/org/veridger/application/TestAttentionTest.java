@@ -11,6 +11,8 @@ import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.AttentionService.AttentionQuery;
+import org.veridger.application.read.HistoryService;
+import org.veridger.application.read.HistoryService.HistoryQuery;
 import org.veridger.application.read.ListService;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
@@ -36,12 +38,14 @@ import org.veridger.testing.TestOwners;
 /**
  * The attention queue of the test gate: an issue or task completed with {@code tests_waived_reason} stays in the queue until a
  * reviewer verifies it or it moves again, and one whose scope has a case that failed in a result published after the completion
- * stays there until a later result meets the case or a reviewer waives it.
+ * stays there until a later result meets the case or a reviewer waives it. The history of a milestone holds the rows of its
+ * test cases.
  */
 @LedgerServiceTest
 class TestAttentionTest {
 
     private static final String MILESTONE = "15.1.0";
+    private static final String OTHER = "15.2.0";
     private static final String WAIVER = "The two cases need the hardware rig, which is offline this week.";
 
     private static void enable(Scenario s) {
@@ -173,5 +177,34 @@ class TestAttentionTest {
         s.bean(ReviewService.class).review(Scenario.REVIEWER, new TransitionCommand(Scenario.uuid(), "test_waiver",
                 asked.waiverId(), asked.version(), "APPROVED", Scenario.REASON, null, null, null));
         assertThat(queue(s, "DONE_THEN_FAILED")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("TCM-APP-15: the history of a milestone holds the revisions of its plan, its runs, its case waivers and the scope changes of its items, and not those of another milestone")
+    void milestoneHistory(Scenario s) {
+        enable(s);
+        s.ensureMilestone(OTHER);
+        sync(s, MILESTONE, "a::one");
+        sync(s, OTHER, "z::one");
+        publish(s, "PASS", "a::one");
+        String task = itemIn(s, "task", MILESTONE);
+        scope(s, "task", task, "a::");
+        String elsewhere = itemIn(s, "task", OTHER);
+        scope(s, "task", elsewhere, "z::");
+        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.TestWaiver(
+                s.projectId(), "request", null, MILESTONE, null, "a::one", "NOT_RUN", null, null, "the rig is offline")));
+
+        List<HistoryService.HistoryView> rows = s.bean(HistoryService.class).history(new HistoryQuery(null, null, null,
+                null, null, s.projectId(), null, null, null, null, null, 200, null, MILESTONE)).items();
+        assertThat(rows).extracting(HistoryService.HistoryView::entity)
+                .contains("test_plan", "test_run", "test_case", "test_scope");
+        assertThat(rows).filteredOn(r -> "test_scope".equals(r.entity()))
+                .extracting(HistoryService.HistoryView::entityId).containsOnly(task);
+        List<HistoryService.HistoryView> other = s.bean(HistoryService.class).history(new HistoryQuery(null, null,
+                null, null, null, s.projectId(), null, null, null, null, null, 200, null, OTHER)).items();
+        assertThat(other).filteredOn(r -> r.entity().startsWith("test_"))
+                .extracting(HistoryService.HistoryView::entity).containsOnly("test_plan", "test_scope");
+        assertThat(other).filteredOn(r -> "test_scope".equals(r.entity()))
+                .extracting(HistoryService.HistoryView::entityId).containsOnly(elsewhere);
     }
 }

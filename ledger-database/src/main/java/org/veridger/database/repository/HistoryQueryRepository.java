@@ -535,8 +535,24 @@ public class HistoryQueryRepository {
             + "AND ref.item_kind = 'adr')))";
 
     /**
+     * The rows of the test cases of the milestone: a revision of its plan, a run published for it, a case waiver asked for it
+     * (written with the waiver as its owner), and a change of the test scope of one of its issues or tasks (written with the
+     * issue or task as its owner).
+     */
+    private static final String IN_TEST_MILESTONE = "(h.project_id = :project AND ("
+            + "(h.entity = 'TEST_PLAN' AND h.entity_id IN (SELECT tr.id FROM test_plan_rev tr "
+            + "WHERE tr.project_id = :project AND tr.milestone_id = :milestoneId)) "
+            + "OR (h.entity = 'TEST_RUN' AND h.entity_id IN (SELECT tu.id FROM test_run tu "
+            + "WHERE tu.project_id = :project AND tu.milestone_id = :milestoneId)) "
+            + "OR (h.entity = 'TEST_CASE' AND h.owner_key IN (SELECT tw.id FROM test_case_waiver tw "
+            + "WHERE tw.project_id = :project AND tw.milestone_id = :milestoneId)) "
+            + "OR (h.entity = 'TEST_SCOPE' AND h.owner_key IN (SELECT ref.item_id FROM milestone_item ref "
+            + "WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId AND ref.item_kind IN ('issue', 'task')))))";
+
+    /**
      * The history row belongs to an item or criterion of milestone {@code :milestoneId} of project {@code :project}, is a row
-     * of that milestone itself (its creation, rename, description or move), or is a row of one of its decision records.
+     * of that milestone itself (its creation, rename, description or move), is a row of one of its decision records, or is a
+     * row of its test cases.
      */
     static final String IN_MILESTONE = "("
             + inMilestone("'issue'", "'ISSUE'", MILESTONE_ISSUE_ARMS, ISSUE_ROWS, null) + " OR "
@@ -544,7 +560,8 @@ public class HistoryQueryRepository {
             + inMilestone("'task'", "'TASK'", MILESTONE_TASK_ARMS, TASK_ROWS, "task") + " OR "
             + inCriterionMilestone() + " OR "
             + "(h.entity = 'MILESTONE' AND h.project_id = :project AND h.entity_id = :milestoneId) OR "
-            + IN_ADR_MILESTONE
+            + IN_ADR_MILESTONE + " OR "
+            + IN_TEST_MILESTONE
             + ")";
 
     /** Compile-time constant statement resolving milestones for unkeyed history rows backed by {@code milestone_item}. */
