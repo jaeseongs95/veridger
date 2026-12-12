@@ -48,7 +48,18 @@ public class MilestoneRepository {
     public record Readiness(String id, String name, String description, MilestoneStatus status,
             long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
             long criteriaTotal, long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification,
-            long sortOrder) {
+            long sortOrder, long testsUnmet) {
+
+        /**
+         * A milestone without test counts: of a project whose test gate is off, or whose plan has no head yet.
+         */
+        public Readiness(String id, String name, String description, MilestoneStatus status,
+                long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
+                long criteriaTotal, long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification,
+                long sortOrder) {
+            this(id, name, description, status, openIssues, totalIssues, openSpecs, totalSpecs, openTasks, totalTasks,
+                    criteriaTotal, criteriaMet, criteriaNotMet, criteriaAwaitingVerification, sortOrder, 0L);
+        }
 
         public long criteriaRemaining() {
             return Math.max(0L, criteriaTotal - criteriaMet - criteriaNotMet - criteriaAwaitingVerification);
@@ -56,7 +67,7 @@ public class MilestoneRepository {
 
         public MilestoneReadinessState readinessState() {
             return MilestoneReadinessState.classify(totalIssues, openIssues, totalSpecs, openSpecs,
-                    totalTasks, openTasks, criteriaTotal, criteriaMet);
+                    totalTasks, openTasks, criteriaTotal, criteriaMet, testsUnmet);
         }
     }
 
@@ -81,7 +92,10 @@ public class MilestoneRepository {
                    COALESCE(tk.open_n, 0) AS open_tasks, COALESCE(tk.total_n, 0) AS total_tasks,
                    COALESCE(ck.total_n, 0) AS criteria_total, COALESCE(ck.met_n, 0) AS criteria_met,
                    COALESCE(ck.not_met_n, 0) AS criteria_not_met,
-                   COALESCE(ck.awaiting_n, 0) AS criteria_awaiting
+                   COALESCE(ck.awaiting_n, 0) AS criteria_awaiting,
+                   CASE WHEN COALESCE(atc.val_text, dtc.default_val) = 'Y' AND COALESCE(atg.val_text, dtg.default_val) = 'Y'
+                        AND ts.head_rev_id IS NOT NULL
+                        THEN ts.member_count - ts.pass_count - ts.waived_count ELSE 0 END AS tests_unmet
             FROM milestone m
             LEFT JOIN (
                 SELECT ref.milestone_id,
@@ -120,6 +134,11 @@ public class MilestoneRepository {
                 WHERE c.project_id IN (:projects) AND c.milestone_id IS NOT NULL
                 GROUP BY c.milestone_id
             ) ck ON ck.milestone_id = m.id
+            LEFT JOIN test_ms_summary ts ON ts.project_id = m.project_id AND ts.milestone_id = m.id
+            LEFT JOIN project_attr atc ON atc.project_id = m.project_id AND atc.attr_name = 'test_cases'
+            LEFT JOIN project_attr_def dtc ON dtc.attr_name = 'test_cases'
+            LEFT JOIN project_attr atg ON atg.project_id = m.project_id AND atg.attr_name = 'test_gate'
+            LEFT JOIN project_attr_def dtg ON dtg.attr_name = 'test_gate'
             WHERE m.project_id IN (:projects)""";
     private static final String READINESS_ALL_SQL = READINESS_PREFIX + " ORDER BY m.project_id, m.sort_order";
     private static final String READINESS_ACTIVE_SQL = READINESS_PREFIX
@@ -166,7 +185,7 @@ public class MilestoneRepository {
                             rs.getLong("open_tasks"), rs.getLong("total_tasks"),
                             rs.getLong("criteria_total"), rs.getLong("criteria_met"),
                             rs.getLong("criteria_not_met"), rs.getLong("criteria_awaiting"),
-                            rs.getLong("sort_order"))))
+                            rs.getLong("sort_order"), rs.getLong("tests_unmet"))))
                     .list()
                     .forEach(entry -> out.computeIfAbsent(entry.getKey(), ignored -> new ArrayList<>())
                             .add(entry.getValue()));

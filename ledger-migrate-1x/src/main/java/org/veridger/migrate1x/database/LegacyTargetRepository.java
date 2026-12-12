@@ -99,6 +99,7 @@ public class LegacyTargetRepository {
         names.add("test_case_state");
         names.add("test_ms_summary");
         names.add("test_case_waiver");
+        names.add("test_completion_waiver");
         names.add("test_ingest");
         names.add("test_ingest_file");
         names.add("upload_staging");

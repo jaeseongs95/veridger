@@ -47,7 +47,13 @@ public sealed interface BatchOpInput {
     record Transition(@NotNull(message = REQUIRED) String entity, @NotNull(message = REQUIRED) String id,
             @NotNull(message = REQUIRED) Long expectedVersion, @NotNull(message = REQUIRED) String to,
             @NotNull(message = REQUIRED) String reason, String evidenceUri, String evidenceSha256, String mergedInto,
-            String attachmentId, String verificationWaivedReason) implements BatchOpInput {
+            String attachmentId, String verificationWaivedReason, String testsWaivedReason) implements BatchOpInput {
+
+        public Transition(String entity, String id, Long expectedVersion, String to, String reason, String evidenceUri,
+                String evidenceSha256, String mergedInto, String attachmentId, String verificationWaivedReason) {
+            this(entity, id, expectedVersion, to, reason, evidenceUri, evidenceSha256, mergedInto, attachmentId,
+                    verificationWaivedReason, null);
+        }
 
         public Transition(String entity, String id, Long expectedVersion, String to, String reason, String evidenceUri,
                 String evidenceSha256, String mergedInto, String attachmentId) {
@@ -59,7 +65,15 @@ public sealed interface BatchOpInput {
             @NotNull(message = REQUIRED) String targetId, @NotNull(message = REQUIRED) String kind,
             @NotNull(message = REQUIRED) String deliverableRef, @NotNull(message = REQUIRED) String reason,
             String location, @NotNull(message = REQUIRED) String summary, String checkRef, String checkResult,
-            String checkedAt, Boolean markDone, String attachmentId, String verificationWaivedReason) implements BatchOpInput {
+            String checkedAt, Boolean markDone, String attachmentId, String verificationWaivedReason,
+            String testsWaivedReason) implements BatchOpInput {
+
+        public RecordDeliverable(String targetEntity, String targetId, String kind, String deliverableRef, String reason,
+                String location, String summary, String checkRef, String checkResult, String checkedAt, Boolean markDone,
+                String attachmentId, String verificationWaivedReason) {
+            this(targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef, checkResult,
+                    checkedAt, markDone, attachmentId, verificationWaivedReason, null);
+        }
 
         public RecordDeliverable(String targetEntity, String targetId, String kind, String deliverableRef, String reason,
                 String location, String summary, String checkRef, String checkResult, String checkedAt, Boolean markDone,

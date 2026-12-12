@@ -2,10 +2,12 @@
 
 package org.veridger.application.tests;
 
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.veridger.database.repository.TestPlanRepository;
 import org.veridger.database.repository.TestRunRepository;
@@ -39,16 +41,32 @@ public class TestStandings {
      * head yet.
      */
     public Map<String, TestStanding> of(String project, String milestoneId) {
-        return plans.head(project, milestoneId).map(this::of).orElseGet(Map::of);
+        return of(project, milestoneId, null);
     }
 
-    private Map<String, TestStanding> of(TestPlanRepository.Head head) {
+    /**
+     * As {@link #of(String, String)}, counting only the results published after {@code since} (null counts all): a case whose
+     * latest result is that old or older stands as not run, so a pass from before a reviewer returned the work does not count.
+     */
+    public Map<String, TestStanding> of(String project, String milestoneId, Instant since) {
+        return plans.head(project, milestoneId).map(h -> of(h, since)).orElseGet(Map::of);
+    }
+
+    /** The head revision of the plan of a milestone, if it has a published one. */
+    public Optional<String> headRevision(String project, String milestoneId) {
+        return plans.head(project, milestoneId).map(TestPlanRepository.Head::headRevId);
+    }
+
+    private Map<String, TestStanding> of(TestPlanRepository.Head head, Instant since) {
         Map<String, TestStanding> out = new LinkedHashMap<>();
         if (head.headRevId() == null) {
             return out;
         }
         Map<String, TestRunRepository.CaseState> states = runs.countedStates(head.projectId(), head.milestoneId(),
                 head.headRevId(), head.headSeq());
+        if (since != null) {
+            states.values().removeIf(s -> !s.resultAt().isAfter(since));
+        }
         List<String> flakyPasses = states.values().stream().filter(TestRunRepository.CaseState::flaky)
                 .map(TestRunRepository.CaseState::caseId).toList();
         Map<String, Integer> window = flakyPasses.isEmpty() ? Map.of()
@@ -75,7 +93,7 @@ public class TestStandings {
     }
 
     private TestTally refreshSummary(TestPlanRepository.Head head) {
-        TestTally tally = TestTally.of(of(head).values());
+        TestTally tally = TestTally.of(of(head, null).values());
         if (head.headRevId() != null) {
             runs.putSummary(new TestRunRepository.Summary(head.projectId(), head.milestoneId(), head.headRevId(),
                     tally.members(), tally.met(), tally.failed() + tally.errored() + tally.unstable(),

@@ -50,6 +50,7 @@ import org.veridger.database.repository.SessionTokenStateRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.database.repository.VerificationRepository;
+import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.database.repository.TestPlanRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.time.UtcTime;
@@ -318,6 +319,7 @@ class TimeZoneTest {
             expected.put("test_ingest.created_at", I.plusSeconds(42));
             expected.put("test_ingest.purge_after", I.plusSeconds(43));
             expected.put("test_ingest_file.created_at", I.plusSeconds(44));
+            expected.put("test_completion_waiver.waived_at", I.plusSeconds(45));
             assertThat(expected.keySet()).containsExactlyInAnyOrderElementsOf(SchemaCatalogTest.TIMESTAMP_COLUMNS);
             Map<String, LocalDateTime> actual = expected.keySet().stream().collect(Collectors.toMap(
                     column -> column, column -> rawWall(ctx, "SELECT MAX(" + column.substring(column.indexOf('.') + 1)
@@ -455,6 +457,9 @@ class TimeZoneTest {
             verifications.insertWaiver(new VerificationRepository.Waiver(historyId, project.id().value(),
                     DeliverableTarget.ISSUE,
                     issue.id().value(), "RESOLVED", "no bench", Seed.ALICE.value(), I.plusSeconds(28)));
+            ctx.bean(TestCompletionWaiverRepository.class).insert(new TestCompletionWaiverRepository.Waiver(historyId,
+                    project.id().value(), DeliverableTarget.ISSUE, issue.id().value(), "RESOLVED", null, null, 0, 0, 0, 0,
+                    0, 0, "no runner", Seed.ALICE.value(), I.plusSeconds(45)));
             return null;
         });
         // the archive of a 12.x criterion link to another version, restored by the owner tool

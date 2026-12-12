@@ -4,11 +4,20 @@ package org.veridger.application.write;
 
 /**
  * Records a deliverable produced for an issue, specification, or task, or amends check evidence on an existing
- * deliverable. New deliverables require a finalized attachment bundle owned by the recording author.
+ * deliverable. New deliverables require a finalized attachment bundle owned by the recording author. With {@code markDone},
+ * {@code verificationWaivedReason} and {@code testsWaivedReason} waive the two gates of the completion as a transition does.
  */
 public record RecordDeliverableCommand(String operationKey, String targetEntity, String targetId, String kind,
         String deliverableRef, String reason, String location, String summary, String checkRef, String checkResult,
-        String checkedAt, Boolean markDone, String attachmentId, String verificationWaivedReason) implements WriteCommand {
+        String checkedAt, Boolean markDone, String attachmentId, String verificationWaivedReason, String testsWaivedReason)
+        implements WriteCommand {
+
+    public RecordDeliverableCommand(String operationKey, String targetEntity, String targetId, String kind,
+            String deliverableRef, String reason, String location, String summary, String checkRef,
+            String checkResult, String checkedAt, Boolean markDone, String attachmentId, String verificationWaivedReason) {
+        this(operationKey, targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef,
+                checkResult, checkedAt, markDone, attachmentId, verificationWaivedReason, null);
+    }
 
     public RecordDeliverableCommand(String operationKey, String targetEntity, String targetId, String kind,
             String deliverableRef, String reason, String location, String summary, String checkRef,

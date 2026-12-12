@@ -41,14 +41,16 @@ final class BatchDigest {
                     .text("to", t.to()).text("reason", t.reason()).text("evidence_uri", t.evidenceUri())
                     .text("evidence_sha256", t.evidenceSha256()).text("merged_into", t.mergedInto())
                     .text("attachment_id", t.attachmentId())
-                    .text("verification_waived_reason", t.verificationWaivedReason());
+                    .text("verification_waived_reason", t.verificationWaivedReason())
+                    .text("tests_waived_reason", t.testsWaivedReason());
             case BatchOpInput.RecordDeliverable d -> CanonicalPayload.Fields.empty().text("op", "record_deliverable")
                     .text("target_entity", d.targetEntity()).text("target_id", d.targetId()).text("kind", d.kind())
                     .text("deliverable_ref", d.deliverableRef()).text("reason", d.reason())
                     .text("location", d.location()).text("summary", d.summary()).text("check_ref", d.checkRef())
                     .text("check_result", d.checkResult()).text("checked_at", d.checkedAt())
                     .text("mark_done", text(d.markDone())).text("attachment_id", d.attachmentId())
-                    .text("verification_waived_reason", d.verificationWaivedReason());
+                    .text("verification_waived_reason", d.verificationWaivedReason())
+                    .text("tests_waived_reason", d.testsWaivedReason());
             case BatchOpInput.RecordCase c -> CanonicalPayload.Fields.empty().text("op", "record_case")
                     .text("issue_id", c.issueId()).text("observation", c.observation()).text("reason", c.reason())
                     .text("evidence", c.evidence()).text("source_quote", c.sourceQuote())
