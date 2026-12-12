@@ -8,6 +8,7 @@ import java.util.function.Predicate;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.mcp.upload.AttachmentDownloadTickets;
 import org.veridger.mcp.upload.AttachmentUploadTickets;
+import org.veridger.mcp.upload.TestIngestTickets;
 import org.veridger.mcp.upload.TransferHeaders;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -22,10 +23,10 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 
 /**
- * The file transfers of the local attachment client, {@code GET /attachments/download} and
- * {@code /attachments/upload-chunk}, carry no bearer token and no OAuth session: the credential of each is a short-lived
- * signed ticket that the server issued to an authenticated MCP call ({@code artifact_read}, {@code artifact_begin}), so
- * these two paths have a chain of their own that checks the ticket and nothing else. The Host allow list (the firewall),
+ * The file transfers of the local client, {@code GET /attachments/download}, {@code /attachments/upload-chunk} and
+ * {@code /tests/ingest-chunk}, carry no bearer token and no OAuth session: the credential of each is a short-lived signed
+ * ticket that the server issued to an authenticated MCP call ({@code artifact_read}, {@code artifact_begin},
+ * {@code ledger_test_results}), so these paths have a chain of their own that checks the ticket and nothing else. The Host allow list (the firewall),
  * the Origin rule and the stateless session are the same as for the MCP endpoint; every other path stays with the
  * bearer-token chain. The ticket is checked here, before the body is read, and again by the controller, which needs its
  * claims; a request without a valid ticket is answered with 403 and nothing of the ticket.
@@ -36,6 +37,7 @@ public class AttachmentTransferSecurityConfiguration {
 
     static final String DOWNLOAD_PATH = "/attachments/download";
     static final String UPLOAD_PATH = "/attachments/upload-chunk";
+    static final String TEST_INGEST_PATH = "/tests/ingest-chunk";
 
     // CSRF protection stays on for the upload path, with the signed ticket as the CSRF token (TransferTicketCsrf): the chain is
     // STATELESS and has no cookie, session or other credential that a browser attaches by itself, the ticket is the only
@@ -44,21 +46,27 @@ public class AttachmentTransferSecurityConfiguration {
     @Bean
     @Order(1)
     SecurityFilterChain attachmentTransferSecurity(HttpSecurity http, TransportOriginAuthorization origin,
-            AttachmentDownloadTickets downloads, AttachmentUploadTickets uploads) throws Exception {
+            AttachmentDownloadTickets downloads, AttachmentUploadTickets uploads, TestIngestTickets testFiles)
+            throws Exception {
+        Predicate<String> upload = value -> uploads.verify(value).isPresent();
+        Predicate<String> testFile = value -> testFiles.verify(value).isPresent();
         return http
-                .securityMatcher(DOWNLOAD_PATH, UPLOAD_PATH)
+                .securityMatcher(DOWNLOAD_PATH, UPLOAD_PATH, TEST_INGEST_PATH)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(csrf -> csrf
-                        .csrfTokenRepository(TransferTicketCsrf.repository(TransferHeaders.UPLOAD,
-                                value -> uploads.verify(value).isPresent()))
+                        .csrfTokenRepository(TransferTicketCsrf.repository(TransferHeaders.UPLOAD, upload.or(testFile)))
                         .csrfTokenRequestHandler(TransferTicketCsrf.handler()))
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers(HttpMethod.GET, DOWNLOAD_PATH).access(AuthorizationManagers.allOf(origin,
                                 ticket(TransferHeaders.DOWNLOAD, value -> downloads.verify(value).isPresent())))
                         .requestMatchers(HttpMethod.GET, UPLOAD_PATH).access(AuthorizationManagers.allOf(origin,
-                                ticket(TransferHeaders.UPLOAD, value -> uploads.verify(value).isPresent())))
+                                ticket(TransferHeaders.UPLOAD, upload)))
                         .requestMatchers(HttpMethod.POST, UPLOAD_PATH).access(AuthorizationManagers.allOf(origin,
-                                ticket(TransferHeaders.UPLOAD, value -> uploads.verify(value).isPresent())))
+                                ticket(TransferHeaders.UPLOAD, upload)))
+                        .requestMatchers(HttpMethod.GET, TEST_INGEST_PATH).access(AuthorizationManagers.allOf(origin,
+                                ticket(TransferHeaders.UPLOAD, testFile)))
+                        .requestMatchers(HttpMethod.POST, TEST_INGEST_PATH).access(AuthorizationManagers.allOf(origin,
+                                ticket(TransferHeaders.UPLOAD, testFile)))
                         .anyRequest().denyAll())
                 .build();
     }

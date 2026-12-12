@@ -54,5 +54,15 @@ public enum IngestProblem {
     /** A key is listed twice. */
     KEY_TWICE,
     /** The file could not be read. */
-    UNREADABLE
+    UNREADABLE,
+    /** The file is not written in the format that was declared for it. */
+    WRONG_FORMAT,
+    /** A file of results holds a line that is not a result (a case of a manifest). */
+    NOT_RESULTS,
+    /** A file of results holds no result. */
+    NO_RESULTS,
+    /** A test case of the file is not a member of the revision of the plan the run is bound to. */
+    NOT_IN_PLAN,
+    /** The bytes received are not the file that was declared: their SHA-256 differs. */
+    HASH_MISMATCH
 }

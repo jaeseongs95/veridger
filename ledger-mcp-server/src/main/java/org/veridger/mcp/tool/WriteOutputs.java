@@ -79,7 +79,27 @@ public final class WriteOutputs {
             @JsonProperty("pass") int pass, @JsonProperty("fail") int fail, @JsonProperty("error") int error,
             @JsonProperty("skip") int skip, @JsonProperty("flaky") int flaky, @JsonProperty("members") int members,
             @JsonProperty("met") int met, @JsonProperty("unmet") int unmet, @JsonProperty("history_id") Long historyId,
-            @JsonProperty("author") String author, @JsonProperty("login") String login) implements Result {
+            @JsonProperty("author") String author, @JsonProperty("login") String login,
+            @JsonProperty("state") String state, @JsonProperty("upload") TestUpload upload) implements Result {
+    }
+
+    /**
+     * A file of test results sent over HTTP: its id, declared size, SHA-256 and format, the bytes the server holds and its state.
+     * While the file is staged the answer carries the ticket of its transfer, the address of this server for
+     * {@code ledger-cli tests-upload send} ({@code ledger.attachments.transfer.url}; null when the server does not know its
+     * address, and then the client gives {@code --url} or uses the local server) and the size of a chunk.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record TestUpload(@JsonProperty("ingest_id") String ingestId, @JsonProperty("size") long size,
+            @JsonProperty("sha256") String sha256, @JsonProperty("format") String format,
+            @JsonProperty("received") long received, @JsonProperty("state") String state,
+            @JsonProperty("ticket") String ticket, @JsonProperty("ticket_expires_at") Instant ticketExpiresAt,
+            @JsonProperty("transfer_url") String transferUrl, @JsonProperty("chunk_bytes") Integer chunkBytes) {
+
+        @Override
+        public String toString() {
+            return "TestUpload[ingestId=" + ingestId + ", state=" + state + ", received=" + received + "]";
+        }
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -215,9 +235,14 @@ public final class WriteOutputs {
     }
 
     public static TestResultsRecorded testResultsRecorded(WriteResult.TestResultsResult r) {
+        return testResultsRecorded(r, null);
+    }
+
+    /** The answer with the file of the run as {@code upload} gives it (its ticket while it is staged), or none. */
+    public static TestResultsRecorded testResultsRecorded(WriteResult.TestResultsResult r, TestUpload upload) {
         return new TestResultsRecorded(r.status(), r.projectId(), r.milestoneId(), r.runId(), r.runKey(), r.revisionId(),
                 r.replayed(), r.pass(), r.fail(), r.error(), r.skip(), r.flaky(), r.members(), r.met(), r.unmet(),
-                r.historyId(), r.author(), r.login());
+                r.historyId(), r.author(), r.login(), r.state(), upload);
     }
 
     public static Corrected corrected(WriteResult.CorrectResult r) {
@@ -247,7 +272,7 @@ public final class WriteOutputs {
                     r.disabled(), r.newCases(), r.headRevisionId(), r.historyId(), null, null);
             case WriteResult.TestResultsResult r -> new TestResultsRecorded(null, r.projectId(), r.milestoneId(), r.runId(),
                     r.runKey(), r.revisionId(), r.replayed(), r.pass(), r.fail(), r.error(), r.skip(), r.flaky(),
-                    r.members(), r.met(), r.unmet(), r.historyId(), null, null);
+                    r.members(), r.met(), r.unmet(), r.historyId(), null, null, r.state(), null);
             case WriteResult.TestScopeResult r -> new TestScopeChanged(r.projectId(), r.entity(), r.id(), r.milestoneId(),
                     r.action(), r.selectorNo(), r.members(), r.left(), r.historyId());
             case WriteResult.TestWaiverResult r -> new TestWaiverChanged(r.projectId(), r.milestoneId(), r.waiverId(),

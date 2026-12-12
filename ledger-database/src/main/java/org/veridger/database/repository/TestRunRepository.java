@@ -110,6 +110,16 @@ public class TestRunRepository {
                 .param("version", r.version()).update();
     }
 
+    /** A recorded shard of a run: the SHA-256 of its rows and their count. */
+    public record Shard(int shardNo, String payloadSha256, int rowCount) {
+    }
+
+    /** The recorded shards of a run, in their order. */
+    public List<Shard> shardsOf(String runId) {
+        return jdbc.sql("SELECT shard_no, payload_sha256, row_count FROM test_run_shard WHERE run_id = :run ORDER BY shard_no")
+                .param("run", runId).query((rs, n) -> new Shard(rs.getInt(1), rs.getString(2), rs.getInt(3))).list();
+    }
+
     /** Records a shard of a run; false when the shard was already recorded (a resend). */
     public boolean insertShard(String runId, int shardNo, String payloadSha256, int rows, String uploadedBy, Instant at) {
         Integer seen = jdbc.sql("SELECT COUNT(*) FROM test_run_shard WHERE run_id = :run AND shard_no = :no")
@@ -220,6 +230,105 @@ public class TestRunRepository {
                     ps.setString(9, r.caseId());
                     ps.setLong(10, publishSeq);
                 });
+    }
+
+    /** The counts of the results of a run by outcome, and how many passed only on a retry. */
+    public record Tally(int pass, int fail, int error, int skip, int flaky) {
+
+        public int total() {
+            return pass + fail + error + skip;
+        }
+    }
+
+    public Tally tally(String runId) {
+        int[] counts = new int[5];
+        jdbc.sql("SELECT outcome, flaky_flag, COUNT(*) FROM test_result WHERE run_id = :run GROUP BY outcome, flaky_flag")
+                .param("run", runId).query((rs, n) -> {
+                    int count = rs.getInt(3);
+                    counts[TestOutcome.valueOf(rs.getString(1)).ordinal()] += count;
+                    if (rs.getInt(2) == 1) {
+                        counts[4] += count;
+                    }
+                    return null;
+                }).list();
+        return new Tally(counts[TestOutcome.PASS.ordinal()], counts[TestOutcome.FAIL.ordinal()],
+                counts[TestOutcome.ERROR.ordinal()], counts[TestOutcome.SKIP.ordinal()], counts[4]);
+    }
+
+    /** How many shards of a run are recorded. */
+    public int shards(String runId) {
+        return jdbc.sql("SELECT COUNT(*) FROM test_run_shard WHERE run_id = :run").param("run", runId).query(Integer.class)
+                .single();
+    }
+
+    /**
+     * Moves a run that is not published to another state that is not PUBLISHED (OPEN, SEALED with its count of shards,
+     * FAILED_IMPORT, ABANDONED), guarded by the version that the caller read; false when the run changed meanwhile.
+     */
+    public boolean move(Run read, TestRunState to, int expectedShards) {
+        if (to == TestRunState.PUBLISHED) {
+            throw new IllegalArgumentException("a run is published by publish");
+        }
+        return jdbc.sql("UPDATE test_run SET state = :state, expected_shards = :shards, version = version + 1 "
+                + "WHERE id = :id AND version = :version AND state <> 'PUBLISHED'")
+                .param("state", to.name()).param("shards", expectedShards).param("id", read.id())
+                .param("version", read.version()).update() == 1;
+    }
+
+    /**
+     * Opens again a run whose file was refused or that was given up, bound to the head revision of now and the new digest of its
+     * parameters; false when the run changed meanwhile. Its results and shards are deleted first ({@link #clearUnpublished}).
+     */
+    public boolean reopen(Run read, String planRevId, String paramsSha256, String environment) {
+        if (read.state() != TestRunState.FAILED_IMPORT && read.state() != TestRunState.ABANDONED) {
+            throw new IllegalArgumentException("only a refused or abandoned run opens again: " + read.id());
+        }
+        return jdbc.sql("UPDATE test_run SET state = 'OPEN', plan_rev_id = :rev, params_sha256 = :params, "
+                + "environment = :environment, expected_shards = 1, version = version + 1 WHERE id = :id AND version = :version")
+                .param("rev", planRevId).param("params", paramsSha256).param("environment", environment, Types.VARCHAR)
+                .param("id", read.id()).param("version", read.version()).update() == 1;
+    }
+
+    /** Deletes the results and shards of a run that was never published, so its run key can begin again. */
+    public void clearUnpublished(Run read) {
+        if (read.state() == TestRunState.PUBLISHED) {
+            throw new IllegalArgumentException("a published run keeps its results: " + read.id());
+        }
+        jdbc.sql("DELETE FROM test_result WHERE run_id = :run").param("run", read.id()).update();
+        jdbc.sql("DELETE FROM test_run_shard WHERE run_id = :run").param("run", read.id()).update();
+    }
+
+    /**
+     * Moves the state of each case of the run to its result as the rows of {@code test_result} hold it, unless a publication
+     * after {@code publishSeq} already wrote the case: one insert and one update over the whole run, so a run of many results
+     * is written without reading its results into memory. The caller holds the project of the milestone.
+     */
+    public void applyRun(String project, String milestone, Run run, long publishSeq, Instant at) {
+        java.time.LocalDateTime when = UtcTime.toDb(at);
+        jdbc.sql("UPDATE test_case_state SET plan_rev_id = :rev, "
+                + "outcome = (SELECT r.outcome FROM test_result r WHERE r.run_id = :run "
+                + "AND r.case_id = test_case_state.case_id), "
+                + "flaky_flag = (SELECT r.flaky_flag FROM test_result r WHERE r.run_id = :run "
+                + "AND r.case_id = test_case_state.case_id), "
+                + "last_run_id = :run, publish_seq = :seq, result_at = :at "
+                + "WHERE project_id = :project AND milestone_id = :milestone AND publish_seq < :seq "
+                + "AND EXISTS (SELECT 1 FROM test_result r WHERE r.run_id = :run AND r.case_id = test_case_state.case_id)")
+                .param("rev", run.planRevId()).param("run", run.id()).param("seq", publishSeq).param("at", when)
+                .param("project", project).param("milestone", milestone).update();
+        jdbc.sql("INSERT INTO test_case_state (project_id, milestone_id, case_id, plan_rev_id, outcome, flaky_flag, "
+                + "last_run_id, publish_seq, result_at) SELECT :project, :milestone, r.case_id, :rev, r.outcome, "
+                + "r.flaky_flag, :run, :seq, :at FROM test_result r WHERE r.run_id = :run AND NOT EXISTS "
+                + "(SELECT 1 FROM test_case_state s WHERE s.project_id = :project AND s.milestone_id = :milestone "
+                + "AND s.case_id = r.case_id)")
+                .param("project", project).param("milestone", milestone).param("rev", run.planRevId())
+                .param("run", run.id()).param("seq", publishSeq).param("at", when).update();
+    }
+
+    /** Runs that are still OPEN or SEALED and began before {@code before}, oldest first. */
+    public List<Run> unfinishedBefore(Instant before, int limit) {
+        return jdbc.sql(sqlBuilder.applyLimit("SELECT " + RUN_COLUMNS + " FROM test_run WHERE state IN ('OPEN', 'SEALED') "
+                + "AND created_at < :before ORDER BY created_at, id", ":row_count"))
+                .param("before", UtcTime.toDb(before)).param("row_count", limit).query(TestRunRepository::runRow).list();
     }
 
     /**

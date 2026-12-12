@@ -8,7 +8,7 @@ public final class TransferHeaders {
     /** The download ticket of {@code GET /attachments/download}. */
     public static final String DOWNLOAD = "X-Veridger-Download";
 
-    /** The upload ticket of {@code /attachments/upload-chunk}. */
+    /** The upload ticket of {@code /attachments/upload-chunk} and of {@code /tests/ingest-chunk}. */
     public static final String UPLOAD = "X-Veridger-Upload";
 
     /**

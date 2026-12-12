@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.database.repository;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Types;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import org.veridger.database.time.UtcTime;
+import org.veridger.domain.rule.TestIngestFormat;
+import org.veridger.domain.rule.TestIngestState;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+/**
+ * The uploaded files of test results and manifests ({@code test_ingest}) and the stored chunks of their bytes
+ * ({@code test_ingest_file}, one row and one stored file for each chunk). A row of {@code test_ingest} is kept for good; the rows
+ * of its chunks are deleted when its bytes are purged. Like every repository it joins the transaction of its caller and opens
+ * none.
+ */
+@Repository
+public class TestIngestRepository {
+
+    /** One uploaded file. */
+    public record Ingest(String id, String projectId, String milestoneId, String runId, String fileSha256, long byteSize,
+            TestIngestFormat format, String parserVersion, TestIngestState state, Long errorLine, String errorText,
+            String createdBy, Instant createdAt, Instant purgeAfter) {
+    }
+
+    /** One stored chunk of the bytes of a file. */
+    public record Chunk(int chunkNo, String storageKey, String keyId, long byteSize, String chunkSha256) {
+    }
+
+    /** What the chunks of a file hold so far: their bytes, their count and the SHA-256 of the last one. */
+    public record Received(long bytes, int chunks, String lastChunkSha256) {
+    }
+
+    private static final String COLUMNS = "id, project_id, milestone_id, run_id, file_sha256, byte_size, file_format, "
+            + "parser_version, state, error_line, error_text, created_by, created_at, purge_after";
+
+    private final JdbcClient jdbc;
+    private final SqlBuilder sqlBuilder;
+
+    public TestIngestRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
+        this.jdbc = jdbc;
+        this.sqlBuilder = sqlBuilder;
+    }
+
+    public void insert(Ingest i) {
+        jdbc.sql("INSERT INTO test_ingest (" + COLUMNS + ") VALUES (:id, :project, :milestone, :run, :sha, :size, :format, "
+                + ":parser, :state, :line, :text, :by, :at, :purge)")
+                .param("id", i.id()).param("project", i.projectId()).param("milestone", i.milestoneId())
+                .param("run", i.runId()).param("sha", i.fileSha256()).param("size", i.byteSize())
+                .param("format", i.format().name()).param("parser", i.parserVersion()).param("state", i.state().name())
+                .param("line", i.errorLine(), Types.BIGINT).param("text", i.errorText(), Types.VARCHAR)
+                .param("by", i.createdBy()).param("at", UtcTime.toDb(i.createdAt()))
+                .param("purge", UtcTime.toDb(i.purgeAfter())).update();
+    }
+
+    public Optional<Ingest> find(String id) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM test_ingest WHERE id = :id").param("id", id)
+                .query(TestIngestRepository::row).optional();
+    }
+
+    /** The latest file uploaded for a run (a run key that begins again after a failed file gets a new one). */
+    public Optional<Ingest> ofRun(String runId) {
+        return jdbc.sql(sqlBuilder.applyLimit("SELECT " + COLUMNS + " FROM test_ingest WHERE run_id = :run "
+                + "ORDER BY created_at DESC, id DESC", ":row_count")).param("run", runId).param("row_count", 1)
+                .query(TestIngestRepository::row).optional();
+    }
+
+    /** How many files of the project are staged: uploaded or being uploaded and not read yet. */
+    public int stagedInProject(String project) {
+        return jdbc.sql("SELECT COUNT(*) FROM test_ingest WHERE project_id = :project AND state = 'STAGED'")
+                .param("project", project).query(Integer.class).single();
+    }
+
+    /** How many files of the author are staged, in any project. */
+    public int stagedByAuthor(String author) {
+        return jdbc.sql("SELECT COUNT(*) FROM test_ingest WHERE created_by = :by AND state = 'STAGED'")
+                .param("by", author).query(Integer.class).single();
+    }
+
+    /** The declared bytes of every file whose bytes are kept (any state but PURGED): what the budget counts. */
+    public long keptBytes() {
+        return jdbc.sql("SELECT COALESCE(SUM(byte_size), 0) FROM test_ingest WHERE state <> 'PURGED'").query(Long.class)
+                .single();
+    }
+
+    public Received received(String ingestId) {
+        List<Chunk> chunks = chunks(ingestId);
+        long bytes = chunks.stream().mapToLong(Chunk::byteSize).sum();
+        return new Received(bytes, chunks.size(), chunks.isEmpty() ? null : chunks.getLast().chunkSha256());
+    }
+
+    /** The chunks of a file in their order. */
+    public List<Chunk> chunks(String ingestId) {
+        return jdbc.sql("SELECT chunk_no, storage_key, key_id, byte_size, chunk_sha256 FROM test_ingest_file "
+                + "WHERE ingest_id = :id ORDER BY chunk_no").param("id", ingestId)
+                .query((rs, n) -> new Chunk(rs.getInt(1), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getString(5)))
+                .list();
+    }
+
+    /** Records a stored chunk; false when the chunk of that number was recorded already (a race that this request lost). */
+    public boolean insertChunk(String ingestId, Chunk c, Instant at) {
+        try {
+            jdbc.sql("INSERT INTO test_ingest_file (ingest_id, chunk_no, storage_key, key_id, byte_size, chunk_sha256, "
+                    + "created_at) VALUES (:id, :no, :key, :keyId, :size, :sha, :at)")
+                    .param("id", ingestId).param("no", c.chunkNo()).param("key", c.storageKey()).param("keyId", c.keyId())
+                    .param("size", c.byteSize()).param("sha", c.chunkSha256()).param("at", UtcTime.toDb(at)).update();
+            return true;
+        } catch (DuplicateKeyException taken) {
+            return false;
+        }
+    }
+
+    /** The storage keys among {@code keys} that a chunk row names: a stored chunk file whose key is not here has no row. */
+    public Set<String> recordedKeys(Collection<String> keys) {
+        Set<String> found = new HashSet<>();
+        for (List<String> chunk : InLists.chunks(keys)) {
+            found.addAll(jdbc.sql("SELECT storage_key FROM test_ingest_file WHERE storage_key IN (:keys)")
+                    .param("keys", chunk).query(String.class).list());
+        }
+        return found;
+    }
+
+    /** The file was read and its results published; its bytes are kept until {@code purgeAfter}. */
+    public void markParsed(String id, String parserVersion, Instant purgeAfter) {
+        requireOne(id, jdbc.sql("UPDATE test_ingest SET state = 'PARSED', parser_version = :parser, purge_after = :purge "
+                + "WHERE id = :id AND state = 'STAGED'").param("parser", parserVersion)
+                .param("purge", UtcTime.toDb(purgeAfter)).param("id", id).update());
+    }
+
+    /** The file could not be read; only the line and a short reason are kept, never its content. */
+    public void markFailed(String id, String parserVersion, Instant purgeAfter, Long line, String text) {
+        requireOne(id, jdbc.sql("UPDATE test_ingest SET state = 'FAILED', parser_version = :parser, purge_after = :purge, "
+                + "error_line = :line, error_text = :text WHERE id = :id AND state = 'STAGED'")
+                .param("parser", parserVersion).param("purge", UtcTime.toDb(purgeAfter)).param("line", line, Types.BIGINT)
+                .param("text", text, Types.VARCHAR).param("id", id).update());
+    }
+
+    private static void requireOne(String id, int updated) {
+        if (updated != 1) {
+            throw new IllegalStateException("the upload is no longer staged: " + id);
+        }
+    }
+
+    /** The bytes of the file were deleted; the row stays. */
+    public void markPurged(String id) {
+        jdbc.sql("DELETE FROM test_ingest_file WHERE ingest_id = :id").param("id", id).update();
+        jdbc.sql("UPDATE test_ingest SET state = 'PURGED' WHERE id = :id").param("id", id).update();
+    }
+
+    /**
+     * Files whose bytes are due to be deleted: read or failed files past their retention, and staged files past
+     * {@code purge_after} (left unfinished), oldest first.
+     */
+    public List<Ingest> due(Instant now, int limit) {
+        return jdbc.sql(sqlBuilder.applyLimit("SELECT " + COLUMNS + " FROM test_ingest WHERE state <> 'PURGED' "
+                + "AND purge_after < :now ORDER BY purge_after, id", ":row_count"))
+                .param("now", UtcTime.toDb(now)).param("row_count", limit).query(TestIngestRepository::row).list();
+    }
+
+    private static Ingest row(ResultSet rs, int n) throws SQLException {
+        long line = rs.getLong("error_line");
+        Long errorLine = rs.wasNull() ? null : line;
+        return new Ingest(rs.getString("id"), rs.getString("project_id"), rs.getString("milestone_id"),
+                rs.getString("run_id"), rs.getString("file_sha256"), rs.getLong("byte_size"),
+                TestIngestFormat.valueOf(rs.getString("file_format")), rs.getString("parser_version"),
+                TestIngestState.valueOf(rs.getString("state")), errorLine, rs.getString("error_text"),
+                rs.getString("created_by"), UtcTime.read(rs, "created_at"), UtcTime.read(rs, "purge_after"));
+    }
+}

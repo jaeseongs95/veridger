@@ -300,9 +300,10 @@ request logging; credential throttling uses `ledger.admin.lockout.global-delay` 
 HTTP) need a timeout of the proxy that is long enough. The certificate, its renewal and the firewall are the operator's too.
 
 The MCP server also serves the file transfers of the attachment commands, `GET /attachments/download`, `GET /attachments/upload-chunk` and
-`POST /attachments/upload-chunk` (a `multipart/form-data` chunk of at most about 272 KiB). Their credential is a short-lived signed ticket in the
+`POST /attachments/upload-chunk`, and of the test result files of `tests-upload`, `GET /tests/ingest-chunk` and `POST /tests/ingest-chunk`
+(a `multipart/form-data` chunk of at most about 272 KiB). Their credential is a short-lived signed ticket in the
 header `X-Veridger-Download` or `X-Veridger-Upload`, not the bearer token, so the proxy, tunnel or access gateway in front of the server
-has to pass exactly these two paths to the MCP server **without asking the client for a user sign-in** and with the headers unchanged,
+has to pass exactly these three paths to the MCP server **without asking the client for a user sign-in** and with the headers unchanged,
 while the other paths may stay behind whatever authentication the operator wants; with OAuth turned on, the paths of the next paragraph are
 exceptions too. The server refuses a request without a valid ticket with `403`.
 See [attachments](mcp.md).

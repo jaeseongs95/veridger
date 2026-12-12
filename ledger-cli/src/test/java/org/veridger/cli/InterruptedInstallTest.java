@@ -88,13 +88,14 @@ class InterruptedInstallTest {
     }
 
     @Test
-    @DisplayName("INS-039 secret, attachment client, test file conversion, MCP check and host preparation commands do not use the local ledger database")
+    @DisplayName("INS-039 secret, attachment client, test file conversion and upload, MCP check and host preparation commands do not use the local ledger database")
     void ins039_whichCommandsUseTheDatabase() {
         for (CliCommand command : CliCommand.values()) {
             boolean without = command == CliCommand.SECRET_SET || command == CliCommand.TOKEN_GENERATE
                     || command == CliCommand.ATTACHMENTS_PREPARE || command == CliCommand.ATTACHMENTS_SEND
                     || command == CliCommand.ATTACHMENTS_UPLOAD || command == CliCommand.ATTACHMENTS_DOWNLOAD
-                    || command == CliCommand.TESTS_CONVERT || command == CliCommand.MCP_CHECK
+                    || command == CliCommand.TESTS_CONVERT || command == CliCommand.TESTS_UPLOAD
+                    || command == CliCommand.TESTS_STATUS || command == CliCommand.MCP_CHECK
                     || command == CliCommand.RENDER_DEPLOY || command == CliCommand.PREPARE_HOST
                     || command == CliCommand.INSTALL_DEFAULT;
             assertThat(command.usesDatabase()).as(command.cliName()).isEqualTo(!without);

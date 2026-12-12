@@ -37,6 +37,11 @@ public final class IngestLimits {
 
     /** The most bytes of one line of a manifest. */
     public static final int MAX_LINE_BYTES = 1024 * 1024;
+    /**
+     * The version of the reading of uploaded files, kept with each file read on the server: it changes whenever a file could be
+     * read differently.
+     */
+    public static final String PARSER_VERSION = "1";
 
     private IngestLimits() {
     }

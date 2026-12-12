@@ -95,7 +95,7 @@ public class TestsConvertCommand implements Command {
 
         XmlCaseMerger merger = new XmlCaseMerger();
         for (Path file : files) {
-            read(file, merger);
+            read(file, merger, messages);
         }
         List<ResultLine> results = merger.results();
         List<? extends TestRecord> lines = manifest ? merger.cases(framework) : results;
@@ -105,7 +105,8 @@ public class TestsConvertCommand implements Command {
         output.info(json.writeValueAsString(summary(files.size(), results, target)));
     }
 
-    private void read(Path file, XmlCaseMerger merger) {
+    /** Reads one JUnit XML file into {@code merger}; a file that is refused stops the command with its problem and line. */
+    static void read(Path file, XmlCaseMerger merger, CliMessages messages) {
         try (InputStream raw = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS);
                 TestFileInput.Opened opened = TestFileInput.open(raw, Files.size(file))) {
             if (opened.syntax() != TestFileSyntax.JUNIT_XML) {
@@ -122,7 +123,8 @@ public class TestsConvertCommand implements Command {
         }
     }
 
-    private static Path target(String raw) {
+    /** The output file {@code raw}: a new file in an existing folder. */
+    static Path target(String raw) {
         Path target;
         try {
             target = Path.of(raw).toAbsolutePath().normalize();
@@ -137,7 +139,7 @@ public class TestsConvertCommand implements Command {
     }
 
     /** Writes the lines to a temporary file next to the target and moves it into place, so a refusal leaves nothing behind. */
-    private static void write(Path target, List<? extends TestRecord> lines) {
+    static void write(Path target, List<? extends TestRecord> lines) {
         try {
             Path temporary = Files.createTempFile(target.getParent(), ".veridger-tests-", ".part");
             try {

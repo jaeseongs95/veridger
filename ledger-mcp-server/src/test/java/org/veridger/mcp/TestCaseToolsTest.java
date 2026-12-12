@@ -69,7 +69,7 @@ class TestCaseToolsTest {
     }
 
     @Test
-    @DisplayName("TCM-MCP-01: ledger_test_sync and ledger_test_results are write tools (required operationKey and reason, the attestation parameter, the outcome choices), ledger_tests is a read tool with the required project and the view choices; all three are in the tool contract")
+    @DisplayName("TCM-MCP-01: ledger_test_sync and ledger_test_results are write tools (required operationKey and reason, the attestation parameter, the outcome choices; results, upload or ingest_id with the file formats), ledger_tests is a read tool with the required project and the view choices; all three are in the tool contract")
     void theToolsHaveTheirContract(McpSession session) {
         assertThat(ToolContract.WRITE).contains("ledger_test_sync", "ledger_test_results");
         assertThat(ToolContract.READ).contains("ledger_tests");
@@ -78,9 +78,11 @@ class TestCaseToolsTest {
         assertThat(sync.properties()).containsKeys("milestone_id", "milestone", "renames", "source_ref",
                 "_hostAttestation");
         SchemaView results = SchemaView.of(session.mapper(), session.tool("ledger_test_results").inputSchema());
-        assertThat(results.required()).containsExactlyInAnyOrder("project_id", "results", "reason", "operationKey");
+        assertThat(results.required()).containsExactlyInAnyOrder("project_id", "reason", "operationKey");
+        assertThat(results.properties()).containsKeys("results", "upload", "ingest_id", "_hostAttestation");
         assertThat(results.at("results[].outcome").orElseThrow().allowed())
                 .containsExactlyInAnyOrder("PASS", "FAIL", "ERROR", "SKIP");
+        assertThat(results.at("upload.format").orElseThrow().allowed()).containsExactlyInAnyOrder("JUNIT_XML", "TEST_NDJSON");
         SchemaView tests = SchemaView.of(session.mapper(), session.tool("ledger_tests").inputSchema());
         assertThat(tests.required()).containsExactly("project");
         assertThat(tests.properties()).doesNotContainKey("_hostAttestation");

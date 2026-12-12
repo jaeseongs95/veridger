@@ -7,19 +7,27 @@ import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
 import org.veridger.application.write.TestResultsCommand;
-import org.veridger.application.write.TestSyncService;
+import org.veridger.application.write.TestResultsFlow;
 import org.veridger.mcp.tool.TestResultInput;
+import org.veridger.mcp.tool.TestUploadInput;
 import org.veridger.mcp.tool.ToolAdapter;
 import org.veridger.mcp.tool.WriteOutputs;
+import org.veridger.mcp.upload.TestUploadAnswers;
 
-/** MCP write tool {@code ledger_test_results}. */
+/**
+ * MCP write tool {@code ledger_test_results}. Results come in one of three ways: written inline ({@code results}), begun as a
+ * file sent over HTTP ({@code upload}; the answer carries the ticket of its transfer), or published once that file has arrived
+ * ({@code ingest_id}).
+ */
 @Component
 public class LedgerTestResultsTool implements ToolAdapter {
 
-    private final TestSyncService tests;
+    private final TestResultsFlow tests;
+    private final TestUploadAnswers answers;
 
-    public LedgerTestResultsTool(TestSyncService tests) {
+    public LedgerTestResultsTool(TestResultsFlow tests, TestUploadAnswers answers) {
         this.tests = tests;
+        this.answers = answers;
     }
 
     @Override
@@ -34,11 +42,14 @@ public class LedgerTestResultsTool implements ToolAdapter {
             @McpToolParam(description = "param.test_milestone", required = false) String milestone,
             @McpToolParam(description = "param.test_run_key", required = false) String run_key,
             @McpToolParam(description = "param.test_environment", required = false) String environment,
-            @McpToolParam(description = "param.test_results", required = true) List<TestResultInput> results,
+            @McpToolParam(description = "param.test_results", required = false) List<TestResultInput> results,
+            @McpToolParam(description = "param.test_upload", required = false) TestUploadInput upload,
+            @McpToolParam(description = "param.test_ingest_id", required = false) String ingest_id,
             @McpToolParam(description = "param.reason", required = true) String reason,
             @McpToolParam(description = "param.operation_key", required = true) String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
-        return WriteOutputs.testResultsRecorded(tests.results(_hostAttestation, new TestResultsCommand(operationKey,
-                project_id, milestone_id, milestone, run_key, environment, TestResultInput.inputs(results), reason)));
+        return answers.answer(tests.record(_hostAttestation, new TestResultsCommand(operationKey, project_id,
+                milestone_id, milestone, run_key, environment, TestResultInput.inputs(results), TestUploadInput.input(upload),
+                ingest_id, reason)));
     }
 }
