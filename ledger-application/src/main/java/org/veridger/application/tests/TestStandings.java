@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.veridger.database.repository.TestPlanRepository;
@@ -73,8 +74,9 @@ public class TestStandings {
                 : runs.flakyInWindow(head.projectId(), head.milestoneId(), head.headRevId(), head.headSeq(), flakyPasses,
                         TestStanding.UNSTABLE_WINDOW);
         Set<String> waived = new HashSet<>();
-        waivers.ofMilestone(head.projectId(), head.milestoneId(), List.of(TestWaiverState.APPROVED))
-                .forEach(w -> waived.add(w.caseId()));
+        // a waiver counts for the revision it was approved on only, so one of an earlier head never meets a case of this one
+        waivers.ofMilestone(head.projectId(), head.milestoneId(), List.of(TestWaiverState.APPROVED)).stream()
+                .filter(w -> Objects.equals(head.headRevId(), w.planRevId())).forEach(w -> waived.add(w.caseId()));
         for (TestPlanRepository.Member member : plans.members(head.headRevId()).values()) {
             if (member.disabled()) {
                 continue;

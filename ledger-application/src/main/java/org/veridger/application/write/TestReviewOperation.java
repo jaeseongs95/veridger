@@ -184,6 +184,14 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
         if (Objects.equals(w.requestedBy(), ctx.author().value())) {
             throw new TransitionException(TransitionCode.SAME_SESSION, List.of());
         }
+        if (to == TestWaiverState.APPROVED) {
+            // a waiver holds for the revision it was asked on: one asked on an earlier head is not approved for this one
+            String headRevId = plans.head(project.value(), w.milestoneId()).map(TestPlanRepository.Head::headRevId)
+                    .orElse("");
+            if (!Objects.equals(w.planRevId(), headRevId)) {
+                throw ValidationException.invalid("id", ValidationReason.TEST_WAIVER_STALE, headRevId.isEmpty() ? "-" : headRevId);
+            }
+        }
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         if (!waivers.decide(w.id(), w.version(), to, ctx.author().value(), now, d.reason())) {
             long current = waivers.find(w.id()).map(TestWaiverRepository.Waiver::version).orElse(-1L);

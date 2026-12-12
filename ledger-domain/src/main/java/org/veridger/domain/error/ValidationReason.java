@@ -167,6 +167,8 @@ public enum ValidationReason {
     TEST_WAIVER_STANDING,
     /** {0} = the head revision of the plan now: the held revision was made from another head and can no longer be published. */
     TEST_PLAN_STALE,
+    /** {0} = the head revision of the plan now: the waiver was asked on another revision of the plan and cannot be approved. */
+    TEST_WAIVER_STALE,
     /**
      * {0} = what is wrong with an uploaded test file (a problem of the reader, such as {@code DOCTYPE}), {1} = its line (0 when no
      * line applies): the file was refused and nothing of it was published. Nothing of its content is named.

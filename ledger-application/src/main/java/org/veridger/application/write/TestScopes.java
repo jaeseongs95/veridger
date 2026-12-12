@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.TestPlanRepository;
@@ -123,9 +124,13 @@ class TestScopes {
         int ended = 0;
         for (TestWaiverRepository.Waiver w : waivers.ofMilestone(project, milestone,
                 List.of(TestWaiverState.REQUESTED, TestWaiverState.APPROVED))) {
+            if (Objects.equals(w.planRevId(), headRevId)) {
+                continue;
+            }
+            // a waiver holds for the revision it was asked on only: a new head ends it, and says why
             TestPlanRepository.Member m = members.get(w.caseId());
-            if ((m == null || m.disabled())
-                    && waivers.decide(w.id(), w.version(), TestWaiverState.EXPIRED, by, at, "left the plan")) {
+            String why = m == null || m.disabled() ? "left the plan" : "the plan has a new revision";
+            if (waivers.decide(w.id(), w.version(), TestWaiverState.EXPIRED, by, at, why)) {
                 ended++;
             }
         }

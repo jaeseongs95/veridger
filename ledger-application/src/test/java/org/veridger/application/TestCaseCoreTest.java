@@ -125,7 +125,9 @@ class TestCaseCoreTest {
         next.add(tc("suite::extra"));
         next.set(0, off("suite::case1"));
         TestSyncResult r = sync(s, next, new RenameInput("old::name", "new::name"));
-        assertThat(r.state()).isEqualTo("PUBLISHED");
+        // a case turned off in the source leaves what the milestone counts only by review
+        assertThat(r.state()).isEqualTo("HELD");
+        assertThat(r.heldReason()).isEqualTo("turns off 1 case in the source");
         assertThat(r.renamed()).isEqualTo(1);
         assertThat(r.added()).isEqualTo(1);
         assertThat(r.removed()).isEqualTo(1);
@@ -159,7 +161,8 @@ class TestCaseCoreTest {
         assertThat(held.headRevisionId()).isEqualTo(first.revisionId());
         assertThat(sync(s, cut).revisionId()).isEqualTo(held.revisionId());
 
-        // two removals pass
+        // two removals of met cases pass; a removed case that is not met would wait for a reviewer
+        run(s, null, keys(20).stream().map(c -> pass(c.key())).toArray(ResultInput[]::new));
         TestSyncResult small = sync(s, keys(18));
         assertThat(small.state()).isEqualTo("PUBLISHED");
         assertThat(small.headRevisionId()).isEqualTo(small.revisionId());
