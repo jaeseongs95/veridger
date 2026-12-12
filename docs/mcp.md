@@ -29,7 +29,7 @@ Write tools (authenticated author and a live grant are needed). Every write tool
 | `ledger_review` | reviewer | record a verdict, return reported work for rework, or withdraw a verdict with a finalized `attachment_id`; with the `test_review` grant and no attachment, publish or abandon a held test plan revision (`test_plan`) or approve or reject a test case waiver (`test_waiver`), never one that the same session made |
 | `ledger_review_correct` | reviewer | mark a reviewer verification row as wrong |
 | `ledger_adr_save` | author | create or change an architecture decision record (`project_id`, `title`, `context`, `decision`, `alternatives`, `consequences`, `owner_actor_id`, `origin_ref`, `status`, `supersedes`, `superseded_by`, `links`, `id`, `expected_version`, `reason`); see [Architecture decision records](#architecture-decision-records) |
-| `ledger_test_sync` | author | replace the test plan of a milestone in a project with test cases enabled (`project_id`, `milestone_id` or `milestone`, up to 200 `cases` with `key` and `framework`, `renames`, `source_ref`, `reason`); an unchanged plan answers its current revision, a plan that removes or disables more than a tenth of the cases (at most 100), or that takes cases from the test scope of an open issue or task, is held for approval with `ledger_review` |
+| `ledger_test_sync` | author | replace the test plan of a milestone in a project with test cases enabled (`project_id`, `milestone_id` or `milestone`, up to 200 `cases` with `key` and `framework`, `renames`, `source_ref`, `reason`); an unchanged plan answers its current revision, a plan that removes or disables more than a tenth of the cases (at most 100), disables any case, removes a case that is not met at the head, or takes cases from the test scope of an open issue or task, is held for approval with `ledger_review` |
 | `ledger_test_results` | author | record one test run against the current plan of a milestone (`project_id`, `milestone_id` or `milestone`, optional `run_key` and `environment`, `reason`) in one of three ways: up to 200 inline `results` with `case_id` or `key`, `outcome`, `flaky`, `attempts`, `duration_ms`, `message`; `upload` (`size`, `sha256`, `format` of a file that `ledger-cli tests-upload` sends over HTTP; the answer carries its `ingest_id` and a signed `ticket`); or `ingest_id`, which reads that file once it arrived and publishes the run. The same `run_key` with the same results or file answers the run again (`replayed`), with others it is refused (`TEST_RUN_KEY_REUSED`) |
 
 Attachment tools. Use a session with a live grant to start, seal, inspect a sealed bundle or read it. The file bytes do not pass through MCP: `artifact_begin` and `artifact_read` return signed tickets, and the `attachments-upload` and `attachments-download` CLI commands transfer the files over HTTP with them, resuming each file with its `uploadId`.
@@ -217,7 +217,8 @@ revision of the plan of its milestone: passed, or waived by a reviewer, by resul
 Otherwise the completion is refused with `TESTS_INCOMPLETE`. Give `tests_waived_reason` to complete anyway: the reason is
 kept with the counts it was decided on and the plan revision. The two gates are separate, so a completion may need both
 reasons. A waiver reason does not meet the cases: a milestone whose published plan has a case that is neither met nor waived
-by a reviewer stays `BLOCKED` and is not closed.
+by a reviewer stays `BLOCKED` and is not closed. A waiver holds for the plan revision it was asked on only: when a new
+revision of the plan is published the waiver ends (`EXPIRED`), and the case has to pass or be waived again.
 
 ## Project permissions
 
