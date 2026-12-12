@@ -95,10 +95,11 @@ public class Links {
     /** Drilldown URL from an overview attention count to the matching list filtered by that attention kind. */
     public String attentionHref(String project, AttentionKind kind) {
         return switch (kind) {
-            case OPEN_WITH_DELIVERABLE, RESOLVED_WITHOUT_DELIVERABLE, OPEN_NO_OWNER ->
-                filteredHref("/issues", project, "attention", kind.name());
+            case OPEN_WITH_DELIVERABLE, RESOLVED_WITHOUT_DELIVERABLE, OPEN_NO_OWNER, RESOLVED_TESTS_WAIVED,
+                    RESOLVED_THEN_FAILED -> filteredHref("/issues", project, "attention", kind.name());
             case SPEC_COMPLETED_NOT_VERIFIED -> filteredHref("/specs", project, "attention", kind.name());
-            case TASK_UNKNOWN, DONE_NOT_VERIFIED -> filteredHref("/tasks", project, "attention", kind.name());
+            case TASK_UNKNOWN, DONE_NOT_VERIFIED, DONE_TESTS_WAIVED, DONE_THEN_FAILED ->
+                filteredHref("/tasks", project, "attention", kind.name());
             case CRITERION_NOT_MET -> filteredHref("/criteria", project, "state", CriterionState.NOT_MET.name());
             case CRITERION_COMPLETED_NOT_VERIFIED ->
                 filteredHref("/criteria", project, "state", CriterionState.COMPLETED.name());
