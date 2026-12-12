@@ -58,7 +58,7 @@ Read tools (no attestation and no grant; structured queries that replace the raw
 | `ledger_specs` | specifications by status, parent ID, priority, owner, attention or `milestone` |
 | `ledger_tasks` | tasks by state, owner, attention or `milestone` |
 | `ledger_criteria` | release criteria by state or `milestone` |
-| `ledger_attention` | items needing action (optional `project` and `milestone` filter): `OPEN_WITH_DELIVERABLE`, `RESOLVED_WITHOUT_DELIVERABLE`, `OPEN_NO_OWNER`, `SPEC_COMPLETED_NOT_VERIFIED`, `TASK_UNKNOWN`, `DONE_NOT_VERIFIED`, `CRITERION_NOT_MET`, `CRITERION_COMPLETED_NOT_VERIFIED` |
+| `ledger_attention` | items needing action (optional `project` and `milestone` filter): `OPEN_WITH_DELIVERABLE`, `RESOLVED_WITHOUT_DELIVERABLE`, `OPEN_NO_OWNER`, `SPEC_COMPLETED_NOT_VERIFIED`, `TASK_UNKNOWN`, `DONE_NOT_VERIFIED`, `CRITERION_NOT_MET`, `CRITERION_COMPLETED_NOT_VERIFIED`; with test cases, `RESOLVED_TESTS_WAIVED` and `DONE_TESTS_WAIVED` (completed with `tests_waived_reason`, until verified or moved again) and `RESOLVED_THEN_FAILED` and `DONE_THEN_FAILED` (a case of the scope failed or errored in a result published after the completion) |
 | `ledger_stats` | counts per state and severity of one project (optional `milestone` filter) or of all, plus a milestone `readiness` summary when `milestone` is given; `bucket` = `day` adds new items per UTC day; without `project`, `projects_by_kind` counts the projects by their main kind (each once, `unspecified` for none) |
 | `ledger_projects` | projects by stable `project` ID or case-insensitive `display_name` substring. Returns the stable `id`, record ID prefix `code`, current `display_name`, and description `title` (omitted when identical to `display_name`). Use `include_milestones=true` for milestone readiness summaries (`include_inactive=true` includes `CLOSED` and `ARCHIVED` milestones). Each project carries its `attributes` (values by attribute name; for `kind` the first code is the main kind), `tests_enabled` and `test_gate`; `include_attribute_defs=true` adds the definitions (`attribute_defs`). No MCP tool writes attributes |
 | `ledger_codes` | full bilingual common-code definitions (tool schemas list compact code labels and relation directions); retired codes included with `include_inactive`; a code carries the attribute columns that are set (`attributes`) and the names its group gives them (`attribute_labels`) |
@@ -215,7 +215,10 @@ When a project has test cases and its test gate on (`tests_enabled` and `test_ga
 completions of an issue or task that has a test scope (`op=test_scope`) also need every case of the scope met for the head
 revision of the plan of its milestone: passed, or waived by a reviewer, by results published after the last rework return.
 Otherwise the completion is refused with `TESTS_INCOMPLETE`. Give `tests_waived_reason` to complete anyway: the reason is
-kept with the counts it was decided on and the plan revision. The two gates are separate, so a completion may need both
+kept with the counts it was decided on and the plan revision, and `ledger_attention` lists the issue or task as
+`RESOLVED_TESTS_WAIVED` or `DONE_TESTS_WAIVED` until a reviewer verifies it or it moves again. A failure of a case of the scope
+that is published after the completion lists it as `RESOLVED_THEN_FAILED` or
+`DONE_THEN_FAILED` until a later result meets the case or a reviewer waives it. The two gates are separate, so a completion may need both
 reasons. A waiver reason does not meet the cases: a milestone whose published plan has a case that is neither met nor waived
 by a reviewer stays `BLOCKED` and is not closed. A waiver holds for the plan revision it was asked on only: when a new
 revision of the plan is published the waiver ends (`EXPIRED`), and the case has to pass or be waived again.

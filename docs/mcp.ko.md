@@ -55,7 +55,7 @@
 | `ledger_specs` | 명세를 상태, 상위 ID, 우선순위, 담당, 주의 종류, `milestone`으로 거릅니다 |
 | `ledger_tasks` | 작업을 상태, 담당, 주의 종류, `milestone`으로 거릅니다 |
 | `ledger_criteria` | 출시 기준을 상태 또는 `milestone`으로 거릅니다 |
-| `ledger_attention` | 조치가 필요한 항목입니다(`project`와 `milestone` 필터 선택): `OPEN_WITH_DELIVERABLE`, `RESOLVED_WITHOUT_DELIVERABLE`, `OPEN_NO_OWNER`, `SPEC_COMPLETED_NOT_VERIFIED`, `TASK_UNKNOWN`, `DONE_NOT_VERIFIED`, `CRITERION_NOT_MET`, `CRITERION_COMPLETED_NOT_VERIFIED` |
+| `ledger_attention` | 조치가 필요한 항목입니다(`project`와 `milestone` 필터 선택): `OPEN_WITH_DELIVERABLE`, `RESOLVED_WITHOUT_DELIVERABLE`, `OPEN_NO_OWNER`, `SPEC_COMPLETED_NOT_VERIFIED`, `TASK_UNKNOWN`, `DONE_NOT_VERIFIED`, `CRITERION_NOT_MET`, `CRITERION_COMPLETED_NOT_VERIFIED`. 테스트 케이스를 쓰면 `RESOLVED_TESTS_WAIVED`·`DONE_TESTS_WAIVED`(`tests_waived_reason`으로 완료했고 아직 검증되거나 다시 전이되지 않음)와 `RESOLVED_THEN_FAILED`·`DONE_THEN_FAILED`(완료 뒤 게시된 결과에서 범위의 케이스가 실패하거나 오류)도 있습니다 |
 | `ledger_stats` | 한 프로젝트(선택 `milestone` 필터) 또는 전체의 상태별·심각도별 건수이며, `milestone`을 주면 마일스톤 `readiness` 요약을 함께 반환합니다. `bucket`을 `day`로 주면 UTC 일별 신규 건수를 더합니다. `project`가 없으면 `projects_by_kind`에 주 구분별 프로젝트 수를 한 번씩 세고, 구분이 없으면 `unspecified`로 셉니다 |
 | `ledger_projects` | 고정 `project` ID 또는 `display_name`에 포함된 문구로 프로젝트를 찾습니다. 응답의 `id`는 고정 ID, `code`는 항목 ID 접두사, `display_name`은 현재 표시명, `title`은 설명(`display_name`과 같으면 생략)입니다. `include_milestones=true`로 마일스톤 준비 현황 요약을 조회합니다(`include_inactive=true`로 `CLOSED`·`ARCHIVED` 포함). 프로젝트마다 `attributes`(속성 이름별 값, `kind`는 첫 코드가 주 구분), `tests_enabled`, `test_gate`가 있고, `include_attribute_defs=true`이면 정의 목록(`attribute_defs`)을 더합니다. 속성을 쓰는 MCP 도구는 없습니다 |
 | `ledger_codes` | 공통코드 전체 한·영 정의를 조회합니다(도구 스키마에는 간결한 코드 라벨과 관계 방향만 표시). 폐기한 코드는 `include_inactive`를 주면 포함됩니다. 코드에는 값이 있는 속성 열(`attributes`)과 그룹이 정한 열 이름(`attribute_labels`)이 있습니다 |
@@ -199,7 +199,9 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 범위(`op=test_scope`)가 있는 이슈·작업의 같은 완료에는 범위의 모든 케이스가 그 마일스톤 계획의 현재 개정에서 충족돼야
 합니다. 마지막 재작업 반려 뒤에 게시된 결과로 통과했거나 검수자가 면제한 케이스만 충족으로 봅니다. 그렇지 않으면
 `TESTS_INCOMPLETE`로 거절됩니다. 그래도 완료하려면 `tests_waived_reason`을 줍니다. 사유는 판단 당시의 집계와 계획 개정과
-함께 남습니다. 두 게이트는 따로라서 완료에 두 사유가 모두 필요할 수 있습니다. 면제 사유가 케이스를 충족시키지는 않으므로,
+함께 남고, 검수자가 검증하거나 다시 전이할 때까지 `ledger_attention`에 `RESOLVED_TESTS_WAIVED` 또는
+`DONE_TESTS_WAIVED`로 나옵니다. 완료 뒤에 게시된 결과에서 범위의 케이스가 실패하면, 이후
+결과가 그 케이스를 충족하거나 검수자가 면제할 때까지 `RESOLVED_THEN_FAILED` 또는 `DONE_THEN_FAILED`로 나옵니다. 두 게이트는 따로라서 완료에 두 사유가 모두 필요할 수 있습니다. 면제 사유가 케이스를 충족시키지는 않으므로,
 게시된 계획에 충족되지도 검수자가 면제하지도 않은 케이스가 있는 마일스톤은 `BLOCKED`로 남고
 종료되지 않습니다. 면제는 요청한 계획 개정에서만 유효합니다. 계획의 새 개정이 게시되면 면제가 끝나고(`EXPIRED`),
 그 케이스는 다시 통과하거나 다시 면제받아야 합니다.

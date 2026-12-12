@@ -45,9 +45,13 @@ public class OverviewService {
     private static final int COUNTED = 1000;
 
     private static final AttentionKind[] PRIORITY_ORDER = {
+        AttentionKind.RESOLVED_THEN_FAILED,
+        AttentionKind.DONE_THEN_FAILED,
         AttentionKind.SPEC_COMPLETED_NOT_VERIFIED,
         AttentionKind.CRITERION_COMPLETED_NOT_VERIFIED,
         AttentionKind.DONE_NOT_VERIFIED,
+        AttentionKind.RESOLVED_TESTS_WAIVED,
+        AttentionKind.DONE_TESTS_WAIVED,
         AttentionKind.CRITERION_NOT_MET,
         AttentionKind.OPEN_WITH_DELIVERABLE,
         AttentionKind.RESOLVED_WITHOUT_DELIVERABLE,
@@ -62,10 +66,15 @@ public class OverviewService {
         AttentionKind.TASK_UNKNOWN
     };
 
-    private static final Set<AttentionKind> ISSUE_ATTENTION_KINDS = EnumSet.of(
+    /** The kinds counted by their attention query; the others are read from the counts of the statistics. */
+    private static final Set<AttentionKind> QUERIED_ATTENTION_KINDS = EnumSet.of(
             AttentionKind.OPEN_WITH_DELIVERABLE,
             AttentionKind.RESOLVED_WITHOUT_DELIVERABLE,
-            AttentionKind.OPEN_NO_OWNER);
+            AttentionKind.OPEN_NO_OWNER,
+            AttentionKind.RESOLVED_TESTS_WAIVED,
+            AttentionKind.RESOLVED_THEN_FAILED,
+            AttentionKind.DONE_TESTS_WAIVED,
+            AttentionKind.DONE_THEN_FAILED);
 
     /** The number of items of one attention kind; {@code atLeast} when the count stopped at the largest page. */
     public record AttentionCount(AttentionKind kind, int count, boolean atLeast) {
@@ -117,8 +126,8 @@ public class OverviewService {
     public Overview overview(String project) {
         String scope = StringUtils.hasText(project) ? project : null;
         Stats currentStats = stats.stats(new StatsQuery(scope, null));
-        Map<AttentionKind, AttentionService.BoundedCount> issueCounts = attention.counts(scope, COUNTED,
-                ISSUE_ATTENTION_KINDS);
+        Map<AttentionKind, AttentionService.BoundedCount> queriedCounts = attention.counts(scope, COUNTED,
+                QUERIED_ATTENTION_KINDS);
         List<AttentionCount> counts = new ArrayList<>(AttentionKind.values().length);
         boolean anyAttention = false;
         for (AttentionKind kind : AttentionKind.values()) {
@@ -131,8 +140,9 @@ public class OverviewService {
                         countOf(currentStats.criteriaByState(), CriterionState.NOT_MET));
                 case CRITERION_COMPLETED_NOT_VERIFIED -> boundedCount(kind,
                         countOf(currentStats.criteriaByState(), CriterionState.COMPLETED));
-                case OPEN_WITH_DELIVERABLE, RESOLVED_WITHOUT_DELIVERABLE, OPEN_NO_OWNER -> {
-                    AttentionService.BoundedCount bc = issueCounts.get(kind);
+                case OPEN_WITH_DELIVERABLE, RESOLVED_WITHOUT_DELIVERABLE, OPEN_NO_OWNER, RESOLVED_TESTS_WAIVED,
+                        RESOLVED_THEN_FAILED, DONE_TESTS_WAIVED, DONE_THEN_FAILED -> {
+                    AttentionService.BoundedCount bc = queriedCounts.get(kind);
                     yield bc == null ? new AttentionCount(kind, 0, false)
                             : new AttentionCount(kind, bc.count(), bc.atLeast());
                 }

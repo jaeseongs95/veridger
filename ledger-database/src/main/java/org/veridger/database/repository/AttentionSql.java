@@ -20,6 +20,35 @@ final class AttentionSql {
     private AttentionSql() {
     }
 
+    /**
+     * The latest move of the issue or task (the newest of its history rows that set a state) is a completion whose test gate the
+     * author waived with {@code tests_waived_reason}.
+     */
+    private static String testsWaived(String entity, String table) {
+        return "EXISTS (SELECT 1 FROM test_completion_waiver tw WHERE tw.target_entity = " + entity
+                + " AND tw.target_id = " + table + ".id AND tw.history_id = (SELECT MAX(th.id) FROM history th "
+                + "WHERE th.entity = " + entity + " AND th.entity_id = " + table + ".id AND th.to_state IS NOT NULL))";
+    }
+
+    /**
+     * A case of the test scope of the issue or task, enabled in the head revision of the plan of its milestone and not waived by
+     * a reviewer, failed or errored in a result published for the head after the latest completion of the issue or task: a
+     * failure that came after the completion, which the gate could not have seen.
+     */
+    private static String failedAfterCompletion(String entity, String table, String completedState) {
+        return "EXISTS (SELECT 1 FROM test_scope_member tm JOIN test_plan_head tph ON tph.project_id = tm.project_id "
+                + "AND tph.milestone_id = tm.milestone_id AND tph.head_rev_id = tm.rev_id "
+                + "JOIN test_plan_member tpm ON tpm.rev_id = tm.rev_id AND tpm.case_id = tm.case_id AND tpm.disabled_flag = 0 "
+                + "JOIN test_case_state ts ON ts.project_id = tm.project_id AND ts.milestone_id = tm.milestone_id "
+                + "AND ts.case_id = tm.case_id AND ts.plan_rev_id = tph.head_rev_id AND ts.publish_seq > tph.head_seq "
+                + "WHERE tm.owner_entity = " + entity + " AND tm.owner_id = " + table + ".id "
+                + "AND ts.outcome IN ('FAIL', 'ERROR') "
+                + "AND NOT EXISTS (SELECT 1 FROM test_case_waiver tcw WHERE tcw.project_id = tm.project_id "
+                + "AND tcw.milestone_id = tm.milestone_id AND tcw.case_id = tm.case_id AND tcw.state = 'APPROVED') "
+                + "AND ts.result_at > (SELECT MAX(tc.occurred_at) FROM history tc WHERE tc.entity = " + entity
+                + " AND tc.entity_id = " + table + ".id AND tc.to_state = " + completedState + "))";
+    }
+
     /** The condition on one row of the table the kind is about (an issue, spec, task, or criterion). */
     static String condition(AttentionKind kind) {
         return condition(kind, false);
@@ -34,9 +63,15 @@ final class AttentionSql {
             case OPEN_WITH_DELIVERABLE -> "status = 'OPEN' AND " + HAS_DELIVERABLE;
             case RESOLVED_WITHOUT_DELIVERABLE -> "status IN ('RESOLVED', 'VERIFIED') AND NOT " + HAS_DELIVERABLE;
             case OPEN_NO_OWNER -> "status = 'OPEN' AND owner_actor_id IS NULL";
+            case RESOLVED_TESTS_WAIVED -> "status = 'RESOLVED' AND " + testsWaived("'ISSUE'", "issue");
+            case RESOLVED_THEN_FAILED -> "status IN ('RESOLVED', 'VERIFIED') AND "
+                    + failedAfterCompletion("'ISSUE'", "issue", "'RESOLVED'");
             case SPEC_COMPLETED_NOT_VERIFIED -> "status = 'COMPLETED'";
             case TASK_UNKNOWN -> "state = 'UNKNOWN'";
             case DONE_NOT_VERIFIED -> "state = 'COMPLETED'";
+            case DONE_TESTS_WAIVED -> "state = 'COMPLETED' AND " + testsWaived("'TASK'", "task");
+            case DONE_THEN_FAILED -> "state IN ('COMPLETED', 'VERIFIED') AND "
+                    + failedAfterCompletion("'TASK'", "task", "'COMPLETED'");
             case CRITERION_NOT_MET -> includeArchivedCriteria ? "state = 'NOT_MET'" : "state = 'NOT_MET' AND " + CRITERION_NOT_ARCHIVED;
             case CRITERION_COMPLETED_NOT_VERIFIED -> includeArchivedCriteria ? "state = 'COMPLETED'" : "state = 'COMPLETED' AND " + CRITERION_NOT_ARCHIVED;
         };

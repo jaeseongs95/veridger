@@ -10,9 +10,13 @@ public enum AttentionKind {
     OPEN_WITH_DELIVERABLE(HistoryEntity.ISSUE),
     RESOLVED_WITHOUT_DELIVERABLE(HistoryEntity.ISSUE),
     OPEN_NO_OWNER(HistoryEntity.ISSUE),
+    RESOLVED_TESTS_WAIVED(HistoryEntity.ISSUE),
+    RESOLVED_THEN_FAILED(HistoryEntity.ISSUE),
     SPEC_COMPLETED_NOT_VERIFIED(HistoryEntity.SPEC),
     TASK_UNKNOWN(HistoryEntity.TASK),
     DONE_NOT_VERIFIED(HistoryEntity.TASK),
+    DONE_TESTS_WAIVED(HistoryEntity.TASK),
+    DONE_THEN_FAILED(HistoryEntity.TASK),
     CRITERION_NOT_MET(HistoryEntity.CRITERION),
     CRITERION_COMPLETED_NOT_VERIFIED(HistoryEntity.CRITERION);
 
