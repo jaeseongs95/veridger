@@ -34,11 +34,13 @@ public class LedgerReviewTool implements ToolAdapter {
     @McpTool(name = "ledger_review", description = "tool.ledger_review", generateOutputSchema = true)
     public WriteOutputs.Transitioned review(
             @McpToolParam(description = "param.review_entity", required = true)
-            @Choice(from = HistoryEntity.class, only = {"ISSUE", "SPEC", "TASK", "CRITERION"}) String entity,
+            @Choice(from = HistoryEntity.class, only = {"ISSUE", "SPEC", "TASK", "CRITERION", "TEST_PLAN"},
+                    fixed = {"test_waiver"}) String entity,
             @McpToolParam(description = "param.id", required = true) String id,
             @McpToolParam(description = "param.expected_version", required = true) Long expected_version,
             @McpToolParam(description = "param.review_to", required = true)
-            @Choice(from = {IssueStatus.class, SpecStatus.class, TaskState.class, CriterionState.class}) String to,
+            @Choice(from = {IssueStatus.class, SpecStatus.class, TaskState.class, CriterionState.class},
+                    fixed = {"PUBLISHED", "ABANDONED", "APPROVED", "REJECTED"}) String to,
             @McpToolParam(description = "param.reason", required = true) String reason,
             @McpToolParam(description = "param.review_evidence_uri", required = false) String evidence_uri,
             @McpToolParam(description = "param.evidence_sha256", required = false) String evidence_sha256,

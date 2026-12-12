@@ -29,7 +29,27 @@ public final class WriteOutputs {
 
     /** One result of a write; a batch lists one per operation. */
     public sealed interface Result permits Saved, Transitioned, DeliverableRecorded, CaseRecorded, Linked, Corrected,
-            MilestoneChanged, VerificationRecorded, TestSynced, TestResultsRecorded {
+            MilestoneChanged, VerificationRecorded, TestSynced, TestResultsRecorded, TestScopeChanged, TestWaiverChanged {
+    }
+
+    /**
+     * A selector added to or taken from the test scope of an issue or a task: its number, and the cases of the scope after the
+     * change ({@code members}) and those it took ({@code left}).
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record TestScopeChanged(@JsonProperty("project_id") String projectId, @JsonProperty("entity") String entity,
+            @JsonProperty("id") String id, @JsonProperty("milestone_id") String milestoneId,
+            @JsonProperty("action") String action, @JsonProperty("selector_no") int selectorNo,
+            @JsonProperty("members") int members, @JsonProperty("left") int left,
+            @JsonProperty("history_id") Long historyId) implements Result {
+    }
+
+    /** A waiver of a test case asked for or taken back: its id, its state and its version for a later write. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record TestWaiverChanged(@JsonProperty("project_id") String projectId,
+            @JsonProperty("milestone_id") String milestoneId, @JsonProperty("waiver_id") String waiverId,
+            @JsonProperty("case_id") String caseId, @JsonProperty("state") String state,
+            @JsonProperty("version") long version, @JsonProperty("history_id") Long historyId) implements Result {
     }
 
     /**
@@ -228,6 +248,10 @@ public final class WriteOutputs {
             case WriteResult.TestResultsResult r -> new TestResultsRecorded(null, r.projectId(), r.milestoneId(), r.runId(),
                     r.runKey(), r.revisionId(), r.replayed(), r.pass(), r.fail(), r.error(), r.skip(), r.flaky(),
                     r.members(), r.met(), r.unmet(), r.historyId(), null, null);
+            case WriteResult.TestScopeResult r -> new TestScopeChanged(r.projectId(), r.entity(), r.id(), r.milestoneId(),
+                    r.action(), r.selectorNo(), r.members(), r.left(), r.historyId());
+            case WriteResult.TestWaiverResult r -> new TestWaiverChanged(r.projectId(), r.milestoneId(), r.waiverId(),
+                    r.caseId(), r.state(), r.version(), r.historyId());
         };
     }
 
@@ -244,6 +268,8 @@ public final class WriteOutputs {
             case WriteResult.RecordVerificationResult r -> r.author();
             case WriteResult.TestSyncResult r -> r.author();
             case WriteResult.TestResultsResult r -> r.author();
+            case WriteResult.TestScopeResult r -> r.author();
+            case WriteResult.TestWaiverResult r -> r.author();
         };
     }
 
@@ -260,6 +286,8 @@ public final class WriteOutputs {
             case WriteResult.RecordVerificationResult r -> r.login();
             case WriteResult.TestSyncResult r -> r.login();
             case WriteResult.TestResultsResult r -> r.login();
+            case WriteResult.TestScopeResult r -> r.login();
+            case WriteResult.TestWaiverResult r -> r.login();
         };
     }
 

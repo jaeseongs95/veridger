@@ -157,7 +157,16 @@ public enum ValidationReason {
     /** {0} = the run: the run key was used by that run with other results. */
     TEST_RUN_KEY_REUSED,
     /** {0} = the key: two cases of one manifest have the same key after normalization. */
-    TEST_KEY_TWICE;
+    TEST_KEY_TWICE,
+    /**
+     * {0} = the cases not met yet that the change takes from the scope, {1} = the cases of the scope before it, {2} = the cases
+     * left after it: a selector change would empty the test scope of an open issue or task or take cases from it that are not met.
+     */
+    TEST_SCOPE_REDUCED,
+    /** {0} = the waiver: a waiver of the case is already asked or approved for the milestone. */
+    TEST_WAIVER_STANDING,
+    /** {0} = the head revision of the plan now: the held revision was made from another head and can no longer be published. */
+    TEST_PLAN_STALE;
 
     private static final String PREFIX = "reason.";
 

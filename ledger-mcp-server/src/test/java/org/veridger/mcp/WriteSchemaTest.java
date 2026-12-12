@@ -153,7 +153,7 @@ class WriteSchemaTest {
         assertThat(input(session, "ledger_transition").properties().get("entity").allowed())
                 .containsExactly("issue", "spec", "task", "criterion");
         assertThat(input(session, "ledger_review").properties().get("entity").allowed())
-                .containsExactly("issue", "spec", "task", "criterion");
+                .containsExactly("test_waiver", "issue", "spec", "task", "criterion", "test_plan");
         assertThat(input(session, "ledger_record_deliverable").properties().get("target_entity").allowed())
                 .containsExactly("issue", "spec", "task");
         assertThat(input(session, "ledger_record_deliverable").properties().get("kind").allowed())

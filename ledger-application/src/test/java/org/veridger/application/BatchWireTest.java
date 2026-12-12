@@ -42,6 +42,10 @@ class BatchWireTest {
                     List.of(new RecordVerificationCommand.TargetInput("issue", "P-I-0001")), "method",
                     List.of(new RecordVerificationCommand.ItemInput("what", "how", "expected", "actual", "PASS")), "PASS",
                     "reason", "time", "environment", List.of("attachment"));
+            case TEST_SCOPE -> new BatchOpInput.TestScope("project", "task", "P-T-0001", "add", "ms-id", "1.0.0",
+                    "INCLUDE", "PREFIX", "com.example.", 1, "reason");
+            case TEST_WAIVER -> new BatchOpInput.TestWaiver("project", "request", "ms-id", "1.0.0", "P-TC-0001",
+                    "com.example.FooTest#bar", "FAIL", "waiver-id", 0L, "reason");
         };
     }
 

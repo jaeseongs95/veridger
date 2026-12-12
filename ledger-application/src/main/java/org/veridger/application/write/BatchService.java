@@ -45,6 +45,8 @@ public class BatchService {
     private final CorrectOperation correct;
     private final MilestoneBatchOperation milestone;
     private final RecordVerificationOperation recordVerification;
+    private final TestScopeOperation testScope;
+    private final TestWaiverOperation testWaiver;
     private final WriteGate gate;
     private final ReceiptService receipts;
     private final Validator validator;
@@ -56,7 +58,7 @@ public class BatchService {
     public BatchService(SaveOperation save, TransitionOperation transition,
             RecordDeliverableOperation recordDeliverable, RecordCaseOperation recordCase, LinkOperation link,
             CorrectOperation correct, MilestoneBatchOperation milestone, RecordVerificationOperation recordVerification,
-            WriteGate gate, ReceiptService receipts, Validator validator,
+            TestScopeOperation testScope, TestWaiverOperation testWaiver, WriteGate gate, ReceiptService receipts, Validator validator,
             BatchLockPlanner lockPlanner, IdAllocator ids, IssueCaseRepository cases, HistoryWriter history) {
         this.save = save;
         this.transition = transition;
@@ -66,6 +68,8 @@ public class BatchService {
         this.correct = correct;
         this.milestone = milestone;
         this.recordVerification = recordVerification;
+        this.testScope = testScope;
+        this.testWaiver = testWaiver;
         this.gate = gate;
         this.receipts = receipts;
         this.validator = validator;
@@ -153,6 +157,8 @@ public class BatchService {
             case BatchOpInput.Correct c -> BatchOpKind.CORRECT;
             case BatchOpInput.Milestone m -> BatchOpKind.MILESTONE;
             case BatchOpInput.RecordVerification v -> BatchOpKind.RECORD_VERIFICATION;
+            case BatchOpInput.TestScope t -> BatchOpKind.TEST_SCOPE;
+            case BatchOpInput.TestWaiver w -> BatchOpKind.TEST_WAIVER;
         };
     }
 
@@ -181,6 +187,12 @@ public class BatchService {
             case BatchOpInput.RecordVerification v -> recordVerification.run(actor, boundKey, Channel.AUTHOR,
                     new RecordVerificationCommand(id, v.projectId(), v.targets(), v.methodSummary(), v.items(), v.result(),
                             v.reason(), v.performedAt(), v.environment(), v.attachmentIds()), batch);
+            case BatchOpInput.TestScope t -> testScope.run(actor, boundKey, Channel.AUTHOR,
+                    new TestScopeCommand(id, t.projectId(), t.entity(), t.id(), t.action(), t.milestoneId(),
+                            t.milestone(), t.mode(), t.kind(), t.pattern(), t.selectorNo(), t.reason()), batch);
+            case BatchOpInput.TestWaiver w -> testWaiver.run(actor, boundKey, Channel.AUTHOR,
+                    new TestWaiverCommand(id, w.projectId(), w.action(), w.milestoneId(), w.milestone(), w.caseId(),
+                            w.key(), w.kind(), w.waiverId(), w.expectedVersion(), w.reason()), batch);
         };
     }
 }

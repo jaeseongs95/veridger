@@ -80,6 +80,20 @@ public sealed interface WriteResult {
     }
 
     /**
+     * A change of the test scope of an issue or a task: the selector added or taken away, the milestone whose plan it picks from,
+     * and how many cases of the head of that plan the scope holds after it.
+     */
+    record TestScopeResult(WriteStatus status, String projectId, String entity, String id, String milestoneId,
+            String action, int selectorNo, int members, int left, long historyId, String author, String login)
+            implements WriteResult {
+    }
+
+    /** A waiver of a test case asked or taken back: its id, the case, and its state and version after the call. */
+    record TestWaiverResult(WriteStatus status, String projectId, String milestoneId, String waiverId, String caseId,
+            String state, long version, long historyId, String author, String login) implements WriteResult {
+    }
+
+    /**
      * The answer of a milestone operation; {@code sortOrder} is the place of the milestone in its project after the operation
      * (absent in an answer stored before 15.0.0 and replayed).
      */

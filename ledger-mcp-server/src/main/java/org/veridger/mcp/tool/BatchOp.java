@@ -23,7 +23,9 @@ import org.veridger.domain.rule.VerificationVerdict;
     @JsonSubTypes.Type(value = BatchOp.Link.class, name = "link"),
     @JsonSubTypes.Type(value = BatchOp.Correct.class, name = "correct"),
     @JsonSubTypes.Type(value = BatchOp.Milestone.class, name = "milestone"),
-    @JsonSubTypes.Type(value = BatchOp.RecordVerification.class, name = "record_verification")
+    @JsonSubTypes.Type(value = BatchOp.RecordVerification.class, name = "record_verification"),
+    @JsonSubTypes.Type(value = BatchOp.TestScope.class, name = "test_scope"),
+    @JsonSubTypes.Type(value = BatchOp.TestWaiver.class, name = "test_waiver")
 })
 public sealed interface BatchOp {
 
@@ -99,6 +101,39 @@ public sealed interface BatchOp {
             return new BatchOpInput.RecordVerification(projectId, VerificationTarget.inputs(targets), methodSummary,
                     VerificationItem.inputs(items), result, reasonOr(defaultReason), performedAt, environment,
                     attachmentIds);
+        }
+    }
+
+    /** A selector added to or taken from the test scope of an issue or a task. */
+    record TestScope(@JsonProperty("project_id") String projectId,
+            @JsonProperty("entity") String entity,
+            @JsonProperty("id") String id, @JsonProperty("action") String action,
+            @JsonProperty("milestone_id") String milestoneId, @JsonProperty("milestone") String milestone,
+            @JsonProperty("mode") String mode,
+            @JsonProperty("kind") String kind,
+            @JsonProperty("pattern") String pattern, @JsonProperty("selector_no") Integer selectorNo,
+            @JsonProperty("reason") String reason) implements BatchOp {
+
+        @Override
+        public BatchOpInput toInput(String defaultReason) {
+            return new BatchOpInput.TestScope(projectId, entity, id, action, milestoneId, milestone, mode, kind, pattern,
+                    selectorNo, reasonOr(defaultReason));
+        }
+    }
+
+    /** A waiver of a test case asked for or taken back. */
+    record TestWaiver(@JsonProperty("project_id") String projectId,
+            @JsonProperty("action") String action,
+            @JsonProperty("milestone_id") String milestoneId, @JsonProperty("milestone") String milestone,
+            @JsonProperty("case_id") String caseId, @JsonProperty("key") String key,
+            @JsonProperty("kind") String kind,
+            @JsonProperty("waiver_id") String waiverId, @JsonProperty("expected_version") Long expectedVersion,
+            @JsonProperty("reason") String reason) implements BatchOp {
+
+        @Override
+        public BatchOpInput toInput(String defaultReason) {
+            return new BatchOpInput.TestWaiver(projectId, action, milestoneId, milestone, caseId, key, kind, waiverId,
+                    expectedVersion, reasonOr(defaultReason));
         }
     }
 

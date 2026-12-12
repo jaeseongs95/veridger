@@ -47,8 +47,9 @@ import org.springframework.stereotype.Component;
  * the catalog of the project learns the keys it has not seen, and the manifest is compared with the head revision of the plan:
  * cases added, removed, turned off or on, and renamed only where the author declares the rename. The same manifest again answers
  * the revision it made before and writes nothing. A revision that removes or turns off more cases than the limit (10 percent
- * of the head, at most {@value #REMOVAL_CAP}) is held for a reviewer and the head stays; any other revision is published at
- * once and becomes the head, after which only results published for it count ({@link TestStandings}).
+ * of the head, at most {@value #REMOVAL_CAP}), or that takes cases from the test scope of an open issue or task, is held for a
+ * reviewer and the head stays; any other revision is published at once and becomes the head, after which only results published
+ * for it count ({@link TestStandings}), the scopes are counted again and the waivers of cases that left it end.
  *
  * <p>Locks: the row of the project (its counters and the head of each of its plans are written under it), then the grant
  * {@code test_sync} of the project. One history row of entity {@code test_plan} records the revision; the new cases of the catalog
@@ -78,11 +79,12 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
     private final TestMilestones milestones;
     private final TestPlanRepository plans;
     private final TestStandings standings;
+    private final TestScopes scopes;
     private final HistoryWriter history;
     private final Clock clock;
 
     public TestSyncOperation(WriteGate gate, ReceiptService receipts, Rows rows, IdAllocator ids, TestMilestones milestones,
-            TestPlanRepository plans, TestStandings standings, HistoryWriter history, Clock clock) {
+            TestPlanRepository plans, TestStandings standings, TestScopes scopes, HistoryWriter history, Clock clock) {
         super(gate, receipts, ReceiptOperation.TEST_SYNC, TestSyncResult.class);
         this.gate = gate;
         this.rows = rows;
@@ -90,6 +92,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         this.milestones = milestones;
         this.plans = plans;
         this.standings = standings;
+        this.scopes = scopes;
         this.history = history;
         this.clock = clock;
     }
@@ -214,6 +217,9 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         }
         diffs.sort(Comparator.comparing(TestPlanRepository.Diff::caseId));
         String heldReason = heldReason(before.size(), removedCount + newlyOff);
+        if (heldReason == null && head.headRevId() != null) {
+            heldReason = scopeReason(scopes.losses(project.value(), milestone.id(), members));
+        }
         TestPlanState state = heldReason == null ? TestPlanState.PUBLISHED : TestPlanState.HELD;
         TestPlanRepository.Revision revision = new TestPlanRepository.Revision(revId, project.value(), milestone.id(), revNo,
                 head.headRevId(), digest, sourceRef, members.size(), addedCount, removedCount, aliases.size(),
@@ -225,6 +231,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         TestPlanRepository.Head after = head;
         if (state == TestPlanState.PUBLISHED) {
             after = plans.moveHead(head, revId);
+            scopes.followHead(project.value(), milestone.id(), revId, ctx.author().value(), now);
             standings.refreshSummary(project.value(), milestone.id());
         }
         ChangeSet changes = ChangeSet.empty()
@@ -257,6 +264,27 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             return "removes or turns off " + reductions + " of the " + headMembers + " cases of the head (limit " + limit + ")";
         }
         return null;
+    }
+
+    /**
+     * Why a revision waits for a reviewer because it takes cases from the scope of open issues or tasks ({@code losses}: owner
+     * id to the cases it would lose), or null when it takes none.
+     */
+    static String scopeReason(Map<String, Integer> losses) {
+        if (losses.isEmpty()) {
+            return null;
+        }
+        StringBuilder text = new StringBuilder("takes cases from the scope of open work: ");
+        int shown = 0;
+        for (Map.Entry<String, Integer> e : losses.entrySet()) {
+            if (shown == 5) {
+                text.append(", and ").append(losses.size() - shown).append(" more");
+                break;
+            }
+            text.append(shown == 0 ? "" : ", ").append(e.getKey()).append(" (").append(e.getValue()).append(')');
+            shown++;
+        }
+        return text.toString();
     }
 
     /** The most cases a revision may remove or turn off without a reviewer: 10 percent of the head, at most 100. */

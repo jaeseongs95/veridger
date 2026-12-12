@@ -21,10 +21,11 @@ import org.veridger.mcp.tool.WriteOutputs;
 class FreeTextIdsTest {
 
     @Test
-    @DisplayName("no input schema of any tool has a pattern for an id (the id arguments are plain strings)")
+    @DisplayName("no input schema of any tool has a pattern for an id (the id arguments are plain strings); an argument named pattern, as in a test scope selector, is not a pattern keyword")
     void noSchemaHasAPattern(McpSession session) {
         for (Tool tool : session.tools()) {
-            assertThat(session.mapper().writeValueAsString(tool.inputSchema())).as(tool.name()).doesNotContain("\"pattern\"");
+            assertThat(session.mapper().writeValueAsString(tool.inputSchema())).as(tool.name())
+                    .doesNotContain("\"pattern\":\"");
         }
     }
 

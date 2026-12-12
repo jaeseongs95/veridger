@@ -23,7 +23,9 @@ import org.veridger.domain.rule.HistoryEntity;
     @JsonSubTypes.Type(value = BatchOpInput.Link.class, name = "link"),
     @JsonSubTypes.Type(value = BatchOpInput.Correct.class, name = "correct"),
     @JsonSubTypes.Type(value = BatchOpInput.Milestone.class, name = "milestone"),
-    @JsonSubTypes.Type(value = BatchOpInput.RecordVerification.class, name = "record_verification")
+    @JsonSubTypes.Type(value = BatchOpInput.RecordVerification.class, name = "record_verification"),
+    @JsonSubTypes.Type(value = BatchOpInput.TestScope.class, name = "test_scope"),
+    @JsonSubTypes.Type(value = BatchOpInput.TestWaiver.class, name = "test_waiver")
 })
 public sealed interface BatchOpInput {
 
@@ -106,6 +108,19 @@ public sealed interface BatchOpInput {
             @NotNull(message = REQUIRED) List<RecordVerificationCommand.ItemInput> items,
             @NotNull(message = REQUIRED) String result, @NotNull(message = REQUIRED) String reason, String performedAt,
             String environment, List<String> attachmentIds) implements BatchOpInput {
+    }
+
+    /** A selector added to or taken from the test scope of an issue or a task ({@link TestScopeCommand}). */
+    record TestScope(@NotNull(message = REQUIRED) String projectId, @NotNull(message = REQUIRED) String entity,
+            @NotNull(message = REQUIRED) String id, @NotNull(message = REQUIRED) String action, String milestoneId,
+            String milestone, String mode, String kind, String pattern, Integer selectorNo, String reason)
+            implements BatchOpInput {
+    }
+
+    /** A waiver of a test case asked or taken back ({@link TestWaiverCommand}). */
+    record TestWaiver(@NotNull(message = REQUIRED) String projectId, @NotNull(message = REQUIRED) String action,
+            String milestoneId, String milestone, String caseId, String key, String kind, String waiverId,
+            Long expectedVersion, String reason) implements BatchOpInput {
     }
 
     record MilestoneItems(List<String> issue, List<String> spec, List<String> task) {
