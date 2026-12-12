@@ -41,10 +41,12 @@ class LegacyTableTest {
      * {@code LegacyTargetRepository.fillHistoryProjects}), {@code project.next_adr_no} (V37, default 0: 1.x had no
      * decision records, so an imported project numbers its first record 1), and
      * {@code project.verify_required} (V38, default 1: an imported project requires a verification record for a completion,
-     * like every project after the upgrade) and {@code project.next_ver_no} (V38, default 0: 1.x had no verification records).
+     * like every project after the upgrade), {@code project.next_ver_no} (V38, default 0: 1.x had no verification records),
+     * and {@code project.next_tc_no}, {@code next_tp_no} and {@code next_tr_no} (V44, default 0: 1.x had no test cases).
      */
     private static final Map<LegacyTable, List<String>> SCHEMA_ONLY = Map.of(
-            LegacyTable.PROJECT, List.of("active", "next_adr_no", "verify_required", "next_ver_no"),
+            LegacyTable.PROJECT, List.of("active", "next_adr_no", "verify_required", "next_ver_no", "next_tc_no", "next_tp_no",
+                    "next_tr_no"),
             LegacyTable.HISTORY, List.of("attachment_id", "owner_key", "project_id"),
             LegacyTable.DEFECT_FIX, List.of("attachment_id"),
             LegacyTable.SESSION_GRANT, List.of("session_no"),

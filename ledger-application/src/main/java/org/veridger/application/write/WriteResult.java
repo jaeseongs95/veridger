@@ -65,6 +65,21 @@ public sealed interface WriteResult {
     }
 
     /**
+     * A sync of the plan of test cases of a milestone: the revision it made (or the one that the same manifest made before),
+     * whether it is published or held for a reviewer and why, its counts, and the head of the plan after it.
+     */
+    record TestSyncResult(WriteStatus status, String projectId, String milestoneId, String revisionId, String state,
+            String heldReason, boolean unchanged, int members, int added, int removed, int renamed, int disabled,
+            int newCases, String headRevisionId, Long historyId, String author, String login) implements WriteResult {
+    }
+
+    /** A run of test cases written inline and published: its counts and where the milestone stands after it. */
+    record TestResultsResult(WriteStatus status, String projectId, String milestoneId, String runId, String runKey,
+            String revisionId, boolean replayed, int pass, int fail, int error, int skip, int flaky, int members, int met,
+            int unmet, Long historyId, String author, String login) implements WriteResult {
+    }
+
+    /**
      * The answer of a milestone operation; {@code sortOrder} is the place of the milestone in its project after the operation
      * (absent in an answer stored before 15.0.0 and replayed).
      */

@@ -65,6 +65,37 @@ public class IdAllocator {
                 .query(Long.class).single();
     }
 
+    /** The next revision number of the plans of test cases of a project (the first is 1). */
+    public long nextTestPlanRevNo(ProjectCode code) {
+        advance("UPDATE project SET next_tp_no = next_tp_no + 1 WHERE code = :code", code);
+        return jdbc.sql("SELECT next_tp_no FROM project WHERE code = :code").param("code", code.value())
+                .query(Long.class).single();
+    }
+
+    /** The next run number of the test cases of a project (the first is 1). */
+    public long nextTestRunNo(ProjectCode code) {
+        advance("UPDATE project SET next_tr_no = next_tr_no + 1 WHERE code = :code", code);
+        return jdbc.sql("SELECT next_tr_no FROM project WHERE code = :code").param("code", code.value())
+                .query(Long.class).single();
+    }
+
+    /**
+     * Takes {@code count} test case numbers of a project at once (at least 1) and returns the first; the others follow it
+     * without a gap.
+     */
+    public long nextTestCaseNos(ProjectCode code, int count) {
+        if (count < 1) {
+            throw new IllegalArgumentException("count must be at least 1: " + count);
+        }
+        int updated = jdbc.sql("UPDATE project SET next_tc_no = next_tc_no + :count WHERE code = :code")
+                .param("count", count).param("code", code.value()).update();
+        if (updated != 1) {
+            throw new LookupException(LookupCode.NOT_FOUND, List.of("project", code.value()));
+        }
+        return jdbc.sql("SELECT next_tc_no FROM project WHERE code = :code").param("code", code.value())
+                .query(Long.class).single() - count + 1;
+    }
+
     /**
      * Takes the number of an explicit issue id. The column holds the last number that was issued, so the next number is the
      * column plus one: that number is taken (the column is set to it, by the one conditional UPDATE that decides it) and a

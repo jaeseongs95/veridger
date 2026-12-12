@@ -169,6 +169,11 @@ public class HistoryQueryRepository {
     /** A verification record never moves: the project of its row is the project it was written for. */
     private static final String VERIFICATION_DIRECT = "h.entity_id IN (SELECT v.id FROM verification v "
             + "WHERE v.project_id = :project)";
+    /**
+     * A row about the test cases of a project (a case, a revision of a plan, a run, the selectors of an issue or a task) is
+     * always written with the project of its record, and those records never move.
+     */
+    private static final String TEST_IN_PROJECT = "h.project_id = :project";
     private static final String ISSUE_CHILD = ownedByStoredOwner("issue",
             issueOfInProject(beforeFirstSeparator("h.entity_id")));
     private static final String SPEC_CHILD = ownedByStoredOwner("spec",
@@ -208,7 +213,8 @@ public class HistoryQueryRepository {
             + "OR (h.entity = 'MILESTONE' AND " + MILESTONE_DIRECT + ") "
             + "OR (h.entity = 'ADR' AND " + ADR_DIRECT + ") "
             + "OR (h.entity = 'ADR_LINK' AND " + ADR_CHILD + ") "
-            + "OR (h.entity = 'VERIFICATION' AND " + VERIFICATION_DIRECT + "))";
+            + "OR (h.entity = 'VERIFICATION' AND " + VERIFICATION_DIRECT + ") "
+            + "OR (h.entity IN ('TEST_CASE', 'TEST_PLAN', 'TEST_RUN', 'TEST_SCOPE') AND " + TEST_IN_PROJECT + "))";
 
     /**
      * The first history row that carries the attachment and is about an entity of one of the projects (a row of a spec or
@@ -868,7 +874,7 @@ public class HistoryQueryRepository {
             case CRITERION_LINK ->
                 row.ownerKey() == null ? null : new OwnerTarget(HistoryEntity.CRITERION, row.ownerKey());
             case DELIVERABLE -> resolveDeliverableTarget(row);
-            case MILESTONE, VERIFICATION -> null;
+            case MILESTONE, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE -> null;
         };
     }
 
@@ -937,6 +943,7 @@ public class HistoryQueryRepository {
             case ADR -> ADR_DIRECT;
             case ADR_LINK -> ADR_CHILD;
             case VERIFICATION -> VERIFICATION_DIRECT;
+            case TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE -> TEST_IN_PROJECT;
         };
     }
 

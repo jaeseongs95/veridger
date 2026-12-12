@@ -51,7 +51,8 @@ class EnumsAndCodesTest {
         assertThat(Scope.assignable()).extracting(Scope::token).containsExactly(
                 "issue_create", "issue_update", "spec_create", "spec_update", "task_create", "task_update",
                 "criterion_create", "criterion_update", "deliverable_create", "deliverable_update",
-                "milestone_create", "milestone_update", "adr_create", "adr_update", "verification_record", "verify");
+                "milestone_create", "milestone_update", "adr_create", "adr_update", "verification_record", "verify",
+                "test_sync", "test_upload", "test_scope", "test_review");
         assertThat(names(MilestoneStatus.class)).containsExactlyInAnyOrder("ACTIVE", "CLOSED", "ARCHIVED");
         assertThat(MilestoneStatus.ACTIVE.acceptsWork()).isTrue();
         assertThat(MilestoneStatus.CLOSED.acceptsWork()).isFalse();

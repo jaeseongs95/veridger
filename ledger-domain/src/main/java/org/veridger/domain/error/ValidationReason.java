@@ -135,7 +135,29 @@ public enum ValidationReason {
     /** Not a calendar date {@code YYYY-MM-DD}. */
     NOT_A_DATE,
     /** A system attribute that the program reads: its definition cannot be removed or change its form. */
-    SYSTEM_ATTRIBUTE;
+    SYSTEM_ATTRIBUTE,
+    /** {0} = the form of the id, such as {@code <PROJECT_CODE>-TC-<number>}. */
+    TEST_ID_FORMAT,
+    /** {0} = the most bytes of UTF-8 of a normalized test case key. */
+    TEST_KEY_TOO_LONG,
+    /** {0} = the code point of a control or bidirectional character that a test case key or selector holds. */
+    TEST_KEY_CONTROL,
+    /** A test case key or selector names an id of the ledger. */
+    TEST_KEY_LEDGER_ID,
+    /** {0} = the milestone: the issue or task is not in it, so its test scope cannot be taken from its plan. */
+    TEST_SCOPE_MILESTONE,
+    /** {0} = the head revision of the plan: the revision is not waiting for a reviewer. */
+    TEST_PLAN_NOT_HELD,
+    /** {0} = the case: it is not a member of the head revision of the plan of the milestone. */
+    TEST_CASE_NOT_IN_PLAN,
+    /** {0} = the state of the waiver: only a requested waiver can be decided or withdrawn. */
+    TEST_WAIVER_NOT_REQUESTED,
+    /** The milestone has no published plan of test cases yet. */
+    TEST_PLAN_MISSING,
+    /** {0} = the run: the run key was used by that run with other results. */
+    TEST_RUN_KEY_REUSED,
+    /** {0} = the key: two cases of one manifest have the same key after normalization. */
+    TEST_KEY_TWICE;
 
     private static final String PREFIX = "reason.";
 

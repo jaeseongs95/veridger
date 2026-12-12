@@ -168,7 +168,7 @@ class ToolSelectionTest {
 
     @ParameterizedTest
     @MethodSource("writeOps")
-    @DisplayName("HK-013 Codex gateway name mcp__test__test_ledger_<op> (prefix = server segment): all fifteen are stamped")
+    @DisplayName("HK-013 Codex gateway name mcp__test__test_ledger_<op> (prefix = server segment): all seventeen are stamped")
     void codexGatewayIsStamped(String op, HookFixture fixture) {
         JsonNode input = Json.tree(Map.of("marker", "namespace"));
         Run run = fixture.runClean(CODEX, CODEX.event(codexGateway(op), input));
@@ -179,7 +179,7 @@ class ToolSelectionTest {
 
     @ParameterizedTest
     @MethodSource("writeOps")
-    @DisplayName("HK-013 Codex gateway name: a reserved key is denied for all fifteen")
+    @DisplayName("HK-013 Codex gateway name: a reserved key is denied for all seventeen")
     void codexGatewayDeniesReservedKey(String op, HookFixture fixture) {
         JsonNode input = Json.tree(Map.of(Json.RESERVED_KEY, Json.of("null")));
         Run run = fixture.runClean(CODEX, CODEX.event(codexGateway(op), input));
@@ -188,7 +188,7 @@ class ToolSelectionTest {
 
     @ParameterizedTest
     @MethodSource("writeOps")
-    @DisplayName("HK-013 Codex Apps namespace mcp__codex_apps__app_ledger_ledger_<op>: all fifteen are stamped, with the key of the server identity codex_apps.ledger")
+    @DisplayName("HK-013 Codex Apps namespace mcp__codex_apps__app_ledger_ledger_<op>: all seventeen are stamped, with the key of the server identity codex_apps.ledger")
     void codexAppsNamespaceIsStamped(String op, HookFixture fixture) {
         JsonNode input = Json.tree(Map.of("marker", "codex apps"));
         Run run = fixture.runClean(CODEX, CODEX.event(codexAppsNamespace(op), input));
@@ -198,7 +198,7 @@ class ToolSelectionTest {
 
     @ParameterizedTest
     @MethodSource("writeOps")
-    @DisplayName("HK-013 Codex Apps namespace: a reserved key is denied for all fifteen")
+    @DisplayName("HK-013 Codex Apps namespace: a reserved key is denied for all seventeen")
     void codexAppsNamespaceDeniesReservedKey(String op, HookFixture fixture) {
         JsonNode input = Json.tree(Map.of(Json.RESERVED_KEY, Json.of("null")));
         Run run = fixture.runClean(CODEX, CODEX.event(codexAppsNamespace(op), input));

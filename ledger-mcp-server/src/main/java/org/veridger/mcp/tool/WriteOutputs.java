@@ -29,7 +29,37 @@ public final class WriteOutputs {
 
     /** One result of a write; a batch lists one per operation. */
     public sealed interface Result permits Saved, Transitioned, DeliverableRecorded, CaseRecorded, Linked, Corrected,
-            MilestoneChanged, VerificationRecorded {
+            MilestoneChanged, VerificationRecorded, TestSynced, TestResultsRecorded {
+    }
+
+    /**
+     * A plan of test cases synced: the revision (new, or the one the same manifest made, {@code unchanged}), whether it is
+     * published or held for a reviewer and why, its counts, and the head of the milestone after the call.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record TestSynced(@JsonProperty("status") WriteStatus status, @JsonProperty("project_id") String projectId,
+            @JsonProperty("milestone_id") String milestoneId, @JsonProperty("revision_id") String revisionId,
+            @JsonProperty("state") String state, @JsonProperty("held_reason") String heldReason,
+            @JsonProperty("unchanged") boolean unchanged, @JsonProperty("members") int members,
+            @JsonProperty("added") int added, @JsonProperty("removed") int removed, @JsonProperty("renamed") int renamed,
+            @JsonProperty("disabled") int disabled, @JsonProperty("new_cases") int newCases,
+            @JsonProperty("head_revision_id") String headRevisionId, @JsonProperty("history_id") Long historyId,
+            @JsonProperty("author") String author, @JsonProperty("login") String login) implements Result {
+    }
+
+    /**
+     * A run of test cases recorded and published (or the same run answered again, {@code replayed}): its counts and where the
+     * milestone stands after it ({@code met} of {@code members} enabled cases of the head count).
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record TestResultsRecorded(@JsonProperty("status") WriteStatus status,
+            @JsonProperty("project_id") String projectId, @JsonProperty("milestone_id") String milestoneId,
+            @JsonProperty("run_id") String runId, @JsonProperty("run_key") String runKey,
+            @JsonProperty("revision_id") String revisionId, @JsonProperty("replayed") boolean replayed,
+            @JsonProperty("pass") int pass, @JsonProperty("fail") int fail, @JsonProperty("error") int error,
+            @JsonProperty("skip") int skip, @JsonProperty("flaky") int flaky, @JsonProperty("members") int members,
+            @JsonProperty("met") int met, @JsonProperty("unmet") int unmet, @JsonProperty("history_id") Long historyId,
+            @JsonProperty("author") String author, @JsonProperty("login") String login) implements Result {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -158,6 +188,18 @@ public final class WriteOutputs {
                 r.author(), r.login());
     }
 
+    public static TestSynced testSynced(WriteResult.TestSyncResult r) {
+        return new TestSynced(r.status(), r.projectId(), r.milestoneId(), r.revisionId(), r.state(), r.heldReason(),
+                r.unchanged(), r.members(), r.added(), r.removed(), r.renamed(), r.disabled(), r.newCases(),
+                r.headRevisionId(), r.historyId(), r.author(), r.login());
+    }
+
+    public static TestResultsRecorded testResultsRecorded(WriteResult.TestResultsResult r) {
+        return new TestResultsRecorded(r.status(), r.projectId(), r.milestoneId(), r.runId(), r.runKey(), r.revisionId(),
+                r.replayed(), r.pass(), r.fail(), r.error(), r.skip(), r.flaky(), r.members(), r.met(), r.unmet(),
+                r.historyId(), r.author(), r.login());
+    }
+
     public static Corrected corrected(WriteResult.CorrectResult r) {
         return new Corrected(r.status(), r.corrects(), r.historyId(), r.author(), r.login());
     }
@@ -180,6 +222,12 @@ public final class WriteOutputs {
             case WriteResult.AdrResult r -> new Saved(null, r.entity(), r.id(), r.version(), r.historyId(), null, null);
             case WriteResult.RecordVerificationResult r -> new VerificationRecorded(null, r.id(), r.projectId(), r.result(),
                     r.targets(), r.historyId(), null, null);
+            case WriteResult.TestSyncResult r -> new TestSynced(null, r.projectId(), r.milestoneId(), r.revisionId(),
+                    r.state(), r.heldReason(), r.unchanged(), r.members(), r.added(), r.removed(), r.renamed(),
+                    r.disabled(), r.newCases(), r.headRevisionId(), r.historyId(), null, null);
+            case WriteResult.TestResultsResult r -> new TestResultsRecorded(null, r.projectId(), r.milestoneId(), r.runId(),
+                    r.runKey(), r.revisionId(), r.replayed(), r.pass(), r.fail(), r.error(), r.skip(), r.flaky(),
+                    r.members(), r.met(), r.unmet(), r.historyId(), null, null);
         };
     }
 
@@ -194,6 +242,8 @@ public final class WriteOutputs {
             case WriteResult.MilestoneResult r -> r.author();
             case WriteResult.AdrResult r -> r.author();
             case WriteResult.RecordVerificationResult r -> r.author();
+            case WriteResult.TestSyncResult r -> r.author();
+            case WriteResult.TestResultsResult r -> r.author();
         };
     }
 
@@ -208,6 +258,8 @@ public final class WriteOutputs {
             case WriteResult.MilestoneResult ignored -> null;
             case WriteResult.AdrResult r -> r.login();
             case WriteResult.RecordVerificationResult r -> r.login();
+            case WriteResult.TestSyncResult r -> r.login();
+            case WriteResult.TestResultsResult r -> r.login();
         };
     }
 

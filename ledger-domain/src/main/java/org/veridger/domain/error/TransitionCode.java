@@ -29,7 +29,16 @@ public enum TransitionCode implements ErrorCode {
      * passing latest verification and no waiver reason. Arguments: the entity, the id, the gap ({@code NONE},
      * {@code LATEST_FAILED}, {@code STALE_AFTER_RETURN}), and the latest verification id or {@code -}.
      */
-    VERIFICATION_REQUIRED;
+    VERIFICATION_REQUIRED,
+    /**
+     * The completion of an issue (RESOLVED) or a task (COMPLETED) that has a test scope, in a project with test cases and the
+     * test gate on, has a scope that is empty or holds cases that are not met, and no waiver reason. Arguments: the entity, the
+     * id, the counts of the unmet cases ({@code not_run=N, fail=N, error=N, skip=N, unstable=N}), and the head revision of the
+     * plan or {@code -}.
+     */
+    TESTS_INCOMPLETE,
+    /** A test case tool or operation is used in a project whose attribute {@code test_cases} is off. Argument: the project. */
+    TESTS_DISABLED;
 
     @Override
     public ErrorCategory category() {

@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.mcp.tool.read;
+
+import org.springframework.ai.mcp.annotation.McpTool;
+import org.springframework.ai.mcp.annotation.McpToolParam;
+import org.springframework.stereotype.Component;
+import org.veridger.application.read.TestReadService;
+import org.veridger.domain.rule.TestView;
+import org.veridger.mcp.tool.Choice;
+import org.veridger.mcp.tool.TestOutputs;
+import org.veridger.mcp.tool.ToolAdapter;
+
+/** MCP read tool {@code ledger_tests}: the test cases of a project, the plans and runs of its milestones. */
+@Component
+public class LedgerTestsTool implements ToolAdapter {
+
+    private final TestReadService tests;
+
+    public LedgerTestsTool(TestReadService tests) {
+        this.tests = tests;
+    }
+
+    @Override
+    public String toolName() {
+        return "ledger_tests";
+    }
+
+    @McpTool(name = "ledger_tests", description = "tool.ledger_tests", generateOutputSchema = true)
+    public TestOutputs.Tests tests(
+            @McpToolParam(description = "param.test_project_id", required = true) String project,
+            @McpToolParam(description = "param.test_view", required = false) @Choice(from = TestView.class) String view,
+            @McpToolParam(description = "param.test_milestone_id", required = false) String milestone_id,
+            @McpToolParam(description = "param.test_milestone", required = false) String milestone,
+            @McpToolParam(description = "param.test_view_id", required = false) String id,
+            @McpToolParam(description = "param.test_contains", required = false) String contains,
+            @McpToolParam(description = "param.test_unmet_only", required = false) Boolean unmet_only,
+            @McpToolParam(description = "param.max_rows", required = false) Integer max_rows,
+            @McpToolParam(description = "param.cursor", required = false) String cursor) {
+        return TestOutputs.of(tests.read(new TestReadService.Query(project, milestone_id, milestone, view, id, contains,
+                unmet_only, max_rows, cursor)));
+    }
+}

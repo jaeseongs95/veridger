@@ -116,7 +116,7 @@ class ModuleRowsTest {
     @DisplayName("ARC-021: every @McpTool method is a method of a ToolAdapter bean that calls the application, and no adapter reaches a repository, the database module or JDBC")
     void arc021_theAdaptersCallTheApplicationAndNothingBelowIt() {
         List<JavaMethod> tools = toolMethods();
-        assertThat(tools).as("the 40 tools of the server").hasSize(40);
+        assertThat(tools).as("the 43 tools of the server").hasSize(43);
         for (JavaMethod tool : tools) {
             assertThat(tool.getOwner().isAssignableTo(ToolAdapter.class)).as("%s is in a ToolAdapter", tool.getFullName())
                     .isTrue();

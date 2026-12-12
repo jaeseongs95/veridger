@@ -30,7 +30,7 @@ public record WriteCase(String tool, Class<?> output, String actor, BiFunction<S
         return arguments.apply(seed, null);
     }
 
-    /** The fifteen write tools of the 2.0 contract. */
+    /** The seventeen write tools of the contract. */
     public static List<WriteCase> all() {
         return List.of(
                 new WriteCase("ledger_issue_save", WriteOutputs.Saved.class, Scenario.AUTHOR,
@@ -65,10 +65,15 @@ public record WriteCase(String tool, Class<?> output, String actor, BiFunction<S
                 new WriteCase("ledger_whoami", WriteOutputs.Whoami.class, Scenario.AUTHOR,
                         (seed, actor) -> new Calls.Whoami(actor)),
                 new WriteCase("ledger_adr_save", AdrOutputs.AdrSaved.class, Scenario.AUTHOR,
-                        (seed, actor) -> Calls.AdrSave.create(seed.project(), "another decision", actor)));
+                        (seed, actor) -> Calls.AdrSave.create(seed.project(), "another decision", actor)),
+                new WriteCase("ledger_test_sync", WriteOutputs.TestSynced.class, Scenario.AUTHOR,
+                        (seed, actor) -> Calls.TestSync.of(seed.project(), Seed.TEST_MILESTONE, Seed.TEST_CASES, actor)),
+                new WriteCase("ledger_test_results", WriteOutputs.TestResultsRecorded.class, Scenario.AUTHOR,
+                        (seed, actor) -> Calls.TestResults.pass(seed.project(), Seed.TEST_MILESTONE,
+                                Seed.TEST_CASES.get(0), actor)));
     }
 
-    /** The fourteen write tools that carry a required {@code operationKey} (all except {@code ledger_whoami}). */
+    /** The sixteen write tools that carry a required {@code operationKey} (all except {@code ledger_whoami}). */
     public static List<WriteCase> keyed() {
         return all().stream().filter(write -> !"ledger_whoami".equals(write.tool())).toList();
     }

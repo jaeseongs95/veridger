@@ -43,7 +43,8 @@ class LockOrderTest {
         assertThat(reversed.stream().sorted(LockOrder.SCOPE).map(Scope::name)).containsExactly(
                 "ADR_CREATE", "ADR_UPDATE", "CRITERION_CREATE", "CRITERION_UPDATE", "DELIVERABLE", "DELIVERABLE_ADD", "DELIVERABLE_EDIT",
                 "ISSUE", "ISSUE_CREATE", "ISSUE_UPDATE", "MILESTONE_CREATE", "MILESTONE_UPDATE", "SPEC",
-                "SPEC_CREATE", "SPEC_UPDATE", "TASK", "TASK_CREATE", "TASK_UPDATE", "VERIFICATION_REC", "VERIFY");
+                "SPEC_CREATE", "SPEC_UPDATE", "TASK", "TASK_CREATE", "TASK_UPDATE", "TEST_REVIEW", "TEST_SCOPE", "TEST_SYNC",
+                "TEST_UPLOAD", "VERIFICATION_REC", "VERIFY");
     }
 
     @Test

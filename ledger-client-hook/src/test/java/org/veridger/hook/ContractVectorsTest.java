@@ -105,13 +105,13 @@ class ContractVectorsTest {
     // ---------------------------------------------------------------- HK-043 tool names
 
     @Test
-    @DisplayName("HK-043 the write tools of the hook are exactly the fifteen write tool vectors and the five attachment tool vectors (ATA-021), in the same order")
+    @DisplayName("HK-043 the write tools of the hook are exactly the seventeen write tool vectors and the five attachment tool vectors (ATA-021), in the same order")
     void writeToolsAreTheVectors() {
         JsonNode tools = vectors(ContractVectors.WRITE_TOOLS);
         List<String> expected = new ArrayList<>(texts(tools.path("write")));
         expected.addAll(texts(tools.path("attachment")));
         assertThat(Arrays.stream(WriteTool.values()).map(WriteTool::canonicalName).toList()).isEqualTo(expected);
-        assertThat(expected).hasSize(20);
+        assertThat(expected).hasSize(22);
     }
 
     @Test
@@ -130,7 +130,7 @@ class ContractVectorsTest {
     }
 
     @Test
-    @DisplayName("OPK-016 the contract vectors name the fourteen ledger write tools that carry the operationKey: WriteTool.carriesOperationKey() is true for exactly those (the fifteen write vectors minus ledger_whoami) and false for whoami, the five attachment tools and every read tool")
+    @DisplayName("OPK-016 the contract vectors name the sixteen ledger write tools that carry the operationKey: WriteTool.carriesOperationKey() is true for exactly those (the seventeen write vectors minus ledger_whoami) and false for whoami, the five attachment tools and every read tool")
     void exactlyTheKeyedLedgerWriteToolsCarryTheOperationKey() {
         JsonNode tools = vectors(ContractVectors.WRITE_TOOLS);
         List<String> keyed = new ArrayList<>(texts(tools.path("write")));
@@ -138,7 +138,7 @@ class ContractVectorsTest {
         assertThat(keyed).containsExactly("ledger_issue_save", "ledger_spec_save", "ledger_task_save", "ledger_criterion_save",
                 "ledger_transition", "ledger_record_deliverable", "ledger_record_case", "ledger_record_verification",
                 "ledger_link", "ledger_correct", "ledger_batch", "ledger_review", "ledger_review_correct",
-                "ledger_adr_save");
+                "ledger_adr_save", "ledger_test_sync", "ledger_test_results");
         for (String name : keyed) {
             assertThat(WriteTool.ofName(name).orElseThrow().carriesOperationKey()).as(name).isTrue();
         }
@@ -164,8 +164,8 @@ class ContractVectorsTest {
         List<String> known = new ArrayList<>(texts(tools.path("write")));
         known.addAll(texts(tools.path("attachment")));
 
-        assertThat(claim).as("operationKeyClaim is in the file").hasSize(14).doesNotHaveDuplicates();
-        assertThat(argument).as("operationKeyArgument is in the file").hasSize(15).doesNotHaveDuplicates();
+        assertThat(claim).as("operationKeyClaim is in the file").hasSize(16).doesNotHaveDuplicates();
+        assertThat(argument).as("operationKeyArgument is in the file").hasSize(17).doesNotHaveDuplicates();
         assertThat(known).containsAll(claim).containsAll(argument);
         assertThat(claim).doesNotContain("ledger_whoami", "artifact_begin", "artifact_chunk", "artifact_finish",
                 "artifact_status", "artifact_read");

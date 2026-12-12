@@ -65,7 +65,7 @@ class DocsTest {
      * verification records); a published note is never rewritten.
      */
     private static final Set<String> READ_TOOLS_AFTER_2_0_0 = Set.of("ledger_adr", "ledger_adrs", "ledger_verifications",
-            "ledger_verification");
+            "ledger_verification", "ledger_tests");
     private static final List<String> NOTE_TERMS = List.of("pgla2",
             "execute_sql_reader", "search_objects_reader", "rows[0].result",
             "notifications/tools/list_changed", "key-register", "import-1x", "migrate", "secret-set",
