@@ -35,6 +35,8 @@ class McpCheckTest {
 
     private static final String TOKEN = "Bearer-Token-0123456789-unique-value";
     private static final String WRONG_TOKEN = "Wrong-Token-9876543210-unique-value";
+    /** How many tools the contract names: 17 write tools (with ledger_whoami), 5 attachment, 1 download, 20 read. */
+    private static final int CONTRACT_SIZE = 43;
 
     @TempDir
     Path tmp;
@@ -71,20 +73,21 @@ class McpCheckTest {
 
             assertThat(result.exitCode()).isZero();
             assertThat(result.failure()).isNull();
-            assertThat(output.info()).contains("40 tools listed").contains("all 40 expected tools").contains(server.url());
+            assertThat(output.info()).contains(CONTRACT_SIZE + " tools listed")
+                    .contains("all " + CONTRACT_SIZE + " expected tools").contains(server.url());
         }
         assertNoSecret(captured, output);
     }
 
     @Test
-    @DisplayName("CLI-010 the list the command expects is the 40 names of the contract")
+    @DisplayName("CLI-010 the list the command expects is the 43 names of the contract")
     void theExpectedListIsTheContract() {
-        assertThat(ToolContract.all()).hasSize(40).doesNotHaveDuplicates();
-        assertThat(ToolContract.WRITE).hasSize(15);
+        assertThat(ToolContract.all()).hasSize(CONTRACT_SIZE).doesNotHaveDuplicates();
+        assertThat(ToolContract.WRITE).hasSize(17);
         assertThat(ToolContract.ATTACHMENT).containsExactly("artifact_begin", "artifact_chunk", "artifact_finish",
                 "artifact_status", "artifact_read");
         assertThat(ToolContract.DOWNLOAD).containsExactly("artifact_download_chunk");
-        assertThat(ToolContract.READ).hasSize(19);
+        assertThat(ToolContract.READ).hasSize(20);
     }
 
     @Test
@@ -97,7 +100,8 @@ class McpCheckTest {
             Outcome result = run(withToken(cli, TOKEN), output, "mcp-check", "--url=" + server.url());
 
             assertThat(result.exitCode()).isZero();
-            assertThat(output.info()).contains("41 tools listed").contains("all 40 expected tools");
+            assertThat(output.info()).contains((CONTRACT_SIZE + 1) + " tools listed")
+                    .contains("all " + CONTRACT_SIZE + " expected tools");
         }
     }
 
@@ -111,7 +115,8 @@ class McpCheckTest {
                     "mcp-check", "--url=" + server.url());
 
             assertThat(result.exitCode()).isZero();
-            assertThat(output.info()).contains("40 tools listed").contains("all 40 expected tools");
+            assertThat(output.info()).contains(CONTRACT_SIZE + " tools listed")
+                    .contains("all " + CONTRACT_SIZE + " expected tools");
         }
     }
 
@@ -140,7 +145,7 @@ class McpCheckTest {
             Outcome result = run(cli, output, "mcp-check", "--url=" + server.url());
 
             assertThat(result.exitCode()).isZero();
-            assertThat(output.info()).contains("40 tools listed");
+            assertThat(output.info()).contains(CONTRACT_SIZE + " tools listed");
         }
         assertNoSecret(captured, output);
     }
