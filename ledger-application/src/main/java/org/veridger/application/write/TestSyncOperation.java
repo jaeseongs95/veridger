@@ -67,10 +67,14 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
     /** The share of the head, in percent, that a revision may remove without a reviewer. */
     public static final int REMOVAL_PERCENT = 10;
 
-    private static final int MAX_FRAMEWORK = 32;
-    private static final int MAX_NAME = 500;
-    private static final int MAX_PATH = 1000;
-    private static final int MAX_TAGS = 1000;
+    /** The most characters of the framework of a case. */
+    public static final int MAX_FRAMEWORK = 32;
+    /** The most characters of the name of a case. */
+    public static final int MAX_NAME = 500;
+    /** The most characters of the source path of a case. */
+    public static final int MAX_PATH = 1000;
+    /** The most characters of the tags of a case, joined with commas. */
+    public static final int MAX_TAGS = 1000;
     private static final int MAX_SOURCE_REF = 200;
 
     private final WriteGate gate;

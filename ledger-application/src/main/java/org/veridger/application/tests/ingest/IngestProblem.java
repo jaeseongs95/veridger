@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application.tests.ingest;
+
+/**
+ * Why a file of test results or a test manifest was refused. A refusal names the problem, the line and at most the name of a
+ * field of the format, never a text of the file: the file is the author's, and an error or a log line must not carry it.
+ */
+public enum IngestProblem {
+    /** The file is larger than {@link IngestLimits#MAX_FILE_BYTES}. */
+    TOO_LARGE,
+    /** The compressed file expands past {@link IngestLimits#MAX_EXPANSION_RATIO} or {@link IngestLimits#MAX_EXPANDED_BYTES}. */
+    EXPANDS_TOO_MUCH,
+    /** The file is neither JUnit XML nor a manifest of format version 1, or its compression is damaged. */
+    UNKNOWN_SYNTAX,
+    /** The XML declares a document type: no DTD and no entity is read. */
+    DOCTYPE,
+    /** The XML is not well formed. */
+    MALFORMED_XML,
+    /** The XML nests deeper than {@link IngestLimits#MAX_XML_DEPTH}. */
+    TOO_DEEP,
+    /** An element has more than {@link IngestLimits#MAX_XML_ATTRIBUTES} attributes. */
+    TOO_MANY_ATTRIBUTES,
+    /** The root element is neither {@code testsuites} nor {@code testsuite}. */
+    NOT_JUNIT,
+    /** The file holds more than {@link IngestLimits#MAX_CASES} cases. */
+    TOO_MANY_CASES,
+    /** The bytes are not UTF-8. */
+    BAD_ENCODING,
+    /** A line is longer than {@link IngestLimits#MAX_LINE_BYTES}. */
+    LINE_TOO_LONG,
+    /** A line is not one JSON object. */
+    BAD_JSON,
+    /** A line nests deeper than {@link IngestLimits#MAX_JSON_DEPTH} or holds a string longer than {@link IngestLimits#MAX_JSON_STRING}. */
+    JSON_LIMIT,
+    /** An object names the same field twice. */
+    DUPLICATE_FIELD,
+    /** A line has no {@code format_version}. */
+    NO_FORMAT_VERSION,
+    /** A line has a {@code format_version} other than 1. */
+    UNKNOWN_FORMAT_VERSION,
+    /** The first line is not the header. */
+    NO_HEADER,
+    /** A second header. */
+    HEADER_TWICE,
+    /** A line of an unknown {@code kind}. */
+    UNKNOWN_KIND,
+    /** A line names a project: the project is given by the call, never by the file. */
+    PROJECT_FIELD,
+    /** A field has a value of the wrong type or out of range. */
+    BAD_FIELD,
+    /** A case key is empty, too long, holds a control character or names a ledger id. */
+    BAD_KEY,
+    /** A key is listed twice. */
+    KEY_TWICE,
+    /** The file could not be read. */
+    UNREADABLE
+}

@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.cli.tests;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.zip.GZIPOutputStream;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.veridger.application.tests.ingest.IngestProblem;
+import org.veridger.cli.CliException;
+import org.veridger.cli.ErrorCode;
+import org.veridger.cli.ExitStatus;
+import org.veridger.cli.support.CliExtension;
+import org.veridger.cli.support.CliExtension.Cli;
+import org.veridger.cli.support.CliExtension.Outcome;
+import org.veridger.cli.support.EnglishMessages;
+import org.veridger.cli.support.RecordingOutput;
+
+/**
+ * {@code tests-convert} on the real wiring of the command line tool: JUnit XML of four reporters in, one file of the Veridger test
+ * manifest v1 out, with no server, no database and no project.
+ */
+@ExtendWith({ CliExtension.class, EnglishMessages.class })
+class TestsConvertCommandTest {
+
+    private static final String SECRET = "s3cr3t-content-marker";
+
+    @TempDir
+    Path tmp;
+
+    private Outcome run(Cli cli, RecordingOutput output, String... args) {
+        return cli.run(tmp.resolve("secrets"), null, output, args);
+    }
+
+    private Path write(String name, String text) throws Exception {
+        Path file = tmp.resolve(name);
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, text, StandardCharsets.UTF_8);
+        return file;
+    }
+
+    @Test
+    @DisplayName("TCM-CLI-01 Surefire, Gradle, jest-junit and pytest XML (one of them gzip, found by a quoted glob) become one manifest file of result lines, header first, with no ledger id and no project")
+    void convertsFourReporters(Cli cli) throws Exception {
+        write("reports/surefire/TEST-org.example.CartTest.xml", """
+                <testsuite name="org.example.CartTest">
+                  <testcase name="addsItem" classname="org.example.CartTest" time="0.012"/>
+                  <testcase name="removesItem" classname="org.example.CartTest" time="0.1">
+                    <flakyFailure message="expected 1 but was 2"><system-out>%s</system-out></flakyFailure>
+                  </testcase>
+                </testsuite>
+                """.formatted(SECRET));
+        write("reports/gradle/TEST-org.example.OrderTest.xml", """
+                <testsuite name="org.example.OrderTest">
+                  <testcase name="places()" classname="org.example.OrderTest" time="0.2">
+                    <failure message="see ACME-I-0001">trace</failure>
+                  </testcase>
+                </testsuite>
+                """);
+        write("reports/jest/junit.xml", """
+                <testsuites><testsuite name="Cart">
+                  <testcase classname="Cart totals" name="Cart totals" time="0.01" file="src/cart.test.ts"/>
+                </testsuite></testsuites>
+                """);
+        ByteArrayOutputStream packed = new ByteArrayOutputStream();
+        try (GZIPOutputStream gzip = new GZIPOutputStream(packed)) {
+            gzip.write("""
+                    <testsuites><testsuite name="pytest">
+                      <testcase classname="tests.test_cart" name="test_skip"><skipped message="no db"/></testcase>
+                    </testsuite></testsuites>
+                    """.getBytes(StandardCharsets.UTF_8));
+        }
+        Files.write(tmp.resolve("reports/pytest.xml.gz"), packed.toByteArray());
+        Path out = tmp.resolve("results.ndjson");
+
+        RecordingOutput output = new RecordingOutput();
+        Outcome outcome = run(cli, output, "tests-convert", tmp.resolve("reports") + "/**/*.xml",
+                tmp.resolve("reports/pytest.xml.gz").toString(), "--out=" + out);
+
+        assertThat(outcome.exitCode()).isZero();
+        List<String> lines = Files.readAllLines(out, StandardCharsets.UTF_8);
+        assertThat(lines).hasSize(6);
+        assertThat(lines.getFirst()).startsWith("{\"format_version\":1,\"kind\":\"header\",\"tool\":\"ledger-cli tests-convert\"");
+        assertThat(lines.subList(1, 6)).containsExactlyInAnyOrder(
+                "{\"format_version\":1,\"kind\":\"result\",\"key\":\"org.example.OrderTest.places()\",\"outcome\":\"FAIL\",\"duration_ms\":200,\"message\":\"see [id]\"}",
+                "{\"format_version\":1,\"kind\":\"result\",\"key\":\"Cart totals\",\"outcome\":\"PASS\",\"duration_ms\":10}",
+                "{\"format_version\":1,\"kind\":\"result\",\"key\":\"org.example.CartTest.addsItem\",\"outcome\":\"PASS\",\"duration_ms\":12}",
+                "{\"format_version\":1,\"kind\":\"result\",\"key\":\"org.example.CartTest.removesItem\",\"outcome\":\"PASS\",\"flaky\":true,\"attempts\":2,\"duration_ms\":100,\"message\":\"expected 1 but was 2\"}",
+                "{\"format_version\":1,\"kind\":\"result\",\"key\":\"tests.test_cart.test_skip\",\"outcome\":\"SKIP\",\"message\":\"no db\"}");
+        String written = Files.readString(out);
+        assertThat(written).doesNotContain(SECRET, "ACME", "project");
+        assertThat(output.info()).contains("\"files\":4", "\"cases\":5", "\"pass\":3", "\"fail\":1", "\"skip\":1", "\"flaky\":1");
+    }
+
+    @Test
+    @DisplayName("TCM-CLI-02 --manifest writes case lines with the framework and the source path; without --out nothing is written and the first keys are previewed")
+    void manifestAndPreview(Cli cli) throws Exception {
+        Path xml = write("junit.xml", """
+                <testsuites><testsuite name="Cart">
+                  <testcase classname="Cart totals" name="Cart totals" file="src/cart.test.ts"/>
+                </testsuite></testsuites>
+                """);
+        Path out = tmp.resolve("manifest.ndjson");
+        assertThat(run(cli, new RecordingOutput(), "tests-convert", xml.toString(), "--manifest", "--framework=jest",
+                "--out=" + out).exitCode()).isZero();
+        assertThat(Files.readAllLines(out, StandardCharsets.UTF_8).get(1)).isEqualTo(
+                "{\"format_version\":1,\"kind\":\"case\",\"key\":\"Cart totals\",\"framework\":\"jest\",\"name\":\"Cart totals\",\"path\":\"src/cart.test.ts\"}");
+
+        RecordingOutput preview = new RecordingOutput();
+        try (var before = Files.list(tmp)) {
+            long files = before.count();
+            assertThat(run(cli, preview, "tests-convert", xml.toString()).exitCode()).isZero();
+            try (var after = Files.list(tmp)) {
+                assertThat(after.count()).isEqualTo(files);
+            }
+        }
+        assertThat(preview.info()).contains("\"firstKeys\":[\"Cart totals\"]").doesNotContain("\"out\"");
+    }
+
+    @Test
+    @DisplayName("TCM-CLI-03 a refused file names the problem and the line, never its text, and leaves no output; an existing output, no match and a bad framework are usage errors")
+    void refusals(Cli cli) throws Exception {
+        Path xxe = write("xxe.xml", """
+                <?xml version="1.0"?>
+                <!DOCTYPE testsuite [<!ENTITY x SYSTEM "file:///etc/passwd">]>
+                <testsuite><testcase name="%s &x;"/></testsuite>
+                """.formatted(SECRET));
+        Path out = tmp.resolve("out.ndjson");
+        Outcome refused = run(cli, new RecordingOutput(), "tests-convert", xxe.toString(), "--out=" + out);
+        assertThat(refused.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
+        assertThat(refused.failure()).isInstanceOfSatisfying(CliException.class, e -> {
+            assertThat(e.code()).isEqualTo(ErrorCode.TESTS_FILE_INVALID);
+            assertThat(e.arguments().get(1)).contains("document type");
+            assertThat(String.join(" ", e.arguments())).doesNotContain(SECRET, "passwd");
+        });
+        assertThat(out).doesNotExist();
+        try (var left = Files.list(tmp)) {
+            assertThat(left.map(p -> p.getFileName().toString())).noneMatch(name -> name.endsWith(".part"));
+        }
+
+        Path manifest = write("m.ndjson", "{\"format_version\":1,\"kind\":\"header\"}\n");
+        assertThat(run(cli, new RecordingOutput(), "tests-convert", manifest.toString()).failure())
+                .isInstanceOfSatisfying(CliException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_FILE_INVALID));
+
+        Path good = write("good.xml", "<testsuite><testcase name=\"t\"/></testsuite>");
+        Path existing = write("existing.ndjson", "keep");
+        assertThat(run(cli, new RecordingOutput(), "tests-convert", good.toString(), "--out=" + existing).failure())
+                .isInstanceOfSatisfying(CliException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
+        assertThat(Files.readString(existing)).isEqualTo("keep");
+        assertThat(run(cli, new RecordingOutput(), "tests-convert", tmp.resolve("none") + "/*.xml").failure())
+                .isInstanceOfSatisfying(CliException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES));
+        assertThat(run(cli, new RecordingOutput(), "tests-convert", good.toString(), "--framework=../x").exitCode())
+                .isEqualTo(ExitStatus.USAGE.code());
+        assertThat(run(cli, new RecordingOutput(), "tests-convert").exitCode()).isEqualTo(ExitStatus.USAGE.code());
+    }
+
+    @Test
+    @DisplayName("TCM-CLI-04 every problem of a refused test file has a text in the default and the Korean bundle")
+    void everyProblemHasAText() throws Exception {
+        for (String bundle : List.of("messages.properties", "messages_ko.properties")) {
+            java.util.Properties texts = new java.util.Properties();
+            try (var in = new java.io.InputStreamReader(
+                    new org.springframework.core.io.ClassPathResource(bundle).getInputStream(), StandardCharsets.UTF_8)) {
+                texts.load(in);
+            }
+            for (IngestProblem problem : IngestProblem.values()) {
+                assertThat(texts.getProperty("tests.problem." + problem.name())).as("%s in %s", problem, bundle).isNotBlank();
+            }
+            assertThat(texts.getProperty("tests.problem.NOT_XML")).isNotBlank();
+        }
+    }
+}
