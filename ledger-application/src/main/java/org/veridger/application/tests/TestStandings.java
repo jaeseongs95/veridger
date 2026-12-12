@@ -2,29 +2,36 @@
 
 package org.veridger.application.tests;
 
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.veridger.database.repository.TestPlanRepository;
 import org.veridger.database.repository.TestRunRepository;
+import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.rule.TestStanding;
+import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.rule.TestTally;
 import org.springframework.stereotype.Component;
 
 /**
  * Where each case of the head revision of the plan of a milestone stands: met, unmet or not run, from the states that count for
  * the head ({@link TestRunRepository#countedStates}). A case that its source turned off is not a member that has to pass: it is
- * left out of the standings. Runs inside the transaction of its caller.
+ * left out of the standings, and a case with a waiver that a reviewer approved for the milestone counts as waived unless it is
+ * met. Runs inside the transaction of its caller.
  */
 @Component
 public class TestStandings {
 
     private final TestPlanRepository plans;
     private final TestRunRepository runs;
+    private final TestWaiverRepository waivers;
 
-    public TestStandings(TestPlanRepository plans, TestRunRepository runs) {
+    public TestStandings(TestPlanRepository plans, TestRunRepository runs, TestWaiverRepository waivers) {
         this.plans = plans;
         this.runs = runs;
+        this.waivers = waivers;
     }
 
     /**
@@ -47,13 +54,17 @@ public class TestStandings {
         Map<String, Integer> window = flakyPasses.isEmpty() ? Map.of()
                 : runs.flakyInWindow(head.projectId(), head.milestoneId(), head.headRevId(), head.headSeq(), flakyPasses,
                         TestStanding.UNSTABLE_WINDOW);
+        Set<String> waived = new HashSet<>();
+        waivers.ofMilestone(head.projectId(), head.milestoneId(), List.of(TestWaiverState.APPROVED))
+                .forEach(w -> waived.add(w.caseId()));
         for (TestPlanRepository.Member member : plans.members(head.headRevId()).values()) {
             if (member.disabled()) {
                 continue;
             }
             TestRunRepository.CaseState state = states.get(member.caseId());
-            out.put(member.caseId(), state == null ? TestStanding.of(null, false, 0, false)
-                    : TestStanding.of(state.outcome(), state.flaky(), window.getOrDefault(member.caseId(), 0), false));
+            boolean isWaived = waived.contains(member.caseId());
+            out.put(member.caseId(), state == null ? TestStanding.of(null, false, 0, isWaived)
+                    : TestStanding.of(state.outcome(), state.flaky(), window.getOrDefault(member.caseId(), 0), isWaived));
         }
         return out;
     }

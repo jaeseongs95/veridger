@@ -188,6 +188,9 @@ class BatchLockPlanner {
                 discoverMilestoneItems(project, m, issueIds, specIds, taskIds);
             });
             case BatchOpInput.RecordVerification v -> discoverVerification(v, projectIds, issueIds, specIds, taskIds);
+            // a test scope or waiver writes under the row of its project, as the operation pins it
+            case BatchOpInput.TestScope t -> projectId(t.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
+            case BatchOpInput.TestWaiver w -> projectId(w.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
         }
     }
 
@@ -412,6 +415,10 @@ class BatchLockPlanner {
                         .ifPresent(p -> targets.addAll(MilestoneLinks.from(m).targets(p, m)));
                 case BatchOpInput.RecordVerification v -> projectId(v.projectId())
                         .ifPresent(p -> targets.add(new Target(p, Scope.VERIFICATION_REC)));
+                case BatchOpInput.TestScope t -> projectId(t.projectId())
+                        .ifPresent(p -> targets.add(new Target(p, Scope.TEST_SCOPE)));
+                case BatchOpInput.TestWaiver w -> projectId(w.projectId())
+                        .ifPresent(p -> targets.add(new Target(p, Scope.TEST_SCOPE)));
             }
         }
         return targets;

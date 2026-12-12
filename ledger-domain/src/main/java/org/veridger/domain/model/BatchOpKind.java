@@ -27,7 +27,11 @@ public enum BatchOpKind implements Token {
                     "unlink_items")),
     RECORD_VERIFICATION("record_verification",
             Set.of("project_id", "targets", "method_summary", "items", "result", "reason"),
-            Set.of("performed_at", "environment", "attachment_ids"));
+            Set.of("performed_at", "environment", "attachment_ids")),
+    TEST_SCOPE("test_scope", Set.of("project_id", "entity", "id", "action"),
+            Set.of("milestone_id", "milestone", "mode", "kind", "pattern", "selector_no", "reason")),
+    TEST_WAIVER("test_waiver", Set.of("project_id", "action"),
+            Set.of("milestone_id", "milestone", "case_id", "key", "kind", "waiver_id", "expected_version", "reason"));
 
     /** The most operations one batch holds (a batch has 1 to this many). */
     public static final int MAX_OPS_PER_BATCH = 200;

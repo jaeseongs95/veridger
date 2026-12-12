@@ -15,7 +15,11 @@ public enum TestView implements Token {
     DIFF("diff"),
     RUNS("runs"),
     RUN("run"),
-    GAPS("gaps");
+    GAPS("gaps"),
+    /** The selectors of the test scope of an issue or a task ({@code id}) and where the cases of the scope stand. */
+    SCOPE("scope"),
+    /** The waivers of cases of a milestone that are asked for or approved. */
+    WAIVERS("waivers");
 
     private final String token;
 

@@ -65,7 +65,28 @@ public final class TestOutputs {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Gap(@JsonProperty("case_id") String caseId, @JsonProperty("key") String key,
-            @JsonProperty("standing") String standing) {
+            @JsonProperty("standing") String standing, @JsonProperty("waiver_id") String waiverId,
+            @JsonProperty("waiver_state") String waiverState) {
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Selector(@JsonProperty("selector_no") int selectorNo, @JsonProperty("mode") String mode,
+            @JsonProperty("kind") String kind, @JsonProperty("pattern") String pattern,
+            @JsonProperty("created_by") String createdBy, @JsonProperty("created_at") Instant createdAt) {
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Scope(@JsonProperty("entity") String entity, @JsonProperty("id") String id,
+            @JsonProperty("milestone_id") String milestoneId, @JsonProperty("selectors") List<Selector> selectors) {
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Waiver(@JsonProperty("id") String id, @JsonProperty("case_id") String caseId,
+            @JsonProperty("key") String key, @JsonProperty("kind") String kind, @JsonProperty("state") String state,
+            @JsonProperty("reason") String reason, @JsonProperty("plan_revision_id") String planRevisionId,
+            @JsonProperty("requested_by") String requestedBy, @JsonProperty("requested_at") Instant requestedAt,
+            @JsonProperty("decided_by") String decidedBy, @JsonProperty("decided_at") Instant decidedAt,
+            @JsonProperty("decide_reason") String decideReason, @JsonProperty("version") long version) {
     }
 
     /** The answer of {@code ledger_tests}: the rows of the view asked for, with the cursor of the next page. */
@@ -75,7 +96,8 @@ public final class TestOutputs {
             @JsonProperty("tally") Tally tally, @JsonProperty("revision") Revision revision, @JsonProperty("run") Run run,
             @JsonProperty("cases") List<Case> cases, @JsonProperty("diffs") List<Diff> diffs,
             @JsonProperty("runs") List<Run> runs, @JsonProperty("results") List<Result> results,
-            @JsonProperty("gaps") List<Gap> gaps, @JsonProperty("truncated") boolean truncated,
+            @JsonProperty("gaps") List<Gap> gaps, @JsonProperty("scope") Scope scope,
+            @JsonProperty("waivers") List<Waiver> waivers, @JsonProperty("truncated") boolean truncated,
             @JsonProperty("next_cursor") String nextCursor) {
     }
 
@@ -87,7 +109,14 @@ public final class TestOutputs {
                 v.runs() == null ? null : v.runs().stream().map(TestOutputs::run).toList(),
                 v.results() == null ? null : v.results().stream().map(r -> new Result(r.caseId(), r.key(), r.outcome(),
                         r.flaky(), r.attempts(), r.durationMs(), r.message())).toList(),
-                v.gaps() == null ? null : v.gaps().stream().map(g -> new Gap(g.caseId(), g.key(), g.standing())).toList(),
+                v.gaps() == null ? null : v.gaps().stream().map(g -> new Gap(g.caseId(), g.key(), g.standing(),
+                        g.waiverId(), g.waiverState())).toList(),
+                v.scope() == null ? null : new Scope(v.scope().entity(), v.scope().id(), v.scope().milestoneId(),
+                        v.scope().selectors().stream().map(s -> new Selector(s.selectorNo(), s.mode(), s.kind(),
+                                s.pattern(), s.createdBy(), s.createdAt())).toList()),
+                v.waivers() == null ? null : v.waivers().stream().map(w -> new Waiver(w.id(), w.caseId(), w.key(),
+                        w.kind(), w.state(), w.reason(), w.planRevisionId(), w.requestedBy(), w.requestedAt(),
+                        w.decidedBy(), w.decidedAt(), w.decideReason(), w.version())).toList(),
                 v.truncated(), v.nextCursor());
     }
 

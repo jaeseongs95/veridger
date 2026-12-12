@@ -60,6 +60,16 @@ final class BatchDigest {
                     .text("attachment_id", c.attachmentId());
             case BatchOpInput.Milestone m -> milestonePayload(m);
             case BatchOpInput.RecordVerification v -> verificationPayload(v);
+            case BatchOpInput.TestScope t -> CanonicalPayload.Fields.empty().text("op", "test_scope")
+                    .text("project_id", t.projectId()).text("entity", t.entity()).text("id", t.id())
+                    .text("action", t.action()).text("milestone_id", t.milestoneId()).text("milestone", t.milestone())
+                    .text("mode", t.mode()).text("kind", t.kind()).text("pattern", t.pattern())
+                    .text("selector_no", text(t.selectorNo())).text("reason", t.reason());
+            case BatchOpInput.TestWaiver w -> CanonicalPayload.Fields.empty().text("op", "test_waiver")
+                    .text("project_id", w.projectId()).text("action", w.action()).text("milestone_id", w.milestoneId())
+                    .text("milestone", w.milestone()).text("case_id", w.caseId()).text("key", w.key())
+                    .text("kind", w.kind()).text("waiver_id", w.waiverId())
+                    .text("expected_version", text(w.expectedVersion())).text("reason", w.reason());
         };
     }
 

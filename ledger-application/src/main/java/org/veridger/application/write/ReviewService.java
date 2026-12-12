@@ -17,13 +17,19 @@ public class ReviewService {
 
     private final TransitionOperation transition;
     private final CorrectOperation correct;
+    private final TestReviewOperation tests;
 
-    public ReviewService(TransitionOperation transition, CorrectOperation correct) {
+    public ReviewService(TransitionOperation transition, CorrectOperation correct, TestReviewOperation tests) {
         this.transition = transition;
         this.correct = correct;
+        this.tests = tests;
     }
 
+    /** A verdict on a record, or a decision on a held revision of a plan of test cases or on a waiver of a case. */
     public TransitionResult review(String actor, TransitionCommand command) {
+        if (TestReviewOperation.handles(command.entity())) {
+            return tests.run(actor, Channel.REVIEWER, command);
+        }
         return transition.run(actor, Channel.REVIEWER, command);
     }
 

@@ -61,8 +61,9 @@ class ToolsListPayloadBudgetTest {
         // Guard the measured reduction for the 34-tool cohort (>= 20% below 13.1.1's 188,749 chars) and the 43-tool ceiling.
         assertThat(cohortChars).as("34-tool cohort chars (%s vs 13.1.1 %s)", cohortChars, PRE_OPTIMIZATION_34_TOOL_CHARS)
                 .isLessThanOrEqualTo(151_000);
-        // 15.1.0 raised the ceiling from 185,000 for the three test case tools (188,648 measured with them).
-        assertThat(allChars).as("43-tool full catalog chars").isLessThanOrEqualTo(192_000);
+        // 15.1.0 raised the ceiling from 185,000 for the three test case tools (188,648 measured with them), then from
+        // 192,000 for the test scope and waiver ops of ledger_batch and the test decisions of ledger_review (192,004).
+        assertThat(allChars).as("43-tool full catalog chars").isLessThanOrEqualTo(194_000);
     }
 
     @Test

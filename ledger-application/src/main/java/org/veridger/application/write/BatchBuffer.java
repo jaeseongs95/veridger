@@ -308,6 +308,12 @@ final class BatchBuffer {
             // the test case writes are no operations of a batch
             case WriteResult.TestSyncResult r -> r;
             case WriteResult.TestResultsResult r -> r;
+            case WriteResult.TestScopeResult r -> new WriteResult.TestScopeResult(r.status(), r.projectId(), r.entity(),
+                    r.id(), r.milestoneId(), r.action(), r.selectorNo(), r.members(), r.left(),
+                    resolve(r.historyId(), historyIds), r.author(), r.login());
+            case WriteResult.TestWaiverResult r -> new WriteResult.TestWaiverResult(r.status(), r.projectId(),
+                    r.milestoneId(), r.waiverId(), r.caseId(), r.state(), r.version(), resolve(r.historyId(), historyIds),
+                    r.author(), r.login());
             case WriteResult.RecordVerificationResult r -> new WriteResult.RecordVerificationResult(r.status(), r.id(),
                     r.projectId(), r.result(), r.targets(), resolve(r.historyId(), historyIds), r.author(), r.login());
         };
