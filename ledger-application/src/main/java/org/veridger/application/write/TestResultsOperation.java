@@ -276,14 +276,19 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
                         TestTally tally = TestTally.of(standings.of(project.value(), milestone.id()).values());
                         return result(ctx, project, milestone, run, true, tally, null, upload(file.orElseThrow()));
                     }
-                    case FAILED_IMPORT, ABANDONED -> reopened = run;
+                    case FAILED_IMPORT, ABANDONED -> {
+                        // shards and results are written once and kept: a run that holds some spends its run key
+                        if (runs.shards(run.id()) > 0) {
+                            throw ValidationException.invalid("run_key", ValidationReason.TEST_RUN_KEY_REUSED, run.id());
+                        }
+                        reopened = run;
+                    }
                 }
             }
         }
         requireRoom(project.value(), ctx.author().value(), upload.size());
         TestRunRepository.Run open;
         if (reopened != null) {
-            runs.clearUnpublished(reopened);
             if (!runs.reopen(reopened, head.headRevId(), params, environment)) {
                 throw new IllegalStateException("the run changed under its project lock: " + reopened.id());
             }

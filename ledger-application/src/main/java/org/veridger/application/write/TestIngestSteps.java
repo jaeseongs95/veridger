@@ -238,30 +238,27 @@ class TestIngestSteps {
     }
 
     /**
-     * Makes the shards the run holds fit the shards about to be written: when a shard that is there differs from the planned one
-     * of its number (other rows, or another count), or has a number the plan does not have, every shard and result of the run is
-     * deleted, so the shards are written again from the first. A call that goes on where an earlier one stopped keeps what it wrote.
+     * Whether the shards the run holds fit the shards about to be written: each shard that is there is the planned one of its
+     * number (the same rows, the same count). A call that goes on where an earlier one stopped keeps what it wrote. Shards and
+     * results are written once and never deleted, so a run whose shards were written another way (another size of a shard,
+     * another reader) cannot be completed: the caller gives it up with {@link #giveUp}.
      */
-    public void prepareShards(Start start, List<TestRunRepository.Shard> planned) {
+    @Transactional(readOnly = true)
+    public boolean shardsFit(Start start, List<TestRunRepository.Shard> planned) {
         String runId = start.run().id();
-        rows.pinProject(ProjectId.of(start.run().projectId()));
         TestRunRepository.Run run = writableRun(runId);
         if (run.state() == TestRunState.SEALED) {
-            return;
+            return true;
         }
         Map<Integer, TestRunRepository.Shard> byNo = new HashMap<>();
         planned.forEach(p -> byNo.put(p.shardNo(), p));
-        for (TestRunRepository.Shard there : runs.shardsOf(runId)) {
-            if (!Objects.equals(byNo.get(there.shardNo()), there)) {
-                runs.clearUnpublished(run);
-                return;
-            }
-        }
+        return runs.shardsOf(runId).stream().allMatch(there -> Objects.equals(byNo.get(there.shardNo()), there));
     }
 
     /**
      * Writes shard {@code shardNo} of the run, unless the same shard was written already. A shard of that number with other rows
-     * means another call wrote the run another way meanwhile: it is refused, and a new call starts the shards again.
+     * means another call wrote the run another way meanwhile: it is refused, and a new call gives the run up
+     * ({@link #shardsFit}).
      */
     public void writeShard(Start start, TestRunRepository.Shard planned, List<TestRunRepository.Result> shard) {
         String runId = start.run().id();
@@ -312,16 +309,27 @@ class TestIngestSteps {
         end(start, TestRunState.FAILED_IMPORT, line > 0 ? line : null, problem.name());
     }
 
-    /** The plan moved on since the run began: the run is given up and the file failed, so a new run key starts again. */
+    /**
+     * The plan moved on since the run began: the run is given up and the file failed. The run key begins again on the new head
+     * while the run holds no shard; nothing is written before the plan is checked, so a run given up here holds none unless an
+     * earlier call of the same file wrote some.
+     */
     public void abandon(Start start) {
         end(start, TestRunState.ABANDONED, null, ValidationReason.TEST_RUN_STALE.name());
+    }
+
+    /**
+     * The shards of the run were written another way ({@link #shardsFit}): the run is given up and the file failed. Its shards
+     * and results stay, as every shard and result does, so its run key is spent and a new run key starts again.
+     */
+    public void giveUp(Start start) {
+        end(start, TestRunState.ABANDONED, null, ConflictCode.CONCURRENT_MODIFICATION.name());
     }
 
     private void end(Start start, TestRunState state, Long line, String problem) {
         rows.pinProject(ProjectId.of(start.run().projectId()));
         TestRunRepository.Run run = runs.run(start.run().id()).orElseThrow();
         if (run.state() == TestRunState.OPEN && runs.move(run, state, run.expectedShards())) {
-            runs.clearUnpublished(run);
             ingests.markFailed(start.file().id(), IngestLimits.PARSER_VERSION, now().plus(limits.retention()), line,
                     problem);
         }
@@ -349,11 +357,7 @@ class TestIngestSteps {
         if (file.state() == TestIngestState.STAGED) {
             if (file.runId() != null) {
                 runs.run(file.runId()).filter(r -> r.state() == TestRunState.OPEN || r.state() == TestRunState.SEALED)
-                        .ifPresent(run -> {
-                            if (runs.move(run, TestRunState.ABANDONED, run.expectedShards())) {
-                                runs.clearUnpublished(run);
-                            }
-                        });
+                        .ifPresent(run -> runs.move(run, TestRunState.ABANDONED, run.expectedShards()));
             }
             ingests.markFailed(id, IngestLimits.PARSER_VERSION, now, null, ABANDONED);
         }

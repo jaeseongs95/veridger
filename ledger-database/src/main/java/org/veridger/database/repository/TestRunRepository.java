@@ -277,25 +277,18 @@ public class TestRunRepository {
 
     /**
      * Opens again a run whose file was refused or that was given up, bound to the head revision of now and the new digest of its
-     * parameters; false when the run changed meanwhile. Its results and shards are deleted first ({@link #clearUnpublished}).
+     * parameters; false when the run changed meanwhile or holds a shard. Shards and results are written once and never deleted,
+     * so only a run that holds none opens again.
      */
     public boolean reopen(Run read, String planRevId, String paramsSha256, String environment) {
         if (read.state() != TestRunState.FAILED_IMPORT && read.state() != TestRunState.ABANDONED) {
             throw new IllegalArgumentException("only a refused or abandoned run opens again: " + read.id());
         }
         return jdbc.sql("UPDATE test_run SET state = 'OPEN', plan_rev_id = :rev, params_sha256 = :params, "
-                + "environment = :environment, expected_shards = 1, version = version + 1 WHERE id = :id AND version = :version")
+                + "environment = :environment, expected_shards = 1, version = version + 1 WHERE id = :id AND version = :version "
+                + "AND NOT EXISTS (SELECT 1 FROM test_run_shard s WHERE s.run_id = :id)")
                 .param("rev", planRevId).param("params", paramsSha256).param("environment", environment, Types.VARCHAR)
                 .param("id", read.id()).param("version", read.version()).update() == 1;
-    }
-
-    /** Deletes the results and shards of a run that was never published, so its run key can begin again. */
-    public void clearUnpublished(Run read) {
-        if (read.state() == TestRunState.PUBLISHED) {
-            throw new IllegalArgumentException("a published run keeps its results: " + read.id());
-        }
-        jdbc.sql("DELETE FROM test_result WHERE run_id = :run").param("run", read.id()).update();
-        jdbc.sql("DELETE FROM test_run_shard WHERE run_id = :run").param("run", read.id()).update();
     }
 
     /**

@@ -28,6 +28,8 @@ import org.veridger.application.write.TestIngestSteps.Start;
 import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestRunRepository;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.TestIngestFormat;
@@ -134,8 +136,9 @@ public class TestIngestService {
     }
 
     /**
-     * Writes the results in shards, each in a transaction of its own, then seals the run. The shards are planned first, so shards
-     * that an earlier call wrote another way (another size of a shard, another reader) are deleted before any is written.
+     * Writes the results in shards, each in a transaction of its own, then seals the run. The shards are planned first: shards
+     * that an earlier call wrote another way (another size of a shard, another reader) are never deleted, so the run is given up
+     * and the call refused, and a new run key starts again.
      */
     private void write(Start start, List<TestRunRepository.Result> results) {
         int size = limits.shardRows();
@@ -151,7 +154,10 @@ public class TestIngestService {
             shards.add(shard);
             planned.add(new TestRunRepository.Shard(no, digest(shard), shard.size()));
         }
-        steps.prepareShards(start, planned);
+        if (!steps.shardsFit(start, planned)) {
+            steps.giveUp(start);
+            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("test_run", start.run().id()));
+        }
         for (int i = 0; i < count; i++) {
             steps.writeShard(start, planned.get(i), shards.get(i));
         }
