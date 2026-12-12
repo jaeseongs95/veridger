@@ -73,8 +73,9 @@ public class TestStandings {
                 : runs.flakyInWindow(head.projectId(), head.milestoneId(), head.headRevId(), head.headSeq(), flakyPasses,
                         TestStanding.UNSTABLE_WINDOW);
         Set<String> waived = new HashSet<>();
-        waivers.ofMilestone(head.projectId(), head.milestoneId(), List.of(TestWaiverState.APPROVED))
-                .forEach(w -> waived.add(w.caseId()));
+        // a waiver counts for the revision it was approved on only, so one of an earlier head never meets a case of this one
+        waivers.ofMilestone(head.projectId(), head.milestoneId(), List.of(TestWaiverState.APPROVED)).stream()
+                .filter(w -> head.headRevId().equals(w.planRevId())).forEach(w -> waived.add(w.caseId()));
         for (TestPlanRepository.Member member : plans.members(head.headRevId()).values()) {
             if (member.disabled()) {
                 continue;

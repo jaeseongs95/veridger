@@ -217,7 +217,8 @@ revision of the plan of its milestone: passed, or waived by a reviewer, by resul
 Otherwise the completion is refused with `TESTS_INCOMPLETE`. Give `tests_waived_reason` to complete anyway: the reason is
 kept with the counts it was decided on and the plan revision. The two gates are separate, so a completion may need both
 reasons. A waiver reason does not meet the cases: a milestone whose published plan has a case that is neither met nor waived
-by a reviewer stays `BLOCKED` and is not closed.
+by a reviewer stays `BLOCKED` and is not closed. A waiver holds for the plan revision it was asked on only: when a new
+revision of the plan is published the waiver ends (`EXPIRED`), and the case has to pass or be waived again.
 
 ## Project permissions
 

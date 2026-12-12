@@ -31,12 +31,15 @@ import org.veridger.application.write.WriteResult.TestScopeResult;
 import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.application.write.WriteResult.TestWaiverResult;
 import org.veridger.application.write.WriteResult.TransitionResult;
+import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ProjectAttrInput;
+import org.veridger.domain.rule.TestWaiverKind;
+import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.testing.TestOwners;
 
 /**
@@ -250,5 +253,62 @@ class TestScopeReviewTest {
                 .isEqualTo("REJECTED");
         assertThat(view(s, "waivers", null).waivers()).extracting(TestReadService.WaiverRow::state)
                 .containsExactly("APPROVED");
+    }
+
+    @Test
+    @DisplayName("TCM-APP-09: a waiver holds for the plan revision it was asked on: the same plan synced again keeps it, a new revision ends it (EXPIRED) so the failing case is unmet again, a waiver asked on an earlier revision is not approved (TEST_WAIVER_STALE), and an approved waiver of an earlier revision never counts")
+    void aWaiverHoldsForItsRevisionOnly(Scenario s) {
+        enable(s);
+        List<CaseInput> three = List.of(tc("a::one"), tc("a::two"), tc("a::three"));
+        String first = sync(s, three).revisionId();
+        pass(s, "a::one", "a::three");
+        TestWaiverResult asked = waiver(s, request(s, "a::two", "FAIL"));
+        review(s, Scenario.REVIEWER, "test_waiver", asked.waiverId(), asked.version(), "APPROVED");
+        assertThat(view(s, "revision", null).tally().waived()).isEqualTo(1);
+
+        // the same manifest again is the same revision: the waiver stays
+        assertThat(sync(s, three).revisionId()).isEqualTo(first);
+        assertThat(view(s, "waivers", null).waivers()).extracting(TestReadService.WaiverRow::state)
+                .containsExactly("APPROVED");
+
+        List<CaseInput> four = new ArrayList<>(three);
+        four.add(tc("a::four"));
+        String second = sync(s, four).revisionId();
+        assertThat(second).isNotEqualTo(first);
+        pass(s, "a::one", "a::three", "a::four");
+        assertThat(view(s, "waivers", null).waivers()).isEmpty();
+        assertThat(s.count("SELECT count(*) FROM test_case_waiver WHERE id = ? AND state = 'EXPIRED' "
+                + "AND decide_reason = 'the plan has a new revision'", asked.waiverId())).isEqualTo(1);
+        var tally = view(s, "revision", null).tally();
+        assertThat(tally.members()).isEqualTo(4);
+        assertThat(tally.met()).isEqualTo(3);
+        assertThat(tally.waived()).isZero();
+        assertThat(view(s, "gaps", null).gaps()).extracting(TestReadService.GapRow::key).containsExactly("a::two");
+
+        // rows left on the earlier revision (as a race could leave them) are neither approved nor counted
+        String milestoneId = view(s, "revision", null).milestoneId();
+        String caseId = view(s, "gaps", null).gaps().get(0).caseId();
+        TestWaiverRepository waivers = s.bean(TestWaiverRepository.class);
+        String stale = UUID.randomUUID().toString();
+        waivers.insert(new TestWaiverRepository.Waiver(stale, s.projectId(), milestoneId, caseId, first, TestWaiverKind.FAIL,
+                "known failure", TestWaiverState.REQUESTED, Scenario.AUTHOR, java.time.Instant.now(), null, null, null, 0));
+        var refused = Expect.failure(() -> review(s, Scenario.REVIEWER, "test_waiver", stale, 0, "APPROVED"),
+                ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(refused).reason()).isEqualTo(ValidationReason.TEST_WAIVER_STALE);
+        assertThat(review(s, Scenario.REVIEWER, "test_waiver", stale, 0, "REJECTED").to()).isEqualTo("REJECTED");
+        waivers.insert(new TestWaiverRepository.Waiver(UUID.randomUUID().toString(), s.projectId(), milestoneId, caseId,
+                first, TestWaiverKind.FAIL, "known failure", TestWaiverState.APPROVED, Scenario.AUTHOR,
+                java.time.Instant.now(), null, null, null, 0));
+        pass(s, "a::one");
+        assertThat(view(s, "revision", null).tally().waived()).isZero();
+
+        // the next revision ends that row too; asked again there, a waiver is approved and counts
+        four.add(tc("a::five"));
+        sync(s, four);
+        assertThat(view(s, "waivers", null).waivers()).isEmpty();
+        TestWaiverResult again = waiver(s, new BatchOpInput.TestWaiver(s.projectId(), "request", null, MILESTONE, null,
+                "a::two", "FAIL", null, null, "known failure on the build machine"));
+        review(s, Scenario.REVIEWER, "test_waiver", again.waiverId(), again.version(), "APPROVED");
+        assertThat(view(s, "revision", null).tally().waived()).isEqualTo(1);
     }
 }
