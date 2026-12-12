@@ -17,3 +17,24 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter")
     testImplementation("org.springframework:spring-tx")
 }
+
+tasks.named<Test>("test") {
+    inputs.files(rootProject.fileTree(rootProject.layout.projectDirectory) {
+        include(
+            "build.gradle.kts",
+            "settings.gradle.kts",
+            "gradle/libs.versions.toml",
+            "*/build.gradle.kts",
+            "*/src/**/*.java",
+            "*/src/**/*.sql",
+            "*/src/**/*.html",
+            "*/src/**/*.js",
+            "*/src/**/*.css",
+            "*/src/**/*.properties",
+            "deploy/**",
+            ".github/**",
+            "docs/**",
+        )
+        exclude("**/build/**", "**/.gradle/**")
+    }).withPropertyName("repoWideArchInputs").withPathSensitivity(PathSensitivity.RELATIVE)
+}

@@ -80,7 +80,7 @@ is refused with an error that names both versions and tells you what to update.
 | Remote MCP clients with OAuth, and any MCP client that only reads | no Veridger version is sent and none is required | never refused for their version |
 
 Remote MCP clients and plain MCP clients are not Veridger software: they speak MCP and read the tools of the server when they connect.
-Their contract is the list of tools that they fetch, whose descriptions start with the version of the server (`[Veridger <version>]`, for example `[Veridger 15.0.3]`), so a
+Their contract is the list of tools that they fetch, whose descriptions start with the version of the server (`[Veridger <version>]`, for example `[Veridger 15.0.4]`), so a
 client always works with the tools of the server it is connected to. A client that has kept the definitions of another version sees a
 different version in the descriptions and connects again. They are therefore never refused for a version, and an upgrade of the server
 does not lock them out. A write still needs a client hook (see [Agent integration](client-hooks.md)), and that hook is checked.
@@ -122,3 +122,5 @@ that gets security fixes is listed in [the security policy](../SECURITY.md#suppo
 | Client PC | Linux, macOS and Windows | The client hook and `ledger-cli` run on the client PC with Java 25; the hook installers cover the three systems (a systemd user service, a launchd agent, a Scheduled Task). |
 
 See [Installation and configuration](installation.md#installation) for the steps on each platform.
+
+> **Note on `VARCHAR(4096)` columns (Oracle and Db2):** Schemas that widen `oauth_auth_code.client_state` to `VARCHAR(4096)` require `MAX_STRING_SIZE=EXTENDED` on Oracle Database (default standard limit is 4000 bytes) and a tablespace with at least an `8K` page size on IBM Db2.

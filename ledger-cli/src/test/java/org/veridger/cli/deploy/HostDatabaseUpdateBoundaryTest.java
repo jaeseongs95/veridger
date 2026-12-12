@@ -716,6 +716,95 @@ class HostDatabaseUpdateBoundaryTest {
         assertThat(run("plan", installed, candidate, settings)).isZero();
     }
 
+
+    @Test
+    @DisplayName("plan refuses single-document spring.config.activate and redacts raw lines on malformed YAML")
+    void planRefusesSingleDocActivateAndRedactsMalformedYaml(CapturedOutput output) throws IOException {
+        writeSettings(settings.resolve("application.yaml"), URL, APP, "");
+        Path dump = dumpProgram("exit 0", "exit /b 0");
+        assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isZero();
+        Files.createFile(installed.resolve(MARKER));
+        writeMigrationJar(installed.resolve(DeployLayout.CLI_JAR), "CREATE TABLE v1 (id BIGINT);");
+        Path candidate = Files.createDirectory(temp.resolve("candidate-single-doc"));
+        for (String jarName : List.of(DeployLayout.CLI_JAR, DeployLayout.MCP_JAR, DeployLayout.ADMIN_JAR)) {
+            writeMigrationJar(candidate.resolve(jarName), "CREATE TABLE v1 (id BIGINT);", "CREATE TABLE v2 (id BIGINT);");
+        }
+
+        // Single-document conditional activation must still be refused
+        Files.writeString(settings.resolve("local.yaml"),
+                "spring.config.activate.on-profile: never\nledger.jdbc.username: ledger_app\n");
+        assertThat(run("plan", installed, candidate, settings)).isOne();
+        assertThat(output.getErr()).contains("Refused YAML with conditional activation in local.yaml");
+
+        // Malformed YAML in 0640 local.yaml must not leak raw lines/secrets to stderr
+        String secretSentinel = "super-secret-0640-sentinel-value";
+        Files.writeString(settings.resolve("local.yaml"),
+                "ledger:\n  secret: " + secretSentinel + "\n  broken: [unclosed\n");
+        assertThat(run("plan", installed, candidate, settings)).isOne();
+        assertThat(output.getErr())
+                .contains("Invalid YAML syntax in local.yaml")
+                .doesNotContain(secretSentinel);
+    }
+
+    @Test
+    @DisplayName("initAttachmentKey appends a valid YAML document after document-end marker or multi-doc local.yaml and refuses blank existing key")
+    void initAttachmentKeyHandlesDocumentEndMarkerAndBlankKey() throws IOException {
+        Path attachmentDir = Files.createDirectory(temp.resolve("att-end"));
+        Path keyDir = Files.createDirectory(temp.resolve("key-end"));
+        Files.writeString(settings.resolve("application.yaml"),
+                "ledger.attachments.directory: '" + attachmentDir.toString().replace("'", "''") + "'\n"
+                        + "ledger.attachments.key-directory: '" + keyDir.toString().replace("'", "''") + "'\n");
+
+        // local.yaml ending with `...` document end marker
+        Files.writeString(settings.resolve("local.yaml"), "ledger:\n  admin:\n    sign-in: token\n...\n");
+        String firstKey = HostDatabaseUpdate.initAttachmentKey(settings, "veridger", false,
+                null, null, () -> "key-docend00000001");
+        assertThat(firstKey).isEqualTo("key-docend00000001");
+        String written = Files.readString(settings.resolve("local.yaml"));
+        assertThat(written).contains("...\n---\n# Added by setup:");
+
+        // Subsequent call must cleanly read back the appended key without YAML syntax error or conflict
+        String secondRead = HostDatabaseUpdate.initAttachmentKey(settings, "veridger", false,
+                null, null, () -> "key-docend00000002");
+        assertThat(secondRead).isEqualTo("key-docend00000001");
+
+        // Multi-document local.yaml with blank active-key-id appends cleanly and subsequent reads do not self-conflict
+        Files.writeString(settings.resolve("local.yaml"),
+                "ledger.attachments.active-key-id: '   '\n---\nledger.admin.sign-in: token\n");
+        String multiDocKey = HostDatabaseUpdate.initAttachmentKey(settings, "veridger", false,
+                null, null, () -> "key-docend00000003");
+        assertThat(multiDocKey).isEqualTo("key-docend00000003");
+        String multiDocReread = HostDatabaseUpdate.initAttachmentKey(settings, "veridger", false,
+                null, null, () -> "key-docend00000004");
+        assertThat(multiDocReread).isEqualTo("key-docend00000003");
+    }
+
+    @Test
+    @DisplayName("initAttachmentKey starts a new YAML document after a document marker that carries a comment")
+    void initAttachmentKeyStartsANewDocumentAfterCommentedMarkers() throws IOException {
+        Path attachmentDir = Files.createDirectory(temp.resolve("att-marker"));
+        Path keyDir = Files.createDirectory(temp.resolve("key-marker"));
+        Files.writeString(settings.resolve("application.yaml"),
+                "ledger.attachments.directory: '" + attachmentDir.toString().replace("'", "''") + "'\n"
+                        + "ledger.attachments.key-directory: '" + keyDir.toString().replace("'", "''") + "'\n");
+        List<String> withMarkers = List.of(
+                "ledger.admin.sign-in: token\n--- # second document\nledger.admin.note: one\n",
+                "ledger.admin.sign-in: token\n... # end of the document\n");
+        int round = 0;
+        for (String current : withMarkers) {
+            round++;
+            Files.writeString(settings.resolve("local.yaml"), current);
+            String created = "key-marker000000" + round + "0";
+            assertThat(HostDatabaseUpdate.initAttachmentKey(settings, "veridger", false, null, null, () -> created))
+                    .as("local.yaml:%n%s", current).isEqualTo(created);
+            assertThat(Files.readString(settings.resolve("local.yaml")))
+                    .startsWith(current)
+                    .contains("\n---\n# Added by setup:");
+            assertThat(HostDatabaseUpdate.initAttachmentKey(settings, "veridger", false, null, null,
+                    () -> "key-marker00000099")).as("the key is read back").isEqualTo(created);
+        }
+    }
+
     private static void writeMigrationJar(Path target, String... migrations) throws IOException {
         Map<String, String> contents = new LinkedHashMap<>();
         contents.put(GrantApplier.TEMPLATE, "GRANT SELECT ON v1 TO ${dml_account};");
