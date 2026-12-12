@@ -395,8 +395,8 @@ class TestIngestCoreTest {
     }
 
     @Test
-    @DisplayName("TCM-UPL-08: shards that an earlier call wrote another way are deleted and written again, so the published run holds the results of the file and nothing else")
-    void shardsWrittenAnotherWayAreWrittenAgain(Scenario s) {
+    @DisplayName("TCM-UPL-08: shards that an earlier call wrote another way are kept, never deleted: the run is given up, the call refused with CONCURRENT_MODIFICATION and the run key spent; a new run key publishes the file")
+    void shardsWrittenAnotherWayAreKept(Scenario s) {
         enable(s, "acme::one", "acme::two");
         String actor = s.actorWith("deliverable");
         byte[] bytes = file(result("acme::one", "PASS"), result("acme::two", "PASS"));
@@ -414,12 +414,57 @@ class TestIngestCoreTest {
         s.ctx().jdbc().sql("INSERT INTO test_result (run_id, case_id, shard_no, outcome, flaky_flag, attempts) "
                 + "VALUES (?, ?, 1, 'FAIL', 0, 1)").params(runId, two).update();
 
-        TestResultsResult published = publish(s, actor, ingestId);
+        Expect.failure(() -> publish(s, actor, ingestId), ConflictCode.CONCURRENT_MODIFICATION);
+        assertThat(state(s, "test_run", runId)).isEqualTo("ABANDONED");
+        assertThat(state(s, "test_ingest", ingestId)).isEqualTo("FAILED");
+        assertThat(s.count("SELECT COUNT(*) FROM test_run_shard WHERE run_id = ?", runId)).isEqualTo(2);
+        assertThat(s.count("SELECT COUNT(*) FROM test_result WHERE run_id = ? AND outcome = 'FAIL'", runId)).isEqualTo(1);
+        var spent = Expect.failure(() -> stage(s, actor, "ci-11", bytes), ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(spent).reason()).isEqualTo(ValidationReason.TEST_RUN_KEY_REUSED);
+        assertThat(Expect.firstIssue(spent).reasonArgs()).containsExactly(runId);
+
+        TestResultsResult published = publish(s, actor, staged(s, actor, "ci-11b", bytes));
         assertThat(published.pass()).isEqualTo(2);
         assertThat(published.fail()).isZero();
-        assertThat(s.count("SELECT COUNT(*) FROM test_result WHERE run_id = ? AND outcome = 'PASS'", runId)).isEqualTo(2);
-        assertThat(s.count("SELECT COUNT(*) FROM test_result WHERE run_id = ?", runId)).isEqualTo(2);
-        assertThat(s.count("SELECT COUNT(*) FROM test_run_shard WHERE run_id = ?", runId)).isEqualTo(1);
+        assertThat(published.runId()).isNotEqualTo(runId);
+    }
+
+    @Test
+    @DisplayName("TCM-UPL-10: a run the reaper gives up after some of its shards were written keeps them, and its run key is spent; a refused or given-up run that holds no shard opens again under its run key")
+    void aRunGivenUpKeepsItsShards(Scenario s) {
+        enable(s, "acme::one");
+        String actor = s.actorWith("deliverable");
+        byte[] bytes = file(result("acme::one", "PASS"));
+        String ingestId = staged(s, actor, "ci-13", bytes);
+        String runId = s.ctx().jdbc().sql("SELECT run_id FROM test_ingest WHERE id = ?").param(ingestId)
+                .query(String.class).single();
+        String one = s.ctx().jdbc().sql("SELECT id FROM test_case WHERE project_id = ? AND case_key = ?")
+                .params(s.projectId(), "acme::one").query(String.class).single();
+        // the server stopped after it wrote the first shard of the file
+        s.ctx().jdbc().sql("INSERT INTO test_run_shard (run_id, shard_no, payload_sha256, row_count, uploaded_by, "
+                + "created_at) VALUES (?, 1, ?, 1, ?, ?)").params(runId, "0".repeat(64), actor,
+                Timestamp.valueOf("2026-11-05 10:00:00")).update();
+        s.ctx().jdbc().sql("INSERT INTO test_result (run_id, case_id, shard_no, outcome, flaky_flag, attempts) "
+                + "VALUES (?, ?, 1, 'PASS', 0, 1)").params(runId, one).update();
+        try {
+            s.ctx().clock().set(TestClock.START.plus(Duration.ofHours(25)));
+            assertThat(s.bean(TestIngestReaper.class).reap()).isPositive();
+            assertThat(state(s, "test_run", runId)).isEqualTo("ABANDONED");
+            assertThat(state(s, "test_ingest", ingestId)).isEqualTo("PURGED");
+            assertThat(s.count("SELECT COUNT(*) FROM test_run_shard WHERE run_id = ?", runId)).isEqualTo(1);
+            assertThat(s.count("SELECT COUNT(*) FROM test_result WHERE run_id = ?", runId)).isEqualTo(1);
+            var spent = Expect.failure(() -> stage(s, actor, "ci-13", bytes), ValidationCode.VALIDATION_FAILED);
+            assertThat(Expect.firstIssue(spent).reason()).isEqualTo(ValidationReason.TEST_RUN_KEY_REUSED);
+
+            // a run given up before any shard opens again under its run key and keeps its id
+            String bare = stage(s, actor, "ci-14", bytes).runId();
+            s.ctx().clock().set(TestClock.START.plus(Duration.ofHours(50)));
+            s.bean(TestIngestReaper.class).reap();
+            assertThat(state(s, "test_run", bare)).isEqualTo("ABANDONED");
+            assertThat(publish(s, actor, staged(s, actor, "ci-14", bytes)).runId()).isEqualTo(bare);
+        } finally {
+            s.ctx().clock().set(TestClock.START);
+        }
     }
 
     @Test
