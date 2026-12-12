@@ -50,7 +50,7 @@ public final class ResidentProcess implements ResidentLauncher.ProcessControl {
     }
 
     private static boolean sameProcess(ProcessHandle handle, long processStart) {
-        if (!handle.isAlive() || isZombieOrDead(handle.pid())) {
+        if (!handle.isAlive() || isZombieOrDead(PROC_ROOT, handle.pid())) {
             return false;
         }
         // where the platform does not tell the start time, the pid is all there is to compare
@@ -58,11 +58,15 @@ public final class ResidentProcess implements ResidentLauncher.ProcessControl {
                 .orElse(true);
     }
 
-    private static boolean isZombieOrDead(long pid) {
-        if (pid <= 0 || !Files.isDirectory(PROC_ROOT)) {
+    /**
+     * Whether the process status table under {@code procRoot} shows {@code pid} as ended: a missing entry is an ended process,
+     * an entry that cannot be read is not, and without the table (not Linux) nothing is known, so the process is not ended.
+     */
+    static boolean isZombieOrDead(Path procRoot, long pid) {
+        if (pid <= 0 || !Files.isDirectory(procRoot)) {
             return false;
         }
-        Path stat = PROC_ROOT.resolve(Long.toString(pid)).resolve("stat");
+        Path stat = procRoot.resolve(Long.toString(pid)).resolve("stat");
         try {
             return isZombieOrDeadStat(Files.readString(stat, StandardCharsets.US_ASCII));
         } catch (NoSuchFileException vanished) {

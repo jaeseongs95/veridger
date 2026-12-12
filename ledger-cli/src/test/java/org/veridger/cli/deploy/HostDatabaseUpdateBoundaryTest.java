@@ -779,6 +779,32 @@ class HostDatabaseUpdateBoundaryTest {
         assertThat(multiDocReread).isEqualTo("key-docend00000003");
     }
 
+    @Test
+    @DisplayName("initAttachmentKey starts a new YAML document after a document marker that carries a comment")
+    void initAttachmentKeyStartsANewDocumentAfterCommentedMarkers() throws IOException {
+        Path attachmentDir = Files.createDirectory(temp.resolve("att-marker"));
+        Path keyDir = Files.createDirectory(temp.resolve("key-marker"));
+        Files.writeString(settings.resolve("application.yaml"),
+                "ledger.attachments.directory: '" + attachmentDir.toString().replace("'", "''") + "'\n"
+                        + "ledger.attachments.key-directory: '" + keyDir.toString().replace("'", "''") + "'\n");
+        List<String> withMarkers = List.of(
+                "ledger.admin.sign-in: token\n--- # second document\nledger.admin.note: one\n",
+                "ledger.admin.sign-in: token\n... # end of the document\n");
+        int round = 0;
+        for (String current : withMarkers) {
+            round++;
+            Files.writeString(settings.resolve("local.yaml"), current);
+            String created = "key-marker000000" + round + "0";
+            assertThat(HostDatabaseUpdate.initAttachmentKey(settings, "veridger", false, null, null, () -> created))
+                    .as("local.yaml:%n%s", current).isEqualTo(created);
+            assertThat(Files.readString(settings.resolve("local.yaml")))
+                    .startsWith(current)
+                    .contains("\n---\n# Added by setup:");
+            assertThat(HostDatabaseUpdate.initAttachmentKey(settings, "veridger", false, null, null,
+                    () -> "key-marker00000099")).as("the key is read back").isEqualTo(created);
+        }
+    }
+
     private static void writeMigrationJar(Path target, String... migrations) throws IOException {
         Map<String, String> contents = new LinkedHashMap<>();
         contents.put(GrantApplier.TEMPLATE, "GRANT SELECT ON v1 TO ${dml_account};");

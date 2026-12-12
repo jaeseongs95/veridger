@@ -5,11 +5,14 @@ package org.veridger.hookclient;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** A process is the program that wrote the address file only if its pid and its start time are the ones in the file. */
 class ResidentProcessTest {
@@ -61,6 +64,28 @@ class ResidentProcessTest {
         assertThat(ResidentProcess.isZombieOrDeadStat("1234 (no-close")).isFalse();
         assertThat(ResidentProcess.isZombieOrDeadStat("1234 (trailing-only)   ")).isFalse();
         assertThat(ResidentProcess.isZombieOrDeadStat(null)).isFalse();
+    }
+
+    @Test
+    @DisplayName("the process status table decides: no table or no pid tells nothing, a missing entry is ended, an unreadable one is not")
+    void theProcessStatusTableDecidesWhetherAProcessEnded(@TempDir Path temp) throws IOException {
+        Path table = Files.createDirectory(temp.resolve("table"));
+        assertThat(ResidentProcess.isZombieOrDead(temp.resolve("absent"), 1234)).as("no table").isFalse();
+        assertThat(ResidentProcess.isZombieOrDead(table, 0)).as("no pid").isFalse();
+        assertThat(ResidentProcess.isZombieOrDead(table, -1)).isFalse();
+
+        assertThat(ResidentProcess.isZombieOrDead(table, 1234)).as("the entry has vanished: the process ended").isTrue();
+
+        Files.createDirectories(table.resolve("2345").resolve("stat"));
+        assertThat(ResidentProcess.isZombieOrDead(table, 2345)).as("an entry that cannot be read").isFalse();
+
+        Path running = Files.createDirectory(table.resolve("3456"));
+        Files.writeString(running.resolve("stat"), "3456 (java) S 1 3456", StandardCharsets.US_ASCII);
+        assertThat(ResidentProcess.isZombieOrDead(table, 3456)).isFalse();
+
+        Path zombie = Files.createDirectory(table.resolve("4567"));
+        Files.writeString(zombie.resolve("stat"), "4567 (java) Z 1 4567", StandardCharsets.US_ASCII);
+        assertThat(ResidentProcess.isZombieOrDead(table, 4567)).isTrue();
     }
 
     private static String java() {
