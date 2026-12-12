@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.cli.tests;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.veridger.cli.ErrorCode;
+import org.veridger.cli.ExitStatus;
+import org.veridger.cli.support.CliExtension;
+import org.veridger.cli.support.CliExtension.Cli;
+import org.veridger.cli.support.CliExtension.Outcome;
+import org.veridger.cli.support.EnglishMessages;
+import org.veridger.cli.support.RecordingOutput;
+import org.veridger.cli.support.TransferTestServer;
+import org.veridger.cli.support.TransferTestServer.Reply;
+import org.veridger.cli.support.TransferTestServer.Request;
+import org.veridger.domain.value.Sha256;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * {@code tests-sync plan} and {@code tests-sync send} on the real wiring of the command line tool: a manifest is read on this
+ * machine as the server will read it, and sent with the ticket of the saved answer of {@code ledger_test_sync} alone.
+ */
+@ExtendWith({ CliExtension.class, EnglishMessages.class })
+class TestsSyncCommandTest {
+
+    private static final String TICKET = "ticket-of-the-staged-manifest.signature";
+    private static final String HEADER = "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"acme-discovery\"}\n";
+
+    @TempDir
+    Path tmp;
+
+    private final JsonMapper mapper = JsonMapper.builder().build();
+
+    private Outcome run(Cli cli, RecordingOutput output, String... args) {
+        return cli.run(tmp.resolve("secrets"), null, output, args);
+    }
+
+    private static String testCase(String key) {
+        return "{\"format_version\":1,\"kind\":\"case\",\"key\":\"" + key + "\",\"framework\":\"junit\",\"name\":\"" + key
+                + "\"}\n";
+    }
+
+    @Test
+    @DisplayName("TCM-CLI-07 tests-sync plan reads a manifest as the server will and prints its size, SHA-256 and cases; a file of results, a manifest with no case, a file that is not NDJSON and a plan given --staging are refused before anything is sent")
+    void planChecksTheManifestFirst(Cli cli) throws Exception {
+        byte[] bytes = (HEADER + testCase("acme::one") + testCase("acme::two") + testCase("acme::three"))
+                .getBytes(StandardCharsets.UTF_8);
+        Path file = Files.write(tmp.resolve("cases.ndjson"), bytes);
+        RecordingOutput planned = new RecordingOutput();
+        assertThat(run(cli, planned, "tests-sync", "plan", file.toString()).exitCode()).isZero();
+        var plan = mapper.readTree(planned.info());
+        assertThat(plan.path("size").asLong()).isEqualTo(bytes.length);
+        assertThat(plan.path("sha256").asString()).isEqualTo(Sha256.ofBytes(bytes).hex());
+        assertThat(plan.path("cases").asInt()).isEqualTo(3);
+
+        Path results = Files.writeString(tmp.resolve("results.ndjson"), HEADER + testCase("acme::one")
+                + "{\"format_version\":1,\"kind\":\"result\",\"key\":\"acme::one\",\"outcome\":\"PASS\"}\n");
+        Outcome refused = run(cli, new RecordingOutput(), "tests-sync", "plan", results.toString());
+        assertThat(refused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(refused.refusal().orElseThrow().arguments()).endsWith("a line of a manifest is a result, not a test case",
+                "3");
+        Path empty = Files.writeString(tmp.resolve("empty.ndjson"), HEADER);
+        assertThat(run(cli, new RecordingOutput(), "tests-sync", "plan", empty.toString()).code())
+                .contains(ErrorCode.TESTS_FILE_INVALID);
+        Path xml = Files.writeString(tmp.resolve("TEST-acme.xml"), "<testsuite name=\"acme\"/>");
+        assertThat(run(cli, new RecordingOutput(), "tests-sync", "plan", xml.toString()).code())
+                .contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(run(cli, new RecordingOutput(), "tests-sync", "plan").exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(run(cli, new RecordingOutput(), "tests-sync", "plan", file.toString(), "--staging=x").exitCode())
+                .isEqualTo(ExitStatus.USAGE.code());
+        assertThat(run(cli, new RecordingOutput(), "tests-sync", "list", file.toString()).exitCode())
+                .isEqualTo(ExitStatus.USAGE.code());
+    }
+
+    @Test
+    @DisplayName("TCM-CLI-08 tests-sync send sends the manifest with the ticket of the saved answer of ledger_test_sync alone and prints the ingest id to sync from; a manifest that is not the declared one is refused before a byte is sent; no output holds the ticket")
+    void sendUsesTheTicketAlone(Cli cli) throws Exception {
+        byte[] bytes = (HEADER + testCase("acme::one") + testCase("acme::two")).getBytes(StandardCharsets.UTF_8);
+        Path file = Files.write(tmp.resolve("cases.ndjson"), bytes);
+        String id = UUID.randomUUID().toString();
+        ByteArrayOutputStream received = new ByteArrayOutputStream();
+        int[] sequence = {0};
+        try (TransferTestServer server = TransferTestServer.start(request -> {
+            synchronized (received) {
+                if (!"/tests/ingest-chunk".equals(request.path()) || request.headers().containsKey("authorization")
+                        || !Objects.equals(TICKET, request.headers().get("x-veridger-upload"))) {
+                    return Reply.of(403, new byte[0]);
+                }
+                if ("POST".equals(request.method())) {
+                    received.writeBytes(request.file());
+                    sequence[0]++;
+                }
+                return Reply.json(200, "{\"ingestId\":\"" + id + "\",\"state\":\"STAGED\",\"size\":" + bytes.length
+                        + ",\"sha256\":\"" + Sha256.ofBytes(bytes).hex() + "\",\"received\":" + received.size()
+                        + ",\"sequence\":" + sequence[0] + "}");
+            }
+        })) {
+            Map<String, Object> upload = new LinkedHashMap<>();
+            upload.put("ingest_id", id);
+            upload.put("size", bytes.length);
+            upload.put("sha256", Sha256.ofBytes(bytes).hex());
+            upload.put("format", "MANIFEST_NDJSON");
+            upload.put("state", "STAGED");
+            upload.put("ticket", TICKET);
+            Path staging = Files.writeString(tmp.resolve("staging.json"), mapper.writeValueAsString(
+                    Map.of("ok", true, "data", Map.of("unchanged", false, "upload", upload))));
+            String url = "--url=" + server.url();
+
+            Path other = Files.write(tmp.resolve("other.ndjson"), (HEADER + testCase("acme::one") + testCase("acme::six"))
+                    .getBytes(StandardCharsets.UTF_8));
+            assertThat(run(cli, new RecordingOutput(), "tests-sync", "send", other.toString(), "--staging=" + staging, url)
+                    .code()).contains(ErrorCode.TESTS_UPLOAD_MISMATCH);
+            assertThat(server.requests()).isEmpty();
+
+            RecordingOutput sent = new RecordingOutput();
+            assertThat(run(cli, sent, "tests-sync", "send", file.toString(), "--staging=" + staging, url).exitCode())
+                    .isZero();
+            assertThat(received.toByteArray()).isEqualTo(bytes);
+            var progress = mapper.readTree(sent.info());
+            assertThat(progress.path("ingestId").asString()).isEqualTo(id);
+            assertThat(progress.path("received").asLong()).isEqualTo(bytes.length);
+            assertThat(sent.info()).doesNotContain(TICKET);
+            List<Request> posts = server.requests().stream().filter(r -> "POST".equals(r.method())).toList();
+            assertThat(posts).isNotEmpty();
+            assertThat(server.requests()).allSatisfy(r -> assertThat(r.headers()).containsEntry("x-veridger-upload", TICKET)
+                    .doesNotContainKey("authorization").doesNotContainKey("cookie"));
+        }
+    }
+}

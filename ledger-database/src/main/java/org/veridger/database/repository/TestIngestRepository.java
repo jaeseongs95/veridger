@@ -75,6 +75,19 @@ public class TestIngestRepository {
                 .query(TestIngestRepository::row).optional();
     }
 
+    /**
+     * The latest staged file of a manifest of the author for the milestone with that SHA-256 and size: a manifest staged again
+     * answers it.
+     */
+    public Optional<Ingest> stagedManifest(String project, String milestone, String author, String sha256, long size) {
+        return jdbc.sql(sqlBuilder.applyLimit("SELECT " + COLUMNS + " FROM test_ingest WHERE project_id = :project "
+                + "AND milestone_id = :milestone AND created_by = :by AND file_sha256 = :sha AND byte_size = :size "
+                + "AND file_format = 'MANIFEST_NDJSON' AND run_id IS NULL AND state = 'STAGED' "
+                + "ORDER BY created_at DESC, id DESC", ":row_count")).param("project", project).param("milestone", milestone)
+                .param("by", author).param("sha", sha256).param("size", size).param("row_count", 1)
+                .query(TestIngestRepository::row).optional();
+    }
+
     /** How many files of the project are staged: uploaded or being uploaded and not read yet. */
     public int stagedInProject(String project) {
         return jdbc.sql("SELECT COUNT(*) FROM test_ingest WHERE project_id = :project AND state = 'STAGED'")

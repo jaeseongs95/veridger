@@ -41,6 +41,7 @@ public enum CliCommand implements CommandName {
     TESTS_CONVERT("tests-convert"),
     TESTS_UPLOAD("tests-upload"),
     TESTS_STATUS("tests-status"),
+    TESTS_SYNC("tests-sync"),
     MCP_CHECK("mcp-check"),
     RENDER_DEPLOY("render-deploy"),
     PREPARE_HOST("prepare-host"),
@@ -64,8 +65,8 @@ public enum CliCommand implements CommandName {
     public boolean usesDatabase() {
         return switch (this) {
             case SECRET_SET, TOKEN_GENERATE, ATTACHMENTS_PREPARE, ATTACHMENTS_SEND, ATTACHMENTS_UPLOAD,
-                    ATTACHMENTS_DOWNLOAD, TESTS_CONVERT, TESTS_UPLOAD, TESTS_STATUS, MCP_CHECK, RENDER_DEPLOY, PREPARE_HOST,
-                    INSTALL_DEFAULT -> false;
+                    ATTACHMENTS_DOWNLOAD, TESTS_CONVERT, TESTS_UPLOAD, TESTS_STATUS, TESTS_SYNC, MCP_CHECK, RENDER_DEPLOY,
+                    PREPARE_HOST, INSTALL_DEFAULT -> false;
             default -> true;
         };
     }

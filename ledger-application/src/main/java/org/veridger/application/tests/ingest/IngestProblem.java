@@ -61,6 +61,10 @@ public enum IngestProblem {
     NOT_RESULTS,
     /** A file of results holds no result. */
     NO_RESULTS,
+    /** A file of a manifest holds a line that is not a test case (a result). */
+    NOT_MANIFEST,
+    /** A file of a manifest holds no test case. */
+    NO_CASES,
     /** A test case of the file is not a member of the revision of the plan the run is bound to. */
     NOT_IN_PLAN,
     /** The bytes received are not the file that was declared: their SHA-256 differs. */

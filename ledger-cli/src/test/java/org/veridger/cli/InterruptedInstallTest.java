@@ -95,7 +95,8 @@ class InterruptedInstallTest {
                     || command == CliCommand.ATTACHMENTS_PREPARE || command == CliCommand.ATTACHMENTS_SEND
                     || command == CliCommand.ATTACHMENTS_UPLOAD || command == CliCommand.ATTACHMENTS_DOWNLOAD
                     || command == CliCommand.TESTS_CONVERT || command == CliCommand.TESTS_UPLOAD
-                    || command == CliCommand.TESTS_STATUS || command == CliCommand.MCP_CHECK
+                    || command == CliCommand.TESTS_STATUS || command == CliCommand.TESTS_SYNC
+                    || command == CliCommand.MCP_CHECK
                     || command == CliCommand.RENDER_DEPLOY || command == CliCommand.PREPARE_HOST
                     || command == CliCommand.INSTALL_DEFAULT;
             assertThat(command.usesDatabase()).as(command.cliName()).isEqualTo(!without);

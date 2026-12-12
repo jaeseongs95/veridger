@@ -62,8 +62,9 @@ class ToolsListPayloadBudgetTest {
         assertThat(cohortChars).as("34-tool cohort chars (%s vs 13.1.1 %s)", cohortChars, PRE_OPTIMIZATION_34_TOOL_CHARS)
                 .isLessThanOrEqualTo(151_000);
         // 15.1.0 raised the ceiling from 185,000 for the three test case tools (188,648 measured with them), then from
-        // 192,000 for the test scope and waiver ops of ledger_batch and the test decisions of ledger_review (192,004).
-        assertThat(allChars).as("43-tool full catalog chars").isLessThanOrEqualTo(194_000);
+        // 192,000 for the test scope and waiver ops of ledger_batch and the test decisions of ledger_review (192,004), then
+        // from 194,000 for the manifest file upload of ledger_test_sync (195,558).
+        assertThat(allChars).as("43-tool full catalog chars").isLessThanOrEqualTo(197_000);
     }
 
     @Test
