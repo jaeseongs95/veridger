@@ -16,8 +16,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The file named by {@code --staging}: the answer of {@code ledger_test_results} called with {@code upload}, saved as it came (the
- * whole result, its data object, or only its {@code upload} object). It holds the signed ticket of the staged file, which is never
+ * The file named by {@code --staging}: the answer of {@code ledger_test_results} or {@code ledger_test_sync} called with
+ * {@code upload}, saved as it came (the whole result, its data object, or only its {@code upload} object). It holds the signed ticket of the staged file, which is never
  * taken from an argument of the command line, where it would stay in the process list, the shell history and the log of a tool
  * call. No message holds a byte of the ticket.
  */

@@ -29,9 +29,6 @@ import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestPlanRepository;
 import org.veridger.database.repository.TestRunRepository;
-import org.veridger.database.repository.UploadStagingRepository;
-import org.veridger.domain.error.ConflictCode;
-import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
@@ -90,14 +87,14 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
     private final HistoryWriter history;
     private final Clock clock;
     private final TestIngestRepository ingests;
-    private final UploadStagingRepository gateRow;
+    private final TestIngestRoom room;
     private final ObjectProvider<TestIngestStore> store;
     private final TestIngestProperties limits;
 
     public TestResultsOperation(WriteGate gate, ReceiptService receipts, Rows rows, IdAllocator ids,
             TestMilestones milestones, TestPlanRepository plans, TestRunRepository runs, TestStandings standings,
             HistoryWriter history, Clock clock, TestIngestRepository ingests, ObjectProvider<TestIngestStore> store,
-            TestIngestProperties limits, UploadStagingRepository gateRow) {
+            TestIngestProperties limits, TestIngestRoom room) {
         super(gate, receipts, ReceiptOperation.TEST_RESULTS, TestResultsResult.class);
         this.gate = gate;
         this.rows = rows;
@@ -109,7 +106,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         this.history = history;
         this.clock = clock;
         this.ingests = ingests;
-        this.gateRow = gateRow;
+        this.room = room;
         this.store = store;
         this.limits = limits;
     }
@@ -274,7 +271,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
                             throw ValidationException.invalid("run_key", ValidationReason.TEST_RUN_KEY_REUSED, run.id());
                         }
                         TestTally tally = TestTally.of(standings.of(project.value(), milestone.id()).values());
-                        return result(ctx, project, milestone, run, true, tally, null, upload(file.orElseThrow()));
+                        return result(ctx, project, milestone, run, true, tally, null, room.answer(file.orElseThrow()));
                     }
                     case FAILED_IMPORT, ABANDONED -> {
                         // shards and results are written once and kept: a run that holds some spends its run key
@@ -286,7 +283,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
                 }
             }
         }
-        requireRoom(project.value(), ctx.author().value(), upload.size());
+        room.require(project.value(), ctx.author().value(), upload.size());
         TestRunRepository.Run open;
         if (reopened != null) {
             if (!runs.reopen(reopened, head.headRevId(), params, environment)) {
@@ -307,27 +304,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
                 now.plus(limits.abandonAfter()));
         ingests.insert(file);
         TestTally tally = TestTally.of(standings.of(project.value(), milestone.id()).values());
-        return result(ctx, project, milestone, open, false, tally, null, upload(file));
-    }
-
-    /**
-     * Refuses a new staged file over the limits of open files of the project and of the author, or over the budget. The limit of
-     * the author spans every project and the budget the whole server, so the lock of the project does not keep two requests from
-     * counting the same room: the counts are read after the row of the upload quota gate is locked, which every request that
-     * stages a test file takes until its commit. The attachment steps that lock that row lock no project, so the order project,
-     * then gate never waits on itself.
-     */
-    private void requireRoom(String project, String author, long size) {
-        gateRow.lockQuotaGate();
-        if (ingests.stagedInProject(project) >= limits.stagedPerProject()) {
-            throw new ConflictException(ConflictCode.ARTIFACT_LIMIT, List.of("test_ingest_project"));
-        }
-        if (ingests.stagedByAuthor(author) >= limits.stagedPerAuthor()) {
-            throw new ConflictException(ConflictCode.ARTIFACT_LIMIT, List.of("test_ingest_author"));
-        }
-        if (ingests.keptBytes() + size > limits.budgetBytes().toBytes()) {
-            throw new ConflictException(ConflictCode.ARTIFACT_LIMIT, List.of("test_ingest_budget"));
-        }
+        return result(ctx, project, milestone, open, false, tally, null, room.answer(file));
     }
 
     /**
@@ -340,13 +317,13 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         milestones.requireEnabled(project.value());
         TestIngestRepository.Ingest file = ingests.find(ingestId)
                 .filter(i -> Objects.equals(i.projectId(), project.value())
-                        && Objects.equals(i.createdBy(), ctx.author().value()))
+                        && Objects.equals(i.createdBy(), ctx.author().value()) && i.runId() != null)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_ingest", ingestId)));
         TestMilestones.Milestone milestone = milestones.activeMilestone(project.value(), file.milestoneId(), null);
         TestRunRepository.Run run = runs.run(file.runId()).orElseThrow();
         if (run.state() == TestRunState.PUBLISHED) {
             TestTally tally = TestTally.of(standings.of(project.value(), milestone.id()).values());
-            return result(ctx, project, milestone, run, true, tally, null, upload(file));
+            return result(ctx, project, milestone, run, true, tally, null, room.answer(file));
         }
         if (run.state() != TestRunState.SEALED || file.state() != TestIngestState.STAGED) {
             throw ValidationException.invalid("ingest_id", ValidationReason.TEST_INGEST_STATE,
@@ -389,12 +366,6 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         TestResultsResult.Upload parsed = new TestResultsResult.Upload(file.id(), file.byteSize(), file.fileSha256(),
                 file.format().name(), file.byteSize(), TestIngestState.PARSED.name(), null);
         return result(ctx, project, milestone, published, false, tally, historyId, parsed);
-    }
-
-    private TestResultsResult.Upload upload(TestIngestRepository.Ingest file) {
-        long received = file.state() == TestIngestState.STAGED ? ingests.received(file.id()).bytes() : file.byteSize();
-        return new TestResultsResult.Upload(file.id(), file.byteSize(), file.fileSha256(), file.format().name(), received,
-                file.state().name(), file.state() == TestIngestState.STAGED ? file.purgeAfter() : null);
     }
 
     /** The file as {@code upload} declares it: 1 byte to the largest file, a SHA-256, and a format of results. */

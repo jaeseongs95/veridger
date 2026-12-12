@@ -13,8 +13,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.UUID;
 import org.veridger.application.gate.Lookup;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
@@ -22,9 +24,17 @@ import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.tests.TestStandings;
+import org.veridger.application.tests.ingest.IngestLimits;
+import org.veridger.application.tests.ingest.TestIngestProperties;
+import org.veridger.application.tests.ingest.TestIngestStore;
 import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.database.repository.IdAllocator;
+import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestPlanRepository;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Project;
@@ -32,6 +42,8 @@ import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.Scope;
+import org.veridger.domain.rule.TestIngestFormat;
+import org.veridger.domain.rule.TestIngestState;
 import org.veridger.domain.rule.TestPlanChange;
 import org.veridger.domain.rule.TestPlanState;
 import org.veridger.domain.value.CanonicalPayload;
@@ -40,6 +52,8 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.value.TestCaseKey;
 import org.veridger.domain.value.TestPlanRevId;
+import org.veridger.domain.value.Tokens;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 /**
@@ -51,8 +65,14 @@ import org.springframework.stereotype.Component;
  * reviewer and the head stays; any other revision is published at once and becomes the head, after which only results published
  * for it count ({@link TestStandings}), the scopes are counted again and the waivers of cases that left it end.
  *
+ * <p>A manifest too large to write inline comes as a file. With {@code upload} the file is STAGED and the answer names it,
+ * so its bytes come over HTTP; the same file staged again by the same author for the same milestone, while it still takes
+ * chunks, answers the staged file again. With {@code ingestId} the cases that {@code TestManifestService} read from the file are
+ * synced as a manifest written inline would be, and the file is PARSED in the same transaction; a file that is PARSED already is
+ * read again and answers the revision it made, as the same manifest does.
+ *
  * <p>Locks: the row of the project (its counters and the head of each of its plans are written under it), then the grant
- * {@code test_sync} of the project. One history row of entity {@code test_plan} records the revision; the new cases of the catalog
+ * {@code test_sync} of the project, then, when a file is staged, the row of the upload quota gate. One history row of entity {@code test_plan} records the revision; the new cases of the catalog
  * are counted in it rather than written one row each.
  */
 @Component
@@ -86,9 +106,15 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
     private final TestScopes scopes;
     private final HistoryWriter history;
     private final Clock clock;
+    private final TestIngestRepository ingests;
+    private final ObjectProvider<TestIngestStore> store;
+    private final TestIngestProperties limits;
+    private final TestIngestRoom room;
 
     public TestSyncOperation(WriteGate gate, ReceiptService receipts, Rows rows, IdAllocator ids, TestMilestones milestones,
-            TestPlanRepository plans, TestStandings standings, TestScopes scopes, HistoryWriter history, Clock clock) {
+            TestPlanRepository plans, TestStandings standings, TestScopes scopes, HistoryWriter history, Clock clock,
+            TestIngestRepository ingests, ObjectProvider<TestIngestStore> store, TestIngestProperties limits,
+            TestIngestRoom room) {
         super(gate, receipts, ReceiptOperation.TEST_SYNC, TestSyncResult.class);
         this.gate = gate;
         this.rows = rows;
@@ -99,6 +125,10 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         this.scopes = scopes;
         this.history = history;
         this.clock = clock;
+        this.ingests = ingests;
+        this.store = store;
+        this.limits = limits;
+        this.room = room;
     }
 
     /** One case of the manifest as normalized. */
@@ -117,14 +147,37 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
     @Override
     protected Prepared<TestSyncResult> prepare(TestSyncCommand c) {
         ProjectId project = ProjectId.of(c.projectId());
-        List<ManifestCase> cases = cases(c.cases());
-        List<Rename> renames = renames(c.renames(), cases);
+        int ways = (c.cases() != null ? 1 : 0) + (c.upload() != null ? 1 : 0) + (c.ingestId() != null ? 1 : 0);
+        if (ways != 1) {
+            throw ValidationException.invalid("cases", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "cases, upload", "ingest_id");
+        }
         String sourceRef = limited("source_ref", c.sourceRef(), MAX_SOURCE_REF);
-        String digest = manifestDigest(cases, renames);
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty().text("project_id", project.value())
-                .text("milestone_id", c.milestoneId()).text("milestone", c.milestone())
-                .text("manifest_sha256", digest).text("source_ref", sourceRef);
-        return new Prepared<>(payload, ctx -> execute(ctx, project, c, cases, renames, sourceRef, digest));
+                .text("milestone_id", c.milestoneId()).text("milestone", c.milestone());
+        if (c.upload() != null) {
+            if (c.renames() != null && !c.renames().isEmpty()) {
+                throw ValidationException.invalid("renames", ValidationReason.EXISTS_ONLY_FOR, "cases, ingest_id");
+            }
+            TestResultsOperation.Upload upload = upload(c.upload());
+            return new Prepared<>(payload.text("upload_sha256", upload.sha256().hex())
+                    .text("upload_size", Long.toString(upload.size())), ctx -> stage(ctx, project, c, upload));
+        }
+        if (c.ingestId() != null) {
+            if (c.fileCases() == null) {
+                throw new IllegalStateException("the cases of a manifest file are read before the plan is synced from it");
+            }
+            String ingestId = c.ingestId().strip();
+            List<ManifestCase> cases = cases(c.fileCases(), IngestLimits.MAX_CASES);
+            List<Rename> renames = renames(c.renames(), cases);
+            String digest = manifestDigest(cases, renames);
+            return new Prepared<>(payload.text("ingest_id", ingestId).text("manifest_sha256", digest)
+                    .text("source_ref", sourceRef), ctx -> fromFile(ctx, project, ingestId, cases, renames, sourceRef, digest));
+        }
+        List<ManifestCase> cases = cases(c.cases(), MAX_CASES);
+        List<Rename> renames = renames(c.renames(), cases);
+        String digest = manifestDigest(cases, renames);
+        return new Prepared<>(payload.text("manifest_sha256", digest).text("source_ref", sourceRef),
+                ctx -> execute(ctx, project, c, cases, renames, sourceRef, digest));
     }
 
     private TestSyncResult execute(WriteContext ctx, ProjectId project, TestSyncCommand c, List<ManifestCase> cases,
@@ -134,13 +187,97 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         ctx.authorize(gate, List.of(new Target(project, Scope.TEST_SYNC)));
         milestones.requireEnabled(project.value());
         TestMilestones.Milestone milestone = milestones.activeMilestone(project.value(), c.milestoneId(), c.milestone());
+        return sync(ctx, project, row, milestone, cases, renames, sourceRef, digest);
+    }
+
+    /**
+     * Stages a file of a manifest: the answer names it and its bytes come over HTTP. The same file staged by the same author for
+     * the same milestone, while it still takes chunks, is answered again, so a client that lost the answer goes on where the
+     * transfer stands.
+     */
+    private TestSyncResult stage(WriteContext ctx, ProjectId project, TestSyncCommand c, TestResultsOperation.Upload upload) {
+        ctx.pinProject(rows, project);
+        ctx.authorize(gate, List.of(new Target(project, Scope.TEST_SYNC)));
+        milestones.requireEnabled(project.value());
+        if (store.getIfAvailable() == null) {
+            throw ValidationException.invalid("upload", ValidationReason.TEST_INGEST_OFF);
+        }
+        TestMilestones.Milestone milestone = milestones.activeMilestone(project.value(), c.milestoneId(), c.milestone());
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        var staged = ingests.stagedManifest(project.value(), milestone.id(), ctx.author().value(), upload.sha256().hex(),
+                upload.size()).filter(f -> f.purgeAfter().isAfter(now));
+        if (staged.isPresent()) {
+            return staged(ctx, project, milestone, room.answer(staged.orElseThrow()));
+        }
+        room.require(project.value(), ctx.author().value(), upload.size());
+        TestIngestRepository.Ingest file = new TestIngestRepository.Ingest(UUID.randomUUID().toString(), project.value(),
+                milestone.id(), null, upload.sha256().hex(), upload.size(), TestIngestFormat.MANIFEST_NDJSON,
+                IngestLimits.PARSER_VERSION, TestIngestState.STAGED, null, null, ctx.author().value(), now,
+                now.plus(limits.abandonAfter()));
+        ingests.insert(file);
+        return staged(ctx, project, milestone, room.answer(file));
+    }
+
+    private TestSyncResult staged(WriteContext ctx, ProjectId project, TestMilestones.Milestone milestone,
+            WriteResult.TestResultsResult.Upload file) {
+        Optional<TestPlanRepository.Head> current = plans.head(project.value(), milestone.id());
+        String head = current.isPresent() ? current.orElseThrow().headRevId() : null;
+        return new TestSyncResult(WriteStatus.COMMITTED, project.value(), milestone.id(), null, null, null, false, 0, 0, 0,
+                0, 0, 0, head, null, ctx.author().value(), ctx.login(), file);
+    }
+
+    /**
+     * Syncs the plan of the milestone of a staged file from the cases read from it, and marks the file PARSED. A file that is
+     * PARSED already was read again: the same cases answer the revision they made.
+     */
+    private TestSyncResult fromFile(WriteContext ctx, ProjectId project, String ingestId, List<ManifestCase> cases,
+            List<Rename> renames, String sourceRef, String digest) {
+        ctx.pinProject(rows, project);
+        Project row = rows.project(project);
+        ctx.authorize(gate, List.of(new Target(project, Scope.TEST_SYNC)));
+        milestones.requireEnabled(project.value());
+        TestIngestRepository.Ingest file = ingests.find(ingestId)
+                .filter(i -> Objects.equals(i.projectId(), project.value())
+                        && Objects.equals(i.createdBy(), ctx.author().value()) && i.runId() == null)
+                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_ingest", ingestId)));
+        if (file.state() != TestIngestState.STAGED && file.state() != TestIngestState.PARSED) {
+            throw ValidationException.invalid("ingest_id", ValidationReason.TEST_INGEST_STATE, file.state().name());
+        }
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        if (!file.purgeAfter().isAfter(now)) {
+            throw new ConflictException(ConflictCode.ARTIFACT_EXPIRED, List.of(file.id()));
+        }
+        TestMilestones.Milestone milestone = milestones.activeMilestone(project.value(), file.milestoneId(), null);
+        TestSyncResult synced = sync(ctx, project, row, milestone, cases, renames, sourceRef, digest);
+        if (file.state() == TestIngestState.STAGED) {
+            ingests.markParsed(file.id(), IngestLimits.PARSER_VERSION, now.plus(limits.retention()));
+        }
+        return synced.withUpload(new WriteResult.TestResultsResult.Upload(file.id(), file.byteSize(), file.fileSha256(),
+                file.format().name(), file.byteSize(), TestIngestState.PARSED.name(), null));
+    }
+
+    /**
+     * The file of a manifest as {@code upload} declares it: 1 byte to the largest file and a SHA-256. Its format, when given, is
+     * {@code MANIFEST_NDJSON}.
+     */
+    static TestResultsOperation.Upload upload(TestResultsCommand.UploadInput input) {
+        if (input.format() != null) {
+            Tokens.parse("upload.format", input.format(), new TestIngestFormat[] {TestIngestFormat.MANIFEST_NDJSON});
+        }
+        TestResultsOperation.Upload declared = TestResultsOperation.upload(new TestResultsCommand.UploadInput(input.size(),
+                input.sha256(), TestIngestFormat.TEST_NDJSON.name()));
+        return new TestResultsOperation.Upload(declared.size(), declared.sha256(), TestIngestFormat.MANIFEST_NDJSON);
+    }
+
+    private TestSyncResult sync(WriteContext ctx, ProjectId project, Project row, TestMilestones.Milestone milestone,
+            List<ManifestCase> cases, List<Rename> renames, String sourceRef, String digest) {
         TestPlanRepository.Head head = plans.headOrCreate(project.value(), milestone.id());
         var known = plans.revisionToReuse(project.value(), milestone.id(), digest, head.headRevId());
         if (known.isPresent()) {
             TestPlanRepository.Revision r = known.orElseThrow();
             return new TestSyncResult(WriteStatus.COMMITTED, project.value(), milestone.id(), r.id(), r.state().name(),
                     r.heldReason(), true, r.members(), r.added(), r.removed(), r.renamed(), r.disabled(), 0,
-                    head.headRevId(), null, ctx.author().value(), ctx.login());
+                    head.headRevId(), null, ctx.author().value(), ctx.login(), null);
         }
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         long revNo = ids.nextTestPlanRevNo(row.code());
@@ -255,7 +392,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                 changes).withOwner(revId).withProject(project.value()));
         return new TestSyncResult(WriteStatus.COMMITTED, project.value(), milestone.id(), revId, state.name(), heldReason,
                 false, members.size(), addedCount, removedCount, aliases.size(), disabledCount, unseen.size(),
-                after.headRevId(), historyId, ctx.author().value(), ctx.login());
+                after.headRevId(), historyId, ctx.author().value(), ctx.login(), null);
     }
 
     /**
@@ -310,9 +447,9 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         return Sha256.ofText(text.toString()).hex();
     }
 
-    private static List<ManifestCase> cases(List<TestSyncCommand.CaseInput> input) {
-        if (input == null || input.isEmpty() || input.size() > MAX_CASES) {
-            throw ValidationException.invalid("cases", ValidationReason.MUST_HOLD_ITEMS, "1", Integer.toString(MAX_CASES));
+    private static List<ManifestCase> cases(List<TestSyncCommand.CaseInput> input, int max) {
+        if (input == null || input.isEmpty() || input.size() > max) {
+            throw ValidationException.invalid("cases", ValidationReason.MUST_HOLD_ITEMS, "1", Integer.toString(max));
         }
         List<ManifestCase> out = new ArrayList<>(input.size());
         Set<String> seen = new HashSet<>();

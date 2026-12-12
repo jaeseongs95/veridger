@@ -192,4 +192,41 @@ class TestIngestTransferTest {
         assertThat(published.upload().state()).isEqualTo("PARSED");
         assertThat(published.upload().ticket()).isNull();
     }
+
+    @Test
+    @DisplayName("TCM-MCP-05: ledger_test_sync with upload stages a manifest and answers a signed ticket; the file goes over HTTP with the ticket alone, and ingest_id syncs the plan from it and answers the file as parsed with no ticket")
+    void aManifestTravelsWithItsTicketAndSyncsThePlan(McpSession session, Scenario scenario,
+            @Autowired Environment environment) throws Exception {
+        String project = scenario.projectId();
+        scenario.bean(MilestoneService.class).add(project, MILESTONE, null);
+        scenario.bean(ProjectAttributeService.class).set(project,
+                List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
+        String author = scenario.actorWith("ingest", "deliverable");
+        byte[] bytes = ("{\"format_version\":1,\"kind\":\"header\",\"tool\":\"acme-discovery\"}\n"
+                + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"acme::one\",\"framework\":\"junit\"}\n"
+                + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"acme::two\",\"framework\":\"junit\"}\n")
+                .getBytes(StandardCharsets.UTF_8);
+
+        WriteOutputs.TestSynced staged = session.ok("ledger_test_sync", call(author, "project_id", project, "milestone",
+                MILESTONE, "upload", Map.of("size", bytes.length, "sha256", AttachmentCalls.sha256(bytes))),
+                WriteOutputs.TestSynced.class);
+        WriteOutputs.TestUpload upload = staged.upload();
+        assertThat(upload.state()).isEqualTo("STAGED");
+        assertThat(upload.ticket()).isNotBlank();
+        assertThat(upload.chunkBytes()).isPositive();
+        assertThat(upload.toString()).doesNotContain(upload.ticket());
+        // nothing is synced yet: the plan waits for the file
+        assertThat(staged.revisionId()).isNull();
+
+        assertThat(post(environment, null, upload.ingestId(), 0, bytes).statusCode()).isEqualTo(403);
+        assertThat(post(environment, upload.ticket(), upload.ingestId(), 0, bytes).statusCode()).isEqualTo(200);
+
+        WriteOutputs.TestSynced synced = session.ok("ledger_test_sync", call(author, "project_id", project, "ingest_id",
+                upload.ingestId()), WriteOutputs.TestSynced.class);
+        assertThat(synced.revisionId()).isNotNull();
+        assertThat(synced.members()).isEqualTo(2);
+        assertThat(synced.added()).isEqualTo(2);
+        assertThat(synced.upload().state()).isEqualTo("PARSED");
+        assertThat(synced.upload().ticket()).isNull();
+    }
 }

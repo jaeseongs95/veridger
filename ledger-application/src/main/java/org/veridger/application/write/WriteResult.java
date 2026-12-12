@@ -67,11 +67,20 @@ public sealed interface WriteResult {
 
     /**
      * A sync of the plan of test cases of a milestone: the revision it made (or the one that the same manifest made before),
-     * whether it is published or held for a reviewer and why, its counts, and the head of the plan after it.
+     * whether it is published or held for a reviewer and why, its counts, and the head of the plan after it. When the manifest
+     * comes as a file, that file: a call that stages it answers no revision (its revision, state and counts are empty) and the
+     * file STAGED; the call that reads it answers the revision and the file PARSED.
      */
     record TestSyncResult(WriteStatus status, String projectId, String milestoneId, String revisionId, String state,
             String heldReason, boolean unchanged, int members, int added, int removed, int renamed, int disabled,
-            int newCases, String headRevisionId, Long historyId, String author, String login) implements WriteResult {
+            int newCases, String headRevisionId, Long historyId, String author, String login,
+            TestResultsResult.Upload upload) implements WriteResult {
+
+        /** The same sync with the file of its manifest. */
+        public TestSyncResult withUpload(TestResultsResult.Upload file) {
+            return new TestSyncResult(status, projectId, milestoneId, revisionId, state, heldReason, unchanged, members, added,
+                    removed, renamed, disabled, newCases, headRevisionId, historyId, author, login, file);
+        }
     }
 
     /**
@@ -83,7 +92,7 @@ public sealed interface WriteResult {
             int unmet, Long historyId, String author, String login, String state, Upload upload) implements WriteResult {
 
         /**
-         * The file of a run whose results come over HTTP: its id, size and SHA-256, how many of its bytes are in, and whether it
+         * A test file that comes over HTTP, the results of a run or a manifest: its id, size and SHA-256, how many of its bytes are in, and whether it
          * waits for them ({@code STAGED}), was read ({@code PARSED}) or was refused ({@code FAILED}); while it is staged, when it
          * is given up if it is not sent and read by then ({@code stagedUntil}, otherwise null).
          */

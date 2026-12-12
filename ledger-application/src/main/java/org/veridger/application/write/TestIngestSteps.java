@@ -43,8 +43,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The database steps of an uploaded file of test results, each a short transaction of its own: receiving a chunk, reading where
- * a file stands, writing the shards of its run, sealing, failing or giving up the run, and purging a file. The files themselves
+ * The database steps of an uploaded test file (the results of a run, or a manifest), each a short transaction of its own:
+ * receiving a chunk, reading where a file stands, writing the shards of its run, sealing, failing or giving up the run or the
+ * file, and purging a file. The files themselves
  * are written and deleted by {@link TestIngestFlow}, {@link TestIngestService} and {@link TestIngestReaper} outside these
  * transactions, so a commit that fails never leaves a file changed. It is not public: only those three call it, and its steps
  * work with rows of the repositories.
@@ -82,6 +83,10 @@ class TestIngestSteps {
 
     /** What the file and its run stand at before the file is read. */
     record Start(AuthorId author, TestIngestRepository.Ingest file, TestRunRepository.Run run, boolean read) {
+    }
+
+    /** A file of a manifest about to be read, for its author. */
+    record ManifestStart(AuthorId author, TestIngestRepository.Ingest file) {
     }
 
     // ---------------------------------------------------------------- transfer
@@ -133,13 +138,16 @@ class TestIngestSteps {
         return progress(file, received);
     }
 
-    /** The file of the author, still staged and not yet given up, whose run still waits for it. */
+    /** The file of the author, still staged and not yet given up, whose run (when it is a file of results) still waits for it. */
     private TestIngestRepository.Ingest writable(AuthorId owner, String ingestId) {
         TestIngestRepository.Ingest file = owned(owner, ingestId);
         if (file.state() != TestIngestState.STAGED) {
             throw ValidationException.invalid("ingest_id", ValidationReason.TEST_INGEST_STATE, file.state().name());
         }
         requireNotDue(file);
+        if (file.runId() == null) {
+            return file;
+        }
         TestRunState run = runs.run(file.runId()).map(TestRunRepository.Run::state).orElseThrow();
         if (run != TestRunState.OPEN) {
             throw ValidationException.invalid("ingest_id", ValidationReason.TEST_INGEST_STATE, run.name());
@@ -147,13 +155,20 @@ class TestIngestSteps {
         return file;
     }
 
-    /** The file of the author; another author's file is answered as one that does not exist. */
+    /**
+     * The file of the author; another author's file is answered as one that does not exist. The author still holds the grant
+     * that staged it: {@code test_upload} for a file of results, {@code test_sync} for a manifest.
+     */
     private TestIngestRepository.Ingest owned(AuthorId owner, String ingestId) {
         TestIngestRepository.Ingest file = ingests.find(ingestId)
                 .filter(i -> Objects.equals(i.createdBy(), owner.value()))
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_ingest", ingestId)));
-        gate.requireLive(owner, new Target(ProjectId.of(file.projectId()), Scope.TEST_UPLOAD));
+        gate.requireLive(owner, new Target(ProjectId.of(file.projectId()), scope(file)));
         return file;
+    }
+
+    private static Scope scope(TestIngestRepository.Ingest file) {
+        return file.runId() == null ? Scope.TEST_SYNC : Scope.TEST_UPLOAD;
     }
 
     /** A staged file past {@code purge_after} is the reaper's: it takes no chunk and is not read. */
@@ -184,7 +199,7 @@ class TestIngestSteps {
         gate.requireLive(author, new Target(project, Scope.TEST_UPLOAD));
         TestIngestRepository.Ingest file = ingests.find(ingestId)
                 .filter(i -> Objects.equals(i.projectId(), project.value())
-                        && Objects.equals(i.createdBy(), author.value()))
+                        && Objects.equals(i.createdBy(), author.value()) && i.runId() != null)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_ingest", ingestId)));
         TestRunRepository.Run run = runs.run(file.runId()).orElseThrow();
         if (run.state() == TestRunState.PUBLISHED
@@ -202,6 +217,39 @@ class TestIngestSteps {
             throw new ConflictException(ConflictCode.ARTIFACT_INCOMPLETE, List.of(file.id()));
         }
         return new Start(author, file, run, false);
+    }
+
+    /**
+     * The file of a manifest of {@code ingestId}, for the author {@code actor}, about to be read: staged with all its bytes, or
+     * read already (PARSED, read again to answer the revision it made), and not yet due for purging. The caller is verified as
+     * every write verifies it, bound to the operation key of the call.
+     */
+    @Transactional(readOnly = true)
+    public ManifestStart startManifest(String actor, String operationKey, ProjectId project, String ingestId) {
+        AuthorId author = gate.verifyAuthor(actor, operationKey);
+        gate.requireLive(author, new Target(project, Scope.TEST_SYNC));
+        TestIngestRepository.Ingest file = ingests.find(ingestId)
+                .filter(i -> Objects.equals(i.projectId(), project.value())
+                        && Objects.equals(i.createdBy(), author.value()) && i.runId() == null)
+                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_ingest", ingestId)));
+        if (file.state() != TestIngestState.STAGED && file.state() != TestIngestState.PARSED) {
+            throw ValidationException.invalid("ingest_id", ValidationReason.TEST_INGEST_STATE, file.state().name());
+        }
+        requireNotDue(file);
+        if (ingests.received(file.id()).bytes() != file.byteSize()) {
+            throw new ConflictException(ConflictCode.ARTIFACT_INCOMPLETE, List.of(file.id()));
+        }
+        return new ManifestStart(author, file);
+    }
+
+    /** The file of a manifest that cannot be read failed, with the problem and its line; a file read already stays as it is. */
+    public void failManifest(ManifestStart start, IngestProblem problem, long line) {
+        rows.pinProject(ProjectId.of(start.file().projectId()));
+        TestIngestRepository.Ingest file = ingests.find(start.file().id()).orElseThrow();
+        if (file.state() == TestIngestState.STAGED) {
+            ingests.markFailed(file.id(), IngestLimits.PARSER_VERSION, now().plus(limits.retention()), line > 0 ? line : null,
+                    problem.name());
+        }
     }
 
     /** The head revision of the milestone of the run, or an empty text when it has none. */
