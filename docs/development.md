@@ -99,7 +99,8 @@ it must show no token, path, e-mail address or real name. The alternative text a
 ## Layout
 
 - `ledger-domain`, `ledger-attestation`, `ledger-files`, `ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`,
-  `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-hook`, `ledger-migrate-1x`: the modules above, each with `src/main` and `src/test`; `ledger-system-test` and `ledger-arch-checks` have `src/test` only.
+  `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-hook`, `ledger-migrate-1x`, `ledger-test-adapter`: the modules above, each with `src/main` and `src/test`; `ledger-system-test` and `ledger-arch-checks` have `src/test` only.
+- `adapters/`: file-only test client adapter wrappers and plugins for Gradle (`adapters/gradle`), Maven (`adapters/maven`), Jest and Vitest (`adapters/js`), and pytest (`adapters/pytest`).
 - `clients/claude`, `clients/codex`, `clients/antigravity`: the manifests and README of each client plugin; the build stages them with
   the hook jar into `ledger-client-hook/build/client-plugins`, with both jars of the hook.
 - `docs/`: the guides, the release note format and the release notes.

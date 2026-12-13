@@ -73,7 +73,7 @@ A host key proves the PC (the PC account and the MCP server name), and the grant
 
 ## Test result files
 
-`tests-convert` reads JUnit XML and writes the Veridger test manifest v1: newline-delimited JSON, one object a line, each with `format_version` 1 and a `kind`. The first line is the header, then case lines (a manifest of the cases that the test sources hold) or result lines:
+`tests-convert` reads JUnit XML and writes the Veridger test manifest v1: newline-delimited JSON, one object a line, each with `format_version` 1 and a `kind`. The first line is the header, then case lines (a manifest of the cases that the test sources hold) or result lines. For direct file-only adapters (JUnit 5, Maven, Gradle, Jest, Vitest, and pytest), see [Test client adapters](test-adapters.md).
 
 ```
 {"format_version":1,"kind":"header","tool":"ledger-cli tests-convert","tool_version":"15.1.0"}
