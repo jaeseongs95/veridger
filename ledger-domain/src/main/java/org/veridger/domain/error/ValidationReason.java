@@ -179,7 +179,25 @@ public enum ValidationReason {
     /** Uploaded test files are kept with the attachments, and attachments are not enabled on this server. */
     TEST_INGEST_OFF,
     /** {0} = the state of the uploaded file or its run: it cannot take this step in that state. */
-    TEST_INGEST_STATE;
+    TEST_INGEST_STATE,
+    /** The redirect URI host of a dynamically registered client is not allowed by the redirect host allowlist. */
+    OAUTH_DCR_HOST_NOT_ALLOWED,
+    /** OAuth authorization and new registrations are currently paused by the owner. */
+    OAUTH_PAUSED,
+    /** The requested database setting is looser than the server configuration ceiling. */
+    OAUTH_SETTING_ABOVE_CONFIG,
+    /** An allowed redirect host must be an exact https hostname without wildcard, scheme, port, or path. */
+    OAUTH_REDIRECT_HOST_INVALID,
+    /** An OIDC issuer must be an absolute https URL without query or fragment. */
+    CI_OIDC_ISSUER_HTTPS,
+    /** A wildcard-only subject pattern requires at least one other claim rule. */
+    CI_OIDC_POLICY_TOO_BROAD,
+    /** Enabling test_sync requires at least one exact-match protected claim condition. */
+    CI_OIDC_SYNC_REQUIRES_PROTECTED,
+    /** An OIDC claim rule is invalid (empty claim name, invalid match mode, or invalid value). */
+    CI_OIDC_CLAIM_RULE_INVALID,
+    /** This sensitive owner change requires fresh step-up re-authentication. */
+    REAUTH_REQUIRED;
 
     private static final String PREFIX = "reason.";
 

@@ -6,14 +6,19 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
+import org.veridger.application.oauth.OAuthSettingService;
+import org.veridger.application.oauth.OAuthSettingService.EffectiveSetting;
+import org.veridger.application.oauth.OAuthSettingService.YamlCeiling;
 import org.veridger.application.oauth.OAuthTokenService.TokenPolicy;
 import org.veridger.application.oauth.OAuthTokenPolicyService;
 import org.veridger.application.oauth.OAuthTokenPolicyService.EffectiveTokenPolicy;
 import org.veridger.application.oauth.OAuthUriPolicy;
+import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.mcp.config.LedgerMcpProperties;
 
 /**
@@ -26,6 +31,8 @@ public class OAuthEndpointPolicy {
     private final boolean enabled;
     private final boolean dcrEnabled;
     private final int dcrMaxClients;
+    private final Duration defaultPruneRetention;
+    private final YamlCeiling yamlCeiling;
     private final String issuer;
     private final String resourceUri;
     private final String authorizationEndpoint;
@@ -40,30 +47,46 @@ public class OAuthEndpointPolicy {
     private final Duration defaultRefreshTokenTtl;
     private final Duration existingTokenRetentionWindow;
     private final OAuthTokenPolicyService tokenPolicyService;
+    private final OAuthSettingService settingService;
     private final Clock clock;
     private volatile CachedPolicy cachedPolicy;
+    private volatile CachedSetting cachedSetting;
 
     private record CachedPolicy(TokenPolicy policy, Instant expiresAt) {
     }
 
+    private record CachedSetting(EffectiveSetting setting, Instant expiresAt) {
+    }
+
     public OAuthEndpointPolicy(LedgerMcpProperties properties,
             ObjectProvider<McpServerStreamableHttpProperties> streamableProperties) {
-        this(properties, streamableProperties, null, null);
+        this(properties, streamableProperties, null, null, null);
     }
 
     public OAuthEndpointPolicy(LedgerMcpProperties properties,
             ObjectProvider<McpServerStreamableHttpProperties> streamableProperties,
             ObjectProvider<OAuthTokenPolicyService> tokenPolicyService) {
-        this(properties, streamableProperties, tokenPolicyService, null);
+        this(properties, streamableProperties, tokenPolicyService, null, null);
+    }
+
+    public OAuthEndpointPolicy(LedgerMcpProperties properties,
+            ObjectProvider<McpServerStreamableHttpProperties> streamableProperties,
+            ObjectProvider<OAuthTokenPolicyService> tokenPolicyService,
+            ObjectProvider<Clock> clock) {
+        this(properties, streamableProperties, tokenPolicyService, clock, null);
     }
 
     @Autowired
     public OAuthEndpointPolicy(LedgerMcpProperties properties,
             ObjectProvider<McpServerStreamableHttpProperties> streamableProperties,
             ObjectProvider<OAuthTokenPolicyService> tokenPolicyService,
-            ObjectProvider<Clock> clock) {
+            ObjectProvider<Clock> clock,
+            ObjectProvider<OAuthSettingService> settingService) {
         LedgerMcpProperties.OAuth oauth = properties.oauth();
         this.enabled = oauth.enabled();
+        this.defaultPruneRetention = oauth.pruneRetention();
+        this.yamlCeiling = new YamlCeiling(oauth.enabled(), oauth.dcrEnabled(), oauth.dcrMaxClients(),
+                oauth.pruneRetention());
         if (!this.enabled) {
             this.dcrEnabled = false;
             this.dcrMaxClients = 0;
@@ -79,6 +102,7 @@ public class OAuthEndpointPolicy {
             this.defaultRefreshTokenTtl = null;
             this.existingTokenRetentionWindow = null;
             this.tokenPolicyService = null;
+            this.settingService = null;
             this.clock = null;
             return;
         }
@@ -104,12 +128,13 @@ public class OAuthEndpointPolicy {
         this.dcrMaxClients = oauth.dcrMaxClients();
         this.tokenEndpoint = this.issuer + "/oauth/token";
         this.revocationEndpoint = this.issuer + "/oauth/revoke";
-        this.registrationEndpoint = this.dcrEnabled ? this.issuer + "/oauth/register" : null;
+        this.registrationEndpoint = this.issuer + "/oauth/register";
         this.jwksUri = this.issuer + "/.well-known/jwks.json";
         this.protectedResourceMetadataUrl = this.issuer + "/.well-known/oauth-protected-resource";
         this.defaultAccessTokenTtl = oauth.accessTokenTtl();
         this.defaultRefreshTokenTtl = oauth.refreshTokenTtl();
         this.tokenPolicyService = tokenPolicyService == null ? null : tokenPolicyService.getIfAvailable();
+        this.settingService = settingService == null ? null : settingService.getIfAvailable();
         this.clock = clock == null ? null : clock.getIfAvailable();
         this.existingTokenRetentionWindow = this.tokenPolicyService == null
                 ? this.defaultAccessTokenTtl
@@ -128,13 +153,48 @@ public class OAuthEndpointPolicy {
         return enabled;
     }
 
-    public boolean dcrEnabled() {
-        return dcrEnabled;
+    /** Effective runtime operational state ({@code ON}, {@code PAUSED}, or {@code OFF}), cached at most 5 seconds. */
+    public OAuthOperationalState effectiveState() {
+        if (!enabled) {
+            return OAuthOperationalState.OFF;
+        }
+        return effectiveSetting().opState();
     }
 
-    /** The most live dynamically registered clients ({@code ledger.mcp.oauth.dcr-max-clients}); 0 when OAuth is off. */
+    public boolean dcrEnabled() {
+        if (!enabled) {
+            return false;
+        }
+        return effectiveSetting().dcrEnabled();
+    }
+
+    /** The effective live dynamic client limit (bounded by {@code ledger.mcp.oauth.dcr-max-clients}); 0 when OAuth is off. */
     public int dcrMaxClients() {
-        return dcrMaxClients;
+        if (!enabled) {
+            return 0;
+        }
+        return effectiveSetting().dcrMaxClients();
+    }
+
+    /** The effective retention duration for OAuth pruning (bounded by {@code ledger.mcp.oauth.prune-retention}). */
+    public Duration effectivePruneRetention() {
+        if (!enabled) {
+            return defaultPruneRetention;
+        }
+        return effectiveSetting().pruneRetention();
+    }
+
+    public List<String> effectiveDcrRedirectHosts() {
+        if (!enabled) {
+            return List.of();
+        }
+        return effectiveSetting().dcrRedirectHosts();
+    }
+
+    /** Clears in-memory cached runtime settings and token policy (mainly for deterministic tests). */
+    public void invalidateCache() {
+        this.cachedPolicy = null;
+        this.cachedSetting = null;
     }
 
     public String issuer() {
@@ -158,7 +218,24 @@ public class OAuthEndpointPolicy {
     }
 
     public String registrationEndpoint() {
-        return registrationEndpoint;
+        return dcrEnabled() && effectiveState() != OAuthOperationalState.OFF ? registrationEndpoint : null;
+    }
+
+    private EffectiveSetting effectiveSetting() {
+        if (settingService == null) {
+            return new EffectiveSetting(OAuthOperationalState.ON, dcrEnabled, Math.max(1, dcrMaxClients),
+                    defaultPruneRetention, List.of(), null, null);
+        }
+        Instant now = clock == null ? null : clock.instant();
+        CachedSetting cached = this.cachedSetting;
+        if (now != null && cached != null && now.isBefore(cached.expiresAt())) {
+            return cached.setting();
+        }
+        EffectiveSetting resolved = settingService.resolveEffective(yamlCeiling);
+        if (now != null) {
+            this.cachedSetting = new CachedSetting(resolved, now.plus(POLICY_CACHE_TTL));
+        }
+        return resolved;
     }
 
     public String jwksUri() {

@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import org.veridger.application.ci.CiCaller;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
@@ -45,6 +46,11 @@ public record WriteContext(GateSession session, Reason reason, OperationKey oper
 
     public String login() {
         return session.channel().login();
+    }
+
+    /** The authenticated CI caller context, or {@code null} for non-CI callers. */
+    public CiCaller ci() {
+        return session.ci();
     }
 
     boolean isBatched() {
@@ -145,6 +151,10 @@ public record WriteContext(GateSession session, Reason reason, OperationKey oper
      * {@code session_grant} locks during Phase 2).
      */
     void authorize(WriteGate gate, Collection<Target> targets) {
+        if (session.ci() != null) {
+            gate.authorizeCi(session.ci(), targets);
+            return;
+        }
         if (batch == null) {
             gate.authorizeAll(author(), targets);
             return;

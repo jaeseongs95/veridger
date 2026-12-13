@@ -23,6 +23,7 @@ import org.veridger.domain.error.TrustException;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
 import org.springframework.context.MessageSource;
 import org.springframework.context.MessageSourceResolvable;
 import org.springframework.context.support.DefaultMessageSourceResolvable;
@@ -53,7 +54,7 @@ public class AdminProblems {
     }
 
     public ProblemDetail problem(LedgerException failure, Locale locale) {
-        HttpStatus status = status(failure.code());
+        HttpStatus status = status(failure);
         ProblemDetail problem = switch (failure) {
             case ValidationException invalid -> validation(invalid, locale);
             case TrustException trust -> plain(trust, trust.args(), locale);
@@ -82,6 +83,15 @@ public class AdminProblems {
     /** The trace id of a server failure: it is in the problem and in the log line of the failure. */
     public String newTraceId() {
         return ids.generateId().toString();
+    }
+
+    /** The status of a failure, mapping OAuth PAUSED refusals to 503 Service Unavailable. */
+    static HttpStatus status(LedgerException failure) {
+        if (failure instanceof ValidationException invalid && !invalid.issues().isEmpty()
+                && invalid.issues().getFirst().reason() == ValidationReason.OAUTH_PAUSED) {
+            return HttpStatus.SERVICE_UNAVAILABLE;
+        }
+        return status(failure.code());
     }
 
     /** The status of a code, by a complete switch over the code enums. */

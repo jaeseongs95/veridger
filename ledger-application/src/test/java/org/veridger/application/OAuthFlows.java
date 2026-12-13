@@ -16,6 +16,7 @@ import java.util.UUID;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
+import org.veridger.application.oauth.OAuthAdminService.ManualClientCommand;
 import org.veridger.application.oauth.OAuthConsentService;
 import org.veridger.application.oauth.OAuthConsentService.ApprovalHandoff;
 import org.veridger.application.oauth.OAuthConsentService.ApproveCommand;
@@ -29,6 +30,7 @@ import org.veridger.application.oauth.OAuthTokenService.TokenPolicy;
 import org.veridger.application.oauth.OAuthTokenService.TokenRequest;
 import org.veridger.application.support.Scenario;
 import org.veridger.domain.model.OAuthSigningKey;
+import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.value.OwnerIdentity;
 
 /** The steps of an OAuth 2.1 authorization code flow that the OAuth service tests share. */
@@ -53,8 +55,15 @@ final class OAuthFlows {
         return active;
     }
 
-    /** Registers a public client by dynamic registration and answers its client id. */
+    /** Registers a manual public client and answers its client id. */
     static String publicClient(Scenario s, String... redirectUris) {
+        return s.bean(OAuthAdminService.class).registerManualClient(new ManualClientCommand(
+                "Flow Client " + UUID.randomUUID(), List.of(redirectUris), OAuthClientAuthMethod.NONE), OWNER)
+                .client().clientId();
+    }
+
+    /** Registers a public client by dynamic registration (loopback or allowlisted redirects) and answers its client id. */
+    static String dynamicPublicClient(Scenario s, String... redirectUris) {
         DcrOutcome outcome = s.bean(OAuthAdminService.class).registerDynamicClient(new DcrRequest(
                 "Flow Client " + UUID.randomUUID(), List.of(redirectUris),
                 List.of("authorization_code", "refresh_token"), List.of("code"), "none"), Integer.MAX_VALUE);

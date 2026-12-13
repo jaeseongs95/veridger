@@ -23,6 +23,7 @@ import org.veridger.application.oauth.OAuthTokenService.RevokeOutcome;
 import org.veridger.application.oauth.OAuthTokenService.RevokeRequest;
 import org.veridger.application.oauth.OAuthTokenService.TokenOutcome;
 import org.veridger.application.oauth.OAuthTokenService.TokenRequest;
+import org.veridger.domain.rule.OAuthOperationalState;
 
 /**
  * OAuth 2.1 token exchange ({@code POST /oauth/token}) and RFC 7009 revocation ({@code POST /oauth/revoke}) endpoints.
@@ -61,7 +62,15 @@ public class OAuthTokenController {
     }
 
     ResponseEntity<TokenResponseBody> token(MultiValueMap<String, String> form, String authorizationHeader) {
+        OAuthOperationalState state = policy.effectiveState();
+        if (state == OAuthOperationalState.OFF) {
+            return ResponseEntity.notFound().build();
+        }
         rejectDuplicateParameters(form);
+        if (state == OAuthOperationalState.PAUSED && "authorization_code".equals(form.getFirst("grant_type"))) {
+            LOG.info("oauth token rejected: grant_type=authorization_code error=temporarily_unavailable reason=oauth_paused");
+            throw new OAuthProtocolException(OAuthErrorCode.TEMPORARILY_UNAVAILABLE);
+        }
         ClientCredentials credentials = new ClientCredentials(authorizationHeader, form.getFirst("client_id"),
                 form.getFirst("client_secret"));
         TokenOutcome outcome = tokens.exchange(new TokenRequest(
@@ -105,6 +114,9 @@ public class OAuthTokenController {
     }
 
     ResponseEntity<Void> revoke(MultiValueMap<String, String> form, String authorizationHeader) {
+        if (policy.effectiveState() == OAuthOperationalState.OFF) {
+            return ResponseEntity.notFound().build();
+        }
         rejectDuplicateParameters(form);
         ClientCredentials credentials = new ClientCredentials(authorizationHeader, form.getFirst("client_id"),
                 form.getFirst("client_secret"));

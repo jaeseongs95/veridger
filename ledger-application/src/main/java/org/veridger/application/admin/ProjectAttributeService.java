@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.Rows;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.ProjectAttrRepository;
@@ -71,14 +72,16 @@ public class ProjectAttributeService {
     private final ProjectRepository projects;
     private final CommonCodeRepository codes;
     private final OwnerAuditWriter audit;
+    private final TestStandings testStandings;
     private final Clock clock;
 
     public ProjectAttributeService(ProjectAttrRepository attrs, ProjectRepository projects, CommonCodeRepository codes,
-            OwnerAuditWriter audit, Clock clock) {
+            OwnerAuditWriter audit, TestStandings testStandings, Clock clock) {
         this.attrs = attrs;
         this.projects = projects;
         this.codes = codes;
         this.audit = audit;
+        this.testStandings = testStandings;
         this.clock = clock;
     }
 
@@ -126,6 +129,10 @@ public class ProjectAttributeService {
             throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", project.id().value()));
         }
         write(plan);
+        if (plan.rows().containsKey(ProjectAttrDef.TEST_CI_GATE)
+                || plan.rows().containsKey(ProjectAttrDef.TEST_CASES)) {
+            testStandings.refreshAllForProject(project.id().value());
+        }
         audit.record(actor, OwnerAction.PROJECT_EDITED, project.id().value(), String.join(", ", plan.details()));
         return true;
     }

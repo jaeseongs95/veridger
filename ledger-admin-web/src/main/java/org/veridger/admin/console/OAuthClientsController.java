@@ -3,6 +3,7 @@
 package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -12,18 +13,19 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.PageModel;
+import org.veridger.application.admin.StepUpState;
 import org.veridger.application.oauth.OAuthScreens;
 import org.veridger.application.oauth.OAuthScreens.CreatedManualClient;
 import org.veridger.application.oauth.OAuthScreens.EditManualClientInput;
 import org.veridger.application.oauth.OAuthScreens.ManualClientInput;
+import org.veridger.application.oauth.OAuthScreens.SettingInput;
 import org.veridger.application.oauth.OAuthScreens.TokenPolicyInput;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
- * Administration console page ({@code /oauth}) for the registered OAuth 2.1 clients and the token families (connections).
- * It exists in every console, whether {@code ledger.admin.oauth.enabled} is on or not: the page says whether the OAuth surface
- * is on and how to switch it on, and clients can be registered before it is. Only the owner reaches it; the authorization
- * and consent routes ({@link OAuthAuthorizeController}) still exist only when the switch is on.
+ * Administration console page ({@code /oauth}) for OAuth 2.1 status, registered clients, connections, signing keys,
+ * runtime settings, cross-project CI credentials, and audit trail. Every handler delegates to exactly one
+ * {@link OAuthScreens} method without branching ({@code ARC-021}).
  */
 @Controller
 public class OAuthClientsController {
@@ -47,6 +49,14 @@ public class OAuthClientsController {
     private static final Map<String, String> TOKEN_POLICY_INPUTS = Map.of(
             "accessTokenTtl", "accessTokenTtl",
             "refreshTokenTtl", "refreshTokenTtl");
+    private static final Map<String, String> SETTING_INPUTS = Map.of(
+            "opState", "opState",
+            "dcrEnabled", "dcrEnabled",
+            "dcrMaxClients", "dcrMaxClients",
+            "pruneRetention", "pruneRetention",
+            "dcrRedirectHosts", "dcrRedirectHostsText",
+            "dcrRedirectHostsText", "dcrRedirectHostsText");
+    private static final Map<String, String> RETIRE_KEY_INPUTS = Map.of("confirmKeyId", "confirmKeyId");
 
     /** A manual client registration form and the console page it was sent from. */
     public record ClientForm(String clientName, String redirectUrisText, String authMethod, String returnTo) {
@@ -84,83 +94,214 @@ public class OAuthClientsController {
     public record ResetTokenPolicyForm(String returnTo) {
     }
 
+    /** Updates runtime {@code oauth_setting} within the server YAML ceiling. */
+    public record SettingForm(String opState, String dcrEnabled, String dcrMaxClients, String pruneRetention,
+            String dcrRedirectHostsText, String returnTo) {
+
+        SettingInput input() {
+            return new SettingInput(opState, dcrEnabled, dcrMaxClients, pruneRetention, dcrRedirectHostsText);
+        }
+    }
+
+    /** Single-action form carrying only the return address (DCR prune or pending-consent clear). */
+    public record ReturnForm(String returnTo) {
+    }
+
+    /** Bulk revocation of selected token families. */
+    public record RevokeSelectedForm(List<String> familyIds, String returnTo) {
+    }
+
+    /** Emergency revocation of all live token families with a mandatory reason. */
+    public record RevokeAllForm(String reason, String returnTo) {
+    }
+
+    /** Retirement of a {@code VERIFY_ONLY} signing key after exact typed key-ID confirmation. */
+    public record RetireKeyForm(String keyId, String confirmKeyId, String returnTo) {
+    }
+
+    /** Queues a signing-key rotation request for the next MCP server startup. */
+    public record RotateKeyForm(String note, String returnTo) {
+    }
+
+    /** Revokes a CI upload token from the cross-project CI tab. */
+    public record CiTokenRevokeForm(String tokenId, String returnTo) {
+    }
+
+    /** Updates the state of an OIDC trust policy from the cross-project CI tab. */
+    public record CiTrustStateForm(String policyId, String state, String version, String returnTo) {
+    }
+
     private final OAuthScreens screens;
     private final OAuthUiProperties oauthProperties;
+    private final OAuthCeiling ceiling;
     private final OAuthPages oauthPages;
     private final Pages pages;
 
-    public OAuthClientsController(OAuthScreens screens, OAuthUiProperties oauthProperties, OAuthPages oauthPages,
-            Pages pages) {
+    public OAuthClientsController(OAuthScreens screens, OAuthUiProperties oauthProperties, OAuthCeiling ceiling,
+            OAuthPages oauthPages, Pages pages) {
         this.screens = screens;
         this.oauthProperties = oauthProperties;
+        this.ceiling = ceiling;
         this.oauthPages = oauthPages;
         this.pages = pages;
     }
 
     @GetMapping("/oauth")
-    String page(@ModelAttribute("filter") OAuthConsoleFilter filter, Model model) {
-        pages.fill(model, oauthPages.page(filter, screens.consolePage(oauthProperties.mcpResourceUrl(), filter.query())));
+    String page(@ModelAttribute("filter") OAuthConsoleFilter filter, StepUpState stepUp, Model model) {
+        pages.fill(model, oauthPages.page(filter,
+                screens.consolePage(oauthProperties.mcpResourceUrl(), filter.query(), ceiling.current()), stepUp));
         return "oauth";
     }
 
     @PostMapping("/oauth/clients")
-    String createClient(@ModelAttribute ClientForm form, OwnerIdentity actor, HttpServletRequest request,
-            RedirectAttributes flash) {
+    String createClient(@ModelAttribute ClientForm form, OwnerIdentity actor, StepUpState stepUp,
+            HttpServletRequest request, RedirectAttributes flash) {
         OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(form.returnTo());
         CreatedManualClient created = screens.createManualClient(form.input(), oauthProperties.mcpResourceUrl(),
-                shown.query(), actor, failure(request, shown, CLIENT_INPUTS, "registerForm", form));
+                shown.query(), actor, failure(request, shown, CLIENT_INPUTS, "registerForm", form, stepUp));
         flash.addFlashAttribute("flashKey", "flash.oauthClientAdded");
         flash.addFlashAttribute("createdOAuthClient", created);
         return redirect(shown);
     }
 
     @PostMapping("/oauth/clients/edit")
-    String editClient(@ModelAttribute EditClientForm form, OwnerIdentity actor, HttpServletRequest request,
-            RedirectAttributes flash) {
+    String editClient(@ModelAttribute EditClientForm form, OwnerIdentity actor, StepUpState stepUp,
+            HttpServletRequest request, RedirectAttributes flash) {
         OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(form.returnTo());
         screens.updateManualClient(form.input(), oauthProperties.mcpResourceUrl(), shown.query(), actor,
-                failure(request, shown, EDIT_INPUTS, "editClientForm", form));
+                failure(request, shown, EDIT_INPUTS, "editClientForm", form, stepUp));
         flash.addFlashAttribute("flashKey", "flash.oauthClientUpdated");
         return redirect(shown);
     }
 
     @PostMapping("/oauth/clients/revoke")
-    String revokeClient(@ModelAttribute RevokeClientForm form, OwnerIdentity actor, HttpServletRequest request,
-            RedirectAttributes flash) {
+    String revokeClient(@ModelAttribute RevokeClientForm form, OwnerIdentity actor, StepUpState stepUp,
+            HttpServletRequest request, RedirectAttributes flash) {
         OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(form.returnTo());
         screens.revokeClient(form.clientId(), form.confirmName(), oauthProperties.mcpResourceUrl(), shown.query(), actor,
-                failure(request, shown, CONFIRM_INPUTS, "revokeClientForm", form));
+                failure(request, shown, CONFIRM_INPUTS, "revokeClientForm", form, stepUp));
         flash.addFlashAttribute("flashKey", "flash.oauthClientRevoked");
         return redirect(shown);
     }
 
+    @PostMapping("/oauth/clients/prune-dcr")
+    String pruneUnusedDcr(@ModelAttribute ReturnForm form, OwnerIdentity actor, StepUpState stepUp,
+            HttpServletRequest request, RedirectAttributes flash) {
+        OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(form.returnTo());
+        screens.pruneUnusedDcr(ceiling.current(), oauthProperties.mcpResourceUrl(), shown.query(), actor, stepUp,
+                failure(request, shown, null, "pruneDcrForm", form, stepUp));
+        flash.addFlashAttribute("flashKey", "flash.oauthDcrPruned");
+        return redirect(shown);
+    }
+
+    @PostMapping("/oauth/consents/clear")
+    String clearPendingConsents(@ModelAttribute ReturnForm form, OwnerIdentity actor, StepUpState stepUp,
+            HttpServletRequest request, RedirectAttributes flash) {
+        OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(form.returnTo());
+        screens.clearPendingConsents(ceiling.current(), oauthProperties.mcpResourceUrl(), shown.query(), actor, stepUp,
+                failure(request, shown, null, "clearConsentsForm", form, stepUp));
+        flash.addFlashAttribute("flashKey", "flash.oauthConsentsCleared");
+        return redirect(shown);
+    }
+
     @PostMapping("/oauth/grants/revoke")
-    String revokeFamily(@ModelAttribute RevokeFamilyForm form, OwnerIdentity actor, HttpServletRequest request,
-            RedirectAttributes flash) {
+    String revokeFamily(@ModelAttribute RevokeFamilyForm form, OwnerIdentity actor, StepUpState stepUp,
+            HttpServletRequest request, RedirectAttributes flash) {
         OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(form.returnTo());
         screens.revokeFamily(form.familyId(), oauthProperties.mcpResourceUrl(), shown.query(), actor,
-                failure(request, shown, null, "revokeFamilyForm", form));
+                failure(request, shown, null, "revokeFamilyForm", form, stepUp));
         flash.addFlashAttribute("flashKey", "flash.oauthFamilyRevoked");
         return redirect(shown);
     }
 
+    @PostMapping("/oauth/grants/revoke-selected")
+    String revokeSelectedFamilies(@ModelAttribute RevokeSelectedForm form, OwnerIdentity actor, StepUpState stepUp,
+            HttpServletRequest request, RedirectAttributes flash) {
+        OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(form.returnTo());
+        screens.revokeSelectedFamilies(form.familyIds(), ceiling.current(), oauthProperties.mcpResourceUrl(),
+                shown.query(), actor, failure(request, shown, null, "revokeSelectedForm", form, stepUp));
+        flash.addFlashAttribute("flashKey", "flash.oauthSelectedFamiliesRevoked");
+        return redirect(shown);
+    }
+
+    @PostMapping("/oauth/grants/revoke-all")
+    String revokeAllFamilies(@ModelAttribute RevokeAllForm form, OwnerIdentity actor, StepUpState stepUp,
+            HttpServletRequest request, RedirectAttributes flash) {
+        OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(form.returnTo());
+        screens.revokeAllFamilies(form.reason(), ceiling.current(), oauthProperties.mcpResourceUrl(), shown.query(),
+                actor, stepUp, failure(request, shown, null, "revokeAllForm", form, stepUp));
+        flash.addFlashAttribute("flashKey", "flash.oauthAllFamiliesRevoked");
+        return redirect(shown);
+    }
+
+    @PostMapping("/oauth/keys/retire")
+    String retireKey(@ModelAttribute RetireKeyForm form, OwnerIdentity actor, StepUpState stepUp,
+            HttpServletRequest request, RedirectAttributes flash) {
+        OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(form.returnTo());
+        screens.retireKey(form.keyId(), form.confirmKeyId(), ceiling.current(), oauthProperties.mcpResourceUrl(),
+                shown.query(), actor, failure(request, shown, RETIRE_KEY_INPUTS, "retireKeyForm", form, stepUp));
+        flash.addFlashAttribute("flashKey", "flash.oauthKeyRetired");
+        return redirect(shown);
+    }
+
+    @PostMapping("/oauth/keys/rotate")
+    String requestKeyRotation(@ModelAttribute RotateKeyForm form, OwnerIdentity actor, StepUpState stepUp,
+            HttpServletRequest request, RedirectAttributes flash) {
+        OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(form.returnTo());
+        screens.requestKeyRotation(form.note(), ceiling.current(), oauthProperties.mcpResourceUrl(), shown.query(),
+                actor, failure(request, shown, null, "rotateKeyForm", form, stepUp));
+        flash.addFlashAttribute("flashKey", "flash.oauthKeyRotationRequested");
+        return redirect(shown);
+    }
+
+    @PostMapping("/oauth/settings")
+    String updateSetting(@ModelAttribute SettingForm form, OwnerIdentity actor, StepUpState stepUp,
+            HttpServletRequest request, RedirectAttributes flash) {
+        OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(form.returnTo());
+        screens.updateSetting(form.input(), ceiling.current(), oauthProperties.mcpResourceUrl(), shown.query(), actor,
+                stepUp, failure(request, shown, SETTING_INPUTS, "settingForm", form, stepUp));
+        flash.addFlashAttribute("flashKey", "flash.oauthSettingsUpdated");
+        return redirect(shown);
+    }
+
     @PostMapping("/oauth/token-policy")
-    String updateTokenPolicy(@ModelAttribute TokenPolicyForm form, OwnerIdentity actor, HttpServletRequest request,
-            RedirectAttributes flash) {
+    String updateTokenPolicy(@ModelAttribute TokenPolicyForm form, OwnerIdentity actor, StepUpState stepUp,
+            HttpServletRequest request, RedirectAttributes flash) {
         OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(form.returnTo());
         screens.updateTokenPolicy(form.input(), oauthProperties.mcpResourceUrl(), shown.query(), actor,
-                failure(request, shown, TOKEN_POLICY_INPUTS, "tokenPolicyForm", form));
+                failure(request, shown, TOKEN_POLICY_INPUTS, "tokenPolicyForm", form, stepUp));
         flash.addFlashAttribute("flashKey", "flash.oauthTokenPolicyUpdated");
         return redirect(shown);
     }
 
     @PostMapping("/oauth/token-policy/reset")
-    String resetTokenPolicy(@ModelAttribute ResetTokenPolicyForm form, OwnerIdentity actor, HttpServletRequest request,
-            RedirectAttributes flash) {
+    String resetTokenPolicy(@ModelAttribute ResetTokenPolicyForm form, OwnerIdentity actor, StepUpState stepUp,
+            HttpServletRequest request, RedirectAttributes flash) {
         OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(form.returnTo());
         screens.resetTokenPolicy(oauthProperties.mcpResourceUrl(), shown.query(), actor,
-                failure(request, shown, null, "resetTokenPolicyForm", form));
+                failure(request, shown, null, "resetTokenPolicyForm", form, stepUp));
         flash.addFlashAttribute("flashKey", "flash.oauthTokenPolicyReset");
+        return redirect(shown);
+    }
+
+    @PostMapping("/oauth/ci/tokens/revoke")
+    String revokeCiToken(@ModelAttribute CiTokenRevokeForm form, OwnerIdentity actor, StepUpState stepUp,
+            HttpServletRequest request, RedirectAttributes flash) {
+        OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(form.returnTo());
+        screens.revokeCiToken(form.tokenId(), ceiling.current(), oauthProperties.mcpResourceUrl(), shown.query(), actor,
+                failure(request, shown, null, "ciTokenRevokeForm", form, stepUp));
+        flash.addFlashAttribute("flashKey", "flash.ciTokenRevoked");
+        return redirect(shown);
+    }
+
+    @PostMapping("/oauth/ci/trust/state")
+    String setCiTrustState(@ModelAttribute CiTrustStateForm form, OwnerIdentity actor, StepUpState stepUp,
+            HttpServletRequest request, RedirectAttributes flash) {
+        OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(form.returnTo());
+        screens.setCiTrustState(form.policyId(), form.state(), form.version(), ceiling.current(),
+                oauthProperties.mcpResourceUrl(), shown.query(), actor, stepUp,
+                failure(request, shown, null, "ciTrustStateForm", form, stepUp));
+        flash.addFlashAttribute("flashKey", "flash.ciTrustUpdated");
         return redirect(shown);
     }
 
@@ -169,8 +310,8 @@ public class OAuthClientsController {
     }
 
     /** The console page a refusal shows again: the page the form was sent from, with the form under {@code formKey}. */
-    private FailurePage<PageModel> failure(HttpServletRequest request, OAuthConsoleFilter shown, Map<String, String> inputs,
-            String formKey, Object form) {
-        return pages.failure(request, "oauth", inputs, screen -> oauthPages.recovery(shown, screen, formKey, form));
+    private FailurePage<PageModel> failure(HttpServletRequest request, OAuthConsoleFilter shown,
+            Map<String, String> inputs, String formKey, Object form, StepUpState stepUp) {
+        return pages.failure(request, "oauth", inputs, screen -> oauthPages.recovery(shown, screen, formKey, form, stepUp));
     }
 }

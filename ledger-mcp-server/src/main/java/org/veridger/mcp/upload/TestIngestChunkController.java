@@ -50,7 +50,8 @@ public class TestIngestChunkController {
             throws IOException {
         TestIngestTickets.Claims claims = authorize(ticket, ingestId);
         TransferClientVersion.require(clientVersion);
-        return Progress.of(flow.receive(AuthorId.of(claims.author()), ingestId, sequence, file.getBytes(), chunkSha256));
+        return Progress.of(flow.receive(AuthorId.of(claims.author()), ingestId, sequence, file.getBytes(), chunkSha256,
+                claims.ciCredentialId()));
     }
 
     /** Where the transfer of the file of the ticket resumes: the bytes and the chunks the server holds. */
@@ -61,7 +62,7 @@ public class TestIngestChunkController {
             @RequestParam("ingestId") String ingestId) {
         TestIngestTickets.Claims claims = authorize(ticket, ingestId);
         TransferClientVersion.require(clientVersion);
-        return Progress.of(flow.progress(AuthorId.of(claims.author()), ingestId));
+        return Progress.of(flow.progress(AuthorId.of(claims.author()), ingestId, claims.ciCredentialId()));
     }
 
     private TestIngestTickets.Claims authorize(String ticket, String ingestId) {

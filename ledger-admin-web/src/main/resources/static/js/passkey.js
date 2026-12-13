@@ -131,6 +131,30 @@
     window.location.href = "/passkeys?success";
   }
 
+  async function reauthPasskey() {
+    const options = await post("/reauth/passkey/options");
+    const credential = await navigator.credentials.get({
+      publicKey: {
+        ...options,
+        challenge: b64.decode(options.challenge),
+        allowCredentials: descriptors(options.allowCredentials)
+      }
+    });
+    const response = credential.response;
+    const result = await post("/reauth/passkey/verify", {
+      id: credential.id,
+      rawId: b64.encode(credential.rawId),
+      response: {
+        authenticatorData: b64.encode(response.authenticatorData),
+        clientDataJSON: b64.encode(response.clientDataJSON),
+        signature: b64.encode(response.signature),
+        userHandle: response.userHandle ? b64.encode(response.userHandle) : undefined
+      }
+    });
+    if (!(result && result.verified)) { throw new Error(); }
+    window.location.reload();
+  }
+
   async function withBusy(button, task, busyLabel) {
     if (button && button.dataset.busy === "true") { return; }
     clearStatus();
@@ -159,7 +183,8 @@
     const status = passkeyStatus();
     const signInButton = document.getElementById("passkey-signin");
     const registerButton = document.getElementById("passkey-register");
-    const needsPasskey = Boolean(signInButton || registerButton);
+    const reauthButtons = document.querySelectorAll("[data-reauth-passkey]");
+    const needsPasskey = Boolean(signInButton || registerButton || reauthButtons.length > 0);
 
     if (!window.PublicKeyCredential) {
       if (needsPasskey) {
@@ -179,6 +204,11 @@
         return register(labelInput ? labelInput.value : "");
       }, busyText));
     }
+    reauthButtons.forEach((button) => {
+      if (button.dataset.reauthBound === "true") { return; }
+      button.dataset.reauthBound = "true";
+      button.addEventListener("click", () => withBusy(button, reauthPasskey, busyText));
+    });
   }
 
   initializePasskeys();

@@ -296,6 +296,23 @@ class TimeZoneTest {
             expected.put("oauth_refresh_token.issued_at", I);
             expected.put("oauth_refresh_token.rotated_at", I.plusSeconds(24));
             expected.put("oauth_token_policy.updated_at", I.plusSeconds(30));
+            expected.put("oauth_setting.updated_at", I.plusSeconds(46));
+            expected.put("oauth_key_request.requested_at", I.plusSeconds(47));
+            expected.put("oauth_key_request.fulfilled_at", I.plusSeconds(48));
+            expected.put("oauth_pending_consent.created_at", I.plusSeconds(49));
+            expected.put("oauth_pending_consent.expires_at", I.plusSeconds(349));
+            expected.put("oauth_pending_consent.consumed_at", I.plusSeconds(50));
+            expected.put("test_ci_token.created_at", I.plusSeconds(51));
+            expected.put("test_ci_token.expires_at", I.plusSeconds(86451));
+            expected.put("test_ci_token.last_used_at", I.plusSeconds(52));
+            expected.put("test_ci_token.revoked_at", I.plusSeconds(53));
+            expected.put("test_oidc_trust.created_at", I.plusSeconds(54));
+            expected.put("test_oidc_trust.updated_at", I.plusSeconds(55));
+            expected.put("test_oidc_jti.created_at", I.plusSeconds(56));
+            expected.put("test_oidc_jti.expires_at", I.plusSeconds(3656));
+            expected.put("test_ci_exchange.created_at", I.plusSeconds(57));
+            expected.put("test_ci_exchange.expires_at", I.plusSeconds(957));
+            expected.put("test_ci_exchange.revoked_at", I.plusSeconds(58));
             expected.put("adr.created_at", I);
             expected.put("adr.decided_at", I.plusSeconds(25));
             expected.put("adr.updated_at", I.plusSeconds(26));
@@ -519,6 +536,7 @@ class TimeZoneTest {
             return null;
         });
         writeOAuthTimestampColumns(ctx, ids);
+        writeCiTimestampColumns(ctx, project.id().value(), criterion.milestoneId());
         org.veridger.database.repository.ProjectAttrRepository attrs =
                 ctx.bean(org.veridger.database.repository.ProjectAttrRepository.class);
         ctx.tx(() -> {
@@ -572,6 +590,44 @@ class TimeZoneTest {
             assertThat(clients.revoke(clientId, I.plusSeconds(19), "passkey:owner")).isTrue();
             tokenPolicy.updatePolicy(3600, 86400, "passkey:owner", I.plusSeconds(30));
             assertThat(tokenPolicy.readPolicy().updatedAt()).isEqualTo(I.plusSeconds(30));
+            ctx.bean(org.veridger.database.repository.OAuthSettingRepository.class).update(
+                    org.veridger.domain.rule.OAuthOperationalState.PAUSED, 0, 50, 3600,
+                    JsonDocument.of("[\"client.example.test\"]"), "passkey:owner", I.plusSeconds(46));
+            var keyRequests = ctx.bean(org.veridger.database.repository.OAuthKeyRequestRepository.class);
+            keyRequests.insert(new org.veridger.domain.model.OAuthKeyRequest("kr_tz_1", "passkey:owner",
+                    I.plusSeconds(47), null, null, "rotate"));
+            keyRequests.fulfillAllPending(I.plusSeconds(48), keyId);
+            var pendingConsents = ctx.bean(org.veridger.database.repository.OAuthPendingConsentRepository.class);
+            pendingConsents.insert(new org.veridger.domain.model.OAuthPendingConsent("pc_tz_1", clientId,
+                    "passkey:owner", "http://127.0.0.1/cb", "st", "challenge", "https://mcp.example.test/mcp",
+                    "mcp:tools", I.plusSeconds(49), I.plusSeconds(349), null));
+            assertThat(pendingConsents.consume("pc_tz_1", "passkey:owner", I.plusSeconds(50))).isTrue();
+            return null;
+        });
+    }
+
+    private void writeCiTimestampColumns(LedgerTestContext ctx, String projectId, String milestoneId) {
+        var ciTokens = ctx.bean(org.veridger.database.repository.CiTokenRepository.class);
+        var oidcTrusts = ctx.bean(org.veridger.database.repository.OidcTrustRepository.class);
+        var oidcJtis = ctx.bean(org.veridger.database.repository.OidcJtiRepository.class);
+        var ciExchanges = ctx.bean(org.veridger.database.repository.CiExchangeTokenRepository.class);
+        ctx.tx(() -> {
+            ciTokens.insert(new org.veridger.domain.model.CiToken("ct_tz_1", projectId, milestoneId, "ci token",
+                    "vdu_12345678", "4".repeat(64), org.veridger.domain.model.CiToken.UPLOAD_SCOPE, "passkey:owner",
+                    I.plusSeconds(51), I.plusSeconds(86451), null, null, null));
+            assertThat(ciTokens.touchLastUsed("ct_tz_1", I.plusSeconds(52))).isTrue();
+            assertThat(ciTokens.revoke("ct_tz_1", I.plusSeconds(53), "passkey:owner")).isTrue();
+            oidcTrusts.insert(new org.veridger.database.repository.OidcTrustRepository.PolicyRow("tp_tz_1", projectId,
+                    "ci oidc", "https://issuer.example.test", "veridger:test", "sub:1", JsonDocument.of("[]"), 0, 0,
+                    null, null, org.veridger.domain.rule.OidcTrustState.ACTIVE, 0L, "passkey:owner",
+                    I.plusSeconds(54), "passkey:owner", I.plusSeconds(54)));
+            assertThat(oidcTrusts.updateState("tp_tz_1", org.veridger.domain.rule.OidcTrustState.PAUSED, 0L,
+                    "passkey:owner", I.plusSeconds(55))).isTrue();
+            assertThat(oidcJtis.consume("tp_tz_1", "5".repeat(64), I.plusSeconds(3656), I.plusSeconds(56))).isTrue();
+            ciExchanges.insert(new org.veridger.domain.model.CiExchangeToken("cx_tz_1", "tp_tz_1", projectId,
+                    "6".repeat(64), org.veridger.domain.model.CiExchangeToken.UPLOAD_ONLY, "sub:1", null, null,
+                    I.plusSeconds(57), I.plusSeconds(957), null));
+            assertThat(ciExchanges.revokeByTrustId("tp_tz_1", I.plusSeconds(58))).isEqualTo(1);
             return null;
         });
     }

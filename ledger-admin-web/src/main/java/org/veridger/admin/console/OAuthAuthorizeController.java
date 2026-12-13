@@ -46,7 +46,7 @@ public class OAuthAuthorizeController {
     /** Form payload bound on {@code POST /oauth/authorize/consent}. */
     public record ConsentForm(String clientId, String redirectUri, String responseType, String state,
             String codeChallenge, String codeChallengeMethod, String resource, String scope, String author,
-            List<String> projectScopes, String note, String decision, String handoffMode) {
+            List<String> projectScopes, String note, String decision, String handoffMode, String consentId) {
 
         ConsentSubmission toSubmission(String expectedResourceUri) {
             return new ConsentSubmission(
@@ -56,7 +56,8 @@ public class OAuthAuthorizeController {
                     projectScopes,
                     note,
                     decision,
-                    handoffMode);
+                    handoffMode,
+                    consentId);
         }
     }
 
@@ -97,9 +98,10 @@ public class OAuthAuthorizeController {
             @RequestParam(name = "code_challenge_method", required = false) String codeChallengeMethod,
             @RequestParam(name = "resource", required = false) String resource,
             @RequestParam(name = "scope", required = false) String scope,
+            OwnerIdentity actor,
             Model model) {
         pages.fill(model, screens.consentPage(new AuthorizeQuery(clientId, redirectUri, responseType, state,
-                codeChallenge, codeChallengeMethod, resource, scope, oauthProperties.mcpResourceUrl())));
+                codeChallenge, codeChallengeMethod, resource, scope, oauthProperties.mcpResourceUrl()), actor));
         return "oauth-consent";
     }
 

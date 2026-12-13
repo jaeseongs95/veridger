@@ -15,6 +15,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.veridger.application.attachment.ConditionalOnAttachments;
+import org.veridger.application.ci.CiAuthService;
+import org.veridger.application.ci.CiCaller;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.tests.ingest.IngestFormatException;
@@ -59,6 +61,7 @@ class TestIngestSteps {
     static final String ABANDONED = "ABANDONED";
 
     private final WriteGate gate;
+    private final CiAuthService ciAuth;
     private final Rows rows;
     private final TestIngestRepository ingests;
     private final TestRunRepository runs;
@@ -66,9 +69,10 @@ class TestIngestSteps {
     private final TestIngestProperties limits;
     private final Clock clock;
 
-    public TestIngestSteps(WriteGate gate, Rows rows, TestIngestRepository ingests, TestRunRepository runs,
-            TestPlanRepository plans, TestIngestProperties limits, Clock clock) {
+    public TestIngestSteps(WriteGate gate, CiAuthService ciAuth, Rows rows, TestIngestRepository ingests,
+            TestRunRepository runs, TestPlanRepository plans, TestIngestProperties limits, Clock clock) {
         this.gate = gate;
+        this.ciAuth = ciAuth;
         this.rows = rows;
         this.ingests = ingests;
         this.runs = runs;
@@ -94,13 +98,24 @@ class TestIngestSteps {
     /** Where the transfer of the file stands, for its author. */
     @Transactional(readOnly = true)
     public Progress progress(AuthorId owner, String ingestId) {
-        return progress(owned(owner, ingestId));
+        return progress(owner, ingestId, null);
+    }
+
+    /** Where the transfer of the file stands, for its author (checking CI credential liveness when CI-owned). */
+    @Transactional(readOnly = true)
+    public Progress progress(AuthorId owner, String ingestId, String ciCredentialId) {
+        return progress(owned(owner, ingestId, ciCredentialId));
     }
 
     /** Checks the chunk against the file; a progress past {@code sequence} means the chunk was applied already. */
     @Transactional(readOnly = true)
     public Progress plan(AuthorId owner, String ingestId, long sequence, int length, Sha256 sha) {
-        return planned(writable(owner, ingestId), sequence, length, sha);
+        return plan(owner, ingestId, sequence, length, sha, null);
+    }
+
+    @Transactional(readOnly = true)
+    public Progress plan(AuthorId owner, String ingestId, long sequence, int length, Sha256 sha, String ciCredentialId) {
+        return planned(writable(owner, ingestId, ciCredentialId), sequence, length, sha);
     }
 
     /**
@@ -110,8 +125,13 @@ class TestIngestSteps {
      */
     public ChunkRecorded record(AuthorId owner, String ingestId, long sequence, int length, Sha256 sha,
             TestIngestStore.Stored stored) {
-        rows.pinProject(ProjectId.of(owned(owner, ingestId).projectId()));
-        TestIngestRepository.Ingest file = writable(owner, ingestId);
+        return record(owner, ingestId, sequence, length, sha, stored, null);
+    }
+
+    public ChunkRecorded record(AuthorId owner, String ingestId, long sequence, int length, Sha256 sha,
+            TestIngestStore.Stored stored, String ciCredentialId) {
+        rows.pinProject(ProjectId.of(owned(owner, ingestId, ciCredentialId).projectId()));
+        TestIngestRepository.Ingest file = writable(owner, ingestId, ciCredentialId);
         Progress planned = planned(file, sequence, length, sha);
         if (planned.chunks() > sequence) {
             return new ChunkRecorded(planned, false);
@@ -139,8 +159,8 @@ class TestIngestSteps {
     }
 
     /** The file of the author, still staged and not yet given up, whose run (when it is a file of results) still waits for it. */
-    private TestIngestRepository.Ingest writable(AuthorId owner, String ingestId) {
-        TestIngestRepository.Ingest file = owned(owner, ingestId);
+    private TestIngestRepository.Ingest writable(AuthorId owner, String ingestId, String ciCredentialId) {
+        TestIngestRepository.Ingest file = owned(owner, ingestId, ciCredentialId);
         if (file.state() != TestIngestState.STAGED) {
             throw ValidationException.invalid("ingest_id", ValidationReason.TEST_INGEST_STATE, file.state().name());
         }
@@ -157,13 +177,17 @@ class TestIngestSteps {
 
     /**
      * The file of the author; another author's file is answered as one that does not exist. The author still holds the grant
-     * that staged it: {@code test_upload} for a file of results, {@code test_sync} for a manifest.
+     * or live CI credential that staged it: {@code test_upload} for a file of results, {@code test_sync} for a manifest.
      */
-    private TestIngestRepository.Ingest owned(AuthorId owner, String ingestId) {
+    private TestIngestRepository.Ingest owned(AuthorId owner, String ingestId, String ciCredentialId) {
         TestIngestRepository.Ingest file = ingests.find(ingestId)
                 .filter(i -> Objects.equals(i.createdBy(), owner.value()))
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_ingest", ingestId)));
-        gate.requireLive(owner, new Target(ProjectId.of(file.projectId()), scope(file)));
+        if (AuthorId.isCiSessionId(owner.value())) {
+            ciAuth.requireLive(owner, ciCredentialId, file.projectId(), file.milestoneId(), scope(file));
+        } else {
+            gate.requireLive(owner, new Target(ProjectId.of(file.projectId()), scope(file)));
+        }
         return file;
     }
 
@@ -197,6 +221,21 @@ class TestIngestSteps {
     public Start start(String actor, String operationKey, ProjectId project, String ingestId) {
         AuthorId author = gate.verifyAuthor(actor, operationKey);
         gate.requireLive(author, new Target(project, Scope.TEST_UPLOAD));
+        return loadStart(author, project, ingestId);
+    }
+
+    /** CI-authenticated variant of {@link #start}: re-verifies the CI credential in the database before reading chunks. */
+    @Transactional(readOnly = true)
+    public Start startAsCi(CiCaller caller, ProjectId project, String ingestId) {
+        caller.requireAccess(project.value(), Scope.TEST_UPLOAD);
+        ciAuth.requireLive(caller.authorId(), caller.credentialId(), project.value(), caller.milestoneId(),
+                Scope.TEST_UPLOAD);
+        Start found = loadStart(caller.authorId(), project, ingestId);
+        caller.requireMilestone(found.file().milestoneId());
+        return found;
+    }
+
+    private Start loadStart(AuthorId author, ProjectId project, String ingestId) {
         TestIngestRepository.Ingest file = ingests.find(ingestId)
                 .filter(i -> Objects.equals(i.projectId(), project.value())
                         && Objects.equals(i.createdBy(), author.value()) && i.runId() != null)
@@ -228,6 +267,19 @@ class TestIngestSteps {
     public ManifestStart startManifest(String actor, String operationKey, ProjectId project, String ingestId) {
         AuthorId author = gate.verifyAuthor(actor, operationKey);
         gate.requireLive(author, new Target(project, Scope.TEST_SYNC));
+        return loadManifestStart(author, project, ingestId);
+    }
+
+    /** CI-authenticated variant of {@link #startManifest}: requires {@code test_sync} on a live OIDC exchange credential. */
+    @Transactional(readOnly = true)
+    public ManifestStart startManifestAsCi(CiCaller caller, ProjectId project, String ingestId) {
+        caller.requireAccess(project.value(), Scope.TEST_SYNC);
+        ciAuth.requireLive(caller.authorId(), caller.credentialId(), project.value(), caller.milestoneId(),
+                Scope.TEST_SYNC);
+        return loadManifestStart(caller.authorId(), project, ingestId);
+    }
+
+    private ManifestStart loadManifestStart(AuthorId author, ProjectId project, String ingestId) {
         TestIngestRepository.Ingest file = ingests.find(ingestId)
                 .filter(i -> Objects.equals(i.projectId(), project.value())
                         && Objects.equals(i.createdBy(), author.value()) && i.runId() == null)

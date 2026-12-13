@@ -71,6 +71,12 @@ public enum SecretFolder {
     private static final ConfigurationPropertyName JSON_SETTINGS = ConfigurationPropertyName.of("spring.application.json");
     private static final ConfigurationPropertyName OIDC_REGISTRATIONS = ConfigurationPropertyName
             .of("spring.security.oauth2.client.registration");
+    private static final Map<ConfigurationPropertyName, String> CLI_ONLY_SECRETS = Map.of(
+            ConfigurationPropertyName.of("token"), "token",
+            ConfigurationPropertyName.of("ci-token"), "ci-token",
+            ConfigurationPropertyName.of("oidc-token"), "oidc-token",
+            ConfigurationPropertyName.of("veridger.ci.token"), "VERIDGER_CI_TOKEN",
+            ConfigurationPropertyName.of("veridger.oidc.token"), "VERIDGER_OIDC_TOKEN");
     /** The last element of the key of a client secret, in the uniform form of Spring Boot (lower case, no dash). */
     private static final String OIDC_SECRET_ELEMENT = "clientsecret";
 
@@ -127,6 +133,10 @@ public enum SecretFolder {
         ConfigurationPropertyName given = ConfigurationPropertyName.adapt(option, '.');
         if (JSON_SETTINGS.equals(given)) {
             return Optional.of(JSON_SETTINGS.toString());
+        }
+        String cliOnlySecret = CLI_ONLY_SECRETS.get(given);
+        if (cliOnlySecret != null) {
+            return Optional.of(cliOnlySecret);
         }
         if (OIDC_REGISTRATIONS.isAncestorOf(given) && given.getNumberOfElements() > OIDC_REGISTRATIONS.getNumberOfElements() + 1
                 && OIDC_SECRET_ELEMENT.equals(given.getLastElement(Form.UNIFORM))) {

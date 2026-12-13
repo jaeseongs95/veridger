@@ -195,7 +195,7 @@ class UsageTest {
         assertThat(Stream.of(CliCommand.values()).map(CliCommand::cliName)).containsExactly("secret-set",
                 "token-generate", "driver-register", "migrate", "setup", "criterion-version-links", "passkey-code", "project-add", "project-attr-set",
                 "code-set",
-                "codes", "grant", "revoke", "grants", "host-key-register", "host-key-revoke", "host-key-list", "oauth-client-add", "oauth-client-list", "oauth-grant-list", "oauth-client-revoke", "oauth-grant-revoke", "oauth-key-retire", "attachments-check", "attachments-rekey", "attachments-key-create",
+                "codes", "grant", "revoke", "grants", "host-key-register", "host-key-revoke", "host-key-list", "oauth-client-add", "oauth-client-list", "oauth-grant-list", "oauth-client-revoke", "oauth-grant-revoke", "oauth-key-retire", "oauth-setting", "oauth-key-rotate", "attachments-check", "attachments-rekey", "attachments-key-create",
                 "attachments-prepare", "attachments-send", "attachments-upload", "attachments-download", "tests-convert", "tests-upload", "tests-status", "tests-sync",
                 "mcp-check", "render-deploy", "prepare-host", "install-default");
     }
@@ -278,8 +278,22 @@ class UsageTest {
                 Arguments.of(new String[] { "oauth-grant-list", "--author=x" }, ErrorCode.UNKNOWN_OPTION),
                 Arguments.of(new String[] { "oauth-grant-revoke" }, ErrorCode.MISSING_ARGUMENT),
                 Arguments.of(new String[] { "oauth-grant-revoke", "a", "b" }, ErrorCode.TOO_MANY_ARGUMENTS),
+                Arguments.of(new String[] { "oauth-grant-revoke", "--all" }, ErrorCode.MISSING_ARGUMENT),
+                Arguments.of(new String[] { "oauth-grant-revoke", "--all", "fam-1", "--reason=emergency" }, ErrorCode.TOO_MANY_ARGUMENTS),
+                Arguments.of(new String[] { "oauth-grant-revoke", "fam-1", "--reason=emergency" }, ErrorCode.INVALID_OPTION_VALUE),
                 Arguments.of(new String[] { "oauth-key-retire" }, ErrorCode.MISSING_ARGUMENT),
                 Arguments.of(new String[] { "oauth-key-retire", "a", "b" }, ErrorCode.TOO_MANY_ARGUMENTS),
+                Arguments.of(new String[] { "oauth-setting", "extra" }, ErrorCode.TOO_MANY_ARGUMENTS),
+                Arguments.of(new String[] { "oauth-setting", "--state=BOGUS" }, ErrorCode.INVALID_OPTION_VALUE),
+                Arguments.of(new String[] { "oauth-setting", "--state" }, ErrorCode.MISSING_OPTION_VALUE),
+                Arguments.of(new String[] { "oauth-key-rotate", "extra" }, ErrorCode.TOO_MANY_ARGUMENTS),
+                Arguments.of(new String[] { "oauth-key-rotate", "--note" }, ErrorCode.MISSING_OPTION_VALUE),
+                Arguments.of(new String[] { "tests-upload", "--ci" }, ErrorCode.MISSING_ARGUMENT),
+                Arguments.of(new String[] { "tests-upload", "--ci", "results.xml" }, ErrorCode.MISSING_ARGUMENT),
+                Arguments.of(new String[] { "tests-upload", "--ci", "results.xml", "--project=p1", "--milestone=1.0", "--milestone-id=m1" }, ErrorCode.INVALID_OPTION_VALUE),
+                Arguments.of(new String[] { "tests-upload", "--ci", "results.xml", "--project=p1", "--oidc-token-file=tok" }, ErrorCode.INVALID_OPTION_VALUE),
+                Arguments.of(new String[] { "tests-upload", "--ci", "results.xml", "--project=p1", "--url=http://remote.example/api" }, ErrorCode.INVALID_OPTION_VALUE),
+                Arguments.of(new String[] { "tests-upload", "--ci", "m1.ndjson", "m2.ndjson", "--project=p1", "--sync" }, ErrorCode.TOO_MANY_ARGUMENTS),
                 Arguments.of(new String[] { "mcp-check", "--force" }, ErrorCode.UNKNOWN_OPTION));
     }
 

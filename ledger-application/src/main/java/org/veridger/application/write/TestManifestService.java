@@ -5,6 +5,7 @@ package org.veridger.application.write;
 import java.util.ArrayList;
 import java.util.List;
 import org.veridger.application.attachment.ConditionalOnAttachments;
+import org.veridger.application.ci.CiCaller;
 import org.veridger.application.tests.ingest.IngestFormatException;
 import org.veridger.application.tests.ingest.IngestProblem;
 import org.veridger.application.tests.ingest.TestFileSyntax;
@@ -57,6 +58,25 @@ public class TestManifestService {
                     Long.toString(refused.line()));
         }
         return publisher.sync(actor, command.withFileCases(cases));
+    }
+
+    /** CI-authenticated variant of {@link #sync}: requires {@code test_sync} on a live OIDC exchange credential. */
+    public TestSyncResult syncAsCi(CiCaller caller, TestSyncCommand command) {
+        if (command.ingestId() == null || command.cases() != null || command.upload() != null) {
+            throw ValidationException.invalid("cases", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "cases, upload",
+                    "ingest_id");
+        }
+        ManifestStart start = steps.startManifestAsCi(caller, ProjectId.of(command.projectId()),
+                command.ingestId().strip());
+        List<TestSyncCommand.CaseInput> cases;
+        try {
+            cases = parse(start);
+        } catch (IngestFormatException refused) {
+            steps.failManifest(start, refused.problem(), refused.line());
+            throw ValidationException.invalid("ingest_id", ValidationReason.TEST_FILE_INVALID, refused.problem().name(),
+                    Long.toString(refused.line()));
+        }
+        return publisher.syncAsCi(caller, command.withFileCases(cases));
     }
 
     private List<TestSyncCommand.CaseInput> parse(ManifestStart start) {

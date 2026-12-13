@@ -102,6 +102,10 @@ public class LegacyTargetRepository {
         names.add("test_completion_waiver");
         names.add("test_ingest");
         names.add("test_ingest_file");
+        names.add("test_ci_token");
+        names.add("test_oidc_trust");
+        names.add("test_oidc_jti");
+        names.add("test_ci_exchange");
         names.add("upload_staging");
         names.add("request_receipt");
         names.add("ledger_session");
@@ -112,6 +116,7 @@ public class LegacyTargetRepository {
         names.add("oauth_auth_code");
         names.add("oauth_token_family");
         names.add("oauth_refresh_token");
+        names.add("oauth_pending_consent");
         return List.copyOf(names);
     }
 

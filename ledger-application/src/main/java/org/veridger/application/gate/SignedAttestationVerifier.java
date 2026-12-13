@@ -109,8 +109,9 @@ public class SignedAttestationVerifier implements AttestationVerifier {
         AttestationToken token = parse(presented);
         AttestationClaims claims = token.claims();
         requireSameMajor(claims.clientVersion());
-        // the client oauth is reserved for the authors of OAuth connections, which only a verified access token acts as
-        if (!AuthorId.isSessionId(claims.author()) || AuthorId.isOAuthSessionId(claims.author())) {
+        // the clients oauth, ci, and ci-oidc are reserved for OAuth and CI credentials; host attestations cannot claim them
+        if (!AuthorId.isSessionId(claims.author()) || AuthorId.isOAuthSessionId(claims.author())
+                || AuthorId.isCiSessionId(claims.author())) {
             return new Proof.MalformedAuthor(claims.author());
         }
         AuthorId author = AuthorId.of(claims.author());

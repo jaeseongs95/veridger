@@ -30,8 +30,14 @@ public class TestIngestTickets {
 
     /** A ticket for the staged file {@code ingestId} that holds until {@code until}, the time the file is given up. */
     public Ticket issue(String author, String ingestId, long size, String sha256, Instant until) {
+        return issue(author, ingestId, size, sha256, until, null);
+    }
+
+    /** Variant binding a CI credential id so chunk transfers re-verify that exact CI credential in the database. */
+    public Ticket issue(String author, String ingestId, long size, String sha256, Instant until,
+            String ciCredentialId) {
         long expiry = until.getEpochSecond();
-        return new Ticket(signed.seal(new Claims(PURPOSE, author, ingestId, size, sha256, expiry)),
+        return new Ticket(signed.seal(new Claims(PURPOSE, author, ingestId, size, sha256, expiry, ciCredentialId)),
                 Instant.ofEpochSecond(expiry));
     }
 
@@ -47,6 +53,7 @@ public class TestIngestTickets {
         }
     }
 
-    public record Claims(String purpose, String author, String ingestId, long size, String sha256, long expiry) {
+    public record Claims(String purpose, String author, String ingestId, long size, String sha256, long expiry,
+            String ciCredentialId) {
     }
 }

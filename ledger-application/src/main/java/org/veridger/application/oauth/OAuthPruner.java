@@ -51,16 +51,21 @@ public class OAuthPruner {
         if (batchSize < 1 || maxBatches < 1) {
             throw new IllegalArgumentException("batchSize and maxBatches must be at least 1");
         }
-        Instant cutoff = clock.instant().minus(retention);
+        Instant now = clock.instant();
+        Instant cutoff = now.minus(retention);
+        Duration unusedDcrRetention = retention.compareTo(OAuthPruneService.UNUSED_DCR_RETENTION) < 0
+                ? retention
+                : OAuthPruneService.UNUSED_DCR_RETENTION;
+        Instant unusedDcrCutoff = now.minus(unusedDcrRetention);
         int codes = 0;
         int families = 0;
         int refreshTokens = 0;
         int clients = 0;
         for (int batch = 1; batch <= maxBatches; batch++) {
-            // two transactions: the clients are deleted after the codes and families of the batch committed
+            // two transactions: the clients are deleted after the codes, pending consents, and families of the batch committed
             BatchPruneResult tokens = pruneService.pruneCodesAndFamilies(cutoff, batchSize);
             BatchPruneResult step = new BatchPruneResult(tokens.deletedCodes(), tokens.deletedFamilies(),
-                    tokens.deletedRefreshTokens(), pruneService.pruneUnusedClients(cutoff, batchSize));
+                    tokens.deletedRefreshTokens(), pruneService.pruneUnusedClients(unusedDcrCutoff, batchSize));
             codes += step.deletedCodes();
             families += step.deletedFamilies();
             refreshTokens += step.deletedRefreshTokens();

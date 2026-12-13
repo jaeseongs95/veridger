@@ -54,7 +54,9 @@ class LegacyImportSessionAndTablesTest {
             "admin_session_family",
             "admin_session_token",
             "oauth_signing_key",
-            "oauth_token_policy");
+            "oauth_token_policy",
+            "oauth_setting",
+            "oauth_key_request");
 
     @Test
     @DisplayName("LegacyTargetRepository.dataTables() stays synchronized with every operational data table in the live schema")

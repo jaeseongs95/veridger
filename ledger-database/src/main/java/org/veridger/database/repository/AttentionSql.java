@@ -41,8 +41,11 @@ final class AttentionSql {
                 + "JOIN test_plan_member tpm ON tpm.rev_id = tm.rev_id AND tpm.case_id = tm.case_id AND tpm.disabled_flag = 0 "
                 + "JOIN test_case_state ts ON ts.project_id = tm.project_id AND ts.milestone_id = tm.milestone_id "
                 + "AND ts.case_id = tm.case_id AND ts.plan_rev_id = tph.head_rev_id AND ts.publish_seq > tph.head_seq "
+                + "JOIN test_run tr ON tr.id = ts.last_run_id "
                 + "WHERE tm.owner_entity = " + entity + " AND tm.owner_id = " + table + ".id "
                 + "AND ts.outcome IN ('FAIL', 'ERROR') "
+                + "AND (tr.source <> 'CI' OR EXISTS (SELECT 1 FROM project_attr pa WHERE pa.project_id = tm.project_id "
+                + "AND pa.attr_name = 'test_ci_gate' AND pa.val_text = 'Y')) "
                 + "AND NOT EXISTS (SELECT 1 FROM test_case_waiver tcw WHERE tcw.project_id = tm.project_id "
                 + "AND tcw.milestone_id = tm.milestone_id AND tcw.case_id = tm.case_id AND tcw.state = 'APPROVED') "
                 + "AND ts.result_at > (SELECT MAX(tc.occurred_at) FROM history tc WHERE tc.entity = " + entity

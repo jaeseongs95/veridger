@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments :: head(#{ci.page.title(${projectName})})}"></head>
+<body>
+<th:block th:replace="~{fragments :: header('projects')}"></th:block>
+<main id="main" class="record-page">
+  <div class="page-header">
+    <div class="page-header-text">
+      <h1 th:text="#{ci.page.title(${projectName})}">CI upload credentials</h1>
+      <p class="hint">
+        <code th:text="${projectId}">p1</code> —
+        <span th:text="#{ci.page.intro}">Issue project-scoped upload tokens and configure vendor-neutral OIDC trust policies for automated test ingestion.</span>
+      </p>
+    </div>
+    <div class="page-header-actions action-btn-group">
+      <a class="button secondary" th:href="@{/projects}" th:text="#{nav.projects}">Projects</a>
+      <a class="button secondary" th:href="@{/oauth(tab='ci')}" th:text="#{ci.page.allProjects}">All CI credentials</a>
+    </div>
+  </div>
+
+  <section th:if="${createdCiToken != null}" class="secret-once alert alert-warning" role="alert"
+           aria-labelledby="ci-created-heading" data-secret-once>
+    <h2 id="ci-created-heading" tabindex="-1" data-form-result data-grants-focus th:text="#{ci.created.title}">Issued CI upload token</h2>
+    <dl class="facts">
+      <dt th:text="#{ci.tokens.label}">Label</dt>
+      <dd th:text="${createdCiToken.label()}">Release upload</dd>
+      <dt th:text="#{ci.tokens.prefix}">Prefix</dt>
+      <dd><code th:text="${createdCiToken.prefix() + '…'}">vdu_12345678…</code></dd>
+      <dt th:text="#{ci.created.token}">Token (shown once)</dt>
+      <dd>
+        <span class="oauth-id-row">
+          <code id="created-ci-token-value" th:text="${createdCiToken.rawToken()}">vdu_secret</code>
+          <button type="button" class="secondary btn-sm" th:attr="data-copy=${createdCiToken.rawToken()},aria-label=#{ci.created.copy}" th:text="#{common.copy}">Copy</button>
+        </span>
+      </dd>
+    </dl>
+    <p th:text="#{ci.created.warning}">
+      Copy this token now and store it as the VERIDGER_CI_TOKEN environment variable in your CI pipeline. Only its SHA-256 hash is stored, so it cannot be shown again.
+    </p>
+    <div class="secret-once-actions">
+      <label class="checkbox-label">
+        <input type="checkbox" data-secret-saved>
+        <span th:text="#{ci.created.saved}">I have stored the token in a safe place</span>
+      </label>
+      <button type="button" class="secondary btn-sm" data-secret-close disabled th:text="#{common.close}">Close</button>
+    </div>
+  </section>
+
+  <!-- Step-up re-authentication banner (required for OIDC trust policy changes) -->
+  <section class="card" aria-labelledby="ci-reauth-heading">
+    <div class="card-header">
+      <h2 id="ci-reauth-heading" th:text="#{reauth.title}">Sensitive action verification</h2>
+      <span th:if="${stepUpVerified}" class="badge badge-ACTIVE" th:text="#{reauth.verifiedBadge}">Verified</span>
+      <span th:unless="${stepUpVerified}" class="badge" th:text="#{reauth.requiredBadge}">Required</span>
+    </div>
+    <p th:if="${stepUpVerified}" class="alert alert-success" role="status" th:text="#{reauth.verifiedHelp}">
+      Recent owner verification is active for up to 5 minutes. OIDC trust policy changes are unlocked.
+    </p>
+    <div th:unless="${stepUpVerified}">
+      <p class="hint" th:text="#{ci.reauth.intro}">
+        Adding, updating, pausing, or revoking an OIDC trust policy requires fresh re-authentication using your active sign-in method.
+      </p>
+      <form th:if="${stepUpMethod == 'token'}" method="post" th:action="@{/reauth/token}" class="filters">
+        <input type="hidden" name="returnTo" th:value="${returnTo}">
+        <div class="filter-field">
+          <label for="ci-reauth-token" th:text="#{reauth.token.label}">Re-enter owner token</label>
+          <input id="ci-reauth-token" name="token" type="password" required autocomplete="current-password">
+        </div>
+        <div class="filter-actions">
+          <button type="submit" class="btn-sm" th:text="#{reauth.token.submit}">Verify token</button>
+        </div>
+      </form>
+      <div th:if="${stepUpMethod == 'passkey'}" class="action-btn-group">
+        <button type="button" class="btn-sm" data-reauth-passkey th:text="#{reauth.passkey.button}">Verify with passkey</button>
+      </div>
+      <div th:if="${stepUpMethod == 'oidc'}" class="action-btn-group">
+        <a class="button btn-sm" th:href="@{/reauth/oidc(returnTo=${returnTo})}" th:text="#{reauth.oidc.button}">Re-authenticate via OIDC</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Project Upload Tokens -->
+  <section class="card" aria-labelledby="ci-tokens-heading">
+    <div class="card-header">
+      <h2 id="ci-tokens-heading" th:text="#{ci.tokens.title}">Upload tokens</h2>
+    </div>
+    <p class="hint" th:text="#{ci.tokens.intro}">
+      Upload tokens are scoped to this project with test_upload permission only. Scope them to an active milestone whenever possible; TTL is 1 to 90 days (default 30).
+    </p>
+
+    <form method="post" th:action="@{/projects/{id}/ci/tokens(id=${projectId})}" class="form-wide">
+      <div class="form-grid">
+        <div class="form-field">
+          <label for="ci-token-label" th:text="#{ci.tokens.label}">Label</label>
+          <input id="ci-token-label" name="label" type="text" maxlength="200" required
+                 th:value="${tokenForm.label()}" autocomplete="off">
+        </div>
+        <div class="form-field">
+          <label for="ci-token-milestone" th:text="#{ci.tokens.milestone}">Milestone (recommended)</label>
+          <select id="ci-token-milestone" name="milestoneId">
+            <option value="" th:text="#{ci.tokens.allMilestones}">Project-wide (all milestones)</option>
+            <option th:each="m : ${activeMilestones}" th:value="${m.id()}" th:text="${m.name()}"
+                    th:selected="${tokenForm.milestoneId() == m.id()}">1.0.0</option>
+          </select>
+        </div>
+        <div class="form-field">
+          <label for="ci-token-ttl" th:text="#{ci.tokens.ttlDays}">Lifetime (days, 1–90)</label>
+          <input id="ci-token-ttl" name="ttlDays" type="number" min="1" max="90" required
+                 th:value="${tokenForm.ttlDays()}">
+        </div>
+      </div>
+      <div class="action-btn-group">
+        <button type="submit" class="btn-sm" th:text="#{ci.tokens.issue}">Issue upload token</button>
+      </div>
+    </form>
+
+    <div th:if="${#lists.isEmpty(ciTokens)}" class="empty-state">
+      <p class="empty-state-title" th:text="#{ci.tokens.none}">No CI upload tokens have been issued yet.</p>
+    </div>
+    <div th:if="${!#lists.isEmpty(ciTokens)}" class="table-wrap" role="region" tabindex="0" aria-labelledby="ci-tokens-heading">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col" th:text="#{ci.tokens.label}">Label</th>
+            <th scope="col" th:text="#{ci.tokens.prefix}">Prefix</th>
+            <th scope="col" th:text="#{ci.tokens.milestone}">Milestone</th>
+            <th scope="col" th:text="#{ci.tokens.expires}">Expires</th>
+            <th scope="col" th:text="#{ci.tokens.lastUsed}">Last used</th>
+            <th scope="col" th:text="#{oauth.clients.status}">Status</th>
+            <th scope="col"><span class="sr-only" th:text="#{common.actions}">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr th:each="t : ${ciTokens}">
+            <td th:text="${t.label()}">Release upload</td>
+            <td><code th:text="${t.tokenPrefix() + '…'}">vdu_12345678…</code></td>
+            <td>
+              <span th:if="${t.milestoneId() != null}" th:text="${milestoneNames.getOrDefault(t.milestoneId(), t.milestoneId())}">1.0.0</span>
+              <span th:if="${t.milestoneId() == null}" class="muted" th:text="#{ci.tokens.allMilestones}">Project-wide</span>
+            </td>
+            <td class="num"><th:block th:replace="~{fragments :: time(${t.expiresAt()})}"></th:block></td>
+            <td class="num">
+              <th:block th:if="${t.lastUsedAt() != null}"><th:block th:replace="~{fragments :: time(${t.lastUsedAt()})}"></th:block></th:block>
+              <span th:if="${t.lastUsedAt() == null}" class="muted" th:text="#{common.noneValue}">—</span>
+            </td>
+            <td>
+              <span th:if="${t.isLive(now)}" class="badge badge-ACTIVE" th:text="#{oauth.status.live}">Active</span>
+              <span th:if="${t.isRevoked()}" class="badge" th:text="#{oauth.status.revoked}">Revoked</span>
+              <span th:if="${!t.isRevoked() and !t.isLive(now)}" class="badge" th:text="#{oauth.status.expired}">Expired</span>
+            </td>
+            <td class="cell-actions">
+              <form th:if="${t.isLive(now)}" method="post" th:action="@{/projects/{id}/ci/tokens/revoke(id=${projectId})}">
+                <input type="hidden" name="tokenId" th:value="${t.id()}">
+                <button type="submit" class="secondary danger-outline btn-sm" th:text="#{oauth.clients.revokeAction}">Revoke…</button>
+              </form>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Vendor-Neutral OIDC Trust Policies -->
+  <section class="card" aria-labelledby="ci-oidc-heading">
+    <div class="card-header">
+      <h2 id="ci-oidc-heading" th:text="#{ci.oidc.title}">OIDC trust policies</h2>
+    </div>
+    <p class="hint" th:text="#{ci.oidc.intro}">
+      Verify short-lived OIDC JWTs from any standard OIDC issuer and exchange them for short-lived upload credentials. Wildcard-only subject patterns are rejected; enabling test_sync requires at least one exact-match protected claim rule.
+    </p>
+
+    <form method="post" th:action="@{/projects/{id}/ci/trust(id=${projectId})}" class="form-wide">
+      <input type="hidden" name="policyId" th:value="${policyForm.policyId()}">
+      <input type="hidden" name="version" th:value="${policyForm.version()}">
+      <div class="form-grid">
+        <div class="form-field">
+          <label for="ci-oidc-label" th:text="#{ci.oidc.label}">Label</label>
+          <input id="ci-oidc-label" name="label" type="text" maxlength="200" required
+                 th:value="${policyForm.label()}" autocomplete="off">
+        </div>
+        <div class="form-field">
+          <label for="ci-oidc-issuer" th:text="#{ci.oidc.issuer}">Issuer URL (https://)</label>
+          <input id="ci-oidc-issuer" name="issuer" type="url" maxlength="500" required
+                 th:value="${policyForm.issuer()}" autocomplete="off">
+        </div>
+        <div class="form-field">
+          <label for="ci-oidc-audience" th:text="#{ci.oidc.audience}">Expected audience</label>
+          <input id="ci-oidc-audience" name="audience" type="text" maxlength="300" required
+                 th:value="${policyForm.audience()}" autocomplete="off">
+          <p class="hint" th:text="#{ci.oidc.audienceHint(${defaultAudience})}">Default: veridger:server</p>
+        </div>
+        <div class="form-field">
+          <label for="ci-oidc-subject" th:text="#{ci.oidc.subject}">Subject pattern (sub)</label>
+          <input id="ci-oidc-subject" name="subjectPattern" type="text" maxlength="500" required
+                 th:value="${policyForm.subjectPattern()}" autocomplete="off">
+          <p class="hint" th:text="#{ci.oidc.subjectHint}">Exact string or glob (* / ?); wildcard-only patterns such as * are refused.</p>
+        </div>
+        <div class="form-field form-field-full">
+          <label for="ci-oidc-rules" th:text="#{ci.oidc.claimRules}">Generic claim rules (one per line)</label>
+          <textarea id="ci-oidc-rules" name="claimRulesText" rows="4"
+                    th:text="${policyForm.claimRulesText()}"></textarea>
+          <p class="hint" th:text="#{ci.oidc.claimRulesHint}">Format: claim=value (exact), claim~=glob (wildcard), or protected:claim=value (exact protected condition required to allow test_sync).</p>
+        </div>
+        <div class="form-field">
+          <label for="ci-oidc-ref-claim" th:text="#{ci.oidc.refClaim}">Ref metadata claim name (optional)</label>
+          <input id="ci-oidc-ref-claim" name="refClaim" type="text" maxlength="128"
+                 th:value="${policyForm.refClaim()}" autocomplete="off">
+        </div>
+        <div class="form-field">
+          <label for="ci-oidc-commit-claim" th:text="#{ci.oidc.commitClaim}">Commit metadata claim name (optional)</label>
+          <input id="ci-oidc-commit-claim" name="commitClaim" type="text" maxlength="128"
+                 th:value="${policyForm.commitClaim()}" autocomplete="off">
+        </div>
+        <div class="form-field">
+          <label class="checkbox-label">
+            <input type="checkbox" name="allowSync" value="true" th:checked="${policyForm.allowSync()}">
+            <span th:text="#{ci.oidc.allowSync}">Allow test_sync (requires a protected:claim=value rule)</span>
+          </label>
+        </div>
+        <div class="form-field">
+          <label class="checkbox-label">
+            <input type="checkbox" name="allowPrivateJwks" value="true" th:checked="${policyForm.allowPrivateJwks()}">
+            <span th:text="#{ci.oidc.allowPrivateJwks}">Allow private/loopback JWKS host (self-hosted OIDC issuer)</span>
+          </label>
+        </div>
+      </div>
+      <div class="action-btn-group">
+        <button type="submit" class="btn-sm" th:text="#{ci.oidc.save}">Save OIDC trust policy</button>
+      </div>
+    </form>
+
+    <div th:if="${#lists.isEmpty(oidcPolicies)}" class="empty-state">
+      <p class="empty-state-title" th:text="#{ci.oidc.none}">No OIDC trust policies have been registered yet.</p>
+    </div>
+    <div th:if="${!#lists.isEmpty(oidcPolicies)}" class="table-wrap" role="region" tabindex="0" aria-labelledby="ci-oidc-heading">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col" th:text="#{ci.oidc.label}">Label</th>
+            <th scope="col" th:text="#{ci.oidc.issuer}">Issuer</th>
+            <th scope="col" th:text="#{ci.oidc.audience}">Audience</th>
+            <th scope="col" th:text="#{ci.oidc.subject}">Subject</th>
+            <th scope="col" th:text="#{ci.oidc.claimRules}">Claim rules</th>
+            <th scope="col" th:text="#{ci.oidc.permissions}">Permissions</th>
+            <th scope="col" th:text="#{oauth.clients.status}">Status</th>
+            <th scope="col"><span class="sr-only" th:text="#{common.actions}">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr th:each="p : ${oidcPolicies}">
+            <td th:text="${p.label()}">Main branch</td>
+            <td><code th:text="${p.issuer()}">https://issuer.example</code></td>
+            <td><code th:text="${p.audience()}">veridger:server</code></td>
+            <td><code th:text="${p.subjectPattern()}">org/repo:*</code></td>
+            <td>
+              <pre th:if="${!#strings.isEmpty(policyRulesText.get(p.id()))}"><code th:text="${policyRulesText.get(p.id())}"></code></pre>
+              <span th:if="${#strings.isEmpty(policyRulesText.get(p.id()))}" class="muted" th:text="#{common.noneValue}">—</span>
+            </td>
+            <td>
+              <span class="badge">test_upload</span>
+              <span th:if="${p.allowsSync()}" class="badge badge-ACTIVE">test_sync</span>
+            </td>
+            <td>
+              <span class="badge" th:classappend="${p.state().name() == 'ACTIVE'} ? ' badge-ACTIVE' : ''"
+                    th:text="#{${'ci.oidc.state.' + p.state().name()}}">ACTIVE</span>
+            </td>
+            <td class="cell-actions">
+              <div class="action-btn-group">
+                <form th:if="${p.state().name() == 'ACTIVE'}" method="post" th:action="@{/projects/{id}/ci/trust/state(id=${projectId})}">
+                  <input type="hidden" name="policyId" th:value="${p.id()}">
+                  <input type="hidden" name="version" th:value="${p.version()}">
+                  <input type="hidden" name="state" value="PAUSED">
+                  <button type="submit" class="secondary btn-sm" th:text="#{ci.oidc.pause}">Pause</button>
+                </form>
+                <form th:if="${p.state().name() == 'PAUSED'}" method="post" th:action="@{/projects/{id}/ci/trust/state(id=${projectId})}">
+                  <input type="hidden" name="policyId" th:value="${p.id()}">
+                  <input type="hidden" name="version" th:value="${p.version()}">
+                  <input type="hidden" name="state" value="ACTIVE">
+                  <button type="submit" class="secondary btn-sm" th:text="#{ci.oidc.activate}">Activate</button>
+                </form>
+                <form th:if="${p.state().name() != 'REVOKED'}" method="post" th:action="@{/projects/{id}/ci/trust/state(id=${projectId})}">
+                  <input type="hidden" name="policyId" th:value="${p.id()}">
+                  <input type="hidden" name="version" th:value="${p.version()}">
+                  <input type="hidden" name="state" value="REVOKED">
+                  <button type="submit" class="secondary danger-outline btn-sm" th:text="#{ci.oidc.revoke}">Revoke</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<th:block th:replace="~{fragments :: footer}"></th:block>
+</body>
+</html>

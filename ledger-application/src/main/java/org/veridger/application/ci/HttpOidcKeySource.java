@@ -1,0 +1,411 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application.ci;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.math.BigInteger;
+import java.net.InetAddress;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.UnknownHostException;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.AlgorithmParameters;
+import java.security.GeneralSecurityException;
+import java.security.KeyFactory;
+import java.security.PublicKey;
+import java.security.spec.ECGenParameterSpec;
+import java.security.spec.ECParameterSpec;
+import java.security.spec.ECPoint;
+import java.security.spec.ECPublicKeySpec;
+import java.security.spec.RSAPublicKeySpec;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
+import org.veridger.application.json.LedgerJson;
+import org.veridger.database.repository.OidcTrustRepository;
+import org.veridger.domain.error.InfrastructureException;
+import org.veridger.domain.error.TrustCode;
+import org.veridger.domain.error.TrustException;
+
+/**
+ * SSRF-hardened OIDC discovery and JWKS loader:
+ * <ul>
+ *   <li>Only queries issuers that have at least one active registered trust policy in the database;</li>
+ *   <li>Accepts {@code https} URLs only, with no userinfo, query, fragment, or redirects;</li>
+ *   <li>Requires {@code jwks_uri} to share the exact host of the registered {@code issuer};</li>
+ *   <li>Blocks loopback, link-local, private/RFC1918, CGNAT, ULA, multicast, and unspecified addresses unless the
+ *       matching policy explicitly allows private JWKS;</li>
+ *   <li>Enforces strict connect/read timeouts and a 256 KiB response body cap using the JVM default trust store;</li>
+ *   <li>Caches keys for at most 1 hour with a bounded cache and rate-limited {@code kid}-miss refreshes.</li>
+ * </ul>
+ */
+@Component
+public class HttpOidcKeySource implements OidcKeySource {
+
+    private static final Logger LOG = LoggerFactory.getLogger(HttpOidcKeySource.class);
+
+    public static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(5);
+    public static final int MAX_RESPONSE_BYTES = 256 * 1024;
+    public static final Duration MAX_CACHE_TTL = Duration.ofHours(1);
+    public static final Duration KID_MISS_COOLDOWN = Duration.ofSeconds(30);
+    private static final int MAX_CACHED_ISSUERS = 256;
+    private static final int MIN_RSA_BITS = 2048;
+
+    private record DiscoveryDocument(String issuer, String jwksUri) {
+    }
+
+    private record JwksDocument(List<JwkEntry> keys) {
+    }
+
+    private record JwkEntry(String kty, String kid, String alg, String use, String n, String e, String crv, String x,
+            String y) {
+    }
+
+    private record CacheKey(String issuer, boolean allowPrivateJwks) {
+    }
+
+    private record CachedKeys(List<VerificationKey> keys, Instant fetchedAt, Instant expiresAt) {
+        boolean hasKid(String kid) {
+            if (kid == null || kid.isBlank()) {
+                return !keys.isEmpty();
+            }
+            return keys.stream().anyMatch(k -> Objects.equals(kid, k.kid()));
+        }
+    }
+
+    private final OidcTrustRepository trusts;
+    private final LedgerJson json;
+    private final Clock clock;
+    private final OidcHttpTransport transport;
+    private final OidcHttpTransport.HostResolver hostResolver;
+    private final Map<CacheKey, CachedKeys> cache = new ConcurrentHashMap<>();
+
+    @Autowired
+    public HttpOidcKeySource(OidcTrustRepository trusts, LedgerJson json, Clock clock) {
+        this(trusts, json, clock, defaultTransport(), InetAddress::getAllByName);
+    }
+
+    HttpOidcKeySource(OidcTrustRepository trusts, LedgerJson json, Clock clock, OidcHttpTransport transport,
+            OidcHttpTransport.HostResolver hostResolver) {
+        this.trusts = trusts;
+        this.json = json;
+        this.clock = clock;
+        this.transport = transport;
+        this.hostResolver = hostResolver;
+    }
+
+    @Override
+    public List<VerificationKey> resolveKeys(String issuer, String kid, boolean allowPrivateJwks) {
+        if (issuer == null || issuer.isBlank() || !trusts.hasActivePolicyForIssuer(issuer)) {
+            throw rejected();
+        }
+        Instant now = clock.instant();
+        CacheKey cacheKey = new CacheKey(issuer, allowPrivateJwks);
+        CachedKeys cached = cache.get(cacheKey);
+        if (cached != null && cached.expiresAt().isAfter(now)) {
+            if (cached.hasKid(kid)) {
+                return cached.keys();
+            }
+            if (cached.fetchedAt().plus(KID_MISS_COOLDOWN).isAfter(now)) {
+                LOG.debug("OIDC JWKS kid-miss refresh suppressed by cooldown for issuer {}", issuer);
+                return cached.keys();
+            }
+        }
+        CachedKeys loaded = fetchFresh(issuer, allowPrivateJwks, now);
+        if (cache.size() >= MAX_CACHED_ISSUERS && !cache.containsKey(cacheKey)) {
+            cache.clear();
+        }
+        cache.put(cacheKey, loaded);
+        return loaded.keys();
+    }
+
+    private CachedKeys fetchFresh(String issuer, boolean allowPrivateJwks, Instant now) {
+        URI issuerUri = parseHttpsUri(issuer);
+        checkHostAllowed(issuerUri.getHost(), allowPrivateJwks);
+        URI discoveryUri = buildDiscoveryUri(issuerUri);
+        OidcHttpTransport.Response discoveryResp = performGet(discoveryUri);
+        DiscoveryDocument doc = decodeJson(discoveryResp.body(), DiscoveryDocument.class);
+        if (doc == null || doc.jwksUri() == null || doc.jwksUri().isBlank()) {
+            throw rejected();
+        }
+        if (doc.issuer() != null && !doc.issuer().isBlank() && !Objects.equals(issuer, doc.issuer())) {
+            throw rejected();
+        }
+        URI jwksUri = parseHttpsUri(doc.jwksUri().strip());
+        if (!sameHost(issuerUri, jwksUri)) {
+            LOG.warn("OIDC JWKS URI host mismatch for issuer {}", issuer);
+            throw rejected();
+        }
+        checkHostAllowed(jwksUri.getHost(), allowPrivateJwks);
+        OidcHttpTransport.Response jwksResp = performGet(jwksUri);
+        JwksDocument jwks = decodeJson(jwksResp.body(), JwksDocument.class);
+        if (jwks == null || jwks.keys() == null || jwks.keys().isEmpty()) {
+            throw rejected();
+        }
+        List<VerificationKey> parsed = parseKeys(jwks.keys());
+        if (parsed.isEmpty()) {
+            throw rejected();
+        }
+        Duration ttl = computeTtl(jwksResp.cacheControl());
+        return new CachedKeys(List.copyOf(parsed), now, now.plus(ttl));
+    }
+
+    private OidcHttpTransport.Response performGet(URI uri) {
+        try {
+            OidcHttpTransport.Response resp = transport.get(uri, REQUEST_TIMEOUT, MAX_RESPONSE_BYTES);
+            if (resp == null || resp.statusCode() != 200 || resp.body() == null || resp.body().isBlank()) {
+                throw rejected();
+            }
+            return resp;
+        } catch (IOException failure) {
+            LOG.info("OIDC key fetch failed for {}: {}", uri.getHost(), failure.getMessage());
+            throw rejected();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw rejected();
+        }
+    }
+
+    private <T> T decodeJson(String body, Class<T> type) {
+        try {
+            return json.read(body, type);
+        } catch (InfrastructureException invalid) {
+            throw rejected();
+        }
+    }
+
+    private static URI parseHttpsUri(String raw) {
+        URI uri;
+        try {
+            uri = new URI(raw);
+        } catch (URISyntaxException bad) {
+            throw rejected();
+        }
+        if (!"https".equalsIgnoreCase(uri.getScheme())
+                || uri.getHost() == null || uri.getHost().isBlank()
+                || uri.getRawUserInfo() != null
+                || uri.getRawQuery() != null
+                || uri.getRawFragment() != null) {
+            throw rejected();
+        }
+        return uri;
+    }
+
+    private static URI buildDiscoveryUri(URI issuerUri) {
+        String base = issuerUri.toString();
+        String trimmed = base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
+        try {
+            return new URI(trimmed + "/.well-known/openid-configuration");
+        } catch (URISyntaxException bad) {
+            throw rejected();
+        }
+    }
+
+    private static boolean sameHost(URI issuerUri, URI jwksUri) {
+        String h1 = issuerUri.getHost().toLowerCase(Locale.ROOT);
+        String h2 = jwksUri.getHost().toLowerCase(Locale.ROOT);
+        if (!Objects.equals(h1, h2)) {
+            return false;
+        }
+        int p1 = issuerUri.getPort() == -1 ? 443 : issuerUri.getPort();
+        int p2 = jwksUri.getPort() == -1 ? 443 : jwksUri.getPort();
+        return p1 == p2;
+    }
+
+    private void checkHostAllowed(String host, boolean allowPrivateJwks) {
+        if (allowPrivateJwks) {
+            return;
+        }
+        InetAddress[] addresses;
+        try {
+            addresses = hostResolver.resolve(host);
+        } catch (UnknownHostException failure) {
+            throw rejected();
+        }
+        if (addresses == null || addresses.length == 0) {
+            throw rejected();
+        }
+        for (InetAddress address : addresses) {
+            if (isNonPublicAddress(address)) {
+                LOG.warn("OIDC JWKS target host {} resolved to non-public address", host);
+                throw rejected();
+            }
+        }
+    }
+
+    static boolean isNonPublicAddress(InetAddress address) {
+        if (address.isAnyLocalAddress()
+                || address.isLoopbackAddress()
+                || address.isLinkLocalAddress()
+                || address.isSiteLocalAddress()
+                || address.isMulticastAddress()) {
+            return true;
+        }
+        byte[] raw = address.getAddress();
+        if (raw.length == 4) {
+            return isNonPublicIpv4(raw[0], raw[1], raw[2], raw[3]);
+        }
+        if (raw.length == 16) {
+            // IPv6 Unique Local Addresses fc00::/7
+            if ((raw[0] & 0xFE) == 0xFC) {
+                return true;
+            }
+            // IPv4-mapped IPv6 ::ffff:0:0/96
+            boolean mapped = true;
+            for (int i = 0; i < 10; i++) {
+                if (raw[i] != 0) {
+                    mapped = false;
+                    break;
+                }
+            }
+            if (mapped && (raw[10] & 0xFF) == 0xFF && (raw[11] & 0xFF) == 0xFF) {
+                return isNonPublicIpv4(raw[12], raw[13], raw[14], raw[15]);
+            }
+        }
+        return false;
+    }
+
+    private static boolean isNonPublicIpv4(byte b0, byte b1, byte b2, byte b3) {
+        int o0 = b0 & 0xFF;
+        int o1 = b1 & 0xFF;
+        int o2 = b2 & 0xFF;
+        // 0.0.0.0/8, 10.0.0.0/8, 127.0.0.0/8
+        if (o0 == 0 || o0 == 10 || o0 == 127) {
+            return true;
+        }
+        // 100.64.0.0/10 (CGNAT)
+        if (o0 == 100 && (o1 & 0xC0) == 64) {
+            return true;
+        }
+        // 169.254.0.0/16 (link-local), 172.16.0.0/12, 192.168.0.0/16
+        if ((o0 == 169 && o1 == 254) || (o0 == 172 && o1 >= 16 && o1 <= 31) || (o0 == 192 && o1 == 168)) {
+            return true;
+        }
+        // 192.0.0.0/24, 198.18.0.0/15, 224.0.0.0/4+
+        return (o0 == 192 && o1 == 0 && o2 == 0) || (o0 == 198 && (o1 == 18 || o1 == 19)) || o0 >= 224;
+    }
+
+    private static Duration computeTtl(String cacheControl) {
+        if (cacheControl == null || cacheControl.isBlank()) {
+            return MAX_CACHE_TTL;
+        }
+        String lower = cacheControl.toLowerCase(Locale.ROOT);
+        if (lower.contains("no-store") || lower.contains("no-cache")) {
+            return Duration.ofSeconds(60);
+        }
+        for (String part : lower.split(",")) {
+            String trimmed = part.strip();
+            if (trimmed.startsWith("max-age=")) {
+                try {
+                    long sec = Long.parseLong(trimmed.substring("max-age=".length()).strip());
+                    if (sec <= 0) {
+                        return Duration.ofSeconds(60);
+                    }
+                    return Duration.ofSeconds(Math.min(sec, MAX_CACHE_TTL.toSeconds()));
+                } catch (NumberFormatException ignored) {
+                    return MAX_CACHE_TTL;
+                }
+            }
+        }
+        return MAX_CACHE_TTL;
+    }
+
+    private static List<VerificationKey> parseKeys(List<JwkEntry> entries) {
+        List<VerificationKey> out = new ArrayList<>();
+        for (JwkEntry entry : entries) {
+            if (entry == null || (entry.use() != null && !"sig".equals(entry.use()))) {
+                continue;
+            }
+            PublicKey key = toPublicKey(entry);
+            if (key != null) {
+                out.add(new VerificationKey(entry.kid(), entry.alg(), key));
+            }
+        }
+        return out;
+    }
+
+    private static PublicKey toPublicKey(JwkEntry entry) {
+        try {
+            if ("RSA".equals(entry.kty()) && entry.n() != null && entry.e() != null) {
+                BigInteger modulus = new BigInteger(1, Base64.getUrlDecoder().decode(entry.n()));
+                BigInteger exponent = new BigInteger(1, Base64.getUrlDecoder().decode(entry.e()));
+                if (modulus.bitLength() < MIN_RSA_BITS || exponent.compareTo(BigInteger.valueOf(3)) < 0) {
+                    return null;
+                }
+                return KeyFactory.getInstance("RSA").generatePublic(new RSAPublicKeySpec(modulus, exponent));
+            }
+            if ("EC".equals(entry.kty()) && "P-256".equals(entry.crv()) && entry.x() != null && entry.y() != null) {
+                BigInteger x = new BigInteger(1, Base64.getUrlDecoder().decode(entry.x()));
+                BigInteger y = new BigInteger(1, Base64.getUrlDecoder().decode(entry.y()));
+                AlgorithmParameters params = AlgorithmParameters.getInstance("EC");
+                params.init(new ECGenParameterSpec("secp256r1"));
+                ECParameterSpec spec = params.getParameterSpec(ECParameterSpec.class);
+                return KeyFactory.getInstance("EC").generatePublic(new ECPublicKeySpec(new ECPoint(x, y), spec));
+            }
+            return null;
+        } catch (IllegalArgumentException | GeneralSecurityException invalid) {
+            return null;
+        }
+    }
+
+    private static OidcHttpTransport defaultTransport() {
+        HttpClient client = HttpClient.newBuilder()
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .connectTimeout(REQUEST_TIMEOUT)
+                .build();
+        return (uri, timeout, maxBytes) -> {
+            HttpRequest request = HttpRequest.newBuilder(uri)
+                    .GET()
+                    .timeout(timeout)
+                    .header("Accept", "application/json")
+                    .build();
+            HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            int status = response.statusCode();
+            String cacheControl = response.headers().firstValue("Cache-Control").orElse("");
+            try (InputStream in = response.body()) {
+                if (status != 200) {
+                    return new OidcHttpTransport.Response(status, "", cacheControl);
+                }
+                byte[] bytes = readBounded(in, maxBytes);
+                String body = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(bytes)).toString();
+                return new OidcHttpTransport.Response(status, body, cacheControl);
+            }
+        };
+    }
+
+    private static byte[] readBounded(InputStream in, int maxBytes) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[4096];
+        int total = 0;
+        int read;
+        while ((read = in.read(buffer)) != -1) {
+            total += read;
+            if (total > maxBytes) {
+                throw new IOException("OIDC response exceeded " + maxBytes + " bytes");
+            }
+            out.write(buffer, 0, read);
+        }
+        return out.toByteArray();
+    }
+
+    private static TrustException rejected() {
+        return new TrustException(TrustCode.CI_OIDC_REJECTED, List.of());
+    }
+}

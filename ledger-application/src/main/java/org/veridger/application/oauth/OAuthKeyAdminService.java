@@ -2,14 +2,20 @@
 
 package org.veridger.application.oauth;
 
+import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Optional;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.IdAllocator;
+import org.veridger.database.repository.OAuthKeyRequestRepository;
 import org.veridger.database.repository.OAuthSigningKeyRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -17,6 +23,7 @@ import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.model.OAuthKeyRequest;
 import org.veridger.domain.model.OAuthSigningKey;
 import org.veridger.domain.rule.OAuthKeyState;
 import org.veridger.domain.rule.OwnerAction;
@@ -42,6 +49,9 @@ import org.veridger.domain.value.OwnerIdentity;
 public class OAuthKeyAdminService {
 
     private static final int KEY_ID_MAX = 32;
+    private static final int NOTE_MAX = 400;
+    /** Minimum interval between signing-key rotation requests. */
+    public static final Duration ROTATION_COOLDOWN = Duration.ofMinutes(5);
 
     /** What a retirement did. */
     public enum RetireOutcome {
@@ -56,13 +66,22 @@ public class OAuthKeyAdminService {
     }
 
     private final OAuthSigningKeyRepository signingKeys;
+    private final OAuthKeyRequestRepository keyRequests;
     private final IdAllocator ids;
     private final OwnerAuditWriter audit;
     private final Clock clock;
+    private final SecureRandom random = new SecureRandom();
 
     public OAuthKeyAdminService(OAuthSigningKeyRepository signingKeys, IdAllocator ids, OwnerAuditWriter audit,
             Clock clock) {
+        this(signingKeys, null, ids, audit, clock);
+    }
+
+    @Autowired
+    public OAuthKeyAdminService(OAuthSigningKeyRepository signingKeys, OAuthKeyRequestRepository keyRequests,
+            IdAllocator ids, OwnerAuditWriter audit, Clock clock) {
         this.signingKeys = signingKeys;
+        this.keyRequests = keyRequests;
         this.ids = ids;
         this.audit = audit;
         this.clock = clock;
@@ -102,5 +121,57 @@ public class OAuthKeyAdminService {
                 return new Retired(key.keyId(), RetireOutcome.RETIRED, now);
             }, done -> "retired_at=" + done.retiredAt());
         };
+    }
+
+    /**
+     * Records a signing-key rotation request for the MCP server to fulfill on its next startup, without touching any
+     * private key material in the admin web or CLI process. Rate-limited so at most one unfulfilled request can exist
+     * and requests are spaced by {@link #ROTATION_COOLDOWN}.
+     */
+    public OAuthKeyRequest requestRotation(String note, OwnerIdentity actor) {
+        String trimmedNote = note == null || note.isBlank() ? null : note.strip();
+        if (trimmedNote != null && trimmedNote.length() > NOTE_MAX) {
+            throw ValidationException.invalid("note", ValidationReason.MUST_BE_AT_MOST_CHARS,
+                    Integer.toString(NOTE_MAX));
+        }
+        OAuthKeyRequest created = audit.recordFirst(actor, OwnerAction.OAUTH_KEY_ROTATE, "oauth-signing-key", () -> {
+            if (!keyRequests.findPending().isEmpty()) {
+                throw new ConflictException(ConflictCode.OAUTH_KEY_ROTATE_LIMIT, List.of("oauth_key_request"));
+            }
+            Instant now = clock.instant();
+            Optional<Instant> latest = keyRequests.latestRequestedAt();
+            if (latest.isPresent() && now.isBefore(latest.orElseThrow().plus(ROTATION_COOLDOWN))) {
+                throw new ConflictException(ConflictCode.OAUTH_KEY_ROTATE_LIMIT, List.of("oauth_key_request"));
+            }
+            byte[] bytes = new byte[8];
+            random.nextBytes(bytes);
+            String id = "kr_" + HexFormat.of().formatHex(bytes);
+            OAuthKeyRequest row = new OAuthKeyRequest(id, actor.value(), now, null, null, trimmedNote);
+            keyRequests.insert(row);
+            return row;
+        }, req -> "rotation=" + req.id() + (trimmedNote == null ? "" : " note=" + trimmedNote));
+        OAuthOperationsLog.keyRotationRequested(created.id(), actor.value());
+        return created;
+    }
+
+    @Transactional(readOnly = true)
+    public List<OAuthSigningKey> listAllKeys() {
+        return signingKeys.findAllOrdered();
+    }
+
+    @Transactional(readOnly = true)
+    public List<OAuthKeyRequest> listRecentRequests(int limit) {
+        if (keyRequests == null) {
+            return List.of();
+        }
+        return keyRequests.findRecent(Math.max(1, Math.min(limit, 50)));
+    }
+
+    @Transactional(readOnly = true)
+    public List<OAuthKeyRequest> listPendingRequests() {
+        if (keyRequests == null) {
+            return List.of();
+        }
+        return keyRequests.findPending();
     }
 }

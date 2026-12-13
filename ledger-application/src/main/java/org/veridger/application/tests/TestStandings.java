@@ -12,9 +12,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.TestPlanRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestWaiverRepository;
+import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestWaiverState;
@@ -33,11 +35,14 @@ public class TestStandings {
     private final TestPlanRepository plans;
     private final TestRunRepository runs;
     private final TestWaiverRepository waivers;
+    private final ProjectAttrRepository projectAttrs;
 
-    public TestStandings(TestPlanRepository plans, TestRunRepository runs, TestWaiverRepository waivers) {
+    public TestStandings(TestPlanRepository plans, TestRunRepository runs, TestWaiverRepository waivers,
+            ProjectAttrRepository projectAttrs) {
         this.plans = plans;
         this.runs = runs;
         this.waivers = waivers;
+        this.projectAttrs = projectAttrs;
     }
 
     /**
@@ -90,8 +95,9 @@ public class TestStandings {
         if (enabled.isEmpty()) {
             return Map.of();
         }
+        boolean includeCi = includeCi(head.projectId());
         Map<String, TestRunRepository.CaseState> states = runs.countedStatesAmong(head.projectId(), head.milestoneId(),
-                head.headRevId(), head.headSeq(), enabled);
+                head.headRevId(), head.headSeq(), enabled, includeCi);
         if (since != null) {
             states.values().removeIf(s -> !s.resultAt().isAfter(since));
         }
@@ -99,7 +105,7 @@ public class TestStandings {
                 .map(TestRunRepository.CaseState::caseId).toList();
         Map<String, Integer> window = flakyPasses.isEmpty() ? Map.of()
                 : runs.flakyInWindow(head.projectId(), head.milestoneId(), head.headRevId(), head.headSeq(), flakyPasses,
-                        TestStanding.UNSTABLE_WINDOW);
+                        TestStanding.UNSTABLE_WINDOW, includeCi);
         Set<String> waived = waivers.approvedCasesAmong(head.projectId(), head.milestoneId(), head.headRevId(), enabled);
         Map<String, TestStanding> out = new LinkedHashMap<>(enabled.size());
         for (String caseId : enabled) {
@@ -124,6 +130,26 @@ public class TestStandings {
             return List.of();
         }
         TestPlanRepository.Head head = found.orElseThrow();
+        if (!includeCi(project)) {
+            Map<String, TestStanding> standings = of(head, null);
+            List<Map.Entry<String, TestStanding>> unmetEntries = standings.entrySet().stream()
+                    .filter(e -> !e.getValue().satisfied())
+                    .sorted(Map.Entry.comparingByKey())
+                    .limit(limit)
+                    .toList();
+            if (unmetEntries.isEmpty()) {
+                return List.of();
+            }
+            Map<String, TestPlanRepository.Case> cases = plans.cases(
+                    unmetEntries.stream().map(Map.Entry::getKey).toList());
+            List<UnmetCase> filtered = new ArrayList<>(unmetEntries.size());
+            for (Map.Entry<String, TestStanding> entry : unmetEntries) {
+                TestPlanRepository.Case c = cases.get(entry.getKey());
+                filtered.add(new UnmetCase(entry.getKey(), c == null ? entry.getKey() : c.caseKey(),
+                        c == null ? null : c.displayName(), entry.getValue()));
+            }
+            return List.copyOf(filtered);
+        }
         List<UnmetCase> out = new ArrayList<>(limit);
         String after = "";
         int batch = Math.max(limit, 25);
@@ -161,8 +187,9 @@ public class TestStandings {
         if (head.headRevId() == null) {
             return out;
         }
+        boolean includeCi = includeCi(head.projectId());
         Map<String, TestRunRepository.CaseState> states = runs.countedStates(head.projectId(), head.milestoneId(),
-                head.headRevId(), head.headSeq());
+                head.headRevId(), head.headSeq(), includeCi);
         if (since != null) {
             states.values().removeIf(s -> !s.resultAt().isAfter(since));
         }
@@ -170,7 +197,7 @@ public class TestStandings {
                 .map(TestRunRepository.CaseState::caseId).toList();
         Map<String, Integer> window = flakyPasses.isEmpty() ? Map.of()
                 : runs.flakyInWindow(head.projectId(), head.milestoneId(), head.headRevId(), head.headSeq(), flakyPasses,
-                        TestStanding.UNSTABLE_WINDOW);
+                        TestStanding.UNSTABLE_WINDOW, includeCi);
         Set<String> waived = new HashSet<>();
         // a waiver counts for the revision it was approved on only, so one of an earlier head never meets a case of this one
         waivers.ofMilestone(head.projectId(), head.milestoneId(), List.of(TestWaiverState.APPROVED)).stream()
@@ -187,9 +214,19 @@ public class TestStandings {
         return out;
     }
 
+    private boolean includeCi(String projectId) {
+        return new ProjectAttributes(projectId, projectAttrs.definitions(),
+                projectAttrs.values(projectId)).testCiGate();
+    }
+
     /** Counts the standings of the head of a milestone again and stores them as the summary of the milestone. */
     public TestTally refreshSummary(String project, String milestoneId) {
         return plans.head(project, milestoneId).map(this::refreshSummary).orElse(TestTally.EMPTY);
+    }
+
+    /** Refreshes stored milestone summaries for every milestone plan head of {@code project} (e.g. when test_ci_gate changes). */
+    public void refreshAllForProject(String project) {
+        plans.heads(project).values().forEach(this::refreshSummary);
     }
 
     private TestTally refreshSummary(TestPlanRepository.Head head) {

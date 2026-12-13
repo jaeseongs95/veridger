@@ -12,6 +12,7 @@ import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthKeyAdminService;
+import org.veridger.application.oauth.OAuthSettingService;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.domain.error.LedgerException;
@@ -34,6 +35,7 @@ public final class CliLedger {
     private final HostKeyService hostKeys;
     private final OAuthAdminService oauth;
     private final OAuthKeyAdminService oauthKeys;
+    private final OAuthSettingService oauthSettings;
     private final CriterionVersionLinkService criterionVersionLinks;
     private final CliActor actor;
     private final SchemaReadiness readiness;
@@ -42,6 +44,7 @@ public final class CliLedger {
     public CliLedger(ProjectService projects, CommonCodeService codes, ProjectAttributeService attributes,
             GrantService grants, PasskeyService passkeys,
             HostKeyService hostKeys, OAuthAdminService oauth, OAuthKeyAdminService oauthKeys,
+            OAuthSettingService oauthSettings,
             CriterionVersionLinkService criterionVersionLinks, CliActor actor, SchemaReadiness readiness,
             LedgerRefusals refusals) {
         this.projects = projects;
@@ -52,6 +55,7 @@ public final class CliLedger {
         this.hostKeys = hostKeys;
         this.oauth = oauth;
         this.oauthKeys = oauthKeys;
+        this.oauthSettings = oauthSettings;
         this.criterionVersionLinks = criterionVersionLinks;
         this.actor = actor;
         this.readiness = readiness;
@@ -90,9 +94,14 @@ public final class CliLedger {
         return oauth;
     }
 
-    /** The OAuth 2.1 signing keys ({@code oauth-key-retire}). */
+    /** The OAuth 2.1 signing keys ({@code oauth-key-retire}, {@code oauth-key-rotate}). */
     public OAuthKeyAdminService oauthKeys() {
         return oauthKeys;
+    }
+
+    /** Runtime OAuth operational settings ({@code oauth-setting}). */
+    public OAuthSettingService oauthSettings() {
+        return oauthSettings;
     }
 
     /**

@@ -33,6 +33,8 @@ public record ProjectAttrDef(String name, String nameKo, String nameEn, Attribut
     public static final String TEST_CASES = "test_cases";
     /** Whether the test gate blocks completions and milestone closes of a project with test cases ({@code Y} unless set). */
     public static final String TEST_GATE = "test_gate";
+    /** Whether CI test runs count toward test gate satisfaction ({@code N} unless set). */
+    public static final String TEST_CI_GATE = "test_ci_gate";
     /** The most values a multi-valued attribute can be defined to hold. */
     public static final int MAX_COUNT_LIMIT = 50;
 
