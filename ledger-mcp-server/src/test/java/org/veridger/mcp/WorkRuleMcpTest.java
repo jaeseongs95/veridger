@@ -153,25 +153,21 @@ class WorkRuleMcpTest {
             assertThat(err.code()).as("conflict args %s", bad).isEqualTo("VALIDATION_FAILED");
         }
 
-        // MCP Resource template & Prompt return identical Markdown snapshot
+        // MCP Resource template & Prompt are advertised, and fail closed for static-token local sessions
+        // (which cannot carry _hostAttestation on resource/prompt calls; OAuth read-scoped access is verified separately).
         List<ResourceTemplate> templates = session.client().listResourceTemplates().resourceTemplates();
         assertThat(templates).extracting(ResourceTemplate::uriTemplate)
                 .contains(WorkRuleMcpFeatures.RESOURCE_URI_TEMPLATE);
         String uri = "veridger://projects/" + projectId + "/rules";
-        ReadResourceResult res = session.client().readResource(ReadResourceRequest.builder(uri).build());
-        assertThat(res.contents()).hasSize(1);
-        TextResourceContents resText = (TextResourceContents) res.contents().getFirst();
-        assertThat(resText.mimeType()).isEqualTo(WorkRuleMcpFeatures.RESOURCE_MIME);
-        assertThat(resText.text()).isEqualTo(mdEn.markdown());
+        assertThatThrownBy(() -> session.client().readResource(ReadResourceRequest.builder(uri).build()))
+                .isInstanceOf(McpError.class);
 
         List<Prompt> prompts = session.client().listPrompts().prompts();
         assertThat(prompts).extracting(Prompt::name).contains(WorkRuleMcpFeatures.PROMPT_NAME);
-        GetPromptResult promptRes = session.client().getPrompt(
+        assertThatThrownBy(() -> session.client().getPrompt(
                 GetPromptRequest.builder(WorkRuleMcpFeatures.PROMPT_NAME)
-                        .arguments(Map.of("project", projectId)).build());
-        assertThat(promptRes.messages()).hasSize(1);
-        TextContent promptText = (TextContent) promptRes.messages().getFirst().content();
-        assertThat(promptText.text()).isEqualTo(mdEn.markdown());
+                        .arguments(Map.of("project", projectId)).build()))
+                .isInstanceOf(McpError.class);
 
         // Unknown project on resource throws MCP error
         assertThatThrownBy(() -> session.client().readResource(
@@ -206,11 +202,11 @@ class WorkRuleMcpTest {
         WorkRuleOutputs.Rules rules1 = session.ok("ledger_rules", Map.of("project", p1), WorkRuleOutputs.Rules.class);
         assertThat(rules1.rulesRev()).isEqualTo(1L);
 
-        // Unsigned ledger_rules_ack fails with HOST_ATTESTATION_REQUIRED + min_hook_version=15.4.0
+        // Unsigned ledger_rules_ack fails with HOST_ATTESTATION_REQUIRED + min_hook_version=16.0.0
         ToolError unsignedAck = session.failed("ledger_rules_ack",
                 Calls.RulesAck.of(p1, 1L, rules1.rulesSha256(), null));
         assertThat(unsignedAck.code()).isEqualTo("HOST_ATTESTATION_REQUIRED");
-        assertThat(unsignedAck.details()).containsEntry("min_hook_version", List.of("15.4.0"));
+        assertThat(unsignedAck.details()).containsEntry("min_hook_version", List.of("16.0.0"));
 
         // Mismatched rev/sha -> RULES_REV_MISMATCH with current_rev & rules_sha256
         ToolError mismatch = session.failed("ledger_rules_ack",
@@ -257,7 +253,7 @@ class WorkRuleMcpTest {
         ToolError blockedAck = session.failed("ledger_issue_save",
                 Calls.IssueSave.create(p1, "unacked under ACK", Scenario.AUTHOR));
         assertThat(blockedAck.code()).isEqualTo("RULES_NOT_ACKNOWLEDGED");
-        assertThat(blockedAck.details()).containsEntry("min_hook_version", List.of("15.4.0"));
+        assertThat(blockedAck.details()).containsEntry("min_hook_version", List.of("16.0.0"));
 
         WriteOutputs.Saved replayed = session.ok("ledger_issue_save", ackedSaveCall, WriteOutputs.Saved.class);
         assertThat(replayed.id()).isEqualTo(ackedSave.id());

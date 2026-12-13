@@ -104,7 +104,7 @@ class WorkRuleGatesTest {
         var snap = read.readRules(s.projectId(), null, null, false, null, "json", null, null);
         assertThat(snap.rulesRev()).isEqualTo(1L);
 
-        // New write by AUTHOR is blocked with RULES_NOT_ACKNOWLEDGED including min_hook_version=15.4.0
+        // New write by AUTHOR is blocked with RULES_NOT_ACKNOWLEDGED including min_hook_version=16.0.0
         assertThatThrownBy(() -> saves.save(Scenario.AUTHOR,
                 new SaveCommand(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Blocked task")), Scenario.REASON)))
                 .isInstanceOfSatisfying(TransitionException.class, e -> {

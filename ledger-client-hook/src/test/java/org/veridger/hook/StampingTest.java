@@ -41,7 +41,7 @@ class StampingTest {
         Attestations.Stamp stamp = fixture.stamp(host, op, NESTED_INPUT, run);
         assertThat(stamp.claims().author()).isEqualTo(host.author(HookFixture.HOST_ID));
         assertThat(stamp.claims().tool()).isEqualTo("ledger_" + op);
-        assertThat(stamp.claims().operationKey()).isEqualTo("whoami".equals(op) ? "" : KEY);
+        assertThat(stamp.claims().operationKey()).isEqualTo(Hosts.carriesOperationKey(op) ? KEY : "");
         assertThat(stamp.claims().issuedAt()).isEqualTo(HookFixture.NOW.getEpochSecond());
         assertThat(stamp.token()).startsWith("ala5.");
         assertThat(run.document()).isEqualTo(host.allowed(NESTED_INPUT, stamp.token()));

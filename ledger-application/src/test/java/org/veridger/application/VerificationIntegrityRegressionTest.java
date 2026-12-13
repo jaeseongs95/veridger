@@ -82,7 +82,10 @@ class VerificationIntegrityRegressionTest {
         assertThat(historyQueries.attachmentInProjects(attachmentId, List.of(otherProject))).isFalse();
         assertThat(attachments.unreferencedIds()).doesNotContain(attachmentId);
 
-        // Non-uploader reviewer granted on the same project can read attachment status and file view.
+        // Non-uploader reviewer without Scope.READ is refused; once granted Scope.READ they can read status and file view.
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> uploads.attachmentStatus(Scenario.REVIEWER, attachmentId))
+                .isInstanceOf(org.veridger.domain.error.LookupException.class);
+        s.grant(Scenario.REVIEWER, s.projectId(), "read");
         assertThat(uploads.attachmentStatus(Scenario.REVIEWER, attachmentId).attachmentId()).isEqualTo(attachmentId);
         assertThat(uploads.fileView(Scenario.REVIEWER, attachmentId, 0).attachment().id()).isEqualTo(attachmentId);
     }

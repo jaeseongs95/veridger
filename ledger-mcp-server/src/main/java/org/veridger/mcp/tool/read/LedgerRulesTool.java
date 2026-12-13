@@ -5,7 +5,7 @@ package org.veridger.mcp.tool.read;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
-import org.veridger.application.workrule.WorkRuleReadService;
+import org.veridger.application.read.McpCatalogReadService;
 import org.veridger.domain.workrule.WorkRulePhase;
 import org.veridger.domain.workrule.WorkRuleRole;
 import org.veridger.mcp.tool.Choice;
@@ -16,10 +16,10 @@ import org.veridger.mcp.tool.WorkRuleOutputs;
 @Component
 public class LedgerRulesTool implements ToolAdapter {
 
-    private final WorkRuleReadService rules;
+    private final McpCatalogReadService reads;
 
-    public LedgerRulesTool(WorkRuleReadService rules) {
-        this.rules = rules;
+    public LedgerRulesTool(McpCatalogReadService reads) {
+        this.reads = reads;
     }
 
     @Override
@@ -39,8 +39,9 @@ public class LedgerRulesTool implements ToolAdapter {
             @McpToolParam(description = "param.rules_format", required = false)
             @Choice(from = {}, fixed = {"json", "markdown"}) String format,
             @McpToolParam(description = "param.rules_lang", required = false)
-            @Choice(from = {}, fixed = {"en", "ko"}) String lang) {
-        return WorkRuleOutputs.rules(rules.readRules(project, phase, role, include_text, since_rev, format, lang,
-                null));
+            @Choice(from = {}, fixed = {"en", "ko"}) String lang,
+            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+        return WorkRuleOutputs.rules(reads.rules(_hostAttestation, project, phase, role, include_text, since_rev,
+                format, lang));
     }
 }

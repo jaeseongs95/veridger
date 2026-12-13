@@ -39,11 +39,12 @@ public final class Scenario {
                 TestOwners.OWNER);
         // the tests of other features complete items without verification records; the ones of the rule turn it on again
         context.getBean(VerificationRepository.class).setVerifyRequired(projectId, false);
-        grant(AUTHOR, "issue", "spec", "task", "deliverable", "verify");
-        grant(REVIEWER, "deliverable", "verify");
-        grant(RULE_PROPOSER, "rule_propose");
-        grant(RULE_PUBLISHER, "rule_publish");
-        grant(ISSUE_ONLY, "issue");
+        grant(AUTHOR, "read", "issue", "spec", "task", "deliverable", "verify",
+                "test_sync", "test_upload", "test_scope");
+        grant(REVIEWER, "read", "deliverable", "verify");
+        grant(RULE_PROPOSER, "read", "rule_propose");
+        grant(RULE_PUBLISHER, "read", "rule_publish");
+        grant(ISSUE_ONLY, "read", "issue");
     }
 
     /** Turns on the rule that completions need a passing verification record (the default of a new project). */

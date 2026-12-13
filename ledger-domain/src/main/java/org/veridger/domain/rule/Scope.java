@@ -14,6 +14,8 @@ public enum Scope implements Token {
     SPEC("spec"),
     TASK("task"),
     DELIVERABLE("deliverable"),
+    /** Reading a project and its issues, specs, tasks, criteria, ADRs, verifications, tests, work rules, and attachments. */
+    READ("read"),
     ISSUE_CREATE("issue_create", ISSUE),
     ISSUE_UPDATE("issue_update", ISSUE),
     SPEC_CREATE("spec_create", SPEC),
@@ -31,12 +33,12 @@ public enum Scope implements Token {
     /** Recording a verification; the stored name fits the 16 characters of {@code session_grant.grant_scope}. */
     VERIFICATION_REC("verification_record", DELIVERABLE),
     VERIFY("verify"),
-    /** Syncing the plan of test cases of a milestone from a manifest. */
-    TEST_SYNC("test_sync", DELIVERABLE),
-    /** Uploading the results of a run of test cases. */
-    TEST_UPLOAD("test_upload", DELIVERABLE),
-    /** Setting the selectors that pick the test cases of an issue or a task. */
-    TEST_SCOPE("test_scope", TASK),
+    /** Syncing the plan of test cases of a milestone from a manifest; granted only on its own (outside bundles). */
+    TEST_SYNC("test_sync"),
+    /** Uploading the results of a run of test cases; granted only on its own (outside bundles). */
+    TEST_UPLOAD("test_upload"),
+    /** Setting the selectors that pick the test cases of an issue or a task; granted only on its own (outside bundles). */
+    TEST_SCOPE("test_scope"),
     /**
      * Deciding a held revision of a plan of test cases and the waivers of single cases; like {@link #VERIFY} it is
      * granted only on its own, to a reviewer.
@@ -66,8 +68,14 @@ public enum Scope implements Token {
     }
 
     public static List<Scope> assignable() {
-        return Arrays.stream(values()).filter(scope -> scope.bundledScope != null || scope == VERIFY
-                || scope == TEST_REVIEW || scope == RULE_PROPOSE || scope == RULE_PUBLISH).toList();
+        return Arrays.stream(values()).filter(scope -> scope.bundledScope != null || scope == READ || scope == VERIFY
+                || scope == TEST_SYNC || scope == TEST_UPLOAD || scope == TEST_SCOPE || scope == TEST_REVIEW
+                || scope == RULE_PROPOSE || scope == RULE_PUBLISH).toList();
+    }
+
+    /** True for scopes that authorize writes/reviews rather than read-only inspection. */
+    public boolean isWriteScope() {
+        return this != READ;
     }
 
     public List<Scope> effectiveScopes() {

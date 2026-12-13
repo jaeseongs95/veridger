@@ -13,6 +13,7 @@ import org.veridger.database.repository.EntityLookupRepository.Found;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.value.ProjectId;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,6 +40,10 @@ public class GetService {
     }
 
     public Result get(List<String> ids) {
+        return get(ids, null);
+    }
+
+    public Result get(List<String> ids, Set<ProjectId> allowedProjects) {
         if (ids == null || ids.isEmpty() || ids.size() > MAX_IDS) {
             throw ValidationException.invalid("ids", ValidationReason.MUST_HOLD_ITEMS, "1",
                     Integer.toString(MAX_IDS));
@@ -57,6 +62,9 @@ public class GetService {
         Map<String, Found> criteria = new LinkedHashMap<>();
         Map<String, Found> adrs = new LinkedHashMap<>();
         for (EntityLookupRepository.TypedFound tf : lookup.findAny(keys)) {
+            if (allowedProjects != null && !allowedProjects.contains(ProjectId.of(tf.row().projectId()))) {
+                continue;
+            }
             switch (tf.entity()) {
                 case ISSUE -> issues.put(tf.row().id(), tf.row());
                 case SPEC -> specs.put(tf.row().id(), tf.row());

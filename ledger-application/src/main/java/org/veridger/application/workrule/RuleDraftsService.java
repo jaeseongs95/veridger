@@ -52,10 +52,10 @@ public class RuleDraftsService {
     public RuleDraftsView drafts(String actor, String rawProjectId) {
         AuthorId author = gate.verifyAuthor(actor, "");
         ProjectId projectId = ProjectId.of(rawProjectId);
+        gate.requireLive(author, new Target(projectId, Scope.RULE_PUBLISH));
         if (!projects.existsById(projectId)) {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("project", projectId.value()));
         }
-        gate.requireLive(author, new Target(projectId, Scope.RULE_PUBLISH));
 
         SetRow projectSet = read.findProjectSet(projectId.value())
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,

@@ -240,6 +240,7 @@
             <thead>
               <tr>
                 <th scope="col" th:text="#{common.project}">Project</th>
+                <th scope="col" th:text="#{grants.col.read}">Read</th>
                 <th scope="col" th:each="group : ${scopeGroups}" th:text="#{${'grants.matrix.col.' + group}}">Issues</th>
                 <th scope="col" th:text="#{grants.col.verify}">Verify</th>
                 <th scope="col" th:text="#{grants.expiresAt}">Expires</th>
@@ -254,6 +255,11 @@
                   <span class="project-pill" th:attr="title=${p.project()}" th:text="${projectName}">UIM4</span>
                   <span th:if="${p.note() != null}" class="matrix-note muted" th:text="${p.note()}">note</span>
                 </th>
+                <td class="matrix-cell" th:classappend="${p.read()} ? 'is-all' : 'is-none'">
+                  <span class="sr-only" th:text="|#{grants.col.read}: |">Read: </span>
+                  <span th:if="${p.read()}" th:text="#{grants.verify.yes}">Yes</span>
+                  <span th:unless="${p.read()}"><span aria-hidden="true">–</span><span class="sr-only" th:text="#{grants.matrix.noneText}">none</span></span>
+                </td>
                 <td th:each="cell : ${p.cells()}" class="matrix-cell" th:classappend="${cell.none()} ? 'is-none' : (${cell.all()} ? 'is-all' : 'is-some')">
                   <span class="sr-only" th:text="|#{${'grants.matrix.col.' + cell.group()}}: |">Issues: </span>
                   <span th:if="${cell.all()}" th:text="#{grants.matrix.all}">All</span>
@@ -377,6 +383,7 @@
         <div class="preset-row">
           <button type="button" class="ghost btn-sm" data-scope-preset="all" th:text="#{grants.preset.all}">Select all</button>
           <button type="button" class="ghost btn-sm" data-scope-preset="standard" th:text="#{grants.preset.standard}">Standard (no verify)</button>
+          <button type="button" class="ghost btn-sm" data-scope-preset="readonly" th:text="#{grants.preset.readonly}">Read-only</button>
           <button type="button" class="ghost btn-sm" data-scope-preset="none" th:text="#{grants.preset.none}">Clear all</button>
           <button type="button" class="ghost btn-sm" data-scope-reset hidden th:text="#{grants.matrix.reset}">Undo</button>
         </div>
@@ -510,6 +517,7 @@
           <div class="preset-row">
             <button type="button" class="ghost btn-sm" data-scope-preset="all" th:text="#{grants.preset.all}">Select all</button>
             <button type="button" class="ghost btn-sm" data-scope-preset="standard" th:text="#{grants.preset.standard}">Standard (no verify)</button>
+            <button type="button" class="ghost btn-sm" data-scope-preset="readonly" th:text="#{grants.preset.readonly}">Read-only</button>
             <button type="button" class="ghost btn-sm" data-scope-preset="none" th:text="#{grants.preset.none}">Clear all</button>
           </div>
           <div th:replace="~{::scopeGroupPicker}"></div>

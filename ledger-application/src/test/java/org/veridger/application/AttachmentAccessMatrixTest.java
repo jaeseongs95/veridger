@@ -108,6 +108,14 @@ class AttachmentAccessMatrixTest {
     private static String readerOf(Scenario s, String... projects) {
         String actor = "claude:r" + Scenario.uuid().substring(0, 8);
         for (String project : projects) {
+            s.grant(actor, project, "read");
+        }
+        return actor;
+    }
+
+    private static String writerOnlyOf(Scenario s, String... projects) {
+        String actor = "claude:w" + Scenario.uuid().substring(0, 8);
+        for (String project : projects) {
             s.grant(actor, project, "issue");
         }
         return actor;
@@ -121,13 +129,19 @@ class AttachmentAccessMatrixTest {
 
     @ParameterizedTest
     @MethodSource("cases")
-    @DisplayName("the creator and a reader of the project of the record read the attachment, a reader of another project does not; after the record no longer holds it only the creator does")
+    @DisplayName("linked attachment requires Scope.READ on the record's project (even for creator; write-only is refused); after unlinking only the creator reads it")
     void theMatrixOfReaders(Case c, Scenario s) {
         Linked linked = c.link().apply(s);
         String sameProject = readerOf(s, s.projectId());
+        String writeOnlySameProject = writerOnlyOf(s, s.projectId());
         String otherProject = readerOf(s, s.otherProject());
 
-        assertThat(readable(s, linked.creator(), linked.attachmentId())).as("the creator").isTrue();
+        assertThat(readable(s, linked.creator(), linked.attachmentId()))
+                .as("the creator without read scope on the linked project").isFalse();
+        assertThat(readable(s, writeOnlySameProject, linked.attachmentId()))
+                .as("a write-only actor without read scope").isFalse();
+        s.grant(linked.creator(), s.projectId(), "read");
+        assertThat(readable(s, linked.creator(), linked.attachmentId())).as("the creator with read scope").isTrue();
         assertThat(readable(s, sameProject, linked.attachmentId())).as("a reader of the project").isTrue();
         assertThat(readable(s, otherProject, linked.attachmentId())).as("a reader of another project").isFalse();
 

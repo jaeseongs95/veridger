@@ -87,7 +87,7 @@ class TestCaseToolsTest {
         assertThat(results.at("upload.format").orElseThrow().allowed()).containsExactlyInAnyOrder("JUNIT_XML", "TEST_NDJSON");
         SchemaView tests = SchemaView.of(session.mapper(), session.tool("ledger_tests").inputSchema());
         assertThat(tests.required()).containsExactly("project");
-        assertThat(tests.properties()).doesNotContainKey("_hostAttestation");
+        assertThat(tests.properties()).containsKey("_hostAttestation");
         assertThat(tests.at("view").orElseThrow().allowed())
                 .containsExactly("catalog", "revision", "diff", "runs", "run", "gaps", "scope", "waivers");
     }

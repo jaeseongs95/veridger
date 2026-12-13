@@ -7,6 +7,7 @@ import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
 import org.veridger.application.read.HistoryService;
+import org.veridger.application.read.McpQueryReadService;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.mcp.tool.Choice;
@@ -17,10 +18,10 @@ import org.veridger.mcp.tool.ToolAdapter;
 @Component
 public class LedgerHistoryTool implements ToolAdapter {
 
-    private final HistoryService history;
+    private final McpQueryReadService reads;
 
-    public LedgerHistoryTool(HistoryService history) {
-        this.history = history;
+    public LedgerHistoryTool(McpQueryReadService reads) {
+        this.reads = reads;
     }
 
     @Override
@@ -45,10 +46,10 @@ public class LedgerHistoryTool implements ToolAdapter {
             @McpToolParam(description = "param.milestone", required = false) String milestone,
             @McpToolParam(description = "param.milestone_filter_id", required = false) String milestone_id,
             @McpToolParam(description = "param.max_rows", required = false) Integer max_rows,
-            @McpToolParam(description = "param.cursor", required = false) String cursor) {
-        return ReadOutputs.page(history.history(new HistoryService.HistoryQuery(ids, id_from, id_to, entity,
-                entity_id, project, op, author_id, at_from, at_to, include_before, max_rows, cursor, milestone,
-                milestone_id)),
-                ReadOutputs.historyView(include_before));
+            @McpToolParam(description = "param.cursor", required = false) String cursor,
+            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+        return ReadOutputs.page(reads.history(_hostAttestation, new HistoryService.HistoryQuery(ids, id_from, id_to,
+                entity, entity_id, project, op, author_id, at_from, at_to, include_before, max_rows, cursor, milestone,
+                milestone_id)), ReadOutputs.historyView(include_before));
     }
 }

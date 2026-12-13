@@ -146,7 +146,7 @@ class TestManifestIngestTest {
     @DisplayName("TCM-UPL-12: a manifest that holds a result, or whose bytes are not the declared file, syncs nothing and fails with the problem and its line; a manifest is not a file of results, renames go with ingest_id only, and a file of results is not a manifest")
     void aRefusedManifestSyncsNothing(Scenario s) {
         enable(s);
-        String author = s.actorWith("deliverable");
+        String author = s.actorWith("test_sync", "test_upload");
         byte[] bad = manifest(List.of(testCase("acme::one"),
                 "{\"format_version\":1,\"kind\":\"result\",\"key\":\"acme::one\",\"outcome\":\"PASS\"}"));
         String ingestId = staged(s, author, bad);

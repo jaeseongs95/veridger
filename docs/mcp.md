@@ -37,7 +37,7 @@ Write tools (authenticated author and a live grant are needed). Every write tool
 | `ledger_rule_decide` | reviewer | accept (stage as draft) or reject a work-rule proposal on the project's own rule set (`project_id`, `proposal_id`, `decision` `ACCEPT`/`REJECT`, `expected_version`, `reason`); requires `rule_publish`, refuses self-proposals (`SAME_SESSION`) and owner-only overrides |
 | `ledger_rules_publish` | reviewer | publish staged drafts of the project's own rule set (`project_id`, `draft_rev`, `reason`); requires `rule_publish`, refuses publishing drafts proposed by the same session (`SAME_SESSION`) and never touches shared or all-project sets |
 
-Attachment tools. Use a session with a live grant to start, seal, inspect a sealed bundle or read it. The file bytes do not pass through MCP: `artifact_begin` and `artifact_read` return signed tickets, and the `attachments-upload` and `attachments-download` CLI commands transfer the files over HTTP with them, resuming each file with its `uploadId`.
+Attachment tools. Uploading (`artifact_begin`, `artifact_chunk`, `artifact_finish`) requires a live write or review grant (read-only sessions are refused); inspecting or downloading a linked attachment (`artifact_status`, `artifact_read`) requires a live `read` grant on a linked project (even for the original uploader), while unlinked sealed bundles remain readable by their uploader. The file bytes do not pass through MCP: `artifact_begin` and `artifact_read` return signed tickets, and the `attachments-upload` and `attachments-download` CLI commands transfer the files over HTTP with them, resuming each file with its `uploadId`.
 
 | Tool | What |
 |---|---|
@@ -48,7 +48,7 @@ Attachment tools. Use a session with a live grant to start, seal, inspect a seal
 | `artifact_read` | prepare local download of file `seq` in a sealed attachment; answers its five-minute `downloadTicket` for `attachments-download` and the `transferUrl` of the server (as `artifact_begin`) |
 | `artifact_download_chunk` | for MCP-only clients, read one page (at most 262144 bytes, base64 `data`) of the file with the `downloadTicket` of `artifact_read`; the ticket authorizes it, so the client hook does not sign it (no `operationKey`) |
 
-Read tools (no attestation and no grant; structured queries that replace the raw SQL tools of 1.x):
+Read tools (authenticated caller identity via signed `_hostAttestation` or OAuth session and a live `read` grant on each accessed project; structured queries that replace the raw SQL tools of 1.x; broad queries omit unauthorized projects, direct lookups hide unauthorized IDs as `NOT_FOUND` or `not_found`, and cross-project links to unauthorized projects are omitted):
 
 | Tool | What |
 |---|---|
@@ -151,7 +151,7 @@ opens one.
 
 ### Tool description versions
 
-The description of every tool in `tools/list` starts with the version of the server in brackets, for example `[Veridger 15.0.4]`, and the
+The description of every tool in `tools/list` starts with the version of the server in brackets, for example `[Veridger 16.0.0]`, and the
 server instructions name the same version. A tool description whose version differs from the version in the instructions is a stale
 definition (a client that loaded the tools before the server was updated): connect again or open a new session.
 
@@ -235,6 +235,7 @@ Permissions apply to the current host session and project. Creation and editing 
 
 | Permission | Allowed actions |
 |---|---|
+| `read` | Read the project and its issues, specs, tasks, criteria, ADRs, verifications, tests, history, statistics, work rules, and linked attachments through MCP read tools (and MCP resources/prompts for OAuth sessions). Write and review scopes do not grant read access on their own. |
 | `issue_create` | Register an issue with `ledger_issue_save`. |
 | `issue_update` | Edit issues, change author states, add observations, manage issue–task and issue–issue relationships, or link issues to milestones. |
 | `spec_create` | Register a specification with `ledger_spec_save`. |
@@ -267,7 +268,7 @@ For a cross-project relationship, grant the relationship's update permission in 
 | Withdraw an author report without a review decision | `ledger_transition` with the record's update permission. |
 | Correct an erroneous history entry | `ledger_correct` with the record or relationship's update permission, or `ledger_review_correct` with `verify` for review history. Both add history. |
 
-Project permission is checked against the current state, target state, and write path. Ordinary task changes use `task_update`. Reading ledger records requires the MCP connection token. Attachment capabilities have their own rules in the next section.
+Project permission is checked against the current state, target state, and write path. Ordinary task changes use `task_update`. Reading ledger records requires caller identity (the client hook or an OAuth session) and a live `read` grant on each accessed project; only `ledger_whoami` is callable without a project grant. Attachment capabilities have their own rules in the next section.
 
 | Example refusal | Error |
 |---|---|
@@ -304,12 +305,12 @@ An architecture decision record (ADR) keeps one decision of a project: its conte
 
 A project's effective work rules merge its linked global (`all-projects`) sets, shared sets, and its own project set into immutable numbered revisions (`rules_rev`) with a canonical SHA-256 digest (`rules_sha256`).
 
-- **Delivery and discovery.** Call `ledger_rules` in `json` or `markdown` format (optionally filtered by `since_rev`, `phase` — `GENERAL`, `BEFORE_COMPLETE`, `BEFORE_REVIEW`, `BEFORE_RELEASE` — `role`, and `include_text`). Clients that consume MCP resources and prompts can also read the resource template `veridger://projects/{id}/rules` (`text/markdown`) and invoke the prompt `work_rules`. Write responses (including idempotent replays) attach a compact `rules_notice` whenever the project has published rules the calling session has not yet acknowledged.
+- **Delivery and discovery.** Call `ledger_rules` in `json` or `markdown` format (optionally filtered by `since_rev`, `phase` — `GENERAL`, `BEFORE_COMPLETE`, `BEFORE_REVIEW`, `BEFORE_RELEASE` — `role`, and `include_text`). OAuth MCP clients with a live `read` grant on the project can also read the resource template `veridger://projects/{id}/rules` (`text/markdown`) and invoke the prompt `work_rules` (static-token sessions use `ledger_rules` with the client hook). Write responses (including idempotent replays) attach a compact `rules_notice` whenever the project has published rules the calling session has not yet acknowledged.
 - **Acknowledgement and enforcement (`rules_enforce`).** Each project sets `rules_enforce` to `NONE`, `ACK`, or `CHECK`:
   - `NONE`: rules are delivered and noticed, with no write block.
   - `ACK`: author writes (other than `ledger_rules_ack`) fail with `RULES_NOT_ACKNOWLEDGED` until the session calls `ledger_rules_ack` with the current `rules_rev` and `rules_sha256` (a stale revision or hash returns `RULES_REV_MISMATCH`).
   - `CHECK`: requires `verification_required` to stay on (`CHECK` cannot be enabled while `verification_required` is off, and `verification_required` cannot be turned off while `CHECK` is active). In addition to `ACK`, resolving an issue or completing a task requires every applicable `MUST` / `BEFORE_COMPLETE` rule at its current version to be checked via `rule_id` and `rule_ver_no` on check items of the standing passing `ledger_record_verification`, or waived with `rules_waived_reason` (otherwise `RULES_UNCHECKED`).
-- **Violation links and client hook version.** Use `ledger_link` with link kind `issue_rule` to link an issue to a published rule (`rule_id` and optional `rule_ver_no`). Work-rule write tools and projects using `ACK` or `CHECK` require client hook `15.4.0` or later (`CLIENT_VERSION_UNSUPPORTED` on older hooks).
+- **Violation links and client hook version.** Use `ledger_link` with link kind `issue_rule` to link an issue to a published rule (`rule_id` and optional `rule_ver_no`). Work-rule tools, projects using `ACK` or `CHECK`, and project-scoped read tools require client hook `16.0.0` or later (`CLIENT_VERSION_UNSUPPORTED` on older hooks).
 - **Delegated publishing (`rule_publish`).** A session granted `rule_publish` uses the `ledger_reviewer` channel to inspect drafts (`ledger_rule_drafts`, a signed read with no `operationKey` that marks rule text and proposals with `untrusted_content=true`), decide proposals (`ledger_rule_decide`), and publish staged drafts (`ledger_rules_publish` with optimistic `draft_rev`, refusing unchanged snapshots with `NO_CHANGE` and over-budget snapshots with `RULES_LIMIT`).
   - **Scope and standalone grant.** `rule_publish` applies strictly to the project's own rule set and cannot manage or publish shared sets or all-project sets. Grant `rule_publish` standalone to dedicated review sessions rather than routine author sessions.
   - **Self-approval checks and limits.** Self-approval enforcement (`SAME_SESSION`) is session-level: a session cannot decide its own proposal or publish a batch containing drafts that originated from itself, and cannot decide a proposal whose `overrides_rule_id` targets an owner-authored rule. Two separate sessions operated by the same person are not blocked from approving each other; drafts authored or edited by the owner (which clears prior proposal provenance) can be published by a delegated `rule_publish` session; and revoking `rule_publish` stops future delegated actions while keeping already-published immutable revisions in history.
@@ -318,8 +319,8 @@ A project's effective work rules merge its linked global (`all-projects`) sets, 
 
 - Use the connected server's `tools/list` schemas for the exact parameter names, JSON types, and required fields. The tool tables above describe each operation and its scope.
 - When `ok` is `true`, read the tool's result in `data`. When `ok` is `false`, read `error.code` for the stable error token, `error.details` for context, and `error.issues` for field errors. A field error gives its `path`, `reason`, and `allowed` values where applicable.
-- The write tools, `ledger_whoami`, `ledger_rule_drafts` and the five attachment tools (`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`) also carry the reserved argument `_hostAttestation`: a token `ala5.<clientVersion>.<author>.<tool>.<operationKey>.<argumentsDigest>.<issuedAt>.<keyId>.<signature>` that the client hook signs with the host key of its PC (never write it yourself; see [agent integration](client-hooks.md#client-hooks)). The server verifies, in this order, the form, the major version of the hook (it must be the major version of the server, see [compatibility](compatibility.md#client-and-server)), the signature under a host key that the owner registered, the binding to the tool, the `operationKey` and the arguments, and the time window (`ledger.attestation.window`, default 5 minutes), and only then the live grants. The read tools carry no attestation.
-- Read tools require the transport credential. `ledger_whoami` also needs the host identity. Author writes require a live grant for the operation on each affected project. Reviewer writes additionally enforce the reviewer rules. See [Ledger concepts](concepts.md#concepts).
+- All 48 attested tools — the write tools, `ledger_whoami`, `ledger_rule_drafts`, the five attachment tools (`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`), and all 21 read tools (every tool except ticket-authorized `artifact_download_chunk`) — carry the reserved argument `_hostAttestation` for static-token callers: a token `ala5.<clientVersion>.<author>.<tool>.<operationKey>.<argumentsDigest>.<issuedAt>.<keyId>.<signature>` that the client hook signs with the host key of its PC (never write it yourself; see [agent integration](client-hooks.md#client-hooks)). The server verifies, in this order, the form, the major version of the hook (it must be the major version of the server, see [compatibility](compatibility.md#client-and-server)), the signature under a host key that the owner registered, the binding to the tool, the `operationKey` and the arguments, and the time window (`ledger.attestation.window`, default 5 minutes), and only then the live grants. An OAuth client sends no `_hostAttestation`: the server identifies it from its access token and checks the same live project grants.
+- Every read tool requires caller identity and a live `read` grant on the target project (broad queries return only projects where the caller holds `read`; ungranted project arguments return `SESSION_NOT_GRANTED` identically for existing and nonexistent projects). Only `ledger_whoami` is callable with empty grants. Author writes require a live grant for the operation on each affected project. Reviewer writes additionally enforce the reviewer rules. See [Ledger concepts](concepts.md#concepts).
 
 | Error code | Handle it by |
 |---|---|
@@ -353,7 +354,7 @@ A case observation or correction may consist of text alone. Author operations in
 The session that writes the record must have finalized the attachment it links.
 
 Find `attachment_id` in deliverable or case details or in `ledger_history`. Use `artifact_status` for the file list and sequence
-numbers, then `artifact_read` to prepare a local download. The uploader and sessions with a live grant on a linked project can read the files.
+numbers, then `artifact_read` to prepare a local download. Reading a linked attachment requires a live `read` grant on a linked project (even for the original uploader), while unlinked sealed bundles remain readable by their uploader. Uploading (`artifact_begin`) requires a live write or review grant.
 The history and detail views retain source references on older records.
 
 - **Upload local files.** Write one path per line in a UTF-8 file. Relative paths resolve from the list's directory.

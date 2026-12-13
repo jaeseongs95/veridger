@@ -34,7 +34,7 @@
 | `ledger_rule_decide` | reviewer | 프로젝트 자체 규칙 세트의 작업 규칙 제안을 수락(초안 반영)하거나 반려합니다(`project_id`, `proposal_id`, `decision` `ACCEPT`/`REJECT`, `expected_version`, `reason`). `rule_publish` 권한이 필요하며 자기 제안 결정(`SAME_SESSION`)과 소유자 전용 재정의 제안은 거부합니다 |
 | `ledger_rules_publish` | reviewer | 프로젝트 자체 규칙 세트의 초안을 게시합니다(`project_id`, `draft_rev`, `reason`). `rule_publish` 권한이 필요하며 같은 세션이 제안한 초안이 포함된 게시(`SAME_SESSION`)를 거부하고 공유·전체 프로젝트 세트는 다루지 않습니다 |
 
-첨부 도구. 업로드 시작, 번들 확정, 확정 번들 상태 조회와 본문 읽기에는 활성 권한이 있는 세션이 필요합니다. 파일 바이트는 MCP를 거치지 않습니다. `artifact_begin`과 `artifact_read`가 서명된 티켓을 주고, `attachments-upload`와 `attachments-download` CLI 명령이 그 티켓으로 파일을 HTTP로 전송하며 파일별 `uploadId`로 이어서 보냅니다.
+첨부 도구. 업로드(`artifact_begin`, `artifact_chunk`, `artifact_finish`)에는 활성 쓰기 또는 검수 권한이 필요합니다(읽기 전용 세션은 거부됨). 연결된 첨부를 조회하거나 내려받으려면(`artifact_status`, `artifact_read`) 원래 업로더를 포함해 연결된 프로젝트에 활성 `read` 권한이 필요하며, 아직 어느 프로젝트에도 연결되지 않은 봉인 번들은 업로더가 읽을 수 있습니다. 파일 바이트는 MCP를 거치지 않습니다. `artifact_begin`과 `artifact_read`가 서명된 티켓을 주고, `attachments-upload`와 `attachments-download` CLI 명령이 그 티켓으로 파일을 HTTP로 전송하며 파일별 `uploadId`로 이어서 보냅니다.
 
 | 도구 | 내용 |
 |---|---|
@@ -45,7 +45,7 @@
 | `artifact_read` | 확정 첨부의 파일 `seq`를 로컬로 내려받을 수 있게 준비하고, `attachments-download`용 5분짜리 `downloadTicket`과 서버의 `transferUrl`(`artifact_begin`과 같음)을 돌려줍니다 |
 | `artifact_download_chunk` | MCP 전용 클라이언트를 위해 `artifact_read`가 준 `downloadTicket`으로 파일의 한 페이지(최대 262144바이트, base64 `data`)를 읽습니다. 티켓으로 인가하므로 클라이언트 훅이 서명하지 않습니다(`operationKey` 없음) |
 
-읽기 도구(증명과 부여가 필요하지 않습니다. 1.x의 원시 SQL 도구를 대체하는 정형 조회입니다).
+읽기 도구(서명된 `_hostAttestation` 또는 OAuth 세션으로 확인한 호출자 신원과 접근 대상 프로젝트의 활성 `read` 권한이 필요합니다. 1.x의 원시 SQL 도구를 대체하는 정형 조회이며, 광범위 조회는 권한 없는 프로젝트를 제외하고, 단건·일괄 ID 조회는 권한 없는 ID를 `NOT_FOUND` 또는 `not_found`로 숨기며, 권한 없는 프로젝트로의 교차 링크도 생략합니다).
 
 | 도구 | 내용 |
 |---|---|
@@ -141,7 +141,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 
 ### 도구 설명 판본
 
-`tools/list`의 모든 도구 설명은 서버 판본을 대괄호로 묶은 표기(예: `[Veridger 15.0.4]`)로 시작하고, 서버 지침에도 같은 판본이 적혀
+`tools/list`의 모든 도구 설명은 서버 판본을 대괄호로 묶은 표기(예: `[Veridger 16.0.0]`)로 시작하고, 서버 지침에도 같은 판본이 적혀
 있습니다. 도구 설명의 판본이 지침의 판본과 다르면 낡은 정의입니다(서버를 갱신하기 전에 도구를 불러온 클라이언트). 다시 연결하거나 새 세션을 여세요.
 
 표기는 빌드 판본입니다. 서버(`ToolCatalog`)가 모든 설명 앞에 붙이므로 설명에 직접 쓰지 않고, 도구마다 판본을 선언하지도 않습니다. 공통 코드
@@ -218,6 +218,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 
 | 권한 | 허용되는 작업 |
 |---|---|
+| `read` | MCP 읽기 도구(OAuth 세션의 경우 MCP 리소스·프롬프트 포함)로 프로젝트와 이슈·명세·작업·기준·결정 기록·검증·테스트·이력·통계·작업 규칙·연결 첨부를 조회합니다. 쓰기·검수 권한만으로는 조회할 수 없습니다. |
 | `issue_create` | `ledger_issue_save`로 새 이슈를 등록합니다. |
 | `issue_update` | 이슈 내용·작성자 상태를 바꾸고, 관찰 사례를 추가하거나 작업·다른 이슈·마일스톤 연결을 관리합니다. |
 | `spec_create` | `ledger_spec_save`로 새 명세를 등록합니다. |
@@ -250,7 +251,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | 작성자가 검수 전 보고를 철회 | `ledger_transition`에 해당 항목의 수정 권한이 필요합니다. |
 | 잘못 적힌 이력에 정정 기록 추가 | 작성자 이력은 `ledger_correct`와 항목 또는 관계의 수정 권한, 검수 이력은 `ledger_review_correct`와 `verify`가 필요합니다. |
 
-현재 상태, 목표 상태, 호출 도구를 기준으로 적용할 권한을 판정합니다. 일반 작업 수정에는 `task_update`를 사용합니다. 장부 조회는 MCP 연결 토큰을 사용합니다. 첨부 도구의 권한은 아래에서 확인할 수 있습니다.
+현재 상태, 목표 상태, 호출 도구를 기준으로 적용할 권한을 판정합니다. 일반 작업 수정에는 `task_update`를 사용합니다. 장부 조회에는 호출자 신원(클라이언트 훅 또는 OAuth 세션)과 접근 대상 프로젝트의 활성 `read` 권한이 필요하며, 프로젝트 권한 없이 호출할 수 있는 도구는 `ledger_whoami`뿐입니다. 첨부 도구의 권한은 아래에서 확인할 수 있습니다.
 
 | 거절 사례 | 오류 |
 |---|---|
@@ -287,12 +288,12 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 
 프로젝트의 적용 작업 규칙은 연결된 전체 프로젝트(`all-projects`) 세트, 공유 세트, 프로젝트 자체 세트를 합쳐 정규 SHA-256 다이제스트(`rules_sha256`)가 붙은 불변 개정(`rules_rev`)으로 관리합니다.
 
-- **전달과 조회.** `ledger_rules`를 `json` 또는 `markdown` 형식으로 호출합니다(선택 필터: `since_rev`, `phase` — `GENERAL`, `BEFORE_COMPLETE`, `BEFORE_REVIEW`, `BEFORE_RELEASE` — `role`, `include_text`). MCP 리소스와 프롬프트를 쓰는 클라이언트는 리소스 템플릿 `veridger://projects/{id}/rules`(`text/markdown`)를 읽거나 프롬프트 `work_rules`를 호출할 수도 있습니다. 호출 세션이 아직 확인하지 않은 게시 규칙이 프로젝트에 있으면 쓰기 응답(멱등 재응답 포함)에 간결한 `rules_notice`가 함께 붙습니다.
+- **전달과 조회.** `ledger_rules`를 `json` 또는 `markdown` 형식으로 호출합니다(선택 필터: `since_rev`, `phase` — `GENERAL`, `BEFORE_COMPLETE`, `BEFORE_REVIEW`, `BEFORE_RELEASE` — `role`, `include_text`). 프로젝트의 활성 `read` 권한을 가진 OAuth MCP 클라이언트는 리소스 템플릿 `veridger://projects/{id}/rules`(`text/markdown`)를 읽거나 프롬프트 `work_rules`를 호출할 수도 있습니다(정적 토큰 세션은 클라이언트 훅과 함께 `ledger_rules`를 사용합니다). 호출 세션이 아직 확인하지 않은 게시 규칙이 프로젝트에 있으면 쓰기 응답(멱등 재응답 포함)에 간결한 `rules_notice`가 함께 붙습니다.
 - **확인과 집행(`rules_enforce`).** 프로젝트마다 `rules_enforce`를 `NONE`, `ACK`, `CHECK` 중 하나로 정합니다.
   - `NONE`: 규칙 전달과 알림만 제공하며 쓰기를 막지 않습니다.
   - `ACK`: 세션이 현재 `rules_rev`와 `rules_sha256`으로 `ledger_rules_ack`를 호출할 때까지 다른 작성자 쓰기가 `RULES_NOT_ACKNOWLEDGED`로 거부됩니다(오래된 개정이나 해시는 `RULES_REV_MISMATCH`).
   - `CHECK`: `verification_required`가 켜져 있어야 합니다(`verification_required`가 꺼진 상태에서는 `CHECK`를 켤 수 없고, `CHECK`가 켜진 상태에서는 `verification_required`를 끌 수 없습니다). `ACK`에 더해 이슈 해결이나 작업 완료 시 유효한 통과 `ledger_record_verification`의 점검 항목이 적용 대상 `MUST` / `BEFORE_COMPLETE` 규칙의 최신 버전을 `rule_id`와 `rule_ver_no`로 점검했거나 `rules_waived_reason`을 제시해야 합니다(아니면 `RULES_UNCHECKED`).
-- **위반 연결과 클라이언트 훅 버전.** `ledger_link`의 연결 종류 `issue_rule`로 이슈와 게시된 규칙(`rule_id`와 선택 `rule_ver_no`)을 연결합니다. 작업 규칙 쓰기 도구와 `ACK`·`CHECK` 프로젝트에는 `15.4.0` 이상의 클라이언트 훅이 필요합니다(이전 훅은 `CLIENT_VERSION_UNSUPPORTED`).
+- **위반 연결과 클라이언트 훅 버전.** `ledger_link`의 연결 종류 `issue_rule`로 이슈와 게시된 규칙(`rule_id`와 선택 `rule_ver_no`)을 연결합니다. 작업 규칙 도구, `ACK`·`CHECK` 프로젝트, 프로젝트별 조회 도구에는 `16.0.0` 이상의 클라이언트 훅이 필요합니다(이전 훅은 `CLIENT_VERSION_UNSUPPORTED`).
 - **위임 게시(`rule_publish`).** `rule_publish`를 부여받은 세션은 `ledger_reviewer` 채널에서 초안 조회(`ledger_rule_drafts`, `operationKey`가 없는 서명 읽기로 규칙 본문과 제안에 `untrusted_content=true`를 표시), 제안 결정(`ledger_rule_decide`), 초안 게시(`ledger_rules_publish`, 낙관적 `draft_rev` 필요, 변경 없는 스냅샷은 `NO_CHANGE`, 한도 초과는 `RULES_LIMIT`)를 수행합니다.
   - **범위와 단독 부여.** `rule_publish`는 프로젝트 자체 규칙 세트에만 적용되며 공유 세트나 전체 프로젝트 세트는 관리하거나 게시할 수 없습니다. 일반 작성자 세션에 묶기보다 전담 검토 세션에 단독으로 부여하는 것을 권장합니다.
   - **자기 승인 차단과 한계.** 자기 승인 차단(`SAME_SESSION`)은 세션 단위입니다. 한 세션은 자신이 올린 제안을 결정하거나 자신이 제안한 초안이 포함된 묶음을 게시할 수 없으며, `overrides_rule_id`로 소유자 작성 규칙을 재정의하는 제안도 결정할 수 없습니다. 다만 같은 사람이 운영하는 서로 다른 두 세션 사이의 승인은 막지 않으며, 소유자가 직접 작성하거나 수정한 초안(수정 시 기존 제안 출처가 지워짐)은 위임된 `rule_publish` 세션이 게시할 수 있습니다. `rule_publish` 권한을 회수하면 이후 위임 동작은 즉시 멈추지만 이미 게시된 불변 개정은 이력에 그대로 남습니다.
@@ -301,8 +302,8 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 
 - 정확한 인자 이름, JSON 자료형, 필수 필드는 연결한 서버의 `tools/list` 스키마를 사용합니다. 위 표에서 각 도구의 동작과 권한 범위를 확인합니다.
 - `ok`가 `true`이면 `data`에 도구 결과가 있습니다. `ok`가 `false`이면 `error.code`에서 고정 오류 코드를, `error.details`에서 오류 맥락을, `error.issues`에서 필드 오류를 확인합니다. 필드 오류는 `path`, `reason`, 해당하는 경우 `allowed` 값을 제공합니다.
-- 쓰기 도구, `ledger_whoami`, `ledger_rule_drafts`, 첨부 도구 5종(`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`)에는 예약 인자 `_hostAttestation`도 붙습니다. 이 값은 클라이언트 훅이 PC의 호스트 키로 서명한 토큰 `ala5.<clientVersion>.<author>.<tool>.<operationKey>.<argumentsDigest>.<issuedAt>.<keyId>.<signature>`이며 직접 써 넣지 않습니다([에이전트 연동](client-hooks.ko.md#클라이언트-훅) 참조). 서버는 형식, 훅의 주 버전(서버의 주 버전과 같아야 합니다. [호환성](compatibility.ko.md#클라이언트와-서버) 참조), 소유자가 등록한 호스트 키로 한 서명, 도구·`operationKey`·인자와의 결속, 시간 창(`ledger.attestation.window`, 기본 5분)을 이 순서로 검증하고, 그다음에야 유효한 부여를 확인합니다. 조회 도구에는 증명이 붙지 않습니다.
-- 조회 도구는 전송 계층 인증 정보가 필요합니다. `ledger_whoami`는 호스트 증명도 필요합니다. 작성 도구는 영향을 받는 프로젝트마다 해당 동작의 유효 권한이 필요합니다. 검토 도구는 검토자 규칙도 적용합니다. [장부 개념](concepts.ko.md#개념)
+- 서명 대상 48개 도구 전체 — 쓰기 도구, `ledger_whoami`, `ledger_rule_drafts`, 첨부 도구 5종(`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`), 읽기 도구 21종(티켓으로 인가하는 `artifact_download_chunk`를 제외한 모든 도구) — 에는 정적 토큰 호출자용 예약 인자 `_hostAttestation`이 붙습니다. 이 값은 클라이언트 훅이 PC의 호스트 키로 서명한 토큰 `ala5.<clientVersion>.<author>.<tool>.<operationKey>.<argumentsDigest>.<issuedAt>.<keyId>.<signature>`이며 직접 써 넣지 않습니다([에이전트 연동](client-hooks.ko.md#클라이언트-훅) 참조). 서버는 형식, 훅의 주 버전(서버의 주 버전과 같아야 합니다. [호환성](compatibility.ko.md#클라이언트와-서버) 참조), 소유자가 등록한 호스트 키로 한 서명, 도구·`operationKey`·인자와의 결속, 시간 창(`ledger.attestation.window`, 기본 5분)을 이 순서로 검증하고, 그다음에야 유효한 부여를 확인합니다. OAuth 클라이언트는 `_hostAttestation`을 보내지 않으며, 서버는 액세스 토큰으로 호출자를 식별해 같은 프로젝트 권한을 검사합니다.
+- 모든 조회 도구는 호출자 신원과 대상 프로젝트의 활성 `read` 권한이 필요합니다(광범위 조회는 호출자가 `read`를 가진 프로젝트만 반환하고, 권한 없는 프로젝트 인자는 존재 여부와 무관하게 동일하게 `SESSION_NOT_GRANTED`를 반환합니다). 권한 없이 호출할 수 있는 도구는 `ledger_whoami`뿐입니다. 작성 도구는 영향을 받는 프로젝트마다 해당 동작의 유효 권한이 필요합니다. 검토 도구는 검토자 규칙도 적용합니다. [장부 개념](concepts.ko.md#개념)
 
 | 오류 코드 | 처리 방법 |
 |---|---|
@@ -332,7 +333,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 
 새 산출물, 독립 검수와 반려, 근거가 필요한 상태 변경은 서버에서 확정한 `attachment_id`로 기록합니다. 상태 변경의 `evidence_uri`·`evidence_sha256`과 사례 기록의 `evidence`는 해당 첨부의 참고 정보입니다. 파일 없이 사례의 관찰 내용이나 정정 이유만 기록할 수 있습니다. `ledger_batch`의 작성자 연산에도 같은 규칙이 적용됩니다. 기록 작성자가 업로드를 완료한 첨부만 연결할 수 있습니다.
 
-산출물과 관측 사례의 상세 또는 `ledger_history`에서 `attachment_id`를 확인합니다. `artifact_status`로 파일 목록과 순번을 확인한 뒤 `artifact_read`로 로컬 다운로드를 준비합니다. 활성 권한을 가진 업로더와 연결된 프로젝트의 활성 권한을 가진 세션이 파일을 조회할 수 있습니다. 기존 로컬 참조는 이력과 상세에서 확인할 수 있습니다.
+산출물과 관측 사례의 상세 또는 `ledger_history`에서 `attachment_id`를 확인합니다. `artifact_status`로 파일 목록과 순번을 확인한 뒤 `artifact_read`로 로컬 다운로드를 준비합니다. 연결된 첨부를 읽으려면 원래 업로더를 포함해 연결된 프로젝트에 활성 `read` 권한이 필요하며, 아직 연결되지 않은 봉인 번들은 업로더가 읽을 수 있습니다. 업로드(`artifact_begin`)에는 활성 쓰기 또는 검수 권한이 필요합니다. 기존 로컬 참조는 이력과 상세에서 확인할 수 있습니다.
 
 - **로컬 파일 업로드.** UTF-8 목록 파일에 한 줄당 경로 하나를 적습니다. 상대 경로는 목록 파일이 있는 폴더 기준입니다.
   `ledger-cli attachments-upload plan --file-list=paths.txt --operation-key=<key>`를 실행하고 출력 JSON을

@@ -141,12 +141,18 @@ class TestCaseDomainTest {
     }
 
     @Test
-    @DisplayName("TCM-DOM-07 the test scopes bundle under deliverable and task, the review scope stands alone, and test rows map to them")
+    @DisplayName("TCM-DOM-07 all test scopes stand outside legacy bundles, remain assignable, and test rows map to them")
     void scopes() {
-        assertThat(Scope.DELIVERABLE.effectiveScopes()).contains(Scope.TEST_SYNC, Scope.TEST_UPLOAD);
-        assertThat(Scope.TASK.effectiveScopes()).contains(Scope.TEST_SCOPE);
+        for (Scope bundle : List.of(Scope.ISSUE, Scope.SPEC, Scope.TASK, Scope.DELIVERABLE)) {
+            assertThat(bundle.effectiveScopes())
+                    .doesNotContain(Scope.TEST_SYNC, Scope.TEST_UPLOAD, Scope.TEST_SCOPE, Scope.TEST_REVIEW);
+        }
+        assertThat(Scope.TEST_SYNC.bundledScope()).isNull();
+        assertThat(Scope.TEST_UPLOAD.bundledScope()).isNull();
+        assertThat(Scope.TEST_SCOPE.bundledScope()).isNull();
         assertThat(Scope.TEST_REVIEW.bundledScope()).isNull();
-        assertThat(Scope.assignable()).contains(Scope.TEST_REVIEW, Scope.VERIFY);
+        assertThat(Scope.assignable()).contains(Scope.TEST_SYNC, Scope.TEST_UPLOAD, Scope.TEST_SCOPE,
+                Scope.TEST_REVIEW, Scope.VERIFY);
         assertThat(HistoryEntity.TEST_CASE.updateScope()).isEqualTo(Scope.TEST_SYNC);
         assertThat(HistoryEntity.TEST_PLAN.createScope()).isEqualTo(Scope.TEST_SYNC);
         assertThat(HistoryEntity.TEST_RUN.updateScope()).isEqualTo(Scope.TEST_UPLOAD);

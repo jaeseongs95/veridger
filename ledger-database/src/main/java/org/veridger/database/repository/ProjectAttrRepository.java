@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.ProjectAttrValue;
@@ -19,6 +20,7 @@ import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.value.ActorId;
 import org.veridger.domain.value.CodeValue;
+import org.veridger.domain.value.ProjectId;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -86,18 +88,52 @@ public class ProjectAttrRepository {
      * main code of it. Every project counts once.
      */
     public Map<String, Long> countByMainCode(String attr) {
-        Map<String, Long> counts = new java.util.LinkedHashMap<>();
-        jdbc.sql("""
-                SELECT a.val_code AS code, COUNT(*) AS n FROM project p
-                  JOIN project_attr a ON a.project_id = p.id AND a.attr_name = :attr AND a.main_flag = 1
-                 GROUP BY a.val_code ORDER BY a.val_code""")
-                .param("attr", attr).query(rs -> {
-                    counts.put(rs.getString("code"), rs.getLong("n"));
-                });
-        long without = jdbc.sql("""
-                SELECT COUNT(*) FROM project p WHERE NOT EXISTS (SELECT 1 FROM project_attr a
-                 WHERE a.project_id = p.id AND a.attr_name = :attr AND a.main_flag = 1)""")
-                .param("attr", attr).query(Long.class).single();
+        return countByMainCode(attr, null);
+    }
+
+    /**
+     * Same as {@link #countByMainCode(String)}, narrowed to {@code allowedProjects} when non-null (empty yields zero).
+     */
+    public Map<String, Long> countByMainCode(String attr, Collection<ProjectId> allowedProjects) {
+        if (allowedProjects == null) {
+            Map<String, Long> counts = new LinkedHashMap<>();
+            jdbc.sql("""
+                    SELECT a.val_code AS code, COUNT(*) AS n FROM project p
+                      JOIN project_attr a ON a.project_id = p.id AND a.attr_name = :attr AND a.main_flag = 1
+                     GROUP BY a.val_code ORDER BY a.val_code""")
+                    .param("attr", attr).query(rs -> {
+                        counts.put(rs.getString("code"), rs.getLong("n"));
+                    });
+            long without = jdbc.sql("""
+                    SELECT COUNT(*) FROM project p WHERE NOT EXISTS (SELECT 1 FROM project_attr a
+                     WHERE a.project_id = p.id AND a.attr_name = :attr AND a.main_flag = 1)""")
+                    .param("attr", attr).query(Long.class).single();
+            counts.put(null, without);
+            return counts;
+        }
+        Map<String, Long> counts = new LinkedHashMap<>();
+        if (allowedProjects.isEmpty()) {
+            counts.put(null, 0L);
+            return counts;
+        }
+        Map<String, Long> byCode = new TreeMap<>();
+        long without = 0L;
+        List<String> ids = allowedProjects.stream().map(ProjectId::value).sorted().toList();
+        for (List<String> chunk : InLists.chunks(ids)) {
+            jdbc.sql("""
+                    SELECT a.val_code AS code, COUNT(*) AS n FROM project p
+                      JOIN project_attr a ON a.project_id = p.id AND a.attr_name = :attr AND a.main_flag = 1
+                     WHERE p.id IN (:projects)
+                     GROUP BY a.val_code ORDER BY a.val_code""")
+                    .param("attr", attr).param("projects", chunk).query(rs -> {
+                        byCode.merge(rs.getString("code"), rs.getLong("n"), Long::sum);
+                    });
+            without += jdbc.sql("""
+                    SELECT COUNT(*) FROM project p WHERE p.id IN (:projects) AND NOT EXISTS (SELECT 1 FROM project_attr a
+                     WHERE a.project_id = p.id AND a.attr_name = :attr AND a.main_flag = 1)""")
+                    .param("attr", attr).param("projects", chunk).query(Long.class).single();
+        }
+        counts.putAll(byCode);
         counts.put(null, without);
         return counts;
     }

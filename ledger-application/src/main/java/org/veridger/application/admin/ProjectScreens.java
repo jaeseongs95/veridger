@@ -202,7 +202,7 @@ public class ProjectScreens {
             }
         }
         model.put("projectUnackedCounts", unackedCounts);
-        model.put("minWorkRuleHookVersion", "15.4.0");
+        model.put("minWorkRuleHookVersion", "16.0.0");
         if (formKey != null) {
             model.put(formKey, form);
             List<ProjectAttrInput> typed = form instanceof ProjectCommand add ? add.attributes()

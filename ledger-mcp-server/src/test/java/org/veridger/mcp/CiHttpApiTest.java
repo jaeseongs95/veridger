@@ -89,7 +89,7 @@ class CiHttpApiTest {
         milestones.add(scenario.projectId(), "ci-http-m1", null);
         String msId = milestones.list(scenario.projectId(), true).stream()
                 .filter(m -> "ci-http-m1".equals(m.name())).findFirst().orElseThrow().id();
-        String alice = scenario.actorWith("ci-setup", "deliverable");
+        String alice = scenario.actorWith("ci-setup", "read", "test_sync", "test_upload");
         Map<String, Object> syncArgs = new LinkedHashMap<>();
         syncArgs.put("project_id", scenario.projectId());
         syncArgs.put("milestone_id", msId);

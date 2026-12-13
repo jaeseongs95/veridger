@@ -93,14 +93,17 @@ class GrantsUxTest {
         String enHtml = browser.perform(browser.get("/grants").param("q", session).param("session", session)
                 .header(HttpHeaders.ACCEPT_LANGUAGE, "en")).andExpect(status().isOk()).andReturn().getResponse()
                 .getContentAsString();
-        assertThat(enHtml).containsSubsequence(">Milestones</th>", ">Decisions</th>", ">Verify</th>")
-                .containsSubsequence("Milestones: </span>", "Decisions: </span>", ">1 of 2<")
+        assertThat(enHtml).containsSubsequence(">Project</th>", ">Read</th>", ">Milestones</th>", ">Decisions</th>", ">Verify</th>")
+                .containsSubsequence("Read: </span>", "Milestones: </span>", "Decisions: </span>", ">1 of 2<")
+                .contains("data-scope-preset=\"readonly\"", "Read-only")
                 .contains("data-scope-group=\"adr\"", "All decision record permissions");
 
         String koHtml = browser.perform(browser.get("/grants").param("q", session).param("session", session)
                 .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk()).andReturn().getResponse()
                 .getContentAsString();
-        assertThat(koHtml).containsSubsequence(">마일스톤</th>", ">결정 기록</th>").contains("data-scope-group=\"adr\"");
+        assertThat(koHtml).containsSubsequence(">프로젝트</th>", ">조회</th>", ">마일스톤</th>", ">결정 기록</th>")
+                .contains("data-scope-preset=\"readonly\"", "읽기 전용")
+                .contains("data-scope-group=\"adr\"");
     }
 
     @Test

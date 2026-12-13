@@ -2,9 +2,11 @@
 
 package org.veridger.mcp.catalog;
 
+import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.server.McpServerFeatures.SyncPromptSpecification;
 import io.modelcontextprotocol.server.McpServerFeatures.SyncResourceTemplateSpecification;
 import io.modelcontextprotocol.server.McpSyncServer;
+import io.modelcontextprotocol.server.McpSyncServerExchange;
 import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema.ErrorCodes;
 import io.modelcontextprotocol.spec.McpSchema.GetPromptResult;
@@ -23,15 +25,24 @@ import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.stereotype.Component;
-import org.veridger.application.workrule.WorkRuleReadService;
+import org.veridger.application.read.McpCatalogReadService;
+import org.veridger.domain.context.CallerScope;
 import org.veridger.domain.error.LookupException;
+import org.veridger.domain.error.TrustCode;
+import org.veridger.domain.error.TrustException;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.workrule.WorkRuleMarkdown;
+import org.veridger.mcp.oauth.OAuthCallerAuthentication;
 
 /**
  * Registers the MCP resource template {@code veridger://projects/{id}/rules} ({@code text/markdown}) and the
  * {@code work_rules} prompt on {@link McpSyncServer}. Both render the exact same deterministic Markdown snapshot
  * returned by {@code ledger_rules(format=markdown)} and {@code ledger-cli rules-export}.
+ *
+ * <p>Both handlers fail closed through {@link ReadGate}: an OAuth 2.1 caller holding a live {@code read} grant on the
+ * target project succeeds, while ungranted callers and non-OAuth static-token sessions (which cannot carry
+ * {@code _hostAttestation} on MCP resource/prompt protocol calls) are refused without leaking project existence.
  */
 @Component
 public class WorkRuleMcpFeatures implements SmartInitializingSingleton {
@@ -50,14 +61,14 @@ public class WorkRuleMcpFeatures implements SmartInitializingSingleton {
     public static final String PROMPT_ARG_PROJECT_KEY = "prompt." + PROMPT_NAME + ".arg." + PROMPT_ARG_PROJECT;
 
     private final McpSyncServer server;
-    private final WorkRuleReadService rules;
+    private final McpCatalogReadService reads;
     private final MessageSourceAccessor messages;
     private final DescriptionVersions versions;
 
-    public WorkRuleMcpFeatures(@Lazy McpSyncServer server, WorkRuleReadService rules,
+    public WorkRuleMcpFeatures(@Lazy McpSyncServer server, McpCatalogReadService reads,
             MessageSourceAccessor modelMessages, DescriptionVersions versions) {
         this.server = server;
-        this.rules = rules;
+        this.reads = reads;
         this.messages = modelMessages;
         this.versions = versions;
     }
@@ -72,7 +83,7 @@ public class WorkRuleMcpFeatures implements SmartInitializingSingleton {
         server.addResourceTemplate(new SyncResourceTemplateSpecification(template, (exchange, req) -> {
             String uri = req.uri();
             String projectId = extractProjectId(uri);
-            String markdown = renderOrMcpError(projectId, uri);
+            String markdown = renderOrMcpError(exchange, projectId, uri);
             TextResourceContents content = TextResourceContents.builder(uri, markdown)
                     .mimeType(RESOURCE_MIME)
                     .build();
@@ -96,20 +107,40 @@ public class WorkRuleMcpFeatures implements SmartInitializingSingleton {
                         .message("Required prompt argument missing: " + PROMPT_ARG_PROJECT)
                         .build();
             }
-            String markdown = renderOrMcpError(projectId, null);
+            String markdown = renderOrMcpError(exchange, projectId, null);
             PromptMessage message = new PromptMessage(Role.USER, TextContent.builder(markdown).build());
             return GetPromptResult.builder(List.of(message)).description(promptDesc).build();
         }));
     }
 
-    private String renderOrMcpError(String projectId, String resourceUri) {
+    private String renderOrMcpError(McpSyncServerExchange exchange, String projectId, String resourceUri) {
+        McpTransportContext transportContext = exchange == null ? null : exchange.transportContext();
+        Object boundAuthor = transportContext == null ? null
+                : transportContext.get(OAuthCallerAuthentication.TRANSPORT_AUTHOR_KEY);
+        if (boundAuthor instanceof AuthorId oauthAuthor) {
+            return CallerScope.supplyAs(oauthAuthor, () -> renderAuthorized(projectId, resourceUri));
+        }
+        return renderAuthorized(projectId, resourceUri);
+    }
+
+    private String renderAuthorized(String projectId, String resourceUri) {
         try {
-            return rules.renderMarkdown(projectId, WorkRuleMarkdown.LANG_EN);
+            return reads.renderRulesMarkdown(null, projectId, WorkRuleMarkdown.LANG_EN);
+        } catch (TrustException e) {
+            if (resourceUri != null) {
+                throw McpError.RESOURCE_NOT_FOUND.apply(resourceUri);
+            }
+            String message = e.code() == TrustCode.HOST_ATTESTATION_REQUIRED
+                    ? "MCP prompt requires an OAuth 2.1 caller with read access; local hook clients should call ledger_rules instead."
+                    : "Project not accessible or not found: " + projectId;
+            throw McpError.builder(ErrorCodes.INVALID_PARAMS).message(message).build();
         } catch (LookupException e) {
             if (resourceUri != null) {
                 throw McpError.RESOURCE_NOT_FOUND.apply(resourceUri);
             }
-            throw McpError.builder(ErrorCodes.INVALID_PARAMS).message(e.getMessage()).build();
+            throw McpError.builder(ErrorCodes.INVALID_PARAMS)
+                    .message("Project not accessible or not found: " + projectId)
+                    .build();
         } catch (ValidationException e) {
             throw McpError.builder(ErrorCodes.INVALID_PARAMS).message(e.getMessage()).build();
         }

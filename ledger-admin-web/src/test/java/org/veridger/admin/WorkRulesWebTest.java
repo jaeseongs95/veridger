@@ -357,7 +357,7 @@ class WorkRulesWebTest {
 
         String projectsHtml = owner.perform(owner.get("/projects")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(projectsHtml).contains("data-verify-required=\"false\"", "data-min-hook=\"15.4.0\"",
+        assertThat(projectsHtml).contains("data-verify-required=\"false\"", "data-min-hook=\"16.0.0\"",
                 "CHECK mode requires verification records to be enabled");
 
         // Create task before turning CHECK on (so author does not need an ACK yet), then set verification_required=Y + CHECK
@@ -512,6 +512,8 @@ class WorkRulesWebTest {
                 .andReturn().getResponse().getContentAsString();
         JsonNode grantsCheck = runInBrowser(grantsHtml, 1280, 800, """
                 const form = document.getElementById("add-project-form");
+                const readBox = form.querySelector('input[name="scopes"][value="read"]');
+                const issueBox = form.querySelector('input[name="scopes"][value="issue_create"]');
                 const pubBox = form.querySelector('input[name="scopes"][value="rule_publish"]');
                 const propBox = form.querySelector('input[name="scopes"][value="rule_propose"]');
                 const pubChipSensitive = pubBox.closest(".scope-chip").classList.contains("scope-chip-sensitive");
@@ -519,12 +521,18 @@ class WorkRulesWebTest {
                 const pubWarn = form.querySelector("[data-rule-publish-warning]");
                 const propWarn = form.querySelector("[data-rule-propose-warning]");
 
-                // 1) Standard preset must NOT check rule_publish or rule_propose
+                // 1) Standard preset checks read & regular write scopes, NOT rule_publish or rule_propose
                 form.querySelector('[data-scope-preset="standard"]').click();
+                const stdRead = readBox.checked;
                 const stdPub = pubBox.checked;
                 const stdProp = propBox.checked;
                 const stdPubWarnHidden = pubWarn.hidden;
                 const stdPropWarnHidden = propWarn.hidden;
+
+                // 1b) Read-only preset checks ONLY read and clears all write/review scopes
+                form.querySelector('[data-scope-preset="readonly"]').click();
+                const roReadOnly = readBox.checked && !issueBox.checked && !pubBox.checked && !propBox.checked
+                  && form.querySelectorAll('input[name="scopes"]:checked').length === 1;
 
                 // 2) Direct click on rule_publish & rule_propose shows warnings
                 pubBox.click();
@@ -539,11 +547,13 @@ class WorkRulesWebTest {
                 const allPubWarnShown = !pubWarn.hidden && pubBox.checked;
                 const allPropWarnShown = !propWarn.hidden && propBox.checked;
 
-                window.wrDone({ pubChipSensitive, propChipSensitive, stdPub, stdProp, stdPubWarnHidden,
+                window.wrDone({ pubChipSensitive, propChipSensitive, stdRead, roReadOnly, stdPub, stdProp, stdPubWarnHidden,
                   stdPropWarnHidden, directPubWarnShown, directPropWarnShown, noneHidden, allPubWarnShown, allPropWarnShown });
                 """);
         assertThat(grantsCheck.get("pubChipSensitive").asBoolean()).isTrue();
         assertThat(grantsCheck.get("propChipSensitive").asBoolean()).isTrue();
+        assertThat(grantsCheck.get("stdRead").asBoolean()).isTrue();
+        assertThat(grantsCheck.get("roReadOnly").asBoolean()).isTrue();
         assertThat(grantsCheck.get("stdPub").asBoolean()).isFalse();
         assertThat(grantsCheck.get("stdProp").asBoolean()).isFalse();
         assertThat(grantsCheck.get("stdPubWarnHidden").asBoolean()).isTrue();

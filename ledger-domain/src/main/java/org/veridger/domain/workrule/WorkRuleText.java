@@ -32,7 +32,7 @@ public final class WorkRuleText {
     public static final int MAX_CANONICAL_BYTES = 65_536;
 
     /** Minimum client hook release required for work-rule acknowledgement and delegated rule tools. */
-    public static final String MIN_HOOK_VERSION = "15.4.0";
+    public static final String MIN_HOOK_VERSION = "16.0.0";
 
     private WorkRuleText() {
     }

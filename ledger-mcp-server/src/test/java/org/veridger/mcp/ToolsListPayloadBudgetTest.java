@@ -60,11 +60,11 @@ class ToolsListPayloadBudgetTest {
                 "tools49Chars", Integer.toString(allChars),
                 "tools49Bytes", Integer.toString(allBytes)));
 
-        // Guard the measured ceiling for the 34-tool cohort (15.4.0 added rules_notice on write outputs, rule_checks on
-        // verification outputs, rules_rev/sha256/enforce on ledger_projects, and rules_waived_reason: 157,083 measured)
+        // Guard the measured ceiling for the 34-tool cohort (16.0.0 adds _hostAttestation and Scope: read. across the
+        // 15 cohort read tools on top of 15.4.0's 157,083: 160,357 measured, still ~15% below 13.1.1 baseline 188,749)
         // and the 49-tool full catalog ceiling.
         assertThat(cohortChars).as("34-tool cohort chars (%s vs 13.1.1 %s)", cohortChars, PRE_OPTIMIZATION_34_TOOL_CHARS)
-                .isLessThanOrEqualTo(159_000);
+                .isLessThanOrEqualTo(162_000);
         // 15.4.0 adds 6 work-rule tools and rules_notice / rule_id / rules_waived_reason contract fields.
         assertThat(allChars).as("49-tool full catalog chars").isLessThanOrEqualTo(240_000);
     }

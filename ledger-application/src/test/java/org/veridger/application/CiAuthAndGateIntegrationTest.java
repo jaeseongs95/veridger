@@ -76,6 +76,7 @@ class CiAuthAndGateIntegrationTest {
     void uploadTokenScopingRevokeAndCiGateToggle(Scenario s) {
         ProjectAttributeService attrs = s.bean(ProjectAttributeService.class);
         attrs.set(s.projectId(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
+        s.grant(Scenario.AUTHOR, s.projectId(), "test_sync", "test_upload", "test_scope");
         s.ensureMilestone("ci-v1");
         s.ensureMilestone("ci-v2");
         MilestoneRepository msRepo = s.bean(MilestoneRepository.class);

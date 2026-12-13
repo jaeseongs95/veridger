@@ -55,6 +55,7 @@ class TestScopeReviewTest {
         s.bean(ProjectAttributeService.class).set(s.projectId(),
                 List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
         s.ensureMilestone(MILESTONE);
+        s.grant(Scenario.AUTHOR, s.projectId(), "test_sync", "test_upload", "test_scope");
         s.grant(Scenario.REVIEWER, s.projectId(), "test_review");
     }
 

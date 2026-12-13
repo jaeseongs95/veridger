@@ -448,8 +448,8 @@
                 th:selected="${values.contains(c.code().value())}">Code</option>
       </select>
       <div th:if="${name == 'rules_enforce'}" class="alert alert-info" data-rules-enforce-info hidden
-           th:attr="data-min-hook=${minWorkRuleHookVersion ?: '15.4.0'},data-msg-pattern=#{projects.rulesEnforce.info('{0}', '{1}')}">
-        <p data-rules-enforce-summary th:text="#{projects.rulesEnforce.info(${minWorkRuleHookVersion ?: '15.4.0'}, 0)}">Minimum hook 15.4.0.</p>
+           th:attr="data-min-hook=${minWorkRuleHookVersion ?: '16.0.0'},data-msg-pattern=#{projects.rulesEnforce.info('{0}', '{1}')}">
+        <p data-rules-enforce-summary th:text="#{projects.rulesEnforce.info(${minWorkRuleHookVersion ?: '16.0.0'}, 0)}">Minimum hook 16.0.0.</p>
         <p class="hint" data-rules-check-guard hidden th:text="#{projects.rulesEnforce.checkRequiresVerify}">
           CHECK mode requires verification records to be enabled on this project.
         </p>

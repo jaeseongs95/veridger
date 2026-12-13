@@ -12,8 +12,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.support.Expect;
+import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.write.BatchOpInput;
+import org.veridger.application.write.BatchService;
+import org.veridger.application.write.SaveCommand;
+import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestResultsCommand.ResultInput;
 import org.veridger.application.write.TestResultsFlow;
@@ -24,6 +29,7 @@ import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.domain.error.TransitionCode;
+import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ProjectAttrInput;
@@ -45,6 +51,7 @@ class TestCaseCoreTest {
     private static void enable(Scenario s) {
         s.bean(ProjectAttributeService.class).set(s.projectId(),
                 List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
+        s.grant(Scenario.AUTHOR, s.projectId(), "test_sync", "test_upload", "test_scope");
         s.ensureMilestone(MILESTONE);
     }
 
@@ -85,6 +92,7 @@ class TestCaseCoreTest {
     @Test
     @DisplayName("TCM-APP-01: a project without test cases refuses a sync and a run; the first sync makes the catalog and a published revision, and the same manifest again answers it unchanged")
     void firstSyncAndReplay(Scenario s) {
+        s.grant(Scenario.AUTHOR, s.projectId(), "test_sync");
         Expect.failure(() -> sync(s, keys(2)), TransitionCode.TESTS_DISABLED);
         enable(s);
 
@@ -254,5 +262,30 @@ class TestCaseCoreTest {
                 UUID.randomUUID().toString(), Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(ingest).reason()).isEqualTo(ValidationReason.TEST_INGEST_OFF);
         assertThat(s.count("SELECT COUNT(*) FROM test_run WHERE project_id = ?", s.projectId())).isZero();
+    }
+
+    @Test
+    @DisplayName("TCM-APP-10: legacy deliverable and task bundles do not grant test_sync, test_upload, or test_scope")
+    void legacyBundlesDoNotAutoGrantTestScopes(Scenario s) {
+        enable(s);
+        sync(s, List.of(tc("a::one")));
+        String taskId = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null,
+                0L, Fields.of(s.taskFields("scoped")), Scenario.REASON, MILESTONE)).id();
+        String legacyActor = s.actorWith("issue", "spec", "task", "deliverable");
+
+        var syncDenied = Expect.failure(() -> tests(s).sync(legacyActor, new TestSyncCommand(
+                UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, List.of(tc("a::one"), tc("b::two")),
+                List.of(), "commit legacy", Scenario.REASON)), TrustCode.SESSION_NOT_GRANTED);
+        assertThat(syncDenied.details()).containsEntry("scope", List.of("test_sync"));
+
+        var uploadDenied = Expect.failure(() -> tests(s).results(legacyActor, new TestResultsCommand(
+                UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, "legacy-run", "linux",
+                List.of(pass("a::one")), Scenario.REASON)), TrustCode.SESSION_NOT_GRANTED);
+        assertThat(uploadDenied.details()).containsEntry("scope", List.of("test_upload"));
+
+        var scopeDenied = Expect.failure(() -> s.bean(BatchService.class).batch(legacyActor, Scenario.uuid(),
+                List.of(new BatchOpInput.TestScope(s.projectId(), "task", taskId, "add", null, null, null, "PREFIX",
+                        "a::", null, Scenario.REASON))), TrustCode.SESSION_NOT_GRANTED);
+        assertThat(scopeDenied.details()).containsEntry("scope", List.of("test_scope"));
     }
 }

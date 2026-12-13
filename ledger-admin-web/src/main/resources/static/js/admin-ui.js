@@ -110,7 +110,7 @@ function initializeAdminPage() {
     const summary = info.querySelector("[data-rules-enforce-summary]");
     if (summary && info.dataset.msgPattern) {
       summary.textContent = info.dataset.msgPattern
-        .replace("{0}", info.dataset.minHook || "15.4.0")
+        .replace("{0}", info.dataset.minHook || "16.0.0")
         .replace("{1}", unacked);
     }
     info.hidden = select.value !== "ACK" && select.value !== "CHECK" && verifyRequired;
@@ -489,6 +489,7 @@ function initializeAdminPage() {
       boxes.forEach((box) => {
         if (preset === "all") { box.checked = true; }
         else if (preset === "standard") { box.checked = !STANDARD_EXCLUDED_SCOPES.has(box.value); }
+        else if (preset === "readonly") { box.checked = box.value === "read"; }
         else if (preset === "none") { box.checked = false; }
       });
       syncScopeSelection(container);
