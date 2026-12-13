@@ -44,13 +44,17 @@ import org.veridger.domain.rule.MilestoneStatus;
 class OverviewServiceAndControllerTest {
 
     private static final Instant NOW = Instant.parse("2026-11-10T00:00:00Z");
-    private static final Set<AttentionKind> ISSUE_KINDS = Set.of(
+    private static final Set<AttentionKind> QUERIED_KINDS = Set.of(
             AttentionKind.OPEN_WITH_DELIVERABLE,
             AttentionKind.RESOLVED_WITHOUT_DELIVERABLE,
-            AttentionKind.OPEN_NO_OWNER);
+            AttentionKind.OPEN_NO_OWNER,
+            AttentionKind.RESOLVED_TESTS_WAIVED,
+            AttentionKind.RESOLVED_THEN_FAILED,
+            AttentionKind.DONE_TESTS_WAIVED,
+            AttentionKind.DONE_THEN_FAILED);
 
     @Test
-    @DisplayName("OverviewService derives spec/task attention counts from Stats, skips attention query when all 6 counts are 0, and caps at 1000")
+    @DisplayName("OverviewService derives spec/task attention counts from Stats, skips attention query when all counts are 0, and caps at 1000")
     void overviewDerivesStatsAndSkipsEmptyAttention() {
         McpHealthClient mcp = mock(McpHealthClient.class);
         ChoiceLists choices = mock(ChoiceLists.class);
@@ -63,7 +67,7 @@ class OverviewServiceAndControllerTest {
         when(choices.orderedProjects()).thenReturn(
                 List.of(new ProjectView("p1", "PRJ", "Title", "Display", 1L)));
 
-        // Case 1: all 6 attention counts are 0 -> attention.attention(...) is NOT called
+        // Case 1: all attention counts are 0 -> attention.attention(...) is NOT called
         Stats zeroStats = new Stats(1, 1, 1, 0, Map.of("OPEN", 1L), Map.of(), Map.of("ACTIVE", 1L),
                 Map.of("ACTIVE", 1L), Map.of(), List.of());
         when(stats.stats(new StatsQuery("p1", null))).thenReturn(zeroStats);
@@ -71,7 +75,7 @@ class OverviewServiceAndControllerTest {
         zeroIssues.put(AttentionKind.OPEN_WITH_DELIVERABLE, new BoundedCount(0, false));
         zeroIssues.put(AttentionKind.RESOLVED_WITHOUT_DELIVERABLE, new BoundedCount(0, false));
         zeroIssues.put(AttentionKind.OPEN_NO_OWNER, new BoundedCount(0, false));
-        when(attention.counts("p1", 1000, ISSUE_KINDS)).thenReturn(zeroIssues);
+        when(attention.counts("p1", 1000, QUERIED_KINDS)).thenReturn(zeroIssues);
 
         OverviewService.Overview empty = service.overview("p1");
         assertThat(empty.attention()).isEmpty();
@@ -89,7 +93,7 @@ class OverviewServiceAndControllerTest {
         when(stats.stats(new StatsQuery(null, null))).thenReturn(largeStats);
         Map<AttentionKind, BoundedCount> someIssues = new EnumMap<>(AttentionKind.class);
         someIssues.put(AttentionKind.OPEN_NO_OWNER, new BoundedCount(1, false));
-        when(attention.counts(null, 1000, ISSUE_KINDS)).thenReturn(someIssues);
+        when(attention.counts(null, 1000, QUERIED_KINDS)).thenReturn(someIssues);
         AttentionService.Item item = new AttentionService.Item("OPEN_NO_OWNER", "issue", "PRJ-I-0001", "p1");
         when(attention.attention(new AttentionQuery(null, null, 25, null)))
                 .thenReturn(new Page<>(List.of(item), true, "cur"));
@@ -102,9 +106,13 @@ class OverviewServiceAndControllerTest {
                 new OverviewService.AttentionCount(AttentionKind.OPEN_WITH_DELIVERABLE, 0, false),
                 new OverviewService.AttentionCount(AttentionKind.RESOLVED_WITHOUT_DELIVERABLE, 0, false),
                 new OverviewService.AttentionCount(AttentionKind.OPEN_NO_OWNER, 1, false),
+                new OverviewService.AttentionCount(AttentionKind.RESOLVED_TESTS_WAIVED, 0, false),
+                new OverviewService.AttentionCount(AttentionKind.RESOLVED_THEN_FAILED, 0, false),
                 new OverviewService.AttentionCount(AttentionKind.SPEC_COMPLETED_NOT_VERIFIED, 1000, true),
                 new OverviewService.AttentionCount(AttentionKind.TASK_UNKNOWN, 3, false),
                 new OverviewService.AttentionCount(AttentionKind.DONE_NOT_VERIFIED, 1000, true),
+                new OverviewService.AttentionCount(AttentionKind.DONE_TESTS_WAIVED, 0, false),
+                new OverviewService.AttentionCount(AttentionKind.DONE_THEN_FAILED, 0, false),
                 new OverviewService.AttentionCount(AttentionKind.CRITERION_NOT_MET, 0, false),
                 new OverviewService.AttentionCount(AttentionKind.CRITERION_COMPLETED_NOT_VERIFIED, 0, false));
     }
@@ -128,8 +136,8 @@ class OverviewServiceAndControllerTest {
                 new Stats(1, 0, 0, 0, Map.of("OPEN", 1L), Map.of(), Map.of(), Map.of(), Map.of(), List.of()));
         when(stats.stats(new StatsQuery(null, null))).thenReturn(
                 new Stats(1, 0, 0, 0, Map.of("OPEN", 1L), Map.of(), Map.of(), Map.of(), Map.of(), List.of()));
-        when(attention.counts(null, 1000, ISSUE_KINDS)).thenReturn(Map.of());
-        when(attention.counts("p1", 1000, ISSUE_KINDS))
+        when(attention.counts(null, 1000, QUERIED_KINDS)).thenReturn(Map.of());
+        when(attention.counts("p1", 1000, QUERIED_KINDS))
                 .thenReturn(Map.of(AttentionKind.OPEN_NO_OWNER, new BoundedCount(1, false)));
         AttentionService.Item item = new AttentionService.Item("OPEN_NO_OWNER", "issue", "PRJ-I-0001", "p1");
         when(attention.attention(new AttentionQuery("p1", null, 25, null)))
@@ -176,7 +184,7 @@ class OverviewServiceAndControllerTest {
         when(choices.orderedProjects()).thenReturn(List.of(new ProjectView("p1", "PRJ", "Title", "Display", 1L)));
         when(stats.stats(new StatsQuery("p1", null))).thenReturn(
                 new Stats(1, 0, 0, 0, Map.of("OPEN", 1L), Map.of(), Map.of(), Map.of(), Map.of(), List.of()));
-        when(attention.counts("p1", 1000, ISSUE_KINDS)).thenReturn(Map.of());
+        when(attention.counts("p1", 1000, QUERIED_KINDS)).thenReturn(Map.of());
         // sort orders that a name order would contradict: 1.0.10 is newer than 10.0.0 here
         when(milestones.readiness("p1", false)).thenReturn(List.of(ready("9.0.0", 1), ready("1.0.9", 2),
                 ready("10.0.0", 3), ready("v1.0.9", 4), blocked("b-blocked", 5), ready("1.0.10", 6), ready("v1.0.10", 7)));
