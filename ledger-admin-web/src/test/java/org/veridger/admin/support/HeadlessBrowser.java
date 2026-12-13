@@ -410,13 +410,16 @@ public final class HeadlessBrowser {
     }
 
     private static boolean isZombieOrDead(long pid, boolean missingMeansDead) {
-        Path proc = Path.of("/proc");
-        if (pid <= 0 || !Files.isDirectory(proc)) {
+        return isZombieOrDead(Path.of("/proc"), pid, missingMeansDead);
+    }
+
+    static boolean isZombieOrDead(Path procRoot, long pid, boolean missingMeansDead) {
+        if (pid <= 0 || !Files.isRegularFile(procRoot.resolve("self").resolve("stat"))) {
             return false;
         }
         try {
-            return isZombieOrDeadStat(Files.readString(proc.resolve(Long.toString(pid)).resolve("stat"),
-                    StandardCharsets.US_ASCII));
+            return isZombieOrDeadStat(Files.readString(procRoot.resolve(Long.toString(pid)).resolve("stat"),
+                    StandardCharsets.ISO_8859_1));
         } catch (NoSuchFileException vanished) {
             return missingMeansDead;
         } catch (IOException unreadable) {

@@ -60,20 +60,25 @@ public final class ResidentProcess implements ResidentLauncher.ProcessControl {
 
     /**
      * Whether the process status table under {@code procRoot} shows {@code pid} as ended: a missing entry is an ended process,
-     * an entry that cannot be read is not, and without the table (not Linux) nothing is known, so the process is not ended.
+     * an entry that cannot be read is not, and without a Linux procfs ({@code self/stat} present) nothing is known, so the
+     * process is not treated as ended. Uses ISO-8859-1 so arbitrary non-ASCII bytes in the command name never fail decoding.
      */
     static boolean isZombieOrDead(Path procRoot, long pid) {
-        if (pid <= 0 || !Files.isDirectory(procRoot)) {
+        if (pid <= 0 || !isProcFs(procRoot)) {
             return false;
         }
         Path stat = procRoot.resolve(Long.toString(pid)).resolve("stat");
         try {
-            return isZombieOrDeadStat(Files.readString(stat, StandardCharsets.US_ASCII));
+            return isZombieOrDeadStat(Files.readString(stat, StandardCharsets.ISO_8859_1));
         } catch (NoSuchFileException vanished) {
             return true;
         } catch (IOException unreadable) {
             return false;
         }
+    }
+
+    private static boolean isProcFs(Path procRoot) {
+        return Files.isRegularFile(procRoot.resolve("self").resolve("stat"));
     }
 
     /**

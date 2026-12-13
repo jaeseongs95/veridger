@@ -517,17 +517,7 @@ public final class HostDatabaseUpdate {
     }
 
     private static boolean needsDocumentSeparator(String current) {
-        if (current.isBlank()) {
-            return false;
-        }
-        for (String rawLine : current.lines().toList()) {
-            String trimmed = rawLine.strip();
-            if ("...".equals(trimmed) || trimmed.startsWith("... ") || trimmed.startsWith("...\t")
-                    || "---".equals(trimmed) || trimmed.startsWith("--- ") || trimmed.startsWith("---\t")) {
-                return true;
-            }
-        }
-        return false;
+        return !current.isBlank();
     }
 
     private static void validateSettingsDocuments(String name, List<PropertySource<?>> documents, List<String> keys)
