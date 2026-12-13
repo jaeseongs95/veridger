@@ -1197,12 +1197,12 @@
   }
 
   /* Warning badges */
-  .badge-OPEN, .badge-DRAFT, .badge-PENDING, .badge-UNKNOWN, .badge-NOT_CONFIGURED, .badge-P1 {
+  .badge-OPEN, .badge-DRAFT, .badge-PENDING, .badge-UNKNOWN, .badge-NOT_CONFIGURED, .badge-P1, .badge-WARNING {
     background: var(--warning-bg);
     border-color: var(--warning-border);
     color: var(--warning-text);
   }
-  .badge-OPEN::before, .badge-DRAFT::before, .badge-PENDING::before, .badge-UNKNOWN::before, .badge-NOT_CONFIGURED::before, .badge-P1::before {
+  .badge-OPEN::before, .badge-DRAFT::before, .badge-PENDING::before, .badge-UNKNOWN::before, .badge-NOT_CONFIGURED::before, .badge-P1::before, .badge-WARNING::before {
     background: var(--warning-dot);
   }
 
