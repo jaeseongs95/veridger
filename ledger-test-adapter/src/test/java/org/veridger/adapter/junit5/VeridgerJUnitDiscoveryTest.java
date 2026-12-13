@@ -36,13 +36,13 @@ class VeridgerJUnitDiscoveryTest {
         @Test
         @Tag("smoke")
         void activeTest() {
-            EXECUTION_COUNT.incrementAndGet();
+            assertThat(EXECUTION_COUNT.incrementAndGet()).isPositive();
         }
 
         @Test
         @Disabled("turned off in source")
         void disabledTest() {
-            EXECUTION_COUNT.incrementAndGet();
+            assertThat(EXECUTION_COUNT.incrementAndGet()).isPositive();
         }
 
         @ParameterizedTest

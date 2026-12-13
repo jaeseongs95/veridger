@@ -33,6 +33,7 @@ import org.veridger.cli.attachment.CiUploadClient;
 import org.veridger.cli.attachment.PreparedFile;
 import org.veridger.cli.attachment.TestUploadClient;
 import org.veridger.domain.rule.TestIngestFormat;
+import org.veridger.files.PrivateTemp;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -164,7 +165,7 @@ public class TestsUploadCommand implements Command {
             } else if (out != null) {
                 prepared = mergeTo(files, TestsConvertCommand.target(out));
             } else {
-                tempDir = Files.createTempDirectory("veridger-ci-");
+                tempDir = PrivateTemp.directory("veridger-ci-");
                 tempMerged = tempDir.resolve("results.ndjson");
                 prepared = mergeTo(files, tempMerged);
             }
