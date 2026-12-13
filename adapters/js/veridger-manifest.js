@@ -1,0 +1,537 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+'use strict';
+
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+
+const FORMAT_VERSION = 1;
+const DEFAULT_TOOL_VERSION = '15.3.0';
+const MAX_KEY_BYTES = 512;
+const MAX_TOOL_CHARS = 100;
+const MAX_FRAMEWORK_CHARS = 32;
+const MAX_NAME_CHARS = 500;
+const MAX_PATH_CHARS = 1000;
+const MAX_TAG_COUNT = 100;
+const MAX_TAGS_JOINED_CHARS = 1000;
+const MAX_MESSAGE_CHARS = 2000;
+const MAX_ATTEMPTS = 100;
+const MAX_CASES = 100000;
+
+const LEDGER_ID_RE = /(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TC|TP|TR)-[0-9]{1,18}(?![0-9])/g;
+const LEDGER_ID_TEST_RE = /(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TC|TP|TR)-[0-9]{1,18}(?![0-9])/;
+const CONTROLLING_RE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/u;
+const CONTROLLING_GLOBAL_RE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/gu;
+const ANSI_ESCAPE_RE = /\u001B\[[0-?]{0,32}[ -/]{0,8}[@-~]/g;
+const FRAMEWORK_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
+
+const RESERVED_WINDOWS_NAMES = new Set([
+  'CON', 'PRN', 'AUX', 'NUL',
+  'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9',
+  'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9'
+]);
+
+const OUTCOME_RANK = Object.freeze({
+  PASS: 0,
+  SKIP: 1,
+  FAIL: 2,
+  ERROR: 3
+});
+
+function checkIdentifierText(raw, field) {
+  if (typeof raw !== 'string') {
+    throw new Error(`${field} is required`);
+  }
+  const normalized = raw.trim().normalize('NFC');
+  if (normalized.length === 0) {
+    throw new Error(`${field} must not be blank`);
+  }
+  if (CONTROLLING_RE.test(normalized)) {
+    throw new Error(`${field} contains forbidden control or format characters`);
+  }
+  if (LEDGER_ID_TEST_RE.test(normalized)) {
+    throw new Error(`${field} must not contain a ledger ID`);
+  }
+  return normalized;
+}
+
+function normalizeKey(raw) {
+  const checked = checkIdentifierText(raw, 'key');
+  if (Buffer.byteLength(checked, 'utf8') > MAX_KEY_BYTES) {
+    throw new Error(`test case key exceeds ${MAX_KEY_BYTES} UTF-8 bytes`);
+  }
+  return checked;
+}
+
+function containsLedgerId(text) {
+  return typeof text === 'string' && LEDGER_ID_TEST_RE.test(text);
+}
+
+function maskLedgerIds(text) {
+  if (typeof text !== 'string') {
+    return null;
+  }
+  return text.replace(LEDGER_ID_RE, '[id]');
+}
+
+function clipCodePoints(text, maxCodePoints) {
+  if (text.length <= maxCodePoints) {
+    return text;
+  }
+  const points = Array.from(text);
+  if (points.length <= maxCodePoints) {
+    return text;
+  }
+  return points.slice(0, maxCodePoints).join('');
+}
+
+function sanitizeFramework(raw) {
+  if (raw == null) {
+    return null;
+  }
+  const trimmed = String(raw).trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  const masked = maskLedgerIds(trimmed);
+  if (!FRAMEWORK_RE.test(masked)) {
+    throw new Error('invalid framework name');
+  }
+  return masked;
+}
+
+function sanitizeFreeText(raw, maxCodePoints) {
+  if (raw == null) {
+    return null;
+  }
+  const trimmed = String(raw).trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  const cleaned = maskLedgerIds(trimmed).replace(CONTROLLING_GLOBAL_RE, '').trim();
+  if (cleaned.length === 0) {
+    return null;
+  }
+  return clipCodePoints(cleaned, maxCodePoints);
+}
+
+function sanitizePath(filePath, projectRoot) {
+  if (filePath == null) {
+    return null;
+  }
+  let candidate = String(filePath).trim();
+  if (candidate.length === 0) {
+    return null;
+  }
+  if (projectRoot && path.isAbsolute(candidate)) {
+    const resolvedRoot = path.resolve(projectRoot);
+    const resolvedFile = path.resolve(candidate);
+    const rel = path.relative(resolvedRoot, resolvedFile);
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+      candidate = rel;
+    } else {
+      candidate = path.basename(resolvedFile);
+    }
+  }
+  candidate = candidate.replace(/\\/g, '/');
+  while (candidate.startsWith('./')) {
+    candidate = candidate.slice(2);
+  }
+  const cleaned = maskLedgerIds(candidate).replace(CONTROLLING_GLOBAL_RE, '').trim();
+  if (cleaned.length === 0) {
+    return null;
+  }
+  if (Array.from(cleaned).length > MAX_PATH_CHARS) {
+    return null;
+  }
+  return cleaned;
+}
+
+function sanitizeMessage(raw) {
+  if (raw == null) {
+    return null;
+  }
+  const noAnsi = String(raw).replace(ANSI_ESCAPE_RE, '');
+  const lines = noAnsi.split(/\r?\n/);
+  const limit = Math.min(lines.length, 64);
+  let first = null;
+  for (let i = 0; i < limit; i++) {
+    const trimmed = lines[i].trim();
+    if (trimmed.length > 0) {
+      first = trimmed;
+      break;
+    }
+  }
+  if (first === null) {
+    return null;
+  }
+  const cleaned = maskLedgerIds(first).replace(CONTROLLING_GLOBAL_RE, '').trim();
+  if (cleaned.length === 0) {
+    return null;
+  }
+  return clipCodePoints(cleaned, MAX_MESSAGE_CHARS);
+}
+
+function normalizeTags(rawTags) {
+  if (!Array.isArray(rawTags) || rawTags.length === 0) {
+    return [];
+  }
+  const unique = new Set();
+  for (const item of rawTags) {
+    if (item == null) {
+      continue;
+    }
+    const str = String(item);
+    if (str.trim().length === 0) {
+      continue;
+    }
+    const checked = checkIdentifierText(str, 'tags');
+    if (checked.includes(',')) {
+      throw new Error('tag must not contain a comma');
+    }
+    unique.add(checked);
+  }
+  const sorted = Array.from(unique).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  if (sorted.length > MAX_TAG_COUNT) {
+    throw new Error(`more than ${MAX_TAG_COUNT} tags on one case`);
+  }
+  if (sorted.join(',').length > MAX_TAGS_JOINED_CHARS) {
+    throw new Error(`joined tags exceed ${MAX_TAGS_JOINED_CHARS} characters`);
+  }
+  return sorted;
+}
+
+function createFold(key) {
+  return {
+    key: normalizeKey(key),
+    attempts: 0,
+    passed: false,
+    failed: false,
+    worst: null,
+    worstMessage: null,
+    failMessage: null,
+    durationMs: null
+  };
+}
+
+function addAttemptToFold(fold, attempt) {
+  const outcome = attempt.outcome;
+  if (!(outcome in OUTCOME_RANK)) {
+    throw new Error(`invalid outcome: ${outcome}`);
+  }
+  const count = Math.max(1, Math.min(Number.isInteger(attempt.attempts) ? attempt.attempts : 1, MAX_ATTEMPTS));
+  fold.attempts = Math.min(MAX_ATTEMPTS, fold.attempts + count);
+  const msg = sanitizeMessage(attempt.message);
+  if (attempt.flaky) {
+    fold.failed = true;
+    if (fold.failMessage === null && msg !== null) {
+      fold.failMessage = msg;
+    }
+  }
+  if (outcome === 'PASS') {
+    fold.passed = true;
+  } else {
+    if (outcome !== 'SKIP') {
+      fold.failed = true;
+      if (fold.failMessage === null && msg !== null) {
+        fold.failMessage = msg;
+      }
+    }
+    if (fold.worst === null || OUTCOME_RANK[outcome] > OUTCOME_RANK[fold.worst]) {
+      fold.worst = outcome;
+      fold.worstMessage = msg;
+    } else if (fold.worstMessage === null && msg !== null) {
+      fold.worstMessage = msg;
+    }
+  }
+  if (typeof attempt.durationMs === 'number' && Number.isFinite(attempt.durationMs) && attempt.durationMs >= 0) {
+    const rounded = Math.round(attempt.durationMs);
+    if (fold.durationMs === null) {
+      fold.durationMs = rounded;
+    } else {
+      const sum = fold.durationMs + rounded;
+      fold.durationMs = sum > Number.MAX_SAFE_INTEGER ? Number.MAX_SAFE_INTEGER : sum;
+    }
+  }
+}
+
+function finalizeFold(fold) {
+  const tries = Math.max(1, Math.min(fold.attempts, MAX_ATTEMPTS));
+  if (fold.passed) {
+    const flaky = fold.failed;
+    const finalTries = flaky ? Math.max(2, tries) : tries;
+    return {
+      key: fold.key,
+      outcome: 'PASS',
+      flaky,
+      attempts: finalTries,
+      durationMs: fold.durationMs,
+      message: flaky ? fold.failMessage : null
+    };
+  }
+  return {
+    key: fold.key,
+    outcome: fold.worst || 'SKIP',
+    flaky: false,
+    attempts: tries,
+    durationMs: fold.durationMs,
+    message: fold.worstMessage
+  };
+}
+
+function formatHeaderLine(tool, toolVersion) {
+  const obj = {
+    format_version: FORMAT_VERSION,
+    kind: 'header'
+  };
+  const safeTool = sanitizeFreeText(tool, MAX_TOOL_CHARS);
+  if (safeTool !== null) {
+    obj.tool = safeTool;
+  }
+  const safeVersion = sanitizeFreeText(toolVersion == null ? DEFAULT_TOOL_VERSION : toolVersion, MAX_TOOL_CHARS);
+  if (safeVersion !== null) {
+    obj.tool_version = safeVersion;
+  }
+  return JSON.stringify(obj);
+}
+
+function formatCaseLine(entry) {
+  const obj = {
+    format_version: FORMAT_VERSION,
+    kind: 'case',
+    key: normalizeKey(entry.key)
+  };
+  const fw = sanitizeFramework(entry.framework);
+  if (fw !== null) {
+    obj.framework = fw;
+  }
+  const name = sanitizeFreeText(entry.name, MAX_NAME_CHARS);
+  if (name !== null) {
+    obj.name = name;
+  }
+  const relPath = sanitizePath(entry.path, entry.projectRoot);
+  if (relPath !== null) {
+    obj.path = relPath;
+  }
+  const tags = normalizeTags(entry.tags);
+  if (tags.length > 0) {
+    obj.tags = tags;
+  }
+  if (entry.disabled === true) {
+    obj.disabled = true;
+  }
+  return JSON.stringify(obj);
+}
+
+function formatResultLine(entry) {
+  const key = normalizeKey(entry.key);
+  const outcome = entry.outcome;
+  if (!(outcome in OUTCOME_RANK)) {
+    throw new Error(`invalid outcome: ${outcome}`);
+  }
+  const flaky = entry.flaky === true;
+  if (flaky && outcome !== 'PASS') {
+    throw new Error('flaky requires PASS outcome');
+  }
+  const attempts = Number.isInteger(entry.attempts) ? entry.attempts : (flaky ? 2 : 1);
+  if (attempts < (flaky ? 2 : 1) || attempts > MAX_ATTEMPTS) {
+    throw new Error(`attempts out of range: ${attempts}`);
+  }
+  const obj = {
+    format_version: FORMAT_VERSION,
+    kind: 'result',
+    key,
+    outcome
+  };
+  if (flaky) {
+    obj.flaky = true;
+  }
+  if (attempts !== 1) {
+    obj.attempts = attempts;
+  }
+  if (typeof entry.durationMs === 'number' && Number.isFinite(entry.durationMs) && entry.durationMs >= 0) {
+    obj.duration_ms = Math.round(entry.durationMs);
+  }
+  const msg = sanitizeMessage(entry.message);
+  if (msg !== null) {
+    obj.message = msg;
+  }
+  return JSON.stringify(obj);
+}
+
+function isUncOrDevicePath(raw) {
+  if (raw.length < 2) {
+    return false;
+  }
+  const c0 = raw.charCodeAt(0);
+  const c1 = raw.charCodeAt(1);
+  return (c0 === 92 || c0 === 47) && (c1 === 92 || c1 === 47);
+}
+
+function isDriveRelativePath(raw) {
+  if (raw.length < 2) {
+    return false;
+  }
+  const drive = raw.charCodeAt(0);
+  const isLetter = (drive >= 65 && drive <= 90) || (drive >= 97 && drive <= 122);
+  if (!isLetter || raw.charCodeAt(1) !== 58) {
+    return false;
+  }
+  return raw.length === 2 || (raw.charCodeAt(2) !== 92 && raw.charCodeAt(2) !== 47);
+}
+
+function isReservedWindowsName(segment) {
+  let trimmed = segment;
+  while (trimmed.endsWith('.') || trimmed.endsWith(' ')) {
+    trimmed = trimmed.slice(0, -1);
+  }
+  const dot = trimmed.indexOf('.');
+  const base = dot >= 0 ? trimmed.slice(0, dot) : trimmed;
+  return RESERVED_WINDOWS_NAMES.has(base.toUpperCase());
+}
+
+function validateOutputPath(rawPath) {
+  if (typeof rawPath !== 'string' || rawPath.trim().length === 0) {
+    throw new Error('output path must not be blank');
+  }
+  const raw = rawPath.trim();
+  if (raw.includes('\0')) {
+    throw new Error('output path must not contain NUL character');
+  }
+  if (isUncOrDevicePath(raw)) {
+    throw new Error('UNC and device output paths are not permitted');
+  }
+  if (isDriveRelativePath(raw)) {
+    throw new Error('drive-relative output paths are not permitted');
+  }
+  const resolved = path.resolve(raw);
+  const parsed = path.parse(resolved);
+  if (parsed.root.startsWith('\\\\') || parsed.root.startsWith('//')) {
+    throw new Error('UNC root output paths are not permitted');
+  }
+  const withoutRoot = resolved.slice(parsed.root.length);
+  const segments = withoutRoot.split(/[\\/]+/).filter(Boolean);
+  for (const seg of segments) {
+    if (isReservedWindowsName(seg)) {
+      throw new Error(`reserved device name in output path: ${seg}`);
+    }
+  }
+  if (resolved === parsed.root) {
+    throw new Error('output path must not be filesystem root');
+  }
+  return resolved;
+}
+
+function lstatOrNull(target) {
+  try {
+    return fs.lstatSync(target);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      return null;
+    }
+    throw err;
+  }
+}
+
+function rejectLinksAlongAncestors(dirPath) {
+  const parsed = path.parse(dirPath);
+  const remainder = dirPath.slice(parsed.root.length);
+  const segments = remainder.split(/[\\/]+/).filter(Boolean);
+  let current = parsed.root;
+  for (const seg of segments) {
+    current = path.join(current, seg);
+    const stat = lstatOrNull(current);
+    if (stat === null) {
+      continue;
+    }
+    if (stat.isSymbolicLink()) {
+      throw new Error(`refusing to traverse symlink or junction: ${current}`);
+    }
+    if (!stat.isDirectory()) {
+      throw new Error(`ancestor is not a directory: ${current}`);
+    }
+  }
+}
+
+function rejectSymlinkOrDirectory(target) {
+  const stat = lstatOrNull(target);
+  if (stat === null) {
+    return;
+  }
+  if (stat.isSymbolicLink()) {
+    throw new Error(`refusing to write through symlink: ${target}`);
+  }
+  if (stat.isDirectory()) {
+    throw new Error(`output target is a directory: ${target}`);
+  }
+}
+
+function writeNdjsonAtomically(rawPath, lines) {
+  const target = validateOutputPath(rawPath);
+  const parent = path.dirname(target);
+  rejectLinksAlongAncestors(parent);
+  fs.mkdirSync(parent, { recursive: true });
+  rejectLinksAlongAncestors(parent);
+  rejectSymlinkOrDirectory(target);
+
+  const unique = `${process.pid}-${crypto.randomBytes(8).toString('hex')}`;
+  const tempPath = path.join(parent, `.veridger-adapter-${unique}.tmp`);
+  const payload = lines.join('\n') + '\n';
+  let fd = null;
+  try {
+    fd = fs.openSync(tempPath, 'wx', 0o600);
+    fs.writeFileSync(fd, payload, 'utf8');
+    fs.closeSync(fd);
+    fd = null;
+    rejectSymlinkOrDirectory(target);
+    fs.renameSync(tempPath, target);
+    return target;
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch (_ignored) {
+        // close cleanup
+      }
+    }
+    try {
+      fs.unlinkSync(tempPath);
+    } catch (err) {
+      if (!err || err.code !== 'ENOENT') {
+        throw err;
+      }
+    }
+  }
+}
+
+module.exports = {
+  FORMAT_VERSION,
+  DEFAULT_TOOL_VERSION,
+  MAX_KEY_BYTES,
+  MAX_TOOL_CHARS,
+  MAX_FRAMEWORK_CHARS,
+  MAX_NAME_CHARS,
+  MAX_PATH_CHARS,
+  MAX_TAG_COUNT,
+  MAX_TAGS_JOINED_CHARS,
+  MAX_MESSAGE_CHARS,
+  MAX_ATTEMPTS,
+  MAX_CASES,
+  checkIdentifierText,
+  normalizeKey,
+  containsLedgerId,
+  maskLedgerIds,
+  sanitizeFramework,
+  sanitizeFreeText,
+  sanitizePath,
+  sanitizeMessage,
+  normalizeTags,
+  createFold,
+  addAttemptToFold,
+  finalizeFold,
+  formatHeaderLine,
+  formatCaseLine,
+  formatResultLine,
+  validateOutputPath,
+  writeNdjsonAtomically
+};
