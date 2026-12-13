@@ -22,6 +22,7 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.model.OAuthClient;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
+import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.rule.OAuthRegistrationKind;
 import org.veridger.mcp.oauth.OAuthRegistrationController.RegistrationRequestBody;
 import org.veridger.mcp.oauth.OAuthRegistrationController.RegistrationResponseBody;
@@ -87,6 +88,25 @@ class OAuthRegistrationControllerTest {
         RegistrationResponseBody publicClient = controller(open).register(BODY).getBody();
         assertThat(publicClient.clientSecret()).isNull();
         assertThat(publicClient.clientSecretExpiresAt()).isNull();
+    }
+
+    @Test
+    @DisplayName("OAuthRegistrationController returns 404 when OFF and 503 temporarily_unavailable when PAUSED")
+    void operationalStateEnforcement() {
+        OAuthAdminService unused = mock(OAuthAdminService.class);
+        OAuthEndpointPolicy offPolicy = mock(OAuthEndpointPolicy.class);
+        when(offPolicy.effectiveState()).thenReturn(OAuthOperationalState.OFF);
+        when(offPolicy.dcrEnabled()).thenReturn(true);
+        assertThat(new OAuthRegistrationController(offPolicy, unused).register(BODY).getStatusCode().value())
+                .isEqualTo(404);
+
+        OAuthEndpointPolicy pausedPolicy = mock(OAuthEndpointPolicy.class);
+        when(pausedPolicy.effectiveState()).thenReturn(OAuthOperationalState.PAUSED);
+        when(pausedPolicy.dcrEnabled()).thenReturn(true);
+        assertThatThrownBy(() -> new OAuthRegistrationController(pausedPolicy, unused).register(BODY))
+                .isInstanceOfSatisfying(OAuthProtocolException.class,
+                        refused -> assertThat(refused.code()).isEqualTo(OAuthErrorCode.TEMPORARILY_UNAVAILABLE));
+        verifyNoInteractions(unused);
     }
 
     private static OAuthClient client(OAuthClientAuthMethod method) {

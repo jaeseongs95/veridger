@@ -20,6 +20,7 @@ import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller;
 import org.veridger.application.oauth.OAuthUriPolicy;
 import org.veridger.attestation.Ed25519Jws;
+import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.mcp.security.AgentTokenProvider;
 
 /**
@@ -53,6 +54,10 @@ public final class McpBearerAuthenticationProvider implements AuthenticationProv
             throw new BadCredentialsException("CI tokens cannot be used on the MCP endpoint.");
         }
         if (policy.enabled() && Ed25519Jws.looksLikeCompactJws(rawToken)) {
+            if (policy.effectiveState() == OAuthOperationalState.OFF) {
+                LOG.info("mcp bearer auth rejected: reason=oauth_off");
+                throw new BadCredentialsException("OAuth authentication is turned off.");
+            }
             Optional<AuthenticatedOAuthCaller> caller = oauthTokens.authenticateAccessToken(rawToken,
                     policy.tokenPolicy());
             if (caller.isEmpty()) {

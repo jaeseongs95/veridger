@@ -13,13 +13,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.database.repository.OAuthClientRepository;
 import org.veridger.database.repository.OAuthClientRepository.ClientRow;
+import org.veridger.database.repository.OAuthSettingRepository;
 import org.veridger.database.repository.OAuthTokenRepository;
+import org.veridger.database.repository.OAuthTokenRepository.FamilyFilter;
+import org.veridger.database.repository.OwnerAuditQueryRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
@@ -28,6 +32,7 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OAuthClient;
 import org.veridger.domain.model.OAuthTokenFamily;
+import org.veridger.domain.model.OwnerAuditEntry;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthGrantType;
 import org.veridger.domain.rule.OAuthRegistrationKind;
@@ -51,9 +56,30 @@ public class OAuthAdminService {
 
     private static final int CLIENT_NAME_MAX = 200;
     private static final int MAX_REDIRECT_URIS = 10;
+    private static final int MAX_SELECTED_REVOKE = 200;
+    private static final int REASON_MAX = 400;
+    private static final int IMMEDIATE_DCR_PRUNE_BATCH = 500;
     private static final Base64.Encoder URL_ENCODER = Base64.getUrlEncoder().withoutPadding();
     /** The actor of the owner audit row of a dynamic registration, which nobody signs in for (RFC 7591 is anonymous). */
     static final OwnerIdentity DCR_ACTOR = OwnerIdentity.of("dcr:anonymous");
+
+    /** Owner audit actions surfaced on the {@code /oauth} Audit tab. */
+    public static final List<OwnerAction> OAUTH_AND_CI_AUDIT_ACTIONS = List.of(
+            OwnerAction.OAUTH_CLIENT_ADDED,
+            OwnerAction.OAUTH_CLIENT_EDITED,
+            OwnerAction.OAUTH_CLIENT_REVOKED,
+            OwnerAction.OAUTH_GRANT_ISSUED,
+            OwnerAction.OAUTH_GRANT_REVOKED,
+            OwnerAction.OAUTH_GRANT_REV_ALL,
+            OwnerAction.OAUTH_KEY_RETIRED,
+            OwnerAction.OAUTH_KEY_ROTATE,
+            OwnerAction.OAUTH_TTL_SET,
+            OwnerAction.OAUTH_SETTING_SET,
+            OwnerAction.OAUTH_DCR_PRUNED,
+            OwnerAction.OAUTH_CONSENT_CLEAR,
+            OwnerAction.CI_TOKEN_ISSUE,
+            OwnerAction.CI_TOKEN_REVOKE,
+            OwnerAction.OIDC_TRUST_SET);
 
     /** Input of RFC 7591 Dynamic Client Registration ({@code POST /oauth/register}). */
     public record DcrRequest(String clientName, List<String> redirectUris, List<String> grantTypes,
@@ -81,20 +107,40 @@ public class OAuthAdminService {
     public record RegisteredClient(OAuthClient client, String clientSecret) {
     }
 
+    /** Server-side filters for the OAuth connections tab (any null field is ignored). */
+    public record ConnectionFilter(boolean liveOnly, String clientId, String authorId, String projectId,
+            Instant refreshedAfter) {
+    }
+
+    /** Keyset page of OAuth and CI owner audit rows. */
+    public record AuditPage(List<OwnerAuditEntry> rows, Long nextAfterId) {
+    }
+
     private final OAuthClientRepository clients;
     private final OAuthTokenRepository tokens;
     private final LedgerJson json;
     private final OwnerAuditWriter audit;
     private final Clock clock;
+    private final OAuthSettingRepository settings;
+    private final OwnerAuditQueryRepository auditQuery;
     private final SecureRandom random = new SecureRandom();
 
     public OAuthAdminService(OAuthClientRepository clients, OAuthTokenRepository tokens, LedgerJson json,
             OwnerAuditWriter audit, Clock clock) {
+        this(clients, tokens, json, audit, clock, null, null);
+    }
+
+    @Autowired
+    public OAuthAdminService(OAuthClientRepository clients, OAuthTokenRepository tokens, LedgerJson json,
+            OwnerAuditWriter audit, Clock clock, OAuthSettingRepository settings,
+            OwnerAuditQueryRepository auditQuery) {
         this.clients = clients;
         this.tokens = tokens;
         this.json = json;
         this.audit = audit;
         this.clock = clock;
+        this.settings = settings;
+        this.auditQuery = auditQuery;
     }
 
     /**
@@ -113,11 +159,20 @@ public class OAuthAdminService {
      *                           count and the one under the lock; the transaction, with its audit number, is rolled back
      */
     public DcrOutcome registerDynamicClient(DcrRequest request, int registrationLimit) {
-        Optional<OAuthProtocolError> invalid = checkDynamicRequest(request);
+        return registerDynamicClient(request, registrationLimit, currentDcrRedirectHosts());
+    }
+
+    /**
+     * Registers a dynamically registered client enforcing the given exact https redirect-host allowlist (empty list
+     * allows loopback redirects only) and metadata sanitization rules.
+     */
+    public DcrOutcome registerDynamicClient(DcrRequest request, int registrationLimit, List<String> allowedHttpsHosts) {
+        Optional<OAuthProtocolError> invalid = checkDynamicRequest(request, allowedHttpsHosts);
         if (invalid.isPresent()) {
             return new DcrOutcome.Rejected(invalid.orElseThrow());
         }
         if (clients.countLiveDynamic() >= registrationLimit) {
+            OAuthOperationsLog.dcrCapacityReached(registrationLimit);
             return new DcrOutcome.Rejected(OAuthProtocolError.TEMPORARILY_UNAVAILABLE);
         }
         List<String> redirects = List.copyOf(validatedRedirects(request.redirectUris()));
@@ -125,6 +180,7 @@ public class OAuthAdminService {
         String name = dynamicClientName(request.clientName());
         RegisteredClient created = audit.recordFirst(DCR_ACTOR, OwnerAction.OAUTH_CLIENT_ADDED, name, () -> {
             if (clients.countLiveDynamic() >= registrationLimit) {
+                OAuthOperationsLog.dcrCapacityReached(registrationLimit);
                 throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("oauth_client", "DCR"));
             }
             return persistNewClient(name, redirects, OAuthRegistrationKind.DCR, authMethod, DCR_ACTOR.value());
@@ -133,13 +189,25 @@ public class OAuthAdminService {
         return new DcrOutcome.Registered(created);
     }
 
-    private static Optional<OAuthProtocolError> checkDynamicRequest(DcrRequest request) {
+    private List<String> currentDcrRedirectHosts() {
+        if (settings == null || json == null) {
+            return List.of();
+        }
+        JsonDocument hostsJson = settings.read().dcrRedirectHostsJson();
+        if (hostsJson == null || hostsJson.text().isBlank()) {
+            return List.of();
+        }
+        String[] hosts = json.read(hostsJson, String[].class);
+        return hosts == null ? List.of() : List.of(hosts);
+    }
+
+    private static Optional<OAuthProtocolError> checkDynamicRequest(DcrRequest request, List<String> allowedHttpsHosts) {
         if (request == null || request.redirectUris() == null || request.redirectUris().isEmpty()
                 || request.redirectUris().size() > MAX_REDIRECT_URIS) {
             return Optional.of(OAuthProtocolError.INVALID_REDIRECT_URI);
         }
         for (String uri : request.redirectUris()) {
-            if (OAuthUriPolicy.validateRedirectUri(uri).isEmpty()) {
+            if (!OAuthUriPolicy.isAllowedDcrRedirectUri(uri, allowedHttpsHosts)) {
                 return Optional.of(OAuthProtocolError.INVALID_REDIRECT_URI);
             }
         }
@@ -168,7 +236,7 @@ public class OAuthAdminService {
                 && OAuthClientAuthMethod.fromWireValue(request.tokenEndpointAuthMethod().strip()).isEmpty()) {
             return Optional.of(OAuthProtocolError.INVALID_CLIENT_METADATA);
         }
-        if (dynamicClientName(request.clientName()).length() > CLIENT_NAME_MAX) {
+        if (!OAuthUriPolicy.isValidDcrClientName(request.clientName())) {
             return Optional.of(OAuthProtocolError.INVALID_CLIENT_METADATA);
         }
         return Optional.empty();
@@ -322,6 +390,76 @@ public class OAuthAdminService {
         return existing;
     }
 
+    /** Revokes the selected live token families in canonical lock order and writes one owner audit entry. */
+    public int revokeSelectedFamilies(List<String> familyIds, OwnerIdentity actor) {
+        if (familyIds == null || familyIds.isEmpty()) {
+            throw ValidationException.invalid("family_ids", ValidationReason.REQUIRED);
+        }
+        Set<String> unique = new LinkedHashSet<>();
+        for (String raw : familyIds) {
+            if (raw != null && !raw.isBlank()) {
+                unique.add(raw.strip());
+            }
+        }
+        if (unique.isEmpty()) {
+            throw ValidationException.invalid("family_ids", ValidationReason.REQUIRED);
+        }
+        if (unique.size() > MAX_SELECTED_REVOKE) {
+            throw ValidationException.invalid("family_ids", ValidationReason.MUST_HOLD_ITEMS, "1",
+                    Integer.toString(MAX_SELECTED_REVOKE));
+        }
+        List<String> ordered = unique.stream().sorted(OAuthTokenRepository.FAMILY_LOCK_ORDER).toList();
+        return audit.recordFirst(actor, OwnerAction.OAUTH_GRANT_REVOKED, "selected:" + ordered.size(), () -> {
+            Instant now = clock.instant();
+            int revoked = 0;
+            for (String id : ordered) {
+                if (tokens.revokeFamily(id, now, actor.value(), OAuthRevocationReason.OWNER_REVOKED)) {
+                    revoked++;
+                    OAuthOperationsLog.familyRevoked(id, "selected", OAuthRevocationReason.OWNER_REVOKED, actor.value());
+                }
+            }
+            return revoked;
+        }, count -> "selected=" + ordered.size() + " revoked=" + count);
+    }
+
+    /**
+     * Revokes every currently live (unrevoked, unexpired) OAuth token family in canonical lock order with a mandatory
+     * reason, recording {@link OwnerAction#OAUTH_GRANT_REV_ALL} in {@code owner_audit}.
+     */
+    public int revokeAllFamilies(String reason, OwnerIdentity actor) {
+        if (reason == null || reason.isBlank()) {
+            throw ValidationException.invalid("reason", ValidationReason.REQUIRED);
+        }
+        String trimmedReason = reason.strip();
+        if (trimmedReason.length() > REASON_MAX) {
+            throw ValidationException.invalid("reason", ValidationReason.MUST_BE_AT_MOST_CHARS,
+                    Integer.toString(REASON_MAX));
+        }
+        int revoked = audit.recordFirst(actor, OwnerAction.OAUTH_GRANT_REV_ALL, "all-oauth-grants",
+                () -> tokens.revokeAllLiveFamilies(clock.instant(), actor.value(), OAuthRevocationReason.OWNER_REVOKED),
+                count -> "revoked=" + count + " reason=" + trimmedReason);
+        OAuthOperationsLog.allFamiliesRevoked(revoked, actor.value());
+        return revoked;
+    }
+
+    /**
+     * Immediately deletes dynamically registered clients that have never been issued an authorization code or token
+     * family (clearing their pending consents first) and writes {@link OwnerAction#OAUTH_DCR_PRUNED} to
+     * {@code owner_audit}.
+     */
+    public int pruneUnusedDcrNow(OwnerIdentity actor) {
+        int deleted = audit.recordFirst(actor, OwnerAction.OAUTH_DCR_PRUNED, "unused-dcr-clients",
+                () -> clients.deleteUnusedDynamicImmediate(IMMEDIATE_DCR_PRUNE_BATCH),
+                count -> "deleted=" + count);
+        OAuthOperationsLog.dcrPruned(deleted, actor.value());
+        return deleted;
+    }
+
+    @Transactional(readOnly = true)
+    public long liveDynamicClientCount() {
+        return clients.countLiveDynamic();
+    }
+
     private static LookupException noLive(String kind, String id) {
         return new LookupException(LookupCode.NOT_FOUND, List.of(kind, id));
     }
@@ -380,6 +518,35 @@ public class OAuthAdminService {
         OAuthClientRepository.Totals totals = tokens.familyTotals(now);
         CreatedPosition next = more ? new CreatedPosition(rows.getLast().createdAt(), rows.getLast().familyId()) : null;
         return new ConsolePage<>(rows, next, totals.total(), totals.live());
+    }
+
+    /** One page of token families matching server-side client, author, active project-grant, and last-refreshed filters. */
+    @Transactional(readOnly = true)
+    public ConsolePage<OAuthTokenFamily> familyPageFiltered(ConnectionFilter filter, CreatedPosition after, int limit) {
+        Instant now = clock.instant();
+        FamilyFilter repoFilter = new FamilyFilter(filter.liveOnly(), filter.clientId(), filter.authorId(),
+                filter.projectId(), filter.refreshedAfter());
+        List<OAuthTokenFamily> fetched = tokens.familyPageFiltered(repoFilter, now, CreatedPosition.key(after),
+                limit + 1);
+        boolean more = fetched.size() > limit;
+        List<OAuthTokenFamily> rows = List.copyOf(more ? fetched.subList(0, limit) : fetched);
+        OAuthClientRepository.Totals totals = tokens.familyTotals(now);
+        CreatedPosition next = more ? new CreatedPosition(rows.getLast().createdAt(), rows.getLast().familyId()) : null;
+        return new ConsolePage<>(rows, next, totals.total(), totals.live());
+    }
+
+    /** Keyset page of OAuth and CI {@code owner_audit} entries, newest first. */
+    @Transactional(readOnly = true)
+    public AuditPage auditPage(Long afterId, int limit) {
+        if (auditQuery == null) {
+            return new AuditPage(List.of(), null);
+        }
+        int bounded = Math.max(1, Math.min(limit, 100));
+        List<OwnerAuditEntry> fetched = auditQuery.pageByActions(OAUTH_AND_CI_AUDIT_ACTIONS, afterId, bounded + 1);
+        boolean more = fetched.size() > bounded;
+        List<OwnerAuditEntry> rows = List.copyOf(more ? fetched.subList(0, bounded) : fetched);
+        Long next = more ? rows.getLast().id() : null;
+        return new AuditPage(rows, next);
     }
 
     /** The clients of the ids, by id (an id that names none is absent). */

@@ -273,9 +273,9 @@ class OAuthConsentEdgeTest {
                 .isInstanceOf(TokenOutcome.Issued.class);
 
         // DCR client cannot be edited, and revoked manual client cannot be edited
-        String dcrId = OAuthFlows.publicClient(s, REDIRECT);
+        String dcrId = OAuthFlows.dynamicPublicClient(s, "http://127.0.0.1:43299/cb");
         assertThat(Expect.firstIssue(Expect.failure(() -> admin.updateManualClient(
-                new UpdateManualClientCommand(dcrId, "Renamed", List.of(REDIRECT)), OAuthFlows.OWNER),
+                new UpdateManualClientCommand(dcrId, "Renamed", List.of("http://127.0.0.1:43299/cb")), OAuthFlows.OWNER),
                 ValidationCode.VALIDATION_FAILED)).reason()).isEqualTo(ValidationReason.CANNOT_BE_SAVED);
         admin.revokeClient(clientId, OAuthFlows.OWNER);
         Expect.failure(() -> admin.updateManualClient(

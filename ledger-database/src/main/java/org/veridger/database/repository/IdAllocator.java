@@ -157,6 +157,20 @@ public class IdAllocator {
     }
 
     /**
+     * Acquires the row lock on {@code counter} until transaction commit without advancing {@code issued_no}. Used to
+     * serialize bounded-capacity checks (such as pending OAuth consents) without consuming audit sequence numbers or
+     * writing audit rows when capacity is exceeded.
+     */
+    public void lock(Counter counter) {
+        int rows = jdbc.sql("UPDATE id_counter SET issued_no = issued_no WHERE name = :name")
+                .param("name", counter.name()).update();
+        if (rows != 1) {
+            throw new InfrastructureException(InfrastructureCode.INTEGRITY_VIOLATION,
+                    List.of("counter row missing: " + counter));
+        }
+    }
+
+    /**
      * Reserves a contiguous block of {@code count} surrogate IDs in two SQL statements (one UPDATE + one SELECT),
      * returning the first ID of {@code [first .. first + count - 1]}. Holds the {@code id_counter} row lock until
      * transaction commit, identical to {@link #next(Counter)} while eliminating {@code 2 * (count - 1)} round-trips

@@ -12,6 +12,7 @@ import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.stereotype.Component;
+import org.veridger.domain.rule.OAuthOperationalState;
 
 /**
  * Renders 401 Bearer challenges on {@code /mcp}. When OAuth 2.1 is enabled the challenge advertises the configured public
@@ -29,7 +30,8 @@ public final class OAuthBearerEntryPoint implements AuthenticationEntryPoint {
     public OAuthBearerEntryPoint(OAuthEndpointPolicy policy) {
         if (policy.enabled()) {
             String metadataUrl = policy.protectedResourceMetadataUrl();
-            delegate.setResourceMetadataParameterResolver(ignored -> metadataUrl);
+            delegate.setResourceMetadataParameterResolver(
+                    ignored -> policy.effectiveState() == OAuthOperationalState.OFF ? null : metadataUrl);
         }
     }
 

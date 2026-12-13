@@ -290,6 +290,9 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         useLiveFamilies(familyId -> {
             org.veridger.mcp.oauth.OAuthEndpointPolicy policy = endpointPolicy == null ? null
                     : endpointPolicy.getIfAvailable();
+            if (policy != null && policy.effectiveState() == org.veridger.domain.rule.OAuthOperationalState.OFF) {
+                return false;
+            }
             Duration accessTokenTtl = (policy != null && policy.enabled())
                     ? policy.existingTokenRetentionWindow()
                     : properties.oauth().accessTokenTtl();

@@ -23,6 +23,7 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.model.OAuthClient;
 import org.veridger.domain.rule.OAuthGrantType;
+import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.rule.OAuthResponseType;
 
 /** RFC 7591 Dynamic Client Registration endpoint ({@code POST /oauth/register}). */
@@ -67,8 +68,12 @@ public class OAuthRegistrationController {
             produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<RegistrationResponseBody> register(
             @RequestBody(required = false) RegistrationRequestBody body) {
-        if (!policy.dcrEnabled()) {
+        OAuthOperationalState state = policy.effectiveState();
+        if (state == OAuthOperationalState.OFF || !policy.dcrEnabled()) {
             return ResponseEntity.notFound().build();
+        }
+        if (state == OAuthOperationalState.PAUSED) {
+            throw new OAuthProtocolException(OAuthErrorCode.TEMPORARILY_UNAVAILABLE);
         }
         if (body == null) {
             throw new OAuthProtocolException(OAuthErrorCode.INVALID_CLIENT_METADATA);

@@ -63,6 +63,7 @@ class OAuthDynamicRequestTest {
                 request("Client", List.of(), null, null, null),
                 request("Client", eleven, null, null, null),
                 request("Client", List.of("http://page.example/oauth/callback"), null, null, null),
+                request("Client", List.of("https://unlisted.example.test/oauth/callback"), null, null, null),
                 request("Client", List.of("https://oauth-redirect.googleusercontent.com/r/*"), null, null, null),
                 request("Client", withNull, null, null, null))) {
             assertThat(rejected(redirectError).error()).as(String.valueOf(redirectError.redirectUris()))
@@ -78,8 +79,12 @@ class OAuthDynamicRequestTest {
                 request("Client", List.of(REDIRECT), null, List.of("token"), null),
                 request("Client", List.of(REDIRECT), null, List.of("code", "token"), null),
                 request("Client", List.of(REDIRECT), null, null, "private_key_jwt"),
+                request("x".repeat(65), List.of(REDIRECT), null, null, null),
+                request("  " + "x".repeat(65) + "  ", List.of(REDIRECT), null, null, null),
                 request("x".repeat(201), List.of(REDIRECT), null, null, null),
-                request("  " + "x".repeat(201) + "  ", List.of(REDIRECT), null, null, null))) {
+                request("Bad\nName", List.of(REDIRECT), null, null, null),
+                request("Spoof\u202EClient", List.of(REDIRECT), null, null, null),
+                request("Zero\u200BWidth", List.of(REDIRECT), null, null, null))) {
             assertThat(rejected(metadataError).error()).as(metadataError.toString())
                     .isEqualTo(OAuthProtocolError.INVALID_CLIENT_METADATA);
         }

@@ -20,6 +20,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,6 +34,8 @@ import org.veridger.database.repository.LedgerSessionRepository;
 import org.veridger.database.repository.OAuthAuthCodeRepository;
 import org.veridger.database.repository.OAuthClientRepository;
 import org.veridger.database.repository.OAuthClientRepository.ClientRow;
+import org.veridger.database.repository.OAuthPendingConsentRepository;
+import org.veridger.database.repository.OAuthSettingRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.domain.error.ConflictCode;
@@ -46,12 +49,16 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.model.OAuthAuthCode;
 import org.veridger.domain.model.OAuthClient;
+import org.veridger.domain.model.OAuthPendingConsent;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.LockOrder;
+import org.veridger.domain.rule.OAuthOperationalState;
+import org.veridger.domain.rule.OAuthRegistrationKind;
 import org.veridger.domain.rule.OAuthResponseType;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Sha256;
@@ -74,6 +81,9 @@ public class OAuthConsentService {
      * redeem the code right after the redirect, well under the 10 minutes RFC 6749 section 4.1.2 allows.
      */
     public static final Duration AUTH_CODE_TTL = Duration.ofSeconds(120);
+    public static final Duration PENDING_CONSENT_TTL = Duration.ofMinutes(15);
+    public static final int MAX_PENDING_CONSENTS_GLOBAL = 256;
+    public static final int MAX_PENDING_CONSENTS_PER_CLIENT = 16;
 
     public static final int MAX_STATE_LENGTH = 4096;
     private static final Pattern PKCE_CHALLENGE = Pattern.compile("[A-Za-z0-9_-]{43,128}");
@@ -107,6 +117,10 @@ public class OAuthConsentService {
     public record CompletedRedirect(String locationUri) {
     }
 
+    /** Pending consent identifier paired with the validated authorization request it binds. */
+    public record PendingConsentView(String consentId, ValidatedAuthorizeRequest request) {
+    }
+
     private final OAuthClientRepository clients;
     private final OAuthAuthCodeRepository authCodes;
     private final ProjectRepository projects;
@@ -118,12 +132,24 @@ public class OAuthConsentService {
     private final LedgerJson json;
     private final OwnerAuditWriter audit;
     private final Clock clock;
+    private final OAuthPendingConsentRepository pendingConsents;
+    private final OAuthSettingRepository settings;
     private final SecureRandom random = new SecureRandom();
 
     public OAuthConsentService(OAuthClientRepository clients, OAuthAuthCodeRepository authCodes,
             ProjectRepository projects, ProjectPinner projectPinner, LedgerSessionRepository sessions,
             SessionGrantRepository sessionGrants, GrantStateRepository grantState, IdAllocator ids, LedgerJson json,
             OwnerAuditWriter audit, Clock clock) {
+        this(clients, authCodes, projects, projectPinner, sessions, sessionGrants, grantState, ids, json, audit, clock,
+                null, null);
+    }
+
+    @Autowired
+    public OAuthConsentService(OAuthClientRepository clients, OAuthAuthCodeRepository authCodes,
+            ProjectRepository projects, ProjectPinner projectPinner, LedgerSessionRepository sessions,
+            SessionGrantRepository sessionGrants, GrantStateRepository grantState, IdAllocator ids, LedgerJson json,
+            OwnerAuditWriter audit, Clock clock, OAuthPendingConsentRepository pendingConsents,
+            OAuthSettingRepository settings) {
         this.clients = clients;
         this.authCodes = authCodes;
         this.projects = projects;
@@ -135,6 +161,8 @@ public class OAuthConsentService {
         this.json = json;
         this.audit = audit;
         this.clock = clock;
+        this.pendingConsents = pendingConsents;
+        this.settings = settings;
     }
 
     /**
@@ -155,6 +183,65 @@ public class OAuthConsentService {
     }
 
     /**
+     * Validates an authorization request and atomically creates a short-lived pending consent row bound to
+     * {@code actor} and the exact request parameters, enforcing global ({@value #MAX_PENDING_CONSENTS_GLOBAL}) and
+     * per-client ({@value #MAX_PENDING_CONSENTS_PER_CLIENT}) live caps under {@link Counter#OWNER_AUDIT} without writing
+     * any audit row when capacity is exceeded.
+     */
+    public PendingConsentView createPendingConsent(AuthorizeQuery query, OwnerIdentity actor) {
+        Objects.requireNonNull(actor, "actor");
+        ValidatedAuthorizeRequest checked = checkAuthorize(query);
+        String clientId = checked.client().clientId();
+        Instant now = clock.instant();
+        if (pendingConsents.countLive(now) >= MAX_PENDING_CONSENTS_GLOBAL
+                || pendingConsents.countLiveByClient(clientId, now) >= MAX_PENDING_CONSENTS_PER_CLIENT) {
+            OAuthOperationsLog.pendingConsentCapacityReached(clientId, MAX_PENDING_CONSENTS_GLOBAL,
+                    MAX_PENDING_CONSENTS_PER_CLIENT);
+            throw ValidationException.invalid("consent", ValidationReason.OAUTH_PAUSED);
+        }
+        ids.lock(Counter.OWNER_AUDIT);
+        if (pendingConsents.countLive(now) >= MAX_PENDING_CONSENTS_GLOBAL
+                || pendingConsents.countLiveByClient(clientId, now) >= MAX_PENDING_CONSENTS_PER_CLIENT) {
+            OAuthOperationsLog.pendingConsentCapacityReached(clientId, MAX_PENDING_CONSENTS_GLOBAL,
+                    MAX_PENDING_CONSENTS_PER_CLIENT);
+            throw ValidationException.invalid("consent", ValidationReason.OAUTH_PAUSED);
+        }
+        if (!clients.lockLive(clientId)) {
+            throw new LookupException(LookupCode.NOT_FOUND, List.of("oauth_client", clientId));
+        }
+        String consentId = "ocn_" + randomUrlToken(24);
+        OAuthPendingConsent row = new OAuthPendingConsent(
+                consentId,
+                clientId,
+                actor.value(),
+                checked.redirectUri(),
+                checked.state(),
+                checked.codeChallenge(),
+                checked.resourceUri(),
+                checked.grantedScopes(),
+                now,
+                now.plus(PENDING_CONSENT_TTL),
+                null);
+        pendingConsents.insert(row);
+        return new PendingConsentView(consentId, checked);
+    }
+
+    /**
+     * Approves an OAuth 2.1 authorization request bound to a live {@code consentId} produced by
+     * {@link #createPendingConsent}. Any missing, expired, already-consumed, or mismatched {@code consentId} is refused
+     * with {@link ConflictCode#OAUTH_CONSENT_CHANGED} (HTTP 409) without consuming any pending consent.
+     */
+    public ApprovalHandoff approveWithConsent(ApproveCommand command, String consentId, OwnerIdentity actor) {
+        if (command == null) {
+            throw ValidationException.invalid("authorize", ValidationReason.REQUIRED);
+        }
+        ValidatedAuthorizeRequest checked = checkAuthorize(command.query());
+        Instant now = clock.instant();
+        String trimmedConsentId = verifyPendingConsentMatches(consentId, checked, actor, now);
+        return approveChecked(command, checked, trimmedConsentId, actor, now);
+    }
+
+    /**
      * Approves an OAuth 2.1 authorization request, opens/reuses the {@code ledger_session}, issues any selected
      * initial project grants in canonical lock order, stores only {@code handoff_hash} in {@code oauth_auth_code}, and
      * writes {@code OAUTH_GRANT_ISSUED} as the last counter allocation of the transaction.
@@ -168,9 +255,13 @@ public class OAuthConsentService {
             throw ValidationException.invalid("authorize", ValidationReason.REQUIRED);
         }
         ValidatedAuthorizeRequest checked = checkAuthorize(command.query());
+        return approveChecked(command, checked, null, actor, clock.instant());
+    }
+
+    private ApprovalHandoff approveChecked(ApproveCommand command, ValidatedAuthorizeRequest checked,
+            String requiredConsentId, OwnerIdentity actor, Instant now) {
         AuthorId author = resolveAuthor(command.requestedAuthor());
         Map<ProjectId, List<Scope>> plannedGrants = planGrants(command.grants());
-        Instant now = clock.instant();
 
         // 1. Pin every target project in canonical LockOrder.PROJECT order
         List<ProjectId> orderedProjects = plannedGrants.keySet().stream().sorted(LockOrder.PROJECT).toList();
@@ -222,9 +313,8 @@ public class OAuthConsentService {
                 null,
                 null);
 
-        // 5. LAST counter lock: OwnerAuditWriter (Counter.OWNER_AUDIT), then the live client row, then the code that
-        // refers to it: a cleanup that deletes the client either commits first (the client is not live any more and the
-        // consent is refused) or waits for this transaction and then sees the code
+        // 5. LAST counter lock: OwnerAuditWriter (Counter.OWNER_AUDIT), then the live client row, then consume pending
+        // consent (if required) and insert the code that refers to the client
         String grantSummary = orderedProjects.stream()
                 .map(p -> p.value() + ":" + plannedGrants.get(p).stream().map(Scope::token)
                         .collect(Collectors.joining(",")))
@@ -233,6 +323,9 @@ public class OAuthConsentService {
         audit.recordFirst(actor, OwnerAction.OAUTH_GRANT_ISSUED, author.value() + "|" + clientId, () -> {
             if (!clients.lockLive(clientId)) {
                 throw new LookupException(LookupCode.NOT_FOUND, List.of("oauth_client", clientId));
+            }
+            if (requiredConsentId != null && !pendingConsents.consume(requiredConsentId, actor.value(), now)) {
+                throw new ConflictException(ConflictCode.OAUTH_CONSENT_CHANGED, List.of("oauth_pending_consent"));
             }
             authCodes.insertHandoff(handoffRow);
             return handoffRow.id();
@@ -248,6 +341,7 @@ public class OAuthConsentService {
      * returns the redirect URI.
      */
     public CompletedRedirect completeHandoff(String rawHandoff, OwnerIdentity actor) {
+        requireOAuthActive();
         if (rawHandoff == null || rawHandoff.isBlank()) {
             throw ValidationException.invalid("handoff", ValidationReason.OAUTH_HANDOFF_INVALID);
         }
@@ -264,24 +358,105 @@ public class OAuthConsentService {
     }
 
     /**
+     * Denies a consent request bound to a live {@code consentId}, atomically consuming that pending consent row and
+     * refusing mismatches with {@link ConflictCode#OAUTH_CONSENT_CHANGED} (HTTP 409) without consuming any row.
+     */
+    public CompletedRedirect denyWithConsent(AuthorizeQuery query, String consentId, OwnerIdentity actor) {
+        Objects.requireNonNull(actor, "actor");
+        ValidatedAuthorizeRequest checked = checkAuthorize(query);
+        Instant now = clock.instant();
+        String trimmedConsentId = verifyPendingConsentMatches(consentId, checked, actor, now);
+        ids.lock(Counter.OWNER_AUDIT);
+        if (!clients.lockLive(checked.client().clientId())) {
+            throw new LookupException(LookupCode.NOT_FOUND, List.of("oauth_client", checked.client().clientId()));
+        }
+        if (!pendingConsents.consume(trimmedConsentId, actor.value(), now)) {
+            throw new ConflictException(ConflictCode.OAUTH_CONSENT_CHANGED, List.of("oauth_pending_consent"));
+        }
+        return new CompletedRedirect(appendParams(checked.redirectUri(), "error", "access_denied", checked.state()));
+    }
+
+    /**
      * Validates {@code client_id} and {@code redirect_uri} against {@code oauth_client} before building an
      * {@code error=access_denied} redirect so an unverified URI is never redirected to.
      */
     @Transactional(readOnly = true)
     public CompletedRedirect deny(AuthorizeQuery query) {
-        OAuthClient client = requireLiveRegisteredClient(query == null ? null : query.clientId(),
-                query == null ? null : query.redirectUri());
+        List<String> allowedDcrHosts = requireOAuthActive();
+        requireLiveRegisteredClient(query == null ? null : query.clientId(),
+                query == null ? null : query.redirectUri(), allowedDcrHosts);
         String state = query.state() == null || query.state().isBlank() ? null : checkedState(query.state());
         // requireLiveRegisteredClient matched the requested URI against a registered one (a loopback IP literal may
         // differ in its port only), so the answer goes to the URI of the request as RFC 6749 section 4.1.2.1 requires
         return new CompletedRedirect(appendParams(query.redirectUri(), "error", "access_denied", state));
     }
 
+    /** Clears all unconsumed pending OAuth consent rows and records {@link OwnerAction#OAUTH_CONSENT_CLEAR}. */
+    public int clearPendingConsents(OwnerIdentity actor) {
+        Objects.requireNonNull(actor, "actor");
+        int cleared = audit.recordFirst(actor, OwnerAction.OAUTH_CONSENT_CLEAR, "oauth-pending-consent",
+                () -> pendingConsents.clearUnconsumed(),
+                count -> "cleared=" + count);
+        OAuthOperationsLog.pendingConsentsCleared(cleared, actor.value());
+        return cleared;
+    }
+
+    @Transactional(readOnly = true)
+    public long countLivePendingConsents() {
+        if (pendingConsents == null) {
+            return 0L;
+        }
+        return pendingConsents.countLive(clock.instant());
+    }
+
+    private String verifyPendingConsentMatches(String consentId, ValidatedAuthorizeRequest checked, OwnerIdentity actor,
+            Instant now) {
+        if (pendingConsents == null || consentId == null || consentId.isBlank()) {
+            throw new ConflictException(ConflictCode.OAUTH_CONSENT_CHANGED, List.of("oauth_pending_consent"));
+        }
+        String trimmed = consentId.strip();
+        OAuthPendingConsent pending = pendingConsents.findByConsentId(trimmed)
+                .filter(row -> row.isLive(now))
+                .orElseThrow(() -> new ConflictException(ConflictCode.OAUTH_CONSENT_CHANGED,
+                        List.of("oauth_pending_consent")));
+        boolean matches = Objects.equals(actor.value(), pending.ownerIdentity())
+                && Objects.equals(checked.client().clientId(), pending.clientId())
+                && Objects.equals(checked.redirectUri(), pending.redirectUri())
+                && Objects.equals(checked.state(), pending.clientState())
+                && Objects.equals(checked.codeChallenge(), pending.codeChallenge())
+                && Objects.equals(checked.resourceUri(), pending.resourceUri())
+                && Objects.equals(checked.grantedScopes(), pending.grantedScopes());
+        if (!matches) {
+            throw new ConflictException(ConflictCode.OAUTH_CONSENT_CHANGED, List.of("oauth_pending_consent"));
+        }
+        return trimmed;
+    }
+
+    private List<String> requireOAuthActive() {
+        if (settings == null) {
+            return List.of();
+        }
+        OAuthSettingRepository.SettingRow row = settings.read();
+        if (row.opState() == OAuthOperationalState.OFF) {
+            throw new LookupException(LookupCode.NOT_FOUND, List.of("oauth", "disabled"));
+        }
+        if (row.opState() == OAuthOperationalState.PAUSED) {
+            throw ValidationException.invalid("oauth", ValidationReason.OAUTH_PAUSED);
+        }
+        JsonDocument hostsJson = row.dcrRedirectHostsJson();
+        if (hostsJson == null || hostsJson.text().isBlank()) {
+            return List.of();
+        }
+        String[] hosts = json.read(hostsJson, String[].class);
+        return hosts == null ? List.of() : List.of(hosts);
+    }
+
     private ValidatedAuthorizeRequest checkAuthorize(AuthorizeQuery query) {
+        List<String> allowedDcrHosts = requireOAuthActive();
         if (query == null) {
             throw ValidationException.invalid("authorize", ValidationReason.REQUIRED);
         }
-        OAuthClient client = requireLiveRegisteredClient(query.clientId(), query.redirectUri());
+        OAuthClient client = requireLiveRegisteredClient(query.clientId(), query.redirectUri(), allowedDcrHosts);
         if (OAuthResponseType.fromWireValue(query.responseType())
                 .filter(type -> type == OAuthResponseType.CODE).isEmpty()) {
             throw ValidationException.invalid("response_type", ValidationReason.UNKNOWN_VALUE,
@@ -316,7 +491,8 @@ public class OAuthConsentService {
                 resolvedResource, grantedScopes);
     }
 
-    private OAuthClient requireLiveRegisteredClient(String clientId, String redirectUri) {
+    private OAuthClient requireLiveRegisteredClient(String clientId, String redirectUri,
+            List<String> allowedDcrHosts) {
         if (clientId == null || clientId.isBlank()) {
             throw ValidationException.invalid("client_id", ValidationReason.REQUIRED);
         }
@@ -335,6 +511,10 @@ public class OAuthConsentService {
         }
         if (client.redirectUris().stream().noneMatch(u -> OAuthUriPolicy.redirectUriMatches(u, redirectUri))) {
             throw ValidationException.invalid("redirect_uri", ValidationReason.OAUTH_REDIRECT_URI_NOT_REGISTERED);
+        }
+        if (client.registrationKind() == OAuthRegistrationKind.DCR
+                && !OAuthUriPolicy.isAllowedDcrRedirectUri(redirectUri, allowedDcrHosts)) {
+            throw ValidationException.invalid("redirect_uri", ValidationReason.OAUTH_DCR_HOST_NOT_ALLOWED);
         }
         return client;
     }

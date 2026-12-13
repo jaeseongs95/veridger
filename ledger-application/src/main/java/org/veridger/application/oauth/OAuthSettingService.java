@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application.oauth;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.veridger.application.admin.OwnerAuditWriter;
+import org.veridger.application.json.LedgerJson;
+import org.veridger.database.repository.OAuthSettingRepository;
+import org.veridger.database.repository.OAuthSettingRepository.SettingRow;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.model.OAuthSetting;
+import org.veridger.domain.rule.OAuthOperationalState;
+import org.veridger.domain.rule.OwnerAction;
+import org.veridger.domain.value.JsonDocument;
+import org.veridger.domain.value.OwnerIdentity;
+
+/**
+ * Manages the singleton database-backed OAuth 2.1 runtime settings ({@code oauth_setting}). Server YAML settings form
+ * the upper ceiling; database settings may only narrow what the server configuration permits.
+ */
+@Service
+@Transactional
+public class OAuthSettingService {
+
+    public static final int DEFAULT_DCR_MAX_CLIENTS = 100;
+    public static final int MAX_DCR_MAX_CLIENTS = 10_000;
+    public static final Duration DEFAULT_PRUNE_RETENTION = Duration.ofDays(7);
+
+    /** Upper-bound OAuth settings derived from {@code local.yaml}. */
+    public record YamlCeiling(boolean enabled, boolean dcrEnabled, int dcrMaxClients, Duration pruneRetention) {
+
+        public YamlCeiling {
+            dcrMaxClients = dcrMaxClients < 1 ? DEFAULT_DCR_MAX_CLIENTS : Math.min(dcrMaxClients, MAX_DCR_MAX_CLIENTS);
+            pruneRetention = pruneRetention == null || pruneRetention.compareTo(OAuthPruneService.MIN_RETENTION) < 0
+                    ? DEFAULT_PRUNE_RETENTION
+                    : pruneRetention;
+        }
+    }
+
+    /** Effective runtime OAuth settings computed by applying database narrowing to the YAML ceiling. */
+    public record EffectiveSetting(OAuthOperationalState opState, boolean dcrEnabled, int dcrMaxClients,
+            Duration pruneRetention, List<String> dcrRedirectHosts, String updatedBy, Instant updatedAt) {
+
+        public EffectiveSetting {
+            Objects.requireNonNull(opState, "opState");
+            Objects.requireNonNull(pruneRetention, "pruneRetention");
+            dcrRedirectHosts = dcrRedirectHosts == null ? List.of() : List.copyOf(dcrRedirectHosts);
+        }
+    }
+
+    /** Owner command to update {@code oauth_setting} within the server's {@link YamlCeiling}. */
+    public record UpdateSettingCommand(OAuthOperationalState opState, Boolean dcrEnabled, Integer dcrMaxClients,
+            String pruneRetentionText, List<String> dcrRedirectHosts) {
+    }
+
+    private record ChangeOutcome(SettingRow before, OAuthSetting saved) {
+    }
+
+    private final OAuthSettingRepository repository;
+    private final LedgerJson json;
+    private final OwnerAuditWriter audit;
+    private final Clock clock;
+
+    public OAuthSettingService(OAuthSettingRepository repository, LedgerJson json, OwnerAuditWriter audit,
+            Clock clock) {
+        this.repository = repository;
+        this.json = json;
+        this.audit = audit;
+        this.clock = clock;
+    }
+
+    @Transactional(readOnly = true)
+    public OAuthSetting readStored() {
+        return toDomain(repository.read());
+    }
+
+    @Transactional(readOnly = true)
+    public EffectiveSetting resolveEffective(YamlCeiling ceiling) {
+        Objects.requireNonNull(ceiling, "ceiling");
+        OAuthSetting stored = readStored();
+        OAuthOperationalState effectiveOp = ceiling.enabled() ? stored.opState() : OAuthOperationalState.OFF;
+        boolean effectiveDcr = ceiling.enabled() && ceiling.dcrEnabled()
+                && (stored.dcrEnabledFlag() == null || stored.dcrEnabledFlag() == 1);
+        int effectiveMax = stored.dcrMaxClients() == null
+                ? ceiling.dcrMaxClients()
+                : Math.max(1, Math.min(stored.dcrMaxClients(), ceiling.dcrMaxClients()));
+        Duration storedRetention = stored.pruneRetentionSec() == null
+                ? null
+                : Duration.ofSeconds(stored.pruneRetentionSec());
+        Duration effectiveRetention = storedRetention == null
+                ? ceiling.pruneRetention()
+                : minDuration(maxDuration(storedRetention, OAuthPruneService.MIN_RETENTION), ceiling.pruneRetention());
+        return new EffectiveSetting(effectiveOp, effectiveDcr, effectiveMax, effectiveRetention,
+                stored.dcrRedirectHosts(), stored.updatedBy(), stored.updatedAt());
+    }
+
+    /**
+     * Updates {@code oauth_setting} within {@code ceiling}, refusing any attempt to exceed what {@code local.yaml}
+     * allows, and writes {@link OwnerAction#OAUTH_SETTING_SET} to {@code owner_audit}.
+     */
+    public OAuthSetting update(UpdateSettingCommand command, YamlCeiling ceiling, OwnerIdentity actor) {
+        Objects.requireNonNull(ceiling, "ceiling");
+        Objects.requireNonNull(actor, "actor");
+        if (command == null || command.opState() == null) {
+            throw ValidationException.invalid("op_state", ValidationReason.REQUIRED);
+        }
+        if (command.opState() == OAuthOperationalState.ON && !ceiling.enabled()) {
+            throw ValidationException.invalid("op_state", ValidationReason.OAUTH_SETTING_ABOVE_CONFIG);
+        }
+        Integer dcrEnabledFlag = null;
+        if (command.dcrEnabled() != null) {
+            if (Boolean.TRUE.equals(command.dcrEnabled()) && (!ceiling.enabled() || !ceiling.dcrEnabled())) {
+                throw ValidationException.invalid("dcr_enabled", ValidationReason.OAUTH_SETTING_ABOVE_CONFIG);
+            }
+            dcrEnabledFlag = Boolean.TRUE.equals(command.dcrEnabled()) ? 1 : 0;
+        }
+        Integer dcrMax = command.dcrMaxClients();
+        if (dcrMax != null) {
+            if (dcrMax < 1) {
+                throw ValidationException.invalid("dcr_max_clients", ValidationReason.OUT_OF_RANGE, "1",
+                        Integer.toString(ceiling.dcrMaxClients()));
+            }
+            if (dcrMax > ceiling.dcrMaxClients()) {
+                throw ValidationException.invalid("dcr_max_clients", ValidationReason.OAUTH_SETTING_ABOVE_CONFIG);
+            }
+        }
+        Integer pruneSec = null;
+        if (command.pruneRetentionText() != null && !command.pruneRetentionText().isBlank()) {
+            Duration parsed = OAuthTokenPolicyService.parseDuration("prune_retention", command.pruneRetentionText());
+            if (parsed.compareTo(OAuthPruneService.MIN_RETENTION) < 0) {
+                throw ValidationException.invalid("prune_retention", ValidationReason.OUT_OF_RANGE,
+                        OAuthTokenPolicyService.formatDuration(OAuthPruneService.MIN_RETENTION),
+                        OAuthTokenPolicyService.formatDuration(ceiling.pruneRetention()));
+            }
+            if (parsed.compareTo(ceiling.pruneRetention()) > 0) {
+                throw ValidationException.invalid("prune_retention", ValidationReason.OAUTH_SETTING_ABOVE_CONFIG);
+            }
+            pruneSec = Math.toIntExact(parsed.toSeconds());
+        }
+        List<String> validHosts = OAuthUriPolicy.requireValidDcrRedirectHosts(command.dcrRedirectHosts());
+        JsonDocument hostsJson = validHosts.isEmpty() ? null : json.write(validHosts);
+        Integer finalDcrEnabled = dcrEnabledFlag;
+        Integer finalDcrMax = dcrMax;
+        Integer finalPruneSec = pruneSec;
+        Instant now = clock.instant();
+
+        OAuthSetting saved = audit.recordFirst(actor, OwnerAction.OAUTH_SETTING_SET, "oauth-setting", () -> {
+            SettingRow before = repository.read();
+            repository.update(command.opState(), finalDcrEnabled, finalDcrMax, finalPruneSec, hostsJson, actor.value(),
+                    now);
+            OAuthSetting updated = new OAuthSetting(command.opState(), finalDcrEnabled, finalDcrMax, finalPruneSec,
+                    validHosts, actor.value(), now);
+            return new ChangeOutcome(before, updated);
+        }, outcome -> formatAuditDetail(outcome.before(), outcome.saved())).saved();
+        OAuthOperationsLog.settingUpdated(saved.opState().name(), actor.value());
+        return saved;
+    }
+
+    /**
+     * Local recovery helper ({@code ledger-cli oauth-setting --state=OFF|PAUSED}): narrows the operational state to
+     * {@code OFF} or {@code PAUSED} without requiring access to the MCP server's YAML file. Enabling {@code ON} via this
+     * path is refused so the YAML ceiling cannot be bypassed.
+     */
+    public OAuthSetting narrowOperationalState(OAuthOperationalState target, OwnerIdentity actor) {
+        Objects.requireNonNull(actor, "actor");
+        if (target == null) {
+            throw ValidationException.invalid("op_state", ValidationReason.REQUIRED);
+        }
+        if (target == OAuthOperationalState.ON) {
+            throw ValidationException.invalid("op_state", ValidationReason.OAUTH_SETTING_ABOVE_CONFIG);
+        }
+        Instant now = clock.instant();
+        OAuthSetting saved = audit.recordFirst(actor, OwnerAction.OAUTH_SETTING_SET, "oauth-setting", () -> {
+            SettingRow before = repository.read();
+            repository.update(target, before.dcrEnabledFlag(), before.dcrMaxClients(), before.pruneRetentionSec(),
+                    before.dcrRedirectHostsJson(), actor.value(), now);
+            OAuthSetting updated = new OAuthSetting(target, before.dcrEnabledFlag(), before.dcrMaxClients(),
+                    before.pruneRetentionSec(), parseHosts(before.dcrRedirectHostsJson()), actor.value(), now);
+            return new ChangeOutcome(before, updated);
+        }, outcome -> formatAuditDetail(outcome.before(), outcome.saved())).saved();
+        OAuthOperationsLog.settingUpdated(saved.opState().name(), actor.value());
+        return saved;
+    }
+
+    /** Whether {@code command} changes any DCR-specific setting relative to {@code before}. */
+    public static boolean changesDcrSettings(OAuthSetting before, UpdateSettingCommand command) {
+        if (before == null || command == null) {
+            return true;
+        }
+        Integer nextDcrFlag = command.dcrEnabled() == null ? null : (Boolean.TRUE.equals(command.dcrEnabled()) ? 1 : 0);
+        List<String> nextHosts = command.dcrRedirectHosts() == null ? List.of() : command.dcrRedirectHosts();
+        return !Objects.equals(before.dcrEnabledFlag(), nextDcrFlag)
+                || !Objects.equals(before.dcrMaxClients(), command.dcrMaxClients())
+                || !Objects.equals(before.dcrRedirectHosts(), nextHosts);
+    }
+
+    private OAuthSetting toDomain(SettingRow row) {
+        return new OAuthSetting(
+                row.opState(),
+                row.dcrEnabledFlag(),
+                row.dcrMaxClients(),
+                row.pruneRetentionSec(),
+                parseHosts(row.dcrRedirectHostsJson()),
+                row.updatedBy(),
+                row.updatedAt());
+    }
+
+    private List<String> parseHosts(JsonDocument hostsJson) {
+        if (hostsJson == null || hostsJson.text().isBlank()) {
+            return List.of();
+        }
+        String[] hosts = json.read(hostsJson, String[].class);
+        return hosts == null ? List.of() : List.of(hosts);
+    }
+
+    private static String formatAuditDetail(SettingRow before, OAuthSetting after) {
+        return "op_state=" + before.opState().name() + "->" + after.opState().name()
+                + " dcr_enabled=" + flagText(after.dcrEnabledFlag())
+                + " dcr_max=" + (after.dcrMaxClients() == null ? "config" : after.dcrMaxClients())
+                + " prune_sec=" + (after.pruneRetentionSec() == null ? "config" : after.pruneRetentionSec())
+                + " dcr_hosts=" + after.dcrRedirectHosts().size();
+    }
+
+    private static String flagText(Integer flag) {
+        if (flag == null) {
+            return "config";
+        }
+        return flag == 1 ? "on" : "off";
+    }
+
+    private static Duration minDuration(Duration a, Duration b) {
+        return a.compareTo(b) <= 0 ? a : b;
+    }
+
+    private static Duration maxDuration(Duration a, Duration b) {
+        return a.compareTo(b) >= 0 ? a : b;
+    }
+}

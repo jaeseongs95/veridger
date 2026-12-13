@@ -41,13 +41,13 @@ import org.veridger.testing.database.LockWaits;
 @LedgerServiceTest
 class OAuthClientCleanupRaceTest {
 
-    private static final String REDIRECT = "https://client.example.test/cleanup";
+    private static final String REDIRECT = "http://127.0.0.1:43210/cleanup";
     private static final Duration RETENTION = Duration.ofHours(1);
     private static final Duration DEADLINE = Duration.ofSeconds(30);
 
     /** A dynamically registered client that nothing used, registered two hours ago (before the cutoff of the cleanup). */
     private static String unusedOldClient(Scenario s) {
-        String clientId = OAuthFlows.publicClient(s, REDIRECT);
+        String clientId = OAuthFlows.dynamicPublicClient(s, REDIRECT);
         TestClock clock = s.bean(TestClock.class);
         clock.set(clock.instant().plus(Duration.ofHours(2)));
         return clientId;
