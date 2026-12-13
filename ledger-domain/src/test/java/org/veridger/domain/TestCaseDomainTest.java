@@ -4,6 +4,7 @@ package org.veridger.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.util.List;
 import java.util.Set;
@@ -29,13 +30,9 @@ import org.veridger.domain.value.TestRunId;
 class TestCaseDomainTest {
 
     private static ValidationReason reasonOf(Runnable call) {
-        LedgerExceptionHolder holder = new LedgerExceptionHolder();
-        assertThatThrownBy(call::run).isInstanceOfSatisfying(ValidationException.class, e -> holder.e = e);
-        return holder.e.issues().getFirst().reason();
-    }
-
-    private static final class LedgerExceptionHolder {
-        ValidationException e;
+        ValidationException caught = catchThrowableOfType(ValidationException.class, call::run);
+        assertThat(caught).isNotNull();
+        return caught.issues().getFirst().reason();
     }
 
     @Test
@@ -69,7 +66,8 @@ class TestCaseDomainTest {
         assertThat(reasonOf(() -> TestCaseKey.of("가".repeat(171), "k"))).isEqualTo(ValidationReason.TEST_KEY_TOO_LONG);
         assertThat(reasonOf(() -> TestCaseKey.of("   ", "k"))).isEqualTo(ValidationReason.MUST_NOT_BE_BLANK);
         assertThat(reasonOf(() -> TestCaseKey.of(null, "k"))).isEqualTo(ValidationReason.REQUIRED);
-        for (String bad : List.of("a\u0000b", "a\tb", "a‮b", "a⁦b", "a​b", "a b")) {
+        for (String bad : List.of("a" + (char) 0x0000 + "b", "a\tb", "a" + (char) 0x202E + "b",
+                "a" + (char) 0x2066 + "b", "a" + (char) 0x200B + "b", "a" + (char) 0x2028 + "b")) {
             assertThat(reasonOf(() -> TestCaseKey.of(bad, "k"))).as(bad).isEqualTo(ValidationReason.TEST_KEY_CONTROL);
         }
         for (String bad : List.of("VDG-T-0001 passes", "covers PG_LEDGER-S-12", "x(VDG-TC-000001)", "VDG-VER-3")) {
