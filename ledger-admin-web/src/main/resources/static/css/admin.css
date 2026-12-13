@@ -4192,7 +4192,8 @@ main.narrow.oauth-consent-page {
 }
 
 /* a badge wraps between its words, never inside one */
-.oauth-table .badge {
+.oauth-table .badge,
+.projects-table .pill-list .badge {
   white-space: normal;
   overflow-wrap: normal;
 }

@@ -72,6 +72,15 @@ public class Links {
         if (kind == HistoryEntity.VERIFICATION) {
             return UriComponentsBuilder.fromPath("/verifications/{id}").encode().buildAndExpand(id).toUriString();
         }
+        if (kind == HistoryEntity.TEST_CASE) {
+            return UriComponentsBuilder.fromPath("/tests/{id}").encode().buildAndExpand(id).toUriString();
+        }
+        if (kind == HistoryEntity.TEST_PLAN) {
+            return UriComponentsBuilder.fromPath("/tests/revisions/{id}").encode().buildAndExpand(id).toUriString();
+        }
+        if (kind == HistoryEntity.TEST_RUN) {
+            return UriComponentsBuilder.fromPath("/tests/runs/{id}").encode().buildAndExpand(id).toUriString();
+        }
         HistoryEntity owner = switch (kind) {
             case ISSUE, ISSUE_CASE, ISSUE_TASK, ISSUE_SPEC, ISSUE_RELATION -> HistoryEntity.ISSUE;
             case SPEC, SPEC_TASK -> HistoryEntity.SPEC;
@@ -79,8 +88,8 @@ public class Links {
             case CRITERION, CRITERION_LINK -> HistoryEntity.CRITERION;
             case ADR, ADR_LINK -> HistoryEntity.ADR;
             case DELIVERABLE -> Tokens.find(id.split(":", 2)[0], HistoryEntity.values()).orElse(kind);
-            case MILESTONE, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE -> kind;
-            case VERIFICATION -> throw new IllegalStateException("handled above");
+            case MILESTONE, TEST_SCOPE -> kind;
+            case VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN -> throw new IllegalStateException("handled above");
         };
         if (!hasItemPage(owner.token())) {
             return null;

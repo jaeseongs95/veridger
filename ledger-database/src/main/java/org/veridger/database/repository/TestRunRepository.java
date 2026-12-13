@@ -86,11 +86,39 @@ public class TestRunRepository {
 
     /** The runs of a milestone, newest first, before the run numbered {@code beforeNo} ({@link Long#MAX_VALUE}: from the newest). */
     public List<Run> runPage(String project, String milestone, long beforeNo, int limit) {
-        return jdbc.sql(sqlBuilder.applyLimit("SELECT " + RUN_COLUMNS + " FROM test_run WHERE project_id = :project "
-                + "AND milestone_id = :milestone AND run_no < :before ORDER BY run_no DESC", ":row_count"))
-                .param("project", project).param("milestone", milestone)
-                .param("before", beforeNo).param("row_count", limit)
-                .query(TestRunRepository::runRow).list();
+        return runPage(project, milestone, null, null, beforeNo, limit);
+    }
+
+    /**
+     * Runs of a project (optionally filtered by milestone, state, and source), newest first, before {@code beforeNo}
+     * ({@link Long#MAX_VALUE} for the first page), at most {@code limit}.
+     */
+    public List<Run> runPage(String project, String milestone, TestRunState state, TestRunSource source, long beforeNo,
+            int limit) {
+        StringBuilder sql = new StringBuilder("SELECT " + RUN_COLUMNS + " FROM test_run WHERE project_id = :project "
+                + "AND run_no < :before");
+        if (milestone != null) {
+            sql.append(" AND milestone_id = :milestone");
+        }
+        if (state != null) {
+            sql.append(" AND state = :state");
+        }
+        if (source != null) {
+            sql.append(" AND source = :source");
+        }
+        sql.append(" ORDER BY run_no DESC");
+        var spec = jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count")).param("project", project)
+                .param("before", beforeNo).param("row_count", limit);
+        if (milestone != null) {
+            spec = spec.param("milestone", milestone);
+        }
+        if (state != null) {
+            spec = spec.param("state", state.name());
+        }
+        if (source != null) {
+            spec = spec.param("source", source.name());
+        }
+        return spec.query(TestRunRepository::runRow).list();
     }
 
     /** Writes a run as it begins (state OPEN or, for one written whole, the state the caller gives). */
@@ -162,11 +190,41 @@ public class TestRunRepository {
 
     /** The results of a run in the order of the case, after {@code afterCase} (empty: from the first), at most {@code limit}. */
     public List<Result> resultPage(String runId, String afterCase, boolean unmetOnly, int limit) {
-        return jdbc.sql(sqlBuilder.applyLimit("SELECT case_id, shard_no, outcome, flaky_flag, attempts, duration_ms, message "
-                + "FROM test_result WHERE run_id = :run AND case_id > :after"
-                + (unmetOnly ? " AND outcome <> 'PASS'" : "") + " ORDER BY case_id", ":row_count"))
-                .param("run", runId).param("after", afterCase).param("row_count", limit)
-                .query(TestRunRepository::resultRow).list();
+        return resultPage(runId, afterCase, unmetOnly, null, null, limit);
+    }
+
+    /**
+     * Results of a run in case-id order after {@code afterCase}, optionally filtered to non-PASS ({@code unmetOnly}), a
+     * single {@code outcome}, or a case-key substring ({@code containsKey}, case ignored).
+     */
+    public List<Result> resultPage(String runId, String afterCase, boolean unmetOnly, TestOutcome outcome,
+            String containsKey, int limit) {
+        StringBuilder sql = new StringBuilder(
+                "SELECT r.case_id, r.shard_no, r.outcome, r.flaky_flag, r.attempts, r.duration_ms, r.message "
+                        + "FROM test_result r");
+        if (containsKey != null) {
+            sql.append(" JOIN test_case c ON c.id = r.case_id");
+        }
+        sql.append(" WHERE r.run_id = :run AND r.case_id > :after");
+        if (unmetOnly) {
+            sql.append(" AND r.outcome <> 'PASS'");
+        }
+        if (outcome != null) {
+            sql.append(" AND r.outcome = :outcome");
+        }
+        if (containsKey != null) {
+            sql.append(" AND LOWER(c.case_key) LIKE LOWER(:contains) ESCAPE '\\'");
+        }
+        sql.append(" ORDER BY r.case_id");
+        var spec = jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count")).param("run", runId)
+                .param("after", afterCase).param("row_count", limit);
+        if (outcome != null) {
+            spec = spec.param("outcome", outcome.name());
+        }
+        if (containsKey != null) {
+            spec = spec.param("contains", LikePattern.contains(containsKey));
+        }
+        return spec.query(TestRunRepository::resultRow).list();
     }
 
     /**
@@ -338,6 +396,21 @@ public class TestRunRepository {
         return out;
     }
 
+    /** Counted states for only the given {@code caseIds} (looked up in chunks), avoiding full-milestone loads. */
+    public Map<String, CaseState> countedStatesAmong(String project, String milestone, String headRevId, long headSeq,
+            Collection<String> caseIds) {
+        Map<String, CaseState> out = new HashMap<>();
+        for (List<String> chunk : InLists.chunks(caseIds)) {
+            jdbc.sql("SELECT case_id, plan_rev_id, outcome, flaky_flag, last_run_id, publish_seq, result_at "
+                    + "FROM test_case_state WHERE project_id = :project AND milestone_id = :milestone "
+                    + "AND plan_rev_id = :rev AND publish_seq > :seq AND case_id IN (:ids)")
+                    .param("project", project).param("milestone", milestone).param("rev", headRevId).param("seq", headSeq)
+                    .param("ids", chunk).query(TestRunRepository::stateRow).list()
+                    .forEach(s -> out.put(s.caseId(), s));
+        }
+        return out;
+    }
+
     /**
      * How many of the latest {@code window} published results of each case (in runs of the head revision published after the
      * head moved there) passed only on a retry; asked only for the cases whose latest result did.
@@ -402,6 +475,16 @@ public class TestRunRepository {
                 + "WHERE u.project_id = :project AND u.milestone_id = :milestone AND u.state = 'PUBLISHED' "
                 + "AND r.case_id = :case ORDER BY u.publish_seq DESC", ":row_count"))
                 .param("project", project).param("milestone", milestone).param("case", caseId).param("row_count", limit)
+                .query((rs, n) -> Map.entry(runRow(rs, n), resultRow(rs, n))).list();
+    }
+
+    /** Published results of one case across all milestones of a project, newest run first, before {@code beforeRunNo}. */
+    public List<Map.Entry<Run, Result>> caseResultsPage(String project, String caseId, long beforeRunNo, int limit) {
+        return jdbc.sql(sqlBuilder.applyLimit("SELECT " + prefixed("u") + ", r.case_id, r.shard_no, r.outcome, r.flaky_flag, "
+                + "r.attempts, r.duration_ms, r.message FROM test_result r JOIN test_run u ON u.id = r.run_id "
+                + "WHERE u.project_id = :project AND u.state = 'PUBLISHED' AND r.case_id = :case "
+                + "AND u.run_no < :before ORDER BY u.run_no DESC", ":row_count"))
+                .param("project", project).param("case", caseId).param("before", beforeRunNo).param("row_count", limit)
                 .query((rs, n) -> Map.entry(runRow(rs, n), resultRow(rs, n))).list();
     }
 

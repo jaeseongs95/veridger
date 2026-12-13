@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<body>
+<!--/* The tests card of an issue, specification or task, between verification-card and status-panel. Model: testsCard. */-->
+<section th:fragment="card(tc)" id="tests-card" class="card" aria-labelledby="tests-card-heading">
+  <h2 id="tests-card-heading" th:text="#{testsCard.title}">Tests</h2>
+  <th:block th:if="${!tc.supported()}">
+    <p class="hint" th:text="#{testsCard.spec}">Specifications do not hold test scopes.</p>
+    <a th:href="@{/tests(project=${tc.projectId()})}" th:text="#{testsCard.openCatalog}">Open test catalog</a>
+  </th:block>
+  <th:block th:if="${tc.supported()}">
+    <p th:if="${!tc.hasScope()}" class="hint" th:text="#{testsCard.noScope}">No test scope attached.</p>
+    <th:block th:if="${tc.hasScope()}">
+      <p>
+        <span id="tests-card-status"
+              th:class="${tc.members() > 0 and tc.unmet() == 0} ? 'badge badge-PASS' : (${tc.planRevId() == null} ? 'badge badge-PENDING' : 'badge badge-FAIL')"
+              th:text="${tc.planRevId() == null} ? #{testsCard.status.noPlan} : (${tc.members() == 0} ? #{testsCard.status.empty} : (${tc.unmet() == 0} ? #{testsCard.status.met} : #{testsCard.status.unmet(${tc.unmet()}, ${tc.members()})}))">Tests</span>
+      </p>
+      <p class="hint">
+        <span th:text="#{milestones.column}">Milestone</span>:
+        <a th:href="@{/tests/plans(project=${tc.projectId()}, milestoneId=${tc.milestoneId()})}"
+           th:text="${tc.milestoneName()}">1.0.0</a>
+        <th:block th:if="${tc.planRevId() != null}">
+          <span> · </span>
+          <a class="code" th:href="@{/tests/revisions/{id}(id=${tc.planRevId()})}" th:text="${tc.planRevId()}">TP</a>
+        </th:block>
+      </p>
+      <div th:if="${tc.planRevId() != null and tc.members() > 0}" class="version-readiness-items">
+        <span class="badge badge-PASS" th:text="#{tests.summary.met(${tc.met()})}">0 met</span>
+        <span th:if="${tc.waived() > 0}" class="badge badge-APPROVED" th:text="#{tests.summary.waived(${tc.waived()})}">0 waived</span>
+        <span th:if="${tc.unmet() > 0}" class="badge badge-FAIL" th:text="#{tests.summary.unmet(${tc.unmet()})}">0 unmet</span>
+      </div>
+      <p th:if="${tc.blocks()}" id="tests-card-needed" class="hint" th:text="#{testsCard.needed}">Completing this item requires all scoped test cases to be met or waived.</p>
+      <p th:if="${!tc.gateEnabled()}" class="hint" th:text="#{testsCard.gateOff}">The test gate is off for this project.</p>
+      <th:block th:if="${!#lists.isEmpty(tc.selectors())}">
+        <h3 th:text="#{testsCard.selectors}">Scope selectors</h3>
+        <ul class="plain-list">
+          <li th:each="s : ${tc.selectors()}">
+            <span class="badge" th:text="${s.mode()}">INCLUDE</span>
+            <span class="badge" th:text="${s.kind()}">PREFIX</span>
+            <code th:text="${s.pattern()}">pattern</code>
+          </li>
+        </ul>
+      </th:block>
+      <th:block th:if="${!#lists.isEmpty(tc.unmetPreview())}">
+        <h3 th:text="#{testsCard.unmet}">Unmet cases</h3>
+        <ul class="link-list">
+          <li th:each="u : ${tc.unmetPreview()}">
+            <a class="code" th:href="@{/tests/{id}(id=${u.caseId()})}" th:text="${u.caseId()}">TC</a>
+            <span th:class="${@testPages.badgeClass(u.standing())}" th:text="${@labels.testStanding(u.standing())}">FAIL</span>
+            <code th:text="${u.key()}">key</code>
+          </li>
+        </ul>
+        <p th:if="${tc.hasMoreUnmet()}" class="hint" th:text="#{testsCard.moreUnmet}">More unmet cases in this scope.</p>
+      </th:block>
+    </th:block>
+    <div th:each="w : ${tc.completionWaivers()}" class="alert alert-warning verification-waived">
+      <span aria-hidden="true">&#9888; </span>
+      <strong><span th:text="#{testsCard.waived}">Completed with waived tests</span> (<th:block th:replace="~{fragments :: time(${w.waivedAt()})}"></th:block>):</strong>
+      <span class="prewrap" th:text="${w.reason()}">reason</span>
+    </div>
+    <a th:href="@{/tests(project=${tc.projectId()})}" th:text="#{testsCard.openCatalog}">Open test catalog</a>
+  </th:block>
+</section>
+</body>
+</html>

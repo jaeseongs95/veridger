@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments :: head(${testCase.id()})}"></head>
+<body>
+<th:block th:replace="~{fragments :: header('verifications')}"></th:block>
+<main id="main">
+  <nav class="breadcrumb" th:attr="aria-label=#{tests.cases.title}">
+    <a th:href="${backHref}" th:text="#{tests.cases.back}">Back to test cases</a>
+    <span class="breadcrumb-sep" aria-hidden="true">/</span>
+    <span class="code" th:text="${testCase.id()}">PRJ-TC-000001</span>
+  </nav>
+
+  <div class="page-header">
+    <div class="page-header-text">
+      <h1 th:text="${testCase.id()}">PRJ-TC-000001</h1>
+      <div class="form-actions">
+        <span th:class="${@testPages.badgeClass(testCase.state())}" th:text="${@labels.testCaseState(testCase.state())}">Active</span>
+        <span th:if="${testCase.framework() != null}" class="badge" th:text="${testCase.framework()}">junit</span>
+        <span th:if="${testCase.manualOrigin()}" class="badge" th:text="#{tests.cases.manual}">Manual</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="detail-layout">
+    <div class="detail-main">
+      <section class="card">
+        <h2 th:text="#{tests.cases.identity}">Case identity</h2>
+        <dl class="facts">
+          <dt th:text="#{tests.cases.key}">Case key</dt>
+          <dd><code th:text="${testCase.key()}">key</code></dd>
+          <dt th:if="${testCase.displayName() != null}" th:text="#{tests.cases.displayName}">Display name</dt>
+          <dd th:if="${testCase.displayName() != null}" th:text="${testCase.displayName()}">Display name</dd>
+          <dt th:if="${testCase.sourcePath() != null}" th:text="#{tests.cases.sourcePath}">Source path</dt>
+          <dd th:if="${testCase.sourcePath() != null}"><code th:text="${testCase.sourcePath()}">src/test</code></dd>
+          <dt th:if="${!#lists.isEmpty(testCase.tags())}" th:text="#{tests.cases.tags}">Tags</dt>
+          <dd th:if="${!#lists.isEmpty(testCase.tags())}">
+            <span class="version-tags">
+              <span th:each="tag : ${testCase.tags()}" class="version-tag" th:text="${tag}">tag</span>
+            </span>
+          </dd>
+        </dl>
+      </section>
+
+      <section class="card">
+        <h2 th:text="#{tests.cases.recentResults}">Published results</h2>
+        <div th:if="${!#lists.isEmpty(resultsPage.items())}" class="table-wrap results-table" role="region" tabindex="0"
+             th:attr="aria-label=#{tests.cases.recentResults}">
+          <table>
+            <caption class="sr-only" th:text="#{tests.cases.recentResults}">Published results</caption>
+            <thead>
+              <tr>
+                <th scope="col" th:text="#{tests.runs.run}">Run</th>
+                <th scope="col" th:text="#{milestones.column}">Milestone</th>
+                <th scope="col" th:text="#{tests.runs.outcome}">Outcome</th>
+                <th scope="col" class="num" th:text="#{tests.runs.attempts}">Attempts</th>
+                <th scope="col" th:text="#{col.at}">At</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr th:each="r : ${resultsPage.items()}">
+                <td class="cell-id">
+                  <a class="code" th:href="@{/tests/runs/{id}(id=${r.runId()})}" th:text="${r.runId()}">PRJ-TR-0001</a>
+                </td>
+                <td th:text="${r.milestoneName()}">1.0.0</td>
+                <td class="cell-nowrap">
+                  <span th:class="${@testPages.badgeClass(r.outcome())}" th:text="${@labels.testOutcome(r.outcome())}">PASS</span>
+                  <span th:if="${r.flaky()}" class="badge badge-PENDING" th:text="#{tests.runs.flaky}">Flaky</span>
+                  <div th:if="${r.message() != null}" class="hint prewrap" th:text="${r.message()}">message</div>
+                </td>
+                <td class="num" th:text="${r.attempts()}">1</td>
+                <td class="cell-time"><th:block th:replace="~{fragments :: time(${r.runAt()})}"></th:block></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p th:if="${#lists.isEmpty(resultsPage.items())}" class="hint" th:text="#{tests.cases.noResults}">No published results for this case yet.</p>
+        <th:block th:if="${!#lists.isEmpty(resultsPage.items()) or paging.hasPrevious() or paging.hasNext()}">
+          <nav th:replace="~{fragments :: pager(${paging})}"></nav>
+        </th:block>
+      </section>
+
+      <section class="card" th:if="${!#lists.isEmpty(caseWaivers)}">
+        <h2 th:text="#{tests.waivers.title}">Case waivers</h2>
+        <div class="table-wrap" role="region" tabindex="0" th:attr="aria-label=#{tests.waivers.title}">
+          <table>
+            <caption class="sr-only" th:text="#{tests.waivers.title}">Case waivers</caption>
+            <thead>
+              <tr>
+                <th scope="col" th:text="#{milestones.column}">Milestone</th>
+                <th scope="col" th:text="#{tests.waivers.kind}">Kind</th>
+                <th scope="col" th:text="#{common.state}">State</th>
+                <th scope="col" th:text="#{history.reason}">Reason</th>
+                <th scope="col" th:text="#{col.at}">At</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr th:each="w : ${caseWaivers}">
+                <td th:text="${w.milestoneName()}">1.0.0</td>
+                <td class="cell-nowrap"><span class="badge" th:text="${@labels.testWaiverKind(w.kind())}">FAIL</span></td>
+                <td class="cell-nowrap"><span th:class="${@testPages.badgeClass(w.state())}" th:text="${@labels.testWaiverState(w.state())}">APPROVED</span></td>
+                <td>
+                  <div class="prewrap" th:text="${w.reason()}">reason</div>
+                  <div th:if="${w.decideReason() != null}" class="hint prewrap" th:text="${w.decideReason()}">decision reason</div>
+                </td>
+                <td class="cell-time"><th:block th:replace="~{fragments :: time(${w.requestedAt()})}"></th:block></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <aside class="detail-aside">
+      <section class="card">
+        <h2 th:text="#{item.metadata}">Details</h2>
+        <dl class="facts">
+          <dt th:text="#{common.project}">Project</dt>
+          <dd><a th:href="@{/tests(project=${testsNavProject})}" th:text="${projectName}">p1</a></dd>
+          <dt th:text="#{tests.cases.firstRev}">First plan</dt>
+          <dd>
+            <span th:if="${testCase.manualOrigin()}" class="badge" th:text="#{tests.cases.manual}">Manual</span>
+            <a th:unless="${testCase.manualOrigin()}" class="code" th:href="@{/tests/revisions/{id}(id=${testCase.firstRevId()})}"
+               th:text="${testCase.firstRevId()}">PRJ-TP-0001</a>
+          </dd>
+          <dt th:text="#{item.createdBy}">Created by</dt>
+          <dd th:text="${@sessionNames.label(testCase.createdBy(), testCase.createdAt())}">owner</dd>
+          <dt th:text="#{col.created}">Created</dt>
+          <dd class="num"><th:block th:replace="~{fragments :: time(${testCase.createdAt()})}"></th:block></dd>
+        </dl>
+      </section>
+
+      <section class="card">
+        <h2 th:text="#{tests.cases.currentPlans}">Current milestone plans</h2>
+        <p th:if="${#lists.isEmpty(casePlans)}" class="hint" th:text="#{tests.cases.noPlans}">Not in any current milestone head plan.</p>
+        <ul th:unless="${#lists.isEmpty(casePlans)}" class="link-list">
+          <li th:each="p : ${casePlans}">
+            <a th:href="@{/tests/plans(project=${testsNavProject}, milestoneId=${p.milestoneId()})}" th:text="${p.milestoneName()}">1.0.0</a>
+            <a class="code" th:href="@{/tests/revisions/{id}(id=${p.revId()})}" th:text="${p.revId()}">PRJ-TP-0001</a>
+            <span th:if="${p.disabled()}" class="badge badge-PENDING" th:text="#{tests.change.DISABLED}">Disabled</span>
+          </li>
+        </ul>
+      </section>
+
+      <section class="card" th:if="${!#lists.isEmpty(scopeOwners)}">
+        <h2 th:text="#{tests.cases.scopes}">Linked work scopes</h2>
+        <ul class="link-list">
+          <li th:each="o : ${scopeOwners}">
+            <span class="badge" th:text="${@labels.entity(o.entity())}">Issue</span>
+            <a class="code" th:with="href=${@links.historyItemHref(o.entity(), o.id())}" th:href="@{${href}}" th:text="${o.id()}">ID</a>
+          </li>
+        </ul>
+      </section>
+
+      <section class="card" th:if="${!#lists.isEmpty(aliases)}">
+        <h2 th:text="#{tests.cases.aliases}">Rename history</h2>
+        <ul class="link-list">
+          <li th:each="a : ${aliases}">
+            <a class="code" th:href="@{/tests/{id}(id=${a.oldCaseId()})}" th:text="${a.oldCaseId()}">OLD</a>
+            <span aria-hidden="true">&rarr;</span>
+            <a class="code" th:href="@{/tests/{id}(id=${a.newCaseId()})}" th:text="${a.newCaseId()}">NEW</a>
+            <a class="code" th:href="@{/tests/revisions/{id}(id=${a.revId()})}" th:text="${a.revId()}">TP</a>
+          </li>
+        </ul>
+      </section>
+    </aside>
+  </div>
+</main>
+<th:block th:replace="~{fragments :: footer}"></th:block>
+</body>
+</html>

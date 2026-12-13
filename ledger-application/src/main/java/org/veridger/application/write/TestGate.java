@@ -4,7 +4,6 @@ package org.veridger.application.write;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -120,21 +119,13 @@ public class TestGate {
             return new Status(true, milestone, rev, TestTally.EMPTY);
         }
         Optional<Instant> returned = returnedAt(entity, id);
-        Map<String, TestStanding> all = returned.isPresent()
-                ? standings.of(project.value(), milestone, returned.orElseThrow())
-                : standings.of(project.value(), milestone);
-        List<TestStanding> ofScope = new ArrayList<>(members.size());
-        for (String caseId : members) {
-            TestStanding standing = all.get(caseId);
-            if (standing != null) {
-                ofScope.add(standing);
-            }
-        }
-        return new Status(true, milestone, rev, TestTally.of(ofScope));
+        Map<String, TestStanding> scoped = standings.ofScope(project.value(), milestone, members,
+                returned.isPresent() ? returned.orElseThrow() : null);
+        return new Status(true, milestone, rev, TestTally.of(scoped.values()));
     }
 
     /** When a reviewer last returned the work, if anyone did: results published until then do not count. */
-    private Optional<Instant> returnedAt(HistoryEntity entity, String id) {
+    public Optional<Instant> returnedAt(HistoryEntity entity, String id) {
         OptionalLong returned = verifications.lastReturn(DeliverableTarget.of(entity), id);
         if (returned.isEmpty()) {
             return Optional.empty();

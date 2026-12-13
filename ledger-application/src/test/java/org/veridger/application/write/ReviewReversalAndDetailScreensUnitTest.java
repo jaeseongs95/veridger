@@ -199,7 +199,14 @@ class ReviewReversalAndDetailScreensUnitTest {
         PageSessions pageSessions = mock(PageSessions.class);
         AttachmentPanels attachmentPanels = mock(AttachmentPanels.class);
         DetailScreens screens = new DetailScreens(details, milestones, itemStatus, pageSessions, attachmentPanels,
-                mock(org.veridger.application.read.VerificationReadService.class));
+                mock(org.veridger.application.read.VerificationReadService.class),
+                mock(org.veridger.application.admin.ProjectAttributeService.class),
+                mock(org.veridger.database.repository.TestScopeRepository.class),
+                mock(org.veridger.database.repository.TestPlanRepository.class),
+                mock(org.veridger.application.tests.TestStandings.class),
+                mock(org.veridger.database.repository.TestCompletionWaiverRepository.class),
+                mock(org.veridger.application.write.TestGate.class),
+                mock(org.veridger.database.repository.MilestoneRepository.class));
 
         when(pageSessions.of(any())).thenReturn(List.of());
         when(milestones.list("p1", true)).thenReturn(List.of());

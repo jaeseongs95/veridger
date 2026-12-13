@@ -30,6 +30,7 @@ import org.veridger.admin.support.HeadlessBrowser;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
+import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.write.AdrSaveCommand;
 import org.veridger.application.write.AdrService;
 import org.veridger.application.write.FieldsInput;
@@ -39,6 +40,12 @@ import org.veridger.application.write.RecordVerificationCommand;
 import org.veridger.application.write.RecordVerificationService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
+import org.veridger.application.write.TestResultsCommand;
+import org.veridger.application.write.TestResultsCommand.ResultInput;
+import org.veridger.application.write.TestSyncCommand;
+import org.veridger.application.write.TestSyncCommand.CaseInput;
+import org.veridger.application.write.TestSyncService;
+import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.value.Patch;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
@@ -136,6 +143,10 @@ class TableWordWrapScriptTest {
     private RecordDeliverableService deliverables;
     @Autowired
     private AdrService decisions;
+    @Autowired
+    private ProjectAttributeService attributes;
+    @Autowired
+    private TestSyncService testSync;
 
     @TempDir
     private Path work;
@@ -144,7 +155,10 @@ class TableWordWrapScriptTest {
     private Seeded project() {
         Seeded project = seeds.project();
         grants.grant(new GrantService.GrantCommand(Seeds.AUTHOR, project.project(),
-                List.of("verification_record", "adr_create", "adr_update"), null, null), TestOwners.OWNER);
+                List.of("verification_record", "adr_create", "adr_update", "test_sync", "test_upload"), null, null),
+                TestOwners.OWNER);
+        attributes.set(project.project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null,
+                TestOwners.OWNER);
         String issue = seeds.issue(project, "Communications checklist misses the acknowledgment");
         String spec = seeds.spec(project, "Acknowledgment procedure for communications");
         String task = seeds.task(project, "Rehearse the communications handoff");
@@ -173,13 +187,20 @@ class TableWordWrapScriptTest {
         decisions.save(Seeds.AUTHOR, new AdrSaveCommand(UUID.randomUUID().toString(), null, null, project.project(),
                 "Acknowledge every communications handoff", "Context", "Decision", null, null, null, null, null, null,
                 null, List.of(new AdrSaveCommand.LinkInput("spec", spec, null)), Seeds.REASON));
+        testSync.sync(Seeds.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), project.project(), null,
+                "Field drill", List.of(new CaseInput("comm::" + LONG_TOKEN, "junit", "Communications acknowledgment test",
+                        null, null, false)), List.of(), "commit-1", Seeds.REASON));
+        testSync.results(Seeds.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(), project.project(), null,
+                "Field drill", "run-1", "linux", List.of(new ResultInput(null, "comm::" + LONG_TOKEN, "PASS", false, 1,
+                        12L, null)), Seeds.REASON));
         return project;
     }
 
     private static List<String> pages(Seeded project) {
         String p = "?project=" + project.project();
         return List.of("/" + p, "/criteria" + p, "/issues" + p, "/specs" + p, "/tasks" + p, "/adrs" + p,
-                "/verifications" + p, "/history" + p, "/deliverables" + p, "/grants", "/projects");
+                "/verifications" + p, "/tests" + p, "/tests/plans" + p, "/tests/runs" + p, "/history" + p,
+                "/deliverables" + p, "/grants", "/projects");
     }
 
     @Test

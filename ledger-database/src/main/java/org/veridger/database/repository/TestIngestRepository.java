@@ -8,7 +8,9 @@ import java.sql.Types;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.veridger.database.time.UtcTime;
@@ -73,6 +75,17 @@ public class TestIngestRepository {
         return jdbc.sql(sqlBuilder.applyLimit("SELECT " + COLUMNS + " FROM test_ingest WHERE run_id = :run "
                 + "ORDER BY created_at DESC, id DESC", ":row_count")).param("run", runId).param("row_count", 1)
                 .query(TestIngestRepository::row).optional();
+    }
+
+    /** The latest uploaded file for each run in {@code runIds}, keyed by run id (looked up in chunks). */
+    public Map<String, Ingest> latestOfRuns(Collection<String> runIds) {
+        Map<String, Ingest> out = new LinkedHashMap<>();
+        for (List<String> chunk : InLists.chunks(runIds)) {
+            jdbc.sql("SELECT " + COLUMNS + " FROM test_ingest WHERE run_id IN (:ids) ORDER BY created_at DESC, id DESC")
+                    .param("ids", chunk).query(TestIngestRepository::row).list()
+                    .forEach(i -> out.putIfAbsent(i.runId(), i));
+        }
+        return out;
     }
 
     /**

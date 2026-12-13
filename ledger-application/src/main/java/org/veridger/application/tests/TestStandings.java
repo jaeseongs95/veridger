@@ -3,6 +3,8 @@
 package org.veridger.application.tests;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -13,6 +15,7 @@ import java.util.Set;
 import org.veridger.database.repository.TestPlanRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestWaiverRepository;
+import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.rule.TestTally;
@@ -53,9 +56,104 @@ public class TestStandings {
         return plans.head(project, milestoneId).map(h -> of(h, since)).orElseGet(Map::of);
     }
 
+    /** One unmet case of the head plan of a milestone: its id, key, display name, and current standing. */
+    public record UnmetCase(String caseId, String key, String displayName, TestStanding standing) {
+    }
+
     /** The head revision of the plan of a milestone, if it has a published one. */
     public Optional<String> headRevision(String project, String milestoneId) {
         return plans.head(project, milestoneId).map(TestPlanRepository.Head::headRevId);
+    }
+
+    /**
+     * The standings of only {@code caseIds} in the head revision of a milestone (excluding disabled cases), counting only
+     * results published after {@code since} when non-null. Reads only the rows for {@code caseIds} so large plans never load
+     * every case into memory.
+     */
+    public Map<String, TestStanding> ofScope(String project, String milestoneId, Collection<String> caseIds, Instant since) {
+        if (caseIds == null || caseIds.isEmpty()) {
+            return Map.of();
+        }
+        Optional<TestPlanRepository.Head> found = plans.head(project, milestoneId);
+        if (found.isEmpty() || found.orElseThrow().headRevId() == null) {
+            return Map.of();
+        }
+        TestPlanRepository.Head head = found.orElseThrow();
+        Map<String, TestPlanRepository.Member> members = plans.membersAmong(head.headRevId(), caseIds);
+        List<String> enabled = new ArrayList<>(members.size());
+        for (String caseId : caseIds) {
+            TestPlanRepository.Member m = members.get(caseId);
+            if (m != null && !m.disabled()) {
+                enabled.add(caseId);
+            }
+        }
+        if (enabled.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, TestRunRepository.CaseState> states = runs.countedStatesAmong(head.projectId(), head.milestoneId(),
+                head.headRevId(), head.headSeq(), enabled);
+        if (since != null) {
+            states.values().removeIf(s -> !s.resultAt().isAfter(since));
+        }
+        List<String> flakyPasses = states.values().stream().filter(TestRunRepository.CaseState::flaky)
+                .map(TestRunRepository.CaseState::caseId).toList();
+        Map<String, Integer> window = flakyPasses.isEmpty() ? Map.of()
+                : runs.flakyInWindow(head.projectId(), head.milestoneId(), head.headRevId(), head.headSeq(), flakyPasses,
+                        TestStanding.UNSTABLE_WINDOW);
+        Set<String> waived = waivers.approvedCasesAmong(head.projectId(), head.milestoneId(), head.headRevId(), enabled);
+        Map<String, TestStanding> out = new LinkedHashMap<>(enabled.size());
+        for (String caseId : enabled) {
+            TestRunRepository.CaseState state = states.get(caseId);
+            boolean isWaived = waived.contains(caseId);
+            out.put(caseId, state == null ? TestStanding.of(null, false, 0, isWaived)
+                    : TestStanding.of(state.outcome(), state.flaky(), window.getOrDefault(caseId, 0), isWaived));
+        }
+        return out;
+    }
+
+    /**
+     * Up to {@code limit} unmet cases of the head revision of a milestone, ordered by case id, using keyset queries so
+     * 50,000-case plans never load all rows into memory.
+     */
+    public List<UnmetCase> unmetPreview(String project, String milestoneId, int limit) {
+        if (limit <= 0) {
+            return List.of();
+        }
+        Optional<TestPlanRepository.Head> found = plans.head(project, milestoneId);
+        if (found.isEmpty() || found.orElseThrow().headRevId() == null) {
+            return List.of();
+        }
+        TestPlanRepository.Head head = found.orElseThrow();
+        List<UnmetCase> out = new ArrayList<>(limit);
+        String after = "";
+        int batch = Math.max(limit, 25);
+        while (out.size() < limit) {
+            List<TestPlanRepository.UnmetCandidate> candidates = plans.unmetCandidatesPage(project, milestoneId,
+                    head.headRevId(), head.headSeq(), after, batch);
+            if (candidates.isEmpty()) {
+                break;
+            }
+            List<String> flakyIds = candidates.stream()
+                    .filter(c -> c.outcome() == TestOutcome.PASS && c.flaky())
+                    .map(TestPlanRepository.UnmetCandidate::caseId).toList();
+            Map<String, Integer> window = flakyIds.isEmpty() ? Map.of()
+                    : runs.flakyInWindow(project, milestoneId, head.headRevId(), head.headSeq(), flakyIds,
+                            TestStanding.UNSTABLE_WINDOW);
+            for (TestPlanRepository.UnmetCandidate c : candidates) {
+                TestStanding standing = TestStanding.of(c.outcome(), c.flaky(), window.getOrDefault(c.caseId(), 0), false);
+                if (!standing.satisfied()) {
+                    out.add(new UnmetCase(c.caseId(), c.caseKey(), c.displayName(), standing));
+                    if (out.size() == limit) {
+                        break;
+                    }
+                }
+            }
+            if (candidates.size() < batch) {
+                break;
+            }
+            after = candidates.getLast().caseId();
+        }
+        return List.copyOf(out);
     }
 
     private Map<String, TestStanding> of(TestPlanRepository.Head head, Instant since) {

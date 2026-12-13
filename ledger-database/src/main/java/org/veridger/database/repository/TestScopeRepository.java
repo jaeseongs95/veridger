@@ -44,10 +44,12 @@ public class TestScopeRepository {
 
     private final JdbcClient jdbc;
     private final JdbcTemplate batchJdbc;
+    private final SqlBuilder sqlBuilder;
 
-    public TestScopeRepository(JdbcClient jdbc, JdbcTemplate batchJdbc) {
+    public TestScopeRepository(JdbcClient jdbc, JdbcTemplate batchJdbc, SqlBuilder sqlBuilder) {
         this.jdbc = jdbc;
         this.batchJdbc = batchJdbc;
+        this.sqlBuilder = sqlBuilder;
     }
 
     // ---- selectors
@@ -98,6 +100,28 @@ public class TestScopeRepository {
         return new LinkedHashSet<>(jdbc.sql("SELECT case_id FROM test_scope_member WHERE owner_entity = :entity "
                 + "AND owner_id = :id ORDER BY case_id")
                 .param("entity", owner.entity()).param("id", owner.id()).query(String.class).list());
+    }
+
+    /** How many cases are in the scope of an owner. */
+    public int memberCount(Owner owner) {
+        return jdbc.sql("SELECT COUNT(*) FROM test_scope_member WHERE owner_entity = :entity AND owner_id = :id")
+                .param("entity", owner.entity()).param("id", owner.id()).query(Integer.class).single();
+    }
+
+    /** Keyset page of case ids in the scope of an owner after {@code afterCaseId}, at most {@code limit}. */
+    public List<String> memberPage(Owner owner, String afterCaseId, int limit) {
+        return jdbc.sql(sqlBuilder.applyLimit("SELECT case_id FROM test_scope_member WHERE owner_entity = :entity "
+                + "AND owner_id = :id AND case_id > :after ORDER BY case_id", ":row_count"))
+                .param("entity", owner.entity()).param("id", owner.id()).param("after", afterCaseId)
+                .param("row_count", limit).query(String.class).list();
+    }
+
+    /** Issues and tasks whose current test scope includes {@code caseId}, ordered by entity and id. */
+    public List<Owner> ownersOfCase(String project, String caseId, int limit) {
+        return jdbc.sql(sqlBuilder.applyLimit("SELECT DISTINCT owner_entity, owner_id FROM test_scope_member "
+                + "WHERE project_id = :project AND case_id = :case ORDER BY owner_entity, owner_id", ":row_count"))
+                .param("project", project).param("case", caseId).param("row_count", limit)
+                .query((rs, n) -> new Owner(rs.getString(1), rs.getString(2))).list();
     }
 
     /** The cases of the scopes of the owners in a milestone, by owner. */

@@ -450,7 +450,11 @@ class AdminServicesBranchTest {
         // MilestoneScreens.changeStatus recovery tab normalization (null, blank, ALL, CLOSED, invalid) & no-op result
         ChoiceLists choiceLists = mock(ChoiceLists.class);
         when(choiceLists.project("p1")).thenReturn(new ChoiceLists.ProjectChoice(List.of(), "p1"));
-        MilestoneScreens msScreens = new MilestoneScreens(choiceLists, service);
+        MilestoneScreens msScreens = new MilestoneScreens(choiceLists, service,
+                mock(ProjectAttributeService.class),
+                mock(org.veridger.database.repository.TestPlanRepository.class),
+                mock(org.veridger.database.repository.TestRunRepository.class),
+                mock(org.veridger.application.tests.TestStandings.class));
         java.util.List<String> recoveredTabs = new java.util.ArrayList<>();
         FailurePage<PageModel> captureTab = supplier -> recoveredTabs.add((String) supplier.get().attributes().get("statusTab"));
         assertThat(msScreens.changeStatus("p1", "mid-1", "ACTIVE", false, null, OWNER, captureTab).unchangedCount())

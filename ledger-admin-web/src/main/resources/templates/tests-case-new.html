@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments :: head(#{tests.cases.add})}"></head>
+<body>
+<th:block th:replace="~{fragments :: header('verifications')}"></th:block>
+<main id="main" class="record-page">
+  <nav class="breadcrumb" th:attr="aria-label=#{tests.cases.title}">
+    <a th:href="@{/tests(project=${choice.selected()})}" th:text="#{tests.cases.back}">Back to test cases</a>
+    <span class="breadcrumb-sep" aria-hidden="true">/</span>
+    <span th:text="#{tests.cases.add}">Add manual case</span>
+  </nav>
+
+  <div class="page-header">
+    <div class="page-header-text">
+      <h1 th:text="#{tests.cases.add}">Add manual case</h1>
+      <p class="hint" th:text="#{tests.cases.addIntro}">Register a test case directly in the catalog and optionally add it to an active milestone plan.</p>
+    </div>
+  </div>
+
+  <th:block th:replace="~{fragments :: testsNav('cases')}"></th:block>
+
+  <section th:if="${!testsEnabled}" id="tests-disabled-state" class="card empty-state">
+    <h2 class="empty-state-title" th:text="#{tests.disabled.title}">Test cases are turned off for this project</h2>
+    <p class="hint" th:text="#{tests.disabled.body}">Turn on the Test cases attribute in Projects to track test plans, runs, and gates.</p>
+    <a class="button secondary btn-sm" th:href="@{/projects}" th:text="#{tests.disabled.enableLink}">Enable test cases in Projects</a>
+  </section>
+
+  <section th:if="${testsEnabled}" class="card">
+    <form method="post" th:action="@{/tests}" class="form-wide">
+      <div class="form-grid">
+        <div class="form-field">
+          <label for="case-project" th:text="#{common.project}">Project</label>
+          <select id="case-project" name="project" required>
+            <option th:each="p : ${enabledProjects}" th:value="${p.id()}" th:text="${p.displayName()}"
+                    th:selected="${p.id() == caseForm.project()}">p1</option>
+          </select>
+        </div>
+        <div class="form-field">
+          <label for="case-milestone" th:text="#{tests.cases.includeMilestone}">Include in milestone plan (optional)</label>
+          <select id="case-milestone" name="milestoneId">
+            <option value="" th:text="#{tests.cases.catalogOnly}">Catalog only (no milestone plan)</option>
+            <option th:each="m : ${activeMilestones}" th:value="${m.id()}" th:text="${m.name()}"
+                    th:selected="${m.id() == caseForm.milestoneId()}">1.0.0</option>
+          </select>
+          <p class="hint" th:text="#{tests.cases.includeMilestoneHelp}">When selected, publishes a new plan revision adding this case to the milestone.</p>
+        </div>
+        <div class="form-field form-field-full">
+          <label for="case-key" th:text="#{tests.cases.key}">Case key</label>
+          <input id="case-key" name="caseKey" type="text" required maxlength="512" th:value="${caseForm.caseKey()}">
+          <p class="hint" th:text="#{tests.cases.keyHelp}">Normalized stable key unique within the project (no ledger IDs or control characters).</p>
+        </div>
+        <div class="form-field">
+          <label for="case-displayName" th:text="#{tests.cases.displayName}">Display name</label>
+          <input id="case-displayName" name="displayName" type="text" maxlength="500" th:value="${caseForm.displayName()}">
+        </div>
+        <div class="form-field">
+          <label for="case-framework" th:text="#{tests.cases.framework}">Framework</label>
+          <input id="case-framework" name="framework" type="text" maxlength="32" th:value="${caseForm.framework()}">
+        </div>
+        <div class="form-field">
+          <label for="case-sourcePath" th:text="#{tests.cases.sourcePath}">Source path</label>
+          <input id="case-sourcePath" name="sourcePath" type="text" maxlength="1000" th:value="${caseForm.sourcePath()}">
+        </div>
+        <div class="form-field">
+          <label for="case-tags" th:text="#{tests.cases.tags}">Tags</label>
+          <input id="case-tags" name="tags" type="text" maxlength="1000" th:value="${caseForm.tags()}">
+          <p class="hint" th:text="#{tests.cases.tagsHelp}">Comma-separated tags (e.g. smoke, regression).</p>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="submit" th:text="#{tests.cases.addSubmit}">Register case</button>
+        <a class="button secondary" th:href="@{/tests(project=${choice.selected()})}" th:text="#{common.cancel}">Cancel</a>
+      </div>
+    </form>
+  </section>
+</main>
+<th:block th:replace="~{fragments :: footer}"></th:block>
+</body>
+</html>

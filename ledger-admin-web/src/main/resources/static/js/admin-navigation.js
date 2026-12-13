@@ -5,10 +5,12 @@
 
   const navLinks = [...document.querySelectorAll("#sidebar .sidebar-nav a[href]")];
   const base = new URL(document.querySelector("#sidebar .brand-link").href);
-  const detailPaths = ["specs/detail", "tasks/detail", "criteria/detail", "codes"];
+  const detailPaths = ["specs/detail", "tasks/detail", "criteria/detail", "codes",
+    "tests", "tests/new", "tests/plans", "tests/runs"];
   const pages = new Set([...navLinks.map((link) => new URL(link.href).pathname),
     ...detailPaths.map((path) => new URL(path, base).pathname)]);
-  const detailPrefixes = ["issues/", "milestones/", "deliverables/", "adrs/", "verifications/"]
+  const detailPrefixes = ["issues/", "milestones/", "deliverables/", "adrs/", "verifications/",
+    "tests/", "tests/revisions/", "tests/runs/"]
     .map((path) => new URL(path, base).pathname);
   let displayed = new URL(window.location.href);
   let nextEntry = 0;

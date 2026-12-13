@@ -50,6 +50,14 @@ import org.veridger.domain.rule.RelationEnd;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
+import org.veridger.domain.rule.TestOutcome;
+import org.veridger.domain.rule.TestPlanChange;
+import org.veridger.domain.rule.TestPlanState;
+import org.veridger.domain.rule.TestRunSource;
+import org.veridger.domain.rule.TestRunState;
+import org.veridger.domain.rule.TestStanding;
+import org.veridger.domain.rule.TestWaiverKind;
+import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.rule.VerificationGap;
 import org.veridger.domain.rule.VerificationShow;
 import org.veridger.domain.rule.VerificationVerdict;
@@ -192,6 +200,32 @@ class MessagesTest {
         }
         for (SignInMethod method : SignInMethod.values()) {
             names.add("sessions.method." + method);
+        }
+        names.add("tests.caseState.ACTIVE");
+        names.add("tests.caseState.RETIRED");
+        for (TestPlanState state : TestPlanState.values()) {
+            names.add("tests.planState." + state);
+        }
+        for (TestPlanChange change : TestPlanChange.values()) {
+            names.add("tests.change." + change);
+        }
+        for (TestRunState state : TestRunState.values()) {
+            names.add("tests.runState." + state);
+        }
+        for (TestRunSource source : TestRunSource.values()) {
+            names.add("tests.runSource." + source);
+        }
+        for (TestOutcome outcome : TestOutcome.values()) {
+            names.add("tests.outcome." + outcome);
+        }
+        for (TestStanding standing : TestStanding.values()) {
+            names.add("tests.standing." + standing);
+        }
+        for (TestWaiverKind kind : TestWaiverKind.values()) {
+            names.add("tests.waiverKind." + kind);
+        }
+        for (TestWaiverState state : TestWaiverState.values()) {
+            names.add("tests.waiverState." + state);
         }
         List<String> missing = new ArrayList<>();
         for (String file : List.of("admin.properties", "admin_ko.properties")) {

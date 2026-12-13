@@ -6,8 +6,10 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.TestWaiverKind;
 import org.veridger.domain.rule.TestWaiverState;
@@ -32,9 +34,11 @@ public class TestWaiverRepository {
             + "requested_by, requested_at, decided_by, decided_at, decide_reason, version";
 
     private final JdbcClient jdbc;
+    private final SqlBuilder sqlBuilder;
 
-    public TestWaiverRepository(JdbcClient jdbc) {
+    public TestWaiverRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
         this.jdbc = jdbc;
+        this.sqlBuilder = sqlBuilder;
     }
 
     public Optional<Waiver> find(String id) {
@@ -48,6 +52,59 @@ public class TestWaiverRepository {
                 + "AND state IN (:states) ORDER BY case_id, requested_at, id")
                 .param("project", project).param("milestone", milestone)
                 .param("states", states.stream().map(Enum::name).toList()).query(TestWaiverRepository::row).list();
+    }
+
+    /**
+     * Keyset page of waivers of a project (optionally filtered by milestone and state), newest requested first
+     * ({@code requested_at DESC, id DESC}), before {@code (beforeAt, beforeId)} when non-null, at most {@code limit}.
+     */
+    public List<Waiver> waiverPage(String project, String milestone, TestWaiverState state, Instant beforeAt,
+            String beforeId, int limit) {
+        StringBuilder sql = new StringBuilder("SELECT " + COLUMNS + " FROM test_case_waiver WHERE project_id = :project");
+        if (milestone != null) {
+            sql.append(" AND milestone_id = :milestone");
+        }
+        if (state != null) {
+            sql.append(" AND state = :state");
+        }
+        if (beforeAt != null && beforeId != null) {
+            sql.append(" AND (requested_at < :beforeAt OR (requested_at = :beforeAt AND id < :beforeId))");
+        }
+        sql.append(" ORDER BY requested_at DESC, id DESC");
+        var spec = jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count")).param("project", project)
+                .param("row_count", limit);
+        if (milestone != null) {
+            spec = spec.param("milestone", milestone);
+        }
+        if (state != null) {
+            spec = spec.param("state", state.name());
+        }
+        if (beforeAt != null && beforeId != null) {
+            spec = spec.param("beforeAt", UtcTime.toDb(beforeAt)).param("beforeId", beforeId);
+        }
+        return spec.query(TestWaiverRepository::row).list();
+    }
+
+    /** Waivers of one case in a project, newest requested first, at most {@code limit}. */
+    public List<Waiver> ofCase(String project, String caseId, int limit) {
+        return jdbc.sql(sqlBuilder.applyLimit("SELECT " + COLUMNS + " FROM test_case_waiver "
+                + "WHERE project_id = :project AND case_id = :case ORDER BY requested_at DESC, id DESC", ":row_count"))
+                .param("project", project).param("case", caseId).param("row_count", limit)
+                .query(TestWaiverRepository::row).list();
+    }
+
+    /** Case ids among {@code caseIds} that have an APPROVED waiver on {@code planRevId}. */
+    public Set<String> approvedCasesAmong(String project, String milestone, String planRevId,
+            Collection<String> caseIds) {
+        Set<String> out = new HashSet<>();
+        for (List<String> chunk : InLists.chunks(caseIds)) {
+            out.addAll(jdbc.sql("SELECT case_id FROM test_case_waiver WHERE project_id = :project "
+                    + "AND milestone_id = :milestone AND plan_rev_id = :rev AND state = 'APPROVED' "
+                    + "AND case_id IN (:ids)")
+                    .param("project", project).param("milestone", milestone).param("rev", planRevId).param("ids", chunk)
+                    .query(String.class).list());
+        }
+        return out;
     }
 
     /** The waiver of a case of a milestone that is asked or approved, if any (there is at most one). */
