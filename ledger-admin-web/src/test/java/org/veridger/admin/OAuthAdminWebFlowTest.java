@@ -504,6 +504,17 @@ class OAuthAdminWebFlowTest {
                 .contains("id=\"oauth-edit-name-error\"")
                 .doesNotContain("id=\"oauth-client-name-error\"");
 
+        // Missing hidden clientId surfaces in the edit modal top alert banner rather than being silently dropped
+        String invalidEditClientId = owner.perform(owner.form("/oauth/clients/edit", Form.of(
+                        "clientId", "",
+                        "clientName", "Gemini Connector v2",
+                        "redirectUrisText", "https://oauth-redirect.googleusercontent.com/r/*"), csrf))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        assertThat(invalidEditClientId)
+                .contains("id=\"modal-edit-client\"")
+                .contains("data-open-on-load=\"true\"")
+                .contains("alert alert-danger");
+
         // Invalid register modal submission stays scoped to register modal without contaminating edit modal
         String invalidRegister = owner.perform(owner.form("/oauth/clients", Form.of(
                         "clientName", "Bad Register",

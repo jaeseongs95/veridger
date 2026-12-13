@@ -32,7 +32,7 @@ class UpdatePageScriptTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     @Test
-    @DisplayName("#modal-apply-update unlocks submit and close controls when the SPA POST fetch fails")
+    @DisplayName("#modal-apply-update blocks ESC/backdrop/close while submitting and unlocks cleanly when the SPA POST fetch fails")
     void applyModalUnlocksAfterSpaFetchFailure(@TempDir Path dir) throws Exception {
         String html = """
                 <!DOCTYPE html>
@@ -46,7 +46,7 @@ class UpdatePageScriptTest {
                 <div id="navigation-status" data-loading="Loading..." data-write-failed="Request failed. Please retry." hidden></div>
                 <main id="main">
                   <button type="button" id="open-update" data-modal-open="modal-apply-update">Update now</button>
-                  <dialog id="modal-apply-update">
+                  <dialog id="modal-apply-update" class="modal-dialog">
                     <button type="button" id="close-x" data-modal-close>X</button>
                     <p class="alert alert-info" data-update-modal-status role="status" hidden></p>
                     <form id="apply-update-form" method="post" action="updates/apply"
@@ -67,7 +67,7 @@ class UpdatePageScriptTest {
                 """;
         String before = """
                 "use strict";
-                window.upd = { errors: [] };
+                window.upd = { errors: [], rejectFetch: null };
                 window.addEventListener("error", (e) => window.upd.errors.push(String(e.message)));
                 window.addEventListener("unhandledrejection", (e) => window.upd.errors.push(String(e.reason)));
                 window.addEventListener("submit", (e) => {
@@ -76,7 +76,7 @@ class UpdatePageScriptTest {
                     window.upd.errors.push("unintercepted native submit");
                   }
                 });
-                window.fetch = () => Promise.reject(new TypeError("offline"));
+                window.fetch = () => new Promise((_, reject) => { window.upd.rejectFetch = reject; });
                 """;
         String scenario = """
                 "use strict";
@@ -92,13 +92,27 @@ class UpdatePageScriptTest {
                   form.requestSubmit(submitBtn);
                   const duringSubmitDisabled = submitBtn.disabled;
                   const duringCancelDisabled = cancelBtn.disabled;
+
+                  // While submitting, ESC (cancel) and backdrop click must be blocked so the lock cannot be bypassed
+                  const cancelEvent = new Event("cancel", { cancelable: true });
+                  dialog.dispatchEvent(cancelEvent);
+                  const escBlocked = cancelEvent.defaultPrevented;
+                  dialog.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: -10, clientY: -10 }));
+                  const openAfterBackdropDuringSubmit = dialog.open;
+
+                  window.upd.rejectFetch(new TypeError("offline"));
                   for (let tries = 0; tries < 50 && !form.querySelector("[data-spa-write-error]"); tries++) {
                     await new Promise((r) => setTimeout(r, 10));
                   }
+                  const cancelAfterError = new Event("cancel", { cancelable: true });
+                  dialog.dispatchEvent(cancelAfterError);
                   const afterError = {
                     errors: window.upd.errors,
                     duringSubmitDisabled,
                     duringCancelDisabled,
+                    escBlocked,
+                    openAfterBackdropDuringSubmit,
+                    escAllowedAfterError: !cancelAfterError.defaultPrevented,
                     afterSubmitDisabled: submitBtn.disabled,
                     afterSubmitText: submitBtn.textContent.trim(),
                     afterCancelDisabled: cancelBtn.disabled,
@@ -119,6 +133,9 @@ class UpdatePageScriptTest {
         assertThat(result.get("errors").size()).as("%s", result.get("errors")).isZero();
         assertThat(result.get("duringSubmitDisabled").asBoolean()).isTrue();
         assertThat(result.get("duringCancelDisabled").asBoolean()).isTrue();
+        assertThat(result.get("escBlocked").asBoolean()).isTrue();
+        assertThat(result.get("openAfterBackdropDuringSubmit").asBoolean()).isTrue();
+        assertThat(result.get("escAllowedAfterError").asBoolean()).isTrue();
         assertThat(result.get("afterSubmitDisabled").asBoolean()).isFalse();
         assertThat(result.get("afterSubmitText").asString()).isEqualTo("Verify & update");
         assertThat(result.get("afterCancelDisabled").asBoolean()).isFalse();
@@ -210,6 +227,75 @@ class UpdatePageScriptTest {
         assertThat(result.get("textAfter503").asString()).isEqualTo("Server is restarting...");
         assertThat(result.get("reloaded").asBoolean()).isTrue();
         assertThat(result.get("nextState").asString()).isEqualTo("PENDING");
+    }
+
+    @Test
+    @DisplayName("/updates live polling stops immediately and triggers reload on 401/403 authentication expiry")
+    void livePollingStopsOnUnauthorizedOrForbidden(@TempDir Path dir) throws Exception {
+        for (int statusCode : new int[] {401, 403}) {
+            Path sub = Files.createDirectory(dir.resolve("status-" + statusCode));
+            String html = """
+                    <!DOCTYPE html>
+                    <html lang="en">
+                    <head><meta charset="UTF-8"><title>Updates</title></head>
+                    <body>
+                    <div id="navigation-status" hidden></div>
+                    <main id="main">
+                      <section class="card"
+                               data-update-status-url="updates/status"
+                               data-update-state="STAGING"
+                               data-update-version="15.0.4"
+                               data-update-restarting="Server is restarting...">
+                        <div class="alert alert-info" data-update-progress>
+                          <p>Downloading and verifying...</p>
+                        </div>
+                      </section>
+                    </main>
+                    <pre id="upd-results"></pre>
+                    <script src="js/before.js"></script>
+                    <script src="js/admin-shell.js" defer></script>
+                    <script src="js/admin-ui.js" defer></script>
+                    <script src="js/scenario.js" defer></script>
+                    </body>
+                    </html>
+                    """;
+            String before = """
+                    "use strict";
+                    window.upd = { errors: [], calls: 0, reloaded: false, state: "", status: 0 };
+                    window.addEventListener("error", (e) => window.upd.errors.push(String(e.message)));
+                    window.addEventListener("unhandledrejection", (e) => window.upd.errors.push(String(e.reason)));
+                    const realSetTimeout = window.setTimeout.bind(window);
+                    window.setTimeout = (fn, delay, ...args) => realSetTimeout(fn, delay >= 1000 ? 30 : delay, ...args);
+                    document.addEventListener("veridger:update-reload", (e) => {
+                      e.preventDefault();
+                      window.upd.reloaded = true;
+                      window.upd.state = (e.detail && e.detail.state) || "";
+                      window.upd.status = (e.detail && e.detail.status) || 0;
+                    });
+                    window.fetch = async () => {
+                      window.upd.calls += 1;
+                      return { ok: false, status: %d, redirected: false, json: async () => ({}) };
+                    };
+                    """.formatted(statusCode);
+            String scenario = """
+                    "use strict";
+                    (async () => {
+                      for (let tries = 0; tries < 50 && !window.upd.reloaded; tries++) {
+                        await new Promise((r) => setTimeout(r, 20));
+                      }
+                      // Wait past multiple accelerated poll intervals to verify polling truly stopped
+                      await new Promise((r) => setTimeout(r, 150));
+                      document.getElementById("upd-results").textContent = JSON.stringify(window.upd);
+                    })();
+                    """;
+
+            JsonNode result = runBrowserScenario(sub, html, before, scenario);
+            assertThat(result.get("errors").size()).as("status %d: %s", statusCode, result.get("errors")).isZero();
+            assertThat(result.get("reloaded").asBoolean()).as("status %d triggered reload", statusCode).isTrue();
+            assertThat(result.get("state").asString()).isEqualTo("UNAUTHORIZED");
+            assertThat(result.get("status").asInt()).isEqualTo(statusCode);
+            assertThat(result.get("calls").asInt()).as("status %d stopped after first poll", statusCode).isEqualTo(1);
+        }
     }
 
     private static JsonNode runBrowserScenario(Path dir, String html, String beforeJs, String scenarioJs) throws Exception {
