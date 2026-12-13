@@ -50,26 +50,26 @@
     </div>
   </section>
 
-  <nav class="oauth-sections" th:attr="aria-label=#{oauth.sections}">
-    <a class="oauth-section-pill" th:href="${tabHrefs.get('all')}"
-       th:attr="aria-current=${activeTab == null} ? 'page'" th:text="#{oauth.tab.all}">All</a>
-    <a class="oauth-section-pill" th:href="${tabHrefs.get('status')}"
-       th:attr="aria-current=${activeTab == 'status'} ? 'page'" th:text="#{oauth.tab.status}">Status</a>
-    <a class="oauth-section-pill" th:href="${tabHrefs.get('clients')}"
-       th:attr="aria-current=${activeTab == 'clients'} ? 'page'" th:text="#{oauth.sections.clients(${clientTotal})}">Clients (0)</a>
-    <a class="oauth-section-pill" th:href="${tabHrefs.get('connections')}"
-       th:attr="aria-current=${activeTab == 'connections'} ? 'page'" th:text="#{oauth.sections.connections(${familyTotal})}">Connections (0)</a>
-    <a class="oauth-section-pill" th:href="${tabHrefs.get('keys')}"
-       th:attr="aria-current=${activeTab == 'keys'} ? 'page'" th:text="#{oauth.tab.keys(${#lists.size(signingKeys)})}">Signing keys (0)</a>
-    <a class="oauth-section-pill" th:href="${tabHrefs.get('settings')}"
-       th:attr="aria-current=${activeTab == 'settings'} ? 'page'" th:text="#{oauth.tab.settings}">Settings</a>
-    <a class="oauth-section-pill" th:href="${tabHrefs.get('ci')}"
-       th:attr="aria-current=${activeTab == 'ci'} ? 'page'" th:text="#{oauth.tab.ci(${#lists.size(ciTokens) + #lists.size(ciTrustPolicies)})}">CI credentials (0)</a>
-    <a class="oauth-section-pill" th:href="${tabHrefs.get('audit')}"
-       th:attr="aria-current=${activeTab == 'audit'} ? 'page'" th:text="#{oauth.tab.audit}">Audit</a>
+  <nav class="tab-list" th:attr="aria-label=#{oauth.sections}">
+    <a class="tab-btn" th:href="${tabHrefs.get('all')}"
+       th:attr="aria-current=${activeTab == null} ? 'page', aria-selected=${activeTab == null} ? 'true'" th:text="#{oauth.tab.all}">All</a>
+    <a class="tab-btn" th:href="${tabHrefs.get('status')}"
+       th:attr="aria-current=${activeTab == 'status'} ? 'page', aria-selected=${activeTab == 'status'} ? 'true'" th:text="#{oauth.tab.status}">Status</a>
+    <a class="tab-btn" th:href="${tabHrefs.get('clients')}"
+       th:attr="aria-current=${activeTab == 'clients'} ? 'page', aria-selected=${activeTab == 'clients'} ? 'true'" th:text="#{oauth.sections.clients(${clientTotal})}">Clients (0)</a>
+    <a class="tab-btn" th:href="${tabHrefs.get('connections')}"
+       th:attr="aria-current=${activeTab == 'connections'} ? 'page', aria-selected=${activeTab == 'connections'} ? 'true'" th:text="#{oauth.sections.connections(${familyTotal})}">Connections (0)</a>
+    <a class="tab-btn" th:href="${tabHrefs.get('keys')}"
+       th:attr="aria-current=${activeTab == 'keys'} ? 'page', aria-selected=${activeTab == 'keys'} ? 'true'" th:text="#{oauth.tab.keys(${#lists.size(signingKeys)})}">Signing keys (0)</a>
+    <a class="tab-btn" th:href="${tabHrefs.get('settings')}"
+       th:attr="aria-current=${activeTab == 'settings'} ? 'page', aria-selected=${activeTab == 'settings'} ? 'true'" th:text="#{oauth.tab.settings}">Settings</a>
+    <a class="tab-btn" th:href="${tabHrefs.get('ci')}"
+       th:attr="aria-current=${activeTab == 'ci'} ? 'page', aria-selected=${activeTab == 'ci'} ? 'true'" th:text="#{oauth.tab.ci(${#lists.size(ciTokens) + #lists.size(ciTrustPolicies)})}">CI credentials (0)</a>
+    <a class="tab-btn" th:href="${tabHrefs.get('audit')}"
+       th:attr="aria-current=${activeTab == 'audit'} ? 'page', aria-selected=${activeTab == 'audit'} ? 'true'" th:text="#{oauth.tab.audit}">Audit</a>
   </nav>
 
-  <section th:if="${activeTab == null or activeTab == 'clients' or activeTab == 'connections' or activeTab == 'settings' or activeTab == 'ci'}"
+  <section th:if="${activeTab == 'clients' or activeTab == 'connections' or activeTab == 'settings' or activeTab == 'ci'}"
            class="card" aria-labelledby="reauth-heading">
     <div class="card-header">
       <h2 id="reauth-heading" th:text="#{reauth.title}">Sensitive action verification</h2>
@@ -114,19 +114,21 @@
       </span>
     </div>
     <dl class="facts oauth-status-facts">
-      <dt th:text="#{oauth.status.effectiveState}">Effective operational state</dt>
-      <dd>
-        <span class="badge" th:classappend="${effectiveOAuthSetting.opState().name() == 'ON'} ? ' badge-ACTIVE' : ''"
-              th:text="#{${'oauth.opState.' + effectiveOAuthSetting.opState().name()}}">On</span>
-        <span class="muted" th:text="#{oauth.status.storedState(${oauthSetting.opState().name()})}">(DB: ON)</span>
-      </dd>
-      <dt th:text="#{oauth.status.dcrUsage}">Dynamic clients (DCR)</dt>
-      <dd>
-        <span th:text="${effectiveOAuthSetting.dcrEnabled()} ? #{oauth.status.on} : #{oauth.status.off}">Off</span>
-        <span class="muted" th:text="#{oauth.status.dcrCount(${liveDynamicClients}, ${effectiveOAuthSetting.dcrMaxClients()})}">(0 / 100)</span>
-      </dd>
-      <dt th:text="#{oauth.status.pendingConsents}">Pending consents</dt>
-      <dd th:text="#{oauth.status.pendingConsentsCount(${livePendingConsents}, ${maxPendingConsentsGlobal})}">0 / 256</dd>
+      <th:block th:if="${activeTab == 'status'}">
+        <dt th:text="#{oauth.status.effectiveState}">Effective operational state</dt>
+        <dd>
+          <span class="badge" th:classappend="${effectiveOAuthSetting.opState().name() == 'ON'} ? ' badge-ACTIVE' : ''"
+                th:text="#{${'oauth.opState.' + effectiveOAuthSetting.opState().name()}}">On</span>
+          <span class="muted" th:text="#{oauth.status.storedState(${oauthSetting.opState().name()})}">(DB: ON)</span>
+        </dd>
+        <dt th:text="#{oauth.status.dcrUsage}">Dynamic clients (DCR)</dt>
+        <dd>
+          <span th:text="${effectiveOAuthSetting.dcrEnabled()} ? #{oauth.status.on} : #{oauth.status.off}">Off</span>
+          <span class="muted" th:text="#{oauth.status.dcrCount(${liveDynamicClients}, ${effectiveOAuthSetting.dcrMaxClients()})}">(0 / 100)</span>
+        </dd>
+        <dt th:text="#{oauth.status.pendingConsents}">Pending consents</dt>
+        <dd th:text="#{oauth.status.pendingConsentsCount(${livePendingConsents}, ${maxPendingConsentsGlobal})}">0 / 256</dd>
+      </th:block>
       <dt th:text="#{oauth.resource.label}">Protected MCP resource</dt>
       <dd><code th:text="${mcpResourceUrl}">http://127.0.0.1:8765/mcp</code> <span class="muted">(<code th:text="${resourceSetting}">ledger.admin.oauth.mcp-resource-url</code>)</span></dd>
       <dt th:text="#{oauth.status.mcpServer}">OAuth of the MCP server</dt>
@@ -156,6 +158,11 @@
     </div>
   </section>
 
+  <nav th:if="${activeTab == null}" class="oauth-sections" th:attr="aria-label=#{oauth.sections}">
+    <a class="oauth-section-pill" href="#oauth-clients-heading" th:text="#{oauth.sections.clients(${clientTotal})}">Clients (0)</a>
+    <a class="oauth-section-pill" href="#oauth-families-heading" th:text="#{oauth.sections.connections(${familyTotal})}">Connections (0)</a>
+  </nav>
+
   <!-- Filters for clients / connections -->
   <form th:if="${activeTab == null or activeTab == 'clients' or activeTab == 'connections'}"
         method="get" th:action="@{/oauth}" class="filters oauth-filters" th:attr="aria-label=#{oauth.filter.label}">
@@ -174,15 +181,15 @@
         <option value="all" th:selected="${filter.allConnections()}" th:text="#{oauth.filter.all}">All</option>
       </select>
     </div>
-    <div class="filter-field" th:if="${activeTab == null or activeTab == 'connections'}">
+    <div class="filter-field" th:if="${activeTab == 'connections'}">
       <label for="oauth-filter-client-id" th:text="#{oauth.filter.clientId}">Client ID</label>
       <input id="oauth-filter-client-id" name="clientId" type="text" th:value="${filter.clientId()}" autocomplete="off">
     </div>
-    <div class="filter-field" th:if="${activeTab == null or activeTab == 'connections'}">
+    <div class="filter-field" th:if="${activeTab == 'connections'}">
       <label for="oauth-filter-author-id" th:text="#{oauth.filter.authorId}">Author session</label>
       <input id="oauth-filter-author-id" name="authorId" type="text" th:value="${filter.authorId()}" autocomplete="off">
     </div>
-    <div class="filter-field" th:if="${activeTab == null or activeTab == 'connections'}">
+    <div class="filter-field" th:if="${activeTab == 'connections'}">
       <label for="oauth-filter-project-id" th:text="#{oauth.filter.projectId}">Project grant</label>
       <select id="oauth-filter-project-id" name="projectId">
         <option value="" th:text="#{common.any}">Any</option>
@@ -190,7 +197,7 @@
                 th:selected="${filter.projectId() == p.id()}">Project</option>
       </select>
     </div>
-    <div class="filter-field" th:if="${activeTab == null or activeTab == 'connections'}">
+    <div class="filter-field" th:if="${activeTab == 'connections'}">
       <label for="oauth-filter-refreshed" th:text="#{oauth.filter.refreshed}">Last refreshed</label>
       <select id="oauth-filter-refreshed" name="refreshed">
         <option value="" th:text="#{common.any}">Any</option>
@@ -366,7 +373,7 @@
   </section>
 
   <!-- 4. SIGNING KEYS -->
-  <section th:if="${activeTab == null or activeTab == 'keys'}" class="card" aria-labelledby="oauth-keys-heading">
+  <section th:if="${activeTab == 'keys'}" class="card" aria-labelledby="oauth-keys-heading">
     <div class="card-header">
       <h2 id="oauth-keys-heading" tabindex="-1" th:text="#{oauth.keys.title}">Signing keys</h2>
     </div>
@@ -463,7 +470,7 @@
   </section>
 
   <!-- 5. SETTINGS & TOKEN LIFETIMES -->
-  <section th:if="${activeTab == null or activeTab == 'settings'}" class="card" aria-labelledby="oauth-settings-heading">
+  <section th:if="${activeTab == 'settings'}" class="card" aria-labelledby="oauth-settings-heading">
     <div class="card-header">
       <h2 id="oauth-settings-heading" tabindex="-1" th:text="#{oauth.settings.title}">Runtime settings</h2>
       <span class="badge" th:text="#{oauth.settings.ceilingBadge}">Narrowing only (local.yaml ceiling)</span>
@@ -567,7 +574,7 @@
   </section>
 
   <!-- 6. CI CREDENTIALS (ALL PROJECTS) -->
-  <section th:if="${activeTab == null or activeTab == 'ci'}" class="card" aria-labelledby="oauth-ci-heading">
+  <section th:if="${activeTab == 'ci'}" class="card" aria-labelledby="oauth-ci-heading">
     <div class="card-header">
       <h2 id="oauth-ci-heading" tabindex="-1" th:text="#{oauth.ci.title}">CI upload credentials</h2>
     </div>
@@ -687,7 +694,7 @@
   </section>
 
   <!-- 7. AUDIT -->
-  <section th:if="${activeTab == null or activeTab == 'audit'}" class="card" aria-labelledby="oauth-audit-heading">
+  <section th:if="${activeTab == 'audit'}" class="card" aria-labelledby="oauth-audit-heading">
     <div class="card-header">
       <h2 id="oauth-audit-heading" tabindex="-1" th:text="#{oauth.audit.title}">OAuth &amp; CI audit trail</h2>
     </div>
