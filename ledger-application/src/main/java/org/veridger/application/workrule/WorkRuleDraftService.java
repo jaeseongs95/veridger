@@ -12,8 +12,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.OwnerAuditWriter;
@@ -74,8 +72,6 @@ import org.veridger.domain.workrule.WorkRuleText;
 @Transactional
 public class WorkRuleDraftService {
 
-    private static final Pattern LIST_ITEM = Pattern.compile("^\\s*(?:[-*]|\\d+\\.)\\s+(.+)$");
-    private static final Pattern HEADING = Pattern.compile("^#+\\s+(.+)$");
     private static final String DEFAULT_IMPORT_KIND = "PROCESS";
 
     private final WorkRuleReadRepository read;
@@ -465,17 +461,13 @@ public class WorkRuleDraftService {
         String currentKind = resolveDefaultKind(kindCatalog);
         List<ParsedImportItem> out = new ArrayList<>();
         for (String line : text.split("\n")) {
-            Matcher heading = HEADING.matcher(line.trim());
-            if (heading.matches()) {
-                currentKind = matchKindFromHeading(heading.group(1), kindCatalog, currentKind);
+            String heading = parseHeading(line.strip());
+            if (heading != null) {
+                currentKind = matchKindFromHeading(heading, kindCatalog, currentKind);
                 continue;
             }
-            Matcher list = LIST_ITEM.matcher(line);
-            if (list.matches()) {
-                String rawItem = list.group(1).trim();
-                if (rawItem.isEmpty()) {
-                    continue;
-                }
+            String rawItem = parseListItem(line);
+            if (rawItem != null) {
                 WorkRuleLevel level = detectLevel(rawItem);
                 String body = trimCodePoints(rawItem, WorkRuleText.MAX_BODY);
                 String title = trimCodePoints(rawItem, WorkRuleText.MAX_TITLE);
@@ -484,6 +476,58 @@ public class WorkRuleDraftService {
             }
         }
         return out;
+    }
+
+    private static String parseHeading(String trimmed) {
+        int len = trimmed.length();
+        int i = 0;
+        while (i < len && trimmed.charAt(i) == '#') {
+            i++;
+        }
+        if (i == 0) {
+            return null;
+        }
+        int wsStart = i;
+        while (i < len && Character.isWhitespace(trimmed.charAt(i))) {
+            i++;
+        }
+        if (i == wsStart) {
+            return null;
+        }
+        return trimmed.substring(i);
+    }
+
+    private static String parseListItem(String line) {
+        int len = line.length();
+        int i = 0;
+        while (i < len && Character.isWhitespace(line.charAt(i))) {
+            i++;
+        }
+        if (i == len) {
+            return null;
+        }
+        char marker = line.charAt(i);
+        if (marker == '-' || marker == '*') {
+            i++;
+        } else if (marker >= '0' && marker <= '9') {
+            while (i < len && line.charAt(i) >= '0' && line.charAt(i) <= '9') {
+                i++;
+            }
+            if (i == len || line.charAt(i) != '.') {
+                return null;
+            }
+            i++;
+        } else {
+            return null;
+        }
+        int wsStart = i;
+        while (i < len && Character.isWhitespace(line.charAt(i))) {
+            i++;
+        }
+        if (i == wsStart || i == len) {
+            return null;
+        }
+        return line.substring(i).strip();
     }
 
     private static String trimCodePoints(String text, int max) {
