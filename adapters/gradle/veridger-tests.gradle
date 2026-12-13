@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Gradle project script wrapper for the Veridger JUnit 5 test client adapter.
+// Apply in a Java/JUnit 5 Gradle project:
+//   apply from: 'path/to/adapters/gradle/veridger-tests.gradle'
+//
+// Produces Veridger test manifest v1 (NDJSON) and result files locally with zero network calls.
+
+class VeridgerTestsExtension {
+    boolean enabled = true
+    String adapterJar = null
+    String outputDir = null
+    String manifestFile = 'manifest.ndjson'
+    String resultsFile = 'results.ndjson'
+    String framework = 'junit5'
+    String sourceRoots = null
+}
+
+def veridgerExt = extensions.create('veridgerTests', VeridgerTestsExtension)
+
+afterEvaluate {
+    if (!veridgerExt.enabled) {
+        return
+    }
+    def adapterPath = veridgerExt.adapterJar ?: findProperty('veridger.adapter.jar')?.toString()?.trim()
+    if (adapterPath) {
+        dependencies.add('testRuntimeOnly', files(file(adapterPath)))
+    }
+    def baseOut = veridgerExt.outputDir
+            ? file(veridgerExt.outputDir)
+            : layout.buildDirectory.dir('veridger').get().asFile
+    def manifestTarget = new File(baseOut, veridgerExt.manifestFile)
+    def resultsTarget = new File(baseOut, veridgerExt.resultsFile)
+    def rootPath = rootProject.projectDir.absolutePath
+
+    tasks.withType(Test).configureEach { testTask ->
+        testTask.systemProperty('veridger.manifest.out', manifestTarget.absolutePath)
+        testTask.systemProperty('veridger.results.out', resultsTarget.absolutePath)
+        testTask.systemProperty('veridger.project.root', rootPath)
+        testTask.systemProperty('veridger.framework', veridgerExt.framework)
+        testTask.systemProperty('veridger.tool.name', 'veridger-gradle-adapter')
+        if (veridgerExt.sourceRoots) {
+            testTask.systemProperty('veridger.source.roots', veridgerExt.sourceRoots)
+        }
+    }
+
+    tasks.register('veridgerDiscoverTests', JavaExec) { discoverTask ->
+        discoverTask.group = 'verification'
+        discoverTask.description = 'Discovers JUnit 5 tests without running them and writes a Veridger manifest v1 NDJSON file.'
+        discoverTask.dependsOn(tasks.named('testClasses'))
+        discoverTask.mainClass.set('org.veridger.adapter.junit5.VeridgerJUnitDiscovery')
+        def testSourceSet = sourceSets.named('test').get()
+        discoverTask.classpath = testSourceSet.runtimeClasspath
+        def cliArgs = [
+            "--out=${manifestTarget.absolutePath}",
+            "--root=${rootPath}",
+            "--framework=${veridgerExt.framework}",
+            "--tool=veridger-gradle-discovery"
+        ]
+        if (veridgerExt.sourceRoots) {
+            cliArgs.add("--source-roots=${veridgerExt.sourceRoots}")
+        }
+        testSourceSet.output.classesDirs.files.each { dir ->
+            cliArgs.add("--classpath-root=${dir.absolutePath}")
+        }
+        discoverTask.args(cliArgs)
+    }
+
+    tasks.register('veridgerMergeTestResults', JavaExec) { mergeTask ->
+        mergeTask.group = 'verification'
+        mergeTask.description = 'Merges multiple Veridger results v1 NDJSON files into a single folded results file.'
+        mergeTask.mainClass.set('org.veridger.adapter.junit5.VeridgerNdjsonMerger')
+        mergeTask.classpath = sourceSets.named('test').get().runtimeClasspath
+        def inputsProp = findProperty('veridger.merge.inputs')?.toString()?.trim()
+        def modeProp = findProperty('veridger.merge.mode')?.toString()?.trim() ?: 'results'
+        def targetOut = modeProp == 'manifest' ? manifestTarget : resultsTarget
+        def cliArgs = [
+            "--mode=${modeProp}",
+            "--out=${targetOut.absolutePath}",
+            "--tool=veridger-gradle-adapter"
+        ]
+        if (inputsProp) {
+            inputsProp.split(',').each { item ->
+                def trimmed = item.trim()
+                if (!trimmed.isEmpty()) {
+                    cliArgs.add(file(trimmed).absolutePath)
+                }
+            }
+        }
+        mergeTask.args(cliArgs)
+    }
+}

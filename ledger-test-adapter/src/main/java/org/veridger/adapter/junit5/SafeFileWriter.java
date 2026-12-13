@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.adapter.junit5;
+
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Cross-platform safe NDJSON file writer. Rejects UNC/mixed-slash UNC paths, Windows device prefixes and reserved
+ * device names, and symbolic links or NTFS junctions (via {@link LinkOption#NOFOLLOW_LINKS}) on both target and
+ * ancestor directories before atomically replacing the target file.
+ */
+final class SafeFileWriter {
+
+    private static final Set<String> RESERVED_WINDOWS_NAMES = Set.of(
+            "CON", "PRN", "AUX", "NUL",
+            "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+            "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9");
+
+    private SafeFileWriter() {
+    }
+
+    /** Validates {@code rawPath} against UNC, device, reserved-name, and link-traversal hazards. */
+    static Path validateOutputPath(String rawPath) throws IOException {
+        if (rawPath == null || rawPath.isBlank()) {
+            throw new IOException("output path must not be blank");
+        }
+        String raw = rawPath.strip();
+        if (raw.indexOf('\0') >= 0) {
+            throw new IOException("output path must not contain NUL character");
+        }
+        if (isUncOrDevicePath(raw)) {
+            throw new IOException("UNC and device output paths are not permitted");
+        }
+        if (isDriveRelativePath(raw)) {
+            throw new IOException("drive-relative output paths are not permitted");
+        }
+        Path path;
+        try {
+            path = Path.of(raw).toAbsolutePath().normalize();
+        } catch (InvalidPathException invalid) {
+            throw new IOException("invalid output path", invalid);
+        }
+        Path root = path.getRoot();
+        if (root != null && root.toString().startsWith("\\\\")) {
+            throw new IOException("UNC root output paths are not permitted");
+        }
+        for (Path segment : path) {
+            String name = segment.toString();
+            if (isReservedWindowsName(name)) {
+                throw new IOException("reserved device name in output path: " + name);
+            }
+        }
+        if (path.getParent() == null) {
+            throw new IOException("output path must have a parent directory");
+        }
+        return path;
+    }
+
+    /** Atomically writes UTF-8 NDJSON lines (LF endings, no BOM) to {@code rawPath}. */
+    static Path writeLinesAtomically(String rawPath, List<String> lines) throws IOException {
+        Path target = validateOutputPath(rawPath);
+        Path parent = target.getParent();
+        rejectExistingLinksAlongAncestors(parent);
+        Files.createDirectories(parent);
+        rejectExistingLinksAlongAncestors(parent);
+        rejectSymlinkOrDirectoryTarget(target);
+
+        Path temp = Files.createTempFile(parent, ".veridger-adapter-", ".tmp");
+        try {
+            try (BufferedWriter writer = Files.newBufferedWriter(temp, StandardCharsets.UTF_8)) {
+                for (String line : lines) {
+                    writer.write(line);
+                    writer.write('\n');
+                }
+            }
+            rejectSymlinkOrDirectoryTarget(target);
+            try {
+                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException fallback) {
+                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+            return target;
+        } finally {
+            Files.deleteIfExists(temp);
+        }
+    }
+
+    private static void rejectExistingLinksAlongAncestors(Path directory) throws IOException {
+        Path current = directory.getRoot();
+        for (Path segment : directory) {
+            current = current.resolve(segment);
+            BasicFileAttributes attrs = readNoFollowOrNull(current);
+            if (attrs == null) {
+                continue;
+            }
+            if (attrs.isSymbolicLink() || attrs.isOther()) {
+                throw new IOException("refusing to traverse symlink or reparse point: " + current);
+            }
+            if (!attrs.isDirectory()) {
+                throw new IOException("ancestor is not a directory: " + current);
+            }
+        }
+    }
+
+    private static void rejectSymlinkOrDirectoryTarget(Path target) throws IOException {
+        BasicFileAttributes attrs = readNoFollowOrNull(target);
+        if (attrs == null) {
+            return;
+        }
+        if (attrs.isSymbolicLink() || attrs.isOther()) {
+            throw new IOException("refusing to write through symlink or reparse point: " + target);
+        }
+        if (attrs.isDirectory()) {
+            throw new IOException("output target is a directory: " + target);
+        }
+    }
+
+    /** Calls {@code readAttributes(..., NOFOLLOW_LINKS)} directly without a racy {@code exists} pre-check. */
+    private static BasicFileAttributes readNoFollowOrNull(Path path) throws IOException {
+        try {
+            return Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        } catch (NoSuchFileException missing) {
+            return null;
+        }
+    }
+
+    static boolean isUncOrDevicePath(String raw) {
+        if (raw.length() < 2) {
+            return false;
+        }
+        char c0 = raw.charAt(0);
+        char c1 = raw.charAt(1);
+        return (c0 == '\\' || c0 == '/') && (c1 == '\\' || c1 == '/');
+    }
+
+    static boolean isDriveRelativePath(String raw) {
+        if (raw.length() < 2 || raw.charAt(1) != ':') {
+            return false;
+        }
+        int lower = raw.charAt(0) | 0x20;
+        if (lower < 'a' || lower > 'z') {
+            return false;
+        }
+        return raw.length() == 2 || (raw.charAt(2) != '\\' && raw.charAt(2) != '/');
+    }
+
+    static boolean isReservedWindowsName(String segment) {
+        String trimmed = segment;
+        while (trimmed.endsWith(".") || trimmed.endsWith(" ")) {
+            trimmed = trimmed.substring(0, trimmed.length() - 1);
+        }
+        int dot = trimmed.indexOf('.');
+        String base = dot >= 0 ? trimmed.substring(0, dot) : trimmed;
+        return RESERVED_WINDOWS_NAMES.contains(base.toUpperCase(Locale.ROOT));
+    }
+}

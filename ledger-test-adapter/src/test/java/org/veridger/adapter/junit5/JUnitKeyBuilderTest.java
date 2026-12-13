@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.adapter.junit5;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Set;
+import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.platform.engine.TestDescriptor;
+import org.junit.platform.engine.TestTag;
+import org.junit.platform.engine.UniqueId;
+import org.junit.platform.engine.support.descriptor.AbstractTestDescriptor;
+import org.junit.platform.engine.support.descriptor.ClassSource;
+import org.junit.platform.engine.support.descriptor.FileSource;
+import org.junit.platform.engine.support.descriptor.MethodSource;
+import org.junit.platform.launcher.TestIdentifier;
+
+class JUnitKeyBuilderTest {
+
+    @TempDir
+    Path tmp;
+
+    @Retention(RetentionPolicy.RUNTIME)
+    @interface RetryingTest {
+    }
+
+    static class FixtureClass {
+        @RetryingTest
+        void flakyMethod(String a, int b) {
+            // fixture signature only
+        }
+
+        void normalMethod() {
+            // fixture signature only
+        }
+    }
+
+    @Disabled("class disabled")
+    static class DisabledOuter {
+        class Inner {
+            void innerMethod() {
+                // fixture signature only
+            }
+        }
+    }
+
+    private static final class StubDescriptor extends AbstractTestDescriptor {
+        private final Type type;
+        private final Set<TestTag> tags;
+
+        StubDescriptor(UniqueId id, String displayName, org.junit.platform.engine.TestSource source,
+                Type type, Set<TestTag> tags) {
+            super(id, displayName, source);
+            this.type = type;
+            this.tags = tags;
+        }
+
+        @Override
+        public Type getType() {
+            return type;
+        }
+
+        @Override
+        public Set<TestTag> getTags() {
+            return tags;
+        }
+    }
+
+    @Test
+    @DisplayName("Builds stable keys, names, paths, and disabled flags across MethodSource, ClassSource, FileSource, and UniqueId fallback")
+    void buildsKeysAcrossAllTestSources() throws Exception {
+        Path sourceFile = tmp.resolve("custom-tests/org/veridger/adapter/junit5/JUnitKeyBuilderTest.java");
+        Files.createDirectories(sourceFile.getParent());
+        Files.writeString(sourceFile, "// stub\n");
+
+        JUnitKeyBuilder builder = new JUnitKeyBuilder(tmp, JUnitKeyBuilder.parseSourceRoots("custom-tests, "));
+
+        UniqueId retryId = UniqueId.forEngine("junit-jupiter")
+                .append("class", FixtureClass.class.getName())
+                .append("test-template", "flakyMethod(String, int)")
+                .append("test-template-invocation", "#2");
+        TestIdentifier retryIdent = TestIdentifier.from(new StubDescriptor(
+                retryId, "[2]",
+                MethodSource.from(FixtureClass.class.getName(), "flakyMethod", "java.lang.String, int"),
+                TestDescriptor.Type.TEST, Set.of(TestTag.create("retry"))));
+        assertThat(builder.keyOf(retryIdent))
+                .as("@RetryingTest folds all template invocations onto one base key")
+                .isEqualTo(FixtureClass.class.getName() + ".flakyMethod(String, int)");
+        assertThat(builder.pathOf(retryIdent))
+                .isEqualTo("custom-tests/org/veridger/adapter/junit5/JUnitKeyBuilderTest.java");
+        assertThat(builder.tagsOf(retryIdent, null)).containsExactly("retry");
+
+        UniqueId classId = UniqueId.forEngine("vintage")
+                .append("class", FixtureClass.class.getName())
+                .append("dynamic-container", "#1")
+                .append("dynamic-test", "#3");
+        TestIdentifier classIdent = TestIdentifier.from(new StubDescriptor(
+                classId, "scenario", ClassSource.from(FixtureClass.class),
+                TestDescriptor.Type.TEST, Set.of()));
+        assertThat(builder.keyOf(classIdent)).isEqualTo(FixtureClass.class.getName() + ".scenario[#1/#3]");
+        assertThat(builder.pathOf(classIdent))
+                .isEqualTo("custom-tests/org/veridger/adapter/junit5/JUnitKeyBuilderTest.java");
+
+        TestIdentifier classSameName = TestIdentifier.from(new StubDescriptor(
+                UniqueId.forEngine("vintage").append("class", FixtureClass.class.getName()),
+                FixtureClass.class.getName(), ClassSource.from(FixtureClass.class),
+                TestDescriptor.Type.TEST, Set.of()));
+        assertThat(builder.keyOf(classSameName)).isEqualTo(FixtureClass.class.getName());
+
+        Path specFile = tmp.resolve("specs/checkout.feature");
+        Files.createDirectories(specFile.getParent());
+        Files.writeString(specFile, "Feature: checkout\n");
+        TestIdentifier fileIdent = TestIdentifier.from(new StubDescriptor(
+                UniqueId.forEngine("cucumber").append("feature", "checkout"),
+                "applies coupon", FileSource.from(specFile.toFile()),
+                TestDescriptor.Type.TEST, Set.of()));
+        assertThat(builder.keyOf(fileIdent)).isEqualTo("specs/checkout.feature::applies coupon");
+        assertThat(builder.pathOf(fileIdent)).isEqualTo("specs/checkout.feature");
+
+        TestIdentifier noSourceIdent = TestIdentifier.from(new StubDescriptor(
+                UniqueId.forEngine("custom").append("case", "alpha"),
+                "alpha", null, TestDescriptor.Type.TEST, Set.of()));
+        assertThat(builder.keyOf(noSourceIdent)).isEqualTo("[engine:custom]/[case:alpha]");
+        assertThat(builder.nameOf(noSourceIdent)).isEqualTo("alpha");
+        assertThat(builder.pathOf(noSourceIdent)).isNull();
+
+        TestIdentifier normalMethod = TestIdentifier.from(new StubDescriptor(
+                UniqueId.forEngine("junit-jupiter").append("method", "normalMethod()"),
+                "normalMethod()", MethodSource.from(FixtureClass.class.getName(), "normalMethod"),
+                TestDescriptor.Type.TEST, Set.of()));
+        assertThat(builder.nameOf(normalMethod)).isEqualTo("normalMethod()");
+        assertThat(builder.isDisabledInSource(normalMethod, null)).isFalse();
+
+        TestIdentifier nestedDisabled = TestIdentifier.from(new StubDescriptor(
+                UniqueId.forEngine("junit-jupiter").append("method", "innerMethod"),
+                "innerMethod()", MethodSource.from(DisabledOuter.Inner.class.getName(), "innerMethod"),
+                TestDescriptor.Type.TEST, Set.of()));
+        assertThat(builder.isDisabledInSource(nestedDisabled, null)).isTrue();
+
+        TestIdentifier missingClassMethod = TestIdentifier.from(new StubDescriptor(
+                UniqueId.forEngine("custom").append("method", "gone"),
+                "gone()", MethodSource.from("org.nonexistent.MissingClass", "gone"),
+                TestDescriptor.Type.TEST, Set.of()));
+        assertThat(builder.isDisabledInSource(missingClassMethod, null)).isFalse();
+        assertThat(builder.pathOf(missingClassMethod)).isEqualTo("org/nonexistent/MissingClass.java");
+
+        TestIdentifier missingClassSource = TestIdentifier.from(new StubDescriptor(
+                UniqueId.forEngine("custom").append("class", "org.nonexistent.MissingClass"),
+                "org.nonexistent.MissingClass runs", ClassSource.from("org.nonexistent.MissingClass"),
+                TestDescriptor.Type.TEST, Set.of()));
+        assertThat(builder.keyOf(missingClassSource)).isEqualTo("org.nonexistent.MissingClass");
+        assertThat(builder.isDisabledInSource(missingClassSource, null)).isFalse();
+
+        JUnitKeyBuilder noRootBuilder = new JUnitKeyBuilder(null, null);
+        assertThat(noRootBuilder.pathOf(fileIdent)).isEqualTo("checkout.feature");
+        assertThat(noRootBuilder.pathOf(normalMethod)).endsWith("JUnitKeyBuilderTest.java");
+
+        assertThat(JUnitKeyBuilder.parseSourceRoots(null)).contains("src/test/java");
+        assertThat(JUnitKeyBuilder.parseSourceRoots(" , ")).contains("src/test/java");
+        assertThat(JUnitKeyBuilder.simpleParameterList("java.lang.String, int, com.example.Foo[]"))
+                .isEqualTo("String, int, Foo[]");
+    }
+}
