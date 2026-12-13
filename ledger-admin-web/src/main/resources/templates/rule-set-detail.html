@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments :: head(${ruleSet.setCode() + ' — ' + ruleSet.name()})}"></head>
+<body>
+<th:block th:replace="~{fragments :: header('rule-sets')}"></th:block>
+<main id="main" class="record-page">
+  <nav class="breadcrumb" th:attr="aria-label=#{nav.rule-sets}">
+    <a th:href="@{/rule-sets}" th:text="#{nav.rule-sets}">Shared rule sets</a>
+    <span class="breadcrumb-sep" aria-hidden="true">/</span>
+    <span class="code" th:text="${ruleSet.setCode()}">COMMON</span>
+  </nav>
+
+  <div class="page-header">
+    <div class="page-header-text">
+      <h1 th:text="${ruleSet.name()}">Shared set</h1>
+      <div class="form-actions">
+        <code th:text="${ruleSet.setCode()}">COMMON</code>
+        <span th:class="${ruleSet.state().name() == 'ACTIVE'} ? 'badge badge-ACTIVE' : 'badge badge-INACTIVE'"
+              th:text="#{${'rules.setState.' + ruleSet.state().name()}}">Active</span>
+        <span th:if="${ruleSet.allProjects()}" class="badge badge-PASS" th:text="#{rules.set.allProjects}">All projects</span>
+        <span class="badge" th:text="#{rules.summary.rev(${ruleSet.latestRevNo() != null ? ruleSet.latestRevNo() : 0})}">Rev 0</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shared set settings: Rename, Linked Projects, and All-Projects Global Toggle (with preview + re-auth) -->
+  <section class="card" th:if="${ruleSet.state().name() == 'ACTIVE'}">
+    <details class="disclosure" th:open="${formErrorCode == 'REAUTH_REQUIRED' or formErrorCode == 'REAUTH_INVALID' or formErrorCode == 'RULES_LIMIT'}">
+      <summary th:text="#{rules.sets.settings}">Set settings &amp; global scope</summary>
+
+      <form method="post" th:action="@{/rule-sets/{code}/rename(code=${ruleSet.setCode()})}" class="form-wide">
+        <div class="form-field">
+          <label for="rename-set-name" th:text="#{rules.sets.name}">Set name</label>
+          <input id="rename-set-name" name="name" type="text" required maxlength="200" th:value="${ruleSet.name()}">
+        </div>
+        <button type="submit" class="secondary btn-sm" th:text="#{rules.sets.renameBtn}">Rename set</button>
+      </form>
+
+      <div th:if="${!ruleSet.allProjects()}">
+        <h3 th:text="#{rules.sets.linkedProjectsTitle}">Linked projects</h3>
+        <p th:if="${linkedProjects.isEmpty()}" class="hint" th:text="#{rules.sets.noLinkedProjects}">Not linked to any project yet.</p>
+        <div th:unless="${linkedProjects.isEmpty()}" class="pill-list">
+          <a th:each="pid : ${linkedProjects}" class="button secondary btn-sm"
+             th:href="@{/projects/{id}/rules(id=${pid})}"
+             th:text="${projectNames.getOrDefault(pid, pid)}">Project</a>
+        </div>
+      </div>
+
+      <div th:if="${togglePreview != null}" class="card">
+        <h3 th:text="${ruleSet.allProjects()} ? #{rules.sets.disableGlobalTitle} : #{rules.sets.enableGlobalTitle}">
+          All-projects scope
+        </h3>
+        <dl class="facts">
+          <dt th:text="#{rules.publish.affectedCount}">Affected projects</dt>
+          <dd class="num" th:text="${togglePreview.affectedProjectCount()}">0</dd>
+          <dt th:text="#{rules.publish.byteUsage}">Max canonical bytes</dt>
+          <dd class="num" th:text="${togglePreview.maxObservedBytes()} + ' / 65536 B'">0 / 65536 B</dd>
+        </dl>
+        <p th:if="${togglePreview.limitExceeded()}" class="alert alert-danger" role="alert"
+           th:text="#{rules.publish.limitExceeded(${#strings.listJoin(togglePreview.exceededProjects(), ', ')})}">
+          Limit exceeded on projects.
+        </p>
+
+        <form method="post" th:action="@{/rule-sets/{code}/all-projects(code=${ruleSet.setCode()})}" class="form-wide">
+          <input type="hidden" name="allProjects" th:value="${!ruleSet.allProjects()}">
+          <th:block th:replace="~{rule-fragments :: reauthPanel('toggle', ${reauthMethod}, ${reauthFresh}, ${reauthReturnTo})}"></th:block>
+          <div class="form-field">
+            <label for="toggle-reason" th:text="#{history.reason}">Reason</label>
+            <textarea id="toggle-reason" name="reason" required minlength="10" maxlength="1000" rows="2"></textarea>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="danger"
+                    th:disabled="${togglePreview.limitExceeded()}"
+                    th:text="${ruleSet.allProjects()} ? #{rules.sets.disableGlobalBtn} : #{rules.sets.enableGlobalBtn}">
+              Toggle all-projects scope
+            </button>
+          </div>
+        </form>
+      </div>
+    </details>
+  </section>
+
+  <nav class="version-kinds" th:attr="aria-label=#{rules.tabs.label}">
+    <a class="button secondary" th:href="@{/rule-sets/{code}(code=${ruleSet.setCode()},tab='rules')}"
+       th:attr="aria-current=${activeTab == 'rules'} ? 'page'" th:text="#{rules.tab.rules}">Rules</a>
+    <a class="button secondary" th:href="@{/rule-sets/{code}(code=${ruleSet.setCode()},tab='publish')}"
+       th:attr="aria-current=${activeTab == 'publish'} ? 'page'" th:text="#{rules.tab.publish}">Publish</a>
+    <a class="button secondary" th:href="@{/rule-sets/{code}(code=${ruleSet.setCode()},tab='revisions')}"
+       th:attr="aria-current=${activeTab == 'revisions'} ? 'page'" th:text="#{rules.tab.revisions}">Revisions</a>
+    <a class="button secondary" th:href="@{/rule-sets/{code}(code=${ruleSet.setCode()},tab='proposals')}"
+       th:attr="aria-current=${activeTab == 'proposals'} ? 'page'"
+       th:text="#{rules.tab.proposals(${pendingProposals.size()})}">Proposals</a>
+  </nav>
+
+  <!-- TAB 1: Rules & Drafts -->
+  <th:block th:if="${activeTab == 'rules'}">
+    <th:block th:replace="~{rule-fragments :: ruleFilterForm(@{/rule-sets/{code}(code=${ruleSet.setCode()})}, ${filter}, ${levels}, ${phases}, ${roles}, ${kinds}, @{/rule-sets/{code}(code=${ruleSet.setCode()},tab='rules')})}"></th:block>
+
+    <section class="card">
+      <h2 th:text="#{rules.published.title}">Published rules in this set</h2>
+      <p th:if="${rules.isEmpty()}" class="hint" th:text="#{rules.effective.empty}">No published rules match.</p>
+      <div th:unless="${rules.isEmpty()}" class="deliverable-list">
+        <article th:each="r : ${rules}" class="deliverable-card">
+          <div class="deliverable-card-head">
+            <div class="deliverable-card-badges">
+              <code th:text="${r.ruleId()}">R-1</code>
+              <span class="badge" th:text="|v${r.verNo()}|">v1</span>
+              <span class="badge" th:text="#{${'rules.level.' + r.level().name()}}">MUST</span>
+              <span class="badge" th:text="#{${'rules.role.' + r.role().name()}}">ALL</span>
+              <span class="badge" th:text="${@labels.codeName('WORK_RULE_KIND', r.kindCode())}">PROCESS</span>
+            </div>
+            <div class="deliverable-card-meta">
+              <span th:each="ph : ${r.phases()}" class="badge" th:text="#{${'rules.phase.' + ph.name()}}">GENERAL</span>
+            </div>
+          </div>
+          <h3 th:text="${r.title()}">Rule title</h3>
+          <p class="prewrap" th:text="${r.body()}">Rule body</p>
+          <th:block th:if="${ruleSet.state().name() == 'ACTIVE'}">
+            <th:block th:replace="~{rule-fragments :: ruleOwnerControls(${r}, @{/rule-sets/{code}/drafts(code=${ruleSet.setCode()})}, ${levels}, ${phases}, ${roles}, ${kinds})}"></th:block>
+          </th:block>
+        </article>
+      </div>
+    </section>
+
+    <th:block th:if="${ruleSet.state().name() == 'ACTIVE'}">
+      <th:block th:replace="~{rule-fragments :: addDraftCard(@{/rule-sets/{code}/drafts(code=${ruleSet.setCode()})}, ${draftForm}, ${levels}, ${phases}, ${roles}, ${kinds})}"></th:block>
+      <th:block th:replace="~{rule-fragments :: draftsCard(${drafts}, @{/rule-sets/{code}/drafts/delete(code=${ruleSet.setCode()})}, @{/rule-sets/{code}(code=${ruleSet.setCode()},tab='publish')})}"></th:block>
+    </th:block>
+  </th:block>
+
+  <!-- TAB 2: Publish (requires re-auth when allProjects=true) -->
+  <th:block th:if="${activeTab == 'publish'}">
+    <th:block th:replace="~{rule-fragments :: publishPanel(${preview}, @{/rule-sets/{code}/publish(code=${ruleSet.setCode()})}, false, ${ruleSet.allProjects()}, ${reauthMethod}, ${reauthFresh}, ${reauthReturnTo}, ${publishReason})}"></th:block>
+  </th:block>
+
+  <!-- TAB 3: Revisions -->
+  <th:block th:if="${activeTab == 'revisions'}">
+    <th:block th:replace="~{rule-fragments :: revisionsPanel(${revisions}, ${fromRev}, ${toRev}, ${revDiff}, ${draftCount}, @{/rule-sets/{code}(code=${ruleSet.setCode()})}, @{/rule-sets/{code}/revert(code=${ruleSet.setCode()})})}"></th:block>
+  </th:block>
+
+  <!-- TAB 4: Proposals -->
+  <th:block th:if="${activeTab == 'proposals'}">
+    <th:block th:replace="~{rule-fragments :: proposalsPanel(${pendingProposals}, ${decidedProposals}, '/rule-sets/' + ${ruleSet.setCode()} + '/proposals')}"></th:block>
+  </th:block>
+</main>
+<th:block th:replace="~{fragments :: footer}"></th:block>
+</body>
+</html>

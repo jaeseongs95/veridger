@@ -9,6 +9,10 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.application.admin.GrantService.SyncResult;
 import org.veridger.application.admin.MilestoneService.BulkStatusResult;
 import org.veridger.application.attachment.AttachmentLocations.Change;
+import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
+import org.veridger.application.workrule.WorkRuleModels.MissingRule;
+import org.veridger.application.workrule.WorkRuleModels.PublishResult;
+import org.veridger.application.workrule.WorkRuleModels.RevertResult;
 import org.veridger.domain.rule.MilestoneStatus;
 
 /**
@@ -67,6 +71,42 @@ final class FlashKeys {
             }
         }
         return MilestoneStatus.ACTIVE.name();
+    }
+
+    static FlashMessage rulePublished(PublishResult result) {
+        String affectedSummary = result.affectedProjects().stream()
+                .map(p -> p.projectId() + " (rev " + p.rulesRev() + ")")
+                .reduce((a, b) -> a + ", " + b)
+                .orElse("0");
+        return new FlashMessage("rules.flash.published",
+                List.of(result.setCode(), result.setRevNo(), result.affectedProjects().size(), affectedSummary));
+    }
+
+    static FlashMessage ruleReverted(RevertResult result) {
+        return new FlashMessage("rules.flash.reverted",
+                List.of(result.targetRevNo(), result.deletedDrafts(), result.createdDrafts()));
+    }
+
+    static FlashMessage ruleAllProjectsToggled(boolean enabled, List<AffectedProjectRev> affected) {
+        String affectedSummary = affected.stream()
+                .map(p -> p.projectId() + " (rev " + p.rulesRev() + ")")
+                .reduce((a, b) -> a + ", " + b)
+                .orElse("0");
+        return new FlashMessage(enabled ? "rules.flash.allProjectsOn" : "rules.flash.allProjectsOff",
+                List.of(affected.size(), affectedSummary));
+    }
+
+    /** Records status-changed flash plus a non-blocking warning flash when owner completion bypassed CHECK rules. */
+    static void afterOwnerStatusChange(RedirectAttributes flash, List<MissingRule> unchecked) {
+        flash.addFlashAttribute("flashKey", "status.changed");
+        if (unchecked != null && !unchecked.isEmpty()) {
+            String summary = unchecked.stream()
+                    .map(m -> m.ruleId() + " v" + m.verNo() + " (" + m.title() + ")")
+                    .reduce((a, b) -> a + ", " + b)
+                    .orElse("");
+            flash.addFlashAttribute("flashWarningKey", "status.rulesUncheckedWarning");
+            flash.addFlashAttribute("flashWarningArgs", new Object[] {unchecked.size(), summary});
+        }
     }
 
     /** What a synchronization of the scopes of a session did: nothing, or something. */

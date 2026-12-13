@@ -90,6 +90,10 @@
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
             <span th:text="#{nav.projects}">Projects</span>
           </a></li>
+          <li><a th:href="@{/rule-sets}" th:attr="aria-current=${active == 'rule-sets'} ? 'page'">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"></path><rect x="9" y="3" width="6" height="4" rx="1"></rect><path d="M9 12h6"></path><path d="M9 16h4"></path></svg>
+            <span th:text="#{nav.rule-sets}">Rule sets</span>
+          </a></li>
           <li><a th:href="@{/grants}" th:attr="aria-current=${active == 'grants'} ? 'page'">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
             <span th:text="#{nav.grants}">Grants</span>
@@ -176,6 +180,8 @@
     <p th:if="${@ui.setup() and active != 'login' and active != 'oauth-entry' and active != 'oauth-flow' and active != 'public'}" class="alert alert-warning notice" role="status" th:text="#{setup.notice}">Setup mode.</p>
     <p th:if="${flashKey != null}" class="alert alert-success" role="status"
        th:text="${flashArgs != null} ? ${#messages.msgWithParams(flashKey, flashArgs)} : #{${flashKey}}">Saved.</p>
+    <p th:if="${flashWarningKey != null}" class="alert alert-warning" role="status"
+       th:text="${flashWarningArgs != null} ? ${#messages.msgWithParams(flashWarningKey, flashWarningArgs)} : #{${flashWarningKey}}">Warning.</p>
     <div th:if="${formErrorDetail != null}" class="alert alert-danger" role="alert">
       <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
       <p th:text="${formErrorDetail}">Validation failed.</p>
@@ -362,6 +368,13 @@
         <option th:each="c : ${f.codes()}" th:value="${c.code().value()}" th:text="${c.nameKo()}"
                 th:selected="${values.contains(c.code().value())}">Code</option>
       </select>
+      <div th:if="${name == 'rules_enforce'}" class="alert alert-info" data-rules-enforce-info hidden
+           th:attr="data-min-hook=${minWorkRuleHookVersion ?: '15.4.0'},data-msg-pattern=#{projects.rulesEnforce.info('{0}', '{1}')}">
+        <p data-rules-enforce-summary th:text="#{projects.rulesEnforce.info(${minWorkRuleHookVersion ?: '15.4.0'}, 0)}">Minimum hook 15.4.0.</p>
+        <p class="hint" data-rules-check-guard hidden th:text="#{projects.rulesEnforce.checkRequiresVerify}">
+          CHECK mode requires verification records to be enabled on this project.
+        </p>
+      </div>
     </th:block>
     <th:block th:if="${f.control() == 'flag'}">
       <label th:for="${fieldId}" th:text="${f.def().nameKo()}">Flag</label>

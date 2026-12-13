@@ -68,6 +68,24 @@
     </div>
   </section>
 
+  <section th:if="${beforeReleaseRules != null and !beforeReleaseRules.isEmpty()}" class="card">
+    <div class="card-header">
+      <h2 th:text="#{rules.beforeRelease.title}">Pre-release work-rule checklist</h2>
+      <a class="button secondary btn-sm" th:href="@{/projects/{id}/rules(id=${project})}" th:text="#{rules.title}">Work rules</a>
+    </div>
+    <p class="hint" th:text="#{rules.beforeRelease.hint}">Informational checklist of BEFORE_RELEASE rules (does not block closing the milestone).</p>
+    <ul class="version-links">
+      <li th:each="r : ${beforeReleaseRules}">
+        <div>
+          <code th:text="${r.ruleId()}">R-1</code>
+          <span class="badge" th:text="#{${'rules.level.' + r.level().name()}}">MUST</span>
+          <strong th:text="${r.title()}">Rule</strong>
+          <p class="prewrap" th:text="${r.body()}">Body</p>
+        </div>
+      </li>
+    </ul>
+  </section>
+
   <nav class="version-kinds" th:attr="aria-label=#{milestones.items}">
     <a th:each="k : ${kinds}" class="button secondary"
        th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind=${k.token()})}"

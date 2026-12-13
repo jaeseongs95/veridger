@@ -61,7 +61,8 @@ public class Links {
             case CRITERION -> "/criteria/detail";
             case ADR -> "/adrs/{id}";
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK,
-                    ISSUE_CASE, MILESTONE, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE ->
+                    ISSUE_CASE, MILESTONE, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
                 throw new IllegalArgumentException("the attention list has no item of the kind " + entity);
         };
     }
@@ -73,13 +74,13 @@ public class Links {
             return UriComponentsBuilder.fromPath("/verifications/{id}").encode().buildAndExpand(id).toUriString();
         }
         HistoryEntity owner = switch (kind) {
-            case ISSUE, ISSUE_CASE, ISSUE_TASK, ISSUE_SPEC, ISSUE_RELATION -> HistoryEntity.ISSUE;
+            case ISSUE, ISSUE_CASE, ISSUE_TASK, ISSUE_SPEC, ISSUE_RELATION, ISSUE_RULE_LINK -> HistoryEntity.ISSUE;
             case SPEC, SPEC_TASK -> HistoryEntity.SPEC;
             case TASK -> HistoryEntity.TASK;
             case CRITERION, CRITERION_LINK -> HistoryEntity.CRITERION;
             case ADR, ADR_LINK -> HistoryEntity.ADR;
             case DELIVERABLE -> Tokens.find(id.split(":", 2)[0], HistoryEntity.values()).orElse(kind);
-            case MILESTONE, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE -> kind;
+            case MILESTONE, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, RULE, RULE_PROPOSAL, RULE_ACK -> kind;
             case VERIFICATION -> throw new IllegalStateException("handled above");
         };
         if (!hasItemPage(owner.token())) {

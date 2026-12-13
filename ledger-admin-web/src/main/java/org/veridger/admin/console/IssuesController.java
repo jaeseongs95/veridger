@@ -73,10 +73,9 @@ public class IssuesController {
             @RequestParam(required = false) String operationKey,
             @RequestParam(required = false) String verificationWaivedReason, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
-        details.changeIssueStatus(owner, new StatusForm(HistoryEntity.ISSUE, id, version, to, reason, operationKey,
-                verificationWaivedReason),
-                pages.failure(request, "issue"));
-        flash.addFlashAttribute("flashKey", "status.changed");
+        FlashKeys.afterOwnerStatusChange(flash, details.changeIssueStatus(owner,
+                new StatusForm(HistoryEntity.ISSUE, id, version, to, reason, operationKey, verificationWaivedReason),
+                pages.failure(request, "issue")));
         return "redirect:/issues/{id}";
     }
 }

@@ -68,7 +68,33 @@ function initializeAdminPage() {
         const flag = set.querySelector("[data-attr-name='" + field.dataset.showWhen + "'] [data-attr-flag]");
         field.hidden = flag ? flag.value !== "Y" : false;
       });
+      syncRulesEnforceInfo(set);
     });
+  }
+
+  function syncRulesEnforceInfo(set) {
+    const field = set.querySelector("[data-attr-name='rules_enforce']");
+    if (!field) { return; }
+    const select = field.querySelector("select");
+    const info = field.querySelector("[data-rules-enforce-info]");
+    if (!select || !info) { return; }
+    const dialog = set.closest("dialog");
+    const verifyRequired = !dialog || dialog.dataset.verifyRequired !== "false";
+    const unacked = (dialog && dialog.dataset.unackedCount) || "0";
+    const checkOption = select.querySelector("option[value='CHECK']");
+    if (checkOption) {
+      checkOption.disabled = !verifyRequired;
+      if (!verifyRequired && select.value === "CHECK") { select.value = "NONE"; }
+    }
+    const guard = info.querySelector("[data-rules-check-guard]");
+    if (guard) { guard.hidden = verifyRequired; }
+    const summary = info.querySelector("[data-rules-enforce-summary]");
+    if (summary && info.dataset.msgPattern) {
+      summary.textContent = info.dataset.msgPattern
+        .replace("{0}", info.dataset.minHook || "15.4.0")
+        .replace("{1}", unacked);
+    }
+    info.hidden = select.value !== "ACK" && select.value !== "CHECK" && verifyRequired;
   }
 
   listen("change", (event) => {
@@ -272,6 +298,21 @@ function initializeAdminPage() {
     return Array.from(form.querySelectorAll(`input[name="scopes"][value^="${group.dataset.scopeGroup}_"]`));
   }
 
+  const STANDARD_EXCLUDED_SCOPES = new Set(["verify", "test_review", "rule_publish", "rule_propose"]);
+
+  function syncSensitiveRuleWarnings(container) {
+    const hasPublish = Boolean(
+      container.querySelector('input[type="checkbox"][name="scopes"][value="rule_publish"]:checked')
+      || container.querySelector('input[type="checkbox"][name="projectScopes"][value$=":rule_publish"]:checked')
+    );
+    const hasPropose = Boolean(
+      container.querySelector('input[type="checkbox"][name="scopes"][value="rule_propose"]:checked')
+      || container.querySelector('input[type="checkbox"][name="projectScopes"][value$=":rule_propose"]:checked')
+    );
+    container.querySelectorAll("[data-rule-publish-warning]").forEach((el) => { el.hidden = !hasPublish; });
+    container.querySelectorAll("[data-rule-propose-warning]").forEach((el) => { el.hidden = !hasPropose; });
+  }
+
   function syncScopeSelection(form) {
     form.querySelectorAll("[data-scope-group]").forEach((group) => {
       const members = scopeGroupMembers(form, group);
@@ -279,6 +320,7 @@ function initializeAdminPage() {
       group.checked = allChecked;
       group.indeterminate = !allChecked && members.some((member) => member.checked);
     });
+    syncSensitiveRuleWarnings(form);
     if (form.hasAttribute("data-scope-matrix")) { syncMatrix(form); }
   }
 
@@ -304,7 +346,7 @@ function initializeAdminPage() {
       const boxes = container.querySelectorAll('input[type="checkbox"][name="scopes"]');
       boxes.forEach((box) => {
         if (preset === "all") { box.checked = true; }
-        else if (preset === "standard") { box.checked = box.value !== "verify"; }
+        else if (preset === "standard") { box.checked = !STANDARD_EXCLUDED_SCOPES.has(box.value); }
         else if (preset === "none") { box.checked = false; }
       });
       syncScopeSelection(container);
@@ -546,6 +588,8 @@ function initializeAdminPage() {
       setField("edit-project-name", trigger.dataset.name);
       setField("edit-project-description", trigger.dataset.description);
       setField("edit-project-active", trigger.dataset.active || "true");
+      dialog.dataset.verifyRequired = trigger.dataset.verifyRequired || "true";
+      dialog.dataset.unackedCount = trigger.dataset.unackedCount || "0";
       fillProjectAttributes(dialog, trigger.dataset.attrs);
       const error = dialog.querySelector("[data-project-edit-error]");
       if (error) { error.hidden = true; }
@@ -1296,7 +1340,9 @@ function initializeAdminPage() {
       if (modeInput) { modeInput.value = "page"; }
     }, { signal: pageListeners.signal });
     // the closed group of a project counts its chosen permissions, so a choice is visible without opening the group
+    syncSensitiveRuleWarnings(oauthConsentForm);
     oauthConsentForm.addEventListener("change", (event) => {
+      syncSensitiveRuleWarnings(oauthConsentForm);
       const group = event.target.closest?.(".oauth-project-scopes");
       if (!group) { return; }
       const boxes = group.querySelectorAll('input[name="projectScopes"]');
@@ -1345,6 +1391,14 @@ function initializeAdminPage() {
     statusTarget.addEventListener("change", sync, { signal: pageListeners.signal });
     if (waiver) { waiver.addEventListener("input", sync, { signal: pageListeners.signal }); }
     sync();
+  }
+  const rulesNote = document.getElementById("status-rules-note");
+  if (rulesNote && statusTarget) {
+    const syncRulesNote = () => {
+      rulesNote.hidden = statusTarget.value !== rulesNote.dataset.completionState;
+    };
+    statusTarget.addEventListener("change", syncRulesNote, { signal: pageListeners.signal });
+    syncRulesNote();
   }
   const verificationRefused = document.getElementById("status-verification-refused");
   if (verificationRefused) { verificationRefused.focus(); }

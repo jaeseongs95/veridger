@@ -82,10 +82,9 @@ public class TasksController {
             @RequestParam(required = false) String operationKey,
             @RequestParam(required = false) String verificationWaivedReason, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
-        details.changeTaskStatus(owner, new StatusForm(HistoryEntity.TASK, id, version, to, reason, operationKey,
-                verificationWaivedReason),
-                pages.failure(request, "task"));
-        flash.addFlashAttribute("flashKey", "status.changed");
+        FlashKeys.afterOwnerStatusChange(flash, details.changeTaskStatus(owner,
+                new StatusForm(HistoryEntity.TASK, id, version, to, reason, operationKey, verificationWaivedReason),
+                pages.failure(request, "task")));
         flash.addAttribute("id", id);
         return "redirect:/tasks/detail";
     }

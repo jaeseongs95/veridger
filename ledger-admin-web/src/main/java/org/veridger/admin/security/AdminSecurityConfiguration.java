@@ -3,6 +3,9 @@
 package org.veridger.admin.security;
 
 import jakarta.servlet.DispatcherType;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
+import java.time.Clock;
 import java.util.List;
 import java.util.Set;
 import org.veridger.admin.app.AdminMode;
@@ -39,10 +42,13 @@ import org.springframework.security.web.webauthn.authentication.WebAuthnAuthenti
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestCustomizers;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver;
+import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 import org.springframework.security.web.DefaultRedirectStrategy;
 import org.springframework.security.web.RedirectStrategy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
+import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
 import org.springframework.security.web.authentication.logout.LogoutFilter;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.firewall.HttpFirewall;
@@ -78,6 +84,12 @@ public class AdminSecurityConfiguration {
 
     /** How long the sign-in with a one-time code lasts: the time to register a passkey. */
     private static final int ENROLLMENT_SECONDS = 900;
+
+    /** Session attribute storing the validated relative target URL while an OIDC forced re-auth round-trip is in flight. */
+    public static final String OIDC_REAUTH_RETURN_ATTR = "veridger.reauth.oidcReturnTo";
+
+    /** Session attribute recording the UTC {@link java.time.Instant} of the latest explicit owner re-authentication. */
+    public static final String REAUTH_AT_ATTR = "veridger.reauth.at";
 
     /**
      * No inline script or style: the pages load their script and style from the application itself. Nobody may frame the
@@ -119,7 +131,7 @@ public class AdminSecurityConfiguration {
             ObjectProvider<PasskeyLoginGuard> guards, ObjectProvider<PasskeyEndpointGate> gates,
             ObjectProvider<EnrollmentTokenService> codes, AdminSessionContextRepository sessionContextRepository,
             AdminSessionFilter sessionFilter, AdminSessionLogoutHandler sessionLogoutHandler,
-            OAuthUiProperties oauth) throws Exception {
+            OAuthUiProperties oauth, Clock clock) throws Exception {
         AuthenticationManager bearer = new ProviderManager(tokens);
         boolean console = mode == AdminMode.CONSOLE;
         // off (the default), the OAuth surface does not exist and nothing of it is open; setup mode has no OAuth surface at all
@@ -204,14 +216,62 @@ public class AdminSecurityConfiguration {
         if (console && oidc) {
             ClientRegistrationRepository registrations = oidcRegistrations(clients.getIfAvailable());
             // PKCE for every client, also a confidential one (Spring Security: OAuth2AuthorizationRequestCustomizers.withPkce)
-            DefaultOAuth2AuthorizationRequestResolver authorizations = new DefaultOAuth2AuthorizationRequestResolver(
+            DefaultOAuth2AuthorizationRequestResolver baseAuthorizations = new DefaultOAuth2AuthorizationRequestResolver(
                     registrations, "/oauth2/authorization");
-            authorizations.setAuthorizationRequestCustomizer(OAuth2AuthorizationRequestCustomizers.withPkce());
-            http.oauth2Login(login -> login.loginPage("/login").defaultSuccessUrl("/")
+            baseAuthorizations.setAuthorizationRequestCustomizer(OAuth2AuthorizationRequestCustomizers.withPkce());
+            OAuth2AuthorizationRequestResolver authorizations = reauthAwareResolver(baseAuthorizations);
+            SavedRequestAwareAuthenticationSuccessHandler defaultSuccess = new SavedRequestAwareAuthenticationSuccessHandler();
+            defaultSuccess.setDefaultTargetUrl("/");
+            RedirectStrategy oidcRedirects = new DefaultRedirectStrategy();
+            http.oauth2Login(login -> login.loginPage("/login")
                     .authorizationEndpoint(endpoint -> endpoint.authorizationRequestResolver(authorizations))
-                    .userInfoEndpoint(user -> user.oidcUserService(owners)).failureHandler(failures));
+                    .userInfoEndpoint(user -> user.oidcUserService(owners))
+                    .successHandler((request, response, authentication) -> {
+                        HttpSession session = request.getSession(false);
+                        Object returnObj = session == null ? null : session.getAttribute(OIDC_REAUTH_RETURN_ATTR);
+                        if (returnObj instanceof String returnTo && !returnTo.isBlank()) {
+                            session.removeAttribute(OIDC_REAUTH_RETURN_ATTR);
+                            session.setAttribute(REAUTH_AT_ATTR, clock.instant());
+                            oidcRedirects.sendRedirect(request, response, returnTo);
+                            return;
+                        }
+                        defaultSuccess.onAuthenticationSuccess(request, response, authentication);
+                    })
+                    .failureHandler(failures));
         }
         return http.build();
+    }
+
+    /** Adds {@code prompt=login} and {@code max_age=0} when the session initiated an explicit OIDC re-authentication. */
+    private static OAuth2AuthorizationRequestResolver reauthAwareResolver(
+            DefaultOAuth2AuthorizationRequestResolver delegate) {
+        return new OAuth2AuthorizationRequestResolver() {
+            @Override
+            public OAuth2AuthorizationRequest resolve(HttpServletRequest request) {
+                return applyReauth(request, delegate.resolve(request));
+            }
+
+            @Override
+            public OAuth2AuthorizationRequest resolve(HttpServletRequest request, String clientRegistrationId) {
+                return applyReauth(request, delegate.resolve(request, clientRegistrationId));
+            }
+
+            private static OAuth2AuthorizationRequest applyReauth(HttpServletRequest request,
+                    OAuth2AuthorizationRequest base) {
+                if (base == null) {
+                    return null;
+                }
+                HttpSession session = request.getSession(false);
+                if (session == null || session.getAttribute(OIDC_REAUTH_RETURN_ATTR) == null) {
+                    return base;
+                }
+                return OAuth2AuthorizationRequest.from(base)
+                        .additionalParameters(params -> {
+                            params.put("prompt", "login");
+                            params.put("max_age", "0");
+                        }).build();
+            }
+        };
     }
 
     /** The client registrations of the OpenID Connect sign-in, which cannot start without one. */
