@@ -28,43 +28,6 @@
   </div>
 
   <div class="detail-layout">
-    <div class="detail-main">
-      <section class="card">
-        <h2 th:text="#{tests.plans.diffs}">Differences against parent revision</h2>
-        <div th:if="${!#lists.isEmpty(diffsPage.items())}" class="table-wrap results-table" role="region" tabindex="0"
-             th:attr="aria-label=#{tests.plans.diffs}">
-          <table>
-            <caption class="sr-only" th:text="#{tests.plans.diffs}">Differences</caption>
-            <thead>
-              <tr>
-                <th scope="col" th:text="#{col.id}">ID</th>
-                <th scope="col" th:text="#{tests.cases.key}">Case key</th>
-                <th scope="col" th:text="#{tests.plans.changeKind}">Change</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr th:each="d : ${diffsPage.items()}">
-                <td class="cell-id">
-                  <a class="code" th:href="@{/tests/{id}(id=${d.caseId()})}" th:text="${d.caseId()}">PRJ-TC-000001</a>
-                </td>
-                <td>
-                  <code th:text="${d.key()}">key</code>
-                  <div th:if="${d.displayName() != null}" class="hint" th:text="${d.displayName()}">Display name</div>
-                </td>
-                <td class="cell-nowrap">
-                  <span th:class="${@testPages.badgeClass(d.change())}" th:text="${@labels.testPlanChange(d.change())}">ADDED</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p th:if="${#lists.isEmpty(diffsPage.items())}" class="hint" th:text="#{tests.plans.noDiffs}">No differences recorded for this revision.</p>
-        <th:block th:if="${!#lists.isEmpty(diffsPage.items()) or paging.hasPrevious() or paging.hasNext()}">
-          <nav th:replace="~{fragments :: pager(${paging})}"></nav>
-        </th:block>
-      </section>
-    </div>
-
     <aside class="detail-aside">
       <section th:if="${revision.awaitingDecision()}" id="revision-decision-panel" class="card">
         <h2 th:text="#{tests.plans.reviewTitle}">Reviewer decision</h2>
@@ -132,6 +95,48 @@
         </dl>
       </section>
     </aside>
+
+    <div class="detail-main">
+      <section class="card">
+        <h2 th:text="#{tests.plans.diffs}">Differences against parent revision</h2>
+        <div th:if="${!#lists.isEmpty(diffsPage.items())}" class="table-wrap results-table" role="region" tabindex="0"
+             th:attr="aria-label=#{tests.plans.diffs}">
+          <table class="adaptive-table" role="table">
+            <caption class="sr-only" th:text="#{tests.plans.diffs}">Differences</caption>
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
+                <th scope="col" role="columnheader" class="col-p1" th:text="#{tests.cases.key}">Case key</th>
+                <th scope="col" role="columnheader" class="col-p1" th:text="#{tests.plans.changeKind}">Change</th>
+              </tr>
+            </thead>
+            <tbody role="rowgroup">
+              <tr th:each="d : ${diffsPage.items()}" role="row">
+                <td class="cell-id col-p1" role="cell">
+                  <span class="cell-label" th:text="#{col.id}">ID</span>
+                  <a class="code" th:href="@{/tests/{id}(id=${d.caseId()})}" th:text="${d.caseId()}">PRJ-TC-000001</a>
+                </td>
+                <td class="col-p1" role="cell">
+                  <span class="cell-label" th:text="#{tests.cases.key}">Case key</span>
+                  <span>
+                    <code th:text="${d.key()}">key</code>
+                    <div th:if="${d.displayName() != null}" class="hint" th:text="${d.displayName()}">Display name</div>
+                  </span>
+                </td>
+                <td class="cell-nowrap col-p1" role="cell">
+                  <span class="cell-label" th:text="#{tests.plans.changeKind}">Change</span>
+                  <span th:class="${@testPages.badgeClass(d.change())}" th:text="${@labels.testPlanChange(d.change())}">ADDED</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p th:if="${#lists.isEmpty(diffsPage.items())}" class="hint" th:text="#{tests.plans.noDiffs}">No differences recorded for this revision.</p>
+        <th:block th:if="${!#lists.isEmpty(diffsPage.items()) or paging.hasPrevious() or paging.hasNext()}">
+          <nav th:replace="~{fragments :: pager(${paging})}"></nav>
+        </th:block>
+      </section>
+    </div>
   </div>
 </main>
 <th:block th:replace="~{fragments :: footer}"></th:block>

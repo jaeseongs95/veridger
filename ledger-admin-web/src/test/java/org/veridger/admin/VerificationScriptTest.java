@@ -291,6 +291,7 @@ class VerificationScriptTest {
         JsonNode result = run("/tasks/detail?id=" + task, """
                 const awm = window.awm;
                 const r = {};
+                awm.q("#status-open-sheet").click();
                 const to = awm.q("#status-to");
                 const choose = (value) => { to.value = value; to.dispatchEvent(new Event("change", { bubbles: true })); };
                 r.noteAtStart = awm.shown("#status-tests-note");
@@ -303,12 +304,13 @@ class VerificationScriptTest {
                 waiver.value = "Lab device offline";
                 waiver.dispatchEvent(new Event("input", { bubbles: true }));
                 r.labelWithReason = awm.q("#status-submit").textContent.trim();
-                awm.q("#status-reason").value = "the owner decided this at the console";
-                awm.q("#status-submit").click();
-                r.posts = awm.posts;
                 choose("CANCELLED");
                 r.noteOnOther = awm.shown("#status-tests-note");
                 r.waiverOnOther = awm.shown("#status-tests-waiver-field");
+                choose("COMPLETED");
+                awm.q("#status-reason").value = "the owner decided this at the console";
+                awm.q("#status-submit").click();
+                r.posts = awm.posts;
                 awm.done(r);
                 """);
 

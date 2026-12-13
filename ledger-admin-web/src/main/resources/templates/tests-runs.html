@@ -72,44 +72,62 @@
   <th:block th:if="${testsEnabled}">
     <div th:if="${!#lists.isEmpty(page.items())}" class="table-wrap results-table" role="region" tabindex="0"
          th:attr="aria-label=#{tests.runs.title}">
-      <table>
+      <table class="adaptive-table" role="table">
         <caption class="sr-only" th:text="#{tests.runs.title}">Test runs</caption>
-        <thead>
-          <tr>
-            <th scope="col" th:text="#{tests.runs.run}">Run</th>
-            <th scope="col" th:text="#{milestones.column}">Milestone</th>
-            <th scope="col" th:text="#{tests.runs.source}">Source</th>
-            <th scope="col" th:text="#{common.state}">State</th>
-            <th scope="col" th:text="#{tests.runs.counts}">Results</th>
-            <th scope="col" th:text="#{col.created}">Created</th>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{tests.runs.run}">Run</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{milestones.column}">Milestone</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{tests.runs.source}">Source</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{common.state}">State</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{tests.runs.counts}">Results</th>
+            <th scope="col" role="columnheader" class="col-p3" th:text="#{col.created}">Created</th>
           </tr>
         </thead>
-        <tbody>
-          <tr th:each="r : ${page.items()}">
-            <td class="cell-id">
-              <a class="code" th:href="@{/tests/runs/{id}(id=${r.id()}, from=${listHref})}" th:text="${r.id()}">PRJ-TR-0001</a>
-              <div class="hint"><code th:text="${r.planRevId()}">TP</code></div>
+        <tbody role="rowgroup">
+          <tr th:each="r : ${page.items()}" role="row">
+            <td class="cell-id col-p1" role="cell">
+              <span class="cell-label" th:text="#{tests.runs.run}">Run</span>
+              <span>
+                <a class="code" th:href="@{/tests/runs/{id}(id=${r.id()}, from=${listHref})}" th:text="${r.id()}">PRJ-TR-0001</a>
+                <div class="hint"><code th:text="${r.planRevId()}">TP</code></div>
+              </span>
             </td>
-            <td th:text="${r.milestoneName()}">1.0.0</td>
-            <td>
-              <span th:class="${@testPages.badgeClass(r.source())}" th:text="${@labels.testRunSource(r.source())}">LOCAL</span>
-              <span th:if="${r.ciGateExcluded()}" class="badge badge-PENDING" th:text="#{tests.runs.ciGateOff}">Not counted in gate</span>
-              <div th:if="${r.ciSubject() != null}" class="hint"><code th:text="${r.ciSubject()}">sub</code></div>
-              <div th:if="${r.ciRef() != null or r.ciCommit() != null}" class="hint">
-                <code th:if="${r.ciRef() != null}" th:text="${r.ciRef()}">ref</code>
-                <code th:if="${r.ciCommit() != null}" th:text="${r.ciCommit()}">sha</code>
-              </div>
+            <td class="col-p2" role="cell">
+              <span class="cell-label" th:text="#{milestones.column}">Milestone</span>
+              <span th:text="${r.milestoneName()}">1.0.0</span>
             </td>
-            <td class="cell-nowrap">
-              <span th:class="${@testPages.badgeClass(r.state())}" th:text="${@labels.testRunState(r.state())}">PUBLISHED</span>
-              <div th:if="${r.ingestError() != null and r.ingestError().errorText() != null}" class="hint"
-                   th:text="${r.ingestError().errorLine() != null} ? #{tests.runs.ingestErrorLine(${r.ingestError().errorLine()}, ${r.ingestError().errorText()})} : ${r.ingestError().errorText()}">Import error</div>
+            <td class="col-p2" role="cell">
+              <span class="cell-label" th:text="#{tests.runs.source}">Source</span>
+              <span>
+                <span th:class="${@testPages.badgeClass(r.source())}" th:text="${@labels.testRunSource(r.source())}">LOCAL</span>
+                <span th:if="${r.ciGateExcluded()}" class="badge badge-PENDING" th:text="#{tests.runs.ciGateOff}">Not counted in gate</span>
+                <div th:if="${r.ciSubject() != null}" class="hint"><code th:text="${r.ciSubject()}">sub</code></div>
+                <div th:if="${r.ciRef() != null or r.ciCommit() != null}" class="hint">
+                  <code th:if="${r.ciRef() != null}" th:text="${r.ciRef()}">ref</code>
+                  <code th:if="${r.ciCommit() != null}" th:text="${r.ciCommit()}">sha</code>
+                </div>
+              </span>
             </td>
-            <td class="cell-nowrap">
-              <span th:text="#{tests.runs.tallySummary(${r.pass()}, ${r.fail()}, ${r.error()}, ${r.skip()})}">10 pass / 0 fail</span>
-              <span th:if="${r.flaky() > 0}" class="badge badge-PENDING" th:text="#{tests.runs.flakyCount(${r.flaky()})}">1 flaky</span>
+            <td class="cell-nowrap col-p1" role="cell">
+              <span class="cell-label" th:text="#{common.state}">State</span>
+              <span>
+                <span th:class="${@testPages.badgeClass(r.state())}" th:text="${@labels.testRunState(r.state())}">PUBLISHED</span>
+                <div th:if="${r.ingestError() != null and r.ingestError().errorText() != null}" class="hint"
+                     th:text="${r.ingestError().errorLine() != null} ? #{tests.runs.ingestErrorLine(${r.ingestError().errorLine()}, ${r.ingestError().errorText()})} : ${r.ingestError().errorText()}">Import error</div>
+              </span>
             </td>
-            <td class="cell-time"><th:block th:replace="~{fragments :: time(${r.createdAt()})}"></th:block></td>
+            <td class="cell-nowrap col-p1" role="cell">
+              <span class="cell-label" th:text="#{tests.runs.counts}">Results</span>
+              <span>
+                <span th:text="#{tests.runs.tallySummary(${r.pass()}, ${r.fail()}, ${r.error()}, ${r.skip()})}">10 pass / 0 fail</span>
+                <span th:if="${r.flaky() > 0}" class="badge badge-PENDING" th:text="#{tests.runs.flakyCount(${r.flaky()})}">1 flaky</span>
+              </span>
+            </td>
+            <td class="cell-time col-p3" role="cell">
+              <span class="cell-label" th:text="#{col.created}">Created</span>
+              <th:block th:replace="~{fragments :: time(${r.createdAt()})}"></th:block>
+            </td>
           </tr>
         </tbody>
       </table>

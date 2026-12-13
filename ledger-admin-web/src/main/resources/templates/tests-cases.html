@@ -71,37 +71,49 @@
   <th:block th:if="${testsEnabled}">
     <div th:if="${!#lists.isEmpty(page.items())}" class="table-wrap results-table" role="region" tabindex="0"
          th:attr="aria-label=#{tests.cases.title}">
-      <table>
+      <table class="adaptive-table" role="table">
         <caption class="sr-only" th:text="#{tests.cases.title}">Test cases</caption>
-        <thead>
-          <tr>
-            <th scope="col" th:text="#{col.id}">ID</th>
-            <th scope="col" th:text="#{tests.cases.key}">Case key</th>
-            <th scope="col" th:text="#{tests.cases.framework}">Framework</th>
-            <th scope="col" th:text="#{common.state}">State</th>
-            <th scope="col" th:text="#{tests.cases.firstRev}">First plan</th>
-            <th scope="col" th:text="#{col.created}">Created</th>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{tests.cases.key}">Case key</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{tests.cases.framework}">Framework</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{common.state}">State</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{tests.cases.firstRev}">First plan</th>
+            <th scope="col" role="columnheader" class="col-p3" th:text="#{col.created}">Created</th>
           </tr>
         </thead>
-        <tbody>
-          <tr th:each="c : ${page.items()}">
-            <td class="cell-id">
+        <tbody role="rowgroup">
+          <tr th:each="c : ${page.items()}" role="row">
+            <td class="cell-id col-p1" role="cell">
+              <span class="cell-label" th:text="#{col.id}">ID</span>
               <a class="code" th:href="@{/tests/{id}(id=${c.id()}, from=${listHref})}" th:text="${c.id()}">PRJ-TC-000001</a>
             </td>
-            <td>
-              <code th:text="${c.key()}">key</code>
-              <div th:if="${c.displayName() != null}" class="hint" th:text="${c.displayName()}">Display name</div>
+            <td class="col-p1" role="cell">
+              <span class="cell-label" th:text="#{tests.cases.key}">Case key</span>
+              <span>
+                <code th:text="${c.key()}">key</code>
+                <div th:if="${c.displayName() != null}" class="hint" th:text="${c.displayName()}">Display name</div>
+              </span>
             </td>
-            <td class="cell-nowrap" th:text="${c.framework() != null} ? ${c.framework()} : #{common.noneValue}">junit</td>
-            <td class="cell-nowrap">
+            <td class="cell-nowrap col-p2" role="cell">
+              <span class="cell-label" th:text="#{tests.cases.framework}">Framework</span>
+              <span th:text="${c.framework() != null} ? ${c.framework()} : #{common.noneValue}">junit</span>
+            </td>
+            <td class="cell-nowrap col-p1" role="cell">
+              <span class="cell-label" th:text="#{common.state}">State</span>
               <span th:class="${@testPages.badgeClass(c.state())}" th:text="${@labels.testCaseState(c.state())}">Active</span>
             </td>
-            <td class="cell-id">
-              <span th:if="${c.manualOrigin()}" class="badge" th:text="#{tests.cases.manual}">Manual</span>
-              <a th:unless="${c.manualOrigin()}" class="code" th:href="@{/tests/revisions/{id}(id=${c.firstRevId()})}"
-                 th:text="${c.firstRevId()}">PRJ-TP-0001</a>
+            <td class="cell-id col-p2" role="cell">
+              <span class="cell-label" th:text="#{tests.cases.firstRev}">First plan</span>
+              <span>
+                <span th:if="${c.manualOrigin()}" class="badge" th:text="#{tests.cases.manual}">Manual</span>
+                <a th:unless="${c.manualOrigin()}" class="code" th:href="@{/tests/revisions/{id}(id=${c.firstRevId()})}"
+                   th:text="${c.firstRevId()}">PRJ-TP-0001</a>
+              </span>
             </td>
-            <td class="cell-time">
+            <td class="cell-time col-p3" role="cell">
+              <span class="cell-label" th:text="#{col.created}">Created</span>
               <th:block th:replace="~{fragments :: time(${c.createdAt()})}"></th:block>
             </td>
           </tr>
