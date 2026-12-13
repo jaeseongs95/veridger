@@ -40,7 +40,7 @@ class SourceLedgerIdsTest {
             Pattern.compile("(?<![A-Za-z0-9_-])I\\d{4}-\\d+(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE),
             Pattern.compile("(?<![A-Za-z0-9_-])R\\d+-(?:D\\d+(?:-[A-Z])?|F\\d+|BLOCKING-\\d+)(?![A-Za-z0-9])",
                     Pattern.CASE_INSENSITIVE),
-            Pattern.compile("\\bvoid\\s+(?:[IDSTC]0\\d{3}[a-z]?\\d*(?:_\\d+[a-z]?)*|[rR]\\d{1,2}[A-Z]\\d?)_\\w*\\s*\\(",
+            Pattern.compile("\\bvoid\\s+(?:[IDSTC]0\\d{3}[a-z]?\\d*(?:_\\d+[a-z]?)*|[rR]\\d{1,2}[A-Z]\\d{0,4})_\\w*\\s*\\(",
                     Pattern.CASE_INSENSITIVE),
             Pattern.compile("@DisplayName\\(\"-?R\\d+:"),
             Pattern.compile("\"(?:FREE-)?R\\d{1,2}-?[A-Z]{1,2}\\d-", Pattern.CASE_INSENSITIVE),
@@ -120,6 +120,7 @@ class SourceLedgerIdsTest {
         List<String> found = List.of("void i0101_01_createsByName() {", "void d0095e01_parenthesesAreAccepted(String home) {",
                 "void t001407_theCountersChange(LedgerTestContext ctx) {", "void t0022_10_keysetPage() {",
                 "void r4F1_specParentRefusesCrossProject() {", "void R7B1_batchNeverDeadlocks() {",
+                "void r9d0069_runsAreNotCancelled() {",
                 "@DisplayName(\"-R1: the issues are read at once\")", "@DisplayName(\"R2: the chains\")",
                 "s.create(\"task\", \"FREE-R1-\" + id, fields)", "\"FREE-R6F2-\" + id", "\"r7b1-i-\" + idx", "\"r4f3-idem-\" + round",
                 "\"r2-b1-issue\"", "// see S-0999", "\"I0217-01\"", "\"R9-D0065\"", "PG_LEDGER_MCP");

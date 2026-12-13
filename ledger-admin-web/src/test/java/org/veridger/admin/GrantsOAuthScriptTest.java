@@ -436,6 +436,130 @@ class GrantsOAuthScriptTest {
         }
     }
 
+    @Test
+    @DisplayName("Reopening #modal-edit-client after 400 recovery clears stale error banners, field errors, aria-invalid, and -error aria-describedby tokens; focus returns to trigger once or falls back when disabled")
+    void oauthEditModalClearsRecoveryErrorsOnReopenAndRestoresFocusOnce() throws Exception {
+        String firstName = "Edit Alpha " + SEQUENCE.incrementAndGet();
+        String secondName = "Edit Beta " + SEQUENCE.incrementAndGet();
+        String secondUri = "https://beta.example.test/oauth/callback";
+        Browser owner = Browser.signedIn(mvc);
+        String csrf = owner.csrfOf("/oauth");
+
+        owner.perform(owner.form("/oauth/clients", Form.of("clientName", firstName, "redirectUrisText",
+                        "https://alpha.example.test/cb", "authMethod", "none"), csrf))
+                .andExpect(status().is3xxRedirection());
+        owner.perform(owner.form("/oauth/clients", Form.of("clientName", secondName, "redirectUrisText",
+                        secondUri, "authMethod", "none"), csrf))
+                .andExpect(status().is3xxRedirection());
+
+        String listHtml = render(owner, "/oauth");
+        Matcher idMatcher = Pattern.compile("data-edit-client-id=\"([^\"]+)\"[^>]*data-client-name=\""
+                + Pattern.quote(firstName) + "\"").matcher(listHtml);
+        assertThat(idMatcher.find()).as("edit button for %s", firstName).isTrue();
+        String firstClientId = idMatcher.group(1);
+
+        // Trigger 400 validation recovery on #modal-edit-client
+        String recoveryHtml = owner.perform(owner.form("/oauth/clients/edit", Form.of(
+                        "clientId", firstClientId,
+                        "clientName", firstName,
+                        "redirectUrisText", "https://oauth-redirect.googleusercontent.com/*"), csrf))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        assertThat(recoveryHtml)
+                .contains("id=\"modal-edit-client\"")
+                .contains("data-open-on-load=\"true\"")
+                .contains("id=\"oauth-edit-redirects-error\"");
+
+        String scenario = """
+                const awm = window.awm;
+                const dialog = awm.q("#modal-edit-client");
+                const redirects = awm.q("#edit-redirect-uris");
+                const nameInput = awm.q("#edit-client-name");
+                const form = awm.q("#oauth-edit-client-form");
+                const spaErr = document.createElement("p");
+                spaErr.className = "alert alert-danger";
+                spaErr.setAttribute("data-spa-write-error", "");
+                spaErr.textContent = "Simulated SPA error";
+                form.prepend(spaErr);
+
+                const initial = {
+                  open: dialog.open,
+                  alerts: dialog.querySelectorAll(".alert-danger:not([data-modal-status]):not([data-project-edit-error])").length,
+                  fieldErrors: dialog.querySelectorAll(".field-error").length,
+                  spaErrors: dialog.querySelectorAll("[data-spa-write-error]").length,
+                  ariaInvalid: dialog.querySelectorAll("[aria-invalid]").length,
+                  describedBy: redirects.getAttribute("aria-describedby") || ""
+                };
+
+                dialog.querySelector("button.secondary[data-modal-close]").click();
+
+                const betaTrigger = [...document.querySelectorAll("[data-modal-open='modal-edit-client']")]
+                  .find((btn) => btn.dataset.clientName === __SECOND_NAME__);
+                let betaFocusCount = 0;
+                betaTrigger.addEventListener("focus", () => { betaFocusCount += 1; });
+                betaTrigger.click();
+
+                const reopened = {
+                  open: dialog.open,
+                  alerts: dialog.querySelectorAll(".alert-danger:not([data-modal-status]):not([data-project-edit-error])").length,
+                  fieldErrors: dialog.querySelectorAll(".field-error").length,
+                  spaErrors: dialog.querySelectorAll("[data-spa-write-error]").length,
+                  ariaInvalid: dialog.querySelectorAll("[aria-invalid]").length,
+                  describedBy: redirects.getAttribute("aria-describedby") || "",
+                  clientId: awm.q("#edit-client-id").value,
+                  clientIdLabel: awm.q("#edit-client-id-label").textContent.trim(),
+                  clientName: nameInput.value,
+                  redirectUris: redirects.value
+                };
+
+                // Close via closeModal and also fire the native close event: trigger focus must run once, not twice
+                dialog.querySelector("button.secondary[data-modal-close]").click();
+                dialog.dispatchEvent(new Event("close"));
+                await awm.settle();
+                const focusAfterNormalClose = {
+                  activeIsTrigger: document.activeElement === betaTrigger,
+                  betaFocusCount
+                };
+
+                // Reopen, disable trigger, then close: focus falls back inside #main rather than dropping to body
+                betaTrigger.click();
+                betaTrigger.disabled = true;
+                dialog.querySelector("button.secondary[data-modal-close]").click();
+                const focusAfterDisabledClose = {
+                  notBody: document.activeElement !== document.body,
+                  insideMain: Boolean(document.activeElement && document.activeElement.closest("#main")),
+                  activeTag: document.activeElement ? document.activeElement.tagName : ""
+                };
+
+                awm.done({ initial, reopened, focusAfterNormalClose, focusAfterDisabledClose });
+                """.replace("__SECOND_NAME__", JSON.writeValueAsString(secondName));
+
+        JsonNode result = run(recoveryHtml, 1280, 800, Map.of(), scenario);
+
+        assertThat(result.get("initial").get("open").asBoolean()).isTrue();
+        assertThat(result.get("initial").get("alerts").asInt()).isGreaterThanOrEqualTo(2);
+        assertThat(result.get("initial").get("fieldErrors").asInt()).isGreaterThanOrEqualTo(1);
+        assertThat(result.get("initial").get("spaErrors").asInt()).isEqualTo(1);
+        assertThat(result.get("initial").get("ariaInvalid").asInt()).isGreaterThanOrEqualTo(1);
+        assertThat(result.get("initial").get("describedBy").asString()).contains("oauth-edit-redirects-error");
+
+        assertThat(result.get("reopened").get("open").asBoolean()).isTrue();
+        assertThat(result.get("reopened").get("alerts").asInt()).isZero();
+        assertThat(result.get("reopened").get("fieldErrors").asInt()).isZero();
+        assertThat(result.get("reopened").get("spaErrors").asInt()).isZero();
+        assertThat(result.get("reopened").get("ariaInvalid").asInt()).isZero();
+        assertThat(result.get("reopened").get("describedBy").asString()).isEqualTo("oauth-edit-redirects-hint");
+        assertThat(result.get("reopened").get("clientId").asString()).isNotEqualTo(firstClientId).startsWith("oc_");
+        assertThat(result.get("reopened").get("clientIdLabel").asString())
+                .isEqualTo(result.get("reopened").get("clientId").asString());
+        assertThat(result.get("reopened").get("clientName").asString()).isEqualTo(secondName);
+        assertThat(result.get("reopened").get("redirectUris").asString()).isEqualTo(secondUri);
+
+        assertThat(result.get("focusAfterNormalClose").get("activeIsTrigger").asBoolean()).isTrue();
+        assertThat(result.get("focusAfterNormalClose").get("betaFocusCount").asInt()).isEqualTo(1);
+        assertThat(result.get("focusAfterDisabledClose").get("notBody").asBoolean()).isTrue();
+        assertThat(result.get("focusAfterDisabledClose").get("insideMain").asBoolean()).isTrue();
+    }
+
     /** Sessions of a new host: {@code count - 1} without a name and one named one with two projects, the last in the list. */
     private Fixture sessions(int count) {
         Seeded project = seeds.project();

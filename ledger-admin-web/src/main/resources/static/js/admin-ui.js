@@ -155,17 +155,44 @@ function initializeAdminPage() {
     if (focusable) { focusable.focus(); }
   }
 
+  function isModalLocked(dialog) {
+    return Boolean(dialog && (dialog.dataset.modalLocked === "true"
+      || dialog.querySelector('form[data-submitting="true"]')));
+  }
+
+  function isFocusableElement(el) {
+    if (!el || typeof el.focus !== "function" || !document.contains(el)) { return false; }
+    if (el.disabled || el.hidden || el.getAttribute("aria-hidden") === "true") { return false; }
+    if (el.closest("[hidden]")) { return false; }
+    const closedDetails = el.closest("details:not([open])");
+    if (closedDetails && el.closest("summary") !== closedDetails.querySelector(":scope > summary")) {
+      return false;
+    }
+    if (typeof el.checkVisibility === "function") {
+      return el.checkVisibility({ visibilityProperty: true });
+    }
+    return el.getClientRects().length > 0;
+  }
+
   function focusTrigger(dialog) {
     const trigger = dialogTriggerMap.get(dialog);
-    if (trigger && typeof trigger.focus === "function" && document.contains(trigger)) {
+    if (!trigger) { return; }
+    dialogTriggerMap.delete(dialog);
+    if (isFocusableElement(trigger)) {
       trigger.focus();
+      return;
+    }
+    const fallback = document.querySelector("#main h1, #main h2, #main");
+    if (fallback) {
+      if (!fallback.hasAttribute("tabindex")) { fallback.setAttribute("tabindex", "-1"); }
+      fallback.focus();
     }
   }
 
   // The focus goes back to the trigger in the same task as the close: the close event comes later (Chromium fires it with
   // the next rendering frame), and until then the browser leaves the focus on whatever had it before the dialog opened.
   function closeModal(dialog) {
-    if (!dialog || !dialog.open) { return; }
+    if (!dialog || !dialog.open || isModalLocked(dialog)) { return; }
     clearModalStatus(dialog);
     if (typeof dialog.close === "function") {
       dialog.close();
@@ -181,15 +208,15 @@ function initializeAdminPage() {
       clearModalStatus(dialog);
       focusTrigger(dialog);
     });
-    // Protect Korean IME composition from closing dialog on Escape
+    // Protect Korean IME composition and submitting dialogs from closing on Escape
     dialog.addEventListener("cancel", (event) => {
-      if (imeComposing) {
+      if (imeComposing || isModalLocked(dialog)) {
         event.preventDefault();
       }
     });
-    // Backdrop click closes dialog (only when clicking directly outside content box)
+    // Backdrop click closes dialog (only when clicking directly outside content box and not locked)
     dialog.addEventListener("click", (event) => {
-      if (event.target !== dialog) { return; }
+      if (event.target !== dialog || isModalLocked(dialog)) { return; }
       const rect = dialog.getBoundingClientRect();
       const outside = event.clientX < rect.left || event.clientX > rect.right
         || event.clientY < rect.top || event.clientY > rect.bottom;
@@ -1362,6 +1389,7 @@ function initializeAdminPage() {
       }
       const dialog = applyUpdateForm.closest("dialog");
       if (dialog) {
+        delete dialog.dataset.modalLocked;
         dialog.querySelectorAll("[data-modal-close]").forEach((btn) => { btn.disabled = false; });
         const statusEl = dialog.querySelector("[data-update-modal-status]");
         if (statusEl) {
@@ -1387,6 +1415,7 @@ function initializeAdminPage() {
       }
       const dialog = applyUpdateForm.closest("dialog");
       if (dialog) {
+        dialog.dataset.modalLocked = "true";
         dialog.querySelectorAll("[data-modal-close]").forEach((btn) => { btn.disabled = true; });
         const statusEl = dialog.querySelector("[data-update-modal-status]");
         if (statusEl && applyUpdateForm.dataset.submittingStatus) {
@@ -1410,6 +1439,17 @@ function initializeAdminPage() {
         if (timerId) { window.clearTimeout(timerId); timerId = 0; }
         pollAbort.abort();
       };
+      const triggerReload = (detail) => {
+        stopPoll();
+        const reloadEvent = new CustomEvent("veridger:update-reload", {
+          bubbles: true,
+          cancelable: true,
+          detail
+        });
+        if (updateCard.dispatchEvent(reloadEvent)) {
+          window.location.reload();
+        }
+      };
       document.addEventListener("veridger:before-page", stopPoll, { once: true, signal: pageListeners.signal });
       const poll = async () => {
         if (pollAbort.signal.aborted) { return; }
@@ -1419,17 +1459,14 @@ function initializeAdminPage() {
             headers: { Accept: "application/json" },
             signal: pollAbort.signal
           });
+          if (res.status === 401 || res.status === 403 || res.redirected) {
+            triggerReload({ state: "UNAUTHORIZED", status: res.status });
+            return;
+          }
           if (res.ok) {
             const snap = await res.json();
             if (snap.state !== initialState || (snap.currentVersion && snap.currentVersion !== initialVersion)) {
-              const reloadEvent = new CustomEvent("veridger:update-reload", {
-                bubbles: true,
-                cancelable: true,
-                detail: snap
-              });
-              if (updateCard.dispatchEvent(reloadEvent)) {
-                window.location.reload();
-              }
+              triggerReload(snap);
               return;
             }
           } else if (res.status >= 500 && progressText && updateCard.dataset.updateRestarting) {

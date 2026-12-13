@@ -380,9 +380,9 @@
       </button>
     </div>
     <div class="modal-body">
-      <div th:if="${editClientForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
+      <div th:if="${editClientForm != null and (formErrorDetail != null or (fieldErrors != null and fieldErrors.containsKey('editClientId')))}" class="alert alert-danger" role="alert">
         <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
-        <p th:text="${formErrorDetail}">Validation failed.</p>
+        <p th:text="${fieldErrors != null and fieldErrors.containsKey('editClientId')} ? ${fieldErrors.get('editClientId')} : ${formErrorDetail}">Validation failed.</p>
       </div>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
       <div class="modal-summary-box">

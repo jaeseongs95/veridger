@@ -134,7 +134,7 @@ class ArchitectureTest {
 
     @Test
     @DisplayName("the entry point of the command line tool pins the JVM zone to UTC before it does anything else")
-    void r9d0090_theEntryPointPinsTheZone() {
+    void theEntryPointPinsTheZone() {
         ArchitectureRules.mainPinsTheJvmZone().check(MAIN);
     }
 

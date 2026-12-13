@@ -45,7 +45,7 @@ class AttachmentStoreMoveTest {
 
     @Test
     @DisplayName("restoring a quarantined file to a name that exists fails and replaces nothing")
-    void r9d0095_aMoveNeverReplacesAFileOfThatName() throws Exception {
+    void aMoveNeverReplacesAFileOfThatName() throws Exception {
         StorageKey key = fixture.storageKeys().next();
         store.append(key, fixture.keyId(), 0, 0, FIRST, Sha256.ofBytes(FIRST));
         store.quarantine(key);
@@ -62,7 +62,7 @@ class AttachmentStoreMoveTest {
 
     @Test
     @DisplayName("a move to a name that is free works as before: quarantine and restore")
-    void r9d0095_aMoveToAFreeNameWorks() throws Exception {
+    void aMoveToAFreeNameWorks() throws Exception {
         StorageKey key = fixture.storageKeys().next();
         store.append(key, fixture.keyId(), 0, 0, FIRST, Sha256.ofBytes(FIRST));
         byte[] before = Files.readAllBytes(fixture.fileOf(key));

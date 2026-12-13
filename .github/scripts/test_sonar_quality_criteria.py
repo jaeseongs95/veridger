@@ -29,6 +29,7 @@ PASSING = {
     "new_software_quality_reliability_issues": "0",
     "new_software_quality_maintainability_issues": "0",
     "security_hotspots_to_review": "0",
+    "analysis_warnings": "0",
     "issues_resolved_as_accepted_or_false_positive": "0",
     "security_hotspots_marked_reviewed": "0",
     "analysis_scope_and_issue_exclusion_settings": "0",
@@ -41,7 +42,7 @@ def setting(rest):
 
 
 MEASURES = {metric: value for metric, value in PASSING.items()
-            if metric not in (criteria.HOTSPOTS,) + criteria.SUPPRESSIONS}
+            if metric not in (criteria.HOTSPOTS, criteria.ANALYSIS_WARNINGS) + criteria.SUPPRESSIONS}
 
 
 class JudgeTest(unittest.TestCase):
@@ -51,7 +52,7 @@ class JudgeTest(unittest.TestCase):
 
     def test_every_criterion_at_its_passing_bound_passes(self):
         results = criteria.judge(PASSING)
-        self.assertEqual(len(criteria.METRICS) + 1 + 3, len(results))
+        self.assertEqual(len(criteria.METRICS) + 2 + 3, len(results))
         self.assertTrue(all(passed for passed, _ in results), results)
 
     def test_coverage_below_95_fails_and_95_passes(self):
@@ -79,6 +80,14 @@ class JudgeTest(unittest.TestCase):
     def test_one_security_hotspot_to_review_fails(self):
         self.assertEqual(["security_hotspots_to_review 1 (exactly 0)"], self.failed(security_hotspots_to_review="1"))
 
+    def test_analysis_warnings_fail_with_reasons(self):
+        self.assertEqual(
+            ["analysis_warnings 2: Missing JaCoCo report; Shallow clone detected (exactly 0)"],
+            self.failed(analysis_warnings="2", analysis_warning_messages="Missing JaCoCo report; Shallow clone detected"),
+        )
+        self.assertEqual(["analysis_warnings 1 (exactly 0)"], self.failed(analysis_warnings="1"))
+        self.assertEqual([], self.failed(analysis_warning_messages=""))
+
     def test_anything_hidden_on_the_server_fails_and_is_named(self):
         for metric in criteria.SUPPRESSIONS:
             with self.subTest(metric=metric):
@@ -91,7 +100,7 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual([], self.failed(analysis_scope_setting_names=""))
 
     def test_a_missing_or_unreadable_measure_fails(self):
-        for metric in criteria.METRICS + (criteria.HOTSPOTS,) + criteria.SUPPRESSIONS:
+        for metric in criteria.METRICS + (criteria.HOTSPOTS, criteria.ANALYSIS_WARNINGS) + criteria.SUPPRESSIONS:
             with self.subTest(metric=metric):
                 values = dict(PASSING)
                 del values[metric]
@@ -153,7 +162,10 @@ class CheckTest(unittest.TestCase):
             urllib.parse.urlsplit("https://sonar.example.invalid"), "analysis-token", "read-token", PROJECT,
         )
         self.request = self.enterContext(patch.object(sonar_badges, "request", side_effect=self.response))
-        self.task = {"id": "task", "type": "REPORT", "analysisId": "analysis", "status": "SUCCESS", "componentKey": PROJECT}
+        self.task = {
+            "id": "task", "type": "REPORT", "analysisId": "analysis", "status": "SUCCESS",
+            "componentKey": PROJECT, "warningCount": 0, "warnings": [],
+        }
         self.latest = [[{"key": "analysis", "revision": SHA}]]
         self.queue = []
         self.measures = [{"metric": metric, "value": value} for metric, value in MEASURES.items()]
@@ -167,7 +179,7 @@ class CheckTest(unittest.TestCase):
         self.calls.append(path)
         match path:
             case "api/ce/task":
-                self.assertEqual(("analysis-token", {"id": "task"}), (token, params))
+                self.assertEqual(("analysis-token", {"id": "task", "additionalFields": "warnings"}), (token, params))
                 return {"task": self.task}
             case "api/project_analyses/search":
                 self.assertEqual("read-token", token)
@@ -211,8 +223,47 @@ class CheckTest(unittest.TestCase):
             self.calls,
         )
         self.assertIn((True, "issues_resolved_as_accepted_or_false_positive 0 (exactly 0)"), results)
+        self.assertIn((True, "analysis_warnings 0 (exactly 0)"), results)
         self.assertIn((True, "security_hotspots_marked_reviewed 0 (exactly 0)"), results)
         self.assertIn((True, "analysis_scope_and_issue_exclusion_settings 0 (exactly 0)"), results)
+
+    def test_analysis_warnings_fail_and_redact_sensitive_urls(self):
+        self.task["warnings"] = [
+            "No coverage information will be saved\n  for JaCoCo.",
+            "Could not reach https://sonar.example.invalid/internal with squ_secret123",
+        ]
+        self.task["warningCount"] = 2
+        failed = self.failed_check()
+        self.assertEqual(1, len(failed))
+        self.assertIn("analysis_warnings 2:", failed[0])
+        self.assertIn("No coverage information will be saved for JaCoCo.", failed[0])
+        self.assertIn("[redacted]", failed[0])
+        self.assertNotIn("https://sonar.example.invalid", failed[0])
+        self.assertNotIn("squ_secret123", failed[0])
+
+    def test_nonzero_warning_count_with_empty_warning_list_fails(self):
+        self.task["warnings"] = []
+        self.task["warningCount"] = 1
+        self.assertEqual(["analysis_warnings 1 (exactly 0)"], self.failed_check())
+
+    def test_missing_or_malformed_warnings_field_fails_as_missing(self):
+        for changes in (
+            {"warnings": None},
+            {"warnings": "not-a-list"},
+            {"warnings": [123]},
+            {"warningCount": -1},
+            {"warningCount": False},
+            {"warningCount": "0"},
+        ):
+            with self.subTest(changes=changes):
+                self.setUp()
+                self.measures.append({"metric": criteria.ANALYSIS_WARNINGS, "value": "0"})
+                self.task.update(changes)
+                self.assertEqual(["analysis_warnings missing (exactly 0)"], self.failed_check())
+        self.setUp()
+        self.measures.append({"metric": criteria.ANALYSIS_WARNINGS, "value": "0"})
+        del self.task["warnings"]
+        self.assertEqual(["analysis_warnings missing (exactly 0)"], self.failed_check())
 
     def failed_check(self):
         return [d for passed, d in criteria.check(self.sonar, "task", SHA) if not passed]

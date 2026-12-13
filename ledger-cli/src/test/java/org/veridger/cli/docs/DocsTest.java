@@ -1053,7 +1053,7 @@ class DocsTest {
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("the README of each language says that the line of --stdin is UTF-8 and how Windows PowerShell 5.1 pipes text ($OutputEncoding: ASCII unless changed; UTF-8 without a byte order mark)")
-    void r9d0095_theReadmeSaysHowAStdinSecretIsEncoded(Language language) {
+    void theReadmeSaysHowAStdinSecretIsEncoded(Language language) {
         String readme = language.guide().text();
 
         assertThat(readme).contains("$OutputEncoding", "UTF8Encoding]::new($false)", "INVALID_ENCODING");
@@ -1062,7 +1062,7 @@ class DocsTest {
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("the README of each language names the settings directory of each host as the default of ledger.secrets.home (/etc/<name> on Linux, C:/ProgramData/<name>/etc on Windows)")
-    void r9d0089_theReadmeNamesTheDefaultOfEachHost(Language language) {
+    void theReadmeNamesTheDefaultOfEachHost(Language language) {
         String readme = language.guide().text();
 
         assertThat(readme).contains("`/etc/veridger`", "`C:/ProgramData/veridger/etc`");
@@ -1072,7 +1072,7 @@ class DocsTest {
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("the README of each language says that the programs set their own JVM to UTC, so a command needs no -Duser.timezone")
-    void r9d0090_theReadmeSaysTheProgramsPinUtc(Language language) {
+    void theReadmeSaysTheProgramsPinUtc(Language language) {
         String readme = language.guide().text();
 
         assertThat(readme).contains("-Duser.timezone=UTC");

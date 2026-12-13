@@ -114,12 +114,12 @@ that the private signing key exists only as the secret `RELEASE_SIGNING_SSH_KEY`
 the update check of the admin web verify the signature of `SHA256SUMS` with the public key that they pin (see Verifying a release
 in the installation guide).
 
-A release candidate pull request from `release/**` to `main` is verified in a single run of `.github/workflows/repository-checks.yml`
+A release or hotfix pull request from `release/**` or `hotfix/**` to `main` is verified in a single run of `.github/workflows/repository-checks.yml`
 (while `.github/workflows/release-candidate-verification.yml` remains available for manual `workflow_dispatch` runs on `release/**` before opening a pull request, without duplicating runs on `push`). It runs
 the Ubuntu and Windows checks of the repository, analyzes the commit with SonarQube and waits for the Quality Gate, and then
 checks the processed analysis against the quality criteria of the repository with `.github/scripts/sonar_quality_criteria.py`:
-overall and new code coverage of at least 95.0%, overall and new duplicated lines below 1.0%, and no open security, reliability
-or maintainability issue, neither in all the code nor in the new code, and no security hotspot left to review (`TO_REVIEW`). Because those measures count only what the server does not hide, the check
+overall and new code coverage of at least 95.0%, overall and new duplicated lines below 1.0%, no open security, reliability
+or maintainability issue, neither in all the code nor in the new code, no security hotspot left to review (`TO_REVIEW`), and no analysis warnings (`0`). Because those measures count only what the server does not hide, the check
 also fails when anything is hidden on the server: an issue resolved by hand as accepted or false positive, a security hotspot
 marked as reviewed, or an analysis scope or issue exclusion setting that the project stores or inherits (`sonar.exclusions`,
 `sonar.inclusions`, the test, global, coverage and duplication exclusions, and `sonar.issue.ignore.*` or
@@ -133,9 +133,8 @@ machine (`--project veridger --report-task build/sonar/report-task.txt`); it rea
 file that the Gradle property `sonar.token-file` names when that file is given with `--token-file`, and never prints it. Like the
 Gradle property, it takes the token from the first line of the file.
 
-The Gradle dependency cache of the workflows is saved only by every run on `main` (a push or a manual run), whose entries the
-runs of every branch and pull request restore, and by the pushes of a `release/**` branch, whose entries the later runs of that
-branch restore. Every other run, pull requests included, only reads it. When a release is merged, `.github/workflows/main-checks.yml` runs the repository
+The Gradle dependency cache of the workflows is saved only by runs on `main` (a push or a manual run), whose entries the
+runs of every branch and pull request restore. Every other run, pull requests included, only reads it. When a release is merged, `.github/workflows/main-checks.yml` runs the repository
 checks on `main`, so the cache that every run restores holds the dependencies of the latest release.
 
 The README badges are refreshed by the same workflow after the merge, never on the release branch. Its `badges` job reads
