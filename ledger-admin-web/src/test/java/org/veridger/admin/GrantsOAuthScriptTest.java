@@ -50,9 +50,10 @@ import tools.jackson.databind.json.JsonMapper;
 @AdminTest
 class GrantsOAuthScriptTest {
 
-    private static final List<String> SCRIPTS = List.of("local-time.js", "passkey.js", "admin-shell.js", "admin-ui.js",
-            "admin-navigation.js");
-    private static final List<String> STYLES = List.of("tokens.css", "admin.css");
+    private static final List<String> SCRIPTS = List.of("theme-init.js", "local-time.js", "passkey.js", "admin-shell.js",
+            "admin-ui.js", "admin-navigation.js");
+    private static final List<String> STYLES = List.of("tokens.css", "base.css", "layout.css", "components.css", "pages.css",
+            "utilities.css");
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"awm-results\">(.*?)</pre>", Pattern.DOTALL);
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final AtomicInteger SEQUENCE = new AtomicInteger();

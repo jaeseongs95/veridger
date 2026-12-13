@@ -176,7 +176,7 @@
                 <option th:each="c : ${categories}" th:value="${c.code()}" th:text="${@labels.code(c)}"
                         th:selected="${c.code() == form?.category()}">Category</option>
               </select>
-              <span class="field-hint" th:if="${categories.isEmpty()}" th:text="#{milestones.categoryRequired}">Add an issue category before creating an issue.</span>
+              <span class="hint" th:if="${categories.isEmpty()}" th:text="#{milestones.categoryRequired}">Add an issue category before creating an issue.</span>
             </div>
             <div class="form-field">
               <label for="item-severity" th:text="#{common.severity}">Severity</label>

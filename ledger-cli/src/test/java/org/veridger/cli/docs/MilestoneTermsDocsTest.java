@@ -145,7 +145,7 @@ class MilestoneTermsDocsTest {
         List<String> english = screenshots("README.md");
         List<String> korean = screenshots("README.ko.md");
 
-        assertThat(english).hasSize(3);
+        assertThat(english).hasSize(5);
         assertThat(english).extracting(entry -> entry.split("\n", 3)[1])
                 .containsExactlyElementsOf(korean.stream().map(entry -> entry.split("\n", 3)[1]).toList());
         for (String entry : english) {

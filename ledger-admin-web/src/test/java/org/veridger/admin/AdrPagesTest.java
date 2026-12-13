@@ -77,17 +77,18 @@ class AdrPagesTest {
 
         String html = page(browser, "/adrs?project=" + project.project());
         assertThat(html).contains("href=\"/adrs\"").contains("Decisions (ADR)");
-        assertThat(html.indexOf("href=\"/specs\"")).isLessThan(html.indexOf("href=\"/adrs\""));
-        assertThat(html.indexOf("href=\"/adrs\"")).isLessThan(html.indexOf("href=\"/tasks\""));
+        assertThat(html.indexOf(">Records<")).isLessThan(html.indexOf("href=\"/adrs\""));
+        assertThat(html.indexOf("href=\"/adrs\"")).isLessThan(html.indexOf("href=\"/history\""));
         assertThat(html).contains("href=\"/adrs/" + c + "\"").contains("href=\"/adrs/" + b + "\"")
                 .doesNotContain("href=\"/adrs/" + a + "\"");
         assertThat(html.indexOf("/adrs/" + c)).as("newest number first").isLessThan(html.indexOf("/adrs/" + b));
         assertThat(html).contains("<caption class=\"sr-only\">Decision records (ADR)</caption>")
-                .contains("class=\"adr-cards\"");
+                .contains("class=\"adrs-table adaptive-table\" role=\"table\"")
+                .doesNotContain("class=\"adr-cards\"");
 
         String all = page(browser, "/adrs?project=" + project.project() + "&status=all");
         assertThat(all).contains("href=\"/adrs/" + a + "\"").contains("muted-row")
-                .contains("aria-label=\"Superseded by " + b + "\"").contains("Superseded: " + b)
+                .contains("aria-label=\"Superseded by " + b + "\"")
                 .contains(">Superseded<");
         String superseded = page(browser, "/adrs?project=" + project.project() + "&status=SUPERSEDED&q=first");
         // B is no row of the result; it is named only as the successor of A

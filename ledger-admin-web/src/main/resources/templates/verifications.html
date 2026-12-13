@@ -60,12 +60,12 @@
       </div>
       <div class="filter-field">
         <label for="target" th:text="#{verifications.targetId}">Target id</label>
-        <input id="target" name="target" type="text" th:value="${filter.target()}" maxlength="120" aria-describedby="target-help">
+        <input id="target" name="target" type="text" enterkeyhint="search" th:value="${filter.target()}" maxlength="120" aria-describedby="target-help">
         <p id="target-help" class="hint field-help" th:text="#{verifications.targetId.help}">The exact id.</p>
       </div>
       <div class="filter-field">
         <label for="actor" th:text="#{verifications.actor}">Recorded by</label>
-        <input id="actor" name="actor" type="text" th:value="${filter.actor()}" maxlength="200">
+        <input id="actor" name="actor" type="text" enterkeyhint="search" th:value="${filter.actor()}" maxlength="200">
       </div>
       <div class="filter-field filter-field-sm">
         <label for="period" th:text="#{verifications.period}">Period</label>
@@ -98,23 +98,24 @@
   </form>
 
   <div th:if="${!#lists.isEmpty(page.items())}" class="table-wrap results-table" role="region" tabindex="0" th:attr="aria-label=#{verifications.title}">
-    <table class="verifications-table">
+    <table class="verifications-table adaptive-table" role="table">
       <caption class="sr-only" th:text="#{verifications.title}">Verifications</caption>
-      <thead>
-        <tr>
-          <th scope="col" th:text="#{verifications.at}">Recorded at</th>
-          <th scope="col" th:text="#{verifications.targets}">Targets</th>
-          <th scope="col" th:text="#{verifications.result}">Result</th>
-          <th scope="col" th:text="#{verifications.checks}">Checks</th>
-          <th scope="col" th:text="#{verifications.actor}">Recorded by</th>
-          <th scope="col" class="num" th:text="#{verifications.evidence}">Evidence</th>
+      <thead role="rowgroup">
+        <tr role="row">
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{verifications.at}">Recorded at</th>
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{verifications.targets}">Targets</th>
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{verifications.result}">Result</th>
+          <th scope="col" role="columnheader" class="col-p2" th:text="#{verifications.checks}">Checks</th>
+          <th scope="col" role="columnheader" class="col-p2" th:text="#{verifications.actor}">Recorded by</th>
+          <th scope="col" role="columnheader" class="num col-p3" th:text="#{verifications.evidence}">Evidence</th>
         </tr>
       </thead>
-      <tbody>
+      <tbody role="rowgroup">
         <th:block th:each="r, it : ${page.items()}">
-          <tr th:attr="data-verification-row=${r.kind()}"
+          <tr th:attr="data-verification-row=${r.kind()}" role="row"
               th:with="waiverId=${'waiver-' + it.index}">
-            <td class="cell-time">
+            <td class="cell-time col-p1" role="cell">
+              <span class="cell-label" th:text="#{verifications.at}">Recorded at</span>
               <a th:if="${r.id() != null}" class="verification-link" th:href="@{/verifications/{id}(id=${r.id()}, from=${listHref})}"
                  th:attr="aria-label=#{verifications.open(${r.id()})}">
                 <time th:replace="~{fragments :: time(${r.at()})}">t</time>
@@ -124,7 +125,8 @@
                 <time th:replace="~{fragments :: time(${r.at()})}">t</time>
               </th:block>
             </td>
-            <td class="cell-targets">
+            <td class="cell-targets col-p1" role="cell">
+              <span class="cell-label" th:text="#{verifications.targets}">Targets</span>
               <div class="verification-targets">
                 <span th:each="t : ${r.targets()}" class="verification-target-item">
                   <span class="badge" th:text="${@labels.entity(t.entity())}">Issue</span>
@@ -133,24 +135,28 @@
                 </span>
               </div>
             </td>
-            <td class="cell-nowrap" th:attr="aria-describedby=${r.kind() == 'waiver'} ? ${waiverId}">
-              <span th:if="${r.kind() == 'waiver'}" class="badge badge-PENDING"><span aria-hidden="true">&#9888; </span><span th:text="#{verifications.show.WAIVED}">Waived</span></span>
-              <span th:if="${r.kind() != 'waiver'}" th:class="'badge badge-' + ${r.result()}"
-                    th:text="#{${'verification.result.' + r.result()}}">Passed</span>
-              <span th:if="${r.retracted()}" class="badge badge-CANCELLED" th:text="#{verification.retracted}">Retracted</span>
+            <td class="cell-nowrap col-p1" role="cell" th:attr="aria-describedby=${r.kind() == 'waiver'} ? ${waiverId}">
+              <span class="cell-label" th:text="#{verifications.result}">Result</span>
+              <span>
+                <span th:if="${r.kind() == 'waiver'}" class="badge badge-PENDING"><span aria-hidden="true">&#9888; </span><span th:text="#{verifications.show.WAIVED}">Waived</span></span>
+                <span th:if="${r.kind() != 'waiver'}" th:class="'badge badge-' + ${r.result()}"
+                      th:text="#{${'verification.result.' + r.result()}}">Passed</span>
+                <span th:if="${r.retracted()}" class="badge badge-CANCELLED" th:text="#{verification.retracted}">Retracted</span>
+              </span>
             </td>
-            <td class="cell-nowrap cell-checks">
-              <th:block th:if="${r.kind() != 'waiver'}">
+            <td class="cell-nowrap cell-checks col-p2" role="cell">
+              <span class="cell-label" th:text="#{verifications.checks}">Checks</span>
+              <span th:if="${r.kind() != 'waiver'}">
                 <span th:text="#{verifications.checks.summary(${r.passed()}, ${r.items()})}">3 of 4 passed</span>
                 <span th:if="${r.failed() > 0}" class="badge badge-FAIL" th:text="#{verifications.checks.failed(${r.failed()})}">1 failed</span>
-              </th:block>
+              </span>
               <span th:if="${r.kind() == 'waiver'}" class="muted" th:text="#{common.noneValue}">—</span>
             </td>
-            <td class="cell-owner" th:text="${@sessionNames.label(r.actor(), r.at())}">author</td>
-            <td class="cell-nowrap num" th:text="${r.kind() == 'waiver'} ? #{common.noneValue} : ${r.evidence()}">0</td>
+            <td class="cell-owner col-p2" role="cell"><span class="cell-label" th:text="#{verifications.actor}">Recorded by</span><th:block th:text="${@sessionNames.label(r.actor(), r.at())}">author</th:block></td>
+            <td class="cell-nowrap num col-p3" role="cell"><span class="cell-label" th:text="#{verifications.evidence}">Evidence</span><th:block th:text="${r.kind() == 'waiver'} ? #{common.noneValue} : ${r.evidence()}">0</th:block></td>
           </tr>
-          <tr th:if="${r.kind() == 'waiver'}" class="waiver-row">
-            <td colspan="6" th:id="${'waiver-' + it.index}">
+          <tr th:if="${r.kind() == 'waiver'}" class="waiver-row" role="row">
+            <td colspan="6" role="cell" th:id="${'waiver-' + it.index}">
               <strong th:text="|#{verifications.waiver}: |">Waiver reason:</strong>
               <span th:text="#{verifications.waiver.to(${@labels.historyState(r.targets().get(0).entity(), r.toState())})}">Completed</span>
               <span class="waiver-reason" th:text="${r.reason()}">reason</span>

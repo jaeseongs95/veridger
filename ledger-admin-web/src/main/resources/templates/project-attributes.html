@@ -17,41 +17,46 @@
   </div>
 
   <div class="table-wrap" id="attr-defs-table-wrap">
-    <table>
+    <table class="adaptive-table" role="table">
       <caption class="sr-only" th:text="#{attrs.title}">Project attributes</caption>
-      <thead>
-        <tr>
-          <th scope="col" th:text="#{attrs.name}">Name</th>
-          <th scope="col" th:text="#{attrs.label}">Label</th>
-          <th scope="col" th:text="#{attrs.type}">Format</th>
-          <th scope="col" th:text="#{attrs.rules}">Rules</th>
-          <th scope="col" th:text="#{attrs.default}">Default</th>
-          <th scope="col" th:text="#{attrs.showWhen}">Shown when</th>
-          <th scope="col" th:text="#{attrs.sort}">Order</th>
-          <th scope="col" th:text="#{common.state}">State</th>
-          <th scope="col" th:text="#{common.actions}">Actions</th>
+      <thead role="rowgroup">
+        <tr role="row">
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{attrs.name}">Name</th>
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{attrs.label}">Label</th>
+          <th scope="col" role="columnheader" class="col-p2" th:text="#{attrs.type}">Format</th>
+          <th scope="col" role="columnheader" class="col-p2" th:text="#{attrs.rules}">Rules</th>
+          <th scope="col" role="columnheader" class="col-p3" th:text="#{attrs.default}">Default</th>
+          <th scope="col" role="columnheader" class="col-p3" th:text="#{attrs.showWhen}">Shown when</th>
+          <th scope="col" role="columnheader" class="col-p3" th:text="#{attrs.sort}">Order</th>
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{common.state}">State</th>
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{common.actions}">Actions</th>
         </tr>
       </thead>
-      <tbody>
-        <tr th:each="d : ${definitions}" data-attr-def-row>
-          <td class="cell-id">
-            <span th:text="${d.name()}">kind</span>
-            <span th:if="${d.system()}" class="badge" th:text="#{attrs.system}">system</span>
+      <tbody role="rowgroup">
+        <tr th:each="d : ${definitions}" data-attr-def-row role="row">
+          <td class="cell-id col-p1" role="cell">
+            <span class="cell-label" th:text="#{attrs.name}">Name</span>
+            <span>
+              <span th:text="${d.name()}">kind</span>
+              <span th:if="${d.system()}" class="badge" th:text="#{attrs.system}">system</span>
+            </span>
           </td>
-          <td th:text="${#locale.language == 'ko'} ? ${d.nameKo()} : ${d.nameEn()}">Kind</td>
-          <td class="cell-nowrap" th:text="${d.codeGroup() != null} ? ${d.type().name() + ' · ' + @labels.codeGroup(d.codeGroup().token())} : ${d.type().name()}">CODE</td>
-          <td>
+          <td class="col-p1" role="cell"><span class="cell-label" th:text="#{attrs.label}">Label</span><span th:text="${#locale.language == 'ko'} ? ${d.nameKo()} : ${d.nameEn()}">Kind</span></td>
+          <td class="cell-nowrap col-p2" role="cell"><span class="cell-label" th:text="#{attrs.type}">Format</span><span th:text="${d.codeGroup() != null} ? ${d.type().name() + ' · ' + @labels.codeGroup(d.codeGroup().token())} : ${d.type().name()}">CODE</span></td>
+          <td class="col-p2" role="cell">
+            <span class="cell-label" th:text="#{attrs.rules}">Rules</span>
             <div class="pill-list">
               <span th:if="${d.multi()}" class="stat-pill" th:text="#{attrs.multi(${d.maxCount()})}">several</span>
               <span th:if="${d.main()}" class="stat-pill" th:text="#{attrs.main}">main</span>
               <span th:if="${d.required()}" class="stat-pill" th:text="#{attrs.required}">required</span>
             </div>
           </td>
-          <td th:text="${d.defaultValue() != null} ? ${d.defaultValue()} : #{common.noneValue}">N</td>
-          <td th:text="${d.showWhen() != null} ? ${d.showWhen() + ' = Y'} : #{common.noneValue}">—</td>
-          <td class="num" th:text="${d.sortOrder()}">10</td>
-          <td class="cell-nowrap"><span th:class="'badge badge-' + ${d.state()}" th:text="${@labels.codeState(d.state().token())}">Active</span></td>
-          <td class="cell-actions">
+          <td class="col-p3" role="cell"><span class="cell-label" th:text="#{attrs.default}">Default</span><span th:text="${d.defaultValue() != null} ? ${d.defaultValue()} : #{common.noneValue}">N</span></td>
+          <td class="col-p3" role="cell"><span class="cell-label" th:text="#{attrs.showWhen}">Shown when</span><span th:text="${d.showWhen() != null} ? ${d.showWhen() + ' = Y'} : #{common.noneValue}">—</span></td>
+          <td class="num col-p3" role="cell"><span class="cell-label" th:text="#{attrs.sort}">Order</span><span th:text="${d.sortOrder()}">10</span></td>
+          <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span th:class="'badge badge-' + ${d.state()}" th:text="${@labels.codeState(d.state().token())}">Active</span></td>
+          <td class="cell-actions col-p1" role="cell">
+            <span class="cell-label" th:text="#{common.actions}">Actions</span>
             <button type="button" class="secondary btn-sm"
                     data-modal-open="modal-attr-def" data-attr-def-action="edit"
                     th:attr="data-name=${d.name()},data-name-ko=${d.nameKo()},data-name-en=${d.nameEn()},data-type=${d.type().name()},data-code-group=${d.codeGroup() != null ? d.codeGroup().token() : ''},data-multi=${d.multi()},data-main=${d.main()},data-required=${d.required()},data-max-count=${d.maxCount()},data-default-value=${d.defaultValue() != null ? d.defaultValue() : ''},data-show-when=${d.showWhen() != null ? d.showWhen() : ''},data-sort-order=${d.sortOrder()},data-state=${d.state().token()},data-version=${d.version()},data-system=${d.system()}"
@@ -139,7 +144,7 @@
           </div>
           <div class="form-field">
             <label for="attr-def-maxCount" th:text="#{attrs.maxCount}">Most values</label>
-            <input id="attr-def-maxCount" name="maxCount" type="number" min="1" max="50"
+            <input id="attr-def-maxCount" name="maxCount" type="number" inputmode="numeric" min="1" max="50"
                    th:value="${attrForm != null} ? ${attrForm.maxCount()}"
                    th:aria-invalid="${attrErrors != null and attrErrors.containsKey('maxCount')} ? 'true'">
             <p th:if="${attrErrors != null and attrErrors.containsKey('maxCount')}" id="attr-def-maxCount-error" class="field-error"
@@ -196,7 +201,7 @@
           </div>
           <div class="form-field">
             <label for="attr-def-sortOrder" th:text="#{attrs.sort}">Order</label>
-            <input id="attr-def-sortOrder" name="sortOrder" type="number" min="0" max="100000"
+            <input id="attr-def-sortOrder" name="sortOrder" type="number" inputmode="numeric" min="0" max="100000"
                    th:value="${attrForm != null} ? ${attrForm.sortOrder()}">
           </div>
           <div class="form-field">

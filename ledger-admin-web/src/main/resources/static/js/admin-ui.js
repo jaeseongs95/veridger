@@ -16,13 +16,32 @@ function initializeAdminPage() {
   const listen = (name, handler) => document.addEventListener(name, handler, { signal: pageListeners.signal });
   const toastRegion = document.getElementById("ui-toast");
 
+  function promoteToastPopover(region) {
+    if (!region || typeof region.showPopover !== "function") { return; }
+    try {
+      if (region.matches(":popover-open")) { region.hidePopover(); }
+      region.showPopover();
+    } catch (ignored) { /* popover unsupported */ }
+  }
+
+  function hideToastPopoverIfEmpty(region) {
+    if (!region || region.children.length > 0 || typeof region.hidePopover !== "function") { return; }
+    try {
+      if (region.matches(":popover-open")) { region.hidePopover(); }
+    } catch (ignored) { /* popover unsupported */ }
+  }
+
   function showToast(message) {
     if (!toastRegion || !message) { return; }
     const item = document.createElement("div");
     item.className = "toast";
     item.textContent = message;
     toastRegion.appendChild(item);
-    window.setTimeout(() => { item.remove(); }, 2800);
+    promoteToastPopover(toastRegion);
+    window.setTimeout(() => {
+      item.remove();
+      hideToastPopoverIfEmpty(toastRegion);
+    }, 2800);
   }
 
   function formatCount(el, visible, total) {
@@ -122,11 +141,27 @@ function initializeAdminPage() {
     }
   });
 
-  // 5. Unified Native <dialog> Modal System
+  // 5. Unified Native <dialog> Modal System (scroll lock, IME guard, dirty-close protection)
   const dialogTriggerMap = new WeakMap();
   let imeComposing = false;
   listen("compositionstart", () => { imeComposing = true; });
   listen("compositionend", () => { imeComposing = false; });
+
+  // Prevent accidental form submission while composing Korean/CJK IME input
+  listen("keydown", (event) => {
+    if (event.key === "Enter" && (imeComposing || event.isComposing || event.keyCode === 229)) {
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) {
+        event.preventDefault();
+      }
+    }
+  });
+
+  function syncModalScrollLock() {
+    const sidebar = document.getElementById("sidebar");
+    const drawerOpen = Boolean(sidebar && sidebar.dataset.open === "true");
+    const modalOpen = Boolean(document.querySelector("dialog.modal-dialog[open]"));
+    document.documentElement.classList.toggle("has-scroll-lock", drawerOpen || modalOpen);
+  }
 
   function clearModalStatus(dialog) {
     const modalStatus = dialog.querySelector("[data-modal-status]");
@@ -134,11 +169,57 @@ function initializeAdminPage() {
       modalStatus.hidden = true;
       modalStatus.textContent = "";
     }
+    dialog.querySelector(".modal-dirty-confirm")?.remove();
+  }
+
+  function hasDirtyGuard(dialog) {
+    return dialog.dataset.dirty === "true"
+      && !dialog.hasAttribute("data-filter-sheet")
+      && !dialog.querySelector("form[data-confirm-form]");
+  }
+
+  function promptDirtyClose(dialog) {
+    const body = dialog.querySelector(".modal-body");
+    if (!body) { closeModal(dialog, { force: true }); return; }
+    let banner = dialog.querySelector(".modal-dirty-confirm");
+    if (!banner) {
+      banner = document.createElement("div");
+      banner.className = "alert alert-warning modal-dirty-confirm";
+      banner.setAttribute("role", "alert");
+
+      const text = document.createElement("p");
+      text.textContent = toastRegion?.dataset.dirtyMessage || "You have unsaved changes. Discard them and close?";
+      banner.appendChild(text);
+
+      const actions = document.createElement("div");
+      actions.className = "modal-dirty-actions";
+
+      const discardBtn = document.createElement("button");
+      discardBtn.type = "button";
+      discardBtn.className = "danger btn-sm";
+      discardBtn.textContent = toastRegion?.dataset.dirtyDiscard || "Discard and close";
+      discardBtn.addEventListener("click", () => closeModal(dialog, { force: true }));
+
+      const keepBtn = document.createElement("button");
+      keepBtn.type = "button";
+      keepBtn.className = "secondary btn-sm";
+      keepBtn.textContent = toastRegion?.dataset.dirtyKeep || "Keep editing";
+      keepBtn.addEventListener("click", () => {
+        banner.remove();
+        dialog.querySelector('.modal-body input:not([type="hidden"]):not([disabled]), .modal-body textarea:not([disabled]), .modal-body select:not([disabled])')?.focus();
+      });
+
+      actions.append(discardBtn, keepBtn);
+      banner.appendChild(actions);
+      body.prepend(banner);
+    }
+    banner.querySelector("button")?.focus();
   }
 
   function openModal(dialog, triggerEl) {
     if (!dialog) { return; }
     clearModalStatus(dialog);
+    delete dialog.dataset.dirty;
     if (triggerEl) { dialogTriggerMap.set(dialog, triggerEl); }
     if (!dialog.open) {
       if (typeof dialog.showModal === "function") {
@@ -147,6 +228,7 @@ function initializeAdminPage() {
         dialog.setAttribute("open", "");
       }
     }
+    syncModalScrollLock();
     // a form that came back with marked inputs puts the cursor on the first one that is wrong
     const focusable = dialog.querySelector('[aria-invalid="true"]') || dialog.querySelector("[data-initial-focus]")
       || dialog.querySelector(
@@ -191,27 +273,55 @@ function initializeAdminPage() {
 
   // The focus goes back to the trigger in the same task as the close: the close event comes later (Chromium fires it with
   // the next rendering frame), and until then the browser leaves the focus on whatever had it before the dialog opened.
-  function closeModal(dialog) {
+  function closeModal(dialog, { force = false } = {}) {
     if (!dialog || !dialog.open || isModalLocked(dialog)) { return; }
+    if (!force && hasDirtyGuard(dialog)) {
+      promptDirtyClose(dialog);
+      return;
+    }
     clearModalStatus(dialog);
+    delete dialog.dataset.dirty;
     if (typeof dialog.close === "function") {
       dialog.close();
     } else {
       dialog.removeAttribute("open");
     }
+    syncModalScrollLock();
     focusTrigger(dialog);
   }
 
-  document.querySelectorAll("dialog.modal-dialog").forEach((dialog) => {
+  function bindDialogBehavior(dialog) {
+    if (dialog.dataset.modalBound === "true") { return; }
+    dialog.dataset.modalBound = "true";
+    dialog.addEventListener("input", (event) => {
+      if (dialog.open && event.target instanceof Element && event.target.closest("form")) {
+        dialog.dataset.dirty = "true";
+      }
+    });
+    dialog.addEventListener("change", (event) => {
+      if (dialog.open && event.target instanceof Element && event.target.closest("form")) {
+        dialog.dataset.dirty = "true";
+      }
+    });
+    dialog.addEventListener("submit", () => {
+      delete dialog.dataset.dirty;
+    });
     // Restore focus to trigger when the browser closes the dialog by itself (Escape, a form of method dialog)
     dialog.addEventListener("close", () => {
       clearModalStatus(dialog);
+      delete dialog.dataset.dirty;
+      syncModalScrollLock();
       focusTrigger(dialog);
     });
-    // Protect Korean IME composition and submitting dialogs from closing on Escape
+    // Protect Korean IME composition, submitting dialogs, and unsaved form edits from closing dialog on Escape
     dialog.addEventListener("cancel", (event) => {
       if (imeComposing || isModalLocked(dialog)) {
         event.preventDefault();
+        return;
+      }
+      if (hasDirtyGuard(dialog)) {
+        event.preventDefault();
+        promptDirtyClose(dialog);
       }
     });
     // Backdrop click closes dialog (only when clicking directly outside content box and not locked)
@@ -222,14 +332,19 @@ function initializeAdminPage() {
         || event.clientY < rect.top || event.clientY > rect.bottom;
       if (outside) { closeModal(dialog); }
     });
-  });
+  }
 
-  // Close buttons inside modals
+  document.querySelectorAll("dialog.modal-dialog").forEach(bindDialogBehavior);
+
+  // Close buttons inside modals (footer cancel buttons close immediately; header X respects dirty guard)
   listen("click", (event) => {
     const closeEl = event.target.closest("[data-modal-close]");
     if (!closeEl) { return; }
     const dialog = closeEl.closest("dialog");
-    if (dialog) { closeModal(dialog); }
+    if (dialog) {
+      const explicitCancel = !closeEl.classList.contains("modal-close");
+      closeModal(dialog, { force: explicitCancel });
+    }
   });
 
   // 6. Expiry UTC quick presets
@@ -1353,6 +1468,210 @@ function initializeAdminPage() {
     window.location.replace(oauthCompleteLink.href);
   }
 
+  // 14. Compact list filter sheet + removable active filter chips (same GET form & URL)
+  function labelForControl(form, control) {
+    if (control.id) {
+      const label = form.querySelector(`label[for="${CSS.escape(control.id)}"]`);
+      if (label) { return label.textContent.trim(); }
+    }
+    const field = control.closest(".filter-field, .filter-field-check");
+    const fallbackLabel = field?.querySelector("label, .filter-label");
+    return fallbackLabel ? fallbackLabel.textContent.trim() : control.name;
+  }
+
+  function activeFiltersOf(form) {
+    const ignored = new Set(["size", "dateZone", "sort", "direction", "dateField"]);
+    const entries = [];
+    const controls = form.querySelectorAll("select[name], input[name]:not([type='hidden']):not([type='submit'])");
+    controls.forEach((control) => {
+      if (control.disabled || !control.name || ignored.has(control.name)) { return; }
+      if (control.type === "checkbox") {
+        if (control.checked) {
+          entries.push({ control, label: labelForControl(form, control), display: "" });
+        }
+        return;
+      }
+      const val = (control.value || "").trim();
+      if (!val) { return; }
+      let display = val;
+      if (control.tagName === "SELECT") {
+        const selected = control.options[control.selectedIndex];
+        display = selected ? selected.textContent.trim() : val;
+      }
+      entries.push({ control, label: labelForControl(form, control), display });
+    });
+    return entries;
+  }
+
+  document.querySelectorAll("form.list-filters").forEach((form, index) => {
+    if (form.dataset.compactFiltersBound === "true") { return; }
+    form.dataset.compactFiltersBound = "true";
+
+    const bar = document.createElement("div");
+    bar.className = "filter-compact-bar";
+    bar.dataset.filterCompactBar = String(index);
+
+    const row = document.createElement("div");
+    row.className = "filter-compact-row";
+
+    const active = activeFiltersOf(form);
+    const primarySource = form.querySelector('input[type="search"]')
+      || form.querySelector('input[name="q"]')
+      || form.querySelector('input[type="text"]')
+      || form.querySelector('select[name="project"]');
+    if (primarySource && (primarySource.tagName === "INPUT" || primarySource.tagName === "SELECT")) {
+      const primaryWrap = document.createElement("div");
+      primaryWrap.className = "filter-compact-primary";
+      if (primarySource.tagName === "INPUT") {
+        const proxy = document.createElement("input");
+        proxy.type = primarySource.type === "search" ? "search" : "text";
+        proxy.value = primarySource.value;
+        proxy.placeholder = primarySource.placeholder || labelForControl(form, primarySource);
+        proxy.setAttribute("aria-label", labelForControl(form, primarySource));
+        proxy.setAttribute("enterkeyhint", "search");
+        proxy.addEventListener("input", () => { primarySource.value = proxy.value; });
+        proxy.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" && !imeComposing && !event.isComposing && event.keyCode !== 229) {
+            event.preventDefault();
+            primarySource.value = proxy.value;
+            form.requestSubmit();
+          }
+        });
+        primaryWrap.appendChild(proxy);
+      } else {
+        const proxy = document.createElement("select");
+        proxy.setAttribute("aria-label", labelForControl(form, primarySource));
+        Array.from(primarySource.options).forEach((opt) => {
+          proxy.appendChild(new Option(opt.textContent, opt.value, opt.defaultSelected, opt.selected));
+        });
+        proxy.addEventListener("change", () => {
+          primarySource.value = proxy.value;
+          primarySource.dispatchEvent(new Event("change", { bubbles: true }));
+          form.requestSubmit();
+        });
+        primaryWrap.appendChild(proxy);
+      }
+      row.appendChild(primaryWrap);
+    }
+
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "secondary filter-sheet-trigger";
+    trigger.dataset.filterSheetOpen = String(index);
+    const baseOpenLabel = toastRegion?.dataset.filterOpen || "Filters";
+    const countOpenPattern = toastRegion?.dataset.filterOpenCount || "Filters ({0})";
+    trigger.textContent = active.length > 0 ? countOpenPattern.replace("{0}", String(active.length)) : baseOpenLabel;
+    row.appendChild(trigger);
+    bar.appendChild(row);
+
+    if (active.length > 0) {
+      const chips = document.createElement("div");
+      chips.className = "filter-chips";
+      const removePattern = toastRegion?.dataset.filterRemoveChip || "Remove filter {0}";
+      active.forEach(({ control, label, display }) => {
+        const chip = document.createElement("span");
+        chip.className = "filter-chip";
+
+        const text = document.createElement("span");
+        text.className = "filter-chip-label";
+        text.textContent = display ? `${label}: ${display}` : label;
+
+        const removeBtn = document.createElement("button");
+        removeBtn.type = "button";
+        removeBtn.className = "filter-chip-remove";
+        removeBtn.setAttribute("aria-label", removePattern.replace("{0}", label));
+        removeBtn.textContent = "×";
+        removeBtn.addEventListener("click", () => {
+          if (control.type === "checkbox") { control.checked = false; }
+          else { control.value = ""; }
+          control.dispatchEvent(new Event("change", { bubbles: true }));
+          form.requestSubmit();
+        });
+
+        chip.append(text, removeBtn);
+        chips.appendChild(chip);
+      });
+      bar.appendChild(chips);
+    }
+
+    const anchor = document.createComment("filter-form-anchor");
+    form.parentNode.insertBefore(bar, form);
+    form.parentNode.insertBefore(anchor, form);
+    form.classList.add("is-compact-enhanced");
+
+    const sheetId = `modal-list-filters-${index}`;
+    const sheet = document.createElement("dialog");
+    sheet.id = sheetId;
+    sheet.className = "modal-dialog modal-dialog-sheet";
+    sheet.setAttribute("data-filter-sheet", "");
+    sheet.setAttribute("aria-labelledby", `${sheetId}-title`);
+
+    const header = document.createElement("div");
+    header.className = "modal-header";
+    const titleGroup = document.createElement("div");
+    titleGroup.className = "modal-title-group";
+    const heading = document.createElement("h2");
+    heading.id = `${sheetId}-title`;
+    heading.textContent = toastRegion?.dataset.filterSheetTitle || "Filter list";
+    titleGroup.appendChild(heading);
+
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "ghost btn-sm modal-close";
+    closeBtn.setAttribute("data-modal-close", "");
+    closeBtn.setAttribute("aria-label", toastRegion?.dataset.filterClose || "Close");
+    closeBtn.textContent = "×";
+    header.append(titleGroup, closeBtn);
+
+    const body = document.createElement("div");
+    body.className = "modal-body";
+    sheet.append(header, body);
+    document.getElementById("main")?.appendChild(sheet);
+    bindDialogBehavior(sheet);
+
+    const restoreForm = () => {
+      if (anchor.parentNode && form.parentNode === body) {
+        anchor.parentNode.insertBefore(form, anchor.nextSibling);
+      }
+    };
+    sheet.addEventListener("close", restoreForm);
+    form.addEventListener("submit", () => {
+      if (sheet.open) { closeModal(sheet, { force: true }); }
+    });
+    trigger.addEventListener("click", () => {
+      body.appendChild(form);
+      openModal(sheet, trigger);
+    });
+  });
+
+  // 15. Status-change form double-submit guard & verification waiver sync
+  const statusForm = document.getElementById("status-change-form");
+  if (statusForm) {
+    const statusSubmit = document.getElementById("status-submit");
+    const resetStatusForm = () => {
+      delete statusForm.dataset.submitting;
+      if (statusSubmit) {
+        statusSubmit.disabled = false;
+      }
+    };
+    statusForm.addEventListener("veridger:write-failed", resetStatusForm, { signal: pageListeners.signal });
+    const statusDialog = statusForm.closest("dialog");
+    if (statusDialog) {
+      statusDialog.addEventListener("close", resetStatusForm, { signal: pageListeners.signal });
+    }
+    statusForm.addEventListener("submit", (event) => {
+      if (statusForm.dataset.submitting === "true") {
+        event.preventDefault();
+        return;
+      }
+      statusForm.dataset.submitting = "true";
+      if (statusSubmit) {
+        statusSubmit.disabled = true;
+        if (statusSubmit.dataset.busyText) { statusSubmit.textContent = statusSubmit.dataset.busyText; }
+      }
+    }, { capture: true, signal: pageListeners.signal });
+  }
+
   // Completion without a passing verification or met test scope: warn before sending, offer waiver reason(s), and name the button after it.
   const verificationNote = document.getElementById("status-verification-note");
   const testsNote = document.getElementById("status-tests-note");
@@ -1370,7 +1689,7 @@ function initializeAdminPage() {
       if (waiverField) { waiverField.hidden = !completingVerification; }
       if (testsNote) { testsNote.hidden = !completingTests; }
       if (testsWaiverField) { testsWaiverField.hidden = !completingTests; }
-      if (submit) {
+      if (submit && statusForm?.dataset.submitting !== "true") {
         const verWaived = completingVerification && waiver && waiver.value.trim() !== "";
         const tstWaived = completingTests && testsWaiver && testsWaiver.value.trim() !== "";
         if (verWaived) {
@@ -1391,6 +1710,39 @@ function initializeAdminPage() {
   if (verificationRefused) { verificationRefused.focus(); }
   const testsRefused = document.getElementById("status-tests-refused");
   if (testsRefused) { testsRefused.focus(); }
+
+  // 16. Long code / JSON preview collapse (> 400 lines -> 40-line preview + toggle, no nested vertical scroll)
+  document.querySelectorAll("#main pre").forEach((pre) => {
+    if (pre.dataset.previewBound === "true") { return; }
+    const fullText = pre.textContent || "";
+    const lines = fullText.split(/\r?\n/);
+    if (lines.length <= 400) { return; }
+    pre.dataset.previewBound = "true";
+    const previewText = lines.slice(0, 40).join("\n");
+    let expanded = false;
+    pre.textContent = previewText;
+
+    const wrap = document.createElement("div");
+    wrap.className = "code-preview-block";
+    pre.parentNode.insertBefore(wrap, pre);
+    wrap.appendChild(pre);
+
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "secondary btn-sm code-preview-toggle";
+    const showAllLabel = (toastRegion?.dataset.previewShowAll || "Show all ({0} lines)")
+      .replace("{0}", String(lines.length));
+    const collapseLabel = toastRegion?.dataset.previewCollapse || "Show first 40 lines";
+    toggle.textContent = showAllLabel;
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.addEventListener("click", () => {
+      expanded = !expanded;
+      pre.textContent = expanded ? fullText : previewText;
+      toggle.textContent = expanded ? collapseLabel : showAllLabel;
+      toggle.setAttribute("aria-expanded", String(expanded));
+    });
+    wrap.appendChild(toggle);
+  });
 
   // System updates: immediate feedback on submit and lightweight status polling while staging or awaiting host updater.
   const applyUpdateForm = document.getElementById("apply-update-form");
