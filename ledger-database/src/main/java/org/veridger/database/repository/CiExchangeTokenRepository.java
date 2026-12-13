@@ -46,6 +46,15 @@ public class CiExchangeTokenRepository {
                 .update();
     }
 
+    public Optional<CiExchangeToken> findById(String id) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM test_ci_exchange WHERE id = :id")
+                .param("id", id)
+                .query(CiExchangeTokenRepository::readRow)
+                .list().stream()
+                .filter(row -> Objects.equals(id, row.id()))
+                .findFirst();
+    }
+
     public Optional<CiExchangeToken> findByTokenHash(String tokenHash) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_ci_exchange WHERE token_hash = :hash")
                 .param("hash", tokenHash)

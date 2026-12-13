@@ -167,6 +167,9 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         ctx.authorize(gate, List.of(new Target(project, Scope.TEST_UPLOAD)));
         milestones.requireEnabled(project.value());
         TestMilestones.Milestone milestone = milestones.activeMilestone(project.value(), c.milestoneId(), c.milestone());
+        if (ctx.ci() != null) {
+            ctx.ci().requireMilestone(milestone.id());
+        }
         String runKey = givenKey != null ? givenKey : UUID.randomUUID().toString();
         if (givenKey != null) {
             var known = runs.runByKey(project.value(), givenKey);
@@ -190,8 +193,11 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         int error = count(results, TestOutcome.ERROR);
         int skip = count(results, TestOutcome.SKIP);
         int flaky = (int) results.stream().filter(TestRunRepository.Result::flaky).count();
+        String ciSubject = ctx.ci() == null ? null : ctx.ci().ciSubject();
+        String ciRef = ctx.ci() == null ? null : ctx.ci().ciRef();
+        String ciCommit = ctx.ci() == null ? null : ctx.ci().ciCommit();
         TestRunRepository.Run open = new TestRunRepository.Run(runId, project.value(), milestone.id(), runNo,
-                head.headRevId(), runKey, params, environment, source(ctx.author()), null, null, null, 1,
+                head.headRevId(), runKey, params, environment, source(ctx.author()), ciSubject, ciRef, ciCommit, 1,
                 TestRunState.OPEN, null, 0, 0, 0, 0, 0, ctx.author().value(), now, null, 0);
         runs.insertRun(open);
         runs.insertShard(runId, 1, params, results.size(), ctx.author().value(), now);
@@ -214,7 +220,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_RUN, runId, HistoryOp.CREATE,
                 changes).withOwner(runId).withProject(project.value()));
         TestRunRepository.Run published = new TestRunRepository.Run(runId, project.value(), milestone.id(), runNo,
-                head.headRevId(), runKey, params, environment, open.source(), null, null, null, 1, TestRunState.PUBLISHED,
+                head.headRevId(), runKey, params, environment, open.source(), ciSubject, ciRef, ciCommit, 1, TestRunState.PUBLISHED,
                 seq, pass, fail, error, skip, flaky, ctx.author().value(), now, now, 1);
         return result(ctx, project, milestone, published, false, tally, historyId);
     }
@@ -248,6 +254,9 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
             throw ValidationException.invalid("upload", ValidationReason.TEST_INGEST_OFF);
         }
         TestMilestones.Milestone milestone = milestones.activeMilestone(project.value(), c.milestoneId(), c.milestone());
+        if (ctx.ci() != null) {
+            ctx.ci().requireMilestone(milestone.id());
+        }
         TestPlanRepository.Head head = plans.head(project.value(), milestone.id()).filter(h -> h.headRevId() != null)
                 .orElseThrow(() -> ValidationException.invalid("milestone_id", ValidationReason.TEST_PLAN_MISSING));
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
@@ -294,7 +303,11 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
             long runNo = ids.nextTestRunNo(row.code());
             String runId = TestRunId.of(row.code(), runNo).value();
             open = new TestRunRepository.Run(runId, project.value(), milestone.id(), runNo, head.headRevId(), runKey, params,
-                    environment, source(ctx.author()), null, null, null, 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0,
+                    environment, source(ctx.author()),
+                    ctx.ci() == null ? null : ctx.ci().ciSubject(),
+                    ctx.ci() == null ? null : ctx.ci().ciRef(),
+                    ctx.ci() == null ? null : ctx.ci().ciCommit(),
+                    1, TestRunState.OPEN, null, 0, 0, 0, 0, 0,
                     ctx.author().value(), now, null, 0);
             runs.insertRun(open);
         }
@@ -320,6 +333,9 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
                         && Objects.equals(i.createdBy(), ctx.author().value()) && i.runId() != null)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_ingest", ingestId)));
         TestMilestones.Milestone milestone = milestones.activeMilestone(project.value(), file.milestoneId(), null);
+        if (ctx.ci() != null) {
+            ctx.ci().requireMilestone(milestone.id());
+        }
         TestRunRepository.Run run = runs.run(file.runId()).orElseThrow();
         if (run.state() == TestRunState.PUBLISHED) {
             TestTally tally = TestTally.of(standings.of(project.value(), milestone.id()).values());
@@ -426,8 +442,11 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         return (int) results.stream().filter(r -> r.outcome() == outcome).count();
     }
 
-    /** A run of an author of an OAuth client is an OAUTH run; any other author writes a LOCAL run. */
+    /** A run of a CI credential is CI, an OAuth client is OAUTH, and any other author is LOCAL. */
     static TestRunSource source(AuthorId author) {
+        if (AuthorId.isCiSessionId(author.value())) {
+            return TestRunSource.CI;
+        }
         return author.value().startsWith(AuthorId.OAUTH_PREFIX) ? TestRunSource.OAUTH : TestRunSource.LOCAL;
     }
 

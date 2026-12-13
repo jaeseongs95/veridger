@@ -15,6 +15,7 @@ import org.springframework.security.oauth2.server.resource.BearerTokenError;
 import org.springframework.security.oauth2.server.resource.BearerTokenErrorCodes;
 import org.springframework.security.oauth2.server.resource.authentication.BearerTokenAuthenticationToken;
 import org.springframework.stereotype.Component;
+import org.veridger.application.ci.CiAuthService;
 import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller;
 import org.veridger.application.oauth.OAuthUriPolicy;
@@ -47,6 +48,10 @@ public final class McpBearerAuthenticationProvider implements AuthenticationProv
     public Authentication authenticate(Authentication authentication) {
         BearerTokenAuthenticationToken presented = (BearerTokenAuthenticationToken) authentication;
         String rawToken = presented.getToken();
+        if (CiAuthService.looksLikeCiToken(rawToken)) {
+            LOG.info("mcp bearer auth rejected: reason=ci_token_forbidden_on_mcp");
+            throw new BadCredentialsException("CI tokens cannot be used on the MCP endpoint.");
+        }
         if (policy.enabled() && Ed25519Jws.looksLikeCompactJws(rawToken)) {
             Optional<AuthenticatedOAuthCaller> caller = oauthTokens.authenticateAccessToken(rawToken,
                     policy.tokenPolicy());

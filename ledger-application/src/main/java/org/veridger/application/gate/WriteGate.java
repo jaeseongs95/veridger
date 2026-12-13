@@ -12,6 +12,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
+import org.veridger.application.ci.CiAuthService;
+import org.veridger.application.ci.CiCaller;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
@@ -50,11 +52,13 @@ public class WriteGate {
 
     private final McpCallerResolver callerResolver;
     private final GrantStateRepository grants;
+    private final CiAuthService ciAuth;
     private final Clock clock;
 
-    public WriteGate(McpCallerResolver callerResolver, GrantStateRepository grants, Clock clock) {
+    public WriteGate(McpCallerResolver callerResolver, GrantStateRepository grants, CiAuthService ciAuth, Clock clock) {
         this.callerResolver = callerResolver;
         this.grants = grants;
+        this.ciAuth = ciAuth;
         this.clock = clock;
     }
 
@@ -214,6 +218,15 @@ public class WriteGate {
     /** Checks and stamps the exact permission used by a single-target write. */
     public void authorize(AuthorId author, Target target) {
         authorizeAll(author, List.of(target));
+    }
+
+    /** Re-verifies a CI credential against the database for every requested {@code (project, scope)} target. */
+    public void authorizeCi(CiCaller caller, Collection<Target> targets) {
+        for (Target target : targets) {
+            caller.requireAccess(target.project().value(), target.scope());
+            ciAuth.requireLive(caller.authorId(), caller.credentialId(), target.project().value(),
+                    caller.milestoneId(), target.scope());
+        }
     }
 
     private Optional<Target> liveGrantTarget(AuthorId author, Target requested) {

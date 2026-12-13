@@ -1,0 +1,217 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.mcp;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
+import org.veridger.application.admin.MilestoneService;
+import org.veridger.application.admin.ProjectAttributeService;
+import org.veridger.application.ci.CiTokenService;
+import org.veridger.application.json.LedgerJson;
+import org.veridger.attestation.ProductVersion;
+import org.veridger.domain.model.ProjectAttrInput;
+import org.veridger.domain.value.Sha256;
+import org.veridger.mcp.support.Calls;
+import org.veridger.mcp.support.McpServerTest;
+import org.veridger.mcp.support.McpSession;
+import org.veridger.mcp.support.RawHttp;
+import org.veridger.mcp.support.RawHttp.Header;
+import org.veridger.mcp.support.Scenario;
+import org.veridger.mcp.tool.WriteOutputs;
+import org.veridger.testing.TestOwners;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * End-to-end HTTP verification of {@code /api/ci/**} endpoints: file staging, chunked transfer via
+ * {@code /tests/ingest-chunk}, publish via {@code /api/ci/tests/results}, immediate mid-upload revocation enforcement,
+ * and cross-surface isolation rejecting CI credentials on {@code /mcp} and {@code /api/ci/tests/sync}.
+ */
+@McpServerTest
+class CiHttpApiTest {
+
+    private static HttpClient http;
+
+    @Autowired
+    private Environment environment;
+
+    @Autowired
+    private JsonMapper mapper;
+
+    @Autowired
+    private LedgerJson ledgerJson;
+
+    @Autowired
+    private ProjectAttributeService attrs;
+
+    @Autowired
+    private MilestoneService milestones;
+
+    @Autowired
+    private CiTokenService ciTokens;
+
+    @BeforeAll
+    static void openClient() {
+        http = HttpClient.newHttpClient();
+    }
+
+    @AfterAll
+    static void closeClient() {
+        http.close();
+    }
+
+    private URI url(String path) {
+        return URI.create("http://localhost:" + environment.getRequiredProperty("local.server.port") + path);
+    }
+
+    @Test
+    @DisplayName("CI upload token stages file, uploads chunks via /tests/ingest-chunk, publishes via /api/ci/tests/results, fails mid-upload when revoked, and is rejected on /mcp and /api/ci/tests/sync")
+    void ciTokenChunkUploadMidRevokeAndIsolation(McpSession session, Scenario scenario, RawHttp rawHttp)
+            throws Exception {
+        attrs.set(scenario.projectId(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)),
+                null, TestOwners.OWNER);
+        milestones.add(scenario.projectId(), "ci-http-m1", null);
+        String msId = milestones.list(scenario.projectId(), true).stream()
+                .filter(m -> "ci-http-m1".equals(m.name())).findFirst().orElseThrow().id();
+        String alice = scenario.actorWith("ci-setup", "deliverable");
+        Map<String, Object> syncArgs = new LinkedHashMap<>();
+        syncArgs.put("project_id", scenario.projectId());
+        syncArgs.put("milestone_id", msId);
+        syncArgs.put("cases", List.of(Map.of("key", "ci.http-case-1", "framework", "junit")));
+        syncArgs.put("reason", Scenario.REASON);
+        syncArgs.put("operationKey", Calls.freshKey());
+        syncArgs.put("_hostAttestation", alice);
+        session.ok("ledger_test_sync", syncArgs, WriteOutputs.TestSynced.class);
+
+        // 1. Issue CI upload token
+        CiTokenService.IssuedToken issued = ciTokens.issue(
+                new CiTokenService.IssueCommand(scenario.projectId(), msId, "http-runner", 14), TestOwners.OWNER);
+        String bearer = "Bearer " + issued.rawToken();
+
+        // 2. Rejected on /mcp
+        assertThat(rawHttp.callToolWithoutSession("ledger_projects", new Calls.Nothing(),
+                Header.bearer(issued.rawToken())).status()).isEqualTo(401);
+
+        // 3. Rejected on /api/ci/tests/sync (upload token only grants test_upload)
+        HttpResponse<String> syncRefused = postJson("/api/ci/tests/sync", bearer, Map.of(
+                "project_id", scenario.projectId(),
+                "milestone_id", msId,
+                "cases", List.of(Map.of("key", "ci::new-case", "framework", "junit"))));
+        assertThat(syncRefused.statusCode()).isEqualTo(403);
+        assertThat(syncRefused.body()).contains("CI_SCOPE_FORBIDDEN");
+
+        // 4. Stage JUnit XML results file via /api/ci/tests/ingest
+        byte[] junitXml = ("<testsuite name=\"ci\"><testcase classname=\"ci\" name=\"http-case-1\"/></testsuite>")
+                .getBytes(StandardCharsets.UTF_8);
+        String sha256 = Sha256.ofBytes(junitXml).hex();
+        HttpResponse<String> staged = postJson("/api/ci/tests/ingest", bearer, Map.of(
+                "project_id", scenario.projectId(),
+                "milestone_id", msId,
+                "run_key", "ci-http-run-1",
+                "environment", "ci-linux",
+                "format", "JUNIT_XML",
+                "size", junitXml.length,
+                "sha256", sha256));
+        assertThat(staged.statusCode()).isEqualTo(200);
+        JsonNode stageJson = mapper.readTree(staged.body());
+        String ingestId = stageJson.get("ingest_id").asString();
+        String ticket = stageJson.get("upload_ticket").asString();
+        assertThat(ingestId).isNotBlank();
+        assertThat(ticket).isNotBlank();
+
+        // 5. Upload chunk via /tests/ingest-chunk using signed ticket
+        HttpResponse<String> chunkResp = postChunk(ticket, ingestId, 0, sha256, junitXml);
+        assertThat(chunkResp.statusCode()).isEqualTo(200);
+
+        // 6. Publish via /api/ci/tests/results
+        HttpResponse<String> published = postJson("/api/ci/tests/results", bearer, Map.of(
+                "project_id", scenario.projectId(),
+                "milestone_id", msId,
+                "ingest_id", ingestId));
+        assertThat(published.statusCode()).isEqualTo(200);
+        JsonNode pubJson = mapper.readTree(published.body());
+        assertThat(pubJson.get("pass").asInt()).isEqualTo(1);
+        assertThat(pubJson.get("state").asString()).isEqualTo("PUBLISHED");
+        assertThat(pubJson.get("author").asString()).isEqualTo("ci:" + issued.token().id());
+
+        // 7. Mid-upload revocation: stage a second file, revoke token BEFORE uploading chunk -> chunk AND publish fail!
+        HttpResponse<String> staged2 = postJson("/api/ci/tests/ingest", bearer, Map.of(
+                "project_id", scenario.projectId(),
+                "milestone_id", msId,
+                "run_key", "ci-http-run-revoked",
+                "format", "JUNIT_XML",
+                "size", junitXml.length,
+                "sha256", sha256));
+        assertThat(staged2.statusCode()).isEqualTo(200);
+        JsonNode stage2Json = mapper.readTree(staged2.body());
+        String ingestId2 = stage2Json.get("ingest_id").asString();
+        String ticket2 = stage2Json.get("upload_ticket").asString();
+
+        ciTokens.revoke(issued.token().id(), TestOwners.OWNER);
+
+        HttpResponse<String> chunkAfterRevoke = postChunk(ticket2, ingestId2, 0, sha256, junitXml);
+        assertThat(chunkAfterRevoke.statusCode()).isEqualTo(403);
+        assertThat(chunkAfterRevoke.body()).contains("CI_CREDENTIAL_INVALID");
+
+        HttpResponse<String> publishAfterRevoke = postJson("/api/ci/tests/results", bearer, Map.of(
+                "project_id", scenario.projectId(),
+                "milestone_id", msId,
+                "ingest_id", ingestId2));
+        assertThat(publishAfterRevoke.statusCode()).isEqualTo(401);
+        assertThat(publishAfterRevoke.body()).contains("CI_CREDENTIAL_INVALID");
+    }
+
+    private HttpResponse<String> postChunk(String ticket, String ingestId, long sequence, String sha256, byte[] chunk)
+            throws Exception {
+        String boundary = UUID.randomUUID().toString();
+        String form = field(boundary, "ingestId", ingestId)
+                + field(boundary, "sequence", Long.toString(sequence))
+                + field(boundary, "chunkSha256", sha256)
+                + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"results.xml\"\r\n"
+                + "Content-Type: application/octet-stream\r\n\r\n";
+        HttpRequest req = HttpRequest.newBuilder(url("/tests/ingest-chunk"))
+                .timeout(Duration.ofSeconds(10))
+                .header("X-Veridger-Upload", ticket)
+                .header("X-Veridger-Client-Version", ProductVersion.current().text())
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .POST(HttpRequest.BodyPublishers.concat(
+                        HttpRequest.BodyPublishers.ofString(form),
+                        HttpRequest.BodyPublishers.ofByteArray(chunk),
+                        HttpRequest.BodyPublishers.ofString("\r\n--" + boundary + "--\r\n")))
+                .build();
+        return http.send(req, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static String field(String boundary, String name, String value) {
+        return "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n" + value + "\r\n";
+    }
+
+    private HttpResponse<String> postJson(String path, String authorization, Map<String, Object> body)
+            throws Exception {
+        String payload = ledgerJson.write(body).text();
+        HttpRequest req = HttpRequest.newBuilder(url(path))
+                .timeout(Duration.ofSeconds(10))
+                .header("Authorization", authorization)
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(payload))
+                .build();
+        return http.send(req, HttpResponse.BodyHandlers.ofString());
+    }
+}

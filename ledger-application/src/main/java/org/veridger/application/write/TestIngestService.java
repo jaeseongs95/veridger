@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import org.veridger.application.attachment.ConditionalOnAttachments;
+import org.veridger.application.ci.CiCaller;
 import org.veridger.application.tests.ingest.IngestFormatException;
 import org.veridger.application.tests.ingest.IngestProblem;
 import org.veridger.application.tests.ingest.JUnitXmlReader;
@@ -68,6 +69,19 @@ public class TestIngestService {
             write(start, read(start));
         }
         return publisher.results(actor, command);
+    }
+
+    /** CI-authenticated variant of {@link #publish}: reads the staged file outside any transaction, then publishes. */
+    public TestResultsResult publishAsCi(CiCaller caller, TestResultsCommand command) {
+        if (command.ingestId() == null || command.results() != null || command.upload() != null) {
+            throw ValidationException.invalid("ingest_id", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "results, upload",
+                    "ingest_id");
+        }
+        Start start = steps.startAsCi(caller, ProjectId.of(command.projectId()), command.ingestId().strip());
+        if (!start.read()) {
+            write(start, read(start));
+        }
+        return publisher.resultsAsCi(caller, command);
     }
 
     /** Reads the file and resolves its cases; a file that is refused fails its run and is reported with its problem. */

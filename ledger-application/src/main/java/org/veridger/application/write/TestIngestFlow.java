@@ -42,11 +42,22 @@ public class TestIngestFlow {
 
     /** Where the transfer of the file stands, for its author. */
     public Progress progress(AuthorId owner, String ingestId) {
-        return steps.progress(owner, ingestId);
+        return progress(owner, ingestId, null);
+    }
+
+    /** Where the transfer of the file stands, verifying CI credential liveness when {@code ciCredentialId} is present. */
+    public Progress progress(AuthorId owner, String ingestId, String ciCredentialId) {
+        return steps.progress(owner, ingestId, ciCredentialId);
     }
 
     /** Receives chunk {@code sequence} of the file. */
     public Progress receive(AuthorId owner, String ingestId, long sequence, byte[] plain, String chunkSha256) {
+        return receive(owner, ingestId, sequence, plain, chunkSha256, null);
+    }
+
+    /** Receives chunk {@code sequence} of the file, verifying CI credential liveness when {@code ciCredentialId} is present. */
+    public Progress receive(AuthorId owner, String ingestId, long sequence, byte[] plain, String chunkSha256,
+            String ciCredentialId) {
         if (plain == null || plain.length < 1 || plain.length > AttachmentProperties.CHUNK_BYTES) {
             throw ValidationException.invalid("file", ValidationReason.OUT_OF_RANGE, "1",
                     Integer.toString(AttachmentProperties.CHUNK_BYTES));
@@ -55,14 +66,14 @@ public class TestIngestFlow {
         if (!Objects.equals(Sha256.ofBytes(plain), sha)) {
             throw new ConflictException(ConflictCode.CHUNK_HASH_MISMATCH, List.of());
         }
-        Progress planned = steps.plan(owner, ingestId, sequence, plain.length, sha);
+        Progress planned = steps.plan(owner, ingestId, sequence, plain.length, sha, ciCredentialId);
         if (planned.chunks() > sequence) {
             return planned;
         }
         TestIngestStore.Stored stored = store.write(plain, sha);
         ChunkRecorded recorded;
         try {
-            recorded = steps.record(owner, ingestId, sequence, plain.length, sha, stored);
+            recorded = steps.record(owner, ingestId, sequence, plain.length, sha, stored, ciCredentialId);
         } catch (LedgerException refused) {
             // refused by a step before its commit: no row names the file. Any other failure may have come at the commit, whose
             // outcome is not known, so the file stays; one that no row names is deleted by the reaper once it is old.

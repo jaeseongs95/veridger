@@ -5,6 +5,7 @@ package org.veridger.application.write;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import org.veridger.application.ci.CiCaller;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.gate.Lookup;
 import org.veridger.application.gate.Target;
@@ -110,6 +111,11 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
      */
     final R runAsConsole(C command) {
         return execute(GateSession.ownerConsole(), command, null, null);
+    }
+
+    /** For an authenticated CI credential calling test upload or test sync within its bound transaction. */
+    final R runAsCi(CiCaller caller, C command) {
+        return execute(GateSession.ci(caller), command, null, null);
     }
 
     private R execute(GateSession session, C command, BatchBuffer batch, ReceiptService.LoadedReceipt loaded) {
