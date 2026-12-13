@@ -145,12 +145,16 @@ public class UploadService {
         return clock.instant().truncatedTo(ChronoUnit.MILLIS);
     }
 
-    private AuthorId requireOwner(String actor) {
-        return gate.openWithAnyGrant(actor, Channel.AUTHOR).author();
+    private AuthorId requireWriter(String actor) {
+        return gate.openWithAnyWriteGrant(actor, Channel.AUTHOR).author();
     }
 
-    private AuthorId optionalOwner(String actor) {
-        return actor == null ? null : gate.openWithAnyGrant(actor, Channel.AUTHOR).author();
+    private AuthorId optionalWriter(String actor) {
+        return actor == null ? null : gate.openWithAnyWriteGrant(actor, Channel.AUTHOR).author();
+    }
+
+    private AuthorId requireReaderCaller(String actor) {
+        return gate.openWithAnyGrant(actor, Channel.AUTHOR).author();
     }
 
     /**
@@ -160,7 +164,7 @@ public class UploadService {
      */
     @Transactional(readOnly = true)
     public BeginPlan planBegin(String actor, Begin command) {
-        AuthorId owner = requireOwner(actor);
+        AuthorId owner = requireWriter(actor);
         List<ValidatedFile> checkedFiles = validateBegin(command);
         List<UploadStaging> existing = uploads.findByOwnerAndOperationKey(owner.value(), command.operationKey());
         if (!existing.isEmpty()) {
@@ -177,7 +181,7 @@ public class UploadService {
     }
 
     public Begun begin(String actor, Begin command, String storageDirectory) {
-        AuthorId owner = requireOwner(actor);
+        AuthorId owner = requireWriter(actor);
         List<ValidatedFile> checkedFiles = validateBegin(command);
         String operationKey = command.operationKey();
         uploads.lockQuotaGate();
@@ -297,7 +301,7 @@ public class UploadService {
      */
     @Transactional(readOnly = true)
     public Begun resolveDuplicateBegin(String actor, Begin command) {
-        AuthorId owner = requireOwner(actor);
+        AuthorId owner = requireWriter(actor);
         if (command == null || command.operationKey() == null || command.files() == null) {
             throw new ConflictException(ConflictCode.ARTIFACT_OPERATION_CONFLICT,
                     List.of(command == null || command.operationKey() == null ? "" : command.operationKey()));
@@ -312,17 +316,17 @@ public class UploadService {
 
     @Transactional(readOnly = true)
     public ChunkPlan planChunk(String actor, String uploadId, long sequence, int chunkBytes, Sha256 chunkSha256) {
-        return planFor(optionalOwner(actor), null, uploadId, sequence, chunkBytes, chunkSha256);
+        return planFor(optionalWriter(actor), null, uploadId, sequence, chunkBytes, chunkSha256);
     }
 
     /**
      * As {@link #planChunk}, for a transfer whose signed upload ticket names {@code owner}: the upload must belong to
-     * that author, who must still hold a live grant.
+     * that author, who must still hold a live write grant.
      */
     @Transactional(readOnly = true)
     public ChunkPlan planTicketChunk(AuthorId owner, TicketBinding binding, String uploadId, long sequence,
             int chunkBytes, Sha256 chunkSha256) {
-        gate.requireAnyLiveGrant(owner);
+        gate.requireAnyLiveWriteGrant(owner);
         return planFor(owner, binding, uploadId, sequence, chunkBytes, chunkSha256);
     }
 
@@ -378,7 +382,7 @@ public class UploadService {
     @Transactional
     public UploadCommands.Received recordChunk(String actor, UploadStaging row, long storedBytes, int chunkBytes,
             Sha256 chunkSha256) {
-        return recordFor(optionalOwner(actor), row, storedBytes, chunkBytes, chunkSha256);
+        return recordFor(optionalWriter(actor), row, storedBytes, chunkBytes, chunkSha256);
     }
 
     /** As {@link #recordChunk}, for the author named by a signed upload ticket. */
@@ -412,7 +416,7 @@ public class UploadService {
 
     @Transactional(readOnly = true)
     public FinishPlan planFinish(String actor, String attachmentId) {
-        AuthorId caller = requireOwner(actor);
+        AuthorId caller = requireWriter(actor);
         if (!isUuid(attachmentId)) {
             throw notFound(attachmentId);
         }
@@ -442,7 +446,7 @@ public class UploadService {
 
     @Transactional
     public Finished completeUpload(String actor, String attachmentId, List<ClosedFile> closed) {
-        AuthorId caller = requireOwner(actor);
+        AuthorId caller = requireWriter(actor);
         List<UploadStaging> rows = uploads.findByAttachmentId(attachmentId);
         if (rows.isEmpty()) {
             return attachments.findById(attachmentId)
@@ -488,13 +492,13 @@ public class UploadService {
 
     @Transactional(readOnly = true)
     public Status uploadStatus(String actor, String uploadId) {
-        return uploadStatusFor(optionalOwner(actor), null, uploadId);
+        return uploadStatusFor(optionalWriter(actor), null, uploadId);
     }
 
-    /** As {@link #uploadStatus}, for the author named by a signed upload ticket, who must still hold a live grant. */
+    /** As {@link #uploadStatus}, for the author named by a signed upload ticket, who must still hold a live write grant. */
     @Transactional(readOnly = true)
     public Status ticketUploadStatus(AuthorId owner, TicketBinding binding, String uploadId) {
-        gate.requireAnyLiveGrant(owner);
+        gate.requireAnyLiveWriteGrant(owner);
         return uploadStatusFor(owner, binding, uploadId);
     }
 
@@ -550,7 +554,7 @@ public class UploadService {
 
     @Transactional(readOnly = true)
     public AuthorizedFile authorizeFile(String actor, String attachmentId, int seq) {
-        AuthorId reader = requireOwner(actor);
+        AuthorId reader = requireReaderCaller(actor);
         return new AuthorizedFile(reader, fileView(requireReader(reader, attachmentId), seq));
     }
 
@@ -565,13 +569,18 @@ public class UploadService {
     }
 
     private Attachment requireReader(String actor, String attachmentId) {
-        return requireReader(requireOwner(actor), attachmentId);
+        return requireReader(requireReaderCaller(actor), attachmentId);
     }
 
     private Attachment requireReader(AuthorId reader, String attachmentId) {
         Attachment attachment = findAttachment(attachmentId);
-        if (!Objects.equals(reader, attachment.createdBy())
-                && !linkedInProjects(attachmentId, gate.liveProjects(reader))) {
+        if (history.attachmentIsLinked(attachmentId)) {
+            if (!linkedInProjects(attachmentId, gate.liveReadProjects(reader))) {
+                throw notFound(attachmentId);
+            }
+            return attachment;
+        }
+        if (!Objects.equals(reader, attachment.createdBy())) {
             throw notFound(attachmentId);
         }
         return attachment;
@@ -644,7 +653,7 @@ public class UploadService {
         }
         UploadStaging row = uploads.findById(uploadId).orElseThrow(() -> notFound(uploadId));
         if (caller == null) {
-            gate.requireAnyLiveGrant(row.owner());
+            gate.requireAnyLiveWriteGrant(row.owner());
         } else if (!Objects.equals(row.owner(), caller)) {
             throw notFound(uploadId);
         }

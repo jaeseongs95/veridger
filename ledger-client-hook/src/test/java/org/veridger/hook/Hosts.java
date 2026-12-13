@@ -10,11 +10,18 @@ import org.junit.jupiter.params.provider.Arguments;
 /** The three hosts and the case sources built on them; one case is one invocation of a parameterized test. */
 final class Hosts {
 
-    /** The seventeen write tools of the external contract, written out here and not taken from the product. */
+    /** The twenty-two write/signed tools of the external contract, written out here and not taken from the product. */
     static final List<String> WRITE_OPS = List.of(
             "issue_save", "spec_save", "task_save", "criterion_save", "transition", "record_deliverable",
             "record_case", "record_verification", "link", "correct", "batch", "review", "review_correct", "whoami",
-            "adr_save", "test_sync", "test_results");
+            "adr_save", "test_sync", "test_results",
+            "rule_propose", "rules_ack", "rule_drafts", "rule_decide", "rules_publish");
+
+    /** The twenty-one read tools of the external contract, all signed with an empty operationKey. */
+    static final List<String> READ_OPS = List.of(
+            "get", "issue", "spec", "task", "criterion", "history", "search", "issues", "specs", "tasks",
+            "criteria", "attention", "stats", "projects", "codes", "adr", "adrs", "verifications", "verification",
+            "tests", "rules");
 
     /**
      * The five attachment tools (ATA-021), written out here and not taken from the product. Their operation is the whole
@@ -35,9 +42,14 @@ final class Hosts {
         return op.startsWith("artifact") ? op : "ledger_" + op;
     }
 
-    /** Whether the claim of the tool names the operationKey argument: all but whoami and the attachment tools. */
+    /** Whether the claim of the tool names the operationKey argument: keyed writes only (not whoami, rule_drafts, attachments, or reads). */
     static boolean carriesOperationKey(String op) {
-        return !"whoami".equals(op) && !ARTIFACT_OPS.contains(op);
+        return !"whoami".equals(op) && !"rule_drafts".equals(op) && !ARTIFACT_OPS.contains(op) && !READ_OPS.contains(op);
+    }
+
+    /** Every host with every read tool. */
+    static Stream<Arguments> withReadOps() {
+        return cross(READ_OPS);
     }
 
     /** Every host with every attachment tool. */

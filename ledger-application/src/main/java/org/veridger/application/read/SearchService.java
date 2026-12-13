@@ -106,6 +106,10 @@ public class SearchService {
     }
 
     public Page<Hit> search(@Valid SearchQuery q) {
+        return search(q, null);
+    }
+
+    public Page<Hit> search(@Valid SearchQuery q, Set<ProjectId> allowedProjects) {
         ProjectId project = q.project() == null ? null : ProjectId.of(q.project());
         boolean narrowed = MilestoneFilters.named(q.milestoneId(), q.milestone());
         if (narrowed && project == null) {
@@ -122,7 +126,7 @@ public class SearchService {
         MaxRows maxRows = cursors.maxRows(q.maxRows());
 
         SearchQueryRepository.Filter filter = new SearchQueryRepository.Filter(project, kinds, keywords, match,
-                excluded, from, to);
+                excluded, from, to, allowedProjects);
         Object criteriaKey = !narrowed ? filter
                 : List.of(filter, MilestoneFilters.cursorKey(q.milestoneId(), q.milestone()));
         var after = cursors.decode(q.cursor(), PageCursor.Kind.SEARCH, criteriaKey).map(SearchService::toPosition);

@@ -137,7 +137,7 @@ public class AdrReadService {
 
     /** The record of the id, or empty for a text that is no ADR id or an id that no record has. */
     public Optional<AdrDetail> find(String rawId) {
-        return AdrId.parse(rawId).flatMap(adrs::findById).map(this::detail);
+        return AdrId.parse(rawId).flatMap(adrs::findById).map(adr -> detail(adr, null));
     }
 
     /**
@@ -146,13 +146,24 @@ public class AdrReadService {
      * @throws LookupException NOT_FOUND when no record has the id
      */
     public AdrDetail detail(String rawId) {
+        return detail(rawId, null);
+    }
+
+    /**
+     * The detail of a record, refusing records outside {@code allowedProjects} with {@code NOT_FOUND}.
+     */
+    public AdrDetail detail(String rawId, Set<ProjectId> allowedProjects) {
         AdrId id = AdrId.of(rawId);
-        return adrs.findById(id).map(this::detail)
+        return adrs.findById(id)
+                .filter(adr -> allowedProjects == null || allowedProjects.contains(adr.projectId()))
+                .map(adr -> detail(adr, allowedProjects))
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of(HistoryEntity.ADR.token(), rawId)));
     }
 
-    private AdrDetail detail(Adr adr) {
-        List<String> supersedes = adrs.supersededBy(adr.id()).stream().map(other -> other.id().value()).toList();
+    private AdrDetail detail(Adr adr, Set<ProjectId> allowedProjects) {
+        List<String> supersedes = adrs.supersededBy(adr.id()).stream()
+                .filter(other -> allowedProjects == null || allowedProjects.contains(other.projectId()))
+                .map(other -> other.id().value()).toList();
         List<LinkView> links = adrs.links(adr.id()).stream()
                 .filter(link -> Objects.equals(link.projectId(), adr.projectId().value()))
                 .map(link -> new LinkView(link.kind().token(), link.id(), link.title(), link.state())).toList();
@@ -170,7 +181,7 @@ public class AdrReadService {
                 Texts.orEmpty(adr.alternatives()), Texts.orEmpty(adr.consequences()), adr.decidedAt(),
                 adr.supersededByText(), supersedes, adr.ownerActorId(),
                 adr.originRef(), adr.version(), adr.createdAt(), adr.updatedAt(), adr.createdBy(), links, refs,
-                chain(adr), recent);
+                chain(adr, allowedProjects), recent);
     }
 
     /**
@@ -178,7 +189,7 @@ public class AdrReadService {
      * record may have replaced several, so the records before are read level by level. Each side stops at
      * {@link #CHAIN_LIMIT} records and never visits a record twice.
      */
-    private Chain chain(Adr adr) {
+    private Chain chain(Adr adr, Set<ProjectId> allowedProjects) {
         Set<String> seen = new HashSet<>(List.of(adr.id().value()));
         boolean truncated = false;
         List<ChainEntry> before = new ArrayList<>();
@@ -189,6 +200,9 @@ public class AdrReadService {
             Deque<Adr> next = new ArrayDeque<>();
             for (Adr at : level) {
                 for (Adr older : adrs.supersededBy(at.id())) {
+                    if (allowedProjects != null && !allowedProjects.contains(older.projectId())) {
+                        continue;
+                    }
                     if (!seen.add(older.id().value())) {
                         continue;
                     }
@@ -214,7 +228,8 @@ public class AdrReadService {
             if (!seen.add(last.supersededBy().value())) {
                 break;
             }
-            Optional<Adr> successor = adrs.findById(last.supersededBy());
+            Optional<Adr> successor = adrs.findById(last.supersededBy())
+                    .filter(s -> allowedProjects == null || allowedProjects.contains(s.projectId()));
             if (successor.isEmpty()) {
                 break;
             }

@@ -18,7 +18,6 @@ import java.nio.file.attribute.GroupPrincipal;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
 import java.time.Clock;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -306,13 +305,12 @@ class HostDatabaseUpdateTest {
             List<String> historyBefore = jdbc.sql("SELECT version || '/' || outcome FROM schema_history ORDER BY version, attempt")
                     .query(String.class).list();
             assertThat(run("migrate", installed, candidate, backup)).isOne();
-            assertThat(backup.resolve("migration.log")).content().contains("V15").contains("14.2.2");
+            assertThat(backup.resolve("migration.log")).content().contains("V15").contains("15.0.4");
             assertThat(jdbc.sql("SELECT version || '/' || outcome FROM schema_history ORDER BY version, attempt")
                     .query(String.class).list()).isEqualTo(historyBefore);
 
-            // the step through 14.2.2 (its files up to V35 and the mark its migrate leaves), then the candidate of this major version
-            stepTo(schema, 35);
-            TestSchemaServices.markAs1422(schema.dataSource(), Instant.now());
+            // the step through 15.0.4 (its files up to V41), then the candidate of this major version
+            stepTo(schema, 41);
             int result = run("migrate", installed, candidate, backup);
             assertThat(result).as("candidate migration exit code (see the migration log)").isZero();
             assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")

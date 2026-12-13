@@ -6,6 +6,7 @@ import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
 import org.veridger.application.read.CatalogService;
+import org.veridger.application.read.McpCatalogReadService;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.mcp.tool.Choice;
 import org.veridger.mcp.tool.ReadOutputs;
@@ -15,10 +16,10 @@ import org.veridger.mcp.tool.ToolAdapter;
 @Component
 public class LedgerCodesTool implements ToolAdapter {
 
-    private final CatalogService catalog;
+    private final McpCatalogReadService reads;
 
-    public LedgerCodesTool(CatalogService catalog) {
-        this.catalog = catalog;
+    public LedgerCodesTool(McpCatalogReadService reads) {
+        this.reads = reads;
     }
 
     @Override
@@ -32,8 +33,9 @@ public class LedgerCodesTool implements ToolAdapter {
             @Choice(from = CodeGroup.class) String group,
             @McpToolParam(description = "param.include_inactive", required = false) Boolean include_inactive,
             @McpToolParam(description = "param.max_rows", required = false) Integer max_rows,
-            @McpToolParam(description = "param.cursor", required = false) String cursor) {
-        return ReadOutputs.page(catalog.codes(new CatalogService.CodesQuery(group, include_inactive, max_rows,
-                cursor)), ReadOutputs::codeRow);
+            @McpToolParam(description = "param.cursor", required = false) String cursor,
+            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+        return ReadOutputs.page(reads.codes(_hostAttestation,
+                new CatalogService.CodesQuery(group, include_inactive, max_rows, cursor)), ReadOutputs::codeRow);
     }
 }

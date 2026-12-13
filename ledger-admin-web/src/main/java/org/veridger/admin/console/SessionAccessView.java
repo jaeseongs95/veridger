@@ -28,6 +28,9 @@ public final class SessionAccessView {
     public static final List<String> GROUPS = List.of("issue", "spec", "task", "criterion", "deliverable", "milestone",
             "adr", "verification");
 
+    /** The token of the project read permission. */
+    public static final String READ = "read";
+
     /** The token of the verification permission. */
     public static final String VERIFY = "verify";
 
@@ -84,6 +87,10 @@ public final class SessionAccessView {
                 cells.add(new GroupCell(group, held, total));
             }
             return cells;
+        }
+
+        public boolean read() {
+            return scopes.contains(READ);
         }
 
         public boolean verify() {

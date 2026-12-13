@@ -134,7 +134,7 @@ class TestIngestTransferTest {
         scenario.bean(MilestoneService.class).add(project, MILESTONE, null);
         scenario.bean(ProjectAttributeService.class).set(project,
                 List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
-        String author = scenario.actorWith("ingest", "deliverable");
+        String author = scenario.actorWith("ingest", "test_sync", "test_upload");
         session.ok("ledger_test_sync", call(author, "project_id", project, "milestone", MILESTONE, "cases",
                 List.of(Map.of("key", "acme::one", "framework", "junit"), Map.of("key", "acme::two", "framework",
                         "junit"))), WriteOutputs.TestSynced.class);
@@ -174,7 +174,7 @@ class TestIngestTransferTest {
         // a ticket names its own file: it opens no other staged file, even one of the same author
         Scenario second = scenario.anotherProject();
         String other = second.projectId();
-        second.grant(author, "deliverable");
+        second.grant(author, "test_sync", "test_upload");
         scenario.bean(MilestoneService.class).add(other, MILESTONE, null);
         scenario.bean(ProjectAttributeService.class).set(other,
                 List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
@@ -201,7 +201,7 @@ class TestIngestTransferTest {
         scenario.bean(MilestoneService.class).add(project, MILESTONE, null);
         scenario.bean(ProjectAttributeService.class).set(project,
                 List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
-        String author = scenario.actorWith("ingest", "deliverable");
+        String author = scenario.actorWith("ingest", "test_sync", "test_upload");
         byte[] bytes = ("{\"format_version\":1,\"kind\":\"header\",\"tool\":\"acme-discovery\"}\n"
                 + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"acme::one\",\"framework\":\"junit\"}\n"
                 + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"acme::two\",\"framework\":\"junit\"}\n")

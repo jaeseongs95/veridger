@@ -6,6 +6,7 @@ import java.util.List;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
+import org.veridger.application.read.McpQueryReadService;
 import org.veridger.application.read.SearchService;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.mcp.tool.Choice;
@@ -17,10 +18,10 @@ import org.veridger.mcp.tool.ToolAdapter;
 @Component
 public class LedgerSearchTool implements ToolAdapter {
 
-    private final SearchService search;
+    private final McpQueryReadService reads;
 
-    public LedgerSearchTool(SearchService search) {
-        this.search = search;
+    public LedgerSearchTool(McpQueryReadService reads) {
+        this.reads = reads;
     }
 
     @Override
@@ -42,9 +43,10 @@ public class LedgerSearchTool implements ToolAdapter {
             @McpToolParam(description = "param.milestone", required = false) String milestone,
             @McpToolParam(description = "param.milestone_filter_id", required = false) String milestone_id,
             @McpToolParam(description = "param.max_rows", required = false) Integer max_rows,
-            @McpToolParam(description = "param.cursor", required = false) String cursor) {
-        return ReadOutputs.page(search.search(new SearchService.SearchQuery(project, kinds, keywords, match,
-                exclude_status, created_from, created_to, max_rows, cursor, milestone, milestone_id)),
+            @McpToolParam(description = "param.cursor", required = false) String cursor,
+            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+        return ReadOutputs.page(reads.search(_hostAttestation, new SearchService.SearchQuery(project, kinds, keywords,
+                match, exclude_status, created_from, created_to, max_rows, cursor, milestone, milestone_id)),
                 ReadOutputs::hit);
     }
 }

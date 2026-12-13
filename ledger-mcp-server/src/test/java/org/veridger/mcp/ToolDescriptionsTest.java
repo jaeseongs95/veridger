@@ -392,9 +392,9 @@ class ToolDescriptionsTest {
     @Test
     @DisplayName("MCR-014: ledger_projects matches a display_name as a case-insensitive substring; ledger_criteria, ledger_search and ledger_stats leave out archived milestones; ledger_attention covers all four entity kinds")
     void listAndStatsTexts() {
-        assertThat(en("tool.ledger_projects")).contains("case-insensitive substring of display_name", "list all projects",
+        assertThat(en("tool.ledger_projects")).contains("case-insensitive substring of display_name", "list all readable projects",
                 "open/total item counts");
-        assertThat(ko("tool.ledger_projects")).contains("포함된 문구", "전체를 나열", "미완료·전체 항목 건수");
+        assertThat(ko("tool.ledger_projects")).contains("포함된 문구", "읽기 허용된 전체 나열", "미완료·전체 항목 건수");
         assertThat(en("tool.ledger_criteria")).contains("archived milestones");
         assertThat(en("tool.ledger_stats")).contains("archived milestones", "by state", "by severity", "per-UTC-day",
                 "open/total item counts");

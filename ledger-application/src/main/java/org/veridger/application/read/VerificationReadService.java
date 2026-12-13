@@ -226,15 +226,24 @@ public class VerificationReadService {
 
     /** One record in full. */
     public Detail detail(String rawId) {
+        return detail(rawId, null);
+    }
+
+    /** One record in full, refusing records outside {@code allowedProjects} with {@code NOT_FOUND}. */
+    public Detail detail(String rawId, Set<ProjectId> allowedProjects) {
         VerificationId id = VerificationId.of(rawId);
         VerificationRepository.Stored stored = verifications.find(id.value())
+                .filter(row -> allowedProjects == null || allowedProjects.contains(ProjectId.of(row.projectId())))
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("verification", id.value())));
         List<VerificationRepository.Target> recordTargets = verifications.targets(stored.id());
         Map<TargetKey, EntityLookupRepository.TargetSummaryRow> hydrated = hydrateTargets(recordTargets);
+        List<TargetView> visibleTargets = recordTargets.stream()
+                .filter(t -> isTargetAllowed(t, hydrated, allowedProjects))
+                .map(t -> targetView(t, hydrated)).toList();
         return new Detail(stored.id(), stored.projectId(), stored.verdict().name(), stored.methodSummary(),
                 stored.environment(),
                 stored.performedAt(), stored.recordedAt(), stored.createdBy(),
-                recordTargets.stream().map(t -> targetView(t, hydrated)).toList(),
+                visibleTargets,
                 verifications.items(stored.id()).stream().map(i -> new ItemView(i.no(), i.what(), i.how(), i.expected(),
                         i.actual(), i.outcome().name(), i.ruleId(), i.ruleVerNo())).toList(),
                 verifications.evidence(stored.id()),
@@ -246,7 +255,12 @@ public class VerificationReadService {
 
     /** The records and waived completions that match, newest first. */
     public ListPage list(Query q) {
-        VerificationQueryRepository.Filter filter = filter(q);
+        return list(q, null);
+    }
+
+    /** The records and waived completions that match within {@code allowedProjects}, newest first. */
+    public ListPage list(Query q, Set<ProjectId> allowedProjects) {
+        VerificationQueryRepository.Filter filter = filter(q, allowedProjects);
         MaxRows maxRows = cursors.maxRows(q.maxRows());
         Optional<Cursors.Position> position = cursors.decode(q.cursor(), PageCursor.Kind.VERIFICATIONS, filter);
         VerificationQueryRepository.Cursor after = position.isPresent() ? cursor(position.orElseThrow()) : null;
@@ -262,7 +276,7 @@ public class VerificationReadService {
             }
         }
         Map<TargetKey, EntityLookupRepository.TargetSummaryRow> hydrated = hydrateTargets(allTargets);
-        List<Row> rows = page.rows().stream().map(row -> row(row, targets, hydrated)).toList();
+        List<Row> rows = page.rows().stream().map(row -> row(row, targets, hydrated, allowedProjects)).toList();
         String next = null;
         if (page.truncated()) {
             VerificationQueryRepository.Cursor last = page.rows().getLast().cursor();
@@ -274,7 +288,7 @@ public class VerificationReadService {
                 counts.waived());
     }
 
-    private VerificationQueryRepository.Filter filter(Query q) {
+    private VerificationQueryRepository.Filter filter(Query q, Set<ProjectId> allowedProjects) {
         String project = blankToNull(q.project());
         if (project != null) {
             ProjectId id = ProjectId.of(project);
@@ -288,8 +302,10 @@ public class VerificationReadService {
                 : Tokens.parseName("show", q.show(), VerificationShow.values());
         Instant from = blankToNull(q.from()) == null ? null : UtcInstant.parse("from", q.from()).value();
         Instant until = blankToNull(q.until()) == null ? null : UtcInstant.parse("until", q.until()).value();
+        Set<String> allowedNames = allowedProjects == null ? null
+                : allowedProjects.stream().map(ProjectId::value).collect(java.util.stream.Collectors.toUnmodifiableSet());
         return new VerificationQueryRepository.Filter(project, blankToNull(q.targetId()), kind, show, blankToNull(q.actor()),
-                from, until, q.latestOnly());
+                from, until, q.latestOnly(), allowedNames);
     }
 
     private static VerificationQueryRepository.Cursor cursor(Cursors.Position position) {
@@ -324,17 +340,33 @@ public class VerificationReadService {
     }
 
     private Row row(VerificationQueryRepository.Row row, Map<String, List<VerificationRepository.Target>> targets,
-            Map<TargetKey, EntityLookupRepository.TargetSummaryRow> hydrated) {
+            Map<TargetKey, EntityLookupRepository.TargetSummaryRow> hydrated, Set<ProjectId> allowedProjects) {
         if (row.waiver()) {
+            VerificationRepository.Target waiverTarget = new VerificationRepository.Target(row.targetEntity(),
+                    row.targetId());
+            List<TargetView> waiverViews = isTargetAllowed(waiverTarget, hydrated, allowedProjects)
+                    ? List.of(targetView(waiverTarget, hydrated)) : List.of();
             return new Row(VerificationRowKind.WAIVER.wireValue(), row.at(), null, row.historyId(), row.projectId(),
                     null, false, row.actor(), null, 0, 0,
-                    0, 0, 0, List.of(targetView(new VerificationRepository.Target(row.targetEntity(), row.targetId()), hydrated)),
+                    0, 0, 0, waiverViews,
                     row.toState(), row.reason());
         }
         return new Row(VerificationRowKind.VERIFICATION.wireValue(), row.at(), row.id(), null, row.projectId(),
                 row.verdict().name(), row.retracted(), row.actor(),
                 row.performedAt(), row.items(), row.passed(), row.failed(), row.notApplicable(), row.evidence(),
-                targets.getOrDefault(row.id(), List.of()).stream().map(t -> targetView(t, hydrated)).toList(), null, null);
+                targets.getOrDefault(row.id(), List.of()).stream()
+                        .filter(t -> isTargetAllowed(t, hydrated, allowedProjects))
+                        .map(t -> targetView(t, hydrated)).toList(), null, null);
+    }
+
+    private static boolean isTargetAllowed(VerificationRepository.Target target,
+            Map<TargetKey, EntityLookupRepository.TargetSummaryRow> hydrated, Set<ProjectId> allowedProjects) {
+        if (allowedProjects == null) {
+            return true;
+        }
+        EntityLookupRepository.TargetSummaryRow found = hydrated.get(
+                new TargetKey(target.entity().historyEntity(), target.id()));
+        return found == null || found.projectId() == null || allowedProjects.contains(ProjectId.of(found.projectId()));
     }
 
     private Map<TargetKey, EntityLookupRepository.TargetSummaryRow> hydrateTargets(

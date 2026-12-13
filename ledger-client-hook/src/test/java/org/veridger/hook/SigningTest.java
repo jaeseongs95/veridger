@@ -273,7 +273,7 @@ class SigningTest {
     }
 
     static Stream<Arguments> keyedWriteOps() {
-        return Hosts.cross(Hosts.WRITE_OPS.stream().filter(op -> !"whoami".equals(op)).toList());
+        return Hosts.cross(Hosts.WRITE_OPS.stream().filter(Hosts::carriesOperationKey).toList());
     }
 
     @ParameterizedTest

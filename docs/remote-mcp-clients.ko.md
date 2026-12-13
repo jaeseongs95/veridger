@@ -137,8 +137,8 @@ curl -sS -o /dev/null -D - -X POST https://mcp.example.com/mcp
      갱신하게 합니다.
 3. **세션 작성자 ID**를 확인합니다. 장부에서 이 연결의 신원이며 `oauth:` 뒤에 이름을 붙인 형태입니다. 화면이 하나를 제안합니다. 클라이언트마다
    작성자를 하나씩 두어 각자의 이력과 권한을 유지합니다.
-4. 필요하면 프로젝트 권한을 고릅니다. 프로젝트마다 닫힌 묶음으로 보이며, 열어서 이 연결이 그 프로젝트에서 바꿀 수 있는 것을 고릅니다. 권한이
-   하나도 없어도 이 연결은 읽기 도구로 모든 프로젝트를 읽을 수 있습니다.
+4. 필요하면 프로젝트 권한을 고릅니다. 프로젝트마다 닫힌 묶음으로 보이며, 열어서 이 연결이 그 프로젝트에서 조회(`read`)하거나 바꿀 수 있는 것을 고릅니다. 프로젝트 권한이
+   하나도 없으면 이 연결은 `ledger_whoami`만 호출할 수 있습니다.
 5. **연결 승인** 또는 **거부**를 누릅니다. 브라우저는 클라이언트로 돌아갑니다.
 
 **확인:** 클라이언트가 `ledger_whoami`를 호출하면, 응답에 고른 세션 작성자와 그 권한이 나옵니다. 이 연결은 `/oauth`의 **연결(토큰 계열)**과
@@ -146,10 +146,10 @@ curl -sS -o /dev/null -D - -X POST https://mcp.example.com/mcp
 
 ## 6. 연결이 할 수 있는 일 바꾸기
 
-연결은 자신의 `oauth:` 세션 작성자로 동작합니다. 쓰기에는 훅 세션의 쓰기와 똑같이 그 작성자의 살아 있는 권한이 필요하며, 독립 검수 규칙도
+연결은 자신의 `oauth:` 세션 작성자로 동작합니다. 읽기(`read` 권한, MCP 리소스·프롬프트 포함)와 쓰기 모두 훅 세션과 똑같이 그 작성자의 살아 있는 권한이 필요하며, 독립 검수 규칙도
 똑같이 적용됩니다. 프로젝트 권한은 **세션 권한**(`/grants`)에서 언제든 부여하거나 회수하며, 바꾼 내용은 다음 호출부터 적용됩니다.
 
-OAuth 클라이언트는 `_hostAttestation`을 보내지 않습니다. 서버가 액세스 토큰으로 작성자를 이미 알고 있으므로, 쓰기는 그 작성자와 권한에 묶입니다.
+OAuth 클라이언트는 `_hostAttestation`을 보내지 않습니다. 서버가 액세스 토큰으로 작성자를 이미 알고 있으므로, 읽기와 쓰기는 그 작성자와 권한에 묶입니다.
 OAuth 클라이언트가 보낸 `_hostAttestation` 값은 호스트 증명으로 검사되어 거부되며, `oauth:` 작성자는 OAuth 연결에만 속합니다. 그런 작성자를
 가리키는 호스트 증명은 `AUTHOR_ID_FORMAT`으로 거부됩니다.
 
@@ -228,6 +228,6 @@ OAuth 클라이언트가 보낸 `_hostAttestation` 값은 호스트 증명으로
 | 클라이언트에 리프레시 토큰이 없어 `15m`마다 동의를 요청함 | `offline_access`를 요청하지 않았습니다. |
 | `/mcp`가 `403`과 `insufficient_scope`로 응답 | 토큰에 `mcp:tools`가 없습니다. |
 | 동작하던 연결에서 `/mcp`가 `401`로 응답 | 액세스 토큰이 만료되었는데 클라이언트가 갱신하지 않았거나, 연결이나 클라이언트가 해지되었거나, 연결이 `ledger.mcp.oauth.refresh-token-ttl`에 이르렀습니다. 다시 연결합니다. |
-| 쓰기가 `SESSION_NOT_GRANTED`를 반환 | 세션 작성자에게 그 프로젝트와 권한의 살아 있는 부여가 없습니다. **세션 권한**에서 부여합니다. |
-| OAuth 클라이언트의 쓰기가 `HOST_ATTESTATION_REQUIRED`나 `ATTESTATION_MALFORMED` 같은 증명 오류를 반환 | 클라이언트가 OAuth 대신 `ledger.mcp.token`으로 연결했거나 `_hostAttestation`을 보냈습니다. OAuth로 연결하고 `_hostAttestation`을 빼세요. |
+| 읽기나 쓰기가 `SESSION_NOT_GRANTED`를 반환 | 세션 작성자에게 그 프로젝트의 살아 있는 부여(`read` 또는 필요한 쓰기·검수 권한)가 없습니다. **세션 권한**에서 부여합니다. |
+| OAuth 클라이언트의 읽기나 쓰기가 `HOST_ATTESTATION_REQUIRED`나 `ATTESTATION_MALFORMED` 같은 증명 오류를 반환 | 클라이언트가 OAuth 대신 `ledger.mcp.token`으로 연결했거나 `_hostAttestation`을 보냈습니다. OAuth로 연결하고 `_hostAttestation`을 빼세요. |
 | `ledger-cli`가 `NO_LIVE_OAUTH_CLIENT`, `NO_LIVE_OAUTH_GRANT`, `OAUTH_KEY_ACTIVE`로 응답 | 클라이언트나 연결이 없거나 이미 해지되었거나, 그 키가 아직 서명합니다. `oauth-client-list`와 `oauth-grant-list`를 확인하고, 키는 교체한 뒤 은퇴시킵니다. |

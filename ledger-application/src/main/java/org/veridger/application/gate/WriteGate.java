@@ -144,8 +144,8 @@ public class WriteGate {
     }
 
     /**
-     * The gate of a call that touches no project (the upload tools of the attachments): caller identity is checked like
-     * for every write, and the author needs at least one live grant.
+     * The gate of a call that touches no project (attachment read status/file lookups): caller identity is checked like
+     * for every call, and the author needs at least one live grant.
      */
     public GateSession openWithAnyGrant(String actor, Channel channel) {
         AuthorId author = callerResolver.verifyForWrite(actor, ToolCall.current(), "");
@@ -153,9 +153,35 @@ public class WriteGate {
         return new GateSession(author, channel);
     }
 
+    /**
+     * The gate of an attachment upload mutation ({@code artifact_begin}, {@code artifact_chunk}, {@code artifact_finish}):
+     * caller identity is verified and the author must hold at least one live write grant (a {@link Scope#READ}-only
+     * session is refused so read-only callers cannot consume staging storage or quota).
+     */
+    public GateSession openWithAnyWriteGrant(String actor, Channel channel) {
+        AuthorId author = callerResolver.verifyForWrite(actor, ToolCall.current(), "");
+        requireAnyLiveWriteGrant(author);
+        return new GateSession(author, channel);
+    }
+
     public List<String> liveProjects(AuthorId author) {
         return grants.findLive(author, clock.instant()).stream().map(SessionGrant::projectId)
                 .map(ProjectId::value).distinct().toList();
+    }
+
+    /** Distinct project IDs on which {@code author} currently holds a live {@link Scope#READ} grant. */
+    public List<String> liveReadProjects(AuthorId author) {
+        return grants.liveReadProjectIds(author, clock.instant()).stream().map(ProjectId::value).toList();
+    }
+
+    /** Verifies that {@code author} holds at least one live write grant (excluding {@link Scope#READ}). */
+    public void requireAnyLiveWriteGrant(AuthorId author) {
+        boolean hasWrite = grants.findLive(author, clock.instant()).stream()
+                .anyMatch(grant -> grant.scope().isWriteScope());
+        if (!hasWrite) {
+            throw new TrustException(TrustCode.SESSION_NOT_GRANTED, List.of(author.value(), "write", "any"),
+                    Map.of("author", List.of(author.value())));
+        }
     }
 
     /** Verifies that {@code author} holds at least one live grant on {@code project}. */

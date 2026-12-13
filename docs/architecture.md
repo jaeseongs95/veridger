@@ -3,7 +3,7 @@
 [한국어](architecture.ko.md) · [Guide index](guide.md)
 
 Veridger runs the MCP interface and the owner console as separate services that share the application and database layers.
-The MCP interface uses session permissions for agent writes. The console uses owner authentication for administration.
+The MCP interface uses session permissions for agent reads and writes. The console uses owner authentication for administration.
 The application records changes alongside actor identity and evidence, and independent review governs the final outcomes.
 PostgreSQL stores the ledger and its append-only history. Schema and grants are applied by the CLI.
 
@@ -39,4 +39,4 @@ The build is a Gradle multi-module project.
 
 State changes check the expected row version. The application commits a write, its history, and its operation receipt in one transaction. A batch commits its author operations together. A retry with the same operation key and payload returns the stored result if the session still holds the required grants.
 
-Agent writes require a proof of the author and a live project grant. A hook session proves it with a host attestation signed with a host key that the owner registered, which proves the PC; a remote client connected through OAuth proves it with an access token that the server issued after the owner's approval, which names its `oauth:` author and carries no host attestation. The proof is checked first; the grant decides what the session may do. Independent review checks the reviewer's session against the parties who contributed to the record. The admin console uses owner authentication. PostgreSQL schema changes run as the schema owner, and application services connect through an application account. See the [administrator guide](administration.md) and [operating procedures](operations.md).
+Agent reads and writes require a proof of the author and a live project grant (`read` for read tools and resources/prompts; write or review scopes for mutations). A hook session proves it with a host attestation signed with a host key that the owner registered, which proves the PC; a remote client connected through OAuth proves it with an access token that the server issued after the owner's approval, which names its `oauth:` author and carries no host attestation. The proof is checked first; the grant decides what the session may do. Only `ledger_whoami` is callable without a project grant. Independent review checks the reviewer's session against the parties who contributed to the record. The admin console uses owner authentication. PostgreSQL schema changes run as the schema owner, and application services connect through an application account. See the [administrator guide](administration.md) and [operating procedures](operations.md).

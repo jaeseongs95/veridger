@@ -25,7 +25,7 @@
     </div>
 
     <p id="oauth-read-notice" class="alert alert-info" th:text="#{oauth.consent.readNotice}">
-      Even without any project permission, this session can read every project in the ledger.
+      With no project permissions, this session can only call ledger_whoami. Grant the Read project (read) scope on each project it should inspect.
     </p>
     <p class="alert alert-warning" th:text="#{oauth.consent.verifyWarning}">
       Independent verification rule: do not grant verify alongside write permissions to the same session if this client writes items that require independent review.
@@ -49,7 +49,7 @@
                th:value="${consentForm.author()}"
                th:aria-invalid="${authorError} ? 'true'"
                th:aria-describedby="${authorError} ? 'oauth-author-hint oauth-author-error' : 'oauth-author-hint'">
-        <p id="oauth-author-hint" class="hint" th:text="#{oauth.consent.authorHint}">Must begin with oauth: (for example oauth:agent-dev). Read tools work immediately; write and review tools follow the project scopes selected below.</p>
+        <p id="oauth-author-hint" class="hint" th:text="#{oauth.consent.authorHint}">Must begin with oauth: (for example oauth:agent-dev). Without project permissions, only ledger_whoami is allowed; read, write, and review tools follow the project scopes selected below.</p>
         <p th:if="${authorError}" id="oauth-author-error" class="field-error"
            th:text="${fieldErrors.get('author')}">Use an ID of the form oauth:name.</p>
       </div>
@@ -62,10 +62,10 @@
         <p id="oauth-note-hint" class="hint" th:text="#{oauth.consent.noteHint}">Recorded in session grants and the owner audit trail.</p>
       </div>
 
-      <p th:if="${#lists.isEmpty(projects)}" class="hint" th:text="#{oauth.consent.projectsNone}">No active projects exist yet. You can approve read-only MCP access now and grant project scopes later from Grants.</p>
+      <p th:if="${#lists.isEmpty(projects)}" class="hint" th:text="#{oauth.consent.projectsNone}">No active projects exist yet. You can approve the connection now (only ledger_whoami will work) and grant project scopes later from Grants.</p>
 
       <th:block th:if="${!#lists.isEmpty(projects)}">
-        <p class="hint" th:text="#{oauth.consent.projectsHint}">Optional: choose what this session may change in each project.</p>
+        <p class="hint" th:text="#{oauth.consent.projectsHint}">Optional: choose what this session may read or change in each project.</p>
         <!-- one group per project, closed unless it holds a kept choice, so that many projects do not push the decision away -->
         <div class="oauth-project-list">
           <fieldset th:each="p : ${projects}" class="scope-fieldset oauth-project"

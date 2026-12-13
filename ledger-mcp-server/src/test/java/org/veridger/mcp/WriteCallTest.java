@@ -26,6 +26,7 @@ import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.ReadCase;
 import org.veridger.mcp.support.Scenario;
+import org.veridger.mcp.support.SchemaView;
 import org.veridger.mcp.support.Seed;
 import org.veridger.mcp.support.WriteCase;
 import org.veridger.mcp.tool.WriteOutputs;
@@ -589,15 +590,18 @@ class WriteCallTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.ReadCase#all")
-    @DisplayName("MCW-024: a read tool needs no _hostAttestation and does not declare it")
-    void readToolsDoNotTakeTheAttestation(ReadCase read, McpSession session, Scenario scenario) {
+    @DisplayName("MCW-024: every read tool declares _hostAttestation, refuses unattested calls with HOST_ATTESTATION_REQUIRED, and succeeds with a valid attested read grant")
+    void readToolsRequireAttestation(ReadCase read, McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
-        Args call = Args.from(session.mapper(), read.call(seed)).with("_hostAttestation", Scenario.AUTHOR);
+        assertThat(SchemaView.of(session.mapper(), session.tool(read.tool()).inputSchema()).properties())
+                .containsKey("_hostAttestation");
 
-        ToolError error = session.failed(read.tool(), call);
+        var unsignedResult = session.callUnsigned(read.tool(), read.call(seed));
+        assertThat(unsignedResult.isError()).as("%s unsigned must fail", read.tool()).isTrue();
+        assertThat(session.error(unsignedResult).code()).isEqualTo("HOST_ATTESTATION_REQUIRED");
 
-        assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(error.issues()).containsExactly(
-                new ToolError.Issue("_hostAttestation", UNKNOWN_ARGUMENT, List.of()));
+        Args attested = Args.from(session.mapper(), read.call(seed)).with("_hostAttestation", Scenario.AUTHOR);
+        var okResult = session.call(read.tool(), attested);
+        assertThat(okResult.isError()).as("%s attested must succeed: %s", read.tool(), okResult.content()).isFalse();
     }
 }

@@ -66,7 +66,7 @@ class ReadContractTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.ReadCase#all")
-    @DisplayName("MCR-001: a read tool declares a closed input without attestation or author, an output schema that "
+    @DisplayName("MCR-001: a read tool declares a closed input with _hostAttestation, an output schema that "
             + "its result validates against, and refuses an unknown argument")
     void aReadToolKeepsItsContract(ReadCase read, McpSession session, Scenario scenario) {
         Tool tool = session.tool(read.tool());
@@ -83,7 +83,7 @@ class ReadContractTest {
         ToolError unknown = session.error(failedResult);
 
         assertThat(tool.outputSchema()).isNotNull();
-        assertThat(input.propertyNames()).doesNotContain("_hostAttestation");
+        assertThat(input.propertyNames()).contains("_hostAttestation");
         assertThat(input.closed()).isTrue();
         assertThat(input.objects()).allMatch(SchemaView::closed);
         assertThat(result.isError()).isFalse();
@@ -186,7 +186,7 @@ class ReadContractTest {
     }
 
     @Test
-    void theDetailBatchLimitLeavesTheMetadataLimitUnchanged(McpSession session) {
+    void theDetailBatchLimitLeavesTheMetadataLimitUnchanged(McpSession session, Scenario scenario) {
         List<String> ids = IntStream.rangeClosed(1, 11).mapToObj(i -> "missing-" + i).toList();
         Args lookup = Args.of().with("ids", ids);
         assertThat(session.ok("ledger_get", lookup, ReadOutputs.Got.class).notFound()).containsExactlyElementsOf(ids);
@@ -205,6 +205,9 @@ class ReadContractTest {
         String otherId = scenario.projectId() + "-spare";
         service.add(new ProjectCommand(otherId, code + "X", "Another project", "Sennard documentation"),
                 TestOwners.OWNER);
+        var grants = scenario.bean(GrantService.class);
+        grants.grant(new GrantCommand(Scenario.AUTHOR, id, List.of("read"), null, null), TestOwners.OWNER);
+        grants.grant(new GrantCommand(Scenario.AUTHOR, otherId, List.of("read"), null, null), TestOwners.OWNER);
         var filter = Args.of().with("project", id).with("display_name", "sEnNaRd").with("include_milestones", true);
         var response = session.call("ledger_projects", filter);
         assertThat(response.isError()).isFalse();
@@ -681,7 +684,7 @@ class ReadContractTest {
     }
 
     @Test
-    void malformedResponseOptionsReturnValidationErrors(McpSession session) {
+    void malformedResponseOptionsReturnValidationErrors(McpSession session, Scenario scenario) {
         var badFields = List.of("id", List.of(), List.of(1), List.of("not a field"), List.of("x".repeat(121)),
                 java.util.Collections.nCopies(17, "id"));
         for (Object fields : badFields) {
@@ -785,7 +788,7 @@ class ReadContractTest {
 
     @Test
     @DisplayName("MCR-011: ledger_codes exists and lists the active groups")
-    void theCodesToolExists(McpSession session) {
+    void theCodesToolExists(McpSession session, Scenario scenario) {
         ReadOutputs.Items<ReadOutputs.CodeRow> severities = session.readItems(
                 session.call("ledger_codes", Calls.Codes.of("ISSUE_SEVERITY")), ReadOutputs.CodeRow.class);
         ReadOutputs.Items<ReadOutputs.CodeRow> deliverableKinds = session.readItems(
@@ -799,7 +802,7 @@ class ReadContractTest {
 
     @Test
     @DisplayName("MCR-K02: ledger_codes says how a relation kind keeps its two ends: caused_by and blocks are GIVEN (directed), the other kinds and every other group CANONICAL")
-    void theCodesToolNamesTheDirection(McpSession session) {
+    void theCodesToolNamesTheDirection(McpSession session, Scenario scenario) {
         List<ReadOutputs.CodeRow> kinds = session.readItems(session.call("ledger_codes", Calls.Codes.of("RELATION_KIND")),
                 ReadOutputs.CodeRow.class).items();
         List<ReadOutputs.CodeRow> severities = session.readItems(

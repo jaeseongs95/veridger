@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -161,7 +162,16 @@ public class CatalogService {
      * One page of projects, each with its milestones and readiness summary when {@code includeMilestones} is true.
      */
     public Page<ProjectListing> projectListing(ProjectsQuery q, Boolean includeMilestones, Boolean includeInactive) {
-        Page<ProjectView> page = projects(q);
+        return projectListing(q, includeMilestones, includeInactive, null);
+    }
+
+    /**
+     * One page of projects narrowed to {@code allowedProjects} when non-null (null: unrestricted console view), each
+     * with its milestones and readiness summary when {@code includeMilestones} is true.
+     */
+    public Page<ProjectListing> projectListing(ProjectsQuery q, Boolean includeMilestones, Boolean includeInactive,
+            Set<ProjectId> allowedProjects) {
+        Page<ProjectView> page = projects(q, allowedProjects);
         Map<String, List<MilestoneView>> byProject = Boolean.TRUE.equals(includeMilestones)
                 ? milestonesByProject(page.items(), Boolean.TRUE.equals(includeInactive)) : null;
         List<ProjectListing> listed = page.items().stream()
@@ -180,7 +190,13 @@ public class CatalogService {
      */
     public ProjectCatalog projectCatalog(ProjectsQuery q, Boolean includeMilestones, Boolean includeInactive,
             Boolean includeAttributeDefs) {
-        return new ProjectCatalog(projectListing(q, includeMilestones, includeInactive),
+        return projectCatalog(q, includeMilestones, includeInactive, includeAttributeDefs, null);
+    }
+
+    /** Same as {@link #projectCatalog(ProjectsQuery, Boolean, Boolean, Boolean)}, narrowed to {@code allowedProjects}. */
+    public ProjectCatalog projectCatalog(ProjectsQuery q, Boolean includeMilestones, Boolean includeInactive,
+            Boolean includeAttributeDefs, Set<ProjectId> allowedProjects) {
+        return new ProjectCatalog(projectListing(q, includeMilestones, includeInactive, allowedProjects),
                 Boolean.TRUE.equals(includeAttributeDefs) ? attributes.definitions() : null);
     }
 
@@ -189,12 +205,20 @@ public class CatalogService {
     }
 
     public Page<ProjectView> projects(ProjectsQuery q) {
+        return projects(q, null);
+    }
+
+    public Page<ProjectView> projects(ProjectsQuery q, Set<ProjectId> allowedProjects) {
         MaxRows maxRows = cursors.maxRows(q.maxRows());
         ProjectId id = q.project() == null ? null : ProjectId.of(q.project());
         String name = TextRule.PROJECT_NAME.optional(q.displayName());
         String term = name == null ? "" : name.toLowerCase(Locale.ROOT);
-        Object criteria = id == null && term.isEmpty() ? "projects" : List.of(id == null ? "" : id.value(), term);
-        List<Project> all = projects.findAllByOrderByCode();
+        Object baseCriteria = id == null && term.isEmpty() ? "projects" : List.of(id == null ? "" : id.value(), term);
+        Object criteria = allowedProjects == null ? baseCriteria
+                : List.of(baseCriteria, allowedProjects.stream().map(ProjectId::value).sorted().toList());
+        List<Project> loaded = projects.findAllByOrderByCode();
+        List<Project> all = allowedProjects == null ? loaded
+                : loaded.stream().filter(p -> allowedProjects.contains(p.id())).toList();
         Predicate<Project> shown = p -> (id == null || Objects.equals(p.id(), id))
                 && p.displayName().toLowerCase(Locale.ROOT).contains(term);
         List<Project> listed = all.stream().filter(shown).toList();

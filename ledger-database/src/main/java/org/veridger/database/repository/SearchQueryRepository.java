@@ -5,6 +5,7 @@ package org.veridger.database.repository;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -27,15 +28,27 @@ public class SearchQueryRepository {
     }
 
     /**
-     * The criteria; {@code project} and the time limits may be null, {@code excludeStatuses} are state names.
+     * The criteria; {@code project}, {@code allowedProjects}, and the time limits may be null, {@code excludeStatuses} are
+     * state names. When {@code allowedProjects} is non-null, results are restricted to projects in that set (empty returns no
+     * hits).
      */
     public record Filter(ProjectId project, Set<Kind> kinds, List<String> keywords, KeywordMatch match,
-            Set<String> excludeStatuses, Instant createdFrom, Instant createdTo) {
+            Set<String> excludeStatuses, Instant createdFrom, Instant createdTo, Set<ProjectId> allowedProjects) {
+
+        public Filter(ProjectId project, Set<Kind> kinds, List<String> keywords, KeywordMatch match,
+                Set<String> excludeStatuses, Instant createdFrom, Instant createdTo) {
+            this(project, kinds, keywords, match, excludeStatuses, createdFrom, createdTo, null);
+        }
 
         public Filter {
             kinds = Collections.unmodifiableSortedSet(new TreeSet<>(kinds));
             keywords = List.copyOf(keywords);
             excludeStatuses = Collections.unmodifiableSortedSet(new TreeSet<>(excludeStatuses));
+            if (allowedProjects != null) {
+                TreeSet<ProjectId> sorted = new TreeSet<>(Comparator.comparing(ProjectId::value));
+                sorted.addAll(allowedProjects);
+                allowedProjects = Collections.unmodifiableSortedSet(sorted);
+            }
         }
     }
 
@@ -46,6 +59,12 @@ public class SearchQueryRepository {
     /** Position after the last row of a page. */
     public record Position(Instant createdAt, Kind kind, String id) {
     }
+
+    private static final Comparator<Hit> TIMED_ORDER = Comparator.comparing(Hit::createdAt, Comparator.reverseOrder())
+            .thenComparing(Hit::id, Comparator.reverseOrder())
+            .thenComparing(hit -> hit.kind().name(), Comparator.reverseOrder());
+
+    private static final Comparator<Hit> CRITERION_ORDER = Comparator.comparing(Hit::id, Comparator.reverseOrder());
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
@@ -62,6 +81,11 @@ public class SearchQueryRepository {
     public KeysetPage<Hit> page(Filter filter, MaxRows maxRows, Position after, String milestoneId) {
         if (milestoneId != null && filter.project() == null) {
             throw new IllegalArgumentException("milestone filter requires a project");
+        }
+        if (filter.allowedProjects() != null
+                && (filter.allowedProjects().isEmpty()
+                        || (filter.project() != null && !filter.allowedProjects().contains(filter.project())))) {
+            return new KeysetPage<>(List.of(), false);
         }
         boolean timed = filter.createdFrom() != null || filter.createdTo() != null;
         boolean wantsTimed = filter.kinds().contains(Kind.ISSUE) || filter.kinds().contains(Kind.SPEC)
@@ -105,9 +129,27 @@ public class SearchQueryRepository {
         }
         StringBuilder sql = new StringBuilder("SELECT kind, id, project_id, title, state, created_at FROM (")
                 .append(String.join(" UNION ALL ", selects)).append(") hits ORDER BY created_at DESC, id DESC, kind DESC");
+        String limitedSql = sqlBuilder.applyLimit(sql.toString(), ":row_count");
+        if (filter.project() == null && filter.allowedProjects() != null) {
+            List<String> allowedIds = filter.allowedProjects().stream().map(ProjectId::value).sorted().toList();
+            List<List<String>> chunks = InLists.chunks(allowedIds, Math.max(1, selects.size()));
+            if (chunks.size() == 1) {
+                return runTimed(limitedSql, filter, limit, after, milestoneId, chunks.getFirst());
+            }
+            List<Hit> merged = new ArrayList<>();
+            for (List<String> chunk : chunks) {
+                merged.addAll(runTimed(limitedSql, filter, limit, after, milestoneId, chunk));
+            }
+            merged.sort(TIMED_ORDER);
+            return merged.size() > limit ? merged.subList(0, limit) : merged;
+        }
+        return runTimed(limitedSql, filter, limit, after, milestoneId, null);
+    }
+
+    private List<Hit> runTimed(String limitedSql, Filter filter, int limit, Position after, String milestoneId,
+            List<String> allowedChunk) {
         JdbcClient.StatementSpec spec = bindCommon(
-                jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count")).param("row_count", limit),
-                filter, milestoneId);
+                jdbc.sql(limitedSql).param("row_count", limit), filter, milestoneId, allowedChunk);
         if (filter.createdFrom() != null) {
             spec = spec.param("from", UtcTime.toDb(filter.createdFrom()));
         }
@@ -127,9 +169,27 @@ public class SearchQueryRepository {
                 List.of("criterion_text", "code", "goal_label", CriterionQueryRepository.MILESTONE_NAME),
                 filter, criterionAfter != null, milestoneId));
         sql.append(" ORDER BY id DESC");
+        String limitedSql = sqlBuilder.applyLimit(sql.toString(), ":row_count");
+        if (filter.project() == null && filter.allowedProjects() != null) {
+            List<String> allowedIds = filter.allowedProjects().stream().map(ProjectId::value).sorted().toList();
+            List<List<String>> chunks = InLists.chunks(allowedIds);
+            if (chunks.size() == 1) {
+                return runCriteria(limitedSql, filter, limit, criterionAfter, milestoneId, chunks.getFirst());
+            }
+            List<Hit> merged = new ArrayList<>();
+            for (List<String> chunk : chunks) {
+                merged.addAll(runCriteria(limitedSql, filter, limit, criterionAfter, milestoneId, chunk));
+            }
+            merged.sort(CRITERION_ORDER);
+            return merged.size() > limit ? merged.subList(0, limit) : merged;
+        }
+        return runCriteria(limitedSql, filter, limit, criterionAfter, milestoneId, null);
+    }
+
+    private List<Hit> runCriteria(String limitedSql, Filter filter, int limit, Position criterionAfter,
+            String milestoneId, List<String> allowedChunk) {
         JdbcClient.StatementSpec spec = bindCommon(
-                jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count")).param("row_count", limit),
-                filter, milestoneId);
+                jdbc.sql(limitedSql).param("row_count", limit), filter, milestoneId, allowedChunk);
         if (criterionAfter != null) {
             spec = spec.param("afterId", criterionAfter.id()).param("afterKind", criterionAfter.kind().name());
         }
@@ -137,9 +197,11 @@ public class SearchQueryRepository {
     }
 
     private static JdbcClient.StatementSpec bindCommon(JdbcClient.StatementSpec spec, Filter filter,
-            String milestoneId) {
+            String milestoneId, List<String> allowedChunk) {
         if (filter.project() != null) {
             spec = spec.param("project", filter.project().value());
+        } else if (allowedChunk != null) {
+            spec = spec.param("allowedProjects", allowedChunk);
         }
         spec = MilestoneRepository.bindItemFilter(spec, milestoneId);
         for (int i = 0; i < filter.keywords().size(); i++) {
@@ -182,6 +244,8 @@ public class SearchQueryRepository {
         sql.append(" FROM ").append(table).append(" c WHERE 1 = 1");
         if (filter.project() != null) {
             sql.append(" AND project_id = :project");
+        } else if (filter.allowedProjects() != null) {
+            sql.append(" AND project_id IN (:allowedProjects)");
         }
         if (entity == HistoryEntity.CRITERION) {
             if (milestoneId != null) {

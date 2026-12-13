@@ -26,26 +26,43 @@ class ToolSelectionTest {
     private static final String ID = HookFixture.HOST_ID;
     private static final JsonNode EMPTY = Json.of("{}");
 
-    private static final List<String> READ_OPS = List.of(
-            "get", "issue", "spec", "task", "criterion", "history", "list", "search", "issues", "specs", "tasks",
-            "criteria", "save", "record_fix", "issue_save_extra", "whoami_x", "Issue_save", "ISSUE_SAVE", "xissue_save");
+    private static final List<String> UNKNOWN_OPS = List.of(
+            "list", "save", "record_fix", "issue_save_extra", "get_extra", "whoami_x", "Issue_save", "ISSUE_SAVE",
+            "xissue_save", "Get", "PROJECTS");
     private static final List<String> OTHER_NAMES = List.of(
-            "run_command", "ledger_issue_save", "ledger_get", "mcp__other__read", "mcp__other__save", "mcp__test__other_save", "Bash");
+            "run_command", "ledger_issue_save", "ledger_get", "mcp__other__read", "mcp__other__save",
+            "mcp__test__other_save", "mcp__ledger__artifact_download_chunk", "Bash");
 
-    /** Names the hook must not touch: read tools in the naming of each host, and names of other tools. */
+    /** Names the hook must not touch: unknown ops, download tool, near misses, and names of other tools. */
     static Stream<Arguments> untouchedNames() {
         return Hosts.ALL.stream().flatMap(host -> Stream.concat(
-                        READ_OPS.stream().map(host::toolName), OTHER_NAMES.stream())
+                        UNKNOWN_OPS.stream().map(host::toolName), OTHER_NAMES.stream())
                 .map(name -> Arguments.argumentSet(host + " " + name, host, name)));
     }
 
     @ParameterizedTest
     @MethodSource("untouchedNames")
-    @DisplayName("HK-007 read tools, near misses, other tools and unprefixed names are not touched (Claude answers {}, the others stay silent)")
+    @DisplayName("HK-007 unknown ops, artifact_download_chunk, near misses, other tools and unprefixed names are not touched")
     void leavesOtherToolsAlone(HostScenario host, String name, HookFixture fixture) {
         JsonNode input = Json.tree(Map.of(Json.RESERVED_KEY, "model:value"));
         Run run = fixture.runClean(host, host.event(name, input, Json.of("null")));
         assertThat(run.document()).isEqualTo(host.untouched());
+    }
+
+    @ParameterizedTest
+    @MethodSource("org.veridger.hook.Hosts#withReadOps")
+    @DisplayName("HK-007 read tools are stamped with empty operationKey across all three hosts and deny model-supplied _hostAttestation")
+    void stampsReadToolsAndDeniesReservedKey(HostScenario host, String op, HookFixture fixture) {
+        JsonNode input = Json.tree(Map.of("project", "DEMO"));
+        Run run = fixture.runClean(host, host.event(host.toolName(op), input));
+        Attestations.Stamp stamp = fixture.stamp(host, op, input, run);
+        assertThat(stamp.claims().tool()).isEqualTo("ledger_" + op);
+        assertThat(stamp.claims().operationKey()).isEmpty();
+        assertThat(run.document()).isEqualTo(host.allowed(input, stamp.token()));
+
+        JsonNode forged = Json.tree(Map.of(Json.RESERVED_KEY, "model:forged"));
+        Run denied = fixture.runClean(host, host.event(host.toolName(op), forged));
+        assertThat(denied.document()).isEqualTo(host.denied(Refusal.RESERVED_FIELD));
     }
 
     static Stream<Arguments> antigravityNames() {
@@ -71,10 +88,10 @@ class ToolSelectionTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"mcp:xledger_issue_save", "mcp:test:ledger_get", "ledger_issue_save", "mcp:ledger_issue_save",
+    @ValueSource(strings = {"mcp:xledger_issue_save", "mcp:test:ledger_list", "ledger_issue_save", "mcp:ledger_issue_save",
             "mcp:test:other_ledger_issue_save", "mcp:veridger:other_ledger_issue_save", "mcp:a b:ledger_issue_save",
             "mcp::ledger_issue_save", "mcp:test:ledger_save"})
-    @DisplayName("HK-011 Antigravity names that are no ledger write tool, name no server, or have an unrecognised prefix are not touched")
+    @DisplayName("HK-011 Antigravity names that are no ledger tool, name no server, or have an unrecognised prefix are not touched")
     void antigravityOtherNamesAreNotTouched(String name, HookFixture fixture) {
         Run run = fixture.runClean(AGY, AGY.event(name, EMPTY));
         assertThat(run.document()).isEqualTo(AGY.untouched());
@@ -206,11 +223,12 @@ class ToolSelectionTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"mcp__codex_apps__app_ledger_ledger_get", "mcp__codex_apps__app_ledger_ledger_history",
+    @ValueSource(strings = {"mcp__codex_apps__app_ledger_ledger_list", "mcp__codex_apps__app_ledger_ledger_save",
             "mcp__codex_apps__app_ledger_ledger_issue_save_extra", "mcp__codex_apps__app_ledger_issue_save",
             "mcp__codex_apps__app_ledger_ledger_Issue_save", "mcp__codex_apps__app_.ledger_issue_save",
-            "mcp__other__app_ledger_ledger_issue_save", "mcp__codex_apps__ledger_ledger_get", "mcp__codex_apps__apps_ledger_ledger_issue_save"})
-    @DisplayName("HK-013 Codex Apps namespace: a non-ledger or read operation, a malformed app segment, or another pseudo server is not touched")
+            "mcp__other__app_ledger_ledger_issue_save", "mcp__codex_apps__app_ledger_artifact_download_chunk",
+            "mcp__codex_apps__ledger_artifact_download_chunk", "mcp__codex_apps__apps_ledger_ledger_issue_save"})
+    @DisplayName("HK-013 Codex Apps namespace: a non-ledger operation, a malformed app segment, or another pseudo server is not touched")
     void codexAppsNamespaceOtherNamesAreUntouched(String name, HookFixture fixture) {
         Run run = fixture.runClean(CODEX, CODEX.event(name, EMPTY));
         assertThat(run.document()).isEqualTo(CODEX.untouched());
@@ -236,8 +254,8 @@ class ToolSelectionTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"mcp__veridger__other_ledger_whoami", "mcp__veridger__other_ledger_issue_save",
-            "mcp__veridger__ledger_ledger_get", "mcp__veridger__ledger_ledger_issues"})
-    @DisplayName("HK-013 Codex gateway name: unrecognised upstream prefixes and gateway-prefixed read tools are untouched")
+            "mcp__veridger__other_ledger_get", "mcp__veridger__ledger_ledger_list"})
+    @DisplayName("HK-013 Codex gateway name: unrecognised upstream prefixes and non-contract tools are untouched")
     void codexGatewayUnrecognisedPrefixAndReadToolsUntouched(String name, HookFixture fixture) {
         Run run = fixture.runClean(CODEX, CODEX.event(name, EMPTY));
         assertThat(run.document()).isEqualTo(CODEX.untouched());
@@ -245,10 +263,13 @@ class ToolSelectionTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"get", "history", "search", "issues", "specs"})
-    @DisplayName("HK-013 Codex gateway name: read tool names are not handled")
-    void codexGatewayLeavesReadToolsAlone(String op, HookFixture fixture) {
+    @DisplayName("HK-013 Codex gateway name: read tools are stamped with empty operationKey")
+    void codexGatewayStampsReadTools(String op, HookFixture fixture) {
         Run run = fixture.runClean(CODEX, CODEX.event(codexGateway(op), EMPTY));
-        assertThat(run.document()).isEqualTo(CODEX.untouched());
+        Attestations.Stamp stamp = fixture.stamp(CODEX, op, EMPTY, run);
+        assertThat(stamp.claims().tool()).isEqualTo("ledger_" + op);
+        assertThat(stamp.claims().operationKey()).isEmpty();
+        assertThat(run.document()).isEqualTo(CODEX.allowed(EMPTY, stamp.token()));
     }
 
     // ---- HK-012: call_mcp_tool envelope ----
@@ -344,8 +365,8 @@ class ToolSelectionTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"ledger_get", "unrelated_save", "ledger_issue_save_extra", "ledger_history", "ledger_save"})
-    @DisplayName("HK-012 call_mcp_tool: a ToolName that is no ledger write tool passes, even with a reserved key")
+    @ValueSource(strings = {"ledger_list", "unrelated_save", "ledger_issue_save_extra", "ledger_get_extra", "ledger_save"})
+    @DisplayName("HK-012 call_mcp_tool: a ToolName that is no ledger tool passes, even with a reserved key")
     void wrapperOtherToolPasses(String toolName, HookFixture fixture) {
         Run run = fixture.runClean(AGY, AGY.wrapperEvent(envelope(toolName, Map.of(Json.RESERVED_KEY, Json.of("null")))));
         assertThat(run.document()).isEqualTo(AGY.untouched());

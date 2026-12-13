@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.veridger.database.repository.DateQuery;
@@ -108,14 +109,23 @@ public class HistoryService {
     }
 
     public Page<HistoryView> history(@Valid HistoryQuery q) {
-        return history(q, DateRange.NONE);
+        return history(q, DateRange.NONE, false, null, null);
+    }
+
+    public Page<HistoryView> history(@Valid HistoryQuery q, Set<ProjectId> allowedProjects) {
+        return history(q, DateRange.NONE, false, null, allowedProjects);
     }
 
     public Page<HistoryView> history(@Valid HistoryQuery q, DateRange range) {
-        return history(q, range, false, null);
+        return history(q, range, false, null, null);
     }
 
     public Page<HistoryView> history(@Valid HistoryQuery q, DateRange range, boolean countMatches, String milestoneOverride) {
+        return history(q, range, countMatches, milestoneOverride, null);
+    }
+
+    public Page<HistoryView> history(@Valid HistoryQuery q, DateRange range, boolean countMatches,
+            String milestoneOverride, Set<ProjectId> allowedProjects) {
         DateQuery dates = range.query();
         // @Size counts the list and does not look at its items: an item that is null is refused here, as a blank keyword of a
         // search is, and does not reach the filter (whose copy of the list refuses a null with a NullPointerException)
@@ -129,7 +139,8 @@ public class HistoryService {
                 q.op() == null ? null : Tokens.parse("op", q.op(), HistoryOp.values()),
                 q.authorId(),
                 q.atFrom() == null ? null : UtcInstant.parse("at_from", q.atFrom()).value(),
-                q.atTo() == null ? null : UtcInstant.parse("at_to", q.atTo()).value());
+                q.atTo() == null ? null : UtcInstant.parse("at_to", q.atTo()).value(),
+                allowedProjects);
         MaxRows maxRows = cursors.maxRows(q.maxRows());
         String rawMilestone = Texts.nullIfBlank(milestoneOverride) != null ? milestoneOverride : q.milestone();
         String name = TextRule.MILESTONE_NAME.optional(rawMilestone);

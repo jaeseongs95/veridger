@@ -76,9 +76,10 @@ class OAuthConsentUxTest {
                 .contains("Call the ledger tools of this server as the session author below")
                 .contains("Stay connected without asking you again")
                 .contains("id=\"oauth-read-notice\"")
-                .contains("can read every project of the ledger")
+                .contains("can only call ledger_whoami")
                 .contains("<fieldset class=\"scope-fieldset oauth-project\">")
                 .contains("<code>" + project.project() + "</code>")
+                .contains("value=\"" + project.project() + ":read\"")
                 .contains("value=\"" + project.project() + ":issue_create\"")
                 .contains("class=\"scope-chip-desc\">Register new issues</span>")
                 .doesNotContain("scope-checkboxes")
@@ -91,7 +92,7 @@ class OAuthConsentUxTest {
                 .contains("승인하면 브라우저가 인가 결과를 보내는 곳")
                 .contains("아래 세션 작성자로 이 서버의 장부 도구를 호출합니다")
                 .contains("다시 묻지 않고 연결을 유지합니다")
-                .contains("프로젝트 권한이 하나도 없어도 이 세션은 읽기 도구로 장부의 모든 프로젝트를 읽을 수 있습니다");
+                .contains("프로젝트 권한이 하나도 없으면 이 세션은 ledger_whoami만 호출할 수 있습니다");
         assertThat(submitButtons(korean)).containsExactly("approve", "deny");
     }
 

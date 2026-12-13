@@ -111,6 +111,8 @@ class UploadServiceBranchTest {
 
         when(gate.openWithAnyGrant(OWNER.value(), Channel.AUTHOR)).thenReturn(new GateSession(OWNER, Channel.AUTHOR));
         when(gate.openWithAnyGrant(OTHER.value(), Channel.AUTHOR)).thenReturn(new GateSession(OTHER, Channel.AUTHOR));
+        when(gate.openWithAnyWriteGrant(OWNER.value(), Channel.AUTHOR)).thenReturn(new GateSession(OWNER, Channel.AUTHOR));
+        when(gate.openWithAnyWriteGrant(OTHER.value(), Channel.AUTHOR)).thenReturn(new GateSession(OTHER, Channel.AUTHOR));
         when(uploads.manifestLimitKiB()).thenReturn(64);
         when(uploads.quotaCounters()).thenReturn(new QuotaCounters(0L, 0L));
     }
@@ -283,7 +285,7 @@ class UploadServiceBranchTest {
         // Retry previous sequence with matching sha256 via null actor (capability path) -> AlreadyApplied
         ChunkPlan applied = service.planChunk(null, upId, 0L, 5, SHA_A);
         assertThat(applied).isEqualTo(new ChunkPlan.AlreadyApplied(new Received(0L, 5L)));
-        verify(gate).requireAnyLiveGrant(OWNER);
+        verify(gate).requireAnyLiveWriteGrant(OWNER);
 
         // Capability uploadStatus with null actor
         Status status = service.uploadStatus(null, upId);
@@ -428,14 +430,28 @@ class UploadServiceBranchTest {
         when(files.at(attId, 0)).thenReturn(Optional.of(file));
         when(storages.current(attId, 0)).thenReturn(Optional.of(storage));
 
-        // Reader with empty live projects -> NOT_FOUND
-        when(gate.liveProjects(OTHER)).thenReturn(List.of());
+        // Unlinked attachment: uploader may read, non-uploader gets NOT_FOUND
+        when(history.attachmentIsLinked(attId)).thenReturn(false);
+        assertThat(service.fileView(OWNER.value(), attId, 0).attachment().id()).isEqualTo(attId);
+        assertThatThrownBy(() -> service.fileView(OTHER.value(), attId, 0))
+                .isInstanceOfSatisfying(LookupException.class,
+                        e -> assertThat(e.code()).isEqualTo(LookupCode.ARTIFACT_NOT_FOUND));
+
+        // Linked attachment: even uploader without READ on the linked project gets NOT_FOUND
+        when(history.attachmentIsLinked(attId)).thenReturn(true);
+        when(gate.liveReadProjects(OWNER)).thenReturn(List.of());
+        assertThatThrownBy(() -> service.fileView(OWNER.value(), attId, 0))
+                .isInstanceOfSatisfying(LookupException.class,
+                        e -> assertThat(e.code()).isEqualTo(LookupCode.ARTIFACT_NOT_FOUND));
+
+        // Reader with empty live read projects -> NOT_FOUND
+        when(gate.liveReadProjects(OTHER)).thenReturn(List.of());
         assertThatThrownBy(() -> service.fileView(OTHER.value(), attId, 0))
                 .isInstanceOfSatisfying(LookupException.class,
                         e -> assertThat(e.code()).isEqualTo(LookupCode.ARTIFACT_NOT_FOUND));
 
         // Deliverable origin with beforeData snapshot matching target enum name ("ISSUE")
-        when(gate.liveProjects(OTHER)).thenReturn(List.of("p1"));
+        when(gate.liveReadProjects(OTHER)).thenReturn(List.of("p1"));
         when(history.attachmentInProjects(attId, List.of("p1"))).thenReturn(false);
         String snapshotJson = json.write(new Snapshot.DeliverableRow(1L, "ISSUE", "PRJ-I-0001", "code_change",
                 "ref-1", "loc", "sum", null, null, null, attId, OWNER.value(), NOW, "DIRECT")).text();

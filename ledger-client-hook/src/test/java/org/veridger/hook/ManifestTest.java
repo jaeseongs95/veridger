@@ -36,7 +36,7 @@ class ManifestTest {
     private static final List<String> CLIENT_JVM_OPTIONS = List.of(
             "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-XX:-UsePerfData", "-Xlog:disable");
     private static final List<String> SERVERS = List.of("ledger", "test", "t0001sink", "t0001sink_isolated-01", "codex_apps");
-    private static final List<String> READ_OPS = List.of("get", "history", "list", "search", "issues", "specs", "issue_save_extra");
+    private static final List<String> NON_TOOL_OPS = List.of("list", "save", "delete", "issue_save_extra", "get_extra");
 
     /** Where each client keeps its PreToolUse entries: the hooks file and the JSON pointer inside it. */
     private record HooksFile(String file, String pointer) {}
@@ -91,17 +91,20 @@ class ManifestTest {
 
     /** Attachment tool names that are none of the five (ATA-021): the matcher must not select them, in any naming. */
     private static final List<String> OTHER_ARTIFACT_NAMES = List.of(
-            "artifact_delete", "artifact_begin_extra", "artifact-begin", "artifact_", "artifact_Begin", "xartifact_begin");
+            "artifact_download_chunk", "artifact_delete", "artifact_begin_extra", "artifact-begin", "artifact_",
+            "artifact_Begin", "xartifact_begin");
 
     /** (client, tool name, whether the matcher must select it) */
     static Stream<Arguments> matcherCases() {
         return Stream.of(Client.values()).flatMap(client -> Stream.of(
                         Hosts.WRITE_OPS.stream().flatMap(op -> names(client, op)).map(name -> Map.entry(name, true)),
+                        Hosts.READ_OPS.stream().flatMap(op -> names(client, op)).map(name -> Map.entry(name, true)),
                         Hosts.ARTIFACT_OPS.stream().flatMap(op -> names(client, op)).map(name -> Map.entry(name, true)),
                         OTHER_ARTIFACT_NAMES.stream().flatMap(other -> names(client, other)).map(name -> Map.entry(name, false)),
-                        READ_OPS.stream().flatMap(op -> names(client, op)).map(name -> Map.entry(name, false)),
-                        Stream.of("Bash", "mcp__other__read", "ledger_issue_save", "mcp__ledger_issue_save", "mcp:ledger_issue_save",
-                                "mcp__ledger__ledger_issue_save_extra", "xmcp__ledger__ledger_issue_save")
+                        NON_TOOL_OPS.stream().flatMap(op -> names(client, op)).map(name -> Map.entry(name, false)),
+                        Stream.of("Bash", "mcp__other__read", "ledger_issue_save", "ledger_get", "mcp__ledger_issue_save",
+                                "mcp:ledger_issue_save", "mcp__ledger__ledger_issue_save_extra",
+                                "xmcp__ledger__ledger_issue_save")
                                 .map(name -> Map.entry(name, false)))
                 .flatMap(cases -> cases)
                 .map(c -> Arguments.argumentSet(client + " " + c.getKey(), client, c.getKey(), c.getValue())));
@@ -109,7 +112,7 @@ class ManifestTest {
 
     @ParameterizedTest
     @MethodSource("matcherCases")
-    @DisplayName("HK-010 the matcher matches each write tool in every naming variant that the hook signs for (the structural shape server + [prefix] + ledger_<op>) and none of the read tools, names without a server or other tools")
+    @DisplayName("HK-010 the matcher matches every attested write, read, and attachment tool in every naming variant and rejects download, near misses, names without a server, or other tools")
     void matcherSelectsTheWriteTools(Client client, String name, boolean selected) throws IOException {
         Pattern matcher = Pattern.compile(entry(client).path("matcher").stringValue());
         assertThat(matcher.matcher(name).find()).isEqualTo(selected);

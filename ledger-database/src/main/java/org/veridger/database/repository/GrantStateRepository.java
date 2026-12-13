@@ -5,6 +5,7 @@ package org.veridger.database.repository;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -138,6 +139,31 @@ public class GrantStateRepository {
             }
         }
         return revoked;
+    }
+
+    /**
+     * Distinct projects on which {@code author} currently holds a live {@link Scope#READ} grant at {@code now},
+     * verifying exact author character case in Java.
+     */
+    public Set<ProjectId> liveReadProjectIds(AuthorId author, Instant now) {
+        List<ReadGrantRow> rows = jdbc.sql(
+                "SELECT author_id, project_id FROM session_grant "
+                        + "WHERE author_id = :author AND grant_scope = 'READ' AND revoked_at IS NULL "
+                        + "AND (expires_at IS NULL OR expires_at > :now) ORDER BY project_id")
+                .param("author", author.value())
+                .param("now", UtcTime.toDb(now))
+                .query((rs, n) -> new ReadGrantRow(rs.getString("author_id"), ProjectId.of(rs.getString("project_id"))))
+                .list();
+        Set<ProjectId> out = new LinkedHashSet<>();
+        for (ReadGrantRow row : rows) {
+            if (Objects.equals(author.value(), row.author())) {
+                out.add(row.project());
+            }
+        }
+        return Set.copyOf(out);
+    }
+
+    private record ReadGrantRow(String author, ProjectId project) {
     }
 
     /** The live grants of an author at {@code now}, ordered by project and scope. */

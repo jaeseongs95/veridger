@@ -5,7 +5,7 @@ package org.veridger.mcp.tool.read;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
-import org.veridger.application.read.AdrReadService;
+import org.veridger.application.read.McpDetailReadService;
 import org.veridger.mcp.tool.AdrOutputs;
 import org.veridger.mcp.tool.ToolAdapter;
 
@@ -13,10 +13,10 @@ import org.veridger.mcp.tool.ToolAdapter;
 @Component
 public class LedgerAdrTool implements ToolAdapter {
 
-    private final AdrReadService adrs;
+    private final McpDetailReadService reads;
 
-    public LedgerAdrTool(AdrReadService adrs) {
-        this.adrs = adrs;
+    public LedgerAdrTool(McpDetailReadService reads) {
+        this.reads = reads;
     }
 
     @Override
@@ -25,7 +25,9 @@ public class LedgerAdrTool implements ToolAdapter {
     }
 
     @McpTool(name = "ledger_adr", description = "tool.ledger_adr", generateOutputSchema = true)
-    public AdrOutputs.Adr adr(@McpToolParam(description = "param.adr_read_id", required = true) String id) {
-        return AdrOutputs.adr(adrs.detail(id));
+    public AdrOutputs.Adr adr(
+            @McpToolParam(description = "param.adr_read_id", required = true) String id,
+            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+        return AdrOutputs.adr(reads.adr(_hostAttestation, id));
     }
 }

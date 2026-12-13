@@ -181,20 +181,20 @@ class MigrateCommandTest {
     }
 
     @Test
-    @DisplayName("CMP-17 migrate on a database with a project that a release before 14.2.2 migrated last (its history ends at V34) stops with UPGRADE_PATH_REFUSED (exit 1) naming V34, 14.2.2 and V35 and the steps, before anything is applied: no row is added to schema_history")
+    @DisplayName("CMP-17 migrate on a database with a project that a release before 15.0.4 migrated last (its history ends at V40) stops with UPGRADE_PATH_REFUSED (exit 1) naming V40, 15.0.4 and V41 and the steps, before anything is applied: no row is added to schema_history")
     void anOlderDatabaseIsToldToUpgradeStepByStep(Cli cli, CapturedOutput captured) {
         assertThat(run(cli, new RecordingOutput(), "migrate").exitCode()).isZero();
         assertThat(run(cli, new RecordingOutput(), "project-add", "older", "OLD", "A project of an older release").exitCode())
                 .isZero();
-        database.update("DELETE FROM schema_history WHERE version >= 35");
+        database.update("DELETE FROM schema_history WHERE version >= 41");
         List<Map<String, Object>> before = database.rows(HISTORY);
 
         Outcome result = run(cli, new RecordingOutput(), "migrate");
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(result.code()).contains(ErrorCode.UPGRADE_PATH_REFUSED);
-        assertThat(result.refusal().orElseThrow().arguments()).containsExactly("34", "14.2.2", "35");
-        assertThat(captured.getAll()).contains("Run the migrate of 14.2.2 once first").contains("14.2.2");
+        assertThat(result.refusal().orElseThrow().arguments()).containsExactly("40", "15.0.4", "41");
+        assertThat(captured.getAll()).contains("Run the migrate of 15.0.4 once first").contains("15.0.4");
         assertThat(database.rows(HISTORY)).as("nothing was applied").isEqualTo(before);
     }
 

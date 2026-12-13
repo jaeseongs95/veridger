@@ -52,7 +52,8 @@ class JarProcessTest {
                 Arguments.argumentSet(host + " deny", host,
                         host.event(host.toolName("issue_save"), Json.tree(Map.of(Json.RESERVED_KEY, Json.of("null")))),
                         host.denied(Refusal.RESERVED_FIELD)),
-                Arguments.argumentSet(host + " pass-through", host, host.event(host.toolName("get"), Json.of("{}")),
+                Arguments.argumentSet(host + " pass-through", host,
+                        host.event(host.toolName("get").replace("ledger_get", "artifact_download_chunk"), Json.of("{}")),
                         host.untouched()),
                 Arguments.argumentSet(host + " empty input", host, new byte[0], Optional.empty())));
     }

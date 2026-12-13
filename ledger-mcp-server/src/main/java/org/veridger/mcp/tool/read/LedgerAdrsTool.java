@@ -6,6 +6,7 @@ import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
 import org.veridger.application.read.AdrReadService;
+import org.veridger.application.read.McpDetailReadService;
 import org.veridger.domain.rule.AdrStatus;
 import org.veridger.mcp.tool.AdrOutputs;
 import org.veridger.mcp.tool.Choice;
@@ -16,10 +17,10 @@ import org.veridger.mcp.tool.ToolAdapter;
 @Component
 public class LedgerAdrsTool implements ToolAdapter {
 
-    private final AdrReadService adrs;
+    private final McpDetailReadService reads;
 
-    public LedgerAdrsTool(AdrReadService adrs) {
-        this.adrs = adrs;
+    public LedgerAdrsTool(McpDetailReadService reads) {
+        this.reads = reads;
     }
 
     @Override
@@ -34,8 +35,9 @@ public class LedgerAdrsTool implements ToolAdapter {
             @Choice(from = AdrStatus.class, fixed = {AdrReadService.VALID, AdrReadService.ALL}) String status,
             @McpToolParam(description = "param.adr_query", required = false) String query,
             @McpToolParam(description = "param.max_rows", required = false) Integer max_rows,
-            @McpToolParam(description = "param.cursor", required = false) String cursor) {
-        return ReadOutputs.page(adrs.list(new AdrReadService.ListQuery(project, status, query, max_rows, cursor)),
-                AdrOutputs::row);
+            @McpToolParam(description = "param.cursor", required = false) String cursor,
+            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+        return ReadOutputs.page(reads.adrs(_hostAttestation,
+                new AdrReadService.ListQuery(project, status, query, max_rows, cursor)), AdrOutputs::row);
     }
 }
