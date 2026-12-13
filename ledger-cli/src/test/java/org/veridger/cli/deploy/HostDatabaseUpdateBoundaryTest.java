@@ -627,7 +627,7 @@ class HostDatabaseUpdateBoundaryTest {
                 () -> "key-fixed0000000004");
         assertThat(createdNoNl).isEqualTo("key-fixed0000000004");
         assertThat(Files.readString(noNewlineEtc.resolve("local.yaml"), UTF_8))
-                .startsWith("ledger.admin.sign-in: token\n# Added by setup:")
+                .startsWith("ledger.admin.sign-in: token\n---\n# Added by setup:")
                 .contains("ledger.attachments.active-key-id: 'key-fixed0000000004'\n");
     }
 
