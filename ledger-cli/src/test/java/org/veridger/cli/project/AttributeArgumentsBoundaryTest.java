@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.cli.project;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.Arrays;
+import java.util.List;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.veridger.cli.ErrorCode;
+import org.veridger.cli.UsageException;
+import org.veridger.domain.model.ProjectAttrInput;
+
+/**
+ * Boundary tests for {@link AttributeArguments#parse(List)} including null entries, malformed pairs, and clearing syntax.
+ */
+class AttributeArgumentsBoundaryTest {
+
+    @Test
+    @DisplayName("AttributeArguments rejects null element and missing equals sign, and parses multi-valued and clearing entries")
+    void parsesAndRejectsNullAndMalformedEntries() {
+        assertThat(AttributeArguments.parse(null)).isEmpty();
+
+        assertThatThrownBy(() -> AttributeArguments.parse(Arrays.asList((String) null)))
+                .isInstanceOf(UsageException.class)
+                .extracting(ex -> ((UsageException) ex).code())
+                .isEqualTo(ErrorCode.INVALID_OPTION_VALUE);
+
+        assertThatThrownBy(() -> AttributeArguments.parse(List.of("=value")))
+                .isInstanceOf(UsageException.class)
+                .extracting(ex -> ((UsageException) ex).code())
+                .isEqualTo(ErrorCode.INVALID_OPTION_VALUE);
+
+        List<ProjectAttrInput> parsed = AttributeArguments.parse(List.of("kind=WEB, API", "note="));
+        assertThat(parsed).hasSize(2);
+        assertThat(parsed.get(0).attr()).isEqualTo("kind");
+        assertThat(parsed.get(0).values()).containsExactly("WEB", "API");
+        assertThat(parsed.get(1).attr()).isEqualTo("note");
+        assertThat(parsed.get(1).values()).isEmpty();
+    }
+}

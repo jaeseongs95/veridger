@@ -40,10 +40,8 @@ class AdminCssArchitectureTest {
     private static final Set<Integer> ALLOWED_FONT_WEIGHTS = Set.of(400, 500, 600, 700);
 
     private static final Pattern CSS_COMMENT = Pattern.compile("/\\*(?s:.*?)\\*/");
-    private static final Pattern MEDIA_PRELUDE = Pattern.compile("@media\\s+([^{]+)\\{");
     private static final Pattern WIDTH_CLAUSE = Pattern.compile("\\((?:min|max)?-?width\\s*:[^)]+\\)");
     private static final Pattern MATCH_MEDIA = Pattern.compile("matchMedia\\s*\\(\\s*[\"']([^\"']+)[\"']\\s*\\)");
-    private static final Pattern CUSTOM_PROPERTY = Pattern.compile("(--[a-z0-9-]+)\\s*:\\s*([^;]+);");
     private static final Pattern RGBA = Pattern.compile(
             "rgba?\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)(?:\\s*,\\s*([0-9.]+))?\\s*\\)");
     private static final Pattern FONT_SIZE_PX = Pattern.compile("font-size\\s*:\\s*([0-9.]+)px");
@@ -133,9 +131,8 @@ class AdminCssArchitectureTest {
         List<String> violations = new ArrayList<>();
         for (String name : LAYER_FILES) {
             String css = stripComments(read(CSS_DIR.resolve(name)));
-            Matcher media = MEDIA_PRELUDE.matcher(css);
-            while (media.find()) {
-                String prelude = media.group(1).strip().replaceAll("\\s+", " ");
+            for (String rawPrelude : extractMediaPreludes(css)) {
+                String prelude = rawPrelude.replaceAll("\\s+", " ");
                 Matcher widthClause = WIDTH_CLAUSE.matcher(prelude);
                 while (widthClause.find()) {
                     String clause = widthClause.group().replaceAll("\\s+", " ");
@@ -409,11 +406,65 @@ class AdminCssArchitectureTest {
         assertThat(end).as("closing brace of " + header).isGreaterThan(open);
         String body = css.substring(open + 1, end);
         Map<String, String> map = new LinkedHashMap<>();
-        Matcher matcher = CUSTOM_PROPERTY.matcher(body);
-        while (matcher.find()) {
-            map.put(matcher.group(1), matcher.group(2).strip());
+        int pos = 0;
+        while (pos < body.length()) {
+            int semi = body.indexOf(';', pos);
+            if (semi < 0) {
+                break;
+            }
+            String declaration = body.substring(pos, semi);
+            pos = semi + 1;
+            int colon = declaration.indexOf(':');
+            if (colon < 0) {
+                continue;
+            }
+            String name = declaration.substring(0, colon).strip();
+            String value = declaration.substring(colon + 1).strip();
+            if (isCustomPropertyName(name) && !value.isEmpty()) {
+                map.put(name, value);
+            }
         }
         return map;
+    }
+
+    private static List<String> extractMediaPreludes(String css) {
+        List<String> preludes = new ArrayList<>();
+        int pos = 0;
+        while (pos < css.length()) {
+            int at = css.indexOf("@media", pos);
+            if (at < 0) {
+                break;
+            }
+            int afterAt = at + "@media".length();
+            if (afterAt >= css.length() || !Character.isWhitespace(css.charAt(afterAt))) {
+                pos = afterAt;
+                continue;
+            }
+            int openBrace = css.indexOf('{', afterAt);
+            if (openBrace < 0) {
+                break;
+            }
+            String prelude = css.substring(afterAt, openBrace).strip();
+            if (!prelude.isEmpty()) {
+                preludes.add(prelude);
+            }
+            pos = openBrace + 1;
+        }
+        return preludes;
+    }
+
+    private static boolean isCustomPropertyName(String name) {
+        if (name.length() < 3 || !name.startsWith("--")) {
+            return false;
+        }
+        for (int i = 2; i < name.length(); i++) {
+            char c = name.charAt(i);
+            boolean allowed = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-';
+            if (!allowed) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static Rgb parseRgb(String raw, Rgb backdrop) {
