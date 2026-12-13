@@ -54,6 +54,18 @@ public class TestRunRepository {
             + "environment, source, ci_subject, ci_ref, ci_commit, expected_shards, state, publish_seq, pass_count, "
             + "fail_count, error_count, skip_count, flaky_count, created_by, created_at, published_at, version";
 
+    private static final String FLAKY_IN_WINDOW_ALL_SQL =
+            "SELECT r.case_id, r.flaky_flag FROM test_result r JOIN test_run u ON u.id = r.run_id "
+                    + "WHERE u.project_id = :project AND u.milestone_id = :milestone AND u.plan_rev_id = :rev "
+                    + "AND u.state = 'PUBLISHED' AND u.publish_seq > :seq AND r.case_id IN (:ids) "
+                    + "ORDER BY r.case_id, u.publish_seq DESC";
+
+    private static final String FLAKY_IN_WINDOW_NO_CI_SQL =
+            "SELECT r.case_id, r.flaky_flag FROM test_result r JOIN test_run u ON u.id = r.run_id "
+                    + "WHERE u.project_id = :project AND u.milestone_id = :milestone AND u.plan_rev_id = :rev "
+                    + "AND u.state = 'PUBLISHED' AND u.publish_seq > :seq AND u.source <> 'CI' AND r.case_id IN (:ids) "
+                    + "ORDER BY r.case_id, u.publish_seq DESC";
+
     private static final int BATCH = 1000;
 
     private final JdbcClient jdbc;
@@ -463,14 +475,10 @@ public class TestRunRepository {
     public Map<String, Integer> flakyInWindow(String project, String milestone, String headRevId, long headSeq,
             Collection<String> caseIds, int window, boolean includeCi) {
         Map<String, Integer> out = new HashMap<>();
-        String ciClause = includeCi ? "" : "AND u.source <> 'CI' ";
         for (List<String> chunk : InLists.chunks(caseIds)) {
             Map<String, List<Integer>> flags = new HashMap<>();
-            jdbc.sql("SELECT r.case_id, r.flaky_flag FROM test_result r JOIN test_run u ON u.id = r.run_id "
-                    + "WHERE u.project_id = :project AND u.milestone_id = :milestone AND u.plan_rev_id = :rev "
-                    + "AND u.state = 'PUBLISHED' AND u.publish_seq > :seq " + ciClause + "AND r.case_id IN (:ids) "
-                    + "ORDER BY r.case_id, u.publish_seq DESC")
-                    .param("project", project).param("milestone", milestone).param("rev", headRevId).param("seq", headSeq)
+            var query = includeCi ? jdbc.sql(FLAKY_IN_WINDOW_ALL_SQL) : jdbc.sql(FLAKY_IN_WINDOW_NO_CI_SQL);
+            query.param("project", project).param("milestone", milestone).param("rev", headRevId).param("seq", headSeq)
                     .param("ids", chunk).query((rs, n) -> Map.entry(rs.getString(1), rs.getInt(2))).list()
                     .forEach(e -> flags.computeIfAbsent(e.getKey(), k -> new java.util.ArrayList<>()).add(e.getValue()));
             flags.forEach((id, list) -> out.put(id,

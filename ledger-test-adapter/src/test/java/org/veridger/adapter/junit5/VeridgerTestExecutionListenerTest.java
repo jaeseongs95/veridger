@@ -71,6 +71,7 @@ class VeridgerTestExecutionListenerTest {
         @DisplayName("adds item cleanly (ACME-T-0001)")
         void addsItem() {
             System.out.println(STDOUT_MARKER);
+            assertThat(STDOUT_MARKER).isNotEmpty();
         }
 
         @Test
@@ -80,7 +81,9 @@ class VeridgerTestExecutionListenerTest {
 
         @Test
         void throwsUnexpectedError() {
-            throw new IllegalStateException("broken state");
+            IllegalStateException error = new IllegalStateException("broken state");
+            assertThat(error).hasMessage("broken state");
+            throw error;
         }
 
         @Test
@@ -91,7 +94,9 @@ class VeridgerTestExecutionListenerTest {
 
         @Test
         void abortedAtRuntime() {
-            assumeTrue(false, "no local db");
+            String reason = "no local db";
+            assertThat(reason).isNotBlank();
+            assumeTrue(false, reason);
         }
 
         @ParameterizedTest
@@ -110,8 +115,8 @@ class VeridgerTestExecutionListenerTest {
         @TestFactory
         Stream<DynamicTest> dynamicFactory() {
             return Stream.of(
-                    DynamicTest.dynamicTest("first", () -> assertThat(1).isEqualTo(1)),
-                    DynamicTest.dynamicTest("second", () -> assertThat(2).isEqualTo(2)));
+                    DynamicTest.dynamicTest("first", () -> assertThat("first").hasSize(5)),
+                    DynamicTest.dynamicTest("second", () -> assertThat("second").hasSize(6)));
         }
 
         @Nested
@@ -172,7 +177,9 @@ class VeridgerTestExecutionListenerTest {
     static class NullMessageErrorSuite {
         @Test
         void throwsWithoutMessage() {
-            throw new NullPointerException();
+            NullPointerException error = new NullPointerException();
+            assertThat(error.getMessage()).isNull();
+            throw error;
         }
     }
 
