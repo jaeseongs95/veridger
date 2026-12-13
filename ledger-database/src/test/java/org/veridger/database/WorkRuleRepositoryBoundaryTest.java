@@ -6,11 +6,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.repository.HistoryRepository;
+import org.veridger.database.repository.IdAllocator;
+import org.veridger.database.repository.IdAllocator.Counter;
 import org.veridger.database.repository.WorkRuleAckRepository;
 import org.veridger.database.repository.WorkRuleMutationRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
@@ -172,11 +175,13 @@ class WorkRuleRepositoryBoundaryTest {
 
         // Waivers: insert history entry then waiver, read via findWaiver and waiversOfTarget
         AuthorId author = AuthorId.of("claude:s1");
+        IdAllocator ids = ctx.bean(IdAllocator.class);
+        long historyId = ctx.tx(() -> ids.next(Counter.HISTORY));
         HistoryEntry histEntry = LedgerTestContext.as(author,
-                () -> history.insert(new HistoryEntry(1001L, NOW, author, "author", ActorAssurance.DECLARED,
+                () -> history.insert(new HistoryEntry(historyId, NOW, author, "author", ActorAssurance.DECLARED,
                         HistoryEntity.TASK, setCode + "-T-0001", HistoryOp.TRANSITION, "ACTIVE", "COMPLETED",
                         JsonDocument.EMPTY_OBJECT, JsonDocument.EMPTY_OBJECT, "Completion transition with waiver",
-                        null, null, null, OperationKey.parse("11111111-1111-4111-8111-111111111111"),
+                        null, null, null, OperationKey.parse(UUID.randomUUID().toString()),
                         null, null, null, projectId)));
         ackRepo.insertWaiver(histEntry.id(), projectId, DeliverableTarget.TASK, setCode + "-T-0001", "COMPLETED", 1L,
                 draftId + "@v1", "Waived for repository boundary test", "claude:s1", NOW);
