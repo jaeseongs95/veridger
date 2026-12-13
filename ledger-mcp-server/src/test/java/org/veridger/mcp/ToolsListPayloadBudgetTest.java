@@ -28,19 +28,21 @@ class ToolsListPayloadBudgetTest {
     /** Pre-optimization baseline (34 tools serialized in 13.1.1) for the same 34-tool cohort. */
     private static final int PRE_OPTIMIZATION_34_TOOL_CHARS = 188_749;
 
-    /** The tools introduced since 15.0.0 (ADR and verification records in 15.0.0, test cases in 15.1.0), excluded when comparing the 34-tool cohort. */
+    /** The tools introduced since 15.0.0 (ADR, verification, test cases, work rules), excluded when comparing the 34-tool cohort. */
     private static final Set<String> ADDED_SINCE_15_0 = Set.of(
             "ledger_adr_save", "ledger_adr", "ledger_adrs",
             "ledger_record_verification", "ledger_verifications", "ledger_verification",
-            "ledger_test_sync", "ledger_test_results", "ledger_tests");
+            "ledger_test_sync", "ledger_test_results", "ledger_tests",
+            "ledger_rules", "ledger_rule_propose", "ledger_rules_ack",
+            "ledger_rule_drafts", "ledger_rule_decide", "ledger_rules_publish");
 
     @Test
-    @DisplayName("serialized tools/list payload stays within the measured optimization budget for both the 34-tool cohort and the full 43-tool catalog")
+    @DisplayName("serialized tools/list payload stays within the measured optimization budget for both the 34-tool cohort and the full 49-tool catalog")
     void toolsListPayloadStaysWithinMeasuredBudget(McpSession session, TestReporter reporter) {
         List<Tool> allTools = session.tools();
         List<Tool> cohort34 = allTools.stream().filter(tool -> !ADDED_SINCE_15_0.contains(tool.name())).toList();
 
-        assertThat(allTools).hasSize(43);
+        assertThat(allTools).hasSize(49);
         assertThat(cohort34).hasSize(34);
 
         String allJson = session.mapper().writeValueAsString(allTools);
@@ -55,16 +57,16 @@ class ToolsListPayloadBudgetTest {
                 "tools34Chars", Integer.toString(cohortChars),
                 "tools34Bytes", Integer.toString(cohortBytes),
                 "tools34ReductionPct", String.format("%.1f", reductionPct),
-                "tools43Chars", Integer.toString(allChars),
-                "tools43Bytes", Integer.toString(allBytes)));
+                "tools49Chars", Integer.toString(allChars),
+                "tools49Bytes", Integer.toString(allBytes)));
 
-        // Guard the measured reduction for the 34-tool cohort (>= 20% below 13.1.1's 188,749 chars) and the 43-tool ceiling.
+        // Guard the measured ceiling for the 34-tool cohort (15.4.0 added rules_notice on write outputs, rule_checks on
+        // verification outputs, rules_rev/sha256/enforce on ledger_projects, and rules_waived_reason: 157,083 measured)
+        // and the 49-tool full catalog ceiling.
         assertThat(cohortChars).as("34-tool cohort chars (%s vs 13.1.1 %s)", cohortChars, PRE_OPTIMIZATION_34_TOOL_CHARS)
-                .isLessThanOrEqualTo(151_000);
-        // 15.1.0 raised the ceiling from 185,000 for the three test case tools (188,648 measured with them), then from
-        // 192,000 for the test scope and waiver ops of ledger_batch and the test decisions of ledger_review (192,004), then
-        // from 194,000 for the manifest file upload of ledger_test_sync (195,558).
-        assertThat(allChars).as("43-tool full catalog chars").isLessThanOrEqualTo(197_000);
+                .isLessThanOrEqualTo(159_000);
+        // 15.4.0 adds 6 work-rule tools and rules_notice / rule_id / rules_waived_reason contract fields.
+        assertThat(allChars).as("49-tool full catalog chars").isLessThanOrEqualTo(240_000);
     }
 
     @Test

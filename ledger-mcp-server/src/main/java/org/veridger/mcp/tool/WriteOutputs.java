@@ -66,7 +66,17 @@ public final class WriteOutputs {
             @JsonProperty("disabled") int disabled, @JsonProperty("new_cases") int newCases,
             @JsonProperty("head_revision_id") String headRevisionId, @JsonProperty("history_id") Long historyId,
             @JsonProperty("author") String author, @JsonProperty("login") String login,
-            @JsonProperty("upload") TestUpload upload) implements Result {
+            @JsonProperty("upload") TestUpload upload,
+            @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
+            List<WorkRuleOutputs.RuleNotice> rulesNotice)
+            implements Result, WorkRuleOutputs.Noticeable<TestSynced> {
+
+        @Override
+        public TestSynced withRulesNotice(List<WorkRuleOutputs.RuleNotice> notices) {
+            return new TestSynced(status, projectId, milestoneId, revisionId, state, heldReason, unchanged, members,
+                    added, removed, renamed, disabled, newCases, headRevisionId, historyId, author, login, upload,
+                    notices);
+        }
     }
 
     /**
@@ -82,7 +92,16 @@ public final class WriteOutputs {
             @JsonProperty("skip") int skip, @JsonProperty("flaky") int flaky, @JsonProperty("members") int members,
             @JsonProperty("met") int met, @JsonProperty("unmet") int unmet, @JsonProperty("history_id") Long historyId,
             @JsonProperty("author") String author, @JsonProperty("login") String login,
-            @JsonProperty("state") String state, @JsonProperty("upload") TestUpload upload) implements Result {
+            @JsonProperty("state") String state, @JsonProperty("upload") TestUpload upload,
+            @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
+            List<WorkRuleOutputs.RuleNotice> rulesNotice)
+            implements Result, WorkRuleOutputs.Noticeable<TestResultsRecorded> {
+
+        @Override
+        public TestResultsRecorded withRulesNotice(List<WorkRuleOutputs.RuleNotice> notices) {
+            return new TestResultsRecorded(status, projectId, milestoneId, runId, runKey, revisionId, replayed, pass,
+                    fail, error, skip, flaky, members, met, unmet, historyId, author, login, state, upload, notices);
+        }
     }
 
     /**
@@ -108,10 +127,18 @@ public final class WriteOutputs {
     public record VerificationRecorded(@JsonProperty("status") WriteStatus status, @JsonProperty("id") String id,
             @JsonProperty("project_id") String projectId, @JsonProperty("result") String result,
             @JsonProperty("targets") List<String> targets, @JsonProperty("history_id") long historyId,
-            @JsonProperty("author") String author, @JsonProperty("login") String login) implements Result {
+            @JsonProperty("author") String author, @JsonProperty("login") String login,
+            @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
+            List<WorkRuleOutputs.RuleNotice> rulesNotice)
+            implements Result, WorkRuleOutputs.Noticeable<VerificationRecorded> {
 
         public VerificationRecorded {
             targets = List.copyOf(targets);
+        }
+
+        @Override
+        public VerificationRecorded withRulesNotice(List<WorkRuleOutputs.RuleNotice> notices) {
+            return new VerificationRecorded(status, id, projectId, result, targets, historyId, author, login, notices);
         }
     }
 
@@ -119,14 +146,30 @@ public final class WriteOutputs {
     public record Saved(@JsonProperty("status") WriteStatus status, @JsonProperty("entity") String entity,
             @JsonProperty("id") String id, @JsonProperty("version") long version,
             @JsonProperty("history_id") long historyId, @JsonProperty("author") String author,
-            @JsonProperty("login") String login) implements Result {
+            @JsonProperty("login") String login,
+            @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
+            List<WorkRuleOutputs.RuleNotice> rulesNotice)
+            implements Result, WorkRuleOutputs.Noticeable<Saved> {
+
+        @Override
+        public Saved withRulesNotice(List<WorkRuleOutputs.RuleNotice> notices) {
+            return new Saved(status, entity, id, version, historyId, author, login, notices);
+        }
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Transitioned(@JsonProperty("status") WriteStatus status, @JsonProperty("entity") String entity,
             @JsonProperty("id") String id, @JsonProperty("from") String from, @JsonProperty("to") String to,
             @JsonProperty("version") long version, @JsonProperty("history_id") long historyId,
-            @JsonProperty("author") String author, @JsonProperty("login") String login) implements Result {
+            @JsonProperty("author") String author, @JsonProperty("login") String login,
+            @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
+            List<WorkRuleOutputs.RuleNotice> rulesNotice)
+            implements Result, WorkRuleOutputs.Noticeable<Transitioned> {
+
+        @Override
+        public Transitioned withRulesNotice(List<WorkRuleOutputs.RuleNotice> notices) {
+            return new Transitioned(status, entity, id, from, to, version, historyId, author, login, notices);
+        }
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -136,27 +179,60 @@ public final class WriteOutputs {
             @JsonProperty("owner_actor_id") String ownerActorId, @JsonProperty("version") long version,
             @JsonProperty("history_id") long historyId,
             @JsonProperty("transition_history_id") Long transitionHistoryId,
-            @JsonProperty("author") String author, @JsonProperty("login") String login) implements Result {
+            @JsonProperty("author") String author, @JsonProperty("login") String login,
+            @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
+            List<WorkRuleOutputs.RuleNotice> rulesNotice)
+            implements Result, WorkRuleOutputs.Noticeable<DeliverableRecorded> {
+
+        @Override
+        public DeliverableRecorded withRulesNotice(List<WorkRuleOutputs.RuleNotice> notices) {
+            return new DeliverableRecorded(status, targetEntity, targetId, deliverableId, targetState, ownerActorId,
+                    version, historyId, transitionHistoryId, author, login, notices);
+        }
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record CaseRecorded(@JsonProperty("status") WriteStatus status, @JsonProperty("entity") String entity,
             @JsonProperty("id") String id, @JsonProperty("case_id") long caseId,
             @JsonProperty("issue") String issue, @JsonProperty("history_id") long historyId,
-            @JsonProperty("author") String author, @JsonProperty("login") String login) implements Result {
+            @JsonProperty("author") String author, @JsonProperty("login") String login,
+            @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
+            List<WorkRuleOutputs.RuleNotice> rulesNotice)
+            implements Result, WorkRuleOutputs.Noticeable<CaseRecorded> {
+
+        @Override
+        public CaseRecorded withRulesNotice(List<WorkRuleOutputs.RuleNotice> notices) {
+            return new CaseRecorded(status, entity, id, caseId, issue, historyId, author, login, notices);
+        }
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Linked(@JsonProperty("status") WriteStatus status, @JsonProperty("entity") String entity,
             @JsonProperty("id") String id, @JsonProperty("removed") boolean removed,
             @JsonProperty("history_id") long historyId, @JsonProperty("author") String author,
-            @JsonProperty("login") String login) implements Result {
+            @JsonProperty("login") String login,
+            @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
+            List<WorkRuleOutputs.RuleNotice> rulesNotice)
+            implements Result, WorkRuleOutputs.Noticeable<Linked> {
+
+        @Override
+        public Linked withRulesNotice(List<WorkRuleOutputs.RuleNotice> notices) {
+            return new Linked(status, entity, id, removed, historyId, author, login, notices);
+        }
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Corrected(@JsonProperty("status") WriteStatus status, @JsonProperty("corrects") long corrects,
             @JsonProperty("history_id") long historyId, @JsonProperty("author") String author,
-            @JsonProperty("login") String login) implements Result {
+            @JsonProperty("login") String login,
+            @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
+            List<WorkRuleOutputs.RuleNotice> rulesNotice)
+            implements Result, WorkRuleOutputs.Noticeable<Corrected> {
+
+        @Override
+        public Corrected withRulesNotice(List<WorkRuleOutputs.RuleNotice> notices) {
+            return new Corrected(status, corrects, historyId, author, login, notices);
+        }
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -169,10 +245,18 @@ public final class WriteOutputs {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Batched(@JsonProperty("status") WriteStatus status, @JsonProperty("count") int count,
             @JsonProperty("author") String author, @JsonProperty("login") String login,
-            @JsonProperty("results") List<Result> results) {
+            @JsonProperty("results") List<Result> results,
+            @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
+            List<WorkRuleOutputs.RuleNotice> rulesNotice)
+            implements WorkRuleOutputs.Noticeable<Batched> {
 
         public Batched {
             results = results == null ? List.of() : List.copyOf(results);
+        }
+
+        @Override
+        public Batched withRulesNotice(List<WorkRuleOutputs.RuleNotice> notices) {
+            return new Batched(status, count, author, login, results, notices);
         }
     }
 
@@ -203,31 +287,31 @@ public final class WriteOutputs {
     }
 
     public static Saved saved(WriteResult.SaveResult r) {
-        return new Saved(r.status(), r.entity(), r.id(), r.version(), r.historyId(), r.author(), r.login());
+        return new Saved(r.status(), r.entity(), r.id(), r.version(), r.historyId(), r.author(), r.login(), null);
     }
 
     public static Transitioned transitioned(WriteResult.TransitionResult r) {
         return new Transitioned(r.status(), r.entity(), r.id(), r.from(), r.to(), r.version(), r.historyId(),
-                r.author(), r.login());
+                r.author(), r.login(), null);
     }
 
     public static DeliverableRecorded deliverableRecorded(WriteResult.RecordDeliverableResult r) {
         return new DeliverableRecorded(r.status(), r.targetEntity(), r.targetId(), r.deliverableId(), r.targetState(),
-                r.ownerActorId(), r.version(), r.historyId(), r.transitionHistoryId(), r.author(), r.login());
+                r.ownerActorId(), r.version(), r.historyId(), r.transitionHistoryId(), r.author(), r.login(), null);
     }
 
     public static CaseRecorded caseRecorded(WriteResult.RecordCaseResult r) {
         return new CaseRecorded(r.status(), r.entity(), r.id(), r.caseId(), r.issue(), r.historyId(), r.author(),
-                r.login());
+                r.login(), null);
     }
 
     public static Linked linked(WriteResult.LinkResult r) {
-        return new Linked(r.status(), r.entity(), r.id(), r.removed(), r.historyId(), r.author(), r.login());
+        return new Linked(r.status(), r.entity(), r.id(), r.removed(), r.historyId(), r.author(), r.login(), null);
     }
 
     public static VerificationRecorded verificationRecorded(WriteResult.RecordVerificationResult r) {
         return new VerificationRecorded(r.status(), r.id(), r.projectId(), r.result(), r.targets(), r.historyId(),
-                r.author(), r.login());
+                r.author(), r.login(), null);
     }
 
     public static TestSynced testSynced(WriteResult.TestSyncResult r) {
@@ -238,7 +322,7 @@ public final class WriteOutputs {
     public static TestSynced testSynced(WriteResult.TestSyncResult r, TestUpload upload) {
         return new TestSynced(r.status(), r.projectId(), r.milestoneId(), r.revisionId(), r.state(), r.heldReason(),
                 r.unchanged(), r.members(), r.added(), r.removed(), r.renamed(), r.disabled(), r.newCases(),
-                r.headRevisionId(), r.historyId(), r.author(), r.login(), upload);
+                r.headRevisionId(), r.historyId(), r.author(), r.login(), upload, null);
     }
 
     public static TestResultsRecorded testResultsRecorded(WriteResult.TestResultsResult r) {
@@ -249,41 +333,52 @@ public final class WriteOutputs {
     public static TestResultsRecorded testResultsRecorded(WriteResult.TestResultsResult r, TestUpload upload) {
         return new TestResultsRecorded(r.status(), r.projectId(), r.milestoneId(), r.runId(), r.runKey(), r.revisionId(),
                 r.replayed(), r.pass(), r.fail(), r.error(), r.skip(), r.flaky(), r.members(), r.met(), r.unmet(),
-                r.historyId(), r.author(), r.login(), r.state(), upload);
+                r.historyId(), r.author(), r.login(), r.state(), upload, null);
     }
 
     public static Corrected corrected(WriteResult.CorrectResult r) {
-        return new Corrected(r.status(), r.corrects(), r.historyId(), r.author(), r.login());
+        return new Corrected(r.status(), r.corrects(), r.historyId(), r.author(), r.login(), null);
     }
 
     /** Compact per-operation item inside {@link Batched}: shared status, author, and login live at batch top level. */
     private static Result ofBatchItem(WriteResult result) {
         return switch (result) {
-            case WriteResult.SaveResult r -> new Saved(null, r.entity(), r.id(), r.version(), r.historyId(), null, null);
+            case WriteResult.SaveResult r -> new Saved(null, r.entity(), r.id(), r.version(), r.historyId(), null, null,
+                    null);
             case WriteResult.TransitionResult r -> new Transitioned(null, r.entity(), r.id(), r.from(), r.to(),
-                    r.version(), r.historyId(), null, null);
+                    r.version(), r.historyId(), null, null, null);
             case WriteResult.RecordDeliverableResult r -> new DeliverableRecorded(null, r.targetEntity(), r.targetId(),
                     r.deliverableId(), r.targetState(), r.ownerActorId(), r.version(), r.historyId(),
-                    r.transitionHistoryId(), null, null);
+                    r.transitionHistoryId(), null, null, null);
             case WriteResult.RecordCaseResult r -> new CaseRecorded(null, r.entity(), r.id(), r.caseId(), r.issue(),
-                    r.historyId(), null, null);
-            case WriteResult.LinkResult r -> new Linked(null, r.entity(), r.id(), r.removed(), r.historyId(), null, null);
-            case WriteResult.CorrectResult r -> new Corrected(null, r.corrects(), r.historyId(), null, null);
+                    r.historyId(), null, null, null);
+            case WriteResult.LinkResult r -> new Linked(null, r.entity(), r.id(), r.removed(), r.historyId(), null, null,
+                    null);
+            case WriteResult.CorrectResult r -> new Corrected(null, r.corrects(), r.historyId(), null, null, null);
             case WriteResult.MilestoneResult r -> new MilestoneChanged(r.projectId(), r.milestoneId(), r.name(),
                     r.created(), r.sortOrder(), r.linked(), r.unlinked());
-            case WriteResult.AdrResult r -> new Saved(null, r.entity(), r.id(), r.version(), r.historyId(), null, null);
+            case WriteResult.AdrResult r -> new Saved(null, r.entity(), r.id(), r.version(), r.historyId(), null, null,
+                    null);
             case WriteResult.RecordVerificationResult r -> new VerificationRecorded(null, r.id(), r.projectId(), r.result(),
-                    r.targets(), r.historyId(), null, null);
+                    r.targets(), r.historyId(), null, null, null);
             case WriteResult.TestSyncResult r -> new TestSynced(null, r.projectId(), r.milestoneId(), r.revisionId(),
                     r.state(), r.heldReason(), r.unchanged(), r.members(), r.added(), r.removed(), r.renamed(),
-                    r.disabled(), r.newCases(), r.headRevisionId(), r.historyId(), null, null, null);
+                    r.disabled(), r.newCases(), r.headRevisionId(), r.historyId(), null, null, null, null);
             case WriteResult.TestResultsResult r -> new TestResultsRecorded(null, r.projectId(), r.milestoneId(), r.runId(),
                     r.runKey(), r.revisionId(), r.replayed(), r.pass(), r.fail(), r.error(), r.skip(), r.flaky(),
-                    r.members(), r.met(), r.unmet(), r.historyId(), null, null, r.state(), null);
+                    r.members(), r.met(), r.unmet(), r.historyId(), null, null, r.state(), null, null);
             case WriteResult.TestScopeResult r -> new TestScopeChanged(r.projectId(), r.entity(), r.id(), r.milestoneId(),
                     r.action(), r.selectorNo(), r.members(), r.left(), r.historyId());
             case WriteResult.TestWaiverResult r -> new TestWaiverChanged(r.projectId(), r.milestoneId(), r.waiverId(),
                     r.caseId(), r.state(), r.version(), r.historyId());
+            case WriteResult.RuleProposeResult r -> new Saved(null, "rule_proposal", r.proposalId(), 0L, r.historyId(),
+                    null, null, null);
+            case WriteResult.RulesAckResult r -> new Saved(null, "rule_ack", r.projectId(), r.ackedRev(),
+                    r.historyId() == null ? 0L : r.historyId(), null, null, null);
+            case WriteResult.RuleDecideResult r -> new Saved(null, "rule_proposal", r.proposalId(), 0L, r.historyId(),
+                    null, null, null);
+            case WriteResult.RulesPublishResult r -> new Saved(null, "rule", r.setCode(), r.setRevNo(), 0L, null, null,
+                    null);
         };
     }
 
@@ -302,6 +397,10 @@ public final class WriteOutputs {
             case WriteResult.TestResultsResult r -> r.author();
             case WriteResult.TestScopeResult r -> r.author();
             case WriteResult.TestWaiverResult r -> r.author();
+            case WriteResult.RuleProposeResult r -> r.author();
+            case WriteResult.RulesAckResult r -> r.author();
+            case WriteResult.RuleDecideResult r -> r.author();
+            case WriteResult.RulesPublishResult r -> r.author();
         };
     }
 
@@ -320,6 +419,10 @@ public final class WriteOutputs {
             case WriteResult.TestResultsResult r -> r.login();
             case WriteResult.TestScopeResult r -> r.login();
             case WriteResult.TestWaiverResult r -> r.login();
+            case WriteResult.RuleProposeResult r -> r.login();
+            case WriteResult.RulesAckResult r -> r.login();
+            case WriteResult.RuleDecideResult r -> r.login();
+            case WriteResult.RulesPublishResult r -> r.login();
         };
     }
 
@@ -338,7 +441,7 @@ public final class WriteOutputs {
             }
         }
         return new Batched(result.status(), result.count(), author, login,
-                result.results().stream().map(WriteOutputs::ofBatchItem).toList());
+                result.results().stream().map(WriteOutputs::ofBatchItem).toList(), null);
     }
 
     public static Whoami of(WhoamiService.Whoami whoami) {

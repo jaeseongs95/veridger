@@ -39,6 +39,7 @@ public record ReadCase(String tool, Function<Seed, Object> arguments) {
                 new ReadCase("ledger_adrs", seed -> new Calls.ProjectOnly(seed.project())),
                 new ReadCase("ledger_verification", seed -> new Calls.IdOnly(seed.verification())),
                 new ReadCase("ledger_verifications", seed -> new Calls.ProjectOnly(seed.project())),
-                new ReadCase("ledger_tests", seed -> new Calls.ProjectOnly(seed.project())));
+                new ReadCase("ledger_tests", seed -> new Calls.ProjectOnly(seed.project())),
+                new ReadCase("ledger_rules", seed -> new Calls.ProjectOnly(seed.project())));
     }
 }

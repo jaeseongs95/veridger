@@ -467,7 +467,8 @@ class ToolDescriptionFingerprintsTest {
 
         assertThat(sources).contains("org/veridger/mcp/catalog/ToolCatalog.java", "org/veridger/mcp/catalog/SchemaDocument.java",
                 "org/veridger/mcp/catalog/ResultOptions.java", "org/veridger/mcp/catalog/LiveSchema.java",
-                "org/veridger/mcp/catalog/DescriptionVersions.java", "org/veridger/mcp/reflection/ToolBindings.java",
+                "org/veridger/mcp/catalog/DescriptionVersions.java", "org/veridger/mcp/catalog/WorkRuleMcpFeatures.java",
+                "org/veridger/mcp/reflection/ToolBindings.java",
                 "org/veridger/mcp/reflection/ChoiceSlot.java", "org/veridger/mcp/reflection/CodeSlot.java")
                 .doesNotContain("org/veridger/mcp/catalog/CodeRevisionPoller.java")
                 .isSorted();
@@ -507,6 +508,10 @@ class ToolDescriptionFingerprintsTest {
         Map<String, String> edited = new LinkedHashMap<>(sources);
         edited.put("org/veridger/mcp/catalog/SchemaDocument.java", sources.get("org/veridger/mcp/catalog/SchemaDocument.java") + " ");
         assertThat(ToolDescriptionFingerprints.computeSchemaProcessing(edited, catalog)).isNotEqualTo(before);
+        Map<String, String> mutatedFeature = new LinkedHashMap<>(sources);
+        String featurePath = "org/veridger/mcp/catalog/WorkRuleMcpFeatures.java";
+        mutatedFeature.put(featurePath, sources.get(featurePath).replace("work_rules", "work_rules_v2"));
+        assertThat(ToolDescriptionFingerprints.computeSchemaProcessing(mutatedFeature, catalog)).isNotEqualTo(before);
         Map<String, String> added = new LinkedHashMap<>(sources);
         added.put("org/veridger/mcp/catalog/Extra.java", "class Extra {}");
         assertThat(ToolDescriptionFingerprints.computeSchemaProcessing(added, catalog)).isNotEqualTo(before);

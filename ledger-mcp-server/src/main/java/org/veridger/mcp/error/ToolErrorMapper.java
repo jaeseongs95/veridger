@@ -13,10 +13,12 @@ import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionException;
+import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.workrule.WorkRuleText;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.MessageSourceResolvable;
@@ -91,6 +93,11 @@ public class ToolErrorMapper {
         // the upload tools tell the caller whether the same request sent later can succeed (details.retryable)
         Map<String, List<String>> details = ArtifactRetry.retryable(failure.code(), failure.details())
                 .map(retry -> withRetryable(failure.details(), retry)).orElse(failure.details());
+        if (failure.code() == TrustCode.HOST_ATTESTATION_REQUIRED && !details.containsKey("min_hook_version")) {
+            Map<String, List<String>> enriched = new LinkedHashMap<>(details);
+            enriched.put("min_hook_version", List.of(WorkRuleText.MIN_HOOK_VERSION));
+            details = enriched;
+        }
         return new ToolError(failure.code().token(), messages.getMessage(resolvable), details, issues);
     }
 

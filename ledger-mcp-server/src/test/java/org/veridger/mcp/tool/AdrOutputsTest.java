@@ -44,6 +44,7 @@ class AdrOutputsTest {
 
         assertThat(batched.author()).isEqualTo("claude:a");
         assertThat(batched.login()).isEqualTo("ledger_author");
-        assertThat(batched.results()).containsExactly(new WriteOutputs.Saved(null, "adr", "P-ADR-0001", 3, 41, null, null));
+        assertThat(batched.results()).containsExactly(
+                new WriteOutputs.Saved(null, "adr", "P-ADR-0001", 3, 41, null, null, null));
     }
 }

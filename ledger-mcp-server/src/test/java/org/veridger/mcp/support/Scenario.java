@@ -19,6 +19,8 @@ public final class Scenario {
 
     public static final String AUTHOR = "claude:e2e-author";
     public static final String REVIEWER = "codex:e2e-reviewer";
+    public static final String RULE_PROPOSER = "claude:e2e-rule-proposer";
+    public static final String RULE_PUBLISHER = "codex:e2e-rule-publisher";
     public static final String ISSUE_ONLY = "codex:issue-only";
     public static final String NOGRANT = "gemini:e2e-nogrant";
     public static final String REASON = "a reason that is long enough";
@@ -39,6 +41,8 @@ public final class Scenario {
         context.getBean(VerificationRepository.class).setVerifyRequired(projectId, false);
         grant(AUTHOR, "issue", "spec", "task", "deliverable", "verify");
         grant(REVIEWER, "deliverable", "verify");
+        grant(RULE_PROPOSER, "rule_propose");
+        grant(RULE_PUBLISHER, "rule_publish");
         grant(ISSUE_ONLY, "issue");
     }
 

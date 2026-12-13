@@ -373,6 +373,63 @@ public final class Calls {
         }
     }
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record RulePropose(String projectId, String setCode, String action, String targetRuleId, String title,
+            String body, String level, List<String> phases, String role, String kind, String adrRef,
+            String sourceQuote, String overridesRuleId, String reason,
+            @JsonProperty("operationKey") String operationKey,
+            @JsonProperty("_hostAttestation") String hostAttestation) {
+
+        public static RulePropose add(String projectId, String setCode, String title, String author) {
+            return new RulePropose(projectId, setCode, "ADD", null, title, "Body for " + title, "SHOULD",
+                    List.of("GENERAL"), "ALL", "PROCESS", null, null, null, Scenario.REASON, freshKey(), author);
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record RulesAck(String projectId, Long rulesRev, String rulesSha256,
+            @JsonProperty("operationKey") String operationKey,
+            @JsonProperty("_hostAttestation") String hostAttestation) {
+
+        public static RulesAck of(String projectId, long rev, String sha256, String author) {
+            return new RulesAck(projectId, rev, sha256, freshKey(), author);
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record RuleDrafts(String projectId, @JsonProperty("_hostAttestation") String hostAttestation) {
+
+        public static RuleDrafts of(String projectId, String author) {
+            return new RuleDrafts(projectId, author);
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record RuleDecide(String projectId, String proposalId, String decision, String reason,
+            Long expectedVersion, @JsonProperty("operationKey") String operationKey,
+            @JsonProperty("_hostAttestation") String hostAttestation) {
+
+        public static RuleDecide reject(String projectId, String proposalId, long expectedVersion, String author) {
+            return new RuleDecide(projectId, proposalId, "REJECT", Scenario.REASON, expectedVersion, freshKey(),
+                    author);
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record RulesPublish(String projectId, Long expectedDraftRev, String reason,
+            @JsonProperty("operationKey") String operationKey,
+            @JsonProperty("_hostAttestation") String hostAttestation) {
+
+        public static RulesPublish of(String projectId, long expectedDraftRev, String author) {
+            return new RulesPublish(projectId, expectedDraftRev, Scenario.REASON, freshKey(), author);
+        }
+    }
+
     // ---------------------------------------------------------------------------------------------------- reads
 
     public record Nothing() {

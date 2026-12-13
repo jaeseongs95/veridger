@@ -27,7 +27,8 @@ public final class VerificationOutputs {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Item(@JsonProperty("no") int no, @JsonProperty("what") String what, @JsonProperty("how") String how,
             @JsonProperty("expected") String expected, @JsonProperty("actual") String actual,
-            @JsonProperty("outcome") String outcome) {
+            @JsonProperty("outcome") String outcome, @JsonProperty("rule_id") String ruleId,
+            @JsonProperty("rule_ver_no") Long ruleVerNo) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -43,7 +44,9 @@ public final class VerificationOutputs {
             @JsonProperty("performed_at") Instant performedAt, @JsonProperty("recorded_at") Instant recordedAt,
             @JsonProperty("performed_by") String performedBy, @JsonProperty("targets") List<Target> targets,
             @JsonProperty("items") List<Item> items, @JsonProperty("attachment_ids") List<String> attachmentIds,
-            @JsonProperty("retraction") Retraction retraction, @JsonProperty("history_id") Long historyId) {
+            @JsonProperty("retraction") Retraction retraction, @JsonProperty("history_id") Long historyId,
+            @JsonProperty("rule_checks") @JsonInclude(JsonInclude.Include.NON_EMPTY)
+            List<WorkRuleOutputs.RuleCheck> ruleChecks) {
     }
 
     /** One record in short. */
@@ -68,7 +71,9 @@ public final class VerificationOutputs {
     public record State(@JsonProperty("required") boolean required, @JsonProperty("enforced") boolean enforced,
             @JsonProperty("status") String status, @JsonProperty("latest") Summary latest,
             @JsonProperty("recent") List<Summary> recent, @JsonProperty("total") long total,
-            @JsonProperty("waivers") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Waiver> waivers) {
+            @JsonProperty("waivers") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Waiver> waivers,
+            @JsonProperty("rule_checks") @JsonInclude(JsonInclude.Include.NON_EMPTY)
+            List<WorkRuleOutputs.RuleCheck> ruleChecks) {
     }
 
     /** One row of the list: a record ({@code kind} verification) or a waived completion ({@code kind} waiver). */
@@ -97,11 +102,11 @@ public final class VerificationOutputs {
     public static Verification verification(VerificationReadService.Detail d) {
         return new Verification(d.id(), d.projectId(), d.result(), d.retraction() != null, d.methodSummary(), d.environment(),
                 d.performedAt(), d.recordedAt(), d.performedBy(), d.targets().stream().map(VerificationOutputs::target).toList(),
-                d.items().stream().map(i -> new Item(i.no(), i.what(), i.how(), i.expected(), i.actual(), i.outcome()))
-                        .toList(),
+                d.items().stream().map(i -> new Item(i.no(), i.what(), i.how(), i.expected(), i.actual(), i.outcome(),
+                        i.ruleId(), i.ruleVerNo())).toList(),
                 d.attachmentIds(), d.retraction() == null ? null : new Retraction(d.retraction().historyId(),
                         d.retraction().reason(), d.retraction().retractedBy(), d.retraction().retractedAt()),
-                d.historyId());
+                d.historyId(), WorkRuleOutputs.ruleChecks(d.ruleChecks()));
     }
 
     private static Summary summary(VerificationReadService.Summary s) {
@@ -113,7 +118,7 @@ public final class VerificationOutputs {
         return new State(f.required(), f.enforced(), f.status(), summary(f.latest()),
                 f.recent().stream().map(VerificationOutputs::summary).toList(), f.total(),
                 f.waivers().stream().map(w -> new Waiver(w.historyId(), w.toState(), w.reason(), w.waivedBy(), w.waivedAt()))
-                        .toList());
+                        .toList(), WorkRuleOutputs.ruleChecks(f.ruleChecks()));
     }
 
     public static Page page(VerificationReadService.ListPage p) {

@@ -23,7 +23,7 @@ class ToolCatalogAdapterValidationTest {
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
     private static ToolCatalog catalogOf(List<ToolAdapter> adapters) {
-        return new ToolCatalog(null, adapters, new ToolBindings(MAPPER), null, null, null, null, MAPPER);
+        return new ToolCatalog(null, adapters, new ToolBindings(MAPPER), null, null, null, null, MAPPER, null);
     }
 
     static final class NullNameAdapter implements ToolAdapter {

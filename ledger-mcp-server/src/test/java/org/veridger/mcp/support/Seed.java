@@ -4,20 +4,25 @@ package org.veridger.mcp.support;
 
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
+import org.veridger.application.workrule.WorkRuleDraftService;
+import org.veridger.application.workrule.WorkRuleModels;
 import org.veridger.domain.model.ProjectAttrInput;
+import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.mcp.tool.AdrOutputs;
+import org.veridger.mcp.tool.WorkRuleOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.testing.TestOwners;
 
 /**
  * Seeded baseline entities for parameterized read and write contract tests: an OPEN issue, a PLANNED spec, a PLANNED
  * task, an UNKNOWN criterion, a RESOLVED issue (version 2), a VERIFIED issue (with its verification history row), a
- * PROPOSED architecture decision record, a PASS verification record on the seeded spec, and a two-case test plan of
- * milestone M1 (test cases enabled).
+ * PROPOSED architecture decision record, a PASS verification record on the seeded spec, a two-case test plan of
+ * milestone M1 (test cases enabled), a pending work-rule proposal by {@link Scenario#RULE_PROPOSER}, and an owner
+ * staged work-rule draft on the project set (unpublished so head stays at rev 0).
  */
-public record Seed(String project, String issue, long issueHistoryId, String spec, String task, String criterion,
-        String resolved, String verified, long verificationRow, String authorAttachment, String reviewerAttachment,
-        String adr, String verification) {
+public record Seed(String project, String setCode, String issue, long issueHistoryId, String spec, String task,
+        String criterion, String resolved, String verified, long verificationRow, String authorAttachment,
+        String reviewerAttachment, String adr, String verification, String ruleProposalId, long draftRev) {
 
     public static final String DELIVERABLE_REF = "rev-seed-0001";
 
@@ -30,6 +35,7 @@ public record Seed(String project, String issue, long issueHistoryId, String spe
 
     public static Seed create(McpSession session, Scenario scenario) {
         String project = scenario.projectId();
+        String setCode = scenario.code();
         WriteOutputs.Saved issue = session.ok("ledger_issue_save",
                 Calls.IssueSave.create(project, "open issue", Scenario.AUTHOR),
                 WriteOutputs.Saved.class);
@@ -62,9 +68,17 @@ public record Seed(String project, String issue, long issueHistoryId, String spe
                 TestOwners.OWNER);
         session.ok("ledger_test_sync", Calls.TestSync.of(project, TEST_MILESTONE, TEST_CASES, Scenario.AUTHOR),
                 WriteOutputs.TestSynced.class);
-        return new Seed(project, issue.id(), issue.historyId(), spec.id(), task.id(), criterion.id(), resolved,
-                verified, verification.historyId(), authorAttachment, reviewerAttachment, adr.id(),
-                recordedVerification.id());
+        WorkRuleOutputs.RuleProposed proposal = session.ok("ledger_rule_propose",
+                Calls.RulePropose.add(project, setCode, "seed proposed rule", Scenario.RULE_PROPOSER),
+                WorkRuleOutputs.RuleProposed.class);
+        scenario.bean(WorkRuleDraftService.class).saveDraftAsOwner(setCode,
+                new WorkRuleModels.DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
+                        java.util.List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10,
+                        "Seed staged draft rule", "Follow the seeded convention in this project."),
+                TestOwners.OWNER);
+        return new Seed(project, setCode, issue.id(), issue.historyId(), spec.id(), task.id(), criterion.id(),
+                resolved, verified, verification.historyId(), authorAttachment, reviewerAttachment, adr.id(),
+                recordedVerification.id(), proposal.proposalId(), 1L);
     }
 
     private static String resolvedIssue(McpSession session, String project, String title, String deliverableRef,

@@ -5,6 +5,7 @@ package org.veridger.mcp.support;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import org.veridger.application.write.WriteStatus;
+import org.veridger.mcp.tool.WorkRuleOutputs;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
 
@@ -14,10 +15,12 @@ import tools.jackson.databind.annotation.JsonNaming;
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
 public record BatchResults(@JsonProperty("status") WriteStatus status, @JsonProperty("count") int count,
         @JsonProperty("author") String author, @JsonProperty("login") String login,
-        @JsonProperty("results") List<Entry> results) {
+        @JsonProperty("results") List<Entry> results,
+        @JsonProperty("rules_notice") List<WorkRuleOutputs.RuleNotice> rulesNotice) {
 
     public BatchResults {
         results = results == null ? List.of() : List.copyOf(results);
+        rulesNotice = rulesNotice == null ? null : List.copyOf(rulesNotice);
     }
 
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
