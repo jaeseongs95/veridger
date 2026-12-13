@@ -43,6 +43,7 @@ class OAuthConsentUxTest {
     private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";
     private static final String CALLBACK_URI = "http://127.0.0.1:54321/oauth/callback";
     private static final Pattern SUBMIT_BUTTON = Pattern.compile("<button type=\"submit\" name=\"decision\" value=\"([a-z]+)\"");
+    private static final Pattern CONSENT_ID = Pattern.compile("name=\"consentId\"\\s+value=\"([^\"]+)\"");
 
     @Autowired
     private MockMvc mvc;
@@ -129,8 +130,11 @@ class OAuthConsentUxTest {
         String clientId = registerDynamic("Field Client", CALLBACK_URI);
         Browser owner = Browser.signedIn(mvc);
         String csrf = owner.csrfOf(consentUri(clientId));
+        String consentHtml = owner.perform(owner.get(consentUri(clientId))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String consentId = extractConsentId(consentHtml);
 
-        String prefix = submit(owner, csrf, clientId, "local:wrong-prefix");
+        String prefix = submit(owner, csrf, clientId, consentId, "local:wrong-prefix");
         assertThat(prefix)
                 .contains("aria-invalid=\"true\"")
                 .contains("aria-describedby=\"oauth-author-hint oauth-author-error\"")
@@ -138,7 +142,7 @@ class OAuthConsentUxTest {
                 .contains("value=\"local:wrong-prefix\"")
                 .contains("Some entries need a change.");
 
-        String format = submit(owner, csrf, clientId, "oauth:has space");
+        String format = submit(owner, csrf, clientId, extractConsentId(prefix), "oauth:has space");
         assertThat(format)
                 .contains("aria-invalid=\"true\"")
                 .contains("id=\"oauth-author-error\" class=\"field-error\">Use an ID of the form oauth:&lt;name&gt;")
@@ -146,9 +150,12 @@ class OAuthConsentUxTest {
 
         // no author (an empty field or none at all) is no format error: the consent picks the suggested session author
         for (String empty : new String[] {"", null}) {
+            String freshHtml = owner.perform(owner.get(consentUri(clientId))).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
             MultiValueMap<String, String> fields = Form.of("clientId", clientId, "redirectUri", CALLBACK_URI,
                     "responseType", "code", "state", "st", "codeChallenge", challenge(), "codeChallengeMethod", "S256",
-                    "decision", "approve");
+                    "resource", RESOURCE_URI, "scope", "mcp:tools offline_access",
+                    "consentId", extractConsentId(freshHtml), "decision", "approve");
             if (empty != null) {
                 fields.add("author", empty);
             }
@@ -173,7 +180,8 @@ class OAuthConsentUxTest {
         assertThat(ownerError).contains("badge-FAIL").contains("id=\"sidebar\"").contains("action=\"/logout\"");
     }
 
-    private String submit(Browser owner, String csrf, String clientId, String author) throws Exception {
+    private String submit(Browser owner, String csrf, String clientId, String consentId, String author)
+            throws Exception {
         return owner.perform(owner.form("/oauth/authorize/consent", Form.of(
                         "clientId", clientId,
                         "redirectUri", CALLBACK_URI,
@@ -181,10 +189,19 @@ class OAuthConsentUxTest {
                         "state", "st",
                         "codeChallenge", challenge(),
                         "codeChallengeMethod", "S256",
+                        "resource", RESOURCE_URI,
+                        "scope", "mcp:tools offline_access",
+                        "consentId", consentId,
                         "author", author,
                         "decision", "approve"), csrf))
                 .andExpect(status().isBadRequest())
                 .andReturn().getResponse().getContentAsString();
+    }
+
+    private static String extractConsentId(String html) {
+        Matcher matcher = CONSENT_ID.matcher(html);
+        assertThat(matcher.find()).as("hidden consentId input").isTrue();
+        return matcher.group(1);
     }
 
     private static List<String> submitButtons(String html) {

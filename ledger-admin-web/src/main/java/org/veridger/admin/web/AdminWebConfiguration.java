@@ -3,6 +3,7 @@
 package org.veridger.admin.web;
 
 import java.util.List;
+import org.veridger.admin.reauth.StepUpReauthResolver;
 import org.veridger.admin.security.OwnerActorResolver;
 import org.veridger.admin.session.AdminSessionFilter;
 import org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterProperties;
@@ -24,16 +25,20 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class AdminWebConfiguration implements WebMvcConfigurer {
 
     private final OwnerActorResolver owners;
+    private final StepUpReauthResolver stepUp;
     private final NavigationErrorPages errorPages;
 
-    public AdminWebConfiguration(OwnerActorResolver owners, NavigationErrorPages errorPages) {
+    public AdminWebConfiguration(OwnerActorResolver owners, StepUpReauthResolver stepUp,
+            NavigationErrorPages errorPages) {
         this.owners = owners;
+        this.stepUp = stepUp;
         this.errorPages = errorPages;
     }
 
     @Override
     public void addArgumentResolvers(List<HandlerMethodArgumentResolver> resolvers) {
         resolvers.add(owners);
+        resolvers.add(stepUp);
     }
 
     /** The error page of a navigation comes before the handler of the problem details ({@link NavigationErrorPages}). */

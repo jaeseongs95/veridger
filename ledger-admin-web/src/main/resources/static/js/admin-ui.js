@@ -695,6 +695,20 @@ function initializeAdminPage() {
       setText("revoke-family-client", trigger.dataset.clientName || "");
     }
 
+    if (modalId === "modal-retire-key") {
+      const keyId = trigger.dataset.keyId || "";
+      setField("retire-key-id", keyId);
+      setText("retire-key-id-label", keyId);
+      setText("retire-key-expected-name", keyId);
+      const confirmInput = document.getElementById("retire-key-confirm");
+      if (confirmInput) {
+        confirmInput.value = "";
+        confirmInput.dataset.expected = keyId;
+        confirmInput.removeAttribute("aria-invalid");
+        syncConfirmName(confirmInput.form);
+      }
+    }
+
     // Codes: Add / Edit modal
     if (modalId === "modal-code-editor") {
       const action = trigger.dataset.codeAction || "add";

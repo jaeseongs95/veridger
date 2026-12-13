@@ -50,7 +50,60 @@
     </div>
   </section>
 
-  <section class="card oauth-status" aria-labelledby="oauth-status-heading">
+  <nav class="oauth-sections" th:attr="aria-label=#{oauth.sections}">
+    <a class="oauth-section-pill" th:href="${tabHrefs.get('all')}"
+       th:attr="aria-current=${activeTab == null} ? 'page'" th:text="#{oauth.tab.all}">All</a>
+    <a class="oauth-section-pill" th:href="${tabHrefs.get('status')}"
+       th:attr="aria-current=${activeTab == 'status'} ? 'page'" th:text="#{oauth.tab.status}">Status</a>
+    <a class="oauth-section-pill" th:href="${tabHrefs.get('clients')}"
+       th:attr="aria-current=${activeTab == 'clients'} ? 'page'" th:text="#{oauth.sections.clients(${clientTotal})}">Clients (0)</a>
+    <a class="oauth-section-pill" th:href="${tabHrefs.get('connections')}"
+       th:attr="aria-current=${activeTab == 'connections'} ? 'page'" th:text="#{oauth.sections.connections(${familyTotal})}">Connections (0)</a>
+    <a class="oauth-section-pill" th:href="${tabHrefs.get('keys')}"
+       th:attr="aria-current=${activeTab == 'keys'} ? 'page'" th:text="#{oauth.tab.keys(${#lists.size(signingKeys)})}">Signing keys (0)</a>
+    <a class="oauth-section-pill" th:href="${tabHrefs.get('settings')}"
+       th:attr="aria-current=${activeTab == 'settings'} ? 'page'" th:text="#{oauth.tab.settings}">Settings</a>
+    <a class="oauth-section-pill" th:href="${tabHrefs.get('ci')}"
+       th:attr="aria-current=${activeTab == 'ci'} ? 'page'" th:text="#{oauth.tab.ci(${#lists.size(ciTokens) + #lists.size(ciTrustPolicies)})}">CI credentials (0)</a>
+    <a class="oauth-section-pill" th:href="${tabHrefs.get('audit')}"
+       th:attr="aria-current=${activeTab == 'audit'} ? 'page'" th:text="#{oauth.tab.audit}">Audit</a>
+  </nav>
+
+  <section th:if="${activeTab == null or activeTab == 'clients' or activeTab == 'connections' or activeTab == 'settings' or activeTab == 'ci'}"
+           class="card" aria-labelledby="reauth-heading">
+    <div class="card-header">
+      <h2 id="reauth-heading" th:text="#{reauth.title}">Sensitive action verification</h2>
+      <span th:if="${stepUpVerified}" class="badge badge-ACTIVE" th:text="#{reauth.verifiedBadge}">Verified</span>
+      <span th:unless="${stepUpVerified}" class="badge" th:text="#{reauth.requiredBadge}">Required</span>
+    </div>
+    <p th:if="${stepUpVerified}" class="alert alert-success" role="status" th:text="#{reauth.verifiedHelp}">
+      Recent owner verification is active for up to 5 minutes. Sensitive OAuth and CI policy actions are unlocked.
+    </p>
+    <div th:unless="${stepUpVerified}">
+      <p class="hint" th:text="#{reauth.intro}">
+        Revoking all connections, changing DCR settings, clearing pending consents, or modifying OIDC trust policies requires fresh re-authentication using your active sign-in method.
+      </p>
+      <form th:if="${stepUpMethod == 'token'}" method="post" th:action="@{/reauth/token}" class="filters">
+        <input type="hidden" name="returnTo" th:value="${returnTo}">
+        <div class="filter-field">
+          <label for="reauth-token-input" th:text="#{reauth.token.label}">Re-enter owner token</label>
+          <input id="reauth-token-input" name="token" type="password" required autocomplete="current-password">
+        </div>
+        <div class="filter-actions">
+          <button type="submit" class="btn-sm" th:text="#{reauth.token.submit}">Verify token</button>
+        </div>
+      </form>
+      <div th:if="${stepUpMethod == 'passkey'}" class="action-btn-group">
+        <button type="button" class="btn-sm" data-reauth-passkey th:text="#{reauth.passkey.button}">Verify with passkey</button>
+      </div>
+      <div th:if="${stepUpMethod == 'oidc'}" class="action-btn-group">
+        <a class="button btn-sm" th:href="@{/reauth/oidc(returnTo=${returnTo})}" th:text="#{reauth.oidc.button}">Re-authenticate via OIDC</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- 1. STATUS -->
+  <section th:if="${activeTab == null or activeTab == 'status'}" class="card oauth-status" aria-labelledby="oauth-status-heading">
     <div class="oauth-status-head">
       <h2 id="oauth-status-heading" th:text="#{oauth.status.title}">Status</h2>
       <span class="oauth-status-state">
@@ -61,6 +114,19 @@
       </span>
     </div>
     <dl class="facts oauth-status-facts">
+      <dt th:text="#{oauth.status.effectiveState}">Effective operational state</dt>
+      <dd>
+        <span class="badge" th:classappend="${effectiveOAuthSetting.opState().name() == 'ON'} ? ' badge-ACTIVE' : ''"
+              th:text="#{${'oauth.opState.' + effectiveOAuthSetting.opState().name()}}">On</span>
+        <span class="muted" th:text="#{oauth.status.storedState(${oauthSetting.opState().name()})}">(DB: ON)</span>
+      </dd>
+      <dt th:text="#{oauth.status.dcrUsage}">Dynamic clients (DCR)</dt>
+      <dd>
+        <span th:text="${effectiveOAuthSetting.dcrEnabled()} ? #{oauth.status.on} : #{oauth.status.off}">Off</span>
+        <span class="muted" th:text="#{oauth.status.dcrCount(${liveDynamicClients}, ${effectiveOAuthSetting.dcrMaxClients()})}">(0 / 100)</span>
+      </dd>
+      <dt th:text="#{oauth.status.pendingConsents}">Pending consents</dt>
+      <dd th:text="#{oauth.status.pendingConsentsCount(${livePendingConsents}, ${maxPendingConsentsGlobal})}">0 / 256</dd>
       <dt th:text="#{oauth.resource.label}">Protected MCP resource</dt>
       <dd><code th:text="${mcpResourceUrl}">http://127.0.0.1:8765/mcp</code> <span class="muted">(<code th:text="${resourceSetting}">ledger.admin.oauth.mcp-resource-url</code>)</span></dd>
       <dt th:text="#{oauth.status.mcpServer}">OAuth of the MCP server</dt>
@@ -90,24 +156,47 @@
     </div>
   </section>
 
-  <nav class="oauth-sections" th:attr="aria-label=#{oauth.sections}">
-    <a class="oauth-section-pill" href="#oauth-clients-heading" th:text="#{oauth.sections.clients(${clientTotal})}">Clients (2)</a>
-    <a class="oauth-section-pill" href="#oauth-families-heading" th:text="#{oauth.sections.connections(${familyTotal})}">Connections (0)</a>
-  </nav>
-
-  <form method="get" th:action="@{/oauth}" class="filters oauth-filters" th:attr="aria-label=#{oauth.filter.label}">
-    <div class="filter-field">
+  <!-- Filters for clients / connections -->
+  <form th:if="${activeTab == null or activeTab == 'clients' or activeTab == 'connections'}"
+        method="get" th:action="@{/oauth}" class="filters oauth-filters" th:attr="aria-label=#{oauth.filter.label}">
+    <input th:if="${activeTab != null}" type="hidden" name="tab" th:value="${activeTab}">
+    <div class="filter-field" th:if="${activeTab == null or activeTab == 'clients'}">
       <label for="oauth-clients-filter" th:text="#{oauth.filter.clients}">Clients</label>
       <select id="oauth-clients-filter" name="clients">
         <option value="" th:text="#{oauth.filter.live}">Active</option>
         <option value="all" th:selected="${filter.allClients()}" th:text="#{oauth.filter.all}">All</option>
       </select>
     </div>
-    <div class="filter-field">
+    <div class="filter-field" th:if="${activeTab == null or activeTab == 'connections'}">
       <label for="oauth-connections-filter" th:text="#{oauth.filter.connections}">Connections</label>
       <select id="oauth-connections-filter" name="connections">
         <option value="" th:text="#{oauth.filter.live}">Active</option>
         <option value="all" th:selected="${filter.allConnections()}" th:text="#{oauth.filter.all}">All</option>
+      </select>
+    </div>
+    <div class="filter-field" th:if="${activeTab == null or activeTab == 'connections'}">
+      <label for="oauth-filter-client-id" th:text="#{oauth.filter.clientId}">Client ID</label>
+      <input id="oauth-filter-client-id" name="clientId" type="text" th:value="${filter.clientId()}" autocomplete="off">
+    </div>
+    <div class="filter-field" th:if="${activeTab == null or activeTab == 'connections'}">
+      <label for="oauth-filter-author-id" th:text="#{oauth.filter.authorId}">Author session</label>
+      <input id="oauth-filter-author-id" name="authorId" type="text" th:value="${filter.authorId()}" autocomplete="off">
+    </div>
+    <div class="filter-field" th:if="${activeTab == null or activeTab == 'connections'}">
+      <label for="oauth-filter-project-id" th:text="#{oauth.filter.projectId}">Project grant</label>
+      <select id="oauth-filter-project-id" name="projectId">
+        <option value="" th:text="#{common.any}">Any</option>
+        <option th:each="p : ${oauthProjects}" th:value="${p.id()}" th:text="${p.displayName() + ' (' + p.id() + ')'}"
+                th:selected="${filter.projectId() == p.id()}">Project</option>
+      </select>
+    </div>
+    <div class="filter-field" th:if="${activeTab == null or activeTab == 'connections'}">
+      <label for="oauth-filter-refreshed" th:text="#{oauth.filter.refreshed}">Last refreshed</label>
+      <select id="oauth-filter-refreshed" name="refreshed">
+        <option value="" th:text="#{common.any}">Any</option>
+        <option value="24h" th:selected="${filter.refreshed() == '24h'}" th:text="#{oauth.filter.refreshed.24h}">Last 24 hours</option>
+        <option value="7d" th:selected="${filter.refreshed() == '7d'}" th:text="#{oauth.filter.refreshed.7d}">Last 7 days</option>
+        <option value="30d" th:selected="${filter.refreshed() == '30d'}" th:text="#{oauth.filter.refreshed.30d}">Last 30 days</option>
       </select>
     </div>
     <div class="filter-field filter-field-sm">
@@ -121,10 +210,21 @@
     </div>
   </form>
 
-  <section class="oauth-list" aria-labelledby="oauth-clients-heading">
+  <!-- 2. CLIENTS -->
+  <section th:if="${activeTab == null or activeTab == 'clients'}" class="oauth-list" aria-labelledby="oauth-clients-heading">
     <div class="oauth-list-head">
       <h2 id="oauth-clients-heading" tabindex="-1" th:text="#{oauth.clients.title}">Registered clients</h2>
-      <p class="results-count" th:text="#{oauth.clients.count(${liveClientCount}, ${clientTotal})}">0 active of 0</p>
+      <div class="action-btn-group">
+        <p class="results-count" th:text="#{oauth.clients.count(${liveClientCount}, ${clientTotal})}">0 active of 0</p>
+        <form method="post" th:action="@{/oauth/clients/prune-dcr}">
+          <input type="hidden" name="returnTo" th:value="${returnTo}">
+          <button type="submit" class="secondary btn-sm" th:text="#{oauth.clients.pruneDcr}">Prune unused DCR</button>
+        </form>
+        <form method="post" th:action="@{/oauth/consents/clear}">
+          <input type="hidden" name="returnTo" th:value="${returnTo}">
+          <button type="submit" class="secondary btn-sm" th:text="#{oauth.consents.clear}">Clear pending consents</button>
+        </form>
+      </div>
     </div>
     <div th:if="${#lists.isEmpty(clients)}" class="empty-state">
       <p class="empty-state-title" th:text="${clientTotal == 0} ? #{oauth.clients.none} : #{oauth.clients.noneLive}">No OAuth clients have been registered yet.</p>
@@ -189,10 +289,19 @@
     </th:block>
   </section>
 
-  <section class="oauth-list" aria-labelledby="oauth-families-heading">
+  <!-- 3. CONNECTIONS -->
+  <section th:if="${activeTab == null or activeTab == 'connections'}" class="oauth-list" aria-labelledby="oauth-families-heading">
     <div class="oauth-list-head">
       <h2 id="oauth-families-heading" tabindex="-1" th:text="#{oauth.families.title}">Connections (token families)</h2>
-      <p class="results-count" th:text="#{oauth.families.count(${liveFamilyCount}, ${familyTotal})}">0 active of 0</p>
+      <div class="action-btn-group">
+        <p class="results-count" th:text="#{oauth.families.count(${liveFamilyCount}, ${familyTotal})}">0 active of 0</p>
+        <form id="oauth-revoke-selected-form" method="post" th:action="@{/oauth/grants/revoke-selected}">
+          <input type="hidden" name="returnTo" th:value="${returnTo}">
+          <button type="submit" class="secondary danger-outline btn-sm" th:text="#{oauth.families.revokeSelected}">Revoke selected</button>
+        </form>
+        <button type="button" class="danger btn-sm" data-modal-open="modal-revoke-all-families"
+                th:text="#{oauth.families.revokeAllOpen}">Revoke all connections…</button>
+      </div>
     </div>
     <div th:if="${#lists.isEmpty(families)}" class="empty-state">
       <p class="empty-state-title" th:text="${familyTotal == 0} ? #{oauth.families.none} : #{oauth.families.noneLive}">No connection has been approved yet.</p>
@@ -218,6 +327,9 @@
           <tr th:each="f : ${families}" th:with="live=${familyLive.get(f.familyId())},sessionLabel=${@sessionNames.label(f.authorId().value(), f.createdAt())},clientName=${clientNames.getOrDefault(f.clientId(), f.clientId())}">
             <td>
               <span class="oauth-id-row">
+                <input th:if="${live}" type="checkbox" name="familyIds" th:value="${f.familyId()}"
+                       form="oauth-revoke-selected-form"
+                       th:attr="aria-label=#{oauth.families.selectRow(${f.familyId()})}">
                 <span class="oauth-id" th:title="${f.familyId()}"><code th:text="${f.familyId()}">fam-1</code></span>
                 <button type="button" class="secondary btn-sm" th:attr="data-copy=${f.familyId()},aria-label=#{oauth.families.copyId(${f.familyId()})}" th:text="#{common.copy}">Copy</button>
               </span>
@@ -253,7 +365,159 @@
     </th:block>
   </section>
 
-  <section class="card oauth-token-policy" aria-labelledby="oauth-token-policy-heading">
+  <!-- 4. SIGNING KEYS -->
+  <section th:if="${activeTab == null or activeTab == 'keys'}" class="card" aria-labelledby="oauth-keys-heading">
+    <div class="card-header">
+      <h2 id="oauth-keys-heading" tabindex="-1" th:text="#{oauth.keys.title}">Signing keys</h2>
+    </div>
+    <p class="hint" th:text="#{oauth.keys.intro}">
+      Private keys stay exclusively inside the MCP server's key directory. The admin web views public metadata, retires VERIFY_ONLY keys, and queues rotation requests applied on the next MCP server startup.
+    </p>
+    <div th:if="${#lists.isEmpty(signingKeys)}" class="empty-state">
+      <p class="empty-state-title" th:text="#{oauth.keys.none}">No OAuth signing keys have been recorded yet.</p>
+    </div>
+    <div th:if="${!#lists.isEmpty(signingKeys)}" class="table-wrap" role="region" tabindex="0" aria-labelledby="oauth-keys-heading">
+      <table>
+        <caption class="sr-only" th:text="#{oauth.keys.title}">Signing keys</caption>
+        <thead>
+          <tr>
+            <th scope="col" th:text="#{oauth.keys.id}">Key ID</th>
+            <th scope="col" th:text="#{oauth.keys.state}">State</th>
+            <th scope="col" th:text="#{oauth.keys.created}">Created</th>
+            <th scope="col" th:text="#{oauth.keys.retired}">Retired</th>
+            <th scope="col"><span class="sr-only" th:text="#{common.actions}">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr th:each="k : ${signingKeys}">
+            <td><code th:text="${k.keyId()}">k1</code></td>
+            <td>
+              <span class="badge" th:classappend="${k.state().name() == 'ACTIVE'} ? ' badge-ACTIVE' : ''"
+                    th:text="#{${'oauth.keyState.' + k.state().name()}}">ACTIVE</span>
+            </td>
+            <td class="num"><th:block th:replace="~{fragments :: time(${k.createdAt()})}"></th:block></td>
+            <td class="num">
+              <th:block th:if="${k.retiredAt() != null}"><th:block th:replace="~{fragments :: time(${k.retiredAt()})}"></th:block></th:block>
+              <span th:if="${k.retiredAt() == null}" class="muted" th:text="#{common.noneValue}">—</span>
+            </td>
+            <td class="cell-actions">
+              <button th:if="${k.state().name() == 'VERIFY_ONLY'}" type="button" class="secondary danger-outline btn-sm"
+                      data-modal-open="modal-retire-key"
+                      th:attr="data-key-id=${k.keyId()},aria-label=#{oauth.keys.retireFor(${k.keyId()})}"
+                      th:text="#{oauth.keys.retireAction}">Retire…</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <form method="post" th:action="@{/oauth/keys/rotate}" class="filters">
+      <input type="hidden" name="returnTo" th:value="${returnTo}">
+      <div class="filter-field">
+        <label for="oauth-key-rotate-note" th:text="#{oauth.keys.rotateNote}">Rotation note (optional)</label>
+        <input id="oauth-key-rotate-note" name="note" type="text" maxlength="500" autocomplete="off">
+      </div>
+      <div class="filter-actions">
+        <button type="submit" class="btn-sm" th:text="#{oauth.keys.rotateSubmit}">Request key rotation</button>
+      </div>
+    </form>
+
+    <div th:if="${!#lists.isEmpty(recentKeyRequests)}">
+      <h3 th:text="#{oauth.keys.requestsTitle}">Rotation requests</h3>
+      <div class="table-wrap" role="region" tabindex="0">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col" th:text="#{col.id}">ID</th>
+              <th scope="col" th:text="#{oauth.keys.requestStatus}">Status</th>
+              <th scope="col" th:text="#{oauth.keys.requestedBy}">Requested by</th>
+              <th scope="col" th:text="#{oauth.keys.requestedAt}">Requested at</th>
+              <th scope="col" th:text="#{oauth.keys.newKeyId}">New key</th>
+              <th scope="col" th:text="#{oauth.keys.rotateNote}">Note</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr th:each="r : ${recentKeyRequests}">
+              <td><code th:text="${r.id()}">rot-1</code></td>
+              <td>
+                <span th:if="${r.isPending()}" class="badge badge-ACTIVE" th:text="#{oauth.keys.requestPending}">Pending MCP restart</span>
+                <span th:unless="${r.isPending()}" class="badge" th:text="#{oauth.keys.requestFulfilled}">Fulfilled</span>
+              </td>
+              <td><code th:text="${r.requestedBy()}">token:owner</code></td>
+              <td class="num"><th:block th:replace="~{fragments :: time(${r.requestedAt()})}"></th:block></td>
+              <td>
+                <code th:if="${r.newKeyId() != null}" th:text="${r.newKeyId()}">k2</code>
+                <span th:if="${r.newKeyId() == null}" class="muted" th:text="#{common.noneValue}">—</span>
+              </td>
+              <td th:text="${r.note() != null ? r.note() : '—'}">—</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <details class="disclosure">
+      <summary th:text="#{oauth.keys.jwksPreview}">JWKS preview</summary>
+      <pre><code id="oauth-jwks-preview" th:text="${jwksPreviewJson}">{"keys":[]}</code></pre>
+    </details>
+  </section>
+
+  <!-- 5. SETTINGS & TOKEN LIFETIMES -->
+  <section th:if="${activeTab == null or activeTab == 'settings'}" class="card" aria-labelledby="oauth-settings-heading">
+    <div class="card-header">
+      <h2 id="oauth-settings-heading" tabindex="-1" th:text="#{oauth.settings.title}">Runtime settings</h2>
+      <span class="badge" th:text="#{oauth.settings.ceilingBadge}">Narrowing only (local.yaml ceiling)</span>
+    </div>
+    <p class="hint" th:text="#{oauth.settings.intro}">
+      Database settings can only narrow the server's local.yaml ceiling and take effect on the MCP server within 5 seconds without a restart. Changing DCR settings requires fresh step-up verification.
+    </p>
+    <form method="post" th:action="@{/oauth/settings}" class="form-wide">
+      <input type="hidden" name="returnTo" th:value="${returnTo}">
+      <div class="form-grid">
+        <div class="form-field">
+          <label for="oauth-op-state" th:text="#{oauth.settings.opState}">Operational state</label>
+          <select id="oauth-op-state" name="opState">
+            <option value="ON" th:selected="${settingForm.opState() == 'ON'}"
+                    th:disabled="${!yamlCeiling.enabled()}" th:text="#{oauth.opState.ON}">On</option>
+            <option value="PAUSED" th:selected="${settingForm.opState() == 'PAUSED'}" th:text="#{oauth.opState.PAUSED}">Paused</option>
+            <option value="OFF" th:selected="${settingForm.opState() == 'OFF'}" th:text="#{oauth.opState.OFF}">Off</option>
+          </select>
+          <p class="hint" th:text="#{oauth.settings.opStateHint}">PAUSED blocks new authorizations, DCR, and code exchanges while keeping existing tokens active; OFF returns 404 and refuses OAuth bearer tokens while preserving data.</p>
+        </div>
+        <div class="form-field">
+          <label for="oauth-dcr-enabled" th:text="#{oauth.settings.dcrEnabled}">Dynamic client registration (DCR)</label>
+          <select id="oauth-dcr-enabled" name="dcrEnabled">
+            <option value="" th:selected="${#strings.isEmpty(settingForm.dcrEnabled())}" th:text="#{oauth.settings.useCeiling}">Use server config (local.yaml)</option>
+            <option value="true" th:selected="${settingForm.dcrEnabled() == 'true'}"
+                    th:disabled="${!yamlCeiling.dcrEnabled()}" th:text="#{oauth.status.on}">On</option>
+            <option value="false" th:selected="${settingForm.dcrEnabled() == 'false'}" th:text="#{oauth.status.off}">Off</option>
+          </select>
+        </div>
+        <div class="form-field">
+          <label for="oauth-dcr-max" th:text="#{oauth.settings.dcrMaxClients}">Max DCR clients</label>
+          <input id="oauth-dcr-max" name="dcrMaxClients" type="number" min="1"
+                 th:attr="max=${yamlCeiling.dcrMaxClients()}" th:value="${settingForm.dcrMaxClients()}">
+          <p class="hint" th:text="#{oauth.settings.dcrMaxHint(${yamlCeiling.dcrMaxClients()})}">Server ceiling: 100</p>
+        </div>
+        <div class="form-field">
+          <label for="oauth-prune-retention" th:text="#{oauth.settings.pruneRetention}">Prune retention</label>
+          <input id="oauth-prune-retention" name="pruneRetention" type="text" th:value="${settingForm.pruneRetention()}">
+          <p class="hint" th:text="#{oauth.settings.pruneRetentionHint(${ceilingPruneRetentionText})}">Leave blank to use server ceiling (30d).</p>
+        </div>
+        <div class="form-field form-field-full">
+          <label for="oauth-dcr-hosts" th:text="#{oauth.settings.dcrRedirectHosts}">Allowed non-loopback DCR redirect hosts</label>
+          <textarea id="oauth-dcr-hosts" name="dcrRedirectHostsText" rows="3"
+                    th:text="${settingForm.dcrRedirectHostsText()}"></textarea>
+          <p class="hint" th:text="#{oauth.settings.dcrRedirectHostsHint}">One exact HTTPS host per line (up to 32, no wildcards, no ports). Leave blank to allow loopback callbacks only.</p>
+        </div>
+      </div>
+      <div class="action-btn-group">
+        <button type="submit" class="btn-sm" th:text="#{oauth.settings.save}">Save runtime settings</button>
+      </div>
+    </form>
+  </section>
+
+  <section th:if="${activeTab == null or activeTab == 'settings'}" class="card oauth-token-policy" aria-labelledby="oauth-token-policy-heading">
     <div class="oauth-status-head">
       <h2 id="oauth-token-policy-heading" th:text="#{oauth.tokenPolicy.title}">Token lifetimes</h2>
       <span class="oauth-status-state">
@@ -302,6 +566,170 @@
     </form>
   </section>
 
+  <!-- 6. CI CREDENTIALS (ALL PROJECTS) -->
+  <section th:if="${activeTab == null or activeTab == 'ci'}" class="card" aria-labelledby="oauth-ci-heading">
+    <div class="card-header">
+      <h2 id="oauth-ci-heading" tabindex="-1" th:text="#{oauth.ci.title}">CI upload credentials</h2>
+    </div>
+    <p class="hint" th:text="#{oauth.ci.intro}">
+      Overview of project CI upload tokens and vendor-neutral OIDC trust policies across all projects. Issue new credentials from each project's CI page.
+    </p>
+
+    <h3 th:text="#{ci.tokens.title}">Upload tokens</h3>
+    <div th:if="${#lists.isEmpty(ciTokens)}" class="empty-state">
+      <p class="empty-state-title" th:text="#{ci.tokens.none}">No CI upload tokens have been issued yet.</p>
+    </div>
+    <div th:if="${!#lists.isEmpty(ciTokens)}" class="table-wrap" role="region" tabindex="0">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col" th:text="#{col.project}">Project</th>
+            <th scope="col" th:text="#{ci.tokens.label}">Label</th>
+            <th scope="col" th:text="#{ci.tokens.prefix}">Prefix</th>
+            <th scope="col" th:text="#{ci.tokens.milestone}">Milestone</th>
+            <th scope="col" th:text="#{ci.tokens.expires}">Expires</th>
+            <th scope="col" th:text="#{ci.tokens.lastUsed}">Last used</th>
+            <th scope="col" th:text="#{oauth.clients.status}">Status</th>
+            <th scope="col"><span class="sr-only" th:text="#{common.actions}">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr th:each="t : ${ciTokens}">
+            <td><a th:href="@{/projects/{id}/ci(id=${t.projectId()})}"><code th:text="${t.projectId()}">p1</code></a></td>
+            <td th:text="${t.label()}">Release upload</td>
+            <td><code th:text="${t.tokenPrefix() + '…'}">vdu_12345678…</code></td>
+            <td>
+              <code th:if="${t.milestoneId() != null}" th:text="${t.milestoneId()}">ms-1</code>
+              <span th:if="${t.milestoneId() == null}" class="muted" th:text="#{ci.tokens.allMilestones}">Project-wide</span>
+            </td>
+            <td class="num"><th:block th:replace="~{fragments :: time(${t.expiresAt()})}"></th:block></td>
+            <td class="num">
+              <th:block th:if="${t.lastUsedAt() != null}"><th:block th:replace="~{fragments :: time(${t.lastUsedAt()})}"></th:block></th:block>
+              <span th:if="${t.lastUsedAt() == null}" class="muted" th:text="#{common.noneValue}">—</span>
+            </td>
+            <td>
+              <span th:if="${t.isLive(now)}" class="badge badge-ACTIVE" th:text="#{oauth.status.live}">Active</span>
+              <span th:if="${t.isRevoked()}" class="badge" th:text="#{oauth.status.revoked}">Revoked</span>
+              <span th:if="${!t.isRevoked() and !t.isLive(now)}" class="badge" th:text="#{oauth.status.expired}">Expired</span>
+            </td>
+            <td class="cell-actions">
+              <form th:if="${t.isLive(now)}" method="post" th:action="@{/oauth/ci/tokens/revoke}">
+                <input type="hidden" name="tokenId" th:value="${t.id()}">
+                <input type="hidden" name="returnTo" th:value="${returnTo}">
+                <button type="submit" class="secondary danger-outline btn-sm" th:text="#{oauth.clients.revokeAction}">Revoke…</button>
+              </form>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 th:text="#{ci.oidc.title}">OIDC trust policies</h3>
+    <div th:if="${#lists.isEmpty(ciTrustPolicies)}" class="empty-state">
+      <p class="empty-state-title" th:text="#{ci.oidc.none}">No OIDC trust policies have been registered yet.</p>
+    </div>
+    <div th:if="${!#lists.isEmpty(ciTrustPolicies)}" class="table-wrap" role="region" tabindex="0">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col" th:text="#{col.project}">Project</th>
+            <th scope="col" th:text="#{ci.oidc.label}">Label</th>
+            <th scope="col" th:text="#{ci.oidc.issuer}">Issuer</th>
+            <th scope="col" th:text="#{ci.oidc.subject}">Subject pattern</th>
+            <th scope="col" th:text="#{ci.oidc.permissions}">Permissions</th>
+            <th scope="col" th:text="#{oauth.clients.status}">Status</th>
+            <th scope="col"><span class="sr-only" th:text="#{common.actions}">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr th:each="p : ${ciTrustPolicies}">
+            <td><a th:href="@{/projects/{id}/ci(id=${p.projectId()})}"><code th:text="${p.projectId()}">p1</code></a></td>
+            <td th:text="${p.label()}">Main branch</td>
+            <td><code th:text="${p.issuer()}">https://issuer.example</code></td>
+            <td><code th:text="${p.subjectPattern()}">org/repo:*</code></td>
+            <td>
+              <span class="badge">test_upload</span>
+              <span th:if="${p.allowsSync()}" class="badge badge-ACTIVE">test_sync</span>
+            </td>
+            <td>
+              <span class="badge" th:classappend="${p.state().name() == 'ACTIVE'} ? ' badge-ACTIVE' : ''"
+                    th:text="#{${'ci.oidc.state.' + p.state().name()}}">ACTIVE</span>
+            </td>
+            <td class="cell-actions">
+              <div class="action-btn-group">
+                <form th:if="${p.state().name() == 'ACTIVE'}" method="post" th:action="@{/oauth/ci/trust/state}">
+                  <input type="hidden" name="policyId" th:value="${p.id()}">
+                  <input type="hidden" name="version" th:value="${p.version()}">
+                  <input type="hidden" name="state" value="PAUSED">
+                  <input type="hidden" name="returnTo" th:value="${returnTo}">
+                  <button type="submit" class="secondary btn-sm" th:text="#{ci.oidc.pause}">Pause</button>
+                </form>
+                <form th:if="${p.state().name() == 'PAUSED'}" method="post" th:action="@{/oauth/ci/trust/state}">
+                  <input type="hidden" name="policyId" th:value="${p.id()}">
+                  <input type="hidden" name="version" th:value="${p.version()}">
+                  <input type="hidden" name="state" value="ACTIVE">
+                  <input type="hidden" name="returnTo" th:value="${returnTo}">
+                  <button type="submit" class="secondary btn-sm" th:text="#{ci.oidc.activate}">Activate</button>
+                </form>
+                <form th:if="${p.state().name() != 'REVOKED'}" method="post" th:action="@{/oauth/ci/trust/state}">
+                  <input type="hidden" name="policyId" th:value="${p.id()}">
+                  <input type="hidden" name="version" th:value="${p.version()}">
+                  <input type="hidden" name="state" value="REVOKED">
+                  <input type="hidden" name="returnTo" th:value="${returnTo}">
+                  <button type="submit" class="secondary danger-outline btn-sm" th:text="#{ci.oidc.revoke}">Revoke</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 7. AUDIT -->
+  <section th:if="${activeTab == null or activeTab == 'audit'}" class="card" aria-labelledby="oauth-audit-heading">
+    <div class="card-header">
+      <h2 id="oauth-audit-heading" tabindex="-1" th:text="#{oauth.audit.title}">OAuth &amp; CI audit trail</h2>
+    </div>
+    <p class="hint" th:text="#{oauth.audit.intro}">
+      Append-only owner audit records for OAuth and CI credential events. Sign-in method and actor are recorded; IP addresses are never stored.
+    </p>
+    <div th:if="${#lists.isEmpty(auditEntries)}" class="empty-state">
+      <p class="empty-state-title" th:text="#{oauth.audit.none}">No OAuth or CI audit records yet.</p>
+    </div>
+    <div th:if="${!#lists.isEmpty(auditEntries)}" class="table-wrap" role="region" tabindex="0" aria-labelledby="oauth-audit-heading">
+      <table>
+        <caption class="sr-only" th:text="#{oauth.audit.title}">OAuth and CI audit trail</caption>
+        <thead>
+          <tr>
+            <th scope="col" th:text="#{oauth.audit.at}">Time</th>
+            <th scope="col" th:text="#{oauth.audit.actor}">Actor</th>
+            <th scope="col" th:text="#{oauth.audit.method}">Method</th>
+            <th scope="col" th:text="#{oauth.audit.operation}">Operation</th>
+            <th scope="col" th:text="#{oauth.audit.subject}">Subject</th>
+            <th scope="col" th:text="#{oauth.audit.detail}">Detail</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr th:each="e : ${auditEntries}">
+            <td class="num"><th:block th:replace="~{fragments :: time(${e.at()})}"></th:block></td>
+            <td><code th:text="${e.actor()}">token:owner</code></td>
+            <td><span class="badge" th:text="${auditActorMethods.get(e.id())}">TOKEN</span></td>
+            <td><code th:text="${e.operation().name()}">OAUTH_SETTING_SET</code></td>
+            <td><code th:text="${e.subject()}">oauth_setting</code></td>
+            <td th:text="${e.detail() != null ? e.detail() : '—'}">—</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <nav th:if="${auditNextHref != null}" class="pager" th:attr="aria-label=#{paging.label}">
+      <div class="pager-nav">
+        <a th:href="${auditNextHref}" rel="next" th:text="#{paging.next}">Next</a>
+      </div>
+    </nav>
+  </section>
+
+  <!-- Modals -->
   <dialog id="modal-register-client" class="modal-dialog modal-dialog-wide"
           th:attr="data-open-on-load=${registerForm != null}" aria-labelledby="oauth-register-heading">
     <div class="modal-header">
@@ -511,6 +939,92 @@
           <div class="modal-footer-actions">
             <button type="button" class="secondary" data-modal-close data-initial-focus th:text="#{common.cancel}">Cancel</button>
             <button type="submit" class="danger" th:text="#{oauth.families.revoke}">End connection</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <dialog id="modal-revoke-all-families" class="modal-dialog modal-dialog-sm modal-dialog-danger"
+          th:attr="data-open-on-load=${revokeAllForm != null}"
+          aria-labelledby="revoke-all-title" aria-describedby="revoke-all-impact">
+    <div class="modal-header">
+      <div class="modal-title-group">
+        <h2 id="revoke-all-title" th:text="#{oauth.confirm.revokeAllTitle}">Revoke all OAuth connections?</h2>
+      </div>
+      <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"></path>
+        </svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div th:if="${revokeAllForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
+        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
+        <p th:text="${formErrorDetail}">Validation failed.</p>
+      </div>
+      <div class="modal-summary-box is-danger">
+        <p id="revoke-all-impact" th:text="#{oauth.confirm.revokeAllImpact}">Every active OAuth connection will be revoked immediately. Fresh owner re-authentication is required.</p>
+      </div>
+      <form method="post" th:action="@{/oauth/grants/revoke-all}" class="form-wide">
+        <input type="hidden" name="returnTo" th:value="${returnTo}">
+        <div class="form-field">
+          <label for="revoke-all-reason" th:text="#{oauth.confirm.revokeAllReason}">Reason (required)</label>
+          <input id="revoke-all-reason" name="reason" type="text" maxlength="500" required
+                 th:value="${revokeAllForm != null ? revokeAllForm.reason() : ''}">
+        </div>
+        <div class="modal-footer">
+          <div class="modal-footer-actions">
+            <button type="button" class="secondary" data-modal-close data-initial-focus th:text="#{common.cancel}">Cancel</button>
+            <button type="submit" class="danger" th:text="#{oauth.families.revokeAllSubmit}">Revoke all connections</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <dialog id="modal-retire-key" class="modal-dialog modal-dialog-sm modal-dialog-danger"
+          th:attr="data-open-on-load=${retireKeyForm != null}"
+          aria-labelledby="retire-key-title" aria-describedby="retire-key-impact">
+    <div class="modal-header">
+      <div class="modal-title-group">
+        <h2 id="retire-key-title" th:text="#{oauth.keys.retireTitle}">Retire signing key?</h2>
+      </div>
+      <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"></path>
+        </svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div th:if="${retireKeyForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
+        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
+        <p th:text="${formErrorDetail}">Validation failed.</p>
+      </div>
+      <div class="modal-summary-box is-danger">
+        <p id="retire-key-impact" th:text="#{oauth.keys.retireImpact}">The key will move from VERIFY_ONLY to RETIRED and stop verifying tokens after the access token TTL window elapses.</p>
+        <dl class="facts">
+          <dt th:text="#{oauth.keys.id}">Key ID</dt>
+          <dd><code id="retire-key-id-label" th:text="${retireKeyForm != null ? retireKeyForm.keyId() : ''}">k1</code></dd>
+        </dl>
+      </div>
+      <form method="post" th:action="@{/oauth/keys/retire}" class="form-wide" data-confirm-form>
+        <input type="hidden" id="retire-key-id" name="keyId" th:value="${retireKeyForm != null ? retireKeyForm.keyId() : ''}">
+        <input type="hidden" name="returnTo" th:value="${returnTo}">
+        <div class="form-field">
+          <label for="retire-key-confirm" th:text="#{oauth.keys.confirmTypeId}">Type the key ID to confirm</label>
+          <input id="retire-key-confirm" name="confirmKeyId" type="text" autocomplete="off" required data-confirm-name
+                 aria-describedby="retire-key-expected"
+                 th:attr="data-expected=${retireKeyForm != null ? retireKeyForm.keyId() : ''}">
+          <p id="retire-key-expected" class="hint">
+            <span th:text="#{grants.confirm.typeNameHint}">Type exactly:</span>
+            <code id="retire-key-expected-name" th:text="${retireKeyForm != null ? retireKeyForm.keyId() : ''}"></code>
+          </p>
+        </div>
+        <div class="modal-footer">
+          <div class="modal-footer-actions">
+            <button type="button" class="secondary" data-modal-close data-initial-focus th:text="#{common.cancel}">Cancel</button>
+            <button type="submit" class="danger" data-confirm-submit disabled th:text="#{oauth.keys.retireSubmit}">Retire key</button>
           </div>
         </div>
       </form>

@@ -120,6 +120,7 @@
                   <a class="button secondary btn-sm" th:href="@{/tasks(project=${p.id()})}" th:text="#{nav.tasks}">Tasks</a>
                   <a class="button secondary btn-sm" th:href="@{/criteria(project=${p.id()})}" th:text="#{nav.criteria}">Release gates</a>
                   <a class="button secondary btn-sm" th:href="@{/verifications(project=${p.id()})}" th:text="#{nav.verifications}">Verifications</a>
+                  <a class="button secondary btn-sm" th:href="@{/projects/{id}/ci(id=${p.id()})}" th:text="#{nav.projectCi}">CI credentials</a>
                   <a class="button secondary btn-sm" th:href="@{/history(project=${p.id()})}" th:text="#{nav.history}">History</a>
                 </div>
               </details>

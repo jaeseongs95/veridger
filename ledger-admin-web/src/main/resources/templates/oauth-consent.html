@@ -40,6 +40,7 @@
       <input type="hidden" name="codeChallengeMethod" th:value="${consentForm.codeChallengeMethod()}">
       <input type="hidden" name="resource" th:value="${consentForm.resource()}">
       <input type="hidden" name="scope" th:value="${consentForm.scope()}">
+      <input type="hidden" name="consentId" th:value="${consentForm.consentId()}">
       <input type="hidden" name="handoffMode" value="">
 
       <div class="form-field" th:with="authorError=${fieldErrors != null and fieldErrors.containsKey('author')}">
@@ -106,7 +107,7 @@
         <p id="oauth-consent-summary" class="oauth-consent-summary"
            th:text="#{oauth.consent.actionSummary(${client.clientName()}, ${redirectHost})}">Approving lets the client connect as the session author above, with the project permissions you chose; the browser then returns to its host.</p>
         <div class="oauth-consent-buttons">
-          <button type="submit" name="decision" value="approve" id="oauth-approve" aria-describedby="oauth-consent-summary" th:text="#{oauth.consent.approve}">Approve connection</button>
+          <button type="submit" name="decision" value="approve" id="oauth-approve" aria-describedby="oauth-consent-summary" th:text="#{oauth.consent.approveHost(${redirectHost})}">Approve connection</button>
           <button type="submit" name="decision" value="deny" id="oauth-deny" class="secondary" formnovalidate th:text="#{oauth.consent.deny}">Deny</button>
         </div>
       </div>

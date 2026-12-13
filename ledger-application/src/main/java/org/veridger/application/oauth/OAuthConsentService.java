@@ -409,6 +409,32 @@ public class OAuthConsentService {
         return pendingConsents.countLive(clock.instant());
     }
 
+    /**
+     * Returns {@code candidateId} when it still names a live pending consent matching {@code query} and {@code actor};
+     * otherwise creates a fresh pending consent so an HTML recovery screen after 409 renders a submittable form.
+     */
+    public String ensureLiveConsentId(AuthorizeQuery query, String candidateId, OwnerIdentity actor) {
+        ValidatedAuthorizeRequest checked = checkAuthorize(query);
+        Instant now = clock.instant();
+        if (pendingConsents != null && candidateId != null && !candidateId.isBlank()) {
+            String trimmed = candidateId.strip();
+            boolean stillLive = pendingConsents.findByConsentId(trimmed)
+                    .filter(row -> row.isLive(now))
+                    .filter(row -> Objects.equals(actor.value(), row.ownerIdentity())
+                            && Objects.equals(checked.client().clientId(), row.clientId())
+                            && Objects.equals(checked.redirectUri(), row.redirectUri())
+                            && Objects.equals(checked.state(), row.clientState())
+                            && Objects.equals(checked.codeChallenge(), row.codeChallenge())
+                            && Objects.equals(checked.resourceUri(), row.resourceUri())
+                            && Objects.equals(checked.grantedScopes(), row.grantedScopes()))
+                    .isPresent();
+            if (stillLive) {
+                return trimmed;
+            }
+        }
+        return createPendingConsent(query, actor).consentId();
+    }
+
     private String verifyPendingConsentMatches(String consentId, ValidatedAuthorizeRequest checked, OwnerIdentity actor,
             Instant now) {
         if (pendingConsents == null || consentId == null || consentId.isBlank()) {

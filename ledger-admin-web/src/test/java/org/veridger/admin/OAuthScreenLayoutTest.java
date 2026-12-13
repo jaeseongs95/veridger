@@ -48,6 +48,7 @@ class OAuthScreenLayoutTest {
     private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";
     private static final String CALLBACK_URI = "http://127.0.0.1:54321/oauth/callback";
     private static final Pattern SUBMIT_BUTTON = Pattern.compile("<button type=\"submit\"[^>]*value=\"([a-z]+)\"");
+    private static final Pattern CONSENT_ID = Pattern.compile("name=\"consentId\"\\s+value=\"([^\"]+)\"");
     private static final Pattern PROJECT_GROUP = Pattern.compile(
             "<fieldset class=\"scope-fieldset oauth-project\">\\s*<legend>\\s*<span>([^<]*)</span>\\s*<code>([^<]*)</code>\\s*"
                     + "</legend>\\s*<details class=\"oauth-project-scopes\"( open=\"open\")?>\\s*<summary>(.*?)</summary>",
@@ -133,9 +134,14 @@ class OAuthScreenLayoutTest {
         String clientId = registerDynamic("Kept Board");
         Browser owner = Browser.signedIn(mvc);
         String csrf = owner.csrfOf(consentUri(clientId));
+        String initialHtml = owner.perform(owner.get(consentUri(clientId))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        Matcher consentMatcher = CONSENT_ID.matcher(initialHtml);
+        assertThat(consentMatcher.find()).isTrue();
         MultiValueMap<String, String> fields = Form.of("clientId", clientId, "redirectUri", CALLBACK_URI,
                 "responseType", "code", "state", "st", "codeChallenge", challenge(), "codeChallengeMethod", "S256",
-                "resource", RESOURCE_URI, "scope", "mcp:tools offline_access", "author", "local:refused",
+                "resource", RESOURCE_URI, "scope", "mcp:tools offline_access",
+                "consentId", consentMatcher.group(1), "author", "local:refused",
                 "decision", "approve");
         fields.add("projectScopes", chosen.project() + ":issue_create");
         fields.add("projectScopes", chosen.project() + ":verify");
