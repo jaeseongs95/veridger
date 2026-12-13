@@ -34,6 +34,14 @@ Review the Go/No-Go criteria of each milestone: the progress of the milestone, t
 
 ![Release criteria with milestone progress and verification states](docs/screenshots/release-criteria.png)
 
+### Mobile layout
+
+The console adapts from a compact phone layout (390 px) with a bottom navigation bar, slide-out drawer, stacked record cards, and full-screen sheets up to wide desktop displays (1440 px and above).
+
+| Project overview (mobile, 390 px) | Issue detail (mobile, 390 px) |
+| --- | --- |
+| ![Project overview in the compact 390 px mobile layout](docs/screenshots/project-overview-mobile.png) | ![Issue detail in the compact 390 px mobile layout](docs/screenshots/issue-detail-mobile.png) |
+
 ## Getting started
 
 1. Download the [latest release](https://github.com/jaeseongs95/veridger/releases/latest). Prepare Java 25, PostgreSQL, and its JDBC driver. Windows also requires WinSW 2.12.0, and the installer runs a Java installed in a folder that only administrators can change (for example under `C:\Program Files`). The CI of this repository verifies PostgreSQL 18; the product checks no minimum version at run time, and an earlier version has not been tested.

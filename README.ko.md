@@ -34,6 +34,14 @@ Veridger는 AI 에이전트와 운영자가 함께 쓰는 작업 장부입니다
 
 ![마일스톤 진행률과 검증 상태를 보여주는 출시 기준](docs/screenshots/release-criteria.png)
 
+### 모바일 화면
+
+관리자 화면은 하단 탭 바·서랍 메뉴·적응형 행 카드·전체 화면 시트를 갖춘 모바일(390px)부터 데스크톱(1440px 이상)까지 뷰포트 크기에 맞춰 동작합니다.
+
+| 프로젝트 개요 (모바일 390px) | 이슈 상세 (모바일 390px) |
+| --- | --- |
+| ![390px 모바일 화면의 프로젝트 개요](docs/screenshots/project-overview-mobile.png) | ![390px 모바일 화면의 이슈 상세](docs/screenshots/issue-detail-mobile.png) |
+
 ## 시작하기
 
 1. [최신 릴리스](https://github.com/jaeseongs95/veridger/releases/latest)를 내려받고 Java 25, PostgreSQL, JDBC 드라이버를 준비합니다. Windows에서는 WinSW 2.12.0도 필요하며, 설치기는 관리자만 바꿀 수 있는 폴더(예: `C:\Program Files` 아래)에 설치한 Java를 실행합니다. 이 저장소의 CI는 PostgreSQL 18에서 검증하며, 제품은 실행 시 최소 버전을 검사하지 않고 그보다 낮은 버전은 시험하지 않았습니다.

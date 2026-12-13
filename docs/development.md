@@ -87,11 +87,12 @@ of the product: the owner adds the project, a category, the grants and two miles
 signed as the hook signs them, write the issues, specifications, tasks, release criteria, verification records, deliverables and a
 decision record under the usual rules of states, grants and independent review. A headless Chrome or Edge (the browser of the
 script tests) then signs in on the login page with an admin token made for the run and saves `project-overview.png`,
-`issue-detail.png` and `release-criteria.png`: 1440 pixels wide, as high as the page, light colour scheme, English, UTC. The
+`issue-detail.png` and `release-criteria.png` (1440 pixels wide), plus `project-overview-mobile.png` and
+`issue-detail-mobile.png` (390 pixels wide, mobile touch emulation): as high as the page, light colour scheme, English, UTC. The
 clock of the application stands still during the run, so a second run on the same machine writes the same images; the fonts are
 those of the operating system, so another machine can draw the text slightly differently.
 
-The task replaces the three files. It is not part of `check`, which only compiles it. The demo data is in `DemoLedger.java` and the
+The task replaces the five files. It is not part of `check`, which only compiles it. The demo data is in `DemoLedger.java` and the
 captured pages are in `ReadmeScreenshots.java`, both in `ledger-admin-web/src/screenshots`. Open every image before you commit it:
 it must show no token, path, e-mail address or real name. The alternative text and the caption of each image in `README.md` and
 `README.ko.md` are checked by the documentation tests of `ledger-cli` (`MilestoneTermsDocsTest`).
