@@ -85,15 +85,18 @@ public final class DevToolsBrowser implements AutoCloseable {
         List<String> active = activePort(profile.resolve("DevToolsActivePort"), process);
         int port = Integer.parseInt(active.getFirst().strip());
         HttpClient http = HttpClient.newHttpClient();
+        boolean handedOff = false;
         try {
             URI page = pageSocket(http, port);
             URI browserSocket = URI.create("ws://127.0.0.1:" + port + active.get(1).strip());
             DevToolsBrowser browser = new DevToolsBrowser(process, http, browserSocket, page, width);
             browser.prepare(height);
+            handedOff = true;
             return browser;
-        } catch (Throwable failure) {
-            http.close();
-            throw failure;
+        } finally {
+            if (!handedOff) {
+                http.close();
+            }
         }
     }
 
