@@ -5,59 +5,86 @@ package org.veridger.files;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
-import java.nio.file.FileSystem;
-import java.nio.file.FileSystems;
-import java.nio.file.attribute.UserPrincipal;
-import java.util.Optional;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.nio.file.FileStore;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileAttributeView;
+import java.nio.file.attribute.FileStoreAttributeView;
+import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
-/**
- * The kind of the file system is decided in one place, and the choice of the protection is made from it. A file
- * system of each kind is made of the one the test runs on ({@link FileSystemWithViews}), so both kinds are tested on every host.
- */
+/** Unit tests for per-store and per-path capability probing in {@link FileKind}. */
 class FileKindTest {
 
-    private static final FileSystem HOST = FileSystems.getDefault();
-
     @Test
-    @DisplayName("The kind is POSIX with the posix view (also when the file system has the dos view), ACL with the acl view and no posix view, otherwise OTHER")
-    void theKindFollowsTheViews() {
-        assertThat(FileKind.of(new FileSystemWithViews(HOST, FileSystemWithViews.LINUX))).isEqualTo(FileKind.POSIX);
-        assertThat(FileKind.of(new FileSystemWithViews(HOST, FileSystemWithViews.WINDOWS))).isEqualTo(FileKind.ACL);
-        assertThat(FileKind.of(new FileSystemWithViews(HOST, FileSystemWithViews.NEITHER))).isEqualTo(FileKind.OTHER);
+    @DisplayName("FileKind.of(FileStore) prioritizes posix over acl and returns OTHER when neither is supported")
+    void ofFileStoreSelectsVolumeCapability() {
+        assertThat(FileKind.of(storeWith(Set.of("posix", "acl")))).isEqualTo(FileKind.POSIX);
+        assertThat(FileKind.of(storeWith(Set.of("posix")))).isEqualTo(FileKind.POSIX);
+        assertThat(FileKind.of(storeWith(Set.of("acl")))).isEqualTo(FileKind.ACL);
+        assertThat(FileKind.of(storeWith(Set.of("basic", "dos")))).isEqualTo(FileKind.OTHER);
     }
 
     @Test
-    @DisplayName("select gives Posix on a POSIX file system without asking for an account, the Acl that the caller makes on an ACL file system, and nothing on another")
-    void selectChoosesByTheKind() throws IOException {
-        AtomicInteger asked = new AtomicInteger();
-        FileProtection.AclChoice acl = fileSystem -> {
-            asked.incrementAndGet();
-            return new FileProtection.Acl(null);
+    @DisplayName("FileKind.of(Path) probes existing paths and walks ancestors for not-yet-created paths")
+    void ofPathProbesExistingAndFuturePaths(@TempDir Path temp) {
+        FileKind expected = FileKind.of(temp);
+        assertThat(expected).isIn(FileKind.POSIX, FileKind.ACL, FileKind.OTHER);
+        assertThat(FileKind.of(temp.resolve("nested").resolve("missing.txt"))).isEqualTo(expected);
+    }
+
+    private static FileStore storeWith(Set<String> views) {
+        return new FileStore() {
+            @Override
+            public String name() {
+                return "stub";
+            }
+
+            @Override
+            public String type() {
+                return "stub";
+            }
+
+            @Override
+            public boolean isReadOnly() {
+                return false;
+            }
+
+            @Override
+            public long getTotalSpace() throws IOException {
+                return 0;
+            }
+
+            @Override
+            public long getUsableSpace() throws IOException {
+                return 0;
+            }
+
+            @Override
+            public long getUnallocatedSpace() throws IOException {
+                return 0;
+            }
+
+            @Override
+            public boolean supportsFileAttributeView(Class<? extends FileAttributeView> type) {
+                return false;
+            }
+
+            @Override
+            public boolean supportsFileAttributeView(String name) {
+                return views.contains(name);
+            }
+
+            @Override
+            public <V extends FileStoreAttributeView> V getFileStoreAttributeView(Class<V> type) {
+                return null;
+            }
+
+            @Override
+            public Object getAttribute(String attribute) throws IOException {
+                return null;
+            }
         };
-
-        Optional<FileProtection> linux = FileProtection.select(new FileSystemWithViews(HOST, FileSystemWithViews.LINUX), acl);
-        assertThat(linux).containsInstanceOf(FileProtection.Posix.class);
-        assertThat(asked).as("no account is looked up for POSIX permissions").hasValue(0);
-
-        Optional<FileProtection> windows = FileProtection.select(new FileSystemWithViews(HOST, FileSystemWithViews.WINDOWS), acl);
-        assertThat(windows).containsInstanceOf(FileProtection.Acl.class);
-        assertThat(asked).hasValue(1);
-
-        assertThat(FileProtection.select(new FileSystemWithViews(HOST, FileSystemWithViews.NEITHER), acl)).isEmpty();
-        assertThat(asked).as("and none for a file system with neither").hasValue(1);
-    }
-
-    @Test
-    @DisplayName("The account of the process is the one the JDK names for the process, with the lookup of the file system turning it into a principal that equals the owner of a file")
-    void theAccountOfTheProcessIsTheOneOfProcessHandle() throws IOException {
-        String name = ProcessAccount.name().orElseThrow();
-        assertThat(name).isEqualTo(ProcessHandle.current().info().user().orElseThrow());
-
-        UserPrincipal principal = ProcessAccount.principal(HOST);
-        assertThat(principal).isEqualTo(HOST.getUserPrincipalLookupService().lookupPrincipalByName(name));
-        assertThat(principal.getName()).isNotBlank();
     }
 }

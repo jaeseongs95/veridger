@@ -16,6 +16,7 @@ dependencies {
     testImplementation(libs.archunit)
     // The shared architecture and source rules (no operating system detection, the principle rules).
     testImplementation(testFixtures(project(":ledger-attestation")))
+    testImplementation(testFixtures(project(":ledger-files")))
 }
 
 tasks.withType<JavaCompile>().configureEach {

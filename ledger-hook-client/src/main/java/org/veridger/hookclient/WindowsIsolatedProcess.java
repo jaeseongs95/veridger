@@ -10,12 +10,10 @@ import com.sun.jna.Structure;
 import com.sun.jna.ptr.IntByReference;
 import com.sun.jna.win32.StdCallLibrary;
 import java.io.IOException;
-import java.nio.file.FileSystems;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
-import org.veridger.files.FileKind;
 
 /**
  * Starts the detached resident hook program on Windows with an explicit inheritable handle list
@@ -23,9 +21,10 @@ import org.veridger.files.FileKind;
  * for standard input and the state folder log file for standard output/error, never extra pipe handles held by an
  * enclosing caller.
  *
- * <p>Package-private and reached only by {@link ResidentLauncher}; {@link #isSupported()} uses {@link FileKind} and never
- * loads {@code kernel32} on POSIX hosts. Uses JNA core ({@code StdCallLibrary}) to invoke Win32 {@code kernel32}
- * functions without {@code jna-platform} or {@code java.lang.foreign}.
+ * <p>Package-private and reached only by {@link ResidentLauncher}; {@link #isSupported()} directly probes whether the
+ * {@code kernel32} native boundary can be loaded rather than guessing from file-system views. Uses JNA core
+ * ({@code StdCallLibrary}) to invoke Win32 {@code kernel32} functions without {@code jna-platform} or
+ * {@code java.lang.foreign}.
  */
 final class WindowsIsolatedProcess {
 
@@ -45,8 +44,6 @@ final class WindowsIsolatedProcess {
     private static final int ERROR_INSUFFICIENT_BUFFER = 122;
     private static final int WAIT_OBJECT_0 = 0x00000000;
     private static final int WAIT_TIMEOUT = 0x00000102;
-    private static final int PROCESS_QUERY_LIMITED_INFORMATION = 0x00001000;
-    private static final int STILL_ACTIVE = 259;
 
     private WindowsIsolatedProcess() {}
 
@@ -119,9 +116,9 @@ final class WindowsIsolatedProcess {
         }
     }
 
-    /** Whether this host uses Windows ACL semantics without POSIX permissions. */
+    /** Whether the Win32 {@code kernel32} boundary is available on this host. */
     static boolean isSupported() {
-        return FileKind.of(FileSystems.getDefault()) == FileKind.ACL;
+        return Functions.KERNEL32 != null;
     }
 
     /**
@@ -133,37 +130,11 @@ final class WindowsIsolatedProcess {
         Objects.requireNonNull(command, "command");
         Objects.requireNonNull(workingDirectory, "workingDirectory");
         Objects.requireNonNull(logFile, "logFile");
+        if (Functions.KERNEL32 == null) {
+            throw new IOException("kernel32 native boundary is not available on this host");
+        }
         String commandLine = formatCommandLine(command);
         return spawnFormatted(Functions.KERNEL32, commandLine, workingDirectory, logFile);
-    }
-
-    /**
-     * Waits up to {@code waitMillis} until the process with this pid, which is seen ended, has let go of all it held, and says
-     * whether it has. Windows sets the exit code of a process, which {@link ProcessHandle#isAlive} reads, before the process
-     * closes its handles: a file that it held open (the copy of the jar of a resident program) stays held a moment longer, until
-     * the process object is signalled, and {@link ProcessHandle#of} no longer finds the process meanwhile. Only the process
-     * object tells, so it is opened by its pid. A pid that names no process object counts as let go, and so does one that names a
-     * live process: that is a later process with the same number, the one asked about has gone in full.
-     */
-    static boolean awaitReleased(long pid, long waitMillis) {
-        return awaitReleased(Functions.KERNEL32, pid, waitMillis);
-    }
-
-    /** {@link #awaitReleased(long, long)} with the {@link Kernel32} given (a fake in the unit tests). */
-    static boolean awaitReleased(Kernel32 kernel, long pid, long waitMillis) {
-        Pointer process = kernel.OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, (int) pid);
-        if (process == null || Pointer.nativeValue(process) == 0L) {
-            return true;
-        }
-        try {
-            IntByReference code = new IntByReference();
-            if (kernel.GetExitCodeProcess(process, code) != 0 && code.getValue() == STILL_ACTIVE) {
-                return true;
-            }
-            return kernel.WaitForSingleObject(process, Math.clamp(waitMillis, 0, Integer.MAX_VALUE)) == WAIT_OBJECT_0;
-        } finally {
-            kernel.CloseHandle(process);
-        }
     }
 
     /** Package-private seam allowing deterministic unit tests with a fake {@link Kernel32} implementation. */
@@ -507,16 +478,24 @@ final class WindowsIsolatedProcess {
     }
 
     /**
-     * Lazy native lookup holder so non-ACL hosts never load {@code kernel32}. The Win32 call cannot be avoided:
-     * {@code ProcessBuilder} of JDK 25 calls {@code CreateProcessW} with {@code bInheritHandles} TRUE and no handle list,
-     * so the child inherits every inheritable handle of the caller, including the pipes of an enclosing caller; only
-     * {@code PROC_THREAD_ATTRIBUTE_HANDLE_LIST} limits the inheritance, and the JDK offers no way to set it.
+     * Lazy native lookup holder so hosts where {@code /bin/sh} is executable never load {@code kernel32}. The Win32 call cannot
+     * be avoided on Windows: {@code ProcessBuilder} of JDK 25 calls {@code CreateProcessW} with {@code bInheritHandles} TRUE
+     * and no handle list, so the child inherits every inheritable handle of the caller, including the pipes of an enclosing
+     * caller; only {@code PROC_THREAD_ATTRIBUTE_HANDLE_LIST} limits the inheritance, and the JDK offers no way to set it.
      */
     private static final class Functions {
 
-        static final Kernel32 KERNEL32 = Native.load("kernel32", Kernel32.class);
+        static final Kernel32 KERNEL32 = loadKernel32();
 
         private Functions() {}
+
+        private static Kernel32 loadKernel32() {
+            try {
+                return Native.load("kernel32", Kernel32.class);
+            } catch (UnsatisfiedLinkError | RuntimeException unavailable) {
+                return null;
+            }
+        }
     }
 
     /** JNA {@code kernel32} mapping using the Win32 {@code __stdcall} calling convention. */
@@ -561,8 +540,6 @@ final class WindowsIsolatedProcess {
                 ProcessInformation lpProcessInformation);
 
         int WaitForSingleObject(Pointer hHandle, int dwMilliseconds);
-
-        Pointer OpenProcess(int dwDesiredAccess, int bInheritHandle, int dwProcessId);
 
         int GetExitCodeProcess(Pointer hProcess, IntByReference lpExitCode);
 

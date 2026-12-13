@@ -5,10 +5,9 @@ package org.veridger.admin.support;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryPermission;
@@ -31,6 +30,7 @@ import java.util.concurrent.locks.LockSupport;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import org.veridger.files.ProcStat;
 
 /**
  * Finds and runs the headless Chrome, Chromium or Edge of the script tests of the admin web.
@@ -48,18 +48,21 @@ import java.util.stream.Collectors;
  */
 public final class HeadlessBrowser {
 
-    private static final List<String> WINDOWS = List.of(
+    private static final List<String> ALL_CANDIDATES = List.of(
             "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
             "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
             "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-            "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe");
-    private static final List<String> POSIX = List.of("/usr/bin/google-chrome", "/usr/bin/google-chrome-stable",
-            "/usr/bin/chromium", "/usr/bin/chromium-browser", "/snap/bin/chromium",
+            "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+            "/usr/bin/google-chrome",
+            "/usr/bin/google-chrome-stable",
+            "/usr/bin/chromium",
+            "/usr/bin/chromium-browser",
+            "/snap/bin/chromium",
             "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
     private static final Set<String> RESERVED_WINDOWS_NAMES = Set.of("CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3",
             "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8",
             "LPT9");
-    private static final String WINDOWS_NAME_REFUSED = "<>:\"/\\|?*";
+    private static final String INVALID_SEGMENT_CHARS = "<>:\"/\\|?*";
     private static final Duration GRACE = Duration.ofSeconds(30);
     private static final int STOP_ROUNDS = 100;
     /** The programs that start a command as the first process of a new process group, in the order they are tried. */
@@ -74,28 +77,21 @@ public final class HeadlessBrowser {
 
     /** The browser of this machine; fails (the tests are not skipped) when there is none. */
     public static String executable() {
-        boolean windows = windowsPaths();
-        return choose(windows, candidates(windows), candidate -> Files.isExecutable(Path.of(candidate)))
-                .orElseThrow(() -> new AssertionError("no Chrome, Chromium or Edge at " + candidates(windows)
+        List<String> hostCandidates = candidates();
+        return choose(hostCandidates, candidate -> Files.isExecutable(Path.of(candidate)))
+                .orElseThrow(() -> new AssertionError("no Chrome, Chromium or Edge at " + hostCandidates
                         + ": the script tests of the admin web need one"));
     }
 
-    /**
-     * Whether paths of this machine are written as on Windows (a backslash between names), which picks the list of
-     * candidates and the way they are read; the default file system says it, no name of the system is read.
-     */
-    static boolean windowsPaths() {
-        return "\\".equals(FileSystems.getDefault().getSeparator());
+    /** Candidates that are valid absolute local paths on the host file system (decided by {@link Path#isAbsolute()}). */
+    static List<String> candidates() {
+        return ALL_CANDIDATES.stream().filter(HeadlessBrowser::isAbsoluteLocalPath).toList();
     }
 
-    static List<String> candidates(boolean windows) {
-        return windows ? WINDOWS : POSIX;
-    }
-
-    /** The first candidate that can be run; a candidate that is not an absolute local path of the system is an error. */
-    static Optional<String> choose(boolean windows, List<String> candidates, Predicate<String> executable) {
+    /** The first candidate that can be run; a candidate that is not an absolute local path of this host is an error. */
+    static Optional<String> choose(List<String> candidates, Predicate<String> executable) {
         for (String candidate : candidates) {
-            if (!isAbsoluteFor(windows, candidate)) {
+            if (!isAbsoluteLocalPath(candidate)) {
                 throw new IllegalArgumentException("not an absolute local path: " + candidate);
             }
         }
@@ -103,49 +99,49 @@ public final class HeadlessBrowser {
     }
 
     /**
-     * Whether the text is an absolute local path of the system, read as text (not resolved): on Windows a drive letter, a
-     * colon, a backslash and names separated by single backslashes; elsewhere a slash and names separated by single slashes.
-     * A name is never empty, {@code .} or {@code ..}; on Windows it holds no character a file name cannot hold and is no
-     * reserved device name, so shares, device paths, drive-relative and folder-relative paths are all refused.
+     * Validates that {@code candidate} is a clean absolute local path on the current file system using {@link Path#of} and
+     * {@link Path#isAbsolute()}, rejecting network shares, device paths, mixed or duplicate separators, dot segments, and
+     * reserved Windows device names without sniffing path separators.
      */
-    static boolean isAbsoluteFor(boolean windows, String candidate) {
-        if (candidate == null || candidate.indexOf('\0') >= 0) {
+    static boolean isAbsoluteLocalPath(String candidate) {
+        if (candidate == null || candidate.isEmpty() || candidate.indexOf('\0') >= 0) {
             return false;
         }
-        if (windows) {
-            if (candidate.length() < 4 || !isAsciiLetter(candidate.charAt(0)) || candidate.charAt(1) != ':'
-                    || candidate.charAt(2) != '\\') {
-                return false;
-            }
-            for (String name : candidate.substring(3).split("\\\\", -1)) {
-                if (!isWindowsName(name)) {
-                    return false;
-                }
-            }
-            return true;
-        }
-        if (candidate.length() < 2 || candidate.charAt(0) != '/' || candidate.indexOf('\\') >= 0) {
+        if (candidate.startsWith("\\\\") || candidate.startsWith("//") || candidate.startsWith("\\/")
+                || candidate.startsWith("/\\")) {
             return false;
         }
-        for (String name : candidate.substring(1).split("/", -1)) {
-            if (name.isEmpty() || ".".equals(name) || "..".equals(name)) {
+        if (candidate.contains("/") && candidate.contains("\\")) {
+            return false;
+        }
+        if (candidate.contains("//") || candidate.contains("\\\\")
+                || candidate.endsWith("/") || candidate.endsWith("\\")) {
+            return false;
+        }
+        Path parsed;
+        try {
+            parsed = Path.of(candidate);
+        } catch (InvalidPathException invalid) {
+            return false;
+        }
+        if (!parsed.isAbsolute() || parsed.getNameCount() == 0 || !parsed.toString().equals(candidate)) {
+            return false;
+        }
+        for (Path segment : parsed) {
+            if (!isSafeSegment(segment.toString())) {
                 return false;
             }
         }
         return true;
     }
 
-    private static boolean isAsciiLetter(char c) {
-        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
-    }
-
-    private static boolean isWindowsName(String name) {
+    private static boolean isSafeSegment(String name) {
         if (name.isEmpty() || ".".equals(name) || "..".equals(name)) {
             return false;
         }
         for (int i = 0; i < name.length(); i++) {
             char c = name.charAt(i);
-            if (c < ' ' || WINDOWS_NAME_REFUSED.indexOf(c) >= 0) {
+            if (c < ' ' || INVALID_SEGMENT_CHARS.indexOf(c) >= 0) {
                 return false;
             }
         }
@@ -157,15 +153,32 @@ public final class HeadlessBrowser {
     /**
      * Runs the browser (no shell: the command is a list) with its output in {@code out} and {@code err}, and waits at most
      * {@code timeout}. Whatever the outcome, every process of its tree is stopped and waited for, then {@code profile} is
-     * removed; a failure of that clean-up is added to the failure of the run, or thrown when the run passed. Outside Windows
-     * the browser is the first process of a process group of its own, and the whole group is stopped as well.
+     * removed. When a POSIX process-group starter ({@code setsid} or {@code perl}) is executable on this host, the browser
+     * runs as the leader of a new process group so orphaned helpers are stopped too.
      */
     public static void run(List<String> command, Path out, Path err, Path profile, Duration timeout)
             throws IOException, InterruptedException {
-        boolean windows = windowsPaths();
-        List<String> started = windows ? command
-                : inGroupOfItsOwn(command, candidate -> Files.isExecutable(Path.of(candidate)));
-        run(started, !windows, out, err, profile, timeout);
+        Optional<List<String>> starter = findGroupStarter(candidate -> Files.isExecutable(Path.of(candidate)));
+        if (starter.isPresent()) {
+            List<String> started = new ArrayList<>(starter.orElseThrow());
+            started.addAll(command);
+            run(List.copyOf(started), true, out, err, profile, timeout);
+            return;
+        }
+        run(command, false, out, err, profile, timeout);
+    }
+
+    static Optional<List<String>> findGroupStarter(Predicate<String> executable) {
+        for (List<String> starter : GROUP_STARTERS) {
+            if (executable.test(starter.getFirst())) {
+                return Optional.of(starter);
+            }
+        }
+        return Optional.empty();
+    }
+
+    static boolean hasGroupStarter() {
+        return findGroupStarter(candidate -> Files.isExecutable(Path.of(candidate))).isPresent();
     }
 
     /**
@@ -406,42 +419,19 @@ public final class HeadlessBrowser {
     }
 
     private static boolean isZombieOrDead(long pid) {
-        return isZombieOrDead(pid, false);
+        return ProcStat.isZombieOrDead(pid, false);
     }
 
     private static boolean isZombieOrDead(long pid, boolean missingMeansDead) {
-        return isZombieOrDead(Path.of("/proc"), pid, missingMeansDead);
+        return ProcStat.isZombieOrDead(pid, missingMeansDead);
     }
 
     static boolean isZombieOrDead(Path procRoot, long pid, boolean missingMeansDead) {
-        if (pid <= 0 || !Files.isRegularFile(procRoot.resolve("self").resolve("stat"))) {
-            return false;
-        }
-        try {
-            return isZombieOrDeadStat(Files.readString(procRoot.resolve(Long.toString(pid)).resolve("stat"),
-                    StandardCharsets.ISO_8859_1));
-        } catch (NoSuchFileException vanished) {
-            return missingMeansDead;
-        } catch (IOException unreadable) {
-            return false;
-        }
+        return ProcStat.isZombieOrDead(procRoot, pid, missingMeansDead);
     }
 
     static boolean isZombieOrDeadStat(String statContent) {
-        if (statContent == null) {
-            return false;
-        }
-        int close = statContent.lastIndexOf(')');
-        if (close < 0) {
-            return false;
-        }
-        for (int i = close + 1; i < statContent.length(); i++) {
-            char c = statContent.charAt(i);
-            if (!Character.isWhitespace(c)) {
-                return c == 'Z' || c == 'X' || c == 'x';
-            }
-        }
-        return false;
+        return ProcStat.isZombieOrDeadStat(statContent);
     }
 
     /** Whether a live process is in the process group. */

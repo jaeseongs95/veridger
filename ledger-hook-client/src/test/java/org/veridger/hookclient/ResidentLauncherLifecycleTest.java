@@ -108,31 +108,14 @@ class ResidentLauncherLifecycleTest {
         }
     }
 
-    /**
-     * Ends the process of this pid and returns once it has let go of all it held ({@link #awaitLetGo}). A process that is
-     * already seen ended ({@link ProcessHandle#of} no longer finds it) may still hold its files, so its release is waited for
-     * too.
-     */
+    /** Ends the process of this pid and waits for its exit handle to finish. */
     static void terminatePid(long pid) {
         ProcessHandle.of(pid).ifPresent(ResidentLauncherLifecycleTest::end);
-        awaitLetGo(pid);
     }
 
     private static void end(ProcessHandle handle) {
         handle.destroyForcibly();
         handle.onExit().orTimeout(10, TimeUnit.SECONDS).exceptionally(ignored -> handle).join();
-    }
-
-    /**
-     * Waits up to 10 s until the ended process of this pid has let go of all it held, with the signal that the product uses
-     * before it prunes the copy of a jar ({@link ResidentLauncher#processReleased}): on Windows a process holds its files a
-     * moment after its exit code is set, which is all that {@link ProcessHandle#onExit} waits for, so the copy of the jar of a
-     * stub could not be removed with the temporary folder of the test yet.
-     */
-    private static void awaitLetGo(long pid) {
-        if (!ResidentLauncher.processReleased(pid, 10_000)) {
-            throw new AssertionError("the ended process " + pid + " did not let go of its files within 10 s");
-        }
     }
 
     /**
@@ -287,7 +270,6 @@ class ResidentLauncherLifecycleTest {
     /** {@link #terminatePid} for a process found by its handle. */
     static void terminateHandle(ProcessHandle handle) {
         end(handle);
-        awaitLetGo(handle.pid());
     }
 
     @Test

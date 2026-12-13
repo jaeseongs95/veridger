@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.testing.DirectoryLinks;
 
 /** Shared POSIX/ACL file protection and settle behavior. */
 class FileProtectionTest {
@@ -45,13 +46,13 @@ class FileProtectionTest {
         FileSystem fs = temp.getFileSystem();
         Assumptions.assumeTrue(fs.supportedFileAttributeViews().contains("acl")
                 && !fs.supportedFileAttributeViews().contains("posix"), "ACL-only file system test");
-        UserPrincipal owner = fs.getUserPrincipalLookupService().lookupPrincipalByName(System.getProperty("user.name"));
+        UserPrincipal owner = ProcessAccount.principal(fs);
         UserPrincipal service = ServicePrincipalAcl.principal(fs);
         FileProtection.Acl ownerOnly = new FileProtection.Acl(owner);
         Path dir = Files.createDirectory(temp.resolve("priv-dir"), ownerOnly.directoryAttributes());
         Path file = Files.createFile(dir.resolve("priv.txt"), ownerOnly.fileAttributes());
 
-        UserPrincipal everyone = fs.getUserPrincipalLookupService().lookupPrincipalByName("Everyone");
+        UserPrincipal everyone = ServicePrincipalAcl.principal(fs, WellKnownAccount.EVERYONE, WellKnownAccounts.host());
         AclFileAttributeView view = Files.getFileAttributeView(file, AclFileAttributeView.class);
         List<AclEntry> widened = new ArrayList<>(view.getAcl());
         widened.add(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(everyone)
@@ -90,7 +91,7 @@ class FileProtectionTest {
         try {
             if (kind == FileKind.ACL) {
                 UserPrincipal owner = ProcessAccount.principal(fs);
-                UserPrincipal everyone = fs.getUserPrincipalLookupService().lookupPrincipalByName("Everyone");
+                UserPrincipal everyone = ServicePrincipalAcl.principal(fs, WellKnownAccount.EVERYONE, WellKnownAccounts.host());
                 FileProtection.Acl ownerOnly = new FileProtection.Acl(owner);
                 List<AclEntry> widened = new ArrayList<>(ownerOnly.entries(true));
                 widened.add(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(everyone)

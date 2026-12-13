@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.CodingScan;
+import org.veridger.testing.HostShells;
 import org.veridger.testing.InstallerSandbox;
 
 /**
@@ -41,8 +42,7 @@ class InstallerSandboxTest {
     private static final Pattern COPIES_HOOK_INSTALLER = Pattern.compile("\\.\\s*hookInstaller\\s*\\(");
 
     private static void requireWindows(Path tmp) {
-        var views = tmp.getFileSystem().supportedFileAttributeViews();
-        Assumptions.assumeTrue(views.contains("acl") && !views.contains("posix"), "needs the cmd.exe of Windows");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs the cmd.exe of Windows");
     }
 
     private static List<String> pathNames(ProcessBuilder builder) {

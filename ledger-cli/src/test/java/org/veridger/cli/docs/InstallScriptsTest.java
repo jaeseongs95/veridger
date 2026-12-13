@@ -230,9 +230,8 @@ class InstallScriptsTest {
     @DisplayName("install.cmd and install-hook.cmd ignore decoy powershell.cmd in the current working directory")
     void ins055_windowsBatchScriptsIgnorePlantedCwdBinaries(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp)
             throws Exception {
-        java.nio.file.FileSystem fs = tmp.getFileSystem();
-        org.junit.jupiter.api.Assumptions.assumeTrue(fs.supportedFileAttributeViews().contains("acl")
-                && !fs.supportedFileAttributeViews().contains("posix"), "needs Windows cmd.exe and PowerShell");
+        org.junit.jupiter.api.Assumptions.assumeTrue(org.veridger.testing.HostShells.hasCmdAndPowerShell(),
+                "needs Windows cmd.exe and PowerShell");
 
         java.nio.file.Path root = java.nio.file.Path.of(java.util.Objects.requireNonNull(
                 System.getProperty("ledger.docs.root"), "ledger.docs.root is set by the test task"));
@@ -320,9 +319,8 @@ class InstallScriptsTest {
     @Test
     @DisplayName("INS-052 install-hook.cmd executes under real cmd.exe + PowerShell 5.1 with --flag=value, --hosts=a,b, spaces/&/() in --jars, and merges JSON without UTF-8 BOM")
     void ins052_installHookCmdLiveExecution(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp) throws Exception {
-        java.nio.file.FileSystem fs = tmp.getFileSystem();
-        org.junit.jupiter.api.Assumptions.assumeTrue(fs.supportedFileAttributeViews().contains("acl")
-                && !fs.supportedFileAttributeViews().contains("posix"), "needs Windows cmd.exe and PowerShell");
+        org.junit.jupiter.api.Assumptions.assumeTrue(org.veridger.testing.HostShells.hasCmdAndPowerShell(),
+                "needs Windows cmd.exe and PowerShell");
 
         java.nio.file.Path root = java.nio.file.Path.of(java.util.Objects.requireNonNull(
                 System.getProperty("ledger.docs.root"), "ledger.docs.root is set by the test task"));

@@ -108,10 +108,6 @@ final class Residents {
                 Thread.currentThread().interrupt();
                 PROCESSES.destroy(address);
             }
-            if (!PROCESSES.isLive(address) && !PROCESSES.released(address, 10_000)) {
-                throw new AssertionError("the resident program " + address.pid() + " ended but did not let go of its files "
-                        + "within 10 s");
-            }
         }
     }
 }

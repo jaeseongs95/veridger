@@ -14,6 +14,7 @@ dependencies {
     testImplementation(project(":ledger-domain"))
     testImplementation(project(":ledger-application"))
     testImplementation(project(":ledger-attestation"))
+    testImplementation(testFixtures(project(":ledger-files")))
     testImplementation(libs.archunit)
 }
 

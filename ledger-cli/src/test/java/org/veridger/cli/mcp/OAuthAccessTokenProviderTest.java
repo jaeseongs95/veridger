@@ -1324,7 +1324,7 @@ class OAuthAccessTokenProviderTest {
     }
 
     private static void link(Path link, Path target) throws IOException {
-        org.veridger.cli.support.TestDirectoryLinks.create(link, target);
+        org.veridger.testing.DirectoryLinks.createDirectoryLink(link, target);
     }
 
     private static Path cacheDirectory(Path home) {

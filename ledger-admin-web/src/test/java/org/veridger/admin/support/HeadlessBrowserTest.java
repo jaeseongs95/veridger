@@ -4,7 +4,6 @@ package org.veridger.admin.support;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.FileOutputStream;
@@ -29,59 +28,44 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.testing.DirectoryLinks;
+import org.veridger.testing.HostShells;
 
 /** The helper that finds and runs the headless browser of the script tests, without a browser. */
 class HeadlessBrowserTest {
 
-    private static final List<String> WINDOWS_REFUSED = List.of("", "chrome.exe", "usr\\bin\\chromium",
-            "\\usr\\bin\\chromium", "/usr/bin/chromium", "C:chrome.exe", "C:/Program Files/chrome.exe",
+    private static final List<String> COMMON_REFUSED = List.of("", "chrome.exe", "chromium", "usr/bin/chromium",
+            "./chromium", "usr\\bin\\chromium", "\\usr\\bin\\chromium", "C:chrome.exe", "C:/Program Files/chrome.exe",
             "C:\\Program Files/chrome.exe", "\\\\host\\share\\chrome.exe", "\\/host/share/chrome.exe",
             "//host/share/chrome.exe", "\\\\?\\C:\\chrome.exe", "\\\\.\\C:\\chrome.exe", "C:\\a\\..\\chrome.exe",
             "C:\\.\\chrome.exe", "C:\\a\\\\chrome.exe", "C:\\chrome.exe\\", "C:\\", "1:\\chrome.exe",
-            "C:\\CON\\chrome.exe", "C:\\Tools\\nul.exe", "C:\\Tools\\chrome\u0000.exe", "C:\\Tools\\chr*me.exe");
-    private static final List<String> POSIX_REFUSED = List.of("", "chromium", "usr/bin/chromium", "./chromium",
-            "//host/share/chromium", "/usr/../bin/chromium", "/usr/./bin/chromium", "/usr//bin/chromium", "/usr/bin/",
-            "/", "C:\\Program Files\\chrome.exe", "/usr/bin\\chromium", "/usr/bin/chrom\u0000ium");
+            "C:\\CON\\chrome.exe", "C:\\Tools\\nul.exe", "C:\\Tools\\chrome\u0000.exe", "C:\\Tools\\chr*me.exe",
+            "/usr/../bin/chromium", "/usr/./bin/chromium", "/usr//bin/chromium", "/usr/bin/", "/",
+            "/usr/bin\\chromium", "/usr/bin/chrom\u0000ium");
 
     @TempDir
     Path dir;
 
     @Test
-    @DisplayName("AWM-16: the browser is looked up in the list of the operating system only, every entry is an absolute path of "
-            + "that system (a drive and backslashes on Windows, a slash first elsewhere), and the first one that can be run is taken")
+    @DisplayName("AWM-16: browser candidates are absolute local paths for the current host file system and the first executable candidate is chosen")
     void awm16_eachSystemHasItsOwnAbsoluteCandidates() {
-        assertThat(HeadlessBrowser.candidates(true)).isNotEmpty()
-                .allSatisfy(candidate -> assertThat(HeadlessBrowser.isAbsoluteFor(true, candidate)).as(candidate).isTrue())
-                .noneMatch(candidate -> candidate.startsWith("/"));
-        assertThat(HeadlessBrowser.candidates(false)).isNotEmpty()
-                .allSatisfy(candidate -> assertThat(HeadlessBrowser.isAbsoluteFor(false, candidate)).as(candidate).isTrue())
-                .noneMatch(candidate -> candidate.contains("\\"));
-        assertThat(HeadlessBrowser.choose(true, List.of("C:\\Tools\\one.exe", "C:\\Program Files (x86)\\Two\\two.exe"),
-                candidate -> candidate.endsWith("two.exe"))).contains("C:\\Program Files (x86)\\Two\\two.exe");
-        assertThat(HeadlessBrowser.choose(false, List.of("/opt/one", "/opt/google/chrome/chrome"), candidate -> true))
-                .contains("/opt/one");
-        assertThat(HeadlessBrowser.choose(true, HeadlessBrowser.candidates(true), candidate -> false)).isEmpty();
+        List<String> hostCandidates = HeadlessBrowser.candidates();
+        assertThat(hostCandidates).isNotEmpty()
+                .allSatisfy(candidate -> assertThat(HeadlessBrowser.isAbsoluteLocalPath(candidate)).as(candidate).isTrue());
+        String first = hostCandidates.getFirst();
+        String second = hostCandidates.get(1);
+        assertThat(HeadlessBrowser.choose(List.of(first, second), candidate -> candidate.equals(second))).contains(second);
+        assertThat(HeadlessBrowser.choose(hostCandidates, candidate -> false)).isEmpty();
     }
 
     @Test
-    @DisplayName("AWM-17: a candidate that is not an absolute local path of the system (relative, rooted on the current drive, "
-            + "drive-relative, mixed slashes, a share or a device path, a dot segment, an empty segment, a reserved device "
-            + "name, a character a name cannot hold, a path of the other system) is refused, also when it could be run")
+    @DisplayName("AWM-17: relative paths, shares, device paths, mixed or duplicate separators, dot segments, and reserved names are refused")
     void awm17_aPathThatIsNotAbsoluteIsRefused() {
-        assertThat(WINDOWS_REFUSED).allSatisfy(candidate -> {
-            assertThat(HeadlessBrowser.isAbsoluteFor(true, candidate)).as("windows: %s", candidate).isFalse();
-            assertThatThrownBy(() -> HeadlessBrowser.choose(true, List.of(candidate), any -> true))
-                    .as("windows: %s", candidate).isInstanceOf(IllegalArgumentException.class);
+        assertThat(COMMON_REFUSED).allSatisfy(candidate -> {
+            assertThat(HeadlessBrowser.isAbsoluteLocalPath(candidate)).as(candidate).isFalse();
+            assertThatThrownBy(() -> HeadlessBrowser.choose(List.of(candidate), any -> true))
+                    .as(candidate).isInstanceOf(IllegalArgumentException.class);
         });
-        assertThat(POSIX_REFUSED).allSatisfy(candidate -> {
-            assertThat(HeadlessBrowser.isAbsoluteFor(false, candidate)).as("posix: %s", candidate).isFalse();
-            assertThatThrownBy(() -> HeadlessBrowser.choose(false, List.of(candidate), any -> true))
-                    .as("posix: %s", candidate).isInstanceOf(IllegalArgumentException.class);
-        });
-        assertThat(HeadlessBrowser.isAbsoluteFor(true, "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"))
-                .isTrue();
-        assertThat(HeadlessBrowser.isAbsoluteFor(false, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"))
-                .isTrue();
     }
 
     @Test
@@ -129,8 +113,8 @@ class HeadlessBrowserTest {
     void awm18_helpersStartedWhileTheTreeIsStoppedAreStoppedToo() throws Exception {
         // The check is that the output files can be deleted, which shows a stray child only where an open file cannot be
         // deleted; the capability of the file system decides, as for the shell of the stand-in its separator does.
-        assumeTrue(HeadlessBrowser.windowsPaths() && anOpenFileCannotBeDeleted(),
-                "an open file can be deleted here, so a child left holding an output file would go unseen");
+        assumeTrue(HostShells.hasCmdExe() && anOpenFileCannotBeDeleted(),
+                "needs cmd.exe and mandatory open-file delete locks");
         Path profile = profile();
         AtomicReference<Throwable> failure = new AtomicReference<>();
         Set<ProcessHandle> before = descendants();
@@ -159,8 +143,7 @@ class HeadlessBrowserTest {
         List<String> command = List.of("/usr/bin/chromium", "--headless=new", "-x");
         List<List<String>> starters = HeadlessBrowser.groupStarters();
         assertThat(starters).extracting(List::getFirst)
-                .containsExactly("/usr/bin/setsid", "/bin/setsid", "/usr/bin/perl")
-                .allSatisfy(starter -> assertThat(HeadlessBrowser.isAbsoluteFor(false, starter)).as(starter).isTrue());
+                .containsExactly("/usr/bin/setsid", "/bin/setsid", "/usr/bin/perl");
         assertThat(starters).allSatisfy(starter -> assertThat(starter.getLast()).as("the options of %s end", starter)
                 .isEqualTo("--"));
         for (List<String> starter : starters) {
@@ -175,21 +158,19 @@ class HeadlessBrowserTest {
                 .isInstanceOf(AssertionError.class).hasMessageContaining("setsid").hasMessageContaining("perl");
     }
 
-    /** The programs of the starters of a process group this machine has; on Windows every one, reported as not run. */
+    /** The programs of the starters of a process group this machine has; when none are executable, returns the list so the test skips. */
     static List<String> startersHere() {
-        return HeadlessBrowser.groupStarters().stream().map(List::getFirst)
-                .filter(program -> HeadlessBrowser.windowsPaths() || Files.isExecutable(Path.of(program))).toList();
+        List<String> available = HeadlessBrowser.groupStarters().stream().map(List::getFirst)
+                .filter(program -> Files.isExecutable(Path.of(program))).toList();
+        return available.isEmpty() ? HeadlessBrowser.groupStarters().stream().map(List::getFirst).toList() : available;
     }
 
     @ParameterizedTest(name = "FUP-03 started by {0}")
     @MethodSource("startersHere")
-    @DisplayName("FUP-03: outside Windows, a browser whose helpers outlive the process that started them (their parent ends at "
-            + "once, so they are handed to another process and are no child of the run) and that keeps starting such helpers "
-            + "while it is stopped: after the run no helper is alive and its process group is empty")
+    @DisplayName("FUP-03: where a process-group starter exists, helpers whose parent ended are stopped with the group")
     void fup03_helpersWhoseParentEndedAreStoppedWithTheGroup(String starter) throws Exception {
-        // Where a child keeps the id of its ended parent (Windows) the rounds of AWM-18 find it, and there is no process
-        // group to start the stand-in in.
-        assumeFalse(HeadlessBrowser.windowsPaths(), "Windows has no process groups; AWM-18 covers it there");
+        assumeTrue(HostShells.hasPosixShell() && Files.isExecutable(Path.of(starter)),
+                "host lacks /bin/sh or process-group starter " + starter);
         Path profile = profile();
         Path group = dir.resolve("group.txt");
         Path orphans = dir.resolve("orphans.txt");
@@ -283,15 +264,7 @@ class HeadlessBrowserTest {
         Files.writeString(outside.resolve("keep.txt"), "keep");
         Path profile = profile();
         Path link = profile.resolve("Default");
-        if (HeadlessBrowser.windowsPaths()) {
-            Process mklink = new ProcessBuilder(systemTool("cmd.exe"), "/d", "/c", "mklink", "/J", link.toString(),
-                    outside.toString()).redirectErrorStream(true).start();
-            mklink.getInputStream().readAllBytes();
-            assertThat(mklink.waitFor(30, TimeUnit.SECONDS)).isTrue();
-            assertThat(mklink.exitValue()).isZero();
-        } else {
-            Files.createSymbolicLink(link, outside);
-        }
+        DirectoryLinks.createDirectoryLink(link, outside);
         BasicFileAttributes attributes = Files.readAttributes(link, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
         assertThat(attributes.isSymbolicLink() || attributes.isOther()).as("the link is a link").isTrue();
 
@@ -325,7 +298,7 @@ class HeadlessBrowserTest {
 
     /** Runs a stand-in for the browser: a shell that starts a child which lives for a minute. */
     private Thread runner(Path profile, Duration timeout, AtomicReference<Throwable> failure) {
-        List<String> command = HeadlessBrowser.windowsPaths()
+        List<String> command = HostShells.hasCmdExe()
                 ? List.of(systemTool("cmd.exe"), "/d", "/c", systemTool("PING.EXE"), "-n", "60", "127.0.0.1")
                 : List.of("/bin/sh", "-c", "sleep 60; true");
         return runner(command, profile, timeout, failure);
@@ -380,7 +353,7 @@ class HeadlessBrowserTest {
     /** Whether the process runs the program the shell of the stand-in starts (not the shell, not a console host). */
     private static boolean isStandInChild(ProcessHandle handle) {
         ProcessHandle.Info info = handle.info();
-        return isStandInChild(HeadlessBrowser.windowsPaths(), info.command(), info.arguments(), info.commandLine());
+        return isStandInChild(HostShells.hasCmdExe(), info.command(), info.arguments(), info.commandLine());
     }
 
     static boolean isStandInChild(boolean windows, Optional<String> command, Optional<String[]> arguments,

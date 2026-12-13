@@ -23,6 +23,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.cli.database.LedgerRefusals;
 import org.veridger.domain.error.LedgerException;
+import org.veridger.testing.ArchitectureRules;
+import org.veridger.testing.SourceRules;
 import org.springframework.stereotype.Component;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -155,5 +157,25 @@ class BoundariesAndExceptionsTest {
         noClasses().that().haveNameNotMatching(processBoundary)
                 .and().doNotHaveFullyQualifiedName("org.veridger.hookclient.ResidentLauncher")
                 .should().dependOnClassesThat().haveNameMatching(processBoundary).check(ALL_MAIN);
+    }
+
+    @Test
+    @DisplayName("Repository-wide ARC-033: no operating system detection in any module main or test sources, and file system capabilities are probed in ledger-files only")
+    void repositoryWideOsNeutralityAndFileCapabilityBoundary() throws java.io.IOException {
+        ArchitectureRules.noOperatingSystemDetection().check(ALL_MAIN);
+        ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly().check(ALL_MAIN);
+
+        Path repoRoot = BuildScriptRulesTest.repoRoot();
+        List<String> problems = new java.util.ArrayList<>();
+        try (var modules = Files.list(repoRoot)) {
+            for (Path module : modules.filter(Files::isDirectory)
+                    .filter(dir -> dir.getFileName().toString().startsWith("ledger-"))
+                    .sorted().toList()) {
+                Path mainJava = module.resolve("src").resolve("main").resolve("java");
+                Path testJava = module.resolve("src").resolve("test").resolve("java");
+                problems.addAll(SourceRules.operatingSystemDetection(mainJava, testJava));
+            }
+        }
+        assertThat(problems).isEmpty();
     }
 }

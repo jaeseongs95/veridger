@@ -85,6 +85,7 @@ class ArchitectureTest {
                 new Rule("ARC-018 no ThreadLocal", ArchitectureRules.noThreadLocalAndNoMutableStatics()),
                 new Rule("ARC-018 static fields are final", ArchitectureRules.staticFieldsAreFinal()),
                 new Rule("ARC-019/024 no ambient time", ArchitectureRules.noAmbientTime()),
+                new Rule("ARC-033 no operating system detection", ArchitectureRules.noOperatingSystemDetection()),
                 new Rule("ARC-009 no web in the application module", noClasses().should().dependOnClassesThat()
                         .resideInAnyPackage("org.springframework.web..", "org.springframework.http..",
                                 "jakarta.servlet..")),
@@ -169,11 +170,12 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("ARC-008/025/032 and the text part of ARC-002: sources")
+    @DisplayName("ARC-008/025/032/033 and the text part of ARC-002: sources")
     void sourceRules() {
         assertThat(SourceRules.swallowedOrBroadCatches(MAIN_JAVA, Set.of())).isEmpty();
         assertThat(SourceRules.utilityNames(MAIN_JAVA)).isEmpty();
         assertThat(SourceRules.vendorNames(MAIN_JAVA)).isEmpty();
+        assertThat(SourceRules.operatingSystemDetection(MAIN_JAVA, TEST_JAVA)).isEmpty();
         assertThat(SourceRules.forbiddenBuildSwitches(List.of(Path.of("build.gradle.kts")))).isEmpty();
     }
 

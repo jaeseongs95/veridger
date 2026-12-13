@@ -87,11 +87,6 @@ final class TimingRig implements AutoCloseable {
                 live.remove(address.pid());
             }
         }
-
-        @Override
-        public boolean released(ResidentAddress address, long waitMillis) {
-            return true;
-        }
     }
 
     final FakeTicker ticker = new FakeTicker();

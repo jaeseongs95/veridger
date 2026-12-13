@@ -10,11 +10,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledOnOs;
-import org.junit.jupiter.api.condition.OS;
 import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.support.StoreFixture;
 import org.veridger.domain.error.InfrastructureCode;
@@ -77,9 +76,10 @@ class AttachmentManagedLocationTest {
     }
 
     @Test
-    @EnabledOnOs({OS.LINUX, OS.MAC})
-    @DisplayName("(POSIX; runs on CI Ubuntu): the locations folder and the place are made owner-only (0700), the folder of a file below them too")
-    void ownerOnlyOnPosix() {
+    @DisplayName("(POSIX; runs when the volume supports POSIX permissions): the locations folder and the place are made owner-only (0700), the folder of a file below them too")
+    void ownerOnlyOnPosix() throws IOException {
+        Assumptions.assumeTrue(Files.getFileStore(fixture.root()).supportsFileAttributeView("posix"),
+                "requires a file store supporting POSIX file permissions");
         AttachmentStore target = fixture.store().at(place.toString());
 
         target.requireDiskSpace(1);

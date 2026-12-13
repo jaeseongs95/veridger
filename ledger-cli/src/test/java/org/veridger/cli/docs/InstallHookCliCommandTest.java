@@ -54,14 +54,13 @@ class InstallHookCliCommandTest {
     }
 
     private static void requirePosix(Path tmp) {
-        Assumptions.assumeTrue(tmp.getFileSystem().supportedFileAttributeViews().contains("posix"), "needs a POSIX host");
+        Assumptions.assumeTrue(org.veridger.testing.HostShells.hasPosixShell(), "needs a POSIX shell");
         Assumptions.assumeTrue(runs(List.of("sh", "-c", "command -v python3 >/dev/null 2>&1 && command -v base64 >/dev/null 2>&1")),
                 "needs a POSIX sh with python3 and base64");
     }
 
     private static void requireWindows(Path tmp) {
-        var views = tmp.getFileSystem().supportedFileAttributeViews();
-        Assumptions.assumeTrue(views.contains("acl") && !views.contains("posix"), "needs Windows cmd.exe and PowerShell");
+        Assumptions.assumeTrue(org.veridger.testing.HostShells.hasCmdAndPowerShell(), "needs Windows cmd.exe and PowerShell");
     }
 
     /** A directory of release files of your own: the fake hook jars and, when asked, the fake jar of the command. */

@@ -34,7 +34,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.veridger.cli.support.PostgresDriverJar;
 import org.veridger.cli.support.RequiresOwnerOnlyStorage;
-import org.veridger.cli.support.TestDirectoryLinks;
+import org.veridger.testing.DirectoryLinks;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.files.FileKind;
 import org.veridger.files.FileModes;
@@ -827,7 +827,7 @@ class HostDatabaseUpdateBoundaryTest {
     }
 
     private static void createDirectoryLink(Path link, Path target) throws IOException {
-        TestDirectoryLinks.create(link, target);
+        DirectoryLinks.createDirectoryLink(link, target);
     }
 
     private Path dumpProgram(String shell, String batch) throws IOException {

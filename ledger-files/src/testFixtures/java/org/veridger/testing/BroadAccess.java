@@ -20,35 +20,32 @@ import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import org.veridger.files.ProcessAccount;
+import org.veridger.files.ServicePrincipalAcl;
+import org.veridger.files.WellKnownAccount;
+import org.veridger.files.WellKnownAccounts;
 
 /**
- * The tests of the read rule of the secret files (cases SFR-001 to SFR-028): the personal edition reads and uses an existing secret
- * file or folder whatever other accounts may do with it, so the tests have to make files that others can reach, and to say whether
- * a file that the product made is owner-only. The file system decides how, by the attribute views it has and never by the name of
- * the operating system: POSIX permission bits (group and other), or an ACL (an ALLOW entry for a principal that is neither the
- * owner nor SYSTEM nor Administrators, such as {@code Authenticated Users}, which a folder on a data volume or under the root of the
- * system drive inherits by default on Windows).
+ * Test fixture for secret-file access tests: creates files or folders reachable by other accounts and verifies owner-only or
+ * owner-and-service protection using file-system attribute views and locale-independent well-known SID lookups
+ * ({@link WellKnownAccounts}, {@link ProcessAccount}, {@link ServicePrincipalAcl}), with no hardcoded English Windows account
+ * names.
  */
 public final class BroadAccess {
 
-    /** The names tried for the broad principal of a Windows file system, the first one the file system knows is used. */
-    private static final List<String> BROAD_PRINCIPALS = List.of("NT AUTHORITY\\Authenticated Users", "Authenticated Users",
-            "BUILTIN\\Users", "Everyone");
+    private static final List<WellKnownAccount> BROAD_ACCOUNTS = List.of(
+            WellKnownAccount.AUTHENTICATED_USERS, WellKnownAccount.USERS, WellKnownAccount.EVERYONE);
 
     private BroadAccess() {
     }
 
-    /** True when the file system has the POSIX view or the ACL view for the path (a file system with neither cannot be made broad). */
+    /** True when the file system has the POSIX view or the ACL view for the path. */
     public static boolean supported(Path path) {
         return Files.getFileAttributeView(path, PosixFileAttributeView.class) != null
                 || Files.getFileAttributeView(path, AclFileAttributeView.class) != null;
     }
 
-    /**
-     * Lets other accounts read, and for a folder enter, the file or folder (POSIX {@code r--} for group and others, {@code r-x} for a
-     * folder; an ACL: one more ALLOW entry of {@code Authenticated Users} with read and write rights, inherited by a folder), and
-     * returns the path. The existing entries stay.
-     */
+    /** Lets other accounts read (and for a folder enter) the file or folder, returning {@code path}. */
     public static Path open(Path path) {
         try {
             boolean directory = Files.isDirectory(path);
@@ -78,7 +75,7 @@ public final class BroadAccess {
         }
     }
 
-    /** True when another account than the owner has access: a group or other bit, or an ALLOW entry beyond the owner, SYSTEM and Administrators. */
+    /** True when another account than the owner has access beyond the owner and built-in administrative principals. */
     public static boolean reachedByOthers(Path path) {
         try {
             PosixFileAttributeView posix = Files.getFileAttributeView(path, PosixFileAttributeView.class);
@@ -91,9 +88,8 @@ public final class BroadAccess {
             }
             UserPrincipal owner = Files.getOwner(path);
             for (AclEntry entry : acl.getAcl()) {
-                String name = entry.principal().getName();
-                if (entry.type() == AclEntryType.ALLOW && !entry.principal().equals(owner) && !name.endsWith("\\SYSTEM")
-                        && !name.endsWith("\\Administrators")) {
+                if (entry.type() == AclEntryType.ALLOW && !entry.principal().equals(owner)
+                        && !ServicePrincipalAcl.isAdministrative(entry.principal())) {
                     return true;
                 }
             }
@@ -103,10 +99,7 @@ public final class BroadAccess {
         }
     }
 
-    /**
-     * True when the file or folder is owner-only as the product makes it: POSIX permissions without any group or other bit, or an
-     * ACL that is not empty and whose every entry is an ALLOW entry of the owner.
-     */
+    /** True when the file or folder is strictly owner-only. */
     public static boolean ownerOnly(Path path) {
         try {
             PosixFileAttributeView posix = Files.getFileAttributeView(path, PosixFileAttributeView.class);
@@ -126,12 +119,7 @@ public final class BroadAccess {
         }
     }
 
-    /**
-     * True when the file or folder is as the product makes a secret of the services (PCS-030, PCS-033): POSIX permissions without
-     * any group or other bit, or an ACL that is not empty and whose every entry is an ALLOW entry of the owner or an ALLOW entry of
-     * the service account LocalService with nothing but read rights (data, attributes, ACL, wait, and for a folder the traverse).
-     * A file system whose ACL view does not know that account has no such entry.
-     */
+    /** True when the file or folder allows only the process account and read-only service account access. */
     public static boolean ownerAndServiceRead(Path path) {
         try {
             PosixFileAttributeView posix = Files.getFileAttributeView(path, PosixFileAttributeView.class);
@@ -142,26 +130,18 @@ public final class BroadAccess {
             if (acl == null) {
                 throw new IllegalStateException("the file system of " + path + " has neither POSIX permissions nor ACLs");
             }
-            // the expected owner is the account of the process, looked up the way the product does it (ProcessHandle and the lookup
-            // service of the file system), never Files.getOwner: the group Administrators owns what an elevated process creates
-            UserPrincipal owner = path.getFileSystem().getUserPrincipalLookupService()
-                    .lookupPrincipalByName(ProcessHandle.current().info().user().orElseThrow());
-            UserPrincipal service = path.getFileSystem().getUserPrincipalLookupService()
-                    .lookupPrincipalByName("NT AUTHORITY\\LocalService");
-            Set<AclEntryPermission> read = EnumSet.of(AclEntryPermission.READ_DATA, AclEntryPermission.READ_NAMED_ATTRS,
-                    AclEntryPermission.READ_ATTRIBUTES, AclEntryPermission.READ_ACL, AclEntryPermission.SYNCHRONIZE,
-                    AclEntryPermission.EXECUTE);
+            UserPrincipal owner = ProcessAccount.principal(path.getFileSystem());
+            UserPrincipal service = ServicePrincipalAcl.principal(path.getFileSystem());
             List<AclEntry> entries = acl.getAcl();
             return !entries.isEmpty() && entries.stream().allMatch(entry -> entry.type() == AclEntryType.ALLOW
-                    && (entry.principal().equals(owner) || (entry.principal().equals(service) && read.containsAll(entry.permissions()))));
+                    && (entry.principal().equals(owner) || ServicePrincipalAcl.isServiceRead(entry, service)));
         } catch (IOException e) {
             throw new UncheckedIOException("cannot read the protection of " + path, e);
         }
     }
 
     /**
-     * Makes a symbolic link to the target; false when this process may not make links (Windows without the privilege or the
-     * developer mode, a file system without links), so that a test can skip itself with an assumption.
+     * Makes a symbolic link to the target; false when this process may not make links so a test can skip with an assumption.
      */
     public static boolean link(Path link, Path target) {
         try {
@@ -181,9 +161,10 @@ public final class BroadAccess {
 
     private static UserPrincipal broadPrincipal(Path path) throws IOException {
         IOException last = null;
-        for (String name : BROAD_PRINCIPALS) {
+        WellKnownAccounts host = WellKnownAccounts.host();
+        for (WellKnownAccount account : BROAD_ACCOUNTS) {
             try {
-                return path.getFileSystem().getUserPrincipalLookupService().lookupPrincipalByName(name);
+                return ServicePrincipalAcl.principal(path.getFileSystem(), account, host);
             } catch (IOException e) {
                 last = e;
             }

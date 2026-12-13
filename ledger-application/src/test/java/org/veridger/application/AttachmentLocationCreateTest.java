@@ -216,29 +216,7 @@ class AttachmentLocationCreateTest {
     }
 
     private static void createDirectoryLink(Path link, Path target) throws IOException {
-        try {
-            Files.createSymbolicLink(link, target);
-        } catch (IOException | UnsupportedOperationException | SecurityException unavailable) {
-            if (FileKind.of(link.getFileSystem()) != FileKind.ACL) {
-                throw unavailable;
-            }
-            Process process = new ProcessBuilder("cmd.exe", "/c", "mklink", "/J", link.toString(), target.toString())
-                    .redirectErrorStream(true).start();
-            try {
-                String output;
-                try (var reader = process.inputReader(StandardCharsets.UTF_8)) {
-                    output = reader.lines().collect(Collectors.joining("\n"));
-                }
-                int exit = process.waitFor();
-                if (exit != 0) {
-                    throw new IOException("mklink /J failed (" + exit + "): " + output, unavailable);
-                }
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                process.destroyForcibly();
-                throw new IOException("Interrupted while creating directory junction", interrupted);
-            }
-        }
+        org.veridger.testing.DirectoryLinks.createDirectoryLink(link, target);
     }
 
     private static boolean isReparseOrLink(Path path) throws IOException {

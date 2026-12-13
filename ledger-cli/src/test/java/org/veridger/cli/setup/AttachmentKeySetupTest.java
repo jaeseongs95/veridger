@@ -15,7 +15,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.veridger.cli.support.TestDirectoryLinks;
+import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.files.FaultFileSystem;
 
 /** Atomic write, size-limit, regular-file, and link/junction refusal tests for {@link AttachmentKeySetup#write}. */
@@ -195,6 +195,6 @@ class AttachmentKeySetupTest {
     }
 
     private static void createDirectoryLink(Path link, Path target) throws IOException {
-        TestDirectoryLinks.create(link, target);
+        DirectoryLinks.createDirectoryLink(link, target);
     }
 }

@@ -17,6 +17,7 @@ dependencies {
     // The shared architecture and source rules, and the contract vectors of the author format and of the tool names, which
     // the client hook tests against as well: the server's side of that contract is tested here (ContractVectorsTest).
     testImplementation(testFixtures(project(":ledger-attestation")))
+    testImplementation(testFixtures(project(":ledger-files")))
     // The test database support (the PostgreSQL of the test PC: settings, pools, schema per test, PostgreSQL driver).
     testImplementation(testFixtures(project(":ledger-database")))
     testImplementation("org.springframework.boot:spring-boot-starter-test")

@@ -24,6 +24,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.HostShells;
 import org.veridger.testing.InstallerSandbox;
 
 /**
@@ -43,8 +44,7 @@ class SystemFolderTest {
             "(?i)\"%(\\w+)%\\\\(?:WindowsPowerShell\\\\v1\\.0\\\\powershell|sc|schtasks)\\.exe\"");
 
     private static void requireWindows(Path tmp) {
-        var views = tmp.getFileSystem().supportedFileAttributeViews();
-        Assumptions.assumeTrue(views.contains("acl") && !views.contains("posix"), "needs Windows cmd.exe and PowerShell");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows cmd.exe and PowerShell");
     }
 
     /** The system folder of this machine as the environment of the test names it (the test trusts its own environment). */

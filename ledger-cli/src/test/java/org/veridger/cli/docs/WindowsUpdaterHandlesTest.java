@@ -25,6 +25,8 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.DirectoryLinks;
+import org.veridger.testing.HostShells;
 
 /**
  * The Windows host updater ({@code deploy/veridger-updater.cmd}) runs as SYSTEM, and the service account can
@@ -241,11 +243,6 @@ class WindowsUpdaterHandlesTest {
 
     // ---- the helper, run by Windows PowerShell -----------------------------------------------------------------------
 
-    private static boolean isWindows() {
-        java.nio.file.FileSystem files = java.nio.file.FileSystems.getDefault();
-        return files.supportedFileAttributeViews().contains("acl") && !files.supportedFileAttributeViews().contains("posix");
-    }
-
     private static final String HARNESS = """
             $mode = $args[0]
             $root = $args[1]
@@ -419,7 +416,7 @@ class WindowsUpdaterHandlesTest {
     @Test
     @DisplayName("a staged folder that is a junction to another folder is refused when it is held, a missing folder and a file are refused too, and the files of the folder the junction points to stay")
     void aJunctionInPlaceOfTheStagedFolderIsRefused() {
-        Assumptions.assumeTrue(isWindows(), "needs Windows PowerShell and a file system with ACLs");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows PowerShell and cmd.exe");
         Cases run = CasesRun.RESULT;
 
         assertThat(run.said().get("a.junction")).startsWith("EXC:Refused reparse point: ").endsWith("staged");
@@ -433,7 +430,7 @@ class WindowsUpdaterHandlesTest {
     @Test
     @DisplayName("while the update folder and the staged folder are held they cannot be renamed or deleted (so no junction can take their place), the service can still create, rename and delete files in them, and they are free again when the helper lets go")
     void heldFoldersCannotBeRenamedOrDeleted() throws Exception {
-        Assumptions.assumeTrue(isWindows(), "needs Windows PowerShell and a file system with ACLs");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows PowerShell and cmd.exe");
         Fixture fixture = new Fixture();
         try {
             Path root = fixture.root;
@@ -501,7 +498,7 @@ class WindowsUpdaterHandlesTest {
     @Test
     @DisplayName("a regular file of the held folder is deleted through its handle, a file that is already gone and a name with a path in it are not")
     void aRegularFileIsDeleted() {
-        Assumptions.assumeTrue(isWindows(), "needs Windows PowerShell and a file system with ACLs");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows PowerShell and cmd.exe");
         Cases run = CasesRun.RESULT;
 
         assertThat(run.said().get("c.delete")).isEqualTo("DELETED");
@@ -515,7 +512,7 @@ class WindowsUpdaterHandlesTest {
     @Test
     @DisplayName("a child that is a directory junction or a folder is not deleted, the junction stays and the files it points to and the files in the folder stay")
     void aJunctionOrFolderChildIsNotDeleted() {
-        Assumptions.assumeTrue(isWindows(), "needs Windows PowerShell and a file system with ACLs");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows PowerShell and cmd.exe");
         Cases run = CasesRun.RESULT;
 
         assertThat(run.said().get("d.junction")).isEqualTo("NOT_REGULAR");
@@ -528,7 +525,7 @@ class WindowsUpdaterHandlesTest {
     @Test
     @DisplayName("a file with a second hard link is not deleted, and both names keep their content")
     void aFileWithAnotherLinkIsNotDeleted() {
-        Assumptions.assumeTrue(isWindows(), "needs Windows PowerShell and a file system with ACLs");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows PowerShell and cmd.exe");
         Cases run = CasesRun.RESULT;
 
         assertThat(run.said().get("e.hardlink")).isEqualTo("NOT_REGULAR");
@@ -539,7 +536,7 @@ class WindowsUpdaterHandlesTest {
     @Test
     @DisplayName("a copy above the size limit fails and writes nothing, a copy at the limit is byte for byte the file, a junction, a hard link and a missing file are refused, and an existing destination is never overwritten")
     void aCopyKeepsTheLimitAndTheChecks() {
-        Assumptions.assumeTrue(isWindows(), "needs Windows PowerShell and a file system with ACLs");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows PowerShell and cmd.exe");
         Cases run = CasesRun.RESULT;
 
         assertThat(run.said().get("f.over")).isEqualTo("TOO_LARGE");
@@ -560,7 +557,7 @@ class WindowsUpdaterHandlesTest {
     @Test
     @DisplayName("the status is a new file renamed over status.properties: the old status is replaced by the four lines (a line end and a backslash of the detail are escaped) and no temporary file is left")
     void theStatusIsWrittenAsANewFile() {
-        Assumptions.assumeTrue(isWindows(), "needs Windows PowerShell and a file system with ACLs");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows PowerShell and cmd.exe");
         Cases run = CasesRun.RESULT;
 
         assertThat(run.said().get("s1.write")).isEqualTo("WRITTEN");
@@ -576,7 +573,7 @@ class WindowsUpdaterHandlesTest {
     @Test
     @DisplayName("a status.properties that is a junction is left alone and nothing is written through it, and a new file never takes the place of an existing name, a junction of that name included")
     void aStatusThatIsALinkAndANewFileThatExists() {
-        Assumptions.assumeTrue(isWindows(), "needs Windows PowerShell and a file system with ACLs");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows PowerShell and cmd.exe");
         Cases run = CasesRun.RESULT;
 
         assertThat(run.said().get("s2.write")).isEqualTo("RETURNED");
@@ -632,12 +629,8 @@ class WindowsUpdaterHandlesTest {
             return Files.createDirectories(at(names));
         }
 
-        void junction(Path link, Path target) throws IOException, InterruptedException {
-            Process process = new ProcessBuilder("cmd", "/c", "mklink", "/J", link.toString(), target.toString())
-                    .redirectErrorStream(true).start();
-            String output = String.join("\n", process.inputReader(StandardCharsets.UTF_8).lines().toList());
-            assertThat(process.waitFor(60, TimeUnit.SECONDS)).as(output).isTrue();
-            assertThat(process.exitValue()).as(output).isZero();
+        void junction(Path link, Path target) throws IOException {
+            DirectoryLinks.createDirectoryLink(link, target);
             junctions.add(link);
         }
 

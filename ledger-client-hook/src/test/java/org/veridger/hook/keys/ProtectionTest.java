@@ -13,14 +13,14 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.files.FileProtection;
 import org.veridger.files.ProcessAccount;
 import org.veridger.hook.keys.HostKeyException.Reason;
+import org.veridger.testing.BroadAccess;
 
 /**
- * HK-035 (the choice of the protection): {@link Protection} is chosen by the attribute views of the file system, never by the
- * name of the operating system, and what the hook creates through it is owner-only. The POSIX and the ACL cases run where
- * the default file system has that view; the case of a file system with neither is the {@code Unprotected} record, which
- * sets and checks nothing.
+ * HK-035: {@link Protection} delegates directly to {@link FileProtection}, chosen by the attribute views of the file system
+ * rather than the operating system name, and maps any exposure to {@link Reason#TOO_OPEN}.
  */
 class ProtectionTest {
 
@@ -34,20 +34,20 @@ class ProtectionTest {
     @DisplayName("HK-035 the protection follows the attribute view of the file system: ACL entries, POSIX modes, or nothing")
     void chosenByTheView() throws IOException {
         Protection protection = Protection.of(FileSystems.getDefault(), USER);
-        if (has("acl")) {
-            assertThat(protection).isInstanceOf(Protection.Acl.class);
-        } else if (has("posix")) {
-            assertThat(protection).isInstanceOf(Protection.Posix.class);
+        if (has("posix")) {
+            assertThat(protection.delegate()).isInstanceOf(FileProtection.Posix.class);
+        } else if (has("acl")) {
+            assertThat(protection.delegate()).isInstanceOf(FileProtection.Acl.class);
         } else {
-            assertThat(protection).isInstanceOf(Protection.Unprotected.class);
+            assertThat(protection.delegate()).isInstanceOf(FileProtection.Unprotected.class);
         }
     }
 
     @Test
     @DisplayName("HK-035 a file system with ACLs needs the account name for the ACL entry: none given is OWNER_UNKNOWN")
     void aclNeedsTheAccount() {
-        Assumptions.assumeTrue(has("acl"), "NOT_RUN: the default file system has no ACL attribute view");
-        for (String none : new String[] {null, "", "  "}) {
+        Assumptions.assumeTrue(has("acl") && !has("posix"), "NOT_RUN: the default file system is not ACL-only");
+        for (String none : new String[] { null, "", "  " }) {
             assertThatThrownBy(() -> Protection.of(FileSystems.getDefault(), none)).isInstanceOfSatisfying(
                     HostKeyException.class, refused -> assertThat(refused.reason()).isEqualTo(Reason.OWNER_UNKNOWN));
         }
@@ -56,7 +56,7 @@ class ProtectionTest {
     @Test
     @DisplayName("HK-035 a file system with neither view sets nothing and judges nothing: the default protection of the user profile applies")
     void unprotectedSetsAndJudgesNothing(@TempDir Path folder) throws IOException {
-        Protection unprotected = new Protection.Unprotected();
+        Protection unprotected = new Protection(new FileProtection.Unprotected());
         assertThat(unprotected.folderAttributes()).isEmpty();
         assertThat(unprotected.fileAttributes()).isEmpty();
         unprotected.requireOwnerOnly(folder);
@@ -76,11 +76,11 @@ class ProtectionTest {
         protection.requireOwnerOnly(file);
 
         Path open = Files.createDirectory(temp.resolve("open"));
-        org.veridger.testing.BroadAccess.open(open);
+        BroadAccess.open(open);
         assertThatThrownBy(() -> protection.requireOwnerOnly(open)).isInstanceOfSatisfying(HostKeyException.class,
                 refused -> assertThat(refused.reason()).isEqualTo(Reason.TOO_OPEN));
         // what the hook has just created is made owner-only again (ACL: replaced) or refused (POSIX modes are never repaired)
-        if (protection instanceof Protection.Acl) {
+        if (protection.delegate() instanceof FileProtection.Acl) {
             protection.settle(open);
             protection.requireOwnerOnly(open);
         } else {

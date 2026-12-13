@@ -44,7 +44,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.veridger.files.FileKind;
+import org.veridger.testing.HostShells;
 import org.veridger.files.FileProtection;
 import org.veridger.files.ProcessAccount;
 import org.veridger.hookclient.AddressFile;
@@ -243,9 +243,9 @@ class ResidentProgramTest {
     }
 
     private static List<String> enclosingCommand(List<String> targetCommand) {
-        if (FileKind.of(FileSystems.getDefault()) == FileKind.ACL) {
+        if (HostShells.findPowerShellExe().isPresent()) {
             // PowerShell wraps the client in a native command invocation with inheritable stdout/stderr pipe handles, matching
-            // real host execution on ACL hosts without Git Bash.
+            // real host execution when Windows PowerShell is available.
             String invocation = targetCommand.stream()
                     .map(arg -> "'" + arg.replace("'", "''") + "'")
                     .collect(Collectors.joining(" "));

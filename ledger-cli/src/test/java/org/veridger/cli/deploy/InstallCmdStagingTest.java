@@ -82,8 +82,7 @@ class InstallCmdStagingTest {
     }
 
     private static void requireWindows(Path tmp) {
-        var views = tmp.getFileSystem().supportedFileAttributeViews();
-        Assumptions.assumeTrue(views.contains("acl") && !views.contains("posix"), "needs the cmd.exe of Windows");
+        Assumptions.assumeTrue(org.veridger.testing.HostShells.hasCmdAndPowerShell(), "needs the cmd.exe of Windows");
     }
 
     /** The lines that set up the script: its accounts (the owner of the copies is the one of the test) and its system folder. */
