@@ -32,7 +32,7 @@
         th:attr="aria-label=#{grants.filter.label}">
     <div class="grants-search filter-field">
       <label for="session-search" th:text="#{grants.filter.session}">Session ID or alias</label>
-      <input id="session-search" name="q" type="search" autocomplete="off" th:value="${filter.q()}">
+      <input id="session-search" name="q" type="search" enterkeyhint="search" autocomplete="off" th:value="${filter.q()}">
     </div>
     <details class="grants-filter-fold" data-grants-filter-fold>
       <summary class="button secondary btn-sm grants-filter-toggle"
@@ -132,7 +132,7 @@
               <th scope="col" class="col-optional" th:text="#{grants.filter.host}">Host</th>
               <th scope="col" class="num" th:text="#{grants.col.projects}">Projects</th>
               <th scope="col" class="col-optional" th:text="#{grants.col.verify}">Verify</th>
-              <th scope="col" th:text="#{grants.col.expiry}">Earliest expiry</th>
+              <th scope="col" class="col-expiry" th:text="#{grants.col.expiry}">Earliest expiry</th>
               <th scope="col" class="col-optional col-recent" th:text="#{grants.col.lastUsed}">Last used</th>
             </tr>
           </thead>
@@ -152,7 +152,7 @@
                 <span th:if="${row.card().verify()}" class="scope-pill scope-pill-sensitive" th:text="#{grants.verify.yes}">Yes</span>
                 <span th:unless="${row.card().verify()}" class="muted" th:text="#{grants.verify.no}">No</span>
               </td>
-              <td>
+              <td class="col-expiry">
                 <th:block th:if="${row.earliestExpiry() != null}"><time th:replace="~{fragments :: time(${row.earliestExpiry()})}"></time></th:block>
                 <span th:if="${row.earliestExpiry() == null}" class="muted" th:text="#{grants.never}">never</span>
               </td>
@@ -232,7 +232,8 @@
                   th:text="#{grants.session.addProject}">+ Project</button>
         </div>
         <p th:if="${#lists.isEmpty(card.projects())}" class="muted" th:text="#{grants.session.noProjects}">No project permissions yet.</p>
-        <div th:if="${!#lists.isEmpty(card.projects())}" class="table-wrap matrix-wrap" role="region" tabindex="0"
+        <p th:if="${!#lists.isEmpty(card.projects())}" class="matrix-scroll-hint" th:text="#{table.matrixScrollHint}">Scroll horizontally to inspect all columns.</p>
+        <div th:if="${!#lists.isEmpty(card.projects())}" class="table-wrap table-wrap--matrix" role="region" tabindex="0"
              aria-labelledby="session-projects-title">
           <table class="grant-matrix">
             <caption class="sr-only" th:text="#{grants.matrix.caption(${label})}">Permissions of the session by project</caption>

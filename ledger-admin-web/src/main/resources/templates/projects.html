@@ -23,7 +23,7 @@
           <circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path>
         </svg>
         <label for="project-search" class="sr-only" th:text="#{projects.search.label}">Search projects</label>
-        <input id="project-search" type="search" autocomplete="off"
+        <input id="project-search" type="search" enterkeyhint="search" autocomplete="off"
                data-table-search="project-rows"
                th:placeholder="#{projects.search.placeholder}"
                placeholder="Search by project ID, name, or description...">
@@ -45,35 +45,39 @@
 
   <div th:if="${!#lists.isEmpty(projects)}" class="table-wrap" data-table-wrap="project-rows"
        role="region" tabindex="0" th:attr="aria-label=#{projects.title}">
-    <table class="projects-table">
+    <table class="projects-table adaptive-table" role="table">
       <caption class="sr-only" th:text="#{projects.title}">Projects</caption>
-      <thead>
-        <tr>
-          <th scope="col" th:text="#{col.id}">ID</th>
-          <th scope="col" th:text="#{projects.name}">Project name</th>
-          <th scope="col" th:text="#{projects.status}">Usage status</th>
-          <th scope="col" th:text="#{projects.verifyColumn}">Verification</th>
-          <th scope="col" th:text="#{projects.description}">Project description</th>
-          <th scope="col" th:text="#{projects.actions}">Actions</th>
+      <thead role="rowgroup">
+        <tr role="row">
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{projects.name}">Project name</th>
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{projects.status}">Usage status</th>
+          <th scope="col" role="columnheader" class="col-p2" th:text="#{projects.verifyColumn}">Verification</th>
+          <th scope="col" role="columnheader" class="col-p3" th:text="#{projects.description}">Project description</th>
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{projects.actions}">Actions</th>
         </tr>
       </thead>
-      <tbody id="project-rows">
-        <tr th:each="p : ${projects}" data-search-item
+      <tbody id="project-rows" role="rowgroup">
+        <tr th:each="p : ${projects}" data-search-item role="row"
             th:classappend="${!p.active()} ? 'project-row-inactive'"
             th:attr="data-search-text=${p.id() + ' ' + p.displayName() + ' ' + p.code() + ' ' + p.title()},data-project-active=${p.active()}">
-          <td class="code" th:text="${p.id()}">p1</td>
-          <td>
-            <a class="project-name-link" th:href="@{/(project=${p.id()})}" th:text="${p.displayName()}">P1</a>
-            <div class="pill-list" th:if="${p.testsEnabled() or !p.attributes().isEmpty()}">
-              <span th:each="def : ${attributeHeaders}" th:if="${p.attributes().containsKey(def.name())}" class="project-attr"
-                    th:attr="data-attr=${def.name()}">
-                <span class="muted" th:text="${(#locale.language == 'ko' ? def.nameKo() : def.nameEn()) + ':'}">Kind:</span>
-                <span th:text="${#strings.listJoin(p.attributes().get(def.name()), ', ')}">software</span>
-              </span>
-              <span th:if="${p.testsEnabled()}" class="badge badge-PASS" th:text="${p.testGate()} ? #{projects.tests.gate} : #{projects.tests.on}">Tests</span>
-            </div>
+          <td class="code col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><span th:text="${p.id()}">p1</span></td>
+          <td class="col-p1" role="cell">
+            <span class="cell-label" th:text="#{projects.name}">Project name</span>
+            <span>
+              <a class="project-name-link" th:href="@{/(project=${p.id()})}" th:text="${p.displayName()}">P1</a>
+              <div class="pill-list" th:if="${p.testsEnabled() or !p.attributes().isEmpty()}">
+                <span th:each="def : ${attributeHeaders}" th:if="${p.attributes().containsKey(def.name())}" class="project-attr"
+                      th:attr="data-attr=${def.name()}">
+                  <span class="muted" th:text="${(#locale.language == 'ko' ? def.nameKo() : def.nameEn()) + ':'}">Kind:</span>
+                  <span th:text="${#strings.listJoin(p.attributes().get(def.name()), ', ')}">software</span>
+                </span>
+                <span th:if="${p.testsEnabled()}" class="badge badge-PASS" th:text="${p.testGate()} ? #{projects.tests.gate} : #{projects.tests.on}">Tests</span>
+              </div>
+            </span>
           </td>
-          <td class="project-status-cell">
+          <td class="project-status-cell col-p1" role="cell">
+            <span class="cell-label" th:text="#{projects.status}">Usage status</span>
             <form method="post" th:action="@{/projects/active}" class="project-active-form">
               <input type="hidden" name="id" th:value="${p.id()}">
               <input type="hidden" name="version" th:value="${p.version()}">
@@ -88,7 +92,8 @@
               </button>
             </form>
           </td>
-          <td class="project-verify-cell">
+          <td class="project-verify-cell col-p2" role="cell">
+            <span class="cell-label" th:text="#{projects.verifyColumn}">Verification</span>
             <form method="post" th:action="@{/projects/verification}" class="project-active-form project-verify-form"
                   th:with="required=${!verificationOff.contains(p.id())}">
               <input type="hidden" name="id" th:value="${p.id()}">
@@ -103,8 +108,9 @@
               </button>
             </form>
           </td>
-          <td class="project-description" th:text="${p.title()}">Title</td>
-          <td class="cell-actions">
+          <td class="project-description col-p3" role="cell"><span class="cell-label" th:text="#{projects.description}">Project description</span><span th:text="${p.title()}">Title</span></td>
+          <td class="cell-actions col-p1" role="cell">
+            <span class="cell-label" th:text="#{projects.actions}">Actions</span>
             <div class="project-actions">
               <button type="button" class="secondary btn-sm" data-modal-open="modal-project-edit"
                       th:attr="data-project=${p.id()},data-name=${p.displayName()},data-description=${p.title()},data-active=${p.active()},data-version=${p.version()},data-attrs=${projectAttrJson.get(p.id())}"

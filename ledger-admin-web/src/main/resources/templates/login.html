@@ -43,7 +43,7 @@
         <form method="post" th:action="@{/login/ott}" class="form-wide">
           <div class="form-field">
             <label for="code" th:text="#{login.code}">One-time code</label>
-            <input id="code" name="token" type="text" autocomplete="off" spellcheck="false" required>
+            <input id="code" name="token" type="text" autocomplete="one-time-code" enterkeyhint="go" spellcheck="false" required>
           </div>
           <button type="submit" class="secondary btn-full" th:text="#{login.code.submit}">Continue</button>
         </form>

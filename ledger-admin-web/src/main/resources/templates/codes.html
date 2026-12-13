@@ -23,7 +23,7 @@
           <circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path>
         </svg>
         <label for="code-search" class="sr-only" th:text="#{codes.search.label}">Search common codes</label>
-        <input id="code-search" type="search" autocomplete="off"
+        <input id="code-search" type="search" enterkeyhint="search" autocomplete="off"
                th:placeholder="#{codes.search.placeholder}"
                placeholder="Search by code, name (ko/en), or group...">
       </div>
@@ -44,43 +44,50 @@
   </div>
 
   <div th:if="${!#lists.isEmpty(codes)}" class="table-wrap" id="codes-table-wrap">
-    <table>
+    <table class="adaptive-table" role="table">
       <caption class="sr-only" th:text="#{codes.title}">Common codes</caption>
-      <thead>
-        <tr>
-          <th scope="col" th:text="#{codes.group}">Group</th>
-          <th scope="col" th:text="#{codes.code}">Code</th>
-          <th scope="col" th:text="#{codes.nameKo}">Name (ko)</th>
-          <th scope="col" th:text="#{codes.nameEn}">Name (en)</th>
-          <th scope="col" th:text="#{codes.sort}">Order</th>
-          <th scope="col" th:text="#{common.state}">State</th>
-          <th scope="col" th:text="#{codes.direction}">Direction</th>
-          <th scope="col" th:text="#{codes.attributes}">Attributes</th>
-          <th scope="col" th:text="#{common.actions}">Actions</th>
+      <thead role="rowgroup">
+        <tr role="row">
+          <th scope="col" role="columnheader" class="col-p2" th:text="#{codes.group}">Group</th>
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{codes.code}">Code</th>
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{codes.nameKo}">Name (ko)</th>
+          <th scope="col" role="columnheader" class="col-p2" th:text="#{codes.nameEn}">Name (en)</th>
+          <th scope="col" role="columnheader" class="col-p3" th:text="#{codes.sort}">Order</th>
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{common.state}">State</th>
+          <th scope="col" role="columnheader" class="col-p3" th:text="#{codes.direction}">Direction</th>
+          <th scope="col" role="columnheader" class="col-p3" th:text="#{codes.attributes}">Attributes</th>
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{common.actions}">Actions</th>
         </tr>
       </thead>
-      <tbody>
-        <tr th:each="c : ${codes}"
+      <tbody role="rowgroup">
+        <tr th:each="c : ${codes}" role="row"
             data-code-row
             th:with="groupLabel=${@labels.codeGroup(c.group())},displayName=${@labels.code(c)}"
             th:attr="data-code-group=${c.group()},data-code-state=${c.state()},data-search-text=${c.group() + ' ' + groupLabel + ' ' + c.code() + ' ' + c.nameKo() + ' ' + (c.nameEn() != null ? c.nameEn() : '')}">
-          <td class="cell-nowrap" th:attr="title=${c.group()}" th:text="${groupLabel}">Issue category</td>
-          <td class="cell-id" th:text="${c.code()}">ARC</td>
-          <td th:text="${c.nameKo()}">name</td>
-          <td th:text="${c.nameEn() != null} ? ${c.nameEn()} : #{common.noneValue}">name</td>
-          <td class="num" th:text="${c.sortOrder()}">1</td>
-          <td class="cell-nowrap"><span th:class="'badge badge-' + ${c.state()}" th:text="${@labels.codeState(c.state())}">Active</span></td>
-          <td th:if="${c.group() == 'RELATION_KIND'}" th:text="#{'codes.direction.' + ${c.direction().token()}}">no direction</td>
-          <td th:unless="${c.group() == 'RELATION_KIND'}" class="muted" th:text="#{common.noneValue}">—</td>
-          <td class="cell-attributes"><div class="pill-list">
-            <th:block th:each="f : ${attributeSlots}"
-                      th:with="v=${c.attributes().get(f.column())},meaning=${f.byGroup().get(c.group())}">
-              <span th:if="${v != null}" class="stat-pill"
-                    th:text="${(meaning == null ? f.column() : (#locale.language == 'ko' ? meaning.nameKo() : meaning.nameEn())) + ': ' + v}">test cases: Y</span>
-            </th:block>
-            <span th:if="${#maps.isEmpty(c.attributes())}" class="muted" th:text="#{common.noneValue}">—</span>
-          </div></td>
-          <td class="cell-actions">
+          <td class="cell-nowrap col-p2" role="cell" th:attr="title=${c.group()}"><span class="cell-label" th:text="#{codes.group}">Group</span><span th:text="${groupLabel}">Issue category</span></td>
+          <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{codes.code}">Code</span><span th:text="${c.code()}">ARC</span></td>
+          <td class="col-p1" role="cell"><span class="cell-label" th:text="#{codes.nameKo}">Name (ko)</span><span th:text="${c.nameKo()}">name</span></td>
+          <td class="col-p2" role="cell"><span class="cell-label" th:text="#{codes.nameEn}">Name (en)</span><span th:text="${c.nameEn() != null} ? ${c.nameEn()} : #{common.noneValue}">name</span></td>
+          <td class="num col-p3" role="cell"><span class="cell-label" th:text="#{codes.sort}">Order</span><span th:text="${c.sortOrder()}">1</span></td>
+          <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span th:class="'badge badge-' + ${c.state()}" th:text="${@labels.codeState(c.state())}">Active</span></td>
+          <td class="col-p3" role="cell">
+            <span class="cell-label" th:text="#{codes.direction}">Direction</span>
+            <span th:if="${c.group() == 'RELATION_KIND'}" th:text="#{'codes.direction.' + ${c.direction().token()}}">no direction</span>
+            <span th:unless="${c.group() == 'RELATION_KIND'}" class="muted" th:text="#{common.noneValue}">—</span>
+          </td>
+          <td class="cell-attributes col-p3" role="cell">
+            <span class="cell-label" th:text="#{codes.attributes}">Attributes</span>
+            <div class="pill-list">
+              <th:block th:each="f : ${attributeSlots}"
+                        th:with="v=${c.attributes().get(f.column())},meaning=${f.byGroup().get(c.group())}">
+                <span th:if="${v != null}" class="stat-pill"
+                      th:text="${(meaning == null ? f.column() : (#locale.language == 'ko' ? meaning.nameKo() : meaning.nameEn())) + ': ' + v}">test cases: Y</span>
+              </th:block>
+              <span th:if="${#maps.isEmpty(c.attributes())}" class="muted" th:text="#{common.noneValue}">—</span>
+            </div>
+          </td>
+          <td class="cell-actions col-p1" role="cell">
+            <span class="cell-label" th:text="#{common.actions}">Actions</span>
             <div class="action-btn-group">
               <button type="button" class="secondary btn-sm"
                       data-modal-open="modal-code-editor"
@@ -164,7 +171,7 @@
           </div>
           <div class="form-field">
             <label for="sortOrder" th:text="#{codes.sort}">Order</label>
-            <input id="sortOrder" name="sortOrder" type="number" min="0" max="100000" th:value="${codeForm != null} ? ${codeForm.sortOrder()}">
+            <input id="sortOrder" name="sortOrder" type="number" inputmode="numeric" min="0" max="100000" th:value="${codeForm != null} ? ${codeForm.sortOrder()}">
           </div>
           <div class="form-field">
             <label for="state" th:text="#{common.state}">State</label>
