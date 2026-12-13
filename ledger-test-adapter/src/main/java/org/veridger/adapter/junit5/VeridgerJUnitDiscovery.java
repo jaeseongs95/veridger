@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.adapter.junit5;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.junit.platform.engine.DiscoverySelector;
+import org.junit.platform.engine.discovery.DiscoverySelectors;
+import org.junit.platform.engine.support.descriptor.MethodSource;
+import org.junit.platform.launcher.Launcher;
+import org.junit.platform.launcher.LauncherDiscoveryRequest;
+import org.junit.platform.launcher.TestIdentifier;
+import org.junit.platform.launcher.TestPlan;
+import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
+import org.junit.platform.launcher.core.LauncherFactory;
+
+/**
+ * Discovers JUnit Platform tests without executing them and writes a Veridger test manifest v1 ({@code kind="case"})
+ * NDJSON file. Marks source-disabled tests ({@code @Disabled}, {@code @Ignore}) with {@code "disabled":true} and makes
+ * zero network calls.
+ */
+public final class VeridgerJUnitDiscovery {
+
+    public static final String DEFAULT_TOOL_NAME = "veridger-junit5-discovery";
+
+    private VeridgerJUnitDiscovery() {
+    }
+
+    /**
+     * CLI entry point:
+     * {@code --out=<file> [--root=<dir>] [--framework=<name>] [--tool=<name>] [--tool-version=<ver>]
+     * [--source-roots=<dir1,dir2>] [--select-package=<pkg>...] [--select-class=<fqcn>...] [--classpath-root=<path>...]}.
+     */
+    public static void main(String[] args) throws IOException {
+        run(args);
+    }
+
+    /** Executes discovery from CLI arguments and returns the number of discovered cases written. */
+    public static int run(String[] args) throws IOException {
+        String out = null;
+        Path projectRoot = Path.of("").toAbsolutePath().normalize();
+        String framework = VeridgerTestExecutionListener.DEFAULT_FRAMEWORK;
+        String tool = DEFAULT_TOOL_NAME;
+        String toolVersion = ManifestFormat.DEFAULT_TOOL_VERSION;
+        List<String> sourceRoots = null;
+        List<String> packages = new ArrayList<>();
+        List<String> classes = new ArrayList<>();
+        List<Path> classpathRoots = new ArrayList<>();
+
+        for (String arg : args) {
+            if (arg.startsWith("--out=")) {
+                out = arg.substring("--out=".length());
+            } else if (arg.startsWith("--root=")) {
+                projectRoot = Path.of(arg.substring("--root=".length())).toAbsolutePath().normalize();
+            } else if (arg.startsWith("--framework=")) {
+                framework = arg.substring("--framework=".length());
+            } else if (arg.startsWith("--tool=")) {
+                tool = arg.substring("--tool=".length());
+            } else if (arg.startsWith("--tool-version=")) {
+                toolVersion = arg.substring("--tool-version=".length());
+            } else if (arg.startsWith("--source-roots=")) {
+                sourceRoots = JUnitKeyBuilder.parseSourceRoots(arg.substring("--source-roots=".length()));
+            } else if (arg.startsWith("--select-package=")) {
+                packages.add(arg.substring("--select-package=".length()));
+            } else if (arg.startsWith("--select-class=")) {
+                classes.add(arg.substring("--select-class=".length()));
+            } else if (arg.startsWith("--classpath-root=")) {
+                classpathRoots.add(Path.of(arg.substring("--classpath-root=".length())).toAbsolutePath().normalize());
+            } else {
+                throw new IllegalArgumentException("unknown option: " + arg);
+            }
+        }
+        if (out == null || out.isBlank()) {
+            throw new IllegalArgumentException("--out=<file> is required");
+        }
+
+        List<DiscoverySelector> selectors = buildSelectors(packages, classes, classpathRoots);
+        LauncherDiscoveryRequest request = LauncherDiscoveryRequestBuilder.request()
+                .selectors(selectors)
+                .build();
+        List<ManifestFormat.CaseEntry> cases = discover(request, projectRoot, framework, sourceRoots);
+        writeManifest(out, tool, toolVersion, cases);
+        return cases.size();
+    }
+
+    /** Discovers test cases for {@code request} without executing any test. */
+    public static List<ManifestFormat.CaseEntry> discover(LauncherDiscoveryRequest request, Path projectRoot,
+            String framework, List<String> sourceRoots) {
+        Launcher launcher = LauncherFactory.create();
+        TestPlan plan = launcher.discover(request);
+        JUnitKeyBuilder keyBuilder = new JUnitKeyBuilder(projectRoot, sourceRoots);
+        String safeFramework = ManifestFormat.sanitizeFramework(
+                framework == null || framework.isBlank() ? VeridgerTestExecutionListener.DEFAULT_FRAMEWORK : framework);
+
+        Map<String, ManifestFormat.CaseEntry> byKey = new LinkedHashMap<>();
+        for (TestIdentifier root : plan.getRoots()) {
+            for (TestIdentifier id : plan.getDescendants(root)) {
+                if (id.isTest()) {
+                    addCase(byKey, id, plan, keyBuilder, safeFramework);
+                } else if (id.isContainer() && hasMethodSource(id) && hasNoTestDescendants(plan, id)) {
+                    addCase(byKey, id, plan, keyBuilder, safeFramework);
+                }
+            }
+        }
+        return Collections.unmodifiableList(new ArrayList<>(byKey.values()));
+    }
+
+    /** Writes discovered cases as a Veridger test manifest v1 NDJSON file atomically. */
+    public static Path writeManifest(String outputPath, String tool, String toolVersion,
+            List<ManifestFormat.CaseEntry> cases) throws IOException {
+        List<String> lines = new ArrayList<>(cases.size() + 1);
+        lines.add(ManifestFormat.formatHeader(tool, toolVersion));
+        for (ManifestFormat.CaseEntry entry : cases) {
+            lines.add(ManifestFormat.formatCase(entry));
+        }
+        return SafeFileWriter.writeLinesAtomically(outputPath, lines);
+    }
+
+    private static void addCase(Map<String, ManifestFormat.CaseEntry> byKey, TestIdentifier id, TestPlan plan,
+            JUnitKeyBuilder keyBuilder, String framework) {
+        String key = keyBuilder.keyOf(id);
+        boolean disabled = keyBuilder.isDisabledInSource(id, plan);
+        ManifestFormat.CaseEntry existing = byKey.get(key);
+        if (existing == null) {
+            byKey.put(key, new ManifestFormat.CaseEntry(
+                    key,
+                    framework,
+                    keyBuilder.nameOf(id),
+                    keyBuilder.pathOf(id),
+                    keyBuilder.tagsOf(id, plan),
+                    disabled));
+        }
+    }
+
+    private static boolean hasMethodSource(TestIdentifier identifier) {
+        return identifier.getSource().isPresent() && identifier.getSource().get() instanceof MethodSource;
+    }
+
+    private static boolean hasNoTestDescendants(TestPlan plan, TestIdentifier container) {
+        return plan.getDescendants(container).stream().noneMatch(TestIdentifier::isTest);
+    }
+
+    private static List<DiscoverySelector> buildSelectors(List<String> packages, List<String> classes,
+            List<Path> classpathRoots) {
+        List<DiscoverySelector> selectors = new ArrayList<>();
+        for (String pkg : packages) {
+            selectors.add(DiscoverySelectors.selectPackage(pkg));
+        }
+        for (String cls : classes) {
+            selectors.add(DiscoverySelectors.selectClass(cls));
+        }
+        if (!classpathRoots.isEmpty()) {
+            Set<Path> roots = new LinkedHashSet<>(classpathRoots);
+            selectors.addAll(DiscoverySelectors.selectClasspathRoots(roots));
+        }
+        if (selectors.isEmpty()) {
+            Set<Path> dirs = defaultClasspathDirectories();
+            selectors.addAll(DiscoverySelectors.selectClasspathRoots(dirs));
+        }
+        return selectors;
+    }
+
+    private static Set<Path> defaultClasspathDirectories() {
+        String cp = System.getProperty("java.class.path", "");
+        Set<Path> dirs = new LinkedHashSet<>();
+        for (String entry : cp.split(File.pathSeparator)) {
+            Path p = Path.of(entry).toAbsolutePath().normalize();
+            if (Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS)) {
+                dirs.add(p);
+            }
+        }
+        return dirs;
+    }
+}

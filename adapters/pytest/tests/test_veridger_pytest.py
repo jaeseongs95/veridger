@@ -1,0 +1,294 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Unit and integration tests for the Veridger file-only pytest adapter."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+ADAPTER_DIR = Path(__file__).resolve().parent.parent
+if str(ADAPTER_DIR) not in sys.path:
+    sys.path.insert(0, str(ADAPTER_DIR))
+
+import veridger_pytest as vp
+
+
+def _read_ndjson(path: Path) -> list[dict]:
+    text = path.read_text(encoding="utf-8")
+    assert text.endswith("\n")
+    assert "\r\n" not in text
+    return [json.loads(line) for line in text.splitlines() if line.strip()]
+
+
+def test_key_normalization_ledger_id_hygiene_and_sanitization() -> None:
+    assert vp.normalize_key("  cafe\u0301.test  ") == "caf\u00e9.test"
+    assert vp.nodeid_to_key("pkg/test_cart.py::TestCart::test_add[1-2]") == "pkg.test_cart.TestCart.test_add[1-2]"
+    assert vp.nodeid_to_key("pkg/test_cart.py::test_simple") == "pkg.test_cart.test_simple"
+
+    assert len(vp.normalize_key("a" * 512)) == 512
+    with pytest.raises(ValueError):
+        vp.normalize_key("a" * 513)
+    with pytest.raises(ValueError):
+        vp.normalize_key("\u00e9" * 257)
+    with pytest.raises(ValueError):
+        vp.normalize_key("   ")
+    with pytest.raises(ValueError):
+        vp.normalize_key("bad\u202ebidi")
+    with pytest.raises(ValueError):
+        vp.normalize_key("pkg.test_cart.ACME-T-0001")
+    with pytest.raises(ValueError):
+        vp.normalize_key("pkg.test_cart.test_case[ACME-T-0001]")
+
+    assert vp.mask_ledger_ids("failed on ACME-I-0007 and STUDIO-ADR-0002") == "failed on [id] and [id]"
+    assert (
+        vp.sanitize_message("\n\x1b[31mAssertionError: bad value ACME-I-0009\x1b[0m\ntraceback line")
+        == "AssertionError: bad value [id]"
+    )
+    assert len(vp.sanitize_message("x" * 2500) or "") == 2000
+    assert vp.normalize_tags(["slow", "api", "slow", "  "]) == ["api", "slow"]
+    with pytest.raises(ValueError):
+        vp.normalize_tags(["a,b"])
+    with pytest.raises(ValueError):
+        vp.normalize_tags(["ACME-T-0005"])
+
+
+def test_safe_atomic_writer_rejects_unc_reserved_names_and_links(tmp_path: Path) -> None:
+    for bad in [
+        "",
+        "\\\\host\\share\\out.ndjson",
+        "\\/host/share/out.ndjson",
+        "/\\host/share/out.ndjson",
+        "//host/share/out.ndjson",
+        "\\\\?\\C:\\out.ndjson",
+        "C:relative.ndjson",
+        str(tmp_path / "NUL"),
+        str(tmp_path / "COM1.ndjson"),
+    ]:
+        with pytest.raises(OSError):
+            vp.validate_output_path(bad)
+
+    real_dir = tmp_path / "real"
+    real_dir.mkdir()
+    link_dir = tmp_path / "linked"
+    if os.name == "nt":
+        proc = subprocess.run(
+            ["cmd.exe", "/c", "mklink", "/J", str(link_dir), str(real_dir)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+    else:
+        os.symlink(real_dir, link_dir)
+
+    with pytest.raises(OSError):
+        vp.write_ndjson_atomically(str(link_dir / "escaped.ndjson"), [vp.format_header_line()])
+    assert not (real_dir / "escaped.ndjson").exists()
+
+
+def test_rerun_folding_and_failure_precedence(tmp_path: Path) -> None:
+    manifest_out = tmp_path / "manifest.ndjson"
+    results_out = tmp_path / "results.ndjson"
+    plugin = vp.VeridgerPytestPlugin(
+        manifest_out=str(manifest_out),
+        results_out=str(results_out),
+        project_root=tmp_path,
+    )
+
+    plugin.pytest_runtest_logreport(
+        SimpleNamespace(
+            nodeid="pkg/test_flaky.py::test_retries",
+            when="call",
+            outcome="rerun",
+            duration=0.05,
+            longreprtext="E   AssertionError: attempt 1 failed for ACME-I-0010\nfull trace",
+        )
+    )
+    plugin.pytest_runtest_logreport(
+        SimpleNamespace(nodeid="pkg/test_flaky.py::test_retries", when="setup", outcome="passed", duration=0.01)
+    )
+    plugin.pytest_runtest_logreport(
+        SimpleNamespace(nodeid="pkg/test_flaky.py::test_retries", when="call", outcome="passed", duration=0.02)
+    )
+    plugin.pytest_runtest_logreport(
+        SimpleNamespace(nodeid="pkg/test_flaky.py::test_retries", when="teardown", outcome="passed", duration=0.01)
+    )
+
+    plugin.pytest_runtest_logreport(
+        SimpleNamespace(
+            nodeid="pkg/test_flaky.py::test_always_fails",
+            when="call",
+            outcome="rerun",
+            duration=0.01,
+            longreprtext="E   AssertionError: try 1",
+        )
+    )
+    plugin.pytest_runtest_logreport(
+        SimpleNamespace(
+            nodeid="pkg/test_flaky.py::test_always_fails",
+            when="call",
+            outcome="failed",
+            duration=0.02,
+            longreprtext="E   AssertionError: try 2",
+        )
+    )
+    plugin.pytest_runtest_logreport(
+        SimpleNamespace(nodeid="pkg/test_flaky.py::test_always_fails", when="teardown", outcome="passed", duration=0.0)
+    )
+
+    session = SimpleNamespace(config=SimpleNamespace(option=SimpleNamespace(collectonly=False)))
+    plugin.pytest_sessionfinish(session, 1)
+
+    rows = _read_ndjson(results_out)
+    by_key = {r["key"]: r for r in rows[1:]}
+    assert by_key["pkg.test_flaky.test_retries"] == {
+        "format_version": 1,
+        "kind": "result",
+        "key": "pkg.test_flaky.test_retries",
+        "outcome": "PASS",
+        "flaky": True,
+        "attempts": 2,
+        "duration_ms": 90,
+        "message": "AssertionError: attempt 1 failed for [id]",
+    }
+    assert by_key["pkg.test_flaky.test_always_fails"]["outcome"] == "FAIL"
+    assert "flaky" not in by_key["pkg.test_flaky.test_always_fails"]
+    assert by_key["pkg.test_flaky.test_always_fails"]["attempts"] == 2
+
+
+def test_real_pytest_collect_only_and_execution(tmp_path: Path) -> None:
+    suite_dir = tmp_path / "pkg"
+    suite_dir.mkdir()
+    marker_file = tmp_path / "ran.txt"
+    (suite_dir / "test_sample.py").write_text(
+        "\n".join(
+            [
+                "import pytest",
+                "from pathlib import Path",
+                "",
+                "@pytest.fixture",
+                "def broken_fixture():",
+                "    raise RuntimeError('setup boom')",
+                "",
+                "@pytest.mark.smoke",
+                "def test_pass():",
+                f"    Path({str(marker_file)!r}).write_text('ran', encoding='utf-8')",
+                "    assert 1 + 1 == 2",
+                "",
+                "def test_fail():",
+                "    assert 1 == 2, 'mismatch ACME-I-0044'",
+                "",
+                "def test_setup_error(broken_fixture):",
+                "    assert True",
+                "",
+                "@pytest.mark.skip(reason='disabled in source')",
+                "def test_disabled():",
+                "    assert False",
+                "",
+                "@pytest.mark.skipif(True, reason='static skipif')",
+                "def test_static_skipif():",
+                "    assert False",
+                "",
+                "def test_runtime_skip():",
+                "    pytest.skip('missing env')",
+                "",
+                "@pytest.mark.parametrize('val', [1, 2])",
+                "def test_param(val):",
+                "    assert val > 0",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    env = os.environ.copy()
+    existing_pp = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = str(ADAPTER_DIR) if not existing_pp else f"{ADAPTER_DIR}{os.pathsep}{existing_pp}"
+
+    collect_manifest = tmp_path / "collect-manifest.ndjson"
+    collect_results = tmp_path / "collect-results.ndjson"
+    collect_proc = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-m",
+            "pytest",
+            "-p",
+            "veridger_pytest",
+            "--collect-only",
+            f"--veridger-manifest={collect_manifest}",
+            f"--veridger-results={collect_results}",
+            f"--veridger-project-root={tmp_path}",
+            "-o",
+            "markers=smoke: smoke tests",
+            str(suite_dir),
+        ],
+        cwd=str(tmp_path),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert collect_proc.returncode == 0, collect_proc.stdout + collect_proc.stderr
+    assert not marker_file.exists(), "--collect-only must not execute tests"
+    assert collect_manifest.is_file()
+    assert not collect_results.exists(), "--collect-only must not emit results file"
+
+    collected = _read_ndjson(collect_manifest)
+    assert collected[0]["format_version"] == 1
+    assert collected[0]["kind"] == "header"
+    assert collected[0]["tool"] == "veridger-pytest-plugin"
+    c_by_key = {row["key"]: row for row in collected[1:]}
+    assert c_by_key["pkg.test_sample.test_pass"]["tags"] == ["smoke"]
+    assert c_by_key["pkg.test_sample.test_pass"]["path"] == "pkg/test_sample.py"
+    assert "disabled" not in c_by_key["pkg.test_sample.test_pass"]
+    assert c_by_key["pkg.test_sample.test_disabled"]["disabled"] is True
+    assert c_by_key["pkg.test_sample.test_static_skipif"]["disabled"] is True
+    assert "disabled" not in c_by_key["pkg.test_sample.test_runtime_skip"]
+    assert "pkg.test_sample.test_param[1]" in c_by_key
+    assert "pkg.test_sample.test_param[2]" in c_by_key
+
+    run_manifest = tmp_path / "run-manifest.ndjson"
+    run_results = tmp_path / "run-results.ndjson"
+    run_proc = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-m",
+            "pytest",
+            "-p",
+            "veridger_pytest",
+            f"--veridger-manifest={run_manifest}",
+            f"--veridger-results={run_results}",
+            f"--veridger-project-root={tmp_path}",
+            "-o",
+            "markers=smoke: smoke tests",
+            str(suite_dir),
+        ],
+        cwd=str(tmp_path),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert run_proc.returncode == 1, run_proc.stdout + run_proc.stderr
+    assert marker_file.exists()
+    raw_results = run_results.read_text(encoding="utf-8")
+    assert "ACME-I-0044" not in raw_results
+    assert "project_id" not in raw_results
+
+    r_by_key = {row["key"]: row for row in _read_ndjson(run_results)[1:]}
+    assert r_by_key["pkg.test_sample.test_pass"]["outcome"] == "PASS"
+    assert r_by_key["pkg.test_sample.test_fail"]["outcome"] == "FAIL"
+    assert "[id]" in r_by_key["pkg.test_sample.test_fail"]["message"]
+    assert r_by_key["pkg.test_sample.test_setup_error"]["outcome"] == "ERROR"
+    assert r_by_key["pkg.test_sample.test_disabled"]["outcome"] == "SKIP"
+    assert r_by_key["pkg.test_sample.test_runtime_skip"]["outcome"] == "SKIP"
+    assert r_by_key["pkg.test_sample.test_param[1]"]["outcome"] == "PASS"
+    assert r_by_key["pkg.test_sample.test_param[2]"]["outcome"] == "PASS"

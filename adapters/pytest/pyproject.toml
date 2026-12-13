@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "veridger-pytest"
+version = "15.3.0"
+description = "File-only pytest plugin that writes Veridger test manifest v1 (NDJSON) and result files with zero network calls."
+license = "AGPL-3.0-or-later"
+requires-python = ">=3.10"
+dependencies = ["pytest>=7.0"]
+
+[project.entry-points.pytest11]
+veridger = "veridger_pytest"
+
+[tool.setuptools]
+py-modules = ["veridger_pytest"]

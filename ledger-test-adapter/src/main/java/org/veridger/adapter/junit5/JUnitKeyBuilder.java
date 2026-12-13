@@ -1,0 +1,302 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.adapter.junit5;
+
+import java.lang.annotation.Annotation;
+import java.lang.reflect.Method;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+import org.junit.platform.commons.PreconditionViolationException;
+import org.junit.platform.engine.TestSource;
+import org.junit.platform.engine.TestTag;
+import org.junit.platform.engine.UniqueId;
+import org.junit.platform.engine.support.descriptor.ClassSource;
+import org.junit.platform.engine.support.descriptor.FileSource;
+import org.junit.platform.engine.support.descriptor.MethodSource;
+import org.junit.platform.launcher.TestIdentifier;
+import org.junit.platform.launcher.TestPlan;
+
+/**
+ * Derives stable Veridger test case keys, display names, source paths, tags, and source-disabled markers from
+ * JUnit Platform {@link TestIdentifier} metadata without depending on engine-specific APIs at compile time.
+ */
+final class JUnitKeyBuilder {
+
+    private static final List<String> DEFAULT_SOURCE_ROOTS = List.of(
+            "src/test/java",
+            "src/test/kotlin",
+            "src/test/groovy",
+            "src/it/java",
+            "src/integrationTest/java");
+
+    private static final List<String> SOURCE_EXTENSIONS = List.of(".java", ".kt", ".groovy");
+
+    private static final List<String> DISABLED_ANNOTATIONS = List.of(
+            "org.junit.jupiter.api.Disabled",
+            "org.junit.Ignore");
+
+    private final Path projectRoot;
+    private final List<String> sourceRoots;
+
+    JUnitKeyBuilder(Path projectRoot, List<String> sourceRoots) {
+        this.projectRoot = projectRoot == null ? null : projectRoot.toAbsolutePath().normalize();
+        this.sourceRoots = sourceRoots == null || sourceRoots.isEmpty()
+                ? DEFAULT_SOURCE_ROOTS
+                : Collections.unmodifiableList(new ArrayList<>(sourceRoots));
+    }
+
+    /** Builds a deterministic Veridger test case key matching Gradle/Surefire JUnit naming conventions. */
+    String keyOf(TestIdentifier identifier) {
+        Optional<TestSource> maybeSource = identifier.getSource();
+        if (!maybeSource.isPresent()) {
+            return ManifestFormat.normalizeKey(identifier.getUniqueId());
+        }
+        TestSource source = maybeSource.get();
+        if (source instanceof MethodSource) {
+            return methodKey(identifier, (MethodSource) source);
+        }
+        if (source instanceof ClassSource) {
+            return classKey(identifier, (ClassSource) source);
+        }
+        if (source instanceof FileSource) {
+            return fileKey(identifier, (FileSource) source);
+        }
+        return ManifestFormat.normalizeKey(identifier.getUniqueId());
+    }
+
+    private String methodKey(TestIdentifier identifier, MethodSource ms) {
+        String base = ms.getClassName() + "." + ms.getMethodName()
+                + "(" + simpleParameterList(ms.getMethodParameterTypes()) + ")";
+        if (isRetryTemplateMethod(ms)) {
+            return ManifestFormat.normalizeKey(base);
+        }
+        return withInvocationSuffix(base, identifier);
+    }
+
+    private String classKey(TestIdentifier identifier, ClassSource cs) {
+        String cls = cs.getClassName();
+        String display = identifier.getDisplayName().strip();
+        String base = cls.equals(display) || display.startsWith(cls + " ") ? cls : cls + "." + display;
+        return withInvocationSuffix(base, identifier);
+    }
+
+    private String fileKey(TestIdentifier identifier, FileSource fs) {
+        String base = relativize(fs.getFile().toPath()) + "::" + identifier.getDisplayName().strip();
+        return withInvocationSuffix(base, identifier);
+    }
+
+    private static String withInvocationSuffix(String base, TestIdentifier identifier) {
+        String suffix = invocationSuffix(identifier);
+        return ManifestFormat.normalizeKey(suffix.isEmpty() ? base : base + "[" + suffix + "]");
+    }
+
+    /** Extracts a human-readable test name (display name). */
+    String nameOf(TestIdentifier identifier) {
+        return identifier.getDisplayName();
+    }
+
+    /** Extracts a normalized relative source path when available. */
+    String pathOf(TestIdentifier identifier) {
+        Optional<TestSource> maybeSource = identifier.getSource();
+        if (!maybeSource.isPresent()) {
+            return null;
+        }
+        TestSource source = maybeSource.get();
+        if (source instanceof FileSource) {
+            return ManifestFormat.sanitizePath(relativize(((FileSource) source).getFile().toPath()));
+        }
+        if (source instanceof MethodSource) {
+            return resolveClassPath(((MethodSource) source).getClassName());
+        }
+        if (source instanceof ClassSource) {
+            return resolveClassPath(((ClassSource) source).getClassName());
+        }
+        return null;
+    }
+
+    /** Collects normalized tags from the identifier and its ancestors in {@code plan}. */
+    List<String> tagsOf(TestIdentifier identifier, TestPlan plan) {
+        List<String> collected = new ArrayList<>();
+        for (TestTag tag : identifier.getTags()) {
+            collected.add(tag.getName());
+        }
+        if (plan != null) {
+            Optional<TestIdentifier> parent = plan.getParent(identifier);
+            while (parent.isPresent()) {
+                for (TestTag tag : parent.get().getTags()) {
+                    collected.add(tag.getName());
+                }
+                parent = plan.getParent(parent.get());
+            }
+        }
+        return ManifestFormat.normalizeTags(collected);
+    }
+
+    /** Returns true when the test method or any enclosing class carries {@code @Disabled} or {@code @Ignore}. */
+    boolean isDisabledInSource(TestIdentifier identifier, TestPlan plan) {
+        if (hasDisabledAnnotationOnSource(identifier.getSource().orElse(null))) {
+            return true;
+        }
+        if (plan != null) {
+            Optional<TestIdentifier> parent = plan.getParent(identifier);
+            while (parent.isPresent()) {
+                if (hasDisabledAnnotationOnSource(parent.get().getSource().orElse(null))) {
+                    return true;
+                }
+                parent = plan.getParent(parent.get());
+            }
+        }
+        return false;
+    }
+
+    /** Returns true when the method carries a JUnit retry template annotation (e.g. {@code @RetryingTest}). */
+    boolean isRetryTemplateMethod(MethodSource source) {
+        Method method = resolveJavaMethod(source);
+        if (method == null) {
+            return false;
+        }
+        for (Annotation annotation : method.getAnnotations()) {
+            String simple = annotation.annotationType().getSimpleName();
+            if ("RetryingTest".equals(simple)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasDisabledAnnotationOnSource(TestSource source) {
+        if (source instanceof MethodSource) {
+            MethodSource ms = (MethodSource) source;
+            Method method = resolveJavaMethod(ms);
+            if (method != null && hasDisabledAnnotation(method.getAnnotations())) {
+                return true;
+            }
+            return hasDisabledAnnotationOnClassHierarchy(resolveJavaClass(ms));
+        }
+        if (source instanceof ClassSource) {
+            return hasDisabledAnnotationOnClassHierarchy(resolveJavaClass((ClassSource) source));
+        }
+        return false;
+    }
+
+    private static boolean hasDisabledAnnotationOnClassHierarchy(Class<?> type) {
+        Class<?> current = type;
+        while (current != null) {
+            if (hasDisabledAnnotation(current.getAnnotations())) {
+                return true;
+            }
+            current = current.getEnclosingClass();
+        }
+        return false;
+    }
+
+    private static boolean hasDisabledAnnotation(Annotation[] annotations) {
+        for (Annotation annotation : annotations) {
+            if (DISABLED_ANNOTATIONS.contains(annotation.annotationType().getName())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Method resolveJavaMethod(MethodSource source) {
+        try {
+            return source.getJavaMethod();
+        } catch (PreconditionViolationException | LinkageError unavailable) {
+            return null;
+        }
+    }
+
+    private static Class<?> resolveJavaClass(MethodSource source) {
+        try {
+            return source.getJavaClass();
+        } catch (PreconditionViolationException | LinkageError unavailable) {
+            return null;
+        }
+    }
+
+    private static Class<?> resolveJavaClass(ClassSource source) {
+        try {
+            return source.getJavaClass();
+        } catch (PreconditionViolationException | LinkageError unavailable) {
+            return null;
+        }
+    }
+
+    private String resolveClassPath(String className) {
+        int nested = className.indexOf('$');
+        String topLevel = nested >= 0 ? className.substring(0, nested) : className;
+        String basePath = topLevel.replace('.', '/');
+        if (projectRoot != null) {
+            for (String rootDir : sourceRoots) {
+                for (String ext : SOURCE_EXTENSIONS) {
+                    Path candidate = projectRoot.resolve(rootDir).resolve(basePath + ext).normalize();
+                    if (candidate.startsWith(projectRoot)
+                            && Files.isRegularFile(candidate, LinkOption.NOFOLLOW_LINKS)) {
+                        return ManifestFormat.sanitizePath(relativize(candidate));
+                    }
+                }
+            }
+        }
+        return ManifestFormat.sanitizePath(basePath + ".java");
+    }
+
+    private String relativize(Path file) {
+        Path normalized = file.toAbsolutePath().normalize();
+        if (projectRoot != null && normalized.startsWith(projectRoot)) {
+            return projectRoot.relativize(normalized).toString().replace('\\', '/');
+        }
+        return normalized.getFileName().toString();
+    }
+
+    static String simpleParameterList(String parameterTypes) {
+        if (parameterTypes == null || parameterTypes.isBlank()) {
+            return "";
+        }
+        String[] parts = parameterTypes.split(",");
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < parts.length; i++) {
+            if (i > 0) {
+                out.append(", ");
+            }
+            String token = parts[i].strip();
+            int lastDot = token.lastIndexOf('.');
+            out.append(lastDot >= 0 ? token.substring(lastDot + 1) : token);
+        }
+        return out.toString();
+    }
+
+    static String invocationSuffix(TestIdentifier identifier) {
+        UniqueId uid = identifier.getUniqueIdObject();
+        List<String> parts = new ArrayList<>();
+        for (UniqueId.Segment segment : uid.getSegments()) {
+            String type = segment.getType();
+            if ("test-template-invocation".equals(type)
+                    || "dynamic-container".equals(type)
+                    || "dynamic-test".equals(type)) {
+                parts.add(segment.getValue());
+            }
+        }
+        return String.join("/", parts);
+    }
+
+    static List<String> parseSourceRoots(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return DEFAULT_SOURCE_ROOTS;
+        }
+        List<String> parsed = new ArrayList<>();
+        for (String item : Arrays.asList(raw.split(","))) {
+            String trimmed = item.strip();
+            if (!trimmed.isEmpty()) {
+                parsed.add(trimmed);
+            }
+        }
+        return parsed.isEmpty() ? DEFAULT_SOURCE_ROOTS : parsed;
+    }
+}

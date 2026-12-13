@@ -72,7 +72,7 @@
 
 ## 테스트 결과 파일
 
-`tests-convert`는 JUnit XML을 읽어 Veridger 테스트 매니페스트 v1로 씁니다. 줄마다 JSON 객체 하나인 NDJSON이며 각 줄에 `format_version` 1과 `kind`가 있습니다. 첫 줄은 헤더이고, 그 뒤로 케이스 줄(테스트 소스에 있는 케이스 목록인 매니페스트)이나 결과 줄이 옵니다.
+`tests-convert`는 JUnit XML을 읽어 Veridger 테스트 매니페스트 v1로 씁니다. 줄마다 JSON 객체 하나인 NDJSON이며 각 줄에 `format_version` 1과 `kind`가 있습니다. 첫 줄은 헤더이고, 그 뒤로 케이스 줄(테스트 소스에 있는 케이스 목록인 매니페스트)이나 결과 줄이 옵니다. JUnit 5, Maven, Gradle, Jest, Vitest, pytest에서 직접 파일을 쓰는 어댑터는 [테스트 클라이언트 어댑터](test-adapters.ko.md)를 참고합니다.
 
 ```
 {"format_version":1,"kind":"header","tool":"ledger-cli tests-convert","tool_version":"15.1.0"}
