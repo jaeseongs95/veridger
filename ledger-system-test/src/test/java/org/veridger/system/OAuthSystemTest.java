@@ -59,6 +59,7 @@ class OAuthSystemTest {
     private static final int PROCESS_SECONDS = 180;
     private static final String PASSWORD_VARIABLE = "LEDGER_JDBC_PASSWORD";
     private static final Pattern CSRF_INPUT = Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"");
+    private static final Pattern CONSENT_ID = Pattern.compile("name=\"consentId\"\\s+value=\"([^\"]+)\"");
     private static final Pattern CONSENT_LINK = Pattern.compile("id=\"oauth-entry-continue\"[^>]*href=\"([^\"]+)\"");
 
     @TempDir
@@ -235,7 +236,7 @@ class OAuthSystemTest {
         String verifier1 = "verifier-one-" + UUID.randomUUID() + "-0123456789abcdef";
         String code1 = authorizeInOwnerBrowser(ownerBrowser, asm.path("authorization_endpoint").asString(),
                 client1Id, callbackUri, "state-dev", pkceS256(verifier1), mcpResource,
-                "oauth:sys-dev", List.of("oauthproj:issue_create", "oauthproj:issue_update",
+                "oauth:sys-dev", List.of("oauthproj:read", "oauthproj:issue_create", "oauthproj:issue_update",
                         "oauthproj:deliverable_create", "oauthproj:verification_record"), true);
 
         String verifier2 = "verifier-two-" + UUID.randomUUID() + "-0123456789abcdef";
@@ -287,6 +288,13 @@ class OAuthSystemTest {
                     "root_cause", "Needs standard MCP OAuth 2.1",
                     "reason", "Created over OAuth 2.1 Bearer JWT without _hostAttestation"));
             String issueId = saved.path("id").asString();
+
+            JsonNode readIssue = callOk(agent1, "ledger_issue", Map.of("id", issueId));
+            assertThat(readIssue.path("id").asString()).isEqualTo(issueId);
+            CallToolResult deniedRead = callRaw(reviewer2, "ledger_issue", Map.of("id", issueId));
+            assertThat(deniedRead.isError()).isTrue();
+            assertThat(mapper.valueToTree(deniedRead.structuredContent()).path("error").path("code").asString())
+                    .isEqualTo("SESSION_NOT_GRANTED");
 
             // Upload attachment via chunk tools over OAuth session
             byte[] payload = "remote-oauth-attachment-bytes".getBytes(StandardCharsets.UTF_8);
@@ -447,6 +455,7 @@ class OAuthSystemTest {
         }
         assertThat(consentGet.statusCode()).isEqualTo(200);
         String consentCsrf = extractCsrf(consentGet.body());
+        String consentId = extractConsentId(consentGet.body());
 
         List<String[]> formPairs = new ArrayList<>();
         formPairs.add(new String[]{"clientId", clientId});
@@ -457,6 +466,7 @@ class OAuthSystemTest {
         formPairs.add(new String[]{"codeChallengeMethod", "S256"});
         formPairs.add(new String[]{"resource", resource});
         formPairs.add(new String[]{"scope", "mcp:tools offline_access"});
+        formPairs.add(new String[]{"consentId", consentId});
         formPairs.add(new String[]{"author", author});
         for (String ps : projectScopes) {
             formPairs.add(new String[]{"projectScopes", ps});
@@ -605,6 +615,12 @@ class OAuthSystemTest {
     private static String extractCsrf(String html) {
         Matcher m = CSRF_INPUT.matcher(html);
         assertThat(m.find()).as("CSRF field missing in HTML").isTrue();
+        return m.group(1);
+    }
+
+    private static String extractConsentId(String html) {
+        Matcher m = CONSENT_ID.matcher(html);
+        assertThat(m.find()).as("consentId field missing in HTML").isTrue();
         return m.group(1);
     }
 
