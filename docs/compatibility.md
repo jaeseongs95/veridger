@@ -88,6 +88,8 @@ does not lock them out. A write still needs a client hook (see [Agent integratio
 Upgrade order for a new major version: upgrade the server first, then install the client hook and `ledger-cli` of the same major version
 on each PC and start a new session.
 
+Within `15.x`, using work-rule write tools or working in a project with `rules_enforce` set to `ACK` or `CHECK` requires client hook `15.4.0` or later (earlier `15.x` hooks do not sign the new work-rule write tools and are refused with `CLIENT_VERSION_UNSUPPORTED`).
+
 ## Deprecation
 
 A part of the contract (a tool, a top-level argument, a command or option of `ledger-cli`, a setting) is retired in two steps:
@@ -124,3 +126,5 @@ that gets security fixes is listed in [the security policy](../SECURITY.md#suppo
 See [Installation and configuration](installation.md#installation) for the steps on each platform.
 
 > **Note on `VARCHAR(4096)` columns (Oracle and Db2):** Schemas that widen `oauth_auth_code.client_state` to `VARCHAR(4096)` require `MAX_STRING_SIZE=EXTENDED` on Oracle Database (default standard limit is 4000 bytes) and a tablespace with at least an `8K` page size on IBM Db2.
+
+> **Note on MVCC `READ COMMITTED` work-rule enforcement:** `ledger_rules_ack` and write-path work-rule gates read the project's effective rule head without row locks. Enforcement provides project-level serializability while allowing concurrent publishes on disjoint projects; a write that races a publish on the same project can commit against the prior revision under MVCC `READ COMMITTED`.

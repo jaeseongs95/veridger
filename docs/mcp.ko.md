@@ -7,7 +7,7 @@
 서버는 `/mcp`(기본 `127.0.0.1:8765`)에서 Streamable HTTP로 MCP를 제공하고 `/healthz`에 응답합니다. 호출자는 `ledger.mcp.token`을 제시합니다.
 모든 도구는 `ApiResult.v1` 봉투(`schemaVersion` `"1.0.0"`, `ok`, 성공 시 `data`, 실패 시 `error`)로 응답합니다. 응답은 토큰 절감을 위해 `null` 필드와 빈 보조 필드(`not_found`, `details`, `issues`, `allowed`, `expiring`)를 생략하며, 상세 배열과 0 카운트는 명시적으로 유지합니다. 모든 도구 입력은 닫혀 있고 평탄하여(원시 SQL 질의 인자나 비정형 맵 없음), 알 수 없는 인자는 거절됩니다. 객체나 배열 인자는 그 JSON 값으로 보내야 하며, 텍스트 `null`은 인자가 없다는 뜻이 아니라 하나의 텍스트입니다. 선택 필드의 JSON `null`은 생략한 것으로 보며, 선택 텍스트 필드는 빈 문자열로 지웁니다.
 
-쓰기 도구(인증된 작성자와 유효한 부여가 필요합니다). `ledger_whoami`를 뺀 모든 쓰기 도구는 필수 인자 `operationKey`를 받습니다.
+쓰기 도구(인증된 작성자와 유효한 부여가 필요합니다). `ledger_whoami`와 `ledger_rule_drafts`를 뺀 모든 쓰기 도구는 필수 인자 `operationKey`를 받습니다.
 
 | 도구 | 채널 | 내용 |
 |---|---|---|
@@ -28,6 +28,11 @@
 | `ledger_adr_save` | author | 아키텍처 결정 기록을 만들거나 바꿉니다(`project_id`, `title`, `context`, `decision`, `alternatives`, `consequences`, `owner_actor_id`, `origin_ref`, `status`, `supersedes`, `superseded_by`, `links`, `id`, `expected_version`, `reason`). [아키텍처 결정 기록](#아키텍처-결정-기록)을 참고하세요 |
 | `ledger_test_sync` | author | 테스트 케이스를 켠 프로젝트에서 마일스톤의 테스트 계획을 바꿉니다(`project_id`, `milestone_id` 또는 `milestone`, `source_ref`, `reason`). 매니페스트는 셋 중 하나로 줍니다. `key`와 `framework`를 가진 인라인 `cases` 최대 200개(와 `renames`), `ledger-cli tests-sync send`가 뒤이어 보낼 매니페스트 파일의 `size`와 `sha256`을 담은 `upload`, 또는 그 파일의 `ingest_id`(와 `renames`)입니다. 바뀌지 않은 계획은 현재 개정을 답하고, 케이스의 10분의 1(최대 100개)보다 많이 빼거나 끄는 계획, 케이스를 하나라도 끄는 계획, 현재 개정에서 충족되지 않은 케이스를 빼는 계획, 또는 열린 이슈·작업의 테스트 범위에서 케이스를 빼는 계획은 `ledger_review` 승인을 기다리도록 보류합니다 |
 | `ledger_test_results` | author | 마일스톤의 현재 계획에 대한 테스트 실행 하나를 기록합니다(`project_id`, `milestone_id` 또는 `milestone`, 선택 `run_key`와 `environment`, `reason`). 방법은 셋 중 하나입니다. `case_id` 또는 `key`, `outcome`, `flaky`, `attempts`, `duration_ms`, `message`를 가진 `results` 최대 200개를 직접 쓰거나, `upload`(`ledger-cli tests-upload`가 HTTP로 보낼 파일의 `size`, `sha256`, `format`; 답에 `ingest_id`와 서명된 `ticket`이 옵니다)를 주거나, 파일이 도착한 뒤 `ingest_id`를 주면 파일을 읽고 실행을 발행합니다. 같은 `run_key`에 같은 결과나 파일이면 그 실행을 다시 답하고(`replayed`), 다르면 거부합니다(`TEST_RUN_KEY_REUSED`) |
+| `ledger_rule_propose` | author | 프로젝트에 새 작업 규칙 추가·기존 규칙 수정·폐기를 제안합니다(`project_id`, `set_code`, `kind` `ADD`/`UPDATE`/`RETIRE`, `rule_id`, `title`, `body`, `severity`, `phases`, `roles`, `overrides_rule_id`, `reason`). `rule_propose` 권한이 필요하며 직접 게시하지 않습니다 |
+| `ledger_rules_ack` | author | 프로젝트의 현재 게시된 작업 규칙을 이 세션이 확인했음을 기록합니다(`project_id`, `rules_rev`, `rules_sha256`). 프로젝트의 유효한 권한 아무거나 있으면 됩니다(별도 권한 없음) |
+| `ledger_rule_drafts` | reviewer | 프로젝트 자체 규칙 세트의 초안과 열린 제안을 서명 조회합니다(`project_id`, 선택 `include_proposals`, `operationKey` 없음). `rule_publish` 권한이 필요하며 규칙 본문과 제안에 `untrusted_content=true`를 표시합니다 |
+| `ledger_rule_decide` | reviewer | 프로젝트 자체 규칙 세트의 작업 규칙 제안을 수락(초안 반영)하거나 반려합니다(`project_id`, `proposal_id`, `decision` `ACCEPT`/`REJECT`, `expected_version`, `reason`). `rule_publish` 권한이 필요하며 자기 제안 결정(`SAME_SESSION`)과 소유자 전용 재정의 제안은 거부합니다 |
+| `ledger_rules_publish` | reviewer | 프로젝트 자체 규칙 세트의 초안을 게시합니다(`project_id`, `draft_rev`, `reason`). `rule_publish` 권한이 필요하며 같은 세션이 제안한 초안이 포함된 게시(`SAME_SESSION`)를 거부하고 공유·전체 프로젝트 세트는 다루지 않습니다 |
 
 첨부 도구. 업로드 시작, 번들 확정, 확정 번들 상태 조회와 본문 읽기에는 활성 권한이 있는 세션이 필요합니다. 파일 바이트는 MCP를 거치지 않습니다. `artifact_begin`과 `artifact_read`가 서명된 티켓을 주고, `attachments-upload`와 `attachments-download` CLI 명령이 그 티켓으로 파일을 HTTP로 전송하며 파일별 `uploadId`로 이어서 보냅니다.
 
@@ -64,6 +69,7 @@
 | `ledger_verifications` | 한 프로젝트(또는 전체 프로젝트)의 검증 기록과 생략 사유가 있는 완료를 최신 순으로 나열하고 종류별 건수를 셉니다. 대상, 대상 종류, `show`(`PASS`, `FAIL`, `RETRACTED`, `WAIVED`), 기록자, 기록 시각으로 거르며, `latest_only`는 대상마다 철회되지 않은 최신 기록만 남깁니다 |
 | `ledger_verification` | 검증 기록 하나의 대상, 번호 매긴 점검 항목, 증빙, 철회를 조회합니다 |
 | `ledger_tests` | 프로젝트의 테스트 케이스를 조회합니다(`project`, `view`): `catalog`(케이스 ID와 키, `contains` 필터), `revision`(계획 개정 하나, 기본은 마일스톤의 현재 개정, 충족·실패·미실행 수), `diff`(개정이 더하고 빼고 이름을 바꾸고 끈 케이스), `runs`, `run`(실행 하나의 결과, `unmet_only`), `gaps`(현재 계획에서 충족되지 않은 케이스와 그 면제), `scope`(이슈·작업의 선택자와 범위 안 케이스별 상태), `waivers`(마일스톤에서 요청됐거나 승인된 면제와 결정에 쓸 버전) |
+| `ledger_rules` | 프로젝트에 적용 중인 게시된 작업 규칙을 조회합니다(`project`, `format` `json` 또는 `markdown`, `lang` `ko` 또는 `en`, 선택 `since_rev`, `phase`, `role`, `include_text`). 현재 `rules_rev`, 정규 `rules_sha256`, `rules_enforce`와 정렬된 규칙 목록을 돌려줍니다 |
 
 목록형 읽기 도구는 `max_rows`(1에서 1000, 기본 50)와 `cursor`를 받으며, 응답에 `truncated`와 `next_cursor`가 붙습니다. `ledger_search`의 `created_from`, `created_to`는 이슈, 명세, 작업에 적용됩니다. 기준은 생성 시각이 없으므로 둘 중 하나라도 주면 검색에서 빠집니다(범위와 함께 기준만 검색하면 결과가 없습니다). 보관 처리한 마일스톤의 기준은 `ledger_criteria`, `ledger_search`와 `ledger_stats`의 건수에서 빠지며, ID로는 `ledger_criterion`이나 `ledger_get`으로 조회합니다.
 1.x의 `execute_sql_reader`와 `search_objects_reader` 도구는 제거되었으므로 위의 읽기 도구를 사용합니다.
@@ -228,6 +234,8 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | `adr_create` | `ledger_adr_save`로 아키텍처 결정 기록을 제안합니다. |
 | `adr_update` | 제안된 기록을 수정하고, 결정(승인·반려)하고, 승인된 기록을 대체·폐기하며, 연결을 관리합니다. 바로 결정된 기록, 다른 기록을 대체하는 기록, 연결이 있는 기록을 만들 때도 `adr_update`가 필요합니다. |
 | `verify` | 독립 판정, 재작업 반려, 판정 철회나 검수 이력 정정을 기록합니다. 검증 기록(`verification_record`)은 점검한 사람이 어떻게 점검했는지 남기는 기록이며 판정이 아닙니다. |
+| `rule_propose` | `ledger_rule_propose`로 작업 규칙 추가·수정·폐기를 제안합니다. 제안은 검토 대기 상태로만 남고 직접 게시되지 않습니다. |
+| `rule_publish` | `ledger_reviewer` 채널로 프로젝트 자체 규칙 세트의 초안 조회(`ledger_rule_drafts`), 제안 결정(`ledger_rule_decide`), 초안 게시(`ledger_rules_publish`)를 수행합니다. 공유·전체 프로젝트 세트는 다룰 수 없으며 전담 검토 세션에 단독으로 부여하는 것을 권장합니다. |
 
 프로젝트가 다른 두 항목을 연결할 때는 관계에 해당하는 수정 권한을 양쪽 프로젝트에서 확인합니다. 항목을 옮길 때도 해당 유형의 수정 권한을 양쪽에서 확인합니다. 이슈 병합은 양쪽의 `issue_update`가 필요하며, 원본이 검증 상태이면 판정 철회에 원본 프로젝트의 `verify`도 필요합니다. 기존 항목을 마일스톤에 연결할 때는 해당 항목의 수정 권한을 확인합니다. 일괄 요청의 개별 연산에도 같은 규칙이 적용됩니다.
 
@@ -275,11 +283,25 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 - `ledger_get`, `ledger_search`(`kinds=["adr"]`), `ledger_history`(기록은 `entity=adr`, 연결은 `adr_link`)가 기록을 포함합니다.
 - `ledger_correct`로 기록이나 그 연결의 이력 행에 오류를 표시하려면 기록이 속한 프로젝트의 `adr_update`가 필요합니다. 기록 자체는 바뀌지 않습니다.
 
+## 작업 규칙
+
+프로젝트의 적용 작업 규칙은 연결된 전체 프로젝트(`all-projects`) 세트, 공유 세트, 프로젝트 자체 세트를 합쳐 정규 SHA-256 다이제스트(`rules_sha256`)가 붙은 불변 개정(`rules_rev`)으로 관리합니다.
+
+- **전달과 조회.** `ledger_rules`를 `json` 또는 `markdown` 형식으로 호출합니다(선택 필터: `since_rev`, `phase` — `GENERAL`, `BEFORE_COMPLETE`, `BEFORE_REVIEW`, `BEFORE_RELEASE` — `role`, `include_text`). MCP 리소스와 프롬프트를 쓰는 클라이언트는 리소스 템플릿 `veridger://projects/{id}/rules`(`text/markdown`)를 읽거나 프롬프트 `work_rules`를 호출할 수도 있습니다. 호출 세션이 아직 확인하지 않은 게시 규칙이 프로젝트에 있으면 쓰기 응답(멱등 재응답 포함)에 간결한 `rules_notice`가 함께 붙습니다.
+- **확인과 집행(`rules_enforce`).** 프로젝트마다 `rules_enforce`를 `NONE`, `ACK`, `CHECK` 중 하나로 정합니다.
+  - `NONE`: 규칙 전달과 알림만 제공하며 쓰기를 막지 않습니다.
+  - `ACK`: 세션이 현재 `rules_rev`와 `rules_sha256`으로 `ledger_rules_ack`를 호출할 때까지 다른 작성자 쓰기가 `RULES_NOT_ACKNOWLEDGED`로 거부됩니다(오래된 개정이나 해시는 `RULES_REV_MISMATCH`).
+  - `CHECK`: `verification_required`가 켜져 있어야 합니다(`verification_required`가 꺼진 상태에서는 `CHECK`를 켤 수 없고, `CHECK`가 켜진 상태에서는 `verification_required`를 끌 수 없습니다). `ACK`에 더해 이슈 해결이나 작업 완료 시 유효한 통과 `ledger_record_verification`의 점검 항목이 적용 대상 `MUST` / `BEFORE_COMPLETE` 규칙의 최신 버전을 `rule_id`와 `rule_ver_no`로 점검했거나 `rules_waived_reason`을 제시해야 합니다(아니면 `RULES_UNCHECKED`).
+- **위반 연결과 클라이언트 훅 버전.** `ledger_link`의 연결 종류 `issue_rule`로 이슈와 게시된 규칙(`rule_id`와 선택 `rule_ver_no`)을 연결합니다. 작업 규칙 쓰기 도구와 `ACK`·`CHECK` 프로젝트에는 `15.4.0` 이상의 클라이언트 훅이 필요합니다(이전 훅은 `CLIENT_VERSION_UNSUPPORTED`).
+- **위임 게시(`rule_publish`).** `rule_publish`를 부여받은 세션은 `ledger_reviewer` 채널에서 초안 조회(`ledger_rule_drafts`, `operationKey`가 없는 서명 읽기로 규칙 본문과 제안에 `untrusted_content=true`를 표시), 제안 결정(`ledger_rule_decide`), 초안 게시(`ledger_rules_publish`, 낙관적 `draft_rev` 필요, 변경 없는 스냅샷은 `NO_CHANGE`, 한도 초과는 `RULES_LIMIT`)를 수행합니다.
+  - **범위와 단독 부여.** `rule_publish`는 프로젝트 자체 규칙 세트에만 적용되며 공유 세트나 전체 프로젝트 세트는 관리하거나 게시할 수 없습니다. 일반 작성자 세션에 묶기보다 전담 검토 세션에 단독으로 부여하는 것을 권장합니다.
+  - **자기 승인 차단과 한계.** 자기 승인 차단(`SAME_SESSION`)은 세션 단위입니다. 한 세션은 자신이 올린 제안을 결정하거나 자신이 제안한 초안이 포함된 묶음을 게시할 수 없으며, `overrides_rule_id`로 소유자 작성 규칙을 재정의하는 제안도 결정할 수 없습니다. 다만 같은 사람이 운영하는 서로 다른 두 세션 사이의 승인은 막지 않으며, 소유자가 직접 작성하거나 수정한 초안(수정 시 기존 제안 출처가 지워짐)은 위임된 `rule_publish` 세션이 게시할 수 있습니다. `rule_publish` 권한을 회수하면 이후 위임 동작은 즉시 멈추지만 이미 게시된 불변 개정은 이력에 그대로 남습니다.
+
 ## 입력·출력·오류
 
 - 정확한 인자 이름, JSON 자료형, 필수 필드는 연결한 서버의 `tools/list` 스키마를 사용합니다. 위 표에서 각 도구의 동작과 권한 범위를 확인합니다.
 - `ok`가 `true`이면 `data`에 도구 결과가 있습니다. `ok`가 `false`이면 `error.code`에서 고정 오류 코드를, `error.details`에서 오류 맥락을, `error.issues`에서 필드 오류를 확인합니다. 필드 오류는 `path`, `reason`, 해당하는 경우 `allowed` 값을 제공합니다.
-- 쓰기 도구, `ledger_whoami`, 첨부 도구 5종(`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`)에는 예약 인자 `_hostAttestation`도 붙습니다. 이 값은 클라이언트 훅이 PC의 호스트 키로 서명한 토큰 `ala5.<clientVersion>.<author>.<tool>.<operationKey>.<argumentsDigest>.<issuedAt>.<keyId>.<signature>`이며 직접 써 넣지 않습니다([에이전트 연동](client-hooks.ko.md#클라이언트-훅) 참조). 서버는 형식, 훅의 주 버전(서버의 주 버전과 같아야 합니다. [호환성](compatibility.ko.md#클라이언트와-서버) 참조), 소유자가 등록한 호스트 키로 한 서명, 도구·`operationKey`·인자와의 결속, 시간 창(`ledger.attestation.window`, 기본 5분)을 이 순서로 검증하고, 그다음에야 유효한 부여를 확인합니다. 조회 도구에는 증명이 붙지 않습니다.
+- 쓰기 도구, `ledger_whoami`, `ledger_rule_drafts`, 첨부 도구 5종(`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`)에는 예약 인자 `_hostAttestation`도 붙습니다. 이 값은 클라이언트 훅이 PC의 호스트 키로 서명한 토큰 `ala5.<clientVersion>.<author>.<tool>.<operationKey>.<argumentsDigest>.<issuedAt>.<keyId>.<signature>`이며 직접 써 넣지 않습니다([에이전트 연동](client-hooks.ko.md#클라이언트-훅) 참조). 서버는 형식, 훅의 주 버전(서버의 주 버전과 같아야 합니다. [호환성](compatibility.ko.md#클라이언트와-서버) 참조), 소유자가 등록한 호스트 키로 한 서명, 도구·`operationKey`·인자와의 결속, 시간 창(`ledger.attestation.window`, 기본 5분)을 이 순서로 검증하고, 그다음에야 유효한 부여를 확인합니다. 조회 도구에는 증명이 붙지 않습니다.
 - 조회 도구는 전송 계층 인증 정보가 필요합니다. `ledger_whoami`는 호스트 증명도 필요합니다. 작성 도구는 영향을 받는 프로젝트마다 해당 동작의 유효 권한이 필요합니다. 검토 도구는 검토자 규칙도 적용합니다. [장부 개념](concepts.ko.md#개념)
 
 | 오류 코드 | 처리 방법 |
@@ -300,6 +322,11 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | `VERIFICATION_REQUIRED` | 프로젝트가 검증 기록을 요구하는데 그 이슈·작업에 통과한 최신 기록이 없습니다. `error.details`가 이유를 알려 줍니다: `NONE`(기록 없음), `LATEST_FAILED`(최신 기록 실패), `STALE_AFTER_RETURN`(통과한 최신 기록이 마지막 재작업 반려보다 오래됨). 작업을 점검해 `ledger_record_verification`(`result` `PASS`)으로 기록한 뒤 다시 완료합니다. 점검 없이 완료하려면 `verification_waived_reason`을 줍니다. 완료하지 않고 산출물만 남기려면 `mark_done=false`를 줍니다. |
 | `TESTS_INCOMPLETE` | 프로젝트의 테스트 게이트가 켜져 있고 이슈·작업의 테스트 범위에 계획 현재 개정에서 충족되지 않은 케이스가 있거나 케이스가 하나도 없습니다. `error.details`에 `members`, `not_run`, `fail`, `error`, `skip`, `unstable`, `plan_revision`이 있습니다. 결과를 게시하거나 검수자에게 케이스 면제를 받거나 `tests_waived_reason`을 줍니다. |
 | `MILESTONE_NOT_ACTIVE` | `ACTIVE` 상태의 마일스톤을 지정하거나, 항목 등록·연결 전에 소유자가 관리 웹에서 `CLOSED`·`ARCHIVED` 마일스톤을 복원하도록 요청합니다. |
+| `RULES_NOT_ACKNOWLEDGED` | `ledger_rules`로 프로젝트의 게시된 작업 규칙을 읽고 현재 `rules_rev`와 `rules_sha256`으로 `ledger_rules_ack`를 호출한 뒤 쓰기를 진행합니다. |
+| `RULES_REV_MISMATCH` | 새 작업 규칙 개정이 게시되었습니다. `ledger_rules`로 최신 개정을 다시 읽고 새 `rules_rev`와 `rules_sha256`을 확인합니다. |
+| `RULES_UNCHECKED` | 누락된 `MUST` / `BEFORE_COMPLETE` 규칙(`rule_id`와 `rule_ver_no`)을 점검 항목에 포함한 통과 검증 기록(`ledger_record_verification`)을 남기거나 `rules_waived_reason`을 제시합니다. |
+| `RULES_LIMIT` | 게시하거나 세트를 연결하기 전에 세트당 활성 규칙 수(200건) 또는 프로젝트당 정규 적용 크기(65,536바이트) 이하로 줄입니다. |
+| `NO_CHANGE` | 초안이 최신 개정과 동일한 정규 규칙 세트 해시를 만듭니다. 초안을 수정한 뒤 다시 게시합니다. |
 
 ## 첨부
 
