@@ -2,19 +2,25 @@
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <head th:fragment="head(title)">
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title th:text="${title} + ' - ' + #{app.name}">Ledger admin</title>
   <link rel="icon" type="image/svg+xml" th:href="@{/favicon.svg}">
+  <script th:src="@{/js/theme-init.js}"></script>
   <link rel="stylesheet" th:href="@{/css/tokens.css}">
-  <link rel="stylesheet" th:href="@{/css/admin.css}">
+  <link rel="stylesheet" th:href="@{/css/base.css}">
+  <link rel="stylesheet" th:href="@{/css/layout.css}">
+  <link rel="stylesheet" th:href="@{/css/components.css}">
+  <link rel="stylesheet" th:href="@{/css/pages.css}">
+  <link rel="stylesheet" th:href="@{/css/utilities.css}">
   <meta th:if="${_csrf != null}" name="_csrf" th:content="${_csrf.token}">
   <meta th:if="${_csrf != null}" name="_csrf_header" th:content="${_csrf.headerName}">
 </head>
 <body>
 <th:block th:fragment="header(active)">
   <a class="skip-link" href="#main" th:text="#{nav.skip}">Skip to the content</a>
+  <div id="nav-progress" class="nav-progress" hidden aria-hidden="true"><div class="nav-progress-bar"></div></div>
 
-  <!-- Desktop left sidebar / mobile off-canvas drawer (hidden on login, setup, and enrollment sessions) -->
+  <!-- Left sidebar rail (>= 75rem) / off-canvas drawer (< 75rem); hidden on login, setup, and enrollment sessions -->
   <aside id="sidebar" class="sidebar" data-open="false"
          th:if="${@ui.console() and !#bools.isTrue(enrolling) and active != 'login' and active != 'oauth-entry' and active != 'oauth-flow' and active != 'public'}">
     <div class="sidebar-brand">
@@ -38,7 +44,7 @@
 
     <nav class="sidebar-nav" th:attr="aria-label=#{nav.label}">
       <div>
-        <div class="nav-group-label" th:text="#{nav.group.work}">Work &amp; Monitoring</div>
+        <div class="nav-group-label" th:text="#{nav.group.work}">Work</div>
         <ul class="nav-list">
           <li><a th:href="@{/}" th:attr="aria-current=${active == 'overview'} ? 'page'">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="9"></rect><rect x="14" y="3" width="7" height="5"></rect><rect x="14" y="12" width="7" height="9"></rect><rect x="3" y="16" width="7" height="5"></rect></svg>
@@ -52,10 +58,6 @@
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6"></path><path d="M8 13h8"></path><path d="M8 17h6"></path></svg>
             <span th:text="#{nav.specs}">Specs</span>
           </a></li>
-          <li><a th:href="@{/adrs}" th:attr="aria-current=${active == 'adrs'} ? 'page'">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path><path d="M9 7h7"></path><path d="M9 11h5"></path></svg>
-            <span th:text="#{nav.adrs}">Decisions (ADR)</span>
-          </a></li>
           <li><a th:href="@{/tasks}" th:attr="aria-current=${active == 'tasks'} ? 'page'">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 11 3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
             <span th:text="#{nav.tasks}">Tasks</span>
@@ -64,17 +66,33 @@
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48 2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48 2.83-2.83"></path></svg>
             <span th:text="#{nav.milestones}">Milestones</span>
           </a></li>
+        </ul>
+      </div>
+
+      <div>
+        <div class="nav-group-label" th:text="#{nav.group.quality}">Quality</div>
+        <ul class="nav-list">
+          <li><a th:href="@{/verifications}" th:attr="aria-current=${active == 'verifications'} ? 'page'">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 11l3 3 8-8"></path><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"></path></svg>
+            <span th:text="#{nav.verifications}">Verifications</span>
+          </a></li>
           <li><a th:href="@{/criteria}" th:attr="aria-current=${active == 'criteria'} ? 'page'">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path><line x1="4" y1="22" x2="4" y2="15"></line></svg>
-            <span th:text="#{nav.criteria}">Criteria</span>
+            <span th:text="#{nav.criteria}">Release gates</span>
           </a></li>
           <li><a th:href="@{/deliverables}" th:attr="aria-current=${active == 'deliverables'} ? 'page'">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m7.5 4.27 9 5.15"></path><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"></path><path d="m3.3 7 8.7 5 8.7-5"></path><path d="M12 22V12"></path></svg>
             <span th:text="#{nav.deliverables}">Deliverables</span>
           </a></li>
-          <li><a th:href="@{/verifications}" th:attr="aria-current=${active == 'verifications'} ? 'page'">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 11l3 3 8-8"></path><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"></path></svg>
-            <span th:text="#{nav.verifications}">Verifications</span>
+        </ul>
+      </div>
+
+      <div>
+        <div class="nav-group-label" th:text="#{nav.group.records}">Records</div>
+        <ul class="nav-list">
+          <li><a th:href="@{/adrs}" th:attr="aria-current=${active == 'adrs'} ? 'page'">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path><path d="M9 7h7"></path><path d="M9 11h5"></path></svg>
+            <span th:text="#{nav.adrs}">Decisions (ADR)</span>
           </a></li>
           <li><a th:href="@{/history}" th:attr="aria-current=${active == 'history'} ? 'page'">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
@@ -84,15 +102,19 @@
       </div>
 
       <div>
-        <div class="nav-group-label" th:text="#{nav.group.governance}">Governance &amp; Access</div>
+        <div class="nav-group-label" th:text="#{nav.group.management}">Management</div>
         <ul class="nav-list">
           <li><a th:href="@{/projects}" th:attr="aria-current=${active == 'projects'} ? 'page'">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
             <span th:text="#{nav.projects}">Projects</span>
           </a></li>
+          <li><a th:href="@{/codes}" th:attr="aria-current=${active == 'codes'} ? 'page'">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg>
+            <span th:text="#{nav.codes}">Codes</span>
+          </a></li>
           <li><a th:href="@{/grants}" th:attr="aria-current=${active == 'grants'} ? 'page'">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
-            <span th:text="#{nav.grants}">Grants</span>
+            <span th:text="#{nav.grants}">Session grants</span>
           </a></li>
           <li th:if="${@ui.oauth()}"><a th:href="@{/oauth}" th:attr="aria-current=${active == 'oauth'} ? 'page'">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
@@ -102,7 +124,7 @@
       </div>
 
       <div>
-        <div class="nav-group-label" th:text="#{nav.group.system}">System &amp; Security</div>
+        <div class="nav-group-label" th:text="#{nav.group.system}">System</div>
         <ul class="nav-list">
           <li><a th:href="@{/attachments}" th:attr="aria-current=${active == 'attachments'} ? 'page'">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg>
@@ -183,11 +205,44 @@
     <p id="passkey-status" class="alert alert-danger error" role="alert" tabindex="-1" hidden
        th:attr="data-failed=#{passkey.failed},data-cancelled=#{passkey.cancelled},data-unsupported=#{passkey.unsupported},data-busy=#{passkey.busy},data-submitting=#{passkey.submitting}"></p>
   </div>
-  <div id="ui-toast" class="toast-region" aria-live="polite" aria-atomic="true"
-       th:attr="data-copied=#{common.copied},data-copy-failed=#{common.copyFailed}"></div>
+  <div id="ui-toast" class="toast-region" popover="manual" aria-live="polite" aria-atomic="true"
+       th:attr="data-copied=#{common.copied},data-copy-failed=#{common.copyFailed},
+                data-filter-open=#{filter.open},data-filter-open-count=#{filter.openCount('{0}')},
+                data-filter-sheet-title=#{filter.sheetTitle},data-filter-remove-chip=#{filter.removeChip('{0}')},
+                data-filter-close=#{common.close},
+                data-dirty-message=#{modal.dirtyMessage},data-dirty-discard=#{modal.dirtyDiscard},data-dirty-keep=#{modal.dirtyKeep},
+                data-preview-show-all=#{code.previewShowAll('{0}')},data-preview-collapse=#{code.previewCollapse}"></div>
   <p id="navigation-status" class="sr-only" role="status"
      th:if="${@ui.console() and !#bools.isTrue(enrolling) and active != 'login' and active != 'oauth-entry' and active != 'oauth-flow' and active != 'public'}"
-     th:attr="data-loading=#{navigation.loading},data-write-failed=#{navigation.writeFailed}"></p>
+     th:attr="data-loading=#{navigation.loading},data-write-failed=#{navigation.writeFailed},
+              data-load-failed=#{navigation.loadFailed},data-retry=#{navigation.retry},data-reload=#{navigation.reload}"></p>
+
+  <!-- Compact bottom tab bar (< 37.5rem) -->
+  <nav id="bottom-nav" class="bottom-nav" th:attr="aria-label=#{nav.bottom.label}"
+       th:if="${@ui.console() and !#bools.isTrue(enrolling) and active != 'login' and active != 'oauth-entry' and active != 'oauth-flow' and active != 'public'}">
+    <a class="bottom-nav-item" th:href="@{/}" th:attr="aria-current=${active == 'overview'} ? 'page'">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="9"></rect><rect x="14" y="3" width="7" height="5"></rect><rect x="14" y="12" width="7" height="9"></rect><rect x="3" y="16" width="7" height="5"></rect></svg>
+      <span th:text="#{nav.overview}">Overview</span>
+    </a>
+    <a class="bottom-nav-item" th:href="@{/issues}" th:attr="aria-current=${active == 'issues'} ? 'page'">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v4"></path><path d="M12 16h.01"></path></svg>
+      <span th:text="#{nav.issues}">Issues</span>
+    </a>
+    <a class="bottom-nav-item" th:href="@{/tasks}" th:attr="aria-current=${active == 'tasks'} ? 'page'">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 11 3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+      <span th:text="#{nav.tasks}">Tasks</span>
+    </a>
+    <a class="bottom-nav-item" th:href="@{/verifications}" th:attr="aria-current=${active == 'verifications'} ? 'page'">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 11l3 3 8-8"></path><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"></path></svg>
+      <span th:text="#{nav.bottom.verifications}">Verify</span>
+    </a>
+    <button type="button" id="bottom-nav-menu" class="bottom-nav-item"
+            aria-controls="sidebar" aria-expanded="false"
+            th:attr="aria-current=${active != 'overview' and active != 'issues' and active != 'tasks' and active != 'verifications'} ? 'true'">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+      <span th:text="#{nav.bottom.menu}">Menu</span>
+    </button>
+  </nav>
 </th:block>
 
 <th:block th:fragment="footer">
@@ -278,7 +333,8 @@
   </select>
 </div>
 
-<td th:fragment="milestoneCell(names, path, project)" class="cell-versions">
+<td th:fragment="milestoneCell(names, path, project)" class="cell-versions col-p2" role="cell">
+  <span class="cell-label" th:text="#{milestones.column}">Milestone</span>
   <span th:if="${names == null or names.isEmpty()}" class="muted" th:text="#{common.noneValue}">—</span>
   <span th:unless="${names == null or names.isEmpty()}" class="version-tags">
     <th:block th:each="name : ${names}">
@@ -327,8 +383,7 @@
   </details>
 </section>
 
-<!-- an instant: UTC in the markup (ISO-8601 with Z), shown in the zone of the browser by the script -->
-<!-- The attribute fields of the project add and edit forms: one per active definition (prefix keeps the ids of the two forms apart) -->
+<!-- The attribute fields of the project add and edit forms: one per active definition -->
 <fieldset th:fragment="projectAttributes(prefix, fields, typed, typedMain)" th:if="${!#lists.isEmpty(fields)}"
           class="form-field form-field-full project-attributes" data-project-attributes>
   <legend th:text="#{projects.attributes}">Attributes</legend>
@@ -406,7 +461,7 @@
 <!-- reusable badge for status / severity / state -->
 <span th:fragment="badge(value)" th:if="${value != null}" th:class="'badge badge-' + ${value}" th:text="${value}">OPEN</span>
 
-<!-- reusable responsive deliverables list (avoids narrow column wrapping on long refs/notes) -->
+<!-- reusable responsive deliverables list -->
 <div th:fragment="deliverables(items)" class="deliverable-list">
   <article th:each="d : ${items}" class="deliverable-card">
     <div class="deliverable-card-head">
@@ -442,7 +497,7 @@
   </article>
 </div>
 
-<!-- reusable empty state distinguishing no rows vs no filter matches (keeps common.noRows text intact) -->
+<!-- reusable empty state distinguishing no rows vs no filter matches -->
 <div th:fragment="emptyState(hasFilters, resetHref)" class="empty-state">
   <p class="empty-state-title" th:text="#{common.noRows}">No rows.</p>
   <p th:if="${#bools.isTrue(hasFilters)}" th:text="#{common.noMatch}">No items match the current filters.</p>
@@ -477,16 +532,27 @@
   <input name="direction" type="hidden" th:value="${dates.direction()}">
 </th:block>
 
-<th th:fragment="dateHeader(label, dateSort)" scope="col" th:attr="aria-sort=${dateSort.ariaSort()}">
+<th th:fragment="dateHeader(label, dateSort)" scope="col" role="columnheader" class="col-p3" th:attr="aria-sort=${dateSort.ariaSort()}">
   <a class="date-sort" th:href="${dateSort.href()}">
     <span th:text="${label}">Date</span>
     <span th:text="${dateSort.arrow()}" aria-hidden="true">↕</span>
   </a>
 </th>
 
-<td th:fragment="dateCell(instant)" class="cell-time">
-  <th:block th:replace="~{fragments :: time(${instant})}"></th:block>
-  <span th:if="${instant == null}" th:text="#{common.noneValue}">—</span>
+<td th:fragment="dateCell(instant)" class="cell-time col-p3" role="cell">
+  <span class="cell-label" th:text="#{col.at}">At</span>
+  <span>
+    <th:block th:replace="~{fragments :: time(${instant})}"></th:block>
+    <span th:if="${instant == null}" th:text="#{common.noneValue}">—</span>
+  </span>
+</td>
+
+<td th:fragment="dateCellLabeled(instant, label)" class="cell-time col-p3" role="cell">
+  <span class="cell-label" th:text="${label}">Date</span>
+  <span>
+    <th:block th:replace="~{fragments :: time(${instant})}"></th:block>
+    <span th:if="${instant == null}" th:text="#{common.noneValue}">—</span>
+  </span>
 </td>
 
 <th:block th:fragment="textPreview(value, limit)">
@@ -502,7 +568,7 @@
 
 <p th:fragment="listTotals(page)" class="list-totals results-count" th:text="#{paging.results(${page.items().size()}, ${page.matchingCount()})}">0 shown · 0 matching</p>
 
-<!-- previous and next of a paged list; page-size is part of the filter form of the page -->
+<!-- previous and next of a paged list -->
 <nav th:fragment="pager(paging)" class="pager" th:attr="aria-label=#{paging.label}">
   <div class="pager-meta">
     <p class="page-info" th:text="#{paging.info(${paging.number()}, ${paging.limit()})}">Page 1, 50 rows per page</p>

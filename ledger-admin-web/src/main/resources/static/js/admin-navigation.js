@@ -3,9 +3,10 @@
   const status = document.getElementById("navigation-status");
   if (!status || !window.history.pushState) { return; }
 
+  const progress = document.getElementById("nav-progress");
   const navLinks = [...document.querySelectorAll("#sidebar .sidebar-nav a[href]")];
   const base = new URL(document.querySelector("#sidebar .brand-link").href);
-  const detailPaths = ["specs/detail", "tasks/detail", "criteria/detail", "codes"];
+  const detailPaths = ["specs/detail", "tasks/detail", "criteria/detail", "codes", "project-attributes"];
   const pages = new Set([...navLinks.map((link) => new URL(link.href).pathname),
     ...detailPaths.map((path) => new URL(path, base).pathname)]);
   const detailPrefixes = ["issues/", "milestones/", "deliverables/", "adrs/", "verifications/"]
@@ -14,6 +15,7 @@
   let nextEntry = 0;
   let currentEntry = nextEntry;
   let pending;
+  let progressTimer = 0;
   const scrollPositions = new Map();
 
   window.history.replaceState({ veridgerEntry: currentEntry }, "", displayed);
@@ -25,16 +27,70 @@
         && /^[^/]+$/.test(url.pathname.slice(prefix.length))));
   }
 
+  function clearNavError() {
+    document.querySelectorAll("[data-spa-nav-error]").forEach((el) => el.remove());
+  }
+
+  function showNavError(url, entry) {
+    const alerts = document.querySelector(".global-alerts");
+    if (!alerts) { return; }
+    clearNavError();
+    const banner = document.createElement("div");
+    banner.className = "alert alert-danger nav-error-banner";
+    banner.setAttribute("role", "alert");
+    banner.dataset.spaNavError = "";
+
+    const msg = document.createElement("span");
+    msg.textContent = status.dataset.loadFailed || "Could not load the page.";
+    banner.appendChild(msg);
+
+    const actions = document.createElement("div");
+    actions.className = "nav-error-actions";
+
+    const retryBtn = document.createElement("button");
+    retryBtn.type = "button";
+    retryBtn.className = "secondary btn-sm";
+    retryBtn.textContent = status.dataset.retry || "Retry";
+    retryBtn.addEventListener("click", () => {
+      clearNavError();
+      navigate(url, { entry });
+    });
+    actions.appendChild(retryBtn);
+
+    const reloadLink = document.createElement("a");
+    reloadLink.className = "button secondary btn-sm";
+    reloadLink.href = url.href;
+    reloadLink.dataset.spaBypass = "true";
+    reloadLink.textContent = status.dataset.reload || "Full reload";
+    actions.appendChild(reloadLink);
+
+    banner.appendChild(actions);
+    alerts.prepend(banner);
+    retryBtn.focus();
+  }
+
   function setBusy(busy) {
-    document.getElementById("main").setAttribute("aria-busy", String(busy));
+    const main = document.getElementById("main");
+    if (main) { main.setAttribute("aria-busy", String(busy)); }
     status.textContent = busy ? status.dataset.loading : "";
+    if (progressTimer) {
+      window.clearTimeout(progressTimer);
+      progressTimer = 0;
+    }
+    if (progress) {
+      if (busy) {
+        progressTimer = window.setTimeout(() => { progress.hidden = false; }, 300);
+      } else {
+        progress.hidden = true;
+      }
+    }
   }
 
   function replacePage(incoming) {
     document.dispatchEvent(new Event("veridger:before-page"));
     document.title = incoming.title;
     document.documentElement.lang = incoming.documentElement.lang;
-    for (const selector of ["#main", ".topbar-location", ".global-alerts", ".topbar .logout",
+    for (const selector of ["#main", ".topbar-location", ".global-alerts", ".topbar .logout", "#bottom-nav",
       'meta[name="_csrf"]', 'meta[name="_csrf_header"]']) {
       const previous = document.querySelector(selector);
       const fresh = incoming.querySelector(selector);
@@ -60,7 +116,6 @@
         .map((id) => id && document.getElementById(id))
         .find((element) => element && element.hasAttribute("data-form-result"));
       const shown = described ? [described, field] : [field];
-      // in the order of the page, the first one on top
       shown.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
       return { focus: field, shown };
     }
@@ -80,7 +135,6 @@
     outcome.focus.focus({ preventScroll: true });
   }
 
-  // Answers whether the page showed what the sent form came back with (then the page is at that, not at the given place).
   function focusPage(url, position, sent) {
     const main = document.getElementById("main");
     const outcome = sent && formOutcome(main);
@@ -100,10 +154,21 @@
     return false;
   }
 
-  // A write that keeps the place of the page leaves the result at the top of the page out of view, and a status that is
-  // inserted with its text already in it may not be read out: the result is repeated in the live region of the page, which
-  // stays in view and keeps its node across pages, so a change of its text is announced.
   const resultToasts = new Set();
+  function promoteToastPopover(region) {
+    if (!region || typeof region.showPopover !== "function") { return; }
+    try {
+      if (region.matches(":popover-open")) { region.hidePopover(); }
+      region.showPopover();
+    } catch (ignored) { /* popover unsupported */ }
+  }
+  function hideToastPopoverIfEmpty(region) {
+    if (!region || region.children.length > 0 || typeof region.hidePopover !== "function") { return; }
+    try {
+      if (region.matches(":popover-open")) { region.hidePopover(); }
+    } catch (ignored) { /* popover unsupported */ }
+  }
+
   function announceResult() {
     const region = document.getElementById("ui-toast");
     const results = [...document.querySelectorAll(".global-alerts .alert-success[role='status']")];
@@ -112,12 +177,19 @@
     toast.className = "toast";
     toast.textContent = results.map((result) => result.textContent.trim()).join(" ");
     region.appendChild(toast);
+    promoteToastPopover(region);
     resultToasts.add(toast);
-    window.setTimeout(() => { toast.remove(); resultToasts.delete(toast); }, 8000);
+    window.setTimeout(() => {
+      toast.remove();
+      resultToasts.delete(toast);
+      hideToastPopoverIfEmpty(region);
+    }, 8000);
   }
   document.addEventListener("veridger:before-page", () => {
+    const region = document.getElementById("ui-toast");
     resultToasts.forEach((toast) => toast.remove());
     resultToasts.clear();
+    hideToastPopoverIfEmpty(region);
   });
 
   function decodeFragment(fragment) {
@@ -126,6 +198,7 @@
 
   async function navigate(url, { body, form, entry } = {}) {
     pending?.controller.abort();
+    clearNavError();
     const request = { controller: new AbortController(), write: Boolean(body) };
     pending = request;
     const preservedScroll = body && form?.hasAttribute("data-spa-preserve-scroll")
@@ -153,7 +226,6 @@
       }
 
       if (body && !response.redirected && destination.pathname !== displayed.pathname) {
-        // The POST error template displays the submitted values, but the POST endpoint has no GET route.
         destination.href = displayed.href;
       }
       destination.hash = (body && response.redirected && form.dataset.spaAnchor) || url.hash;
@@ -183,10 +255,8 @@
         warning.dataset.spaWriteError = "";
         form.prepend(warning);
         form.dispatchEvent(new CustomEvent("veridger:write-failed", { bubbles: true }));
-      } else if (entry === undefined) {
-        window.location.assign(url);
       } else {
-        window.location.reload();
+        showNavError(url, entry);
       }
     } finally {
       if (pending === request) {
@@ -201,7 +271,9 @@
       return;
     }
     const link = event.target.closest("a[href]");
-    if (!link || (link.target && link.target !== "_self") || link.hasAttribute("download")) { return; }
+    if (!link || link.dataset.spaBypass === "true" || (link.target && link.target !== "_self") || link.hasAttribute("download")) {
+      return;
+    }
     const url = new URL(link.href, window.location.href);
     if (!isPage(url) || (url.hash && url.pathname === displayed.pathname && url.search === displayed.search)) { return; }
     event.preventDefault();
