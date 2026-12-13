@@ -315,7 +315,9 @@ unchanged: `/mcp`, `/.well-known/oauth-protected-resource` and the paths below i
 server checks the bearer token or OAuth access token of every request to `/mcp` itself and answers a request without one with `401`.
 The scheme and host name of these paths are those of `ledger.mcp.oauth.public-url`. On the admin web, `/oauth/authorize` and the consent
 pages are opened only by the owner's browser, so they may stay behind the operator's sign-in like the rest of the admin web; the admin
-web asks the owner to sign in as well. The steps are in [Connect a remote MCP client](remote-mcp-clients.md).
+web asks the owner to sign in as well. The steps are in [Connect a remote MCP client](remote-mcp-clients.md). When projects use CI
+upload tokens or OIDC exchange, the proxy also passes `/api/ci/*` without asking for a user sign-in, with the `Authorization` header
+unchanged (the MCP server checks the CI bearer credential or OIDC JWT on every request and rejects CI credentials on `/mcp` and `/oauth/*`).
 
 ### Windows: a personal PC or a server
 

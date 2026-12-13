@@ -76,30 +76,34 @@ public final class CliExtension implements ParameterResolver {
         private final byte[] standardInput;
         private final HostAccounts hostAccounts;
         private final DataSource applicationAccount;
+        private final java.util.Map<String, String> environmentVariables;
 
         Cli() {
-            this(null, null, List.of(), null, null, null);
+            this(null, null, List.of(), null, null, null, java.util.Map.of());
         }
 
         private Cli(DataSource database, String processUser, List<String> extraArguments, byte[] standardInput,
-                HostAccounts hostAccounts, DataSource applicationAccount) {
+                HostAccounts hostAccounts, DataSource applicationAccount,
+                java.util.Map<String, String> environmentVariables) {
             this.hostAccounts = hostAccounts;
             this.applicationAccount = applicationAccount;
             this.database = database;
             this.processUser = processUser;
             this.extraArguments = extraArguments;
             this.standardInput = standardInput;
+            this.environmentVariables = environmentVariables;
         }
 
         /** A Cli whose standard input holds these bytes (what a pipe would give {@code --stdin}); without it the input is empty. */
         public Cli withStandardInput(String text) {
             return new Cli(database, processUser, extraArguments, text.getBytes(java.nio.charset.StandardCharsets.UTF_8),
-                    hostAccounts, applicationAccount);
+                    hostAccounts, applicationAccount, environmentVariables);
         }
 
         /** A Cli whose host commands ({@code prepare-host}) find the accounts of the host in these (a test plays them). */
         public Cli withHostAccounts(HostAccounts accounts) {
-            return new Cli(database, processUser, extraArguments, standardInput, accounts, applicationAccount);
+            return new Cli(database, processUser, extraArguments, standardInput, accounts, applicationAccount,
+                    environmentVariables);
         }
 
         /**
@@ -110,7 +114,8 @@ public final class CliExtension implements ParameterResolver {
          * in without a close method, so it is still open when the run has closed the context and the test reads the rows.
          */
         public Cli withDatabase(DataSource dataSource) {
-            return new Cli(dataSource, processUser, extraArguments, standardInput, hostAccounts, applicationAccount);
+            return new Cli(dataSource, processUser, extraArguments, standardInput, hostAccounts, applicationAccount,
+                    environmentVariables);
         }
 
         /**
@@ -120,19 +125,30 @@ public final class CliExtension implements ParameterResolver {
          * account of the run is another account); the test brings the application account as it does the database.
          */
         public Cli withApplicationAccount(DataSource application) {
-            return new Cli(database, processUser, extraArguments, standardInput, hostAccounts, application);
+            return new Cli(database, processUser, extraArguments, standardInput, hostAccounts, application,
+                    environmentVariables);
         }
 
         /** A Cli that runs as this process user (the account name that the audit trail records as {@code cli:<name>}). */
         public Cli asProcessUser(String name) {
-            return new Cli(database, name, extraArguments, standardInput, hostAccounts, applicationAccount);
+            return new Cli(database, name, extraArguments, standardInput, hostAccounts, applicationAccount,
+                    environmentVariables);
         }
 
         /** A Cli that also gets these command line arguments (for example {@code --spring.config.import=...}). */
         public Cli withArguments(String... arguments) {
             List<String> all = new ArrayList<>(extraArguments);
             all.addAll(List.of(arguments));
-            return new Cli(database, processUser, List.copyOf(all), standardInput, hostAccounts, applicationAccount);
+            return new Cli(database, processUser, List.copyOf(all), standardInput, hostAccounts, applicationAccount,
+                    environmentVariables);
+        }
+
+        /** A Cli whose Spring Environment contains these simulated environment variables without passing them on argv. */
+        public Cli withEnvironment(java.util.Map<String, String> variables) {
+            java.util.Map<String, String> merged = new java.util.LinkedHashMap<>(environmentVariables);
+            merged.putAll(variables);
+            return new Cli(database, processUser, extraArguments, standardInput, hostAccounts, applicationAccount,
+                    java.util.Map.copyOf(merged));
         }
 
         /** @param input null keeps the product Console input; @param output null keeps the product stream output */
@@ -148,6 +164,11 @@ public final class CliExtension implements ParameterResolver {
                     .initializers(ctx -> {
                         started.set(ctx);
                         GenericApplicationContext generic = (GenericApplicationContext) ctx;
+                        if (!environmentVariables.isEmpty()) {
+                            generic.getEnvironment().getPropertySources().addFirst(
+                                    new org.springframework.core.env.MapPropertySource("testEnvironment",
+                                            new java.util.LinkedHashMap<>(environmentVariables)));
+                        }
                         if (database != null) {
                             generic.getBeanFactory().registerSingleton("testDatabaseScanFilter", new TestDatabaseScanFilter());
                         }

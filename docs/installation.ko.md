@@ -277,7 +277,9 @@ OAuth를 켜면(`ledger.mcp.oauth.enabled`) 원격 MCP 클라이언트가 스스
 `/oauth/revoke`, 그리고 `ledger.mcp.oauth.dcr-enabled`가 켜져 있으면 `/oauth/register`입니다. MCP 서버는 `/mcp`로 오는 모든 요청의 베어러 토큰이나
 OAuth 액세스 토큰을 직접 검사하고, 토큰이 없는 요청에는 `401`로 답합니다. 이 경로들의 스킴과 호스트 이름은 `ledger.mcp.oauth.public-url`의 것입니다.
 관리 웹의 `/oauth/authorize`와 동의 화면은 소유자의 브라우저만 열므로 관리 웹의 다른 경로처럼 운영자의 로그인 뒤에 두어도 됩니다. 관리 웹도
-소유자에게 로그인을 요구합니다. 절차는 [원격 MCP 클라이언트 연결](remote-mcp-clients.ko.md)에 있습니다.
+소유자에게 로그인을 요구합니다. 절차는 [원격 MCP 클라이언트 연결](remote-mcp-clients.ko.md)에 있습니다. 프로젝트에서 CI 업로드 토큰이나 OIDC 교환을 쓸 때는
+프록시가 `/api/ci/*`도 사용자 로그인을 요구하지 않고 `Authorization` 헤더를 바꾸지 않은 채 MCP 서버로 전달해야 합니다(MCP 서버가 요청마다 CI 베어러 자격 증명이나
+OIDC JWT를 검사하며 `/mcp`와 `/oauth/*`에서는 CI 자격을 거부합니다).
 
 ### Windows: 개인 PC 또는 서버
 

@@ -9,6 +9,8 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.application.tests.ingest.IngestFormatException;
@@ -27,31 +29,45 @@ import org.veridger.cli.Command;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.UsageException;
+import org.veridger.cli.attachment.CiUploadClient;
 import org.veridger.cli.attachment.PreparedFile;
 import org.veridger.cli.attachment.TestUploadClient;
 import org.veridger.domain.rule.TestIngestFormat;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Sends a file of test results to the server over HTTP, for runs too large to write inline into {@code ledger_test_results}.
- * {@code plan} checks the file on this machine and prints its size, SHA-256 and format for the {@code upload} argument of
- * {@code ledger_test_results} (several JUnit XML files are first merged into one file of results at {@code --out}); {@code send}
- * sends it with the ticket of the answer of that call ({@code --staging}), resuming from the chunk the server holds.
+ * Sends a file of test results to the server over HTTP, either in two-step MCP staging mode ({@code plan} / {@code send})
+ * or in direct CI mode ({@code --ci}) authenticated by {@code VERIDGER_CI_TOKEN} or vendor-neutral OIDC exchange
+ * ({@code --oidc} via {@code VERIDGER_OIDC_TOKEN} or {@code --oidc-token-file}).
  */
 @Component
 public class TestsUploadCommand implements Command {
 
+    private static final Logger LOG = LoggerFactory.getLogger(TestsUploadCommand.class);
+
     static final String OUT = "out";
     static final String STAGING = "staging";
     static final String URL = "url";
+    static final String CI = "ci";
+    static final String PROJECT = "project";
+    static final String MILESTONE = "milestone";
+    static final String MILESTONE_ID = "milestone-id";
+    static final String RUN_KEY = "run-key";
+    static final String ENVIRONMENT = "environment";
+    static final String OIDC = "oidc";
+    static final String OIDC_TOKEN_FILE = "oidc-token-file";
+    static final String SYNC = "sync";
 
     private final TestUploadClient client;
+    private final CiUploadClient ciClient;
     private final JsonMapper json;
     private final CliOutput output;
     private final CliMessages messages;
 
-    TestsUploadCommand(TestUploadClient client, JsonMapper json, CliOutput output, CliMessages messages) {
+    TestsUploadCommand(TestUploadClient client, CiUploadClient ciClient, JsonMapper json, CliOutput output,
+            CliMessages messages) {
         this.client = client;
+        this.ciClient = ciClient;
         this.json = json;
         this.output = output;
         this.messages = messages;
@@ -64,11 +80,17 @@ public class TestsUploadCommand implements Command {
 
     @Override
     public Set<String> options() {
-        return Set.of(OUT, STAGING, URL);
+        return Set.of(OUT, STAGING, URL, CI, PROJECT, MILESTONE, MILESTONE_ID, RUN_KEY, ENVIRONMENT, OIDC,
+                OIDC_TOKEN_FILE, SYNC);
     }
 
     @Override
     public void run(List<String> operands, ApplicationArguments arguments) {
+        if (CliOptions.flag(arguments, CI)) {
+            runCi(operands, arguments);
+            return;
+        }
+        reject(arguments, PROJECT, MILESTONE, MILESTONE_ID, RUN_KEY, ENVIRONMENT, OIDC, OIDC_TOKEN_FILE, SYNC);
         if (operands.isEmpty()) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
@@ -93,6 +115,71 @@ public class TestsUploadCommand implements Command {
         }
     }
 
+    private void runCi(List<String> operands, ApplicationArguments arguments) {
+        reject(arguments, STAGING);
+        if (operands.isEmpty()) {
+            throw new UsageException(ErrorCode.MISSING_ARGUMENT);
+        }
+        String projectId = CliOptions.required(arguments, PROJECT);
+        String milestone = CliOptions.valueOrNull(arguments, MILESTONE);
+        String milestoneId = CliOptions.valueOrNull(arguments, MILESTONE_ID);
+        if (milestone != null && milestoneId != null) {
+            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
+        }
+        boolean oidc = CliOptions.flag(arguments, OIDC);
+        String oidcTokenFileText = CliOptions.valueOrNull(arguments, OIDC_TOKEN_FILE);
+        if (oidcTokenFileText != null && !oidc) {
+            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
+        }
+        Path oidcTokenFile = oidcTokenFileText == null ? null : Path.of(oidcTokenFileText);
+        boolean sync = CliOptions.flag(arguments, SYNC);
+        String runKey = CliOptions.valueOrNull(arguments, RUN_KEY);
+        String environment = CliOptions.valueOrNull(arguments, ENVIRONMENT);
+        String out = CliOptions.valueOrNull(arguments, OUT);
+        String url = CliOptions.valueOrNull(arguments, URL);
+        ciClient.validateUrl(url);
+
+        if (sync) {
+            if (operands.size() > 1) {
+                throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
+            }
+            if (runKey != null || environment != null || out != null) {
+                throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
+            }
+            Path manifest = Path.of(operands.getFirst()).toAbsolutePath().normalize();
+            checkManifest(manifest);
+            String response = ciClient.upload(new CiUploadClient.Request(manifest, TestIngestFormat.TEST_NDJSON.name(),
+                    projectId, milestone, milestoneId, null, null, true, oidc, oidcTokenFile, url));
+            output.info(response);
+            return;
+        }
+
+        List<Path> files = TestFileSet.expand(operands);
+        Path tempDir = null;
+        Path tempMerged = null;
+        try {
+            Plan prepared;
+            if (files.size() == 1 && out == null) {
+                prepared = checked(files.getFirst());
+            } else if (out != null) {
+                prepared = mergeTo(files, TestsConvertCommand.target(out));
+            } else {
+                tempDir = Files.createTempDirectory("veridger-ci-");
+                tempMerged = tempDir.resolve("results.ndjson");
+                prepared = mergeTo(files, tempMerged);
+            }
+            String response = ciClient.upload(new CiUploadClient.Request(Path.of(prepared.file()), prepared.format(),
+                    projectId, milestone, milestoneId, runKey, environment, false, oidc, oidcTokenFile, url));
+            output.info(response);
+        } catch (IOException io) {
+            throw new FailureException(ErrorCode.TESTS_OUT_FAILED, out == null ? "temp" : out,
+                    io.getClass().getSimpleName());
+        } finally {
+            deleteQuietly(tempMerged);
+            deleteQuietly(tempDir);
+        }
+    }
+
     /** One file is checked as it is; several, or any with {@code --out}, are merged into one file of results at {@code --out}. */
     private Plan plan(List<String> operands, String out) {
         if (operands.isEmpty()) {
@@ -105,7 +192,10 @@ public class TestsUploadCommand implements Command {
         if (out == null) {
             throw new UsageException(ErrorCode.TESTS_OUT_INVALID, "--out");
         }
-        Path target = TestsConvertCommand.target(out);
+        return mergeTo(files, TestsConvertCommand.target(out));
+    }
+
+    private Plan mergeTo(List<Path> files, Path target) {
         XmlCaseMerger merger = new XmlCaseMerger();
         for (Path file : files) {
             TestsConvertCommand.read(file, merger, messages);
@@ -150,6 +240,31 @@ public class TestsUploadCommand implements Command {
         return plan(file, format, results[0]);
     }
 
+    private void checkManifest(Path file) {
+        int[] cases = {0};
+        try (InputStream raw = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS);
+                TestFileInput.Opened opened = TestFileInput.open(raw, Files.size(file))) {
+            if (opened.syntax() != TestFileSyntax.NDJSON) {
+                throw new IngestFormatException(IngestProblem.WRONG_FORMAT, 1);
+            }
+            TestNdjsonReader.read(opened.content(), found -> {
+                if (found instanceof TestRecord.ResultLine line) {
+                    throw new IngestFormatException(IngestProblem.NOT_MANIFEST, line.line());
+                }
+                if (found instanceof TestRecord.CaseLine) {
+                    cases[0]++;
+                }
+            });
+        } catch (IngestFormatException refused) {
+            throw refused(file, refused.problem(), refused.line());
+        } catch (IOException unreadable) {
+            throw refused(file, IngestProblem.UNREADABLE, 0);
+        }
+        if (cases[0] == 0) {
+            throw refused(file, IngestProblem.NO_CASES, 0);
+        }
+    }
+
     private FailureException refused(Path file, IngestProblem problem, long line) {
         return new FailureException(ErrorCode.TESTS_FILE_INVALID, file.toString(),
                 messages.get("tests.problem." + problem.name()), Long.toString(line));
@@ -165,6 +280,17 @@ public class TestsUploadCommand implements Command {
             if (arguments.containsOption(option)) {
                 throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
             }
+        }
+    }
+
+    private static void deleteQuietly(Path path) {
+        if (path == null) {
+            return;
+        }
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException cleanupFailure) {
+            LOG.debug("could not remove temporary file {}", path, cleanupFailure);
         }
     }
 
