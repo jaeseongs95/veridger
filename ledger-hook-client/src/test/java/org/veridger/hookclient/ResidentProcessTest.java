@@ -67,28 +67,25 @@ class ResidentProcessTest {
     }
 
     @Test
-    @DisplayName("Status table directory reader handles missing roots, non-positive pids, vanished entries, and unreadable entries")
-    void statusTableDirectoryReaderHandlesMissingVanishedAndUnreadableEntries(@TempDir Path tempDir) throws IOException {
-        assertThat(ResidentProcess.isZombieOrDead(tempDir, 0L)).isFalse();
-        assertThat(ResidentProcess.isZombieOrDead(tempDir, -5L)).isFalse();
-        assertThat(ResidentProcess.isZombieOrDead(tempDir.resolve("absent-table"), 42L)).isFalse();
+    @DisplayName("the process status table decides: no table or no pid tells nothing, a missing entry is ended, an unreadable one is not")
+    void theProcessStatusTableDecidesWhetherAProcessEnded(@TempDir Path temp) throws IOException {
+        Path table = Files.createDirectory(temp.resolve("table"));
+        assertThat(ResidentProcess.isZombieOrDead(temp.resolve("absent"), 1234)).as("no table").isFalse();
+        assertThat(ResidentProcess.isZombieOrDead(table, 0)).as("no pid").isFalse();
+        assertThat(ResidentProcess.isZombieOrDead(table, -1)).isFalse();
 
-        // Vanished pid entry -> treated as terminated (true)
-        assertThat(ResidentProcess.isZombieOrDead(tempDir, 999L)).isTrue();
+        assertThat(ResidentProcess.isZombieOrDead(table, 1234)).as("the entry has vanished: the process ended").isTrue();
 
-        // Zombie stat entry -> true
-        Path zombieDir = Files.createDirectories(tempDir.resolve("101"));
-        Files.writeString(zombieDir.resolve("stat"), "101 (java) Z 1 101 101 0 -1", StandardCharsets.US_ASCII);
-        assertThat(ResidentProcess.isZombieOrDead(tempDir, 101L)).isTrue();
+        Files.createDirectories(table.resolve("2345").resolve("stat"));
+        assertThat(ResidentProcess.isZombieOrDead(table, 2345)).as("an entry that cannot be read").isFalse();
 
-        // Live sleeping stat entry -> false
-        Path liveDir = Files.createDirectories(tempDir.resolve("102"));
-        Files.writeString(liveDir.resolve("stat"), "102 (java) S 1 102 102 0 -1", StandardCharsets.US_ASCII);
-        assertThat(ResidentProcess.isZombieOrDead(tempDir, 102L)).isFalse();
+        Path running = Files.createDirectory(table.resolve("3456"));
+        Files.writeString(running.resolve("stat"), "3456 (java) S 1 3456", StandardCharsets.US_ASCII);
+        assertThat(ResidentProcess.isZombieOrDead(table, 3456)).isFalse();
 
-        // Directory in place of stat file -> IOException -> conservatively false
-        Files.createDirectories(tempDir.resolve("103").resolve("stat"));
-        assertThat(ResidentProcess.isZombieOrDead(tempDir, 103L)).isFalse();
+        Path zombie = Files.createDirectory(table.resolve("4567"));
+        Files.writeString(zombie.resolve("stat"), "4567 (java) Z 1 4567", StandardCharsets.US_ASCII);
+        assertThat(ResidentProcess.isZombieOrDead(table, 4567)).isTrue();
     }
 
     private static String java() {

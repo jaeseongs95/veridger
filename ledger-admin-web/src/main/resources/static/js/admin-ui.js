@@ -155,6 +155,15 @@ function initializeAdminPage() {
     if (focusable) { focusable.focus(); }
   }
 
+  function focusTrigger(dialog) {
+    const trigger = dialogTriggerMap.get(dialog);
+    if (trigger && typeof trigger.focus === "function" && document.contains(trigger)) {
+      trigger.focus();
+    }
+  }
+
+  // The focus goes back to the trigger in the same task as the close: the close event comes later (Chromium fires it with
+  // the next rendering frame), and until then the browser leaves the focus on whatever had it before the dialog opened.
   function closeModal(dialog) {
     if (!dialog || !dialog.open) { return; }
     clearModalStatus(dialog);
@@ -163,16 +172,14 @@ function initializeAdminPage() {
     } else {
       dialog.removeAttribute("open");
     }
+    focusTrigger(dialog);
   }
 
   document.querySelectorAll("dialog.modal-dialog").forEach((dialog) => {
-    // Restore focus to trigger when closed
+    // Restore focus to trigger when the browser closes the dialog by itself (Escape, a form of method dialog)
     dialog.addEventListener("close", () => {
       clearModalStatus(dialog);
-      const trigger = dialogTriggerMap.get(dialog);
-      if (trigger && typeof trigger.focus === "function" && document.contains(trigger)) {
-        trigger.focus();
-      }
+      focusTrigger(dialog);
     });
     // Protect Korean IME composition from closing dialog on Escape
     dialog.addEventListener("cancel", (event) => {

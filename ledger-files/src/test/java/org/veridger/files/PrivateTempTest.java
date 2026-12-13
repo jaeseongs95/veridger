@@ -241,4 +241,14 @@ class PrivateTempTest {
             Files.deleteIfExists(linkedTmp);
         }
     }
+
+    @Test
+    @DisplayName("default temp parent verification refuses a path that has no parent folder")
+    void defaultTempParentVerificationRefusesAPathWithoutParent() {
+        Path withoutParent = Path.of("veridger-temp-without-parent");
+        assertThatThrownBy(() -> PrivateTemp.verifyDefaultParent(withoutParent))
+                .isInstanceOf(FileSystemException.class)
+                .hasMessageContaining("has no parent");
+        assertThat(withoutParent).doesNotExist();
+    }
 }

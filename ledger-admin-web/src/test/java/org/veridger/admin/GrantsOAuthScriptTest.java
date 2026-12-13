@@ -125,8 +125,9 @@ class GrantsOAuthScriptTest {
                   && row.getBoundingClientRect().bottom <= window.innerHeight).length,
                 rowTops: rows.filter(window.awm.shown).slice(0, 2).map((row) => Math.round(row.getBoundingClientRect().top)) };
             };
-            // Wait for queued DOM tasks (such as a dialog close event restoring focus) to run; when a predicate is
-            // supplied, poll briefly so focus restoration cannot race a single setTimeout(0) under load.
+            // Wait for queued tasks (such as the answer of a fetch) to run; when a predicate is supplied, poll briefly.
+            // Never for the close event of a dialog: Chromium fires it with a rendering frame, and a headless browser on
+            // virtual time draws frames at the pace of the wall clock, not of the timers, so no number of polls bounds it.
             window.awm.settle = async (predicate) => {
               if (typeof predicate === "function") {
                 for (let tries = 0; tries < 50; tries++) {
@@ -255,8 +256,10 @@ class GrantsOAuthScriptTest {
                 r.onWhenTyped = !submit.disabled;
                 dialog.querySelector("button.secondary[data-modal-close]").click();
                 r.closed = !dialog.open;
-                await awm.settle(() => document.activeElement === trigger);
+                // read in the task of the click: the focus must not wait for the close event, which Chromium fires with a
+                // rendering frame that a headless browser on virtual time may never draw
                 r.focusAfterCancel = document.activeElement === trigger;
+                r.focusAfterCancelOn = awm.focused();
                 trigger.click();
                 awm.type(input, r.expected);
                 submit.click();
@@ -275,8 +278,8 @@ class GrantsOAuthScriptTest {
                 r.revokeProject = awm.q("#revoke-project").value;
                 r.revokeFocus = document.activeElement.hasAttribute("data-initial-focus");
                 awm.q("#modal-confirm-revoke button.secondary[data-modal-close]").click();
-                await awm.settle(() => document.activeElement === edit);
                 r.focusBackOnEdit = document.activeElement === edit;
+                r.focusBackOn = awm.focused();
                 awm.done(r);
                 """);
 
@@ -289,7 +292,8 @@ class GrantsOAuthScriptTest {
         assertThat(result.get("enterHeldBack").asBoolean()).isTrue();
         assertThat(result.get("onWhenTyped").asBoolean()).isTrue();
         assertThat(result.get("closed").asBoolean()).isTrue();
-        assertThat(result.get("focusAfterCancel").asBoolean()).isTrue();
+        assertThat(result.get("focusAfterCancel").asBoolean()).as("focus on %s; focus moves %s",
+                result.get("focusAfterCancelOn"), result.get("focusLog")).isTrue();
         List<JsonNode> forms = new ArrayList<>();
         result.get("posts").forEach(post -> {
             if ("POST".equalsIgnoreCase(post.get("method").asString())) {
@@ -309,7 +313,8 @@ class GrantsOAuthScriptTest {
         assertThat(result.get("revokeTitle").asString()).contains("Named " + fixture.host());
         assertThat(result.get("revokeProject").asString()).isEqualTo(fixture.project());
         assertThat(result.get("revokeFocus").asBoolean()).isTrue();
-        assertThat(result.get("focusBackOnEdit").asBoolean()).isTrue();
+        assertThat(result.get("focusBackOnEdit").asBoolean()).as("focus on %s; focus moves %s",
+                result.get("focusBackOn"), result.get("focusLog")).isTrue();
     }
 
     @Test
