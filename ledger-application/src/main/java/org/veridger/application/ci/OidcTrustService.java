@@ -18,12 +18,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.json.LedgerJson;
+import org.veridger.application.write.Rows;
 import org.veridger.database.repository.CiExchangeTokenRepository;
 import org.veridger.database.repository.OidcTrustRepository;
 import org.veridger.database.repository.OidcTrustRepository.PolicyRow;
 import org.veridger.database.repository.ProjectRepository;
-import org.veridger.domain.error.ConflictCode;
-import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
@@ -121,9 +120,8 @@ public class OidcTrustService {
                 existing.createdAt(), actor.value(), now);
         audit.recordFirst(actor, OwnerAction.OIDC_TRUST_SET, existing.id() + "|" + existing.projectId(), () -> {
             if (!trusts.update(next, expectedVersion)) {
-                throw new ConflictException(ConflictCode.VERSION_CONFLICT,
-                        List.of("oidc_trust", existing.id(), Long.toString(expectedVersion),
-                                Long.toString(existing.version())));
+                long currentVersion = trusts.findById(existing.id()).map(PolicyRow::version).orElse(-1L);
+                throw Rows.versionConflict("oidc_trust", existing.id(), expectedVersion, currentVersion);
             }
             if (nextState != OidcTrustState.ACTIVE || (!validated.allowSync() && existing.allowSyncFlag() == 1)) {
                 exchanges.revokeByTrustId(existing.id(), now);
@@ -145,9 +143,8 @@ public class OidcTrustService {
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         audit.recordFirst(actor, OwnerAction.OIDC_TRUST_SET, existing.id() + "|" + existing.projectId(), () -> {
             if (!trusts.updateState(existing.id(), nextState, expectedVersion, actor.value(), now)) {
-                throw new ConflictException(ConflictCode.VERSION_CONFLICT,
-                        List.of("oidc_trust", existing.id(), Long.toString(expectedVersion),
-                                Long.toString(existing.version())));
+                long currentVersion = trusts.findById(existing.id()).map(PolicyRow::version).orElse(-1L);
+                throw Rows.versionConflict("oidc_trust", existing.id(), expectedVersion, currentVersion);
             }
             if (nextState != OidcTrustState.ACTIVE) {
                 exchanges.revokeByTrustId(existing.id(), now);

@@ -157,6 +157,9 @@ class HttpOidcKeySourceTest {
                 host -> new InetAddress[] {loopback});
         List<OidcKeySource.VerificationKey> keys = privateAllowed.resolveKeys(ISSUER, "k-rsa", true);
         assertThat(keys).hasSize(2);
+
+        // A policy that disallows private JWKS must NOT reuse cached keys fetched with allowPrivateJwks=true
+        assertRejected(() -> privateAllowed.resolveKeys(ISSUER, "k-rsa", false));
     }
 
     @Test

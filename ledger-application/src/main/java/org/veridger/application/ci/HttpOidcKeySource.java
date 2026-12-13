@@ -78,6 +78,9 @@ public class HttpOidcKeySource implements OidcKeySource {
             String y) {
     }
 
+    private record CacheKey(String issuer, boolean allowPrivateJwks) {
+    }
+
     private record CachedKeys(List<VerificationKey> keys, Instant fetchedAt, Instant expiresAt) {
         boolean hasKid(String kid) {
             if (kid == null || kid.isBlank()) {
@@ -92,7 +95,7 @@ public class HttpOidcKeySource implements OidcKeySource {
     private final Clock clock;
     private final OidcHttpTransport transport;
     private final OidcHttpTransport.HostResolver hostResolver;
-    private final Map<String, CachedKeys> cache = new ConcurrentHashMap<>();
+    private final Map<CacheKey, CachedKeys> cache = new ConcurrentHashMap<>();
 
     @Autowired
     public HttpOidcKeySource(OidcTrustRepository trusts, LedgerJson json, Clock clock) {
@@ -114,7 +117,8 @@ public class HttpOidcKeySource implements OidcKeySource {
             throw rejected();
         }
         Instant now = clock.instant();
-        CachedKeys cached = cache.get(issuer);
+        CacheKey cacheKey = new CacheKey(issuer, allowPrivateJwks);
+        CachedKeys cached = cache.get(cacheKey);
         if (cached != null && cached.expiresAt().isAfter(now)) {
             if (cached.hasKid(kid)) {
                 return cached.keys();
@@ -125,10 +129,10 @@ public class HttpOidcKeySource implements OidcKeySource {
             }
         }
         CachedKeys loaded = fetchFresh(issuer, allowPrivateJwks, now);
-        if (cache.size() >= MAX_CACHED_ISSUERS && !cache.containsKey(issuer)) {
+        if (cache.size() >= MAX_CACHED_ISSUERS && !cache.containsKey(cacheKey)) {
             cache.clear();
         }
-        cache.put(issuer, loaded);
+        cache.put(cacheKey, loaded);
         return loaded.keys();
     }
 

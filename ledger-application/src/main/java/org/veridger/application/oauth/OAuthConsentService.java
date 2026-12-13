@@ -185,8 +185,8 @@ public class OAuthConsentService {
     /**
      * Validates an authorization request and atomically creates a short-lived pending consent row bound to
      * {@code actor} and the exact request parameters, enforcing global ({@value #MAX_PENDING_CONSENTS_GLOBAL}) and
-     * per-client ({@value #MAX_PENDING_CONSENTS_PER_CLIENT}) live caps under {@link Counter#OWNER_AUDIT} without writing
-     * any audit row when capacity is exceeded.
+     * per-client ({@value #MAX_PENDING_CONSENTS_PER_CLIENT}) live caps serialized via {@link Counter#OAUTH_AUTH_CODE}
+     * (canonical lock order before {@code oauth_client} and {@code oauth_pending_consent}).
      */
     public PendingConsentView createPendingConsent(AuthorizeQuery query, OwnerIdentity actor) {
         Objects.requireNonNull(actor, "actor");
@@ -199,7 +199,7 @@ public class OAuthConsentService {
                     MAX_PENDING_CONSENTS_PER_CLIENT);
             throw ValidationException.invalid("consent", ValidationReason.OAUTH_PAUSED);
         }
-        ids.lock(Counter.OWNER_AUDIT);
+        long consentSeq = ids.next(Counter.OAUTH_AUTH_CODE);
         if (pendingConsents.countLive(now) >= MAX_PENDING_CONSENTS_GLOBAL
                 || pendingConsents.countLiveByClient(clientId, now) >= MAX_PENDING_CONSENTS_PER_CLIENT) {
             OAuthOperationsLog.pendingConsentCapacityReached(clientId, MAX_PENDING_CONSENTS_GLOBAL,
@@ -209,7 +209,7 @@ public class OAuthConsentService {
         if (!clients.lockLive(clientId)) {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("oauth_client", clientId));
         }
-        String consentId = "ocn_" + randomUrlToken(24);
+        String consentId = "ocn_" + consentSeq + "_" + randomUrlToken(24);
         OAuthPendingConsent row = new OAuthPendingConsent(
                 consentId,
                 clientId,
@@ -366,7 +366,6 @@ public class OAuthConsentService {
         ValidatedAuthorizeRequest checked = checkAuthorize(query);
         Instant now = clock.instant();
         String trimmedConsentId = verifyPendingConsentMatches(consentId, checked, actor, now);
-        ids.lock(Counter.OWNER_AUDIT);
         if (!clients.lockLive(checked.client().clientId())) {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("oauth_client", checked.client().clientId()));
         }
