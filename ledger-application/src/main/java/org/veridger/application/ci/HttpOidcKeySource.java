@@ -365,7 +365,7 @@ public class HttpOidcKeySource implements OidcKeySource {
         }
     }
 
-    private static OidcHttpTransport defaultTransport() {
+    static OidcHttpTransport defaultTransport() {
         HttpClient client = HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .connectTimeout(REQUEST_TIMEOUT)
