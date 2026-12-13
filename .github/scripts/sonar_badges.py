@@ -177,9 +177,12 @@ class Sonar:
     def get(self, path, *, read=False, **params):
         return request(self.base, path, self.read_token if read else self.analysis_token, params=params)
 
-    def analyzed_task(self, task_id):
+    def analyzed_task(self, task_id, *, additional_fields=None):
         """The Compute Engine task, when it is a successful analysis of this project with an analysis ID."""
-        task = self.get("api/ce/task", id=task_id)["task"]
+        params = {"id": task_id}
+        if additional_fields:
+            params["additionalFields"] = additional_fields
+        task = self.get("api/ce/task", **params)["task"]
         if (task.get("status") != "SUCCESS" or task.get("componentKey") != self.project
                 or task.get("id") != task_id or task.get("type") != "REPORT" or not task.get("analysisId")):
             raise BadgeError("SonarQube task did not successfully analyze this project.")

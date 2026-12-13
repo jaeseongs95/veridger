@@ -43,6 +43,9 @@ ISSUES = tuple(
 METRICS = COVERAGE + DUPLICATION + ISSUES
 # Not a measure of SonarQube: the number of security hotspots of the project in the status TO_REVIEW.
 HOTSPOTS = "security_hotspots_to_review"
+# Not a measure of SonarQube: analysis warnings reported by the Compute Engine task (api/ce/task?additionalFields=warnings).
+ANALYSIS_WARNINGS = "analysis_warnings"
+ANALYSIS_WARNING_MESSAGES = "analysis_warning_messages"
 # Not measures of SonarQube: what the server hides from the measures. The issues resolved by hand, the security hotspots
 # marked as reviewed (a fixed hotspot is closed by the analysis, so a reviewed one is still in the code), and the stored
 # settings that narrow the analysis or drop issues.
@@ -104,10 +107,14 @@ def judge(values):
         results.append(not_applicable(values, metric) or (
             value is not None and value < DUPLICATION_LIMIT,
             f"{metric} {describe(values, metric)} (below {DUPLICATION_LIMIT})"))
-    for metric in ISSUES + (HOTSPOTS,) + SUPPRESSIONS:
+    for metric in ISSUES + (HOTSPOTS, ANALYSIS_WARNINGS) + SUPPRESSIONS:
         value = number(values.get(metric))
-        names = f": {values[SCOPE_SETTING_NAMES]}" if metric == SCOPE_SETTINGS and values.get(SCOPE_SETTING_NAMES) else ""
-        results.append((value is not None and value == 0, f"{metric} {describe(values, metric)}{names} (exactly 0)"))
+        detail = ""
+        if metric == SCOPE_SETTINGS and values.get(SCOPE_SETTING_NAMES):
+            detail = f": {values[SCOPE_SETTING_NAMES]}"
+        elif metric == ANALYSIS_WARNINGS and values.get(ANALYSIS_WARNING_MESSAGES):
+            detail = f": {values[ANALYSIS_WARNING_MESSAGES]}"
+        results.append((value is not None and value == 0, f"{metric} {describe(values, metric)}{detail} (exactly 0)"))
     return results
 
 
@@ -126,7 +133,7 @@ def describe(values, metric):
 
 def check(sonar, task_id, sha):
     """Judge the measures of the analysis of ``task_id``, which must be the current analysis of commit ``sha``."""
-    task = sonar.analyzed_task(task_id)
+    task = sonar.analyzed_task(task_id, additional_fields="warnings")
     analysis_id = task["analysisId"]
     project = {"project": sonar.project}
     if task.get("branch"):
@@ -134,14 +141,35 @@ def check(sonar, task_id, sha):
     if not sonar.is_latest(project, analysis_id, sha):
         raise CriteriaError("SonarQube could not confirm that this analysis of the commit is current and idle.")
     values = {metric: value for metric, value in sonar.measures(REQUESTED, task.get("branch")).items()
-              if metric != HOTSPOTS}
+              if metric not in (HOTSPOTS, ANALYSIS_WARNINGS)}
     hotspots = hotspots_to_review(sonar, task.get("branch"))
     if hotspots is not None:
         values[HOTSPOTS] = hotspots
+    values.update(task_warnings(task))
     values.update(server_suppressions(sonar, task.get("branch")))
     if not sonar.is_latest(project, analysis_id, sha):
         raise CriteriaError("SonarQube could not confirm that this analysis of the commit is current and idle.")
     return judge(values)
+
+
+def task_warnings(task):
+    """The count and sanitized reasons of Compute Engine analysis warnings; omitted when the answer is unusable."""
+    raw_warnings = task.get("warnings")
+    if not isinstance(raw_warnings, list) or not all(isinstance(item, str) for item in raw_warnings):
+        return {}
+    warning_count = task.get("warningCount")
+    if warning_count is not None and (type(warning_count) is not int or warning_count < 0):
+        return {}
+    count = max(len(raw_warnings), warning_count or 0)
+    reasons = [
+        sonar_badges.URL_OR_CREDENTIAL.sub("[redacted]", " ".join(item.split()))
+        for item in raw_warnings
+        if item.strip()
+    ]
+    found = {ANALYSIS_WARNINGS: str(count)}
+    if reasons:
+        found[ANALYSIS_WARNING_MESSAGES] = "; ".join(reasons)
+    return found
 
 
 def hotspots_to_review(sonar, branch):

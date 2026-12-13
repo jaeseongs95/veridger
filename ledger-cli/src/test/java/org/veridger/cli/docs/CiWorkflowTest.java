@@ -27,13 +27,14 @@ class CiWorkflowTest {
     private static final String REVIEW_READY = "    if: github.event_name != 'pull_request' || !github.event.pull_request.draft";
 
     @Test
-    @DisplayName("Pull requests from hotfix branches skip the ubuntu and windows jobs; every other event keeps them")
-    void hotfixPullRequestsSkipTheHeavyJobs() {
+    @DisplayName("Pull requests from hotfix branches run the full ubuntu, windows, and main-targeted sonar jobs without skipping")
+    void hotfixPullRequestsRunFullRepositoryAndSonarChecks() {
         String workflow = Repository.read(REPOSITORY_CHECKS);
-        String skip = REVIEW_READY + " && !startsWith(github.head_ref, 'hotfix/')";
-        assertThat(workflow).contains("  ubuntu:\n" + skip, "  windows:\n" + skip);
-        // the skip is part of the condition of these two jobs only: sonar still needs a release branch
-        assertThat(workflow.split("startsWith\\(github.head_ref, 'hotfix/'\\)", -1)).hasSize(3);
+        assertThat(workflow)
+                .doesNotContain("!startsWith(github.head_ref, 'hotfix/')")
+                .contains("  ubuntu:\n" + REVIEW_READY + "\n", "  windows:\n" + REVIEW_READY + "\n");
+        String expectedMainPrBranchFilter = "(startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/'))";
+        assertThat(workflow.split(Pattern.quote(expectedMainPrBranchFilter), -1)).hasSize(4);
     }
     @Test
     @DisplayName("Repository checks run for review-ready pull requests and reuse in release verification")
@@ -54,7 +55,7 @@ class CiWorkflowTest {
 
     @Test
     @DisplayName("repository checks keep older runs on main and release branches and group runs by ref")
-    void r9d0069_runsOfMainAndReleaseBranchesAreNotCancelled() {
+    void runsOfMainAndReleaseBranchesAreNotCancelled() {
         List<String> lines = Repository.read(REPOSITORY_CHECKS).lines().toList();
         int concurrency = lines.indexOf("concurrency:");
         assertThat(concurrency).as("the workflow has a concurrency group").isNotNegative();
@@ -69,7 +70,7 @@ class CiWorkflowTest {
     }
 
     @Test
-    @DisplayName("/non-push checkouts disable credential persistence and PostgreSQL service image is digest-pinned")
+    @DisplayName("Workflow checkouts disable credential persistence and PostgreSQL service image is digest-pinned")
     void checkoutsDisableCredentialsAndPostgresIsDigestPinned() {
         for (String name : workflowNames()) {
             String workflow = Repository.read(".github/workflows/" + name);
@@ -133,7 +134,7 @@ class CiWorkflowTest {
     }
 
     @Test
-    @DisplayName("the structural check of fails on the former step that checked the archive only when the binaries were not restored, and on a step that checks after it runs initdb")
+    @DisplayName("the structural check of the Windows PostgreSQL step fails on a conditional hash check or a step that checks after it runs initdb")
     void theStructuralCheckFindsAConditionalOrLateHashCheck() {
         List<String> conditional = List.of(
                 "$archive = 'a.zip'",
@@ -159,7 +160,7 @@ class CiWorkflowTest {
     }
 
     @Test
-    @DisplayName("the checks of find a step that handles the throw of a mismatch (catch, trap, a preference other than Stop) or that extracts outside the try body of the comparison")
+    @DisplayName("the structural checks of the Windows PostgreSQL step find a step that handles the throw of a mismatch (catch, trap, a preference other than Stop) or that extracts outside the try body of the comparison")
     void theStructuralCheckFindsAHandledMismatch() {
         List<String> caught = List.of(
                 "$ErrorActionPreference = 'Stop'",
@@ -263,12 +264,11 @@ class CiWorkflowTest {
                         + " --report-task build/sonar/report-task.txt --revision (git rev-parse HEAD)\n");
     }
 
-    /** Whether a run saves the Gradle dependency cache: read-only except on main and on pushes of release branches. */
-    static final String CACHE_READ_ONLY = "${{ github.ref != 'refs/heads/main' && !(github.event_name == 'push' "
-            + "&& startsWith(github.ref, 'refs/heads/release/')) }}";
+    /** Whether a run saves the Gradle dependency cache: read-only except on main. */
+    static final String CACHE_READ_ONLY = "${{ github.ref != 'refs/heads/main' }}";
 
     @Test
-    @DisplayName("FUP-04 every Gradle set-up of every workflow saves the dependency cache only on main and on pushes of release branches; a pull request run only reads it, and no workflow runs on pull_request_target")
+    @DisplayName("FUP-04 every Gradle set-up of every workflow saves the dependency cache only on main; pull requests and other branch runs only read it, and no workflow runs on pull_request_target")
     void fup04_onlyTrustedPushesSaveTheGradleCache() {
         List<String> gradleSetUps = new ArrayList<>();
         for (String name : workflowNames()) {
@@ -294,7 +294,7 @@ class CiWorkflowTest {
         assertThat(job(REPOSITORY_CHECKS, "sonar").get("if")).isEqualTo(
                 "github.event_name == 'pull_request' && !github.event.pull_request.draft"
                         + " && github.event.pull_request.head.repo.full_name == github.repository"
-                        + " && github.base_ref == 'main' && startsWith(github.head_ref, 'release/')");
+                        + " && github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/'))");
         assertThat(job(REPOSITORY_CHECKS, "sonar").get("permissions")).isNull();
         List<Map<?, ?>> prSonarSteps = steps(REPOSITORY_CHECKS, "sonar");
         int prAnalysis = IntStream.range(0, prSonarSteps.size())
