@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.veridger.database.time.UtcTime;
+import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestPlanChange;
 import org.veridger.domain.rule.TestPlanState;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -65,6 +66,21 @@ public class TestPlanRepository {
     public record Alias(String oldCaseId, String newCaseId) {
     }
 
+    /** A rename with the revision that declared it. */
+    public record CaseAlias(String oldCaseId, String newCaseId, String revId) {
+    }
+
+    /** A milestone whose current head plan contains a case, and whether the case is disabled there. */
+    public record CaseMilestone(String milestoneId, String revId, boolean disabled) {
+    }
+
+    /**
+     * A candidate unmet case of the head revision of a milestone: not waived and either not run since the head moved,
+     * having a non-PASS latest outcome, or a flaky PASS that the caller checks against the unstable window.
+     */
+    public record UnmetCandidate(String caseId, String caseKey, String displayName, TestOutcome outcome, boolean flaky) {
+    }
+
     private static final String CASE_COLUMNS = "id, project_id, case_no, case_key, key_hash, framework, display_name, "
             + "source_path, case_tags, first_rev_id, state, created_by, created_at";
 
@@ -112,10 +128,26 @@ public class TestPlanRepository {
      * {@code contains}, when given, keeps the cases whose key holds it, case ignored.
      */
     public List<Case> casePage(String project, String contains, long afterNo, int limit) {
+        return casePage(project, contains, null, null, afterNo, limit);
+    }
+
+    /**
+     * Filtered catalog page in case-number order after {@code afterNo}, at most {@code limit}: {@code contains} matches the
+     * normalized key or display name (case ignored), {@code state} filters {@code ACTIVE}/{@code RETIRED}, and
+     * {@code framework} filters exact framework name.
+     */
+    public List<Case> casePage(String project, String contains, String state, String framework, long afterNo, int limit) {
         StringBuilder sql = new StringBuilder("SELECT " + CASE_COLUMNS + " FROM test_case WHERE project_id = :project "
                 + "AND case_no > :after");
         if (contains != null) {
-            sql.append(" AND LOWER(case_key) LIKE LOWER(:contains) ESCAPE '\\'");
+            sql.append(" AND (LOWER(case_key) LIKE LOWER(:contains) ESCAPE '\\' "
+                    + "OR (display_name IS NOT NULL AND LOWER(display_name) LIKE LOWER(:contains) ESCAPE '\\'))");
+        }
+        if (state != null) {
+            sql.append(" AND state = :state");
+        }
+        if (framework != null) {
+            sql.append(" AND framework = :framework");
         }
         sql.append(" ORDER BY case_no");
         var spec = jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count")).param("project", project)
@@ -123,13 +155,31 @@ public class TestPlanRepository {
         if (contains != null) {
             spec = spec.param("contains", LikePattern.contains(contains));
         }
+        if (state != null) {
+            spec = spec.param("state", state);
+        }
+        if (framework != null) {
+            spec = spec.param("framework", framework);
+        }
         return spec.query(TestPlanRepository::caseRow).list();
+    }
+
+    /** Distinct non-null framework names present in a project's catalog, in alphabetical order. */
+    public List<String> frameworks(String project) {
+        return jdbc.sql("SELECT DISTINCT framework FROM test_case WHERE project_id = :project "
+                + "AND framework IS NOT NULL ORDER BY framework").param("project", project).query(String.class).list();
     }
 
     /** One case of a project by id. */
     public Optional<Case> findCase(String project, String id) {
         return jdbc.sql("SELECT " + CASE_COLUMNS + " FROM test_case WHERE project_id = :project AND id = :id")
                 .param("project", project).param("id", id).query(TestPlanRepository::caseRow).optional();
+    }
+
+    /** One case by its global id. */
+    public Optional<Case> findCase(String id) {
+        return jdbc.sql("SELECT " + CASE_COLUMNS + " FROM test_case WHERE id = :id").param("id", id)
+                .query(TestPlanRepository::caseRow).optional();
     }
 
     /** Adds new cases to the catalog, {@value #BATCH} rows to a statement batch. */
@@ -180,6 +230,54 @@ public class TestPlanRepository {
                 + "AND milestone_id = :milestone ORDER BY rev_no DESC", ":row_count"))
                 .param("project", project).param("milestone", milestone).param("row_count", limit)
                 .query(TestPlanRepository::revisionRow).list();
+    }
+
+    /**
+     * Revisions of a project (optionally filtered by milestone and effective state {@code COALESCE(decision, state)}), newest
+     * first, before {@code beforeRevNo} ({@link Long#MAX_VALUE} for the first page), at most {@code limit}.
+     */
+    public List<Revision> revisionsPage(String project, String milestone, TestPlanState effectiveState, long beforeRevNo,
+            int limit) {
+        StringBuilder sql = new StringBuilder("SELECT " + prefixed("r", REVISION_COLUMNS)
+                + " FROM test_plan_rev r LEFT JOIN test_plan_decision d ON d.rev_id = r.id "
+                + "WHERE r.project_id = :project AND r.rev_no < :before");
+        if (milestone != null) {
+            sql.append(" AND r.milestone_id = :milestone");
+        }
+        if (effectiveState != null) {
+            sql.append(" AND COALESCE(d.decision, r.state) = :state");
+        }
+        sql.append(" ORDER BY r.rev_no DESC");
+        var spec = jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count")).param("project", project)
+                .param("before", beforeRevNo).param("row_count", limit);
+        if (milestone != null) {
+            spec = spec.param("milestone", milestone);
+        }
+        if (effectiveState != null) {
+            spec = spec.param("state", effectiveState.name());
+        }
+        return spec.query(TestPlanRepository::revisionRow).list();
+    }
+
+    /** How many HELD revisions of a milestone still await a reviewer decision. */
+    public int pendingHeldCount(String project, String milestone) {
+        return jdbc.sql("SELECT COUNT(*) FROM test_plan_rev r LEFT JOIN test_plan_decision d ON d.rev_id = r.id "
+                + "WHERE r.project_id = :project AND r.milestone_id = :milestone "
+                + "AND r.state = 'HELD' AND d.rev_id IS NULL")
+                .param("project", project).param("milestone", milestone).query(Integer.class).single();
+    }
+
+    /** Reviewer decisions on the named revisions, keyed by revision id (looked up in chunks). */
+    public Map<String, Decision> decisions(Collection<String> revIds) {
+        Map<String, Decision> out = new LinkedHashMap<>();
+        for (List<String> chunk : InLists.chunks(revIds)) {
+            jdbc.sql("SELECT rev_id, decision, reason, decided_by, decided_at FROM test_plan_decision WHERE rev_id IN (:ids)")
+                    .param("ids", chunk)
+                    .query((rs, n) -> new Decision(rs.getString(1), TestPlanState.valueOf(rs.getString(2)),
+                            rs.getString(3), rs.getString(4), UtcTime.read(rs, "decided_at")))
+                    .list().forEach(d -> out.put(d.revId(), d));
+        }
+        return out;
     }
 
     public void insertRevision(Revision r) {
@@ -278,6 +376,51 @@ public class TestPlanRepository {
         return out;
     }
 
+    /** Every rename involving {@code caseId} (either as the old id or the new id), ordered by revision number. */
+    public List<CaseAlias> aliasesByCase(String project, String caseId) {
+        return jdbc.sql("SELECT a.old_case_id, a.new_case_id, a.rev_id FROM test_case_alias a "
+                + "JOIN test_plan_rev r ON r.id = a.rev_id WHERE a.project_id = :project "
+                + "AND (a.old_case_id = :case OR a.new_case_id = :case) ORDER BY r.rev_no, a.old_case_id")
+                .param("project", project).param("case", caseId)
+                .query((rs, n) -> new CaseAlias(rs.getString(1), rs.getString(2), rs.getString(3))).list();
+    }
+
+    /** Current milestone head plans that include {@code caseId}, ordered by milestone id. */
+    public List<CaseMilestone> caseMilestones(String project, String caseId) {
+        return jdbc.sql("SELECT h.milestone_id, h.head_rev_id, m.disabled_flag FROM test_plan_head h "
+                + "JOIN test_plan_member m ON m.rev_id = h.head_rev_id WHERE h.project_id = :project "
+                + "AND h.head_rev_id IS NOT NULL AND m.case_id = :case ORDER BY h.milestone_id")
+                .param("project", project).param("case", caseId)
+                .query((rs, n) -> new CaseMilestone(rs.getString(1), rs.getString(2), rs.getInt(3) == 1)).list();
+    }
+
+    /**
+     * Keyset page of enabled head-revision members that are not waived and either have no counted state since
+     * {@code headSeq}, have a non-PASS outcome, or have {@code flaky_flag = 1} (which the caller verifies against the
+     * unstable window), ordered by {@code case_id} after {@code afterCaseId}.
+     */
+    public List<UnmetCandidate> unmetCandidatesPage(String project, String milestone, String headRevId, long headSeq,
+            String afterCaseId, int limit) {
+        String sql = "SELECT m.case_id, c.case_key, c.display_name, s.outcome, s.flaky_flag "
+                + "FROM test_plan_member m JOIN test_case c ON c.id = m.case_id "
+                + "LEFT JOIN test_case_state s ON s.project_id = :project AND s.milestone_id = :milestone "
+                + "AND s.case_id = m.case_id AND s.plan_rev_id = :rev AND s.publish_seq > :headSeq "
+                + "WHERE m.rev_id = :rev AND m.disabled_flag = 0 AND m.case_id > :after "
+                + "AND NOT EXISTS (SELECT 1 FROM test_case_waiver w WHERE w.project_id = :project "
+                + "AND w.milestone_id = :milestone AND w.case_id = m.case_id AND w.plan_rev_id = :rev "
+                + "AND w.state = 'APPROVED') "
+                + "AND (s.case_id IS NULL OR s.outcome <> 'PASS' OR s.flaky_flag = 1) "
+                + "ORDER BY m.case_id";
+        return jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"))
+                .param("project", project).param("milestone", milestone).param("rev", headRevId)
+                .param("headSeq", headSeq).param("after", afterCaseId).param("row_count", limit)
+                .query((rs, n) -> {
+                    String rawOutcome = rs.getString(4);
+                    return new UnmetCandidate(rs.getString(1), rs.getString(2), rs.getString(3),
+                            rawOutcome == null ? null : TestOutcome.valueOf(rawOutcome), rs.getInt(5) == 1);
+                }).list();
+    }
+
     // ---- head
 
     public Optional<Head> head(String project, String milestone) {
@@ -352,6 +495,17 @@ public class TestPlanRepository {
 
     private static Head headRow(ResultSet rs, int n) throws SQLException {
         return new Head(rs.getString(1), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getLong(5), rs.getLong(6));
+    }
+
+    private static String prefixed(String alias, String columns) {
+        StringBuilder out = new StringBuilder();
+        for (String column : columns.split(", ")) {
+            if (!out.isEmpty()) {
+                out.append(", ");
+            }
+            out.append(alias).append('.').append(column);
+        }
+        return out.toString();
     }
 
     /** The ids of a list of cases, for the callers that only need them. */

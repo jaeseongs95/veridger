@@ -36,7 +36,7 @@ public record ProjectAttrDef(String name, String nameKo, String nameEn, Attribut
     /** The most values a multi-valued attribute can be defined to hold. */
     public static final int MAX_COUNT_LIMIT = 50;
 
-    private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_]{0,29}");
+    private static final Pattern NAME_PATTERN = Pattern.compile("[a-z][a-z0-9_]{0,29}");
 
     public ProjectAttrDef {
         checkFlag("multi_use", multiUse);
@@ -116,8 +116,8 @@ public record ProjectAttrDef(String name, String nameKo, String nameEn, Attribut
         if (value == null || value.isEmpty()) {
             throw ValidationException.invalid(field, ValidationReason.REQUIRED);
         }
-        if (!NAME.matcher(value).matches()) {
-            throw ValidationException.invalid(field, ValidationReason.MUST_MATCH, NAME.pattern());
+        if (!NAME_PATTERN.matcher(value).matches()) {
+            throw ValidationException.invalid(field, ValidationReason.MUST_MATCH, NAME_PATTERN.pattern());
         }
         return value;
     }

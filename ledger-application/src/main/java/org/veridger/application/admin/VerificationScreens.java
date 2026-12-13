@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.veridger.application.attachment.AttachmentPanels;
@@ -92,10 +93,23 @@ public class VerificationScreens {
         List<ProjectView> projects = choices.projects();
         Map<String, String> projectNames = new LinkedHashMap<>();
         projects.forEach(project -> projectNames.put(project.id(), project.displayName()));
+        ChoiceLists.ProjectChoice projectChoice = ChoiceLists.activeOf(projects, request.project());
+        boolean projectExplicit = request.project() != null && !request.project().isBlank();
+        boolean anyTestsEnabled = projects.stream().anyMatch(ProjectView::testsEnabled);
+        boolean selectedTestsEnabled = projectExplicit
+                ? projectChoice.selectedProject() != null && projectChoice.selectedProject().testsEnabled()
+                : anyTestsEnabled;
+        Optional<String> firstEnabled = projects.stream().filter(ProjectView::testsEnabled).map(ProjectView::id)
+                .findFirst();
+        String testsNavProject = projectExplicit ? projectChoice.selected()
+                : (firstEnabled.isPresent() ? firstEnabled.orElseThrow() : projectChoice.selected());
         data.put("projectNames", projectNames);
         data.put("since", since);
+        data.put("showTestTabs", selectedTestsEnabled);
+        data.put("testsNavProject", testsNavProject);
+        data.put("testsDisabledNotice", !selectedTestsEnabled && (projectExplicit || !projects.isEmpty()));
         Page<VerificationReadService.Row> page = new Page<>(listed.rows(), listed.truncated(), listed.nextCursor());
-        return new ListScreens.ListScreen<>(ChoiceLists.activeOf(projects, request.project()), data, page,
+        return new ListScreens.ListScreen<>(projectChoice, data, page,
                 pageSessions.of(listed.rows().stream().map(VerificationReadService.Row::actor).filter(Objects::nonNull)));
     }
 

@@ -71,10 +71,11 @@ public class IssuesController {
     String status(@PathVariable("id") String id, @RequestParam(required = false) Long version,
             @RequestParam(required = false) String to, @RequestParam(required = false) String reason,
             @RequestParam(required = false) String operationKey,
-            @RequestParam(required = false) String verificationWaivedReason, OwnerIdentity owner, HttpServletRequest request,
+            @RequestParam(required = false) String verificationWaivedReason,
+            @RequestParam(required = false) String testsWaivedReason, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
         details.changeIssueStatus(owner, new StatusForm(HistoryEntity.ISSUE, id, version, to, reason, operationKey,
-                verificationWaivedReason),
+                verificationWaivedReason, testsWaivedReason),
                 pages.failure(request, "issue"));
         flash.addFlashAttribute("flashKey", "status.changed");
         return "redirect:/issues/{id}";

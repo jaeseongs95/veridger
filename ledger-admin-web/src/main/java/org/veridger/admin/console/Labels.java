@@ -18,6 +18,14 @@ import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
+import org.veridger.domain.rule.TestOutcome;
+import org.veridger.domain.rule.TestPlanChange;
+import org.veridger.domain.rule.TestPlanState;
+import org.veridger.domain.rule.TestRunSource;
+import org.veridger.domain.rule.TestRunState;
+import org.veridger.domain.rule.TestStanding;
+import org.veridger.domain.rule.TestWaiverKind;
+import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.Tokens;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
@@ -130,6 +138,10 @@ public class Labels {
             case TASK -> taskState(stateValue);
             case CRITERION -> criterionState(stateValue);
             case ADR -> adrStatus(stateValue);
+            case TEST_PLAN -> testPlanState(stateValue);
+            case TEST_RUN -> testRunState(stateValue);
+            case TEST_CASE -> Tokens.find(stateValue, TestWaiverState.values()).isPresent()
+                    ? testWaiverState(stateValue) : testCaseState(stateValue);
             default -> stateValue;
         };
     }
@@ -168,6 +180,86 @@ public class Labels {
         }
         Optional<Scope> parsed = Tokens.find(token, Scope.values());
         return parsed.isPresent() ? message("grants.scope." + parsed.orElseThrow().token(), token) : token;
+    }
+
+    /** Localized label for a test case catalog state ({@code ACTIVE}, {@code RETIRED}). */
+    public String testCaseState(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        return message("tests.caseState." + value, value);
+    }
+
+    /** Localized label for a {@link TestPlanState}. */
+    public String testPlanState(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        Optional<TestPlanState> parsed = Tokens.find(value, TestPlanState.values());
+        return parsed.isPresent() ? message("tests.planState." + parsed.orElseThrow().name(), value) : value;
+    }
+
+    /** Localized label for a {@link TestPlanChange}. */
+    public String testPlanChange(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        Optional<TestPlanChange> parsed = Tokens.find(value, TestPlanChange.values());
+        return parsed.isPresent() ? message("tests.change." + parsed.orElseThrow().name(), value) : value;
+    }
+
+    /** Localized label for a {@link TestRunState}. */
+    public String testRunState(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        Optional<TestRunState> parsed = Tokens.find(value, TestRunState.values());
+        return parsed.isPresent() ? message("tests.runState." + parsed.orElseThrow().name(), value) : value;
+    }
+
+    /** Localized label for a {@link TestRunSource}. */
+    public String testRunSource(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        Optional<TestRunSource> parsed = Tokens.find(value, TestRunSource.values());
+        return parsed.isPresent() ? message("tests.runSource." + parsed.orElseThrow().name(), value) : value;
+    }
+
+    /** Localized label for a {@link TestOutcome}. */
+    public String testOutcome(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        Optional<TestOutcome> parsed = Tokens.find(value, TestOutcome.values());
+        return parsed.isPresent() ? message("tests.outcome." + parsed.orElseThrow().name(), value) : value;
+    }
+
+    /** Localized label for a {@link TestStanding}. */
+    public String testStanding(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        Optional<TestStanding> parsed = Tokens.find(value, TestStanding.values());
+        return parsed.isPresent() ? message("tests.standing." + parsed.orElseThrow().name(), value) : value;
+    }
+
+    /** Localized label for a {@link TestWaiverKind}. */
+    public String testWaiverKind(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        Optional<TestWaiverKind> parsed = Tokens.find(value, TestWaiverKind.values());
+        return parsed.isPresent() ? message("tests.waiverKind." + parsed.orElseThrow().name(), value) : value;
+    }
+
+    /** Localized label for a {@link TestWaiverState}. */
+    public String testWaiverState(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        Optional<TestWaiverState> parsed = Tokens.find(value, TestWaiverState.values());
+        return parsed.isPresent() ? message("tests.waiverState." + parsed.orElseThrow().name(), value) : value;
     }
 
     /** Localized display name of a {@link CodeView} for the active locale, falling back to the other name or raw code. */

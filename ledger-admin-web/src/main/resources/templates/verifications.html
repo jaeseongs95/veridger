@@ -11,6 +11,8 @@
     </div>
   </div>
 
+  <th:block th:replace="~{fragments :: testsNav('verifications')}"></th:block>
+
   <nav id="verification-counts" class="list-totals count-pills" th:attr="aria-label=#{verifications.show}">
     <a class="count-pill count-pill-pass"
        th:href="@{/verifications(project=${filter.project()}, period=${filter.period()}, latest=${filter.latest()}, show='PASS')}"

@@ -190,6 +190,30 @@
      th:attr="data-loading=#{navigation.loading},data-write-failed=#{navigation.writeFailed}"></p>
 </th:block>
 
+<nav th:fragment="testsNav(activeTab)" class="view-switch" th:attr="aria-label=#{nav.verifications}">
+  <th:block th:if="${#bools.isTrue(showTestTabs)}">
+    <a class="button secondary btn-sm"
+       th:with="href=${@links.projectHref('/tests', testsNavProject)}" th:href="${href}"
+       th:attr="aria-current=${activeTab == 'cases'} ? 'page'"
+       th:text="#{tests.tab.cases}">Cases</a>
+    <a class="button secondary btn-sm"
+       th:with="href=${@links.projectHref('/tests/plans', testsNavProject)}" th:href="${href}"
+       th:attr="aria-current=${activeTab == 'plans'} ? 'page'"
+       th:text="#{tests.tab.plans}">Milestone plans</a>
+    <a class="button secondary btn-sm"
+       th:with="href=${@links.projectHref('/tests/runs', testsNavProject)}" th:href="${href}"
+       th:attr="aria-current=${activeTab == 'runs'} ? 'page'"
+       th:text="#{tests.tab.runs}">Runs</a>
+  </th:block>
+  <a class="button secondary btn-sm"
+     th:with="href=${@links.projectHref('/verifications', testsNavProject)}" th:href="${href}"
+     th:attr="aria-current=${activeTab == 'verifications'} ? 'page'"
+     th:text="#{tests.tab.verifications}">Verifications</a>
+  <a th:if="${#bools.isTrue(testsDisabledNotice)}" class="button secondary btn-sm"
+     th:href="@{/projects}"
+     th:text="#{tests.disabled.enableLink}">Enable test cases in Projects</a>
+</nav>
+
 <th:block th:fragment="footer">
   <footer class="site-footer" th:with="source=${@ui.sourceUrl()}">
     <span th:text="#{app.name}">Ledger admin</span>

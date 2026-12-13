@@ -1353,28 +1353,44 @@ function initializeAdminPage() {
     window.location.replace(oauthCompleteLink.href);
   }
 
-  // Completion without a passing verification: warn before sending, offer the waiver reason, and name the button after it.
+  // Completion without a passing verification or met test scope: warn before sending, offer waiver reason(s), and name the button after it.
   const verificationNote = document.getElementById("status-verification-note");
+  const testsNote = document.getElementById("status-tests-note");
   const statusTarget = document.getElementById("status-to");
-  if (verificationNote && statusTarget) {
+  if ((verificationNote || testsNote) && statusTarget) {
     const waiverField = document.getElementById("status-waiver-field");
     const waiver = document.getElementById("status-waiver");
+    const testsWaiverField = document.getElementById("status-tests-waiver-field");
+    const testsWaiver = document.getElementById("status-tests-waiver");
     const submit = document.getElementById("status-submit");
     const sync = () => {
-      const completing = statusTarget.value === verificationNote.dataset.completionState;
-      verificationNote.hidden = !completing;
-      if (waiverField) { waiverField.hidden = !completing; }
+      const completingVerification = Boolean(verificationNote) && statusTarget.value === verificationNote.dataset.completionState;
+      const completingTests = Boolean(testsNote) && statusTarget.value === testsNote.dataset.completionState;
+      if (verificationNote) { verificationNote.hidden = !completingVerification; }
+      if (waiverField) { waiverField.hidden = !completingVerification; }
+      if (testsNote) { testsNote.hidden = !completingTests; }
+      if (testsWaiverField) { testsWaiverField.hidden = !completingTests; }
       if (submit) {
-        const waived = completing && waiver && waiver.value.trim() !== "";
-        submit.textContent = waived ? submit.dataset.labelWaived : submit.dataset.labelDefault;
+        const verWaived = completingVerification && waiver && waiver.value.trim() !== "";
+        const tstWaived = completingTests && testsWaiver && testsWaiver.value.trim() !== "";
+        if (verWaived) {
+          submit.textContent = submit.dataset.labelWaived;
+        } else if (tstWaived && submit.dataset.labelTestsWaived) {
+          submit.textContent = submit.dataset.labelTestsWaived;
+        } else {
+          submit.textContent = submit.dataset.labelDefault;
+        }
       }
     };
     statusTarget.addEventListener("change", sync, { signal: pageListeners.signal });
     if (waiver) { waiver.addEventListener("input", sync, { signal: pageListeners.signal }); }
+    if (testsWaiver) { testsWaiver.addEventListener("input", sync, { signal: pageListeners.signal }); }
     sync();
   }
   const verificationRefused = document.getElementById("status-verification-refused");
   if (verificationRefused) { verificationRefused.focus(); }
+  const testsRefused = document.getElementById("status-tests-refused");
+  if (testsRefused) { testsRefused.focus(); }
 
   // System updates: immediate feedback on submit and lightweight status polling while staging or awaiting host updater.
   const applyUpdateForm = document.getElementById("apply-update-form");

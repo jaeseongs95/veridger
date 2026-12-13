@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments :: head(#{tests.cases.title})}"></head>
+<body>
+<th:block th:replace="~{fragments :: header('verifications')}"></th:block>
+<main id="main" class="record-page">
+  <div class="page-header">
+    <div class="page-header-text">
+      <h1 th:text="#{tests.cases.title}">Test cases</h1>
+      <p class="hint" th:text="#{tests.cases.intro}">Project catalog of test cases registered by plan syncs or added manually.</p>
+    </div>
+    <div class="page-header-actions" th:if="${testsEnabled}">
+      <a class="button btn-sm" th:href="@{/tests/new(project=${choice.selected()})}" th:text="#{tests.cases.add}">Add manual case</a>
+    </div>
+  </div>
+
+  <th:block th:replace="~{fragments :: testsNav('cases')}"></th:block>
+
+  <form method="get" th:action="@{/tests}" class="filters list-filters">
+    <div class="filter-grid">
+      <div class="filter-field">
+        <label for="project" th:text="#{common.project}">Project</label>
+        <select id="project" name="project">
+          <option th:each="p : ${choice.projects()}" th:value="${p.id()}" th:text="${p.displayName()}"
+                  th:selected="${p.id() == choice.selected()}">p1</option>
+        </select>
+      </div>
+      <th:block th:if="${testsEnabled}">
+        <div class="filter-field">
+          <label for="q" th:text="#{tests.cases.search}">Key or name</label>
+          <input id="q" name="q" type="text" th:value="${filter.q()}" maxlength="200">
+        </div>
+        <div class="filter-field filter-field-sm">
+          <label for="state" th:text="#{common.state}">State</label>
+          <select id="state" name="state">
+            <option value="" th:text="#{common.any}">Any</option>
+            <option th:each="s : ${caseStates}" th:value="${s}" th:text="${@labels.testCaseState(s)}"
+                    th:selected="${s == filter.state()}">Active</option>
+          </select>
+        </div>
+        <div class="filter-field filter-field-sm">
+          <label for="framework" th:text="#{tests.cases.framework}">Framework</label>
+          <select id="framework" name="framework">
+            <option value="" th:text="#{common.any}">Any</option>
+            <option th:each="fw : ${frameworks}" th:value="${fw}" th:text="${fw}"
+                    th:selected="${fw == filter.framework()}">junit</option>
+          </select>
+        </div>
+        <div class="filter-field filter-field-sm">
+          <label for="limit" th:text="#{paging.size}">Rows per page</label>
+          <select id="limit" name="limit">
+            <option th:each="n : ${sizes}" th:value="${n}" th:text="${n}" th:selected="${n == paging.limit()}">50</option>
+          </select>
+        </div>
+      </th:block>
+    </div>
+    <div class="filter-controls">
+      <div class="filter-actions">
+        <button type="submit" th:text="#{common.search}">Search</button>
+        <a th:if="${testsEnabled and hasFilters}" th:href="${resetHref}" class="button secondary" th:text="#{common.resetFilters}">Reset filters</a>
+      </div>
+    </div>
+  </form>
+
+  <section th:if="${!testsEnabled}" id="tests-disabled-state" class="card empty-state">
+    <h2 class="empty-state-title" th:text="#{tests.disabled.title}">Test cases are turned off for this project</h2>
+    <p class="hint" th:text="#{tests.disabled.body}">Turn on the Test cases attribute in Projects to track test plans, runs, and gates.</p>
+    <a class="button secondary btn-sm" th:href="@{/projects}" th:text="#{tests.disabled.enableLink}">Enable test cases in Projects</a>
+  </section>
+
+  <th:block th:if="${testsEnabled}">
+    <div th:if="${!#lists.isEmpty(page.items())}" class="table-wrap results-table" role="region" tabindex="0"
+         th:attr="aria-label=#{tests.cases.title}">
+      <table>
+        <caption class="sr-only" th:text="#{tests.cases.title}">Test cases</caption>
+        <thead>
+          <tr>
+            <th scope="col" th:text="#{col.id}">ID</th>
+            <th scope="col" th:text="#{tests.cases.key}">Case key</th>
+            <th scope="col" th:text="#{tests.cases.framework}">Framework</th>
+            <th scope="col" th:text="#{common.state}">State</th>
+            <th scope="col" th:text="#{tests.cases.firstRev}">First plan</th>
+            <th scope="col" th:text="#{col.created}">Created</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr th:each="c : ${page.items()}">
+            <td class="cell-id">
+              <a class="code" th:href="@{/tests/{id}(id=${c.id()}, from=${listHref})}" th:text="${c.id()}">PRJ-TC-000001</a>
+            </td>
+            <td>
+              <code th:text="${c.key()}">key</code>
+              <div th:if="${c.displayName() != null}" class="hint" th:text="${c.displayName()}">Display name</div>
+            </td>
+            <td class="cell-nowrap" th:text="${c.framework() != null} ? ${c.framework()} : #{common.noneValue}">junit</td>
+            <td class="cell-nowrap">
+              <span th:class="${@testPages.badgeClass(c.state())}" th:text="${@labels.testCaseState(c.state())}">Active</span>
+            </td>
+            <td class="cell-id">
+              <span th:if="${c.manualOrigin()}" class="badge" th:text="#{tests.cases.manual}">Manual</span>
+              <a th:unless="${c.manualOrigin()}" class="code" th:href="@{/tests/revisions/{id}(id=${c.firstRevId()})}"
+                 th:text="${c.firstRevId()}">PRJ-TP-0001</a>
+            </td>
+            <td class="cell-time">
+              <th:block th:replace="~{fragments :: time(${c.createdAt()})}"></th:block>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <th:block th:if="${#lists.isEmpty(page.items())}">
+      <th:block th:replace="~{fragments :: emptyState(${hasFilters}, ${resetHref})}"></th:block>
+    </th:block>
+    <th:block th:if="${!#lists.isEmpty(page.items()) or paging.hasPrevious() or paging.hasNext()}">
+      <nav th:replace="~{fragments :: pager(${paging})}"></nav>
+    </th:block>
+  </th:block>
+</main>
+<th:block th:replace="~{fragments :: footer}"></th:block>
+</body>
+</html>

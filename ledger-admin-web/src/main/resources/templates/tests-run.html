@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments :: head(${run.id()})}"></head>
+<body>
+<th:block th:replace="~{fragments :: header('verifications')}"></th:block>
+<main id="main">
+  <nav class="breadcrumb" th:attr="aria-label=#{tests.runs.title}">
+    <a th:href="${backHref}" th:text="#{tests.runs.back}">Back to test runs</a>
+    <span class="breadcrumb-sep" aria-hidden="true">/</span>
+    <span class="code" th:text="${run.id()}">PRJ-TR-0001</span>
+  </nav>
+
+  <div class="page-header">
+    <div class="page-header-text">
+      <h1 th:text="${run.id()}">PRJ-TR-0001</h1>
+      <div class="form-actions">
+        <span th:class="${@testPages.badgeClass(run.state())}" th:text="${@labels.testRunState(run.state())}">PUBLISHED</span>
+        <span th:class="${@testPages.badgeClass(run.source())}" th:text="${@labels.testRunSource(run.source())}">LOCAL</span>
+        <span th:if="${run.ciGateExcluded()}" class="badge badge-PENDING" th:text="#{tests.runs.ciGateOff}">Not counted in gate</span>
+      </div>
+    </div>
+  </div>
+
+  <div th:if="${run.state() == 'FAILED_IMPORT' or run.ingestError() != null}" id="run-failed-import"
+       class="alert alert-danger" role="alert">
+    <div class="alert-title" th:text="#{tests.runs.failedImportTitle}">Import failed</div>
+    <p th:if="${run.ingestError() != null and run.ingestError().errorText() != null}"
+       th:text="${run.ingestError().errorLine() != null} ? #{tests.runs.ingestErrorLine(${run.ingestError().errorLine()}, ${run.ingestError().errorText()})} : ${run.ingestError().errorText()}">Parse error.</p>
+    <p th:if="${run.ingestError() == null or run.ingestError().errorText() == null}"
+       th:text="#{tests.runs.failedImportGeneric}">The uploaded test file could not be parsed.</p>
+  </div>
+
+  <div class="detail-layout">
+    <div class="detail-main">
+      <form method="get" th:action="@{/tests/runs/{id}(id=${run.id()})}" class="filters list-filters">
+        <div class="filter-grid">
+          <div class="filter-field">
+            <label for="q" th:text="#{tests.cases.search}">Case key</label>
+            <input id="q" name="q" type="text" th:value="${filter.q()}" maxlength="200">
+          </div>
+          <div class="filter-field filter-field-sm">
+            <label for="outcome" th:text="#{tests.runs.outcome}">Outcome</label>
+            <select id="outcome" name="outcome">
+              <option value="" th:text="#{common.any}">Any</option>
+              <option th:each="o : ${outcomes}" th:value="${o.name()}" th:text="${@labels.testOutcome(o.name())}"
+                      th:selected="${o.name() == filter.outcome()}">FAIL</option>
+            </select>
+          </div>
+          <div class="filter-field filter-field-sm">
+            <label for="limit" th:text="#{paging.size}">Rows per page</label>
+            <select id="limit" name="limit">
+              <option th:each="n : ${sizes}" th:value="${n}" th:text="${n}" th:selected="${n == paging.limit()}">50</option>
+            </select>
+          </div>
+        </div>
+        <div class="filter-controls">
+          <div class="filter-field-check">
+            <div class="filter-check-row">
+              <input id="unmetOnly" name="unmetOnly" type="checkbox" value="true" th:checked="${filter.unmetOnly() == true}">
+              <label for="unmetOnly" th:text="#{tests.runs.unmetOnly}">Non-passing results only</label>
+            </div>
+          </div>
+          <div class="filter-actions">
+            <button type="submit" th:text="#{common.search}">Search</button>
+            <a th:if="${hasFilters}" th:href="${resetHref}" class="button secondary" th:text="#{common.resetFilters}">Reset filters</a>
+          </div>
+        </div>
+      </form>
+
+      <section class="card">
+        <h2 th:text="#{tests.runs.results}">Results</h2>
+        <div th:if="${!#lists.isEmpty(resultsPage.items())}" class="table-wrap results-table" role="region" tabindex="0"
+             th:attr="aria-label=#{tests.runs.results}">
+          <table>
+            <caption class="sr-only" th:text="#{tests.runs.results}">Results</caption>
+            <thead>
+              <tr>
+                <th scope="col" th:text="#{col.id}">ID</th>
+                <th scope="col" th:text="#{tests.cases.key}">Case key</th>
+                <th scope="col" th:text="#{tests.runs.outcome}">Outcome</th>
+                <th scope="col" class="num" th:text="#{tests.runs.attempts}">Attempts</th>
+                <th scope="col" class="num" th:text="#{tests.runs.duration}">Duration</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr th:each="res : ${resultsPage.items()}">
+                <td class="cell-id">
+                  <a class="code" th:href="@{/tests/{id}(id=${res.caseId()})}" th:text="${res.caseId()}">PRJ-TC-000001</a>
+                </td>
+                <td>
+                  <code th:text="${res.key()}">key</code>
+                  <div th:if="${res.message() != null}" class="hint prewrap" th:text="${res.message()}">failure message</div>
+                </td>
+                <td class="cell-nowrap">
+                  <span th:class="${@testPages.badgeClass(res.outcome())}" th:text="${@labels.testOutcome(res.outcome())}">PASS</span>
+                  <span th:if="${res.flaky()}" class="badge badge-PENDING" th:text="#{tests.runs.flaky}">Flaky</span>
+                </td>
+                <td class="num" th:text="${res.attempts()}">1</td>
+                <td class="num" th:text="${res.durationMs() != null} ? #{tests.runs.durationMs(${res.durationMs()})} : #{common.noneValue}">12 ms</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <th:block th:if="${#lists.isEmpty(resultsPage.items())}">
+          <th:block th:replace="~{fragments :: emptyState(${hasFilters}, ${resetHref})}"></th:block>
+        </th:block>
+        <th:block th:if="${!#lists.isEmpty(resultsPage.items()) or paging.hasPrevious() or paging.hasNext()}">
+          <nav th:replace="~{fragments :: pager(${paging})}"></nav>
+        </th:block>
+      </section>
+    </div>
+
+    <aside class="detail-aside">
+      <section class="card">
+        <h2 th:text="#{item.metadata}">Details</h2>
+        <dl class="facts">
+          <dt th:text="#{common.project}">Project</dt>
+          <dd><a th:href="@{/tests/runs(project=${projectId})}" th:text="${projectName}">p1</a></dd>
+          <dt th:text="#{milestones.column}">Milestone</dt>
+          <dd><a th:href="@{/milestones/workspace(milestoneId=${run.milestoneId()}, project=${projectId})}"
+                 th:text="${run.milestoneName()}">1.0.0</a></dd>
+          <dt th:text="#{tests.plans.revision}">Plan revision</dt>
+          <dd><a class="code" th:href="@{/tests/revisions/{id}(id=${run.planRevId()})}" th:text="${run.planRevId()}">TP</a></dd>
+          <dt th:text="#{tests.runs.runKey}">Run key</dt>
+          <dd><code th:text="${run.runKey()}">run-key</code></dd>
+          <dt th:if="${run.environment() != null}" th:text="#{tests.runs.environment}">Environment</dt>
+          <dd th:if="${run.environment() != null}" th:text="${run.environment()}">linux</dd>
+          <dt th:if="${run.ciSubject() != null}" th:text="#{tests.runs.ciSubject}">CI subject</dt>
+          <dd th:if="${run.ciSubject() != null}"><code th:text="${run.ciSubject()}">subject</code></dd>
+          <dt th:if="${run.ciRef() != null}" th:text="#{tests.runs.ciRef}">CI ref</dt>
+          <dd th:if="${run.ciRef() != null}"><code th:text="${run.ciRef()}">refs/heads/main</code></dd>
+          <dt th:if="${run.ciCommit() != null}" th:text="#{tests.runs.ciCommit}">CI commit</dt>
+          <dd th:if="${run.ciCommit() != null}"><code th:text="${run.ciCommit()}">sha</code></dd>
+          <dt th:text="#{tests.runs.counts}">Counts</dt>
+          <dd th:text="#{tests.runs.tallySummary(${run.pass()}, ${run.fail()}, ${run.error()}, ${run.skip()})}">0 pass</dd>
+          <dt th:text="#{tests.runs.shards}">Shards</dt>
+          <dd class="num" th:text="${shards.size()} + ' / ' + ${run.expectedShards()}">1 / 1</dd>
+          <dt th:text="#{item.createdBy}">Uploaded by</dt>
+          <dd th:text="${@sessionNames.label(run.createdBy(), run.createdAt())}">author</dd>
+          <dt th:text="#{col.created}">Created</dt>
+          <dd class="num"><th:block th:replace="~{fragments :: time(${run.createdAt()})}"></th:block></dd>
+          <dt th:if="${run.publishedAt() != null}" th:text="#{tests.runs.publishedAt}">Published</dt>
+          <dd th:if="${run.publishedAt() != null}" class="num"><th:block th:replace="~{fragments :: time(${run.publishedAt()})}"></th:block></dd>
+        </dl>
+      </section>
+
+      <section class="card" th:if="${!#lists.isEmpty(shards)}">
+        <h2 th:text="#{tests.runs.shards}">Shards</h2>
+        <ul class="plain-list">
+          <li th:each="s : ${shards}">
+            <strong th:text="#{tests.runs.shardNo(${s.shardNo()})}">Shard 1</strong>
+            <span> · </span>
+            <span th:text="#{common.rowCount(${s.rowCount()})}">0 rows</span>
+          </li>
+        </ul>
+      </section>
+    </aside>
+  </div>
+</main>
+<th:block th:replace="~{fragments :: footer}"></th:block>
+</body>
+</html>

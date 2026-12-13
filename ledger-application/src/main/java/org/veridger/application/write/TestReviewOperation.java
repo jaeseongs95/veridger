@@ -21,6 +21,8 @@ import org.veridger.database.repository.TestPlanRepository;
 import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
+import org.veridger.domain.error.TrustCode;
+import org.veridger.domain.error.TrustException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ReceiptOperation;
@@ -30,6 +32,7 @@ import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.TestPlanState;
 import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.CanonicalPayload;
+import org.veridger.domain.value.Evidence;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TestPlanRevId;
 import org.springframework.stereotype.Component;
@@ -89,7 +92,7 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
     }
 
     /** The decision as read. */
-    record Decision(boolean plan, String id, String to, long expectedVersion, String reason) {
+    record Decision(boolean plan, String id, String to, long expectedVersion, String reason, String evidenceUri) {
     }
 
     @Override
@@ -115,9 +118,14 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
     }
 
     private TransitionResult plan(WriteContext ctx, Decision d) {
+        if (!ctx.session().channel().mayVerify()) {
+            throw new TrustException(TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN, List.of());
+        }
         ProjectId project = project(d);
         ctx.pinProject(rows, project);
-        ctx.authorize(gate, List.of(new Target(project, Scope.TEST_REVIEW)));
+        if (!ctx.session().console()) {
+            ctx.authorize(gate, List.of(new Target(project, Scope.TEST_REVIEW)));
+        }
         milestones.requireEnabled(project.value());
         TestPlanRepository.Revision rev = plans.revision(d.id()).orElseThrow(() -> Rows.notFound(PLAN, d.id()));
         TestPlanState to = Objects.equals(TestPlanState.PUBLISHED.name(), d.to()) ? TestPlanState.PUBLISHED
@@ -133,7 +141,7 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
         if (head.version() != d.expectedVersion()) {
             throw Rows.versionConflict(PLAN, rev.id(), d.expectedVersion(), head.version());
         }
-        if (Objects.equals(rev.createdBy(), ctx.author().value())) {
+        if (!ctx.session().console() && Objects.equals(rev.createdBy(), ctx.author().value())) {
             throw new TransitionException(TransitionCode.SAME_SESSION, List.of());
         }
         if (to == TestPlanState.PUBLISHED) {
@@ -157,17 +165,25 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
                 .with("head", head.headRevId(), after.headRevId())
                 .withIfChanged("waivers_ended", null, ended == 0 ? null : Integer.toString(ended))
                 .with("reason", null, d.reason());
-        long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_PLAN, rev.id(),
-                HistoryOp.TRANSITION, changes).withStates(TestPlanState.HELD.name(), to.name()).withOwner(rev.id())
-                .withProject(project.value()));
+        HistoryWriter.Entry entry = HistoryWriter.Entry.of(HistoryEntity.TEST_PLAN, rev.id(), HistoryOp.TRANSITION, changes)
+                .withStates(TestPlanState.HELD.name(), to.name()).withOwner(rev.id()).withProject(project.value());
+        if (ctx.session().console() && d.evidenceUri() != null) {
+            entry = entry.withEvidence(Evidence.of(d.evidenceUri(), null, null));
+        }
+        long historyId = ctx.appendHistory(history, entry);
         return new TransitionResult(WriteStatus.COMMITTED, PLAN, rev.id(), TestPlanState.HELD.name(), to.name(),
                 after.version(), historyId, ctx.author().value(), ctx.login(), null, null);
     }
 
     private TransitionResult waiver(WriteContext ctx, Decision d) {
+        if (!ctx.session().channel().mayVerify()) {
+            throw new TrustException(TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN, List.of());
+        }
         ProjectId project = project(d);
         ctx.pinProject(rows, project);
-        ctx.authorize(gate, List.of(new Target(project, Scope.TEST_REVIEW)));
+        if (!ctx.session().console()) {
+            ctx.authorize(gate, List.of(new Target(project, Scope.TEST_REVIEW)));
+        }
         milestones.requireEnabled(project.value());
         TestWaiverRepository.Waiver w = waivers.find(d.id()).orElseThrow(() -> Rows.notFound(WAIVER, d.id()));
         TestWaiverState to = Objects.equals(TestWaiverState.APPROVED.name(), d.to()) ? TestWaiverState.APPROVED
@@ -181,7 +197,7 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
         if (w.version() != d.expectedVersion()) {
             throw Rows.versionConflict(WAIVER, w.id(), d.expectedVersion(), w.version());
         }
-        if (Objects.equals(w.requestedBy(), ctx.author().value())) {
+        if (!ctx.session().console() && Objects.equals(w.requestedBy(), ctx.author().value())) {
             throw new TransitionException(TransitionCode.SAME_SESSION, List.of());
         }
         if (to == TestWaiverState.APPROVED) {
@@ -202,9 +218,13 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
                 .with("waiver", null, w.id())
                 .with("waiver_state", TestWaiverState.REQUESTED.name(), to.name())
                 .with("reason", null, d.reason());
-        long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, w.caseId(),
-                HistoryOp.TRANSITION, changes).withStates(TestWaiverState.REQUESTED.name(), to.name())
-                .withOwner(w.id()).withProject(project.value()));
+        HistoryWriter.Entry entry = HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, w.caseId(), HistoryOp.TRANSITION,
+                changes).withStates(TestWaiverState.REQUESTED.name(), to.name()).withOwner(w.id())
+                .withProject(project.value());
+        if (ctx.session().console() && d.evidenceUri() != null) {
+            entry = entry.withEvidence(Evidence.of(d.evidenceUri(), null, null));
+        }
+        long historyId = ctx.appendHistory(history, entry);
         return new TransitionResult(WriteStatus.COMMITTED, WAIVER, w.id(), TestWaiverState.REQUESTED.name(), to.name(),
                 w.version() + 1, historyId, ctx.author().value(), ctx.login(), null, null);
     }
@@ -239,6 +259,7 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
                     ValidationReason.EXISTS_ONLY_FOR, "issue, spec, task, criterion");
         }
         String reason = TestWaiverOperation.reason(c.reason());
-        return new Decision(plan, id, c.to().strip().toUpperCase(Locale.ROOT), c.expectedVersion(), reason);
+        String evidenceUri = c.evidenceUri() == null || c.evidenceUri().isBlank() ? null : c.evidenceUri().strip();
+        return new Decision(plan, id, c.to().strip().toUpperCase(Locale.ROOT), c.expectedVersion(), reason, evidenceUri);
     }
 }

@@ -65,7 +65,49 @@
       <span th:if="${readiness.criteriaNotMet() > 0}" class="badge badge-NOT_MET" th:text="#{criteria.rollup.notMet(${readiness.criteriaNotMet()})}">0 not met</span>
       <span th:if="${readiness.criteriaAwaitingVerification() > 0}" class="badge badge-COMPLETED" th:text="#{criteria.rollup.awaiting(${readiness.criteriaAwaitingVerification()})}">0 awaiting</span>
       <span th:if="${readiness.criteriaRemaining() > 0}" class="badge badge-PENDING" th:text="#{criteria.rollup.remaining(${readiness.criteriaRemaining()})}">0 remaining</span>
+      <span th:if="${readiness.testsUnmet() > 0}" class="badge badge-FAIL" th:text="#{milestones.tests.unmetBadge(${readiness.testsUnmet()})}">0 unmet tests</span>
     </div>
+  </section>
+
+  <section th:if="${milestoneTests != null and milestoneTests.enabled()}" id="milestone-tests" class="card" aria-labelledby="milestone-tests-heading">
+    <div class="card-header">
+      <h2 id="milestone-tests-heading" th:text="#{milestones.tests.title}">Test plan &amp; status</h2>
+      <a class="button secondary btn-sm"
+         th:href="@{/tests/plans(project=${project}, milestoneId=${milestone.id()})}"
+         th:text="#{milestones.tests.openPlans}">Open milestone plan</a>
+    </div>
+    <p th:if="${milestoneTests.heldCount() > 0}" class="alert alert-warning" role="status">
+      <span th:text="#{milestones.tests.heldNotice(${milestoneTests.heldCount()})}">Held revisions await review.</span>
+      <a th:href="@{/tests/plans(project=${project}, milestoneId=${milestone.id()}, revState='HELD')}"
+         th:text="#{milestones.tests.reviewHeld}">Review held revisions</a>
+    </p>
+    <p th:unless="${milestoneTests.hasPlan()}" id="milestone-tests-no-plan" class="hint" th:text="#{milestones.tests.noPlan}">No test plan</p>
+    <th:block th:if="${milestoneTests.hasPlan()}">
+      <div class="version-readiness-items">
+        <span><th:block th:text="#{tests.plans.head}">Head revision</th:block>
+          <a class="code" th:href="@{/tests/revisions/{id}(id=${milestoneTests.headRevId()})}" th:text="${milestoneTests.headRevId()}">PRJ-TP-0001</a>
+        </span>
+        <span class="badge badge-PASS" th:text="#{tests.summary.met(${milestoneTests.met()})}">0 met</span>
+        <span th:if="${milestoneTests.waived() > 0}" class="badge badge-APPROVED" th:text="#{tests.summary.waived(${milestoneTests.waived()})}">0 waived</span>
+        <span th:if="${milestoneTests.failed() > 0}" class="badge badge-FAIL" th:text="#{tests.summary.failed(${milestoneTests.failed()})}">0 failed</span>
+        <span th:if="${milestoneTests.notRun() > 0}" class="badge badge-PENDING" th:text="#{tests.summary.notRun(${milestoneTests.notRun()})}">0 not run</span>
+        <span class="muted" th:text="#{tests.summary.total(${milestoneTests.members()})}">0 total</span>
+      </div>
+      <th:block th:if="${!#lists.isEmpty(milestoneTests.unmetPreview())}">
+        <h3 th:text="#{milestones.tests.unmetHeading}">Unmet cases</h3>
+        <ul class="link-list">
+          <li th:each="c : ${milestoneTests.unmetPreview()}">
+            <a class="code" th:href="@{/tests/{id}(id=${c.caseId()})}" th:text="${c.caseId()}">TC</a>
+            <span th:class="${@testPages.badgeClass(c.standing())}" th:text="${@labels.testStanding(c.standing())}">NOT_RUN</span>
+            <code th:text="${c.key()}">key</code>
+          </li>
+        </ul>
+        <p th:if="${milestoneTests.hasMoreUnmet()}" class="hint">
+          <a th:href="@{/tests/plans(project=${project}, milestoneId=${milestone.id()})}" th:text="#{milestones.tests.moreUnmet}">View all in milestone plans</a>
+        </p>
+      </th:block>
+      <p th:if="${milestoneTests.unmet() == 0 and milestoneTests.members() > 0}" class="hint" th:text="#{milestones.tests.allMet}">All test cases in the plan are met or waived.</p>
+    </th:block>
   </section>
 
   <nav class="version-kinds" th:attr="aria-label=#{milestones.items}">

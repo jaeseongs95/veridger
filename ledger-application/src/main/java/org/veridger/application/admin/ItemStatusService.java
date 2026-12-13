@@ -18,21 +18,38 @@ public class ItemStatusService {
 
     /**
      * A record at the console: its row version, its state, the states it can move to and the state it reopens to; and, for an
-     * issue or task whose completion needs a passing verification record that it does not have, the state of that completion
-     * ({@code completion}) and why it is missing ({@code verificationGap}, a {@code VerificationGap} name), both null otherwise.
+     * issue or task whose completion is held by the verification gate or the test gate, the state of that completion
+     * ({@code completion}), why verification is missing ({@code verificationGap}, a {@code VerificationGap} name), and
+     * whether the test gate holds completion ({@code testsBlocked}, with unmet/member counts and head plan revision).
      */
     public record Choices(String entity, String id, String state, long version, List<String> targets,
-            String reopen, String completion, String verificationGap) {
+            String reopen, String completion, String verificationGap, boolean testsBlocked, int testsUnmet,
+            int testsMembers, String testsPlanRevId) {
 
         public Choices(String entity, String id, String state, long version, List<String> targets, String reopen) {
-            this(entity, id, state, version, targets, reopen, null, null);
+            this(entity, id, state, version, targets, reopen, null, null, false, 0, 0, null);
+        }
+
+        public Choices(String entity, String id, String state, long version, List<String> targets, String reopen,
+                String completion, String verificationGap) {
+            this(entity, id, state, version, targets, reopen, completion, verificationGap, false, 0, 0, null);
         }
 
         /** These choices with the verification state of the record: a gap is kept only when the completion is offered. */
         public Choices withVerification(String completionState, String gap) {
             boolean offered = completionState != null && targets.contains(completionState);
             return new Choices(entity, id, state, version, targets, reopen, offered ? completionState : null,
-                    offered ? gap : null);
+                    offered ? gap : null, testsBlocked, testsUnmet, testsMembers, testsPlanRevId);
+        }
+
+        /** These choices with the test gate state of the record: kept only when the completion is offered and blocked. */
+        public Choices withTests(String completionState, boolean blocked, int unmet, int members, String planRevId) {
+            boolean offered = completionState != null && targets.contains(completionState);
+            if (!offered || !blocked) {
+                return this;
+            }
+            return new Choices(entity, id, state, version, targets, reopen, completionState, verificationGap, true,
+                    unmet, members, planRevId);
         }
     }
 
@@ -64,6 +81,17 @@ public class ItemStatusService {
      */
     public void change(OwnerIdentity owner, String operationKey, String entity, String id, Long version, String to,
             String reason, String verificationWaivedReason) {
-        transitions.change(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason);
+        change(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason, null);
+    }
+
+    /**
+     * Moves the record as the signed-in owner, with optional verification and test gate waiver reasons.
+     *
+     * @param version the version the form was rendered with
+     */
+    public void change(OwnerIdentity owner, String operationKey, String entity, String id, Long version, String to,
+            String reason, String verificationWaivedReason, String testsWaivedReason) {
+        transitions.change(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason,
+                testsWaivedReason);
     }
 }

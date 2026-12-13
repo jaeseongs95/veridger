@@ -85,13 +85,22 @@ public class MilestoneService {
     public record Readiness(String id, String name, String description, MilestoneStatus status,
             long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
             long criteriaTotal, long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification,
-            long criteriaRemaining, MilestoneReadinessState readinessState, long sortOrder) {
+            long criteriaRemaining, MilestoneReadinessState readinessState, long sortOrder, long testsUnmet) {
+
+        public Readiness(String id, String name, String description, MilestoneStatus status,
+                long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
+                long criteriaTotal, long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification,
+                long criteriaRemaining, MilestoneReadinessState readinessState, long sortOrder) {
+            this(id, name, description, status, openIssues, totalIssues, openSpecs, totalSpecs, openTasks, totalTasks,
+                    criteriaTotal, criteriaMet, criteriaNotMet, criteriaAwaitingVerification, criteriaRemaining,
+                    readinessState, sortOrder, 0L);
+        }
 
         static Readiness of(MilestoneRepository.Readiness row) {
             return new Readiness(row.id(), row.name(), row.description(), row.status(), row.openIssues(),
                     row.totalIssues(), row.openSpecs(), row.totalSpecs(), row.openTasks(), row.totalTasks(),
                     row.criteriaTotal(), row.criteriaMet(), row.criteriaNotMet(), row.criteriaAwaitingVerification(),
-                    row.criteriaRemaining(), row.readinessState(), row.sortOrder());
+                    row.criteriaRemaining(), row.readinessState(), row.sortOrder(), row.testsUnmet());
         }
     }
 
