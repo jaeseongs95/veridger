@@ -20,6 +20,12 @@ public record AuthorId(String value) implements ActorId {
     /** The client part of the authors that OAuth connections act as, with its colon. */
     public static final String OAUTH_PREFIX = "oauth:";
 
+    /** The client part of the authors that project CI upload tokens act as, with its colon. */
+    public static final String CI_PREFIX = "ci:";
+
+    /** The client part of the authors that CI OIDC exchange credentials act as, with its colon. */
+    public static final String CI_OIDC_PREFIX = "ci-oidc:";
+
     public static final AuthorId OWNER = new AuthorId(OWNER_VALUE);
 
     private static final Pattern SESSION_FORMAT = Pattern.compile("[a-z][a-z0-9-]{0,31}:[A-Za-z0-9._-]{1,128}");
@@ -53,6 +59,14 @@ public record AuthorId(String value) implements ActorId {
      */
     public static boolean isOAuthSessionId(String value) {
         return isSessionId(value) && value.startsWith(OAUTH_PREFIX);
+    }
+
+    /**
+     * True for the session authors reserved for CI upload tokens ({@code ci:<token-id>}) and CI OIDC exchange tokens
+     * ({@code ci-oidc:<policy-id>}). Host attestations and OAuth consents cannot claim these namespaces.
+     */
+    public static boolean isCiSessionId(String value) {
+        return isSessionId(value) && (value.startsWith(CI_PREFIX) || value.startsWith(CI_OIDC_PREFIX));
     }
 
     /** The client namespace part before the colon, or {@code user} for the owner. */

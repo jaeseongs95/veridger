@@ -330,11 +330,31 @@ public class TestRunRepository {
      * not count.
      */
     public Map<String, CaseState> countedStates(String project, String milestone, String headRevId, long headSeq) {
+        return countedStates(project, milestone, headRevId, headSeq, true);
+    }
+
+    /**
+     * The states of the cases of a milestone that count for its head. When {@code includeCi} is {@code false},
+     * published runs with {@code source = 'CI'} are excluded so {@code test_ci_gate=N} projects do not count CI runs
+     * toward test gate satisfaction while still retaining CI runs for display.
+     */
+    public Map<String, CaseState> countedStates(String project, String milestone, String headRevId, long headSeq,
+            boolean includeCi) {
         Map<String, CaseState> out = new HashMap<>();
-        jdbc.sql("SELECT case_id, plan_rev_id, outcome, flaky_flag, last_run_id, publish_seq, result_at FROM test_case_state "
-                + "WHERE project_id = :project AND milestone_id = :milestone AND plan_rev_id = :rev AND publish_seq > :seq")
+        if (includeCi) {
+            jdbc.sql("SELECT case_id, plan_rev_id, outcome, flaky_flag, last_run_id, publish_seq, result_at FROM test_case_state "
+                    + "WHERE project_id = :project AND milestone_id = :milestone AND plan_rev_id = :rev AND publish_seq > :seq")
+                    .param("project", project).param("milestone", milestone).param("rev", headRevId).param("seq", headSeq)
+                    .query(TestRunRepository::stateRow).list().forEach(s -> out.put(s.caseId(), s));
+            return out;
+        }
+        jdbc.sql("SELECT r.case_id, u.plan_rev_id, r.outcome, r.flaky_flag, u.id AS last_run_id, u.publish_seq, "
+                + "u.published_at AS result_at FROM test_result r JOIN test_run u ON u.id = r.run_id "
+                + "WHERE u.project_id = :project AND u.milestone_id = :milestone AND u.plan_rev_id = :rev "
+                + "AND u.state = 'PUBLISHED' AND u.publish_seq > :seq AND u.source <> 'CI' "
+                + "ORDER BY u.publish_seq DESC")
                 .param("project", project).param("milestone", milestone).param("rev", headRevId).param("seq", headSeq)
-                .query(TestRunRepository::stateRow).list().forEach(s -> out.put(s.caseId(), s));
+                .query(TestRunRepository::stateRow).list().forEach(s -> out.putIfAbsent(s.caseId(), s));
         return out;
     }
 
@@ -344,12 +364,19 @@ public class TestRunRepository {
      */
     public Map<String, Integer> flakyInWindow(String project, String milestone, String headRevId, long headSeq,
             Collection<String> caseIds, int window) {
+        return flakyInWindow(project, milestone, headRevId, headSeq, caseIds, window, true);
+    }
+
+    /** Variant of {@link #flakyInWindow} excluding {@code source = 'CI'} runs when {@code includeCi} is {@code false}. */
+    public Map<String, Integer> flakyInWindow(String project, String milestone, String headRevId, long headSeq,
+            Collection<String> caseIds, int window, boolean includeCi) {
         Map<String, Integer> out = new HashMap<>();
+        String ciClause = includeCi ? "" : "AND u.source <> 'CI' ";
         for (List<String> chunk : InLists.chunks(caseIds)) {
             Map<String, List<Integer>> flags = new HashMap<>();
             jdbc.sql("SELECT r.case_id, r.flaky_flag FROM test_result r JOIN test_run u ON u.id = r.run_id "
                     + "WHERE u.project_id = :project AND u.milestone_id = :milestone AND u.plan_rev_id = :rev "
-                    + "AND u.state = 'PUBLISHED' AND u.publish_seq > :seq AND r.case_id IN (:ids) "
+                    + "AND u.state = 'PUBLISHED' AND u.publish_seq > :seq " + ciClause + "AND r.case_id IN (:ids) "
                     + "ORDER BY r.case_id, u.publish_seq DESC")
                     .param("project", project).param("milestone", milestone).param("rev", headRevId).param("seq", headSeq)
                     .param("ids", chunk).query((rs, n) -> Map.entry(rs.getString(1), rs.getInt(2))).list()

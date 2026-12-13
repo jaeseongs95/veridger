@@ -28,6 +28,11 @@ public class OAuthTokenRepository {
     public record PruneResult(int deletedFamilies, int deletedTokens) {
     }
 
+    /** Server-side filters for the OAuth connections tab (any null field is ignored). */
+    public record FamilyFilter(boolean liveOnly, String clientId, String authorId, String projectId,
+            Instant refreshedAfter) {
+    }
+
     /**
      * The one order in which a path that changes several family rows locks them: by the characters of the family id
      * ({@code String.compareTo}), each row with a statement of its own, so the order does not depend on the plan the
@@ -113,10 +118,31 @@ public class OAuthTokenRepository {
      * revoked).
      */
     public List<OAuthTokenFamily> familyPage(boolean liveOnly, Instant now, CreatedKey after, int limit) {
+        return familyPageFiltered(new FamilyFilter(liveOnly, null, null, null, null), now, after, limit);
+    }
+
+    /**
+     * Keyset-paged token families matching optional client, author, active project-grant, and last-refreshed filters.
+     */
+    public List<OAuthTokenFamily> familyPageFiltered(FamilyFilter filter, Instant now, CreatedKey after, int limit) {
         StringBuilder statement = new StringBuilder("SELECT " + prefixedFamilyColumns()
                 + " FROM oauth_token_family f WHERE 1 = 1");
-        if (liveOnly) {
+        if (filter.liveOnly()) {
             statement.append(" AND ").append(LIVE_FAMILY);
+        }
+        if (filter.clientId() != null) {
+            statement.append(" AND f.client_id = :clientId");
+        }
+        if (filter.authorId() != null) {
+            statement.append(" AND f.author_id = :authorId");
+        }
+        if (filter.projectId() != null) {
+            statement.append(" AND EXISTS (SELECT 1 FROM session_grant g WHERE g.author_id = f.author_id "
+                    + "AND g.project_id = :projectId AND g.revoked_at IS NULL "
+                    + "AND (g.expires_at IS NULL OR g.expires_at > :now))");
+        }
+        if (filter.refreshedAfter() != null) {
+            statement.append(" AND f.refreshed_at >= :refreshedAfter");
         }
         if (after != null) {
             statement.append(" AND (f.created_at < :afterAt OR (f.created_at = :afterAt AND f.family_id > :afterId))");
@@ -124,8 +150,20 @@ public class OAuthTokenRepository {
         statement.append(" ORDER BY f.created_at DESC, f.family_id ASC");
         JdbcClient.StatementSpec spec = jdbc.sql(sql.applyLimit(statement.toString(), ":row_count"))
                 .param("row_count", limit);
-        if (liveOnly) {
+        if (filter.liveOnly() || filter.projectId() != null) {
             spec = spec.param("now", UtcTime.toDb(now));
+        }
+        if (filter.clientId() != null) {
+            spec = spec.param("clientId", filter.clientId());
+        }
+        if (filter.authorId() != null) {
+            spec = spec.param("authorId", filter.authorId());
+        }
+        if (filter.projectId() != null) {
+            spec = spec.param("projectId", filter.projectId());
+        }
+        if (filter.refreshedAfter() != null) {
+            spec = spec.param("refreshedAfter", UtcTime.toDb(filter.refreshedAfter()));
         }
         if (after != null) {
             spec = spec.param("afterAt", UtcTime.toDb(after.createdAt())).param("afterId", after.id());
@@ -265,6 +303,24 @@ public class OAuthTokenRepository {
         int revoked = 0;
         for (String familyId : familyIds.stream().sorted(FAMILY_LOCK_ORDER).toList()) {
             if (revokeFamily(familyId, revokedAt, revokedBy, reason)) {
+                revoked++;
+            }
+        }
+        return revoked;
+    }
+
+    /**
+     * Revokes every unrevoked, unexpired token family in canonical {@link #FAMILY_LOCK_ORDER}.
+     */
+    public int revokeAllLiveFamilies(Instant now, String revokedBy, OAuthRevocationReason reason) {
+        List<String> familyIds = jdbc.sql("SELECT family_id FROM oauth_token_family "
+                + "WHERE revoked_at IS NULL AND expires_at > :now")
+                .param("now", UtcTime.toDb(now))
+                .query(String.class)
+                .list();
+        int revoked = 0;
+        for (String familyId : familyIds.stream().sorted(FAMILY_LOCK_ORDER).toList()) {
+            if (revokeFamily(familyId, now, revokedBy, reason)) {
                 revoked++;
             }
         }

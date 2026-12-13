@@ -46,7 +46,11 @@ public enum ConflictCode implements ErrorCode {
      * {@code artifact_chunk} is off: the owner of the server has not set {@code ledger.attachments.transfer.mcp-chunks}, so no file
      * bytes are taken through the MCP tool and nothing is stored. The files go with {@code ledger-cli attachments-upload} over HTTP.
      */
-    ARTIFACT_MCP_CHUNK_DISABLED;
+    ARTIFACT_MCP_CHUNK_DISABLED,
+    /** The consent screen binding does not match an active pending consent; refresh the consent page. */
+    OAUTH_CONSENT_CHANGED,
+    /** A signing key rotation request is already pending or requested too recently. */
+    OAUTH_KEY_ROTATE_LIMIT;
 
     @Override
     public ErrorCategory category() {

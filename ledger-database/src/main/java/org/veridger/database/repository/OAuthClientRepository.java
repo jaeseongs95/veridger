@@ -34,8 +34,14 @@ public class OAuthClientRepository {
     private static final String COLUMNS = "client_id, secret_hash, client_name, redirect_uris_json, reg_kind, "
             + "auth_method, created_at, created_by, revoked_at, revoked_by";
 
-    /** No authorization code and no token family refers to the client of the row (no alias: plain ANSI DELETE). */
+    /** No authorization code, no token family, and no pending consent refers to the client (plain ANSI DELETE). */
     private static final String UNREFERENCED = "NOT EXISTS (SELECT 1 FROM oauth_auth_code "
+            + "WHERE oauth_auth_code.client_id = oauth_client.client_id) AND NOT EXISTS (SELECT 1 FROM oauth_token_family "
+            + "WHERE oauth_token_family.client_id = oauth_client.client_id) AND NOT EXISTS (SELECT 1 FROM oauth_pending_consent "
+            + "WHERE oauth_pending_consent.client_id = oauth_client.client_id)";
+
+    /** No authorization code and no token family refers to the client (used for immediate owner prune after clearing pending consents). */
+    private static final String UNUSED_FOR_IMMEDIATE_PRUNE = "NOT EXISTS (SELECT 1 FROM oauth_auth_code "
             + "WHERE oauth_auth_code.client_id = oauth_client.client_id) AND NOT EXISTS (SELECT 1 FROM oauth_token_family "
             + "WHERE oauth_token_family.client_id = oauth_client.client_id)";
 
@@ -180,6 +186,39 @@ public class OAuthClientRepository {
             // a live client: locked, then its references read by the statement after the lock; one that is not live any
             // more: only while it is revoked (a client that is gone deletes nothing)
             String delete = lockLive(clientId) ? DELETE_UNREFERENCED : DELETE_REVOKED_UNREFERENCED;
+            deleted += jdbc.sql(delete)
+                    .param("id", clientId)
+                    .param("regKind", OAuthRegistrationKind.DCR.name())
+                    .update();
+        }
+        return deleted;
+    }
+
+    /**
+     * Immediately deletes up to {@code batchSize} dynamically registered clients that have never been issued an
+     * authorization code or token family, clearing any pending consents for those clients first under the client lock.
+     */
+    public int deleteUnusedDynamicImmediate(int batchSize) {
+        if (batchSize <= 0) {
+            return 0;
+        }
+        String selectSql = sql.applyLimit("SELECT client_id FROM oauth_client "
+                + "WHERE reg_kind = :regKind AND " + UNUSED_FOR_IMMEDIATE_PRUNE
+                + " ORDER BY created_at ASC, client_id ASC", ":row_count");
+        List<String> clientIds = jdbc.sql(selectSql)
+                .param("regKind", OAuthRegistrationKind.DCR.name())
+                .param("row_count", batchSize)
+                .query(String.class)
+                .list();
+        int deleted = 0;
+        for (String clientId : clientIds.stream().sorted(CLIENT_LOCK_ORDER).toList()) {
+            boolean lockedLive = lockLive(clientId);
+            jdbc.sql("DELETE FROM oauth_pending_consent WHERE client_id = :id "
+                    + "AND NOT EXISTS (SELECT 1 FROM oauth_auth_code WHERE oauth_auth_code.client_id = :id) "
+                    + "AND NOT EXISTS (SELECT 1 FROM oauth_token_family WHERE oauth_token_family.client_id = :id)")
+                    .param("id", clientId)
+                    .update();
+            String delete = lockedLive ? DELETE_UNREFERENCED : DELETE_REVOKED_UNREFERENCED;
             deleted += jdbc.sql(delete)
                     .param("id", clientId)
                     .param("regKind", OAuthRegistrationKind.DCR.name())

@@ -27,7 +27,15 @@ public enum TrustCode implements ErrorCode {
     /** The token was signed for another tool, operation key or arguments than the call it came with. */
     ATTESTATION_BINDING_MISMATCH,
     /** The issue time of the token is further from the server clock than the accepted window. */
-    ATTESTATION_TIME_WINDOW;
+    ATTESTATION_TIME_WINDOW,
+    /** The CI upload token or OIDC exchange credential is missing, unknown, expired, or revoked. */
+    CI_CREDENTIAL_INVALID,
+    /** The CI credential does not grant access to this project, milestone, or operation. */
+    CI_SCOPE_FORBIDDEN,
+    /** The OIDC token could not be verified against any active trust policy for the project. */
+    CI_OIDC_REJECTED,
+    /** The OIDC trust policy exceeded its per-minute exchange rate limit. */
+    CI_OIDC_RATE_LIMITED;
 
     @Override
     public ErrorCategory category() {

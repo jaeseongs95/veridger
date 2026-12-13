@@ -64,6 +64,11 @@ public record ProjectAttributes(String projectId, List<ProjectAttrDef> definitio
         return testsEnabled() && flag(ProjectAttrDef.TEST_GATE);
     }
 
+    /** Whether CI test runs count toward test gate standings and summaries: test cases are on and {@code test_ci_gate} is on. */
+    public boolean testCiGate() {
+        return testsEnabled() && flag(ProjectAttrDef.TEST_CI_GATE);
+    }
+
     /** The main code of a code attribute, when it has one. */
     public Optional<String> mainCode(String attr) {
         return storedOf(attr).stream().filter(ProjectAttrValue::main).map(ProjectAttrValue::display).findFirst();

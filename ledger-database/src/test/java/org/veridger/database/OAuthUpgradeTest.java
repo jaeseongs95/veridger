@@ -397,11 +397,45 @@ class OAuthUpgradeTest {
 
             long id = 10;
             for (OwnerAction action : OwnerAction.values()) {
-                if (action == OwnerAction.PROJECT_ATTR_DEF) {
-                    continue; // added by V43
+                if (action == OwnerAction.PROJECT_ATTR_DEF
+                        || action == OwnerAction.CI_TOKEN_ISSUE
+                        || action == OwnerAction.CI_TOKEN_REVOKE
+                        || action == OwnerAction.OIDC_TRUST_SET
+                        || action == OwnerAction.OAUTH_SETTING_SET
+                        || action == OwnerAction.OAUTH_KEY_ROTATE
+                        || action == OwnerAction.OAUTH_GRANT_REV_ALL
+                        || action == OwnerAction.OAUTH_DCR_PRUNED
+                        || action == OwnerAction.OAUTH_CONSENT_CLEAR) {
+                    continue; // added by V43, V50, V51
                 }
                 assertThat(jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) "
                         + "VALUES (:id, :ts, 'passkey:owner', :op, 'after V42')")
+                        .param("id", id++).param("ts", ts).param("op", action.name()).update())
+                        .as(action.name()).isEqualTo(1);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("upgrading from V49 to V51 creates CI auth and OAuth admin tables, seeds test_ci_gate=N and oauth_setting=ON, and allows all new audit actions")
+    void v49ToV51UpgradeCreatesCiAuthAndOAuthAdminTables() throws IOException {
+        try (TestSchema schema = TestDatabase.shared().newSchema()) {
+            DataSource owner = schema.dataSource();
+            JdbcClient jdbc = JdbcClient.create(owner);
+            assertThat(migrator(owner, shippedFilesUpTo(49)).migrate()).endsWith(49);
+
+            assertThat(migrator(owner, shippedFilesUpTo(51)).migrate()).containsExactly(50, 51);
+
+            assertThat(jdbc.sql("SELECT default_val FROM project_attr_def WHERE attr_name = 'test_ci_gate'")
+                    .query(String.class).single()).isEqualTo("N");
+            assertThat(jdbc.sql("SELECT op_state FROM oauth_setting WHERE id = 1")
+                    .query(String.class).single()).isEqualTo("ON");
+
+            Timestamp ts = Timestamp.from(T0);
+            long id = 100;
+            for (OwnerAction action : OwnerAction.values()) {
+                assertThat(jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) "
+                        + "VALUES (:id, :ts, 'passkey:owner', :op, 'after V51')")
                         .param("id", id++).param("ts", ts).param("op", action.name()).update())
                         .as(action.name()).isEqualTo(1);
             }
