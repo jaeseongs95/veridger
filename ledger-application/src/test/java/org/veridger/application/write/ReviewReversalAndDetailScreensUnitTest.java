@@ -165,7 +165,8 @@ class ReviewReversalAndDetailScreensUnitTest {
         Rows rows = mock(Rows.class);
         DeliverableRepository deliverables = mock(DeliverableRepository.class);
         ReviewReversals reversals = mock(ReviewReversals.class);
-        ConsoleTransitionService console = new ConsoleTransitionService(op, rows, deliverables, reversals);
+        ConsoleTransitionService console = new ConsoleTransitionService(op, rows, deliverables, reversals,
+                mock(WorkRuleCheckGate.class), mock(org.veridger.application.admin.OwnerAuditWriter.class));
 
         when(reversals.standingReturn(eq(HistoryEntity.ISSUE), eq("PRJ-I-0001"), eq(IssueStatus.OPEN)))
                 .thenReturn(Optional.of("RESOLVED"));

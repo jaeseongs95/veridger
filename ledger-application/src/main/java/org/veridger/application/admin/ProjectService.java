@@ -6,6 +6,9 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import java.util.Objects;
+import org.veridger.application.gate.ProjectPinner;
+import org.veridger.application.workrule.WorkRuleEnforcementPolicy;
+import org.veridger.application.workrule.WorkRuleSetService;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.ConflictCode;
@@ -80,16 +83,23 @@ public class ProjectService {
     }
 
     private final ProjectRepository projects;
+    private final ProjectPinner pinner;
     private final OwnerAuditWriter audit;
     private final VerificationRepository verifications;
     private final ProjectAttributeService attributes;
+    private final WorkRuleEnforcementPolicy rulesPolicy;
+    private final WorkRuleSetService workRuleSets;
 
-    public ProjectService(ProjectRepository projects, OwnerAuditWriter audit, VerificationRepository verifications,
-            ProjectAttributeService attributes) {
+    public ProjectService(ProjectRepository projects, ProjectPinner pinner, OwnerAuditWriter audit,
+            VerificationRepository verifications, ProjectAttributeService attributes,
+            WorkRuleEnforcementPolicy rulesPolicy, WorkRuleSetService workRuleSets) {
         this.projects = projects;
+        this.pinner = pinner;
         this.audit = audit;
         this.verifications = verifications;
         this.attributes = attributes;
+        this.rulesPolicy = rulesPolicy;
+        this.workRuleSets = workRuleSets;
     }
 
     /**
@@ -100,8 +110,9 @@ public class ProjectService {
      */
     public void setVerificationRequired(String projectId, boolean required, OwnerIdentity actor) {
         ProjectId id = ProjectId.of(projectId);
-        if (!projects.existsById(id)) {
-            throw new LookupException(LookupCode.NOT_FOUND, List.of("project", id.value()));
+        pinner.pin(id);
+        if (!required) {
+            rulesPolicy.requireVerificationDisableAllowedAfterProjectLock(id);
         }
         if (verifications.verifyRequired(id.value()) == required) {
             return;
@@ -138,6 +149,7 @@ public class ProjectService {
             throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("project " + id.value()), e);
         }
         attributes.write(plan);
+        workRuleSets.initializeProjectWorkRules(id, code);
         String detail = "code=" + code.value()
                 + (plan.details().isEmpty() ? "" : ", " + String.join(", ", plan.details()));
         audit.record(actor, OwnerAction.PROJECT_ADDED, id.value(), detail);
@@ -193,6 +205,8 @@ public class ProjectService {
             throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
         }
         if (values) {
+            attributes.plannedRulesEnforce(plan)
+                    .ifPresent(enforce -> rulesPolicy.requireConsistentAfterProjectLock(id, enforce));
             attributes.write(plan);
         }
         String detail = action == OwnerAction.PROJECT_RENAMED ? name

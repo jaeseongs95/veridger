@@ -390,16 +390,16 @@ class WriteContextAndBatchBufferTest {
         assertThat(unbatched.retractedVerifications()).isEmpty();
         assertThat(unbatched.latestBatchVerification(DeliverableTarget.TASK, "T-1")).isEmpty();
         unbatched.markRecordedVerification("V-0", VerificationVerdict.PASS, 0L,
-                List.of(new VerificationRepository.Target(DeliverableTarget.TASK, "T-1")));
+                List.of(new VerificationRepository.Target(DeliverableTarget.TASK, "T-1")), List.of());
         assertThat(unbatched.latestBatchVerification(DeliverableTarget.TASK, "T-1")).isEmpty();
 
         assertThat(batched.retractedVerifications()).isEmpty();
         assertThat(batched.latestBatchVerification(DeliverableTarget.TASK, "T-1")).isEmpty();
 
         batched.markRecordedVerification("V-1", VerificationVerdict.PASS, 1L,
-                List.of(new VerificationRepository.Target(DeliverableTarget.TASK, "T-1")));
+                List.of(new VerificationRepository.Target(DeliverableTarget.TASK, "T-1")), List.of());
         batched.markRecordedVerification("V-2", VerificationVerdict.FAIL, 2L,
-                List.of(new VerificationRepository.Target(DeliverableTarget.TASK, "T-1")));
+                List.of(new VerificationRepository.Target(DeliverableTarget.TASK, "T-1")), List.of());
         assertThat(batched.latestBatchVerification(DeliverableTarget.TASK, "T-1"))
                 .contains(new VerificationRepository.Latest("V-2", VerificationVerdict.FAIL, 2L));
         assertThat(batched.latestBatchVerification(DeliverableTarget.ISSUE, "T-1")).isEmpty();

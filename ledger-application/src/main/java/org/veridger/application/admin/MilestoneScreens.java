@@ -7,11 +7,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
 import org.veridger.application.admin.MilestoneService.ItemForm;
 import org.veridger.application.admin.MilestoneService.Readiness;
+import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneStatus;
@@ -33,10 +35,17 @@ public class MilestoneScreens {
 
     private final ChoiceLists choices;
     private final MilestoneService milestones;
+    private final WorkRuleReadService workRules;
 
     public MilestoneScreens(ChoiceLists choices, MilestoneService milestones) {
+        this(choices, milestones, null);
+    }
+
+    @Autowired
+    public MilestoneScreens(ChoiceLists choices, MilestoneService milestones, WorkRuleReadService workRules) {
         this.choices = choices;
         this.milestones = milestones;
+        this.workRules = workRules;
     }
 
     @Transactional(readOnly = true)
@@ -148,6 +157,7 @@ public class MilestoneScreens {
         model.put("projectName", choices.projectName(project));
         model.put("workspace", result);
         model.put("readiness", summary);
+        model.put("beforeReleaseRules", workRules == null ? List.of() : workRules.beforeReleaseChecklist(project));
         model.put("kind", kind.token());
         model.put("kinds", KINDS);
         model.put("after", after);

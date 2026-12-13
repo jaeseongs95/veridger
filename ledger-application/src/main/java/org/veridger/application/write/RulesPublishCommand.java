@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application.write;
+
+/** Command for {@code ledger_rules_publish}. */
+public record RulesPublishCommand(String operationKey, String projectId, Long expectedDraftRev, String reason)
+        implements WriteCommand {
+}

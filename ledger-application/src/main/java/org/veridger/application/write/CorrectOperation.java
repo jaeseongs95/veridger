@@ -184,9 +184,10 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
             // a milestone has no record of its own to correct: its rows are changed by a new operation on the milestone
             case MILESTONE -> parts.add(Resolution.unresolved(ValidationException.invalid("history_id",
                     ValidationReason.CANNOT_BE_SAVED, HistoryEntity.MILESTONE.token())));
-            // a row about test cases records what a sync, an upload or a review did; a new sync, upload or review changes it
-            case TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE -> parts.add(Resolution.unresolved(ValidationException.invalid(
-                    "history_id", ValidationReason.CANNOT_BE_SAVED, origin.entity().token())));
+            // a row about test cases or work rules is changed by a new operation rather than history correction
+            case TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
+                parts.add(Resolution.unresolved(ValidationException.invalid(
+                        "history_id", ValidationReason.CANNOT_BE_SAVED, origin.entity().token())));
             case VERIFICATION -> addVerificationTargets(origin, scope, endpoints, parts);
             // a row of a decision record or of one of its links is corrected with the update grant of the record
             case ADR, ADR_LINK -> addAdr(new HistoryKey(origin.entity(), origin.entityId()).ownerId(), scope, endpoints,

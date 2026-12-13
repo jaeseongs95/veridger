@@ -9,14 +9,23 @@ package org.veridger.application.write;
  */
 public record RecordDeliverableCommand(String operationKey, String targetEntity, String targetId, String kind,
         String deliverableRef, String reason, String location, String summary, String checkRef, String checkResult,
-        String checkedAt, Boolean markDone, String attachmentId, String verificationWaivedReason, String testsWaivedReason)
+        String checkedAt, Boolean markDone, String attachmentId, String verificationWaivedReason, String testsWaivedReason,
+        String rulesWaivedReason)
         implements WriteCommand {
+
+    public RecordDeliverableCommand(String operationKey, String targetEntity, String targetId, String kind,
+            String deliverableRef, String reason, String location, String summary, String checkRef,
+            String checkResult, String checkedAt, Boolean markDone, String attachmentId, String verificationWaivedReason,
+            String testsWaivedReason) {
+        this(operationKey, targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef,
+                checkResult, checkedAt, markDone, attachmentId, verificationWaivedReason, testsWaivedReason, null);
+    }
 
     public RecordDeliverableCommand(String operationKey, String targetEntity, String targetId, String kind,
             String deliverableRef, String reason, String location, String summary, String checkRef,
             String checkResult, String checkedAt, Boolean markDone, String attachmentId, String verificationWaivedReason) {
         this(operationKey, targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef,
-                checkResult, checkedAt, markDone, attachmentId, verificationWaivedReason, null);
+                checkResult, checkedAt, markDone, attachmentId, verificationWaivedReason, null, null);
     }
 
     public RecordDeliverableCommand(String operationKey, String targetEntity, String targetId, String kind,

@@ -264,4 +264,40 @@ class ArchitectureTest {
     void r9d0091_fileSystemCapabilityIsProbedInFilesOnly() {
         ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly().check(MAIN);
     }
+
+    @Test
+    @DisplayName("work-rule lock holders never pin or mutate project rows after acquiring rule locks")
+    void workRuleLockHoldersNeverPinProject() {
+        noClasses().that().haveFullyQualifiedName(org.veridger.application.workrule.WorkRuleSetService.class.getName())
+                .or().haveFullyQualifiedName(org.veridger.application.workrule.WorkRuleDraftService.class.getName())
+                .or().haveFullyQualifiedName(org.veridger.application.workrule.WorkRulePublishService.class.getName())
+                .should().dependOnClassesThat()
+                .haveFullyQualifiedName(org.veridger.application.gate.ProjectPinner.class.getName())
+                .check(MAIN);
+    }
+
+    @Test
+    @DisplayName("work-rule gates, ack, and readers never depend on WorkRuleMutationRepository (no head lock)")
+    void workRuleGatesAndAckNeverMutateHead() {
+        noClasses().that().haveFullyQualifiedName(org.veridger.application.workrule.WorkRuleAckGate.class.getName())
+                .or().haveFullyQualifiedName(org.veridger.application.write.WorkRuleCheckGate.class.getName())
+                .or().haveFullyQualifiedName(org.veridger.application.write.RulesAckOperation.class.getName())
+                .or().haveFullyQualifiedName(org.veridger.application.workrule.WorkRuleReadService.class.getName())
+                .or().haveFullyQualifiedName(org.veridger.application.workrule.WorkRuleNoticeService.class.getName())
+                .or().haveFullyQualifiedName(org.veridger.application.workrule.RuleDraftsService.class.getName())
+                .should().dependOnClassesThat()
+                .haveFullyQualifiedName(org.veridger.database.repository.WorkRuleMutationRepository.class.getName())
+                .check(MAIN);
+    }
+
+    @Test
+    @DisplayName("delegated work-rule tools never depend on WorkRuleSetService")
+    void delegatedWorkRuleToolsNeverTouchSharedSetServices() {
+        noClasses().that().haveFullyQualifiedName(org.veridger.application.workrule.RuleDraftsService.class.getName())
+                .or().haveFullyQualifiedName(org.veridger.application.write.RuleDecideOperation.class.getName())
+                .or().haveFullyQualifiedName(org.veridger.application.write.RulesPublishOperation.class.getName())
+                .should().dependOnClassesThat()
+                .haveFullyQualifiedName(org.veridger.application.workrule.WorkRuleSetService.class.getName())
+                .check(MAIN);
+    }
 }

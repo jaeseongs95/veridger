@@ -570,8 +570,11 @@ class AdminServicesBranchTest {
         ProjectAttributeService attributeService = mock(ProjectAttributeService.class);
         when(attributeService.plan(any(), any(), org.mockito.ArgumentMatchers.anyBoolean()))
                 .thenReturn(new ProjectAttributeService.ValuesPlan("p1", java.util.Map.of(), java.util.List.of()));
-        ProjectService service = new ProjectService(projects, audit,
-                mock(org.veridger.database.repository.VerificationRepository.class), attributeService);
+        ProjectService service = new ProjectService(projects,
+                mock(org.veridger.application.gate.ProjectPinner.class), audit,
+                mock(org.veridger.database.repository.VerificationRepository.class), attributeService,
+                mock(org.veridger.application.workrule.WorkRuleEnforcementPolicy.class),
+                mock(org.veridger.application.workrule.WorkRuleSetService.class));
 
         // add translates DuplicateKeyException from concurrent insert into ConflictCode.DUPLICATE_KEY
         when(projects.existsById(PROJECT)).thenReturn(false);

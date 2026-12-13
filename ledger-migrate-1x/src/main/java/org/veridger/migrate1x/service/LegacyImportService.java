@@ -149,6 +149,8 @@ public class LegacyImportService {
             Map<LegacyTable, TableDigest> legacySide = pass(source, rules, counters, true, TableDigest::new);
             target.fillHistoryOwners();
             target.fillLedgerSessions();
+            target.fillWorkRules();
+            target.verifyWorkRuleBackfill();
             // the imported milestones (one per release) are numbered in the order of their names, as migrate numbers
             // upgraded milestones that the ledger holds no record of: 1.x recorded no creation of a release
             milestoneOrder.backfill();

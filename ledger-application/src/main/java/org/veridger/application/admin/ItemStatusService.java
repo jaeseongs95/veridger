@@ -3,7 +3,11 @@
 package org.veridger.application.admin;
 
 import java.util.List;
+import java.util.Objects;
+import org.veridger.application.workrule.WorkRuleModels.MissingRule;
+import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
 import org.veridger.application.write.ConsoleTransitionService;
+import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -57,6 +61,12 @@ public class ItemStatusService {
                 found.reopen());
     }
 
+    /** Returns the non-blocking work-rule CHECK warning status for an issue or task in the console. */
+    @Transactional(readOnly = true)
+    public RuleCheckStatus rulesCheckStatus(String entity, String id) {
+        return transitions.rulesCheckStatus(entity, id);
+    }
+
     /**
      * Moves the record as the signed-in owner, for the reason given.
      *
@@ -65,5 +75,19 @@ public class ItemStatusService {
     public void change(OwnerIdentity owner, String operationKey, String entity, String id, Long version, String to,
             String reason, String verificationWaivedReason) {
         transitions.change(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason);
+    }
+
+    /**
+     * Moves the record as the signed-in owner and returns any unchecked {@code CHECK}-mode rules that were bypassed on
+     * completion (non-blocking warning for the console UI; already audited as {@code RULE_GATE_OVERRIDE}).
+     */
+    public List<MissingRule> changeWithRuleWarning(OwnerIdentity owner, String operationKey, String entity, String id,
+            Long version, String to, String reason, String verificationWaivedReason) {
+        boolean completing = (Objects.equals(HistoryEntity.ISSUE.token(), entity) && "RESOLVED".equals(to))
+                || (Objects.equals(HistoryEntity.TASK.token(), entity) && "COMPLETED".equals(to));
+        RuleCheckStatus status = completing ? transitions.rulesCheckStatus(entity, id)
+                : new RuleCheckStatus(false, 0L, List.of());
+        transitions.change(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason);
+        return status.hasMissing() ? status.missing() : List.of();
     }
 }

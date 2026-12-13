@@ -27,6 +27,7 @@ import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
+import org.veridger.domain.rule.LinkKind;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.value.AuthorId;
@@ -269,8 +270,14 @@ final class LegacyRowMapper {
 
     private static void commonCode(LegacyRow s, Map<String, Object> t, Violations v) {
         copy(s, t, "code", "name_ko", "name_en", "description_ko", "description_en", "sort_order", "created_by");
-        t.put("code_group", renamed(v, "code_group", s.text("code_group"), CODE_GROUPS));
-        matches(v, "code", s.text("code"), CodeValue.FORMAT, ValidationReason.MUST_MATCH);
+        String group = renamed(v, "code_group", s.text("code_group"), CODE_GROUPS);
+        t.put("code_group", group);
+        String code = s.text("code");
+        matches(v, "code", code, CodeValue.FORMAT, ValidationReason.MUST_MATCH);
+        if (Objects.equals(CodeGroup.RELATION_KIND.name(), group)
+                && Objects.equals(LinkKind.ISSUE_RULE.token(), code)) {
+            v.add("code", ValidationReason.RESERVED_LINK_TOKEN, LinkKind.ISSUE_RULE.token());
+        }
         t.put("state", (s.flag("active") ? CodeState.ACTIVE : CodeState.INACTIVE).name());
     }
 
@@ -336,7 +343,11 @@ final class LegacyRowMapper {
 
     private static void issueRelation(LegacyRow s, Map<String, Object> t, Violations v) {
         copy(s, t, "a", "b", "kind", "created_by");
-        matches(v, "kind", s.text("kind"), CodeValue.FORMAT, ValidationReason.MUST_MATCH);
+        String kind = s.text("kind");
+        matches(v, "kind", kind, CodeValue.FORMAT, ValidationReason.MUST_MATCH);
+        if (Objects.equals(LinkKind.ISSUE_RULE.token(), kind)) {
+            v.add("kind", ValidationReason.RESERVED_LINK_TOKEN, LinkKind.ISSUE_RULE.token());
+        }
     }
 
     private static void milestoneCriterion(LegacyRow s, Map<String, Object> t, Violations v) {

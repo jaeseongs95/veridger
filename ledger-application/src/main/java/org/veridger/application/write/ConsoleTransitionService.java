@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Predicate;
+import org.veridger.application.admin.OwnerAuditWriter;
+import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
 import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.domain.error.LookupCode;
@@ -18,11 +20,13 @@ import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.LifecycleState;
+import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
 import org.veridger.domain.value.Tokens;
@@ -64,13 +68,34 @@ public class ConsoleTransitionService {
     private final Rows rows;
     private final DeliverableRepository deliverables;
     private final ReviewReversals reversals;
+    private final WorkRuleCheckGate workRuleCheckGate;
+    private final OwnerAuditWriter audit;
 
     public ConsoleTransitionService(TransitionOperation operation, Rows rows, DeliverableRepository deliverables,
-            ReviewReversals reversals) {
+            ReviewReversals reversals, WorkRuleCheckGate workRuleCheckGate, OwnerAuditWriter audit) {
         this.operation = operation;
         this.rows = rows;
         this.deliverables = deliverables;
         this.reversals = reversals;
+        this.workRuleCheckGate = workRuleCheckGate;
+        this.audit = audit;
+    }
+
+    /** Returns the non-blocking work-rule CHECK warning status for an issue or task in the admin console. */
+    @Transactional(readOnly = true)
+    public RuleCheckStatus rulesCheckStatus(String entity, String id) {
+        HistoryEntity kind = Tokens.parse("entity", entity, STATEFUL);
+        if (kind == HistoryEntity.ISSUE) {
+            ProjectId project = IssueId.parse(id).flatMap(rows::findIssue)
+                    .orElseThrow(() -> notFound(kind, id)).projectId();
+            return workRuleCheckGate.status(kind, id, project);
+        }
+        if (kind == HistoryEntity.TASK) {
+            ProjectId project = TaskId.parse(id).flatMap(rows::findTask)
+                    .orElseThrow(() -> notFound(kind, id)).projectId();
+            return workRuleCheckGate.status(kind, id, project);
+        }
+        return new RuleCheckStatus(false, 0L, List.of());
     }
 
     /**
@@ -198,8 +223,38 @@ public class ConsoleTransitionService {
         if (reason == null || reason.isBlank()) {
             throw ValidationException.invalid("reason", ValidationReason.REQUIRED);
         }
-        return operation.runAsConsole(new TransitionCommand(operationKey, entity, id, version, to, reason,
-                EVIDENCE_PREFIX + owner.value(), null, null, null, verificationWaivedReason, testsWaivedReason));
+        RuleCheckStatus ruleWarning = checkWarningBeforeConsoleCompletion(entity, id, to);
+        TransitionResult result = operation.runAsConsole(new TransitionCommand(operationKey, entity, id, version, to,
+                reason, EVIDENCE_PREFIX + owner.value(), null, null, null, verificationWaivedReason, testsWaivedReason,
+                null));
+        if (ruleWarning != null && ruleWarning.hasMissing()) {
+            String missing = ruleWarning.missing().stream()
+                    .map(m -> m.ruleId() + "@v" + m.verNo())
+                    .reduce((a, b) -> a + "," + b).orElse("");
+            audit.record(owner, OwnerAction.RULE_GATE_OVERRIDE, id,
+                    "entity=" + entity + ", to=" + to + ", rules_rev=" + ruleWarning.rulesRev() + ", missing="
+                            + missing);
+        }
+        return result;
+    }
+
+    private RuleCheckStatus checkWarningBeforeConsoleCompletion(String entity, String id, String to) {
+        Optional<HistoryEntity> kindOpt = Tokens.find(entity, STATEFUL);
+        if (kindOpt.isEmpty()) {
+            return null;
+        }
+        HistoryEntity kind = kindOpt.orElseThrow();
+        if (kind == HistoryEntity.ISSUE && "RESOLVED".equals(to)) {
+            return IssueId.parse(id).flatMap(rows::findIssue)
+                    .map(row -> workRuleCheckGate.status(kind, id, row.projectId()))
+                    .orElse(new RuleCheckStatus(false, 0L, List.of()));
+        }
+        if (kind == HistoryEntity.TASK && "COMPLETED".equals(to)) {
+            return TaskId.parse(id).flatMap(rows::findTask)
+                    .map(row -> workRuleCheckGate.status(kind, id, row.projectId()))
+                    .orElse(new RuleCheckStatus(false, 0L, List.of()));
+        }
+        return null;
     }
 
     private static LookupException notFound(HistoryEntity kind, String id) {

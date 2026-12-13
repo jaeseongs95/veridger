@@ -17,7 +17,11 @@ public record RecordVerificationCommand(String operationKey, String projectId, L
     public record TargetInput(String entity, String id) {
     }
 
-    /** One check item; {@code outcome} is {@code PASS}, {@code FAIL} or {@code NA}. */
-    public record ItemInput(String what, String how, String expected, String actual, String outcome) {
+    /** One check item; {@code outcome} is {@code PASS}, {@code FAIL} or {@code NA}; optional {@code ruleId}. */
+    public record ItemInput(String what, String how, String expected, String actual, String outcome, String ruleId) {
+
+        public ItemInput(String what, String how, String expected, String actual, String outcome) {
+            this(what, how, expected, actual, outcome, null);
+        }
     }
 }

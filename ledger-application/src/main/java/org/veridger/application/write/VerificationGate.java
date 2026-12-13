@@ -72,7 +72,7 @@ public class VerificationGate {
         return status(entity, id, project, null);
     }
 
-    private Status status(HistoryEntity entity, String id, ProjectId project, WriteContext ctx) {
+    Status status(HistoryEntity entity, String id, ProjectId project, WriteContext ctx) {
         boolean required = verifications.verifyRequired(project.value());
         DeliverableTarget kind = DeliverableTarget.of(entity);
         Optional<VerificationRepository.Latest> inBatch = ctx == null
