@@ -177,66 +177,12 @@ class SchemaMigratorTest {
     void sch001_aFreshDatabaseGetsEveryRealFileInOrderWithItsDigest() {
         SchemaMigrator real = TestSchemaServices.migrator(pool,
                 new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, null), clock);
-        assertThat(real.migrate()).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41);
-        assertThat(history()).isEqualTo(List.of(
-                succeeded(1, 1, "V1__core_tables.sql", resource("db/V1__core_tables.sql"), T0),
-                succeeded(2, 1, "V2__history_and_receipts.sql", resource("db/V2__history_and_receipts.sql"), T0),
-                succeeded(3, 1, "V3__seed_codes.sql", resource("db/V3__seed_codes.sql"), T0),
-                succeeded(4, 1, "V4__relation_direction.sql", resource("db/V4__relation_direction.sql"), T0),
-                succeeded(5, 1, "V5__common_code_version.sql", resource("db/V5__common_code_version.sql"), T0),
-                succeeded(6, 1, "V6__driver_audit_key.sql", resource("db/V6__driver_audit_key.sql"), T0),
-                succeeded(7, 1, "V7__owner_passkey.sql", resource("db/V7__owner_passkey.sql"), T0),
-                succeeded(8, 1, "V8__attachments.sql", resource("db/V8__attachments.sql"), T0),
-                succeeded(9, 1, "V9__spec_parent_and_upload_gate.sql",
-                        resource("db/V9__spec_parent_and_upload_gate.sql"), T0),
-                succeeded(10, 1, "V10__deliverable_location_key.sql",
-                        resource("db/V10__deliverable_location_key.sql"), T0),
-                succeeded(11, 1, "V11__deliverable_location_key_non_empty.sql",
-                        resource("db/V11__deliverable_location_key_non_empty.sql"), T0),
-                succeeded(12, 1, "V12__performance_indexes.sql",
-                        resource("db/V12__performance_indexes.sql"), T0),
-                succeeded(13, 1, "V13__owner_passkey_counter.sql",
-                        resource("db/V13__owner_passkey_counter.sql"), T0),
-                succeeded(14, 1, "V14__project_display_name_and_date_indexes.sql",
-                        resource("db/V14__project_display_name_and_date_indexes.sql"), T0),
-                succeeded(15, 1, "V15__project_versions.sql", resource("db/V15__project_versions.sql"), T0),
-                succeeded(16, 1, "V16__project_version_items.sql", resource("db/V16__project_version_items.sql"), T0),
-                succeeded(17, 1, "V17__milestone_archive.sql", resource("db/V17__milestone_archive.sql"), T0),
-                succeeded(18, 1, "V18__granular_session_grants.sql", resource("db/V18__granular_session_grants.sql"), T0),
-                succeeded(19, 1, "V19__session_aliases.sql", resource("db/V19__session_aliases.sql"), T0),
-                succeeded(20, 1, "V20__attachment_locations.sql", resource("db/V20__attachment_locations.sql"), T0),
-                succeeded(21, 1, "V21__attachment_location_audit.sql", resource("db/V21__attachment_location_audit.sql"), T0),
-                succeeded(22, 1, "V22__remove_legacy_issue_versions.sql",
-                        resource("db/V22__remove_legacy_issue_versions.sql"), T0),
-                succeeded(23, 1, "V23__ledger_sessions.sql", resource("db/V23__ledger_sessions.sql"), T0),
-                succeeded(24, 1, "V24__remove_session_aliases.sql", resource("db/V24__remove_session_aliases.sql"), T0),
-                succeeded(25, 1, "V25__attachment_manifest_limit.sql", resource("db/V25__attachment_manifest_limit.sql"), T0),
-                succeeded(26, 1, "V26__host_keys.sql", resource("db/V26__host_keys.sql"), T0),
-                succeeded(27, 1, "V27__upload_quota_counters.sql", resource("db/V27__upload_quota_counters.sql"), T0),
-                succeeded(28, 1, "V28__history_owner_key.sql", resource("db/V28__history_owner_key.sql"), T0),
-                succeeded(29, 1, "V29__project_active_and_history_index.sql",
-                        resource("db/V29__project_active_and_history_index.sql"), T0),
-                succeeded(30, 1, "V30__query_tuning_indexes_and_history_project.sql",
-                        resource("db/V30__query_tuning_indexes_and_history_project.sql"), T0),
-                succeeded(31, 1, "V31__admin_sessions.sql", resource("db/V31__admin_sessions.sql"), T0),
-                succeeded(32, 1, "V32__unify_milestones.sql", resource("db/V32__unify_milestones.sql"), T0),
-                succeeded(33, 1, "V33__milestone_project_keys.sql", resource("db/V33__milestone_project_keys.sql"), T0),
-                succeeded(34, 1, "V34__admin_session_sign_in_binding.sql",
-                        resource("db/V34__admin_session_sign_in_binding.sql"), T0),
-                succeeded(35, 1, "V35__oauth_server.sql",
-                        resource("db/V35__oauth_server.sql"), T0),
-                succeeded(36, 1, "V36__milestone_order_and_criterion_keys.sql",
-                        resource("db/V36__milestone_order_and_criterion_keys.sql"), T0),
-                succeeded(37, 1, "V37__architecture_decision_records.sql",
-                        resource("db/V37__architecture_decision_records.sql"), T0),
-                succeeded(38, 1, "V38__verification_records.sql",
-                        resource("db/V38__verification_records.sql"), T0),
-                succeeded(39, 1, "V39__criterion_version_link_archive.sql",
-                        resource("db/V39__criterion_version_link_archive.sql"), T0),
-                succeeded(40, 1, "V40__verification_global_index.sql",
-                        resource("db/V40__verification_global_index.sql"), T0),
-                succeeded(41, 1, "V41__oauth_client_edit_audit.sql",
-                        resource("db/V41__oauth_client_edit_audit.sql"), T0)));
+        var shipped = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
+        assertThat(shipped).isNotEmpty();
+        assertThat(real.migrate()).containsExactlyElementsOf(shipped.stream().map(MigrationFile::version).toList());
+        assertThat(history()).isEqualTo(shipped.stream()
+                .map(file -> succeeded(file.version(), 1, file.fileName(), file.text(), T0))
+                .toList());
         assertThat(tableExists("issue")).isTrue();
         assertThat(tableExists("spec")).isTrue();
         assertThat(tableExists("milestone")).isTrue();
@@ -435,7 +381,8 @@ class SchemaMigratorTest {
                 Files.writeString(dir.resolve(file.fileName()), file.text());
             }
         }
-        assertThat(migrator(dir).migrate()).containsExactly(36, 37, 38, 39, 40, 41);
+        assertThat(migrator(dir).migrate()).containsExactlyElementsOf(
+                shipped.stream().map(MigrationFile::version).filter(v -> v > 35).toList());
         assertThat(jdbc.sql("SELECT author_id, session_no, alias, use_yn, del_yn FROM ledger_session ORDER BY author_id")
                 .query().listOfRows()).satisfiesExactly(
                         row -> assertThat(row).containsEntry("author_id", "codex:active").containsEntry("use_yn", "Y")

@@ -322,7 +322,7 @@ lookup_manifest_hash() {
   jar_name=$1
   awk -v target="$jar_name" '
     { sub(/\r$/, "") }
-    $0 ~ /^[0-9a-fA-F]{64}[[:space:]]+\*?[^[:space:]\/\\]+$/ {
+    NF == 2 && $0 ~ /^[0-9a-fA-F]+[[:space:]]+\*?[^[:space:]\/\\]+$/ && length($1) == 64 {
       fname = $2; sub(/^\*/, "", fname);
       if (fname == target) { count++; val = tolower($1) }
     }

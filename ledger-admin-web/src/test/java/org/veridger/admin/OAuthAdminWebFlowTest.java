@@ -487,7 +487,32 @@ class OAuthAdminWebFlowTest {
                         "clientName", "Gemini Connector v2",
                         "redirectUrisText", "https://oauth-redirect.googleusercontent.com/*"), csrf))
                 .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
-        assertThat(invalidEdit).contains("id=\"modal-edit-client\"").contains("data-open-on-load=\"true\"");
+        assertThat(invalidEdit)
+                .contains("id=\"modal-edit-client\"")
+                .contains("data-open-on-load=\"true\"")
+                .contains("id=\"oauth-edit-redirects-error\"")
+                .doesNotContain("id=\"oauth-redirects-error\"")
+                .doesNotContain("id=\"oauth-client-name-error\"");
+
+        // Blank client name on edit modal also stays scoped to edit modal without contaminating register modal
+        String invalidEditName = owner.perform(owner.form("/oauth/clients/edit", Form.of(
+                        "clientId", clientId,
+                        "clientName", "   ",
+                        "redirectUrisText", "https://oauth-redirect.googleusercontent.com/r/*"), csrf))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        assertThat(invalidEditName)
+                .contains("id=\"oauth-edit-name-error\"")
+                .doesNotContain("id=\"oauth-client-name-error\"");
+
+        // Invalid register modal submission stays scoped to register modal without contaminating edit modal
+        String invalidRegister = owner.perform(owner.form("/oauth/clients", Form.of(
+                        "clientName", "Bad Register",
+                        "redirectUrisText", "https://oauth-redirect.googleusercontent.com/*",
+                        "authMethod", "none"), csrf))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        assertThat(invalidRegister)
+                .contains("id=\"oauth-redirects-error\"")
+                .doesNotContain("id=\"oauth-edit-redirects-error\"");
 
         // Valid edit updates name and trailing single-segment path wildcard while preserving client_id and secret_hash
         owner.perform(owner.form("/oauth/clients/edit", Form.of(

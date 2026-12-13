@@ -151,4 +151,22 @@ class PosixAccessTest {
                 .hasMessageContaining("symbolic link");
         assertThat(node.permissionChanges).isZero();
     }
+
+    @Test
+    @DisplayName("read refuses a symbolic link or non-regular special file")
+    void readRefusesSymbolicLinkAndOther() {
+        Path link = files.path("/etc/veridger-read-link");
+        Node linkNode = files.add(link, false);
+        linkNode.link = true;
+
+        assertThatThrownBy(() -> PosixAccess.read(link))
+                .isInstanceOf(FileSystemException.class).hasMessageContaining("symbolic link");
+
+        Path other = files.path("/etc/veridger-read-other");
+        Node otherNode = files.add(other, false);
+        otherNode.other = true;
+
+        assertThatThrownBy(() -> PosixAccess.read(other))
+                .isInstanceOf(FileSystemException.class).hasMessageContaining("reparse point");
+    }
 }

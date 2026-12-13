@@ -16,7 +16,7 @@
 # One-stop convenience usage (when --jars is omitted it downloads the release of the pinned version, verifies the SSH signature
 # of SHA256SUMS with the pinned release key and then the SHA-256 of every file, and installs nothing if either fails; it prompts
 # for missing required values when running in an interactive terminal without --stdin):
-#   sudo sh install.sh [--version=latest|v15.0.3] [--repo=jaeseongs95/veridger]
+#   sudo sh install.sh [--version=latest|v15.0.4] [--repo=jaeseongs95/veridger]
 # The default version is the release this script belongs to; --version=latest takes the newest release and verifies it the same way.
 #
 # Passwords are never accepted on a command line: Java reads them hidden from the terminal or via --stdin.
@@ -35,7 +35,7 @@ JVM_OPTS=-Duser.timezone=UTC
 NAME=
 JAVA=
 JARS=
-VERSION=v15.0.3
+VERSION=v15.0.4
 VERSION_GIVEN=
 REPO=jaeseongs95/veridger
 DRIVER_JAR=
@@ -83,7 +83,7 @@ verify_sha256_entry() {
   file_name=$3
   expected=$(awk -v target="$file_name" '
     { sub(/\r$/, "") }
-    $0 ~ /^[0-9a-fA-F]{64}[[:space:]]+\*?[^[:space:]\/\\]+$/ {
+    NF == 2 && $0 ~ /^[0-9a-fA-F]+[[:space:]]+\*?[^[:space:]\/\\]+$/ && length($1) == 64 {
       fname = $2; sub(/^\*/, "", fname);
       if (fname == target) { count++; val = tolower($1) }
     }

@@ -34,6 +34,7 @@ import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.FileSystemResource;
+import org.yaml.snakeyaml.error.YAMLException;
 import org.veridger.cli.StreamCliOutput;
 import org.veridger.cli.secret.ConsoleSecretInput;
 import org.veridger.cli.secret.SecretInput;
@@ -450,7 +451,8 @@ public final class HostDatabaseUpdate {
         if (isRegularSettingsFile(localFile)) {
             String current = Files.readString(localFile, StandardCharsets.UTF_8);
             String separator = current.isEmpty() || current.endsWith("\n") ? "" : "\n";
-            content = current + separator
+            String docPrefix = needsDocumentSeparator(current) ? "---\n" : "";
+            content = current + separator + docPrefix
                     + "# Added by setup: the key new uploads of the attachments are written with.\n" + line;
         } else {
             content = "# The settings of the owner: setup and the installer never replace this file.\n"
@@ -490,10 +492,8 @@ public final class HostDatabaseUpdate {
             if (!isRegularSettingsFile(file)) {
                 continue;
             }
-            var documents = loader.load(name, new FileSystemResource(file));
-            if (documents.size() > 1) {
-                validateMultiDocumentSettings(name, documents, keys);
-            }
+            List<PropertySource<?>> documents = loadYamlDocuments(name, file, loader);
+            validateSettingsDocuments(name, documents, keys);
             for (var document : documents) {
                 for (String key : keys) {
                     Object value = document.getProperty(key);
@@ -506,18 +506,60 @@ public final class HostDatabaseUpdate {
         return properties;
     }
 
-    private static void validateMultiDocumentSettings(String name, List<PropertySource<?>> documents, List<String> keys)
+    private static List<PropertySource<?>> loadYamlDocuments(String name, Path file, YamlPropertySourceLoader loader)
             throws IOException {
+        try {
+            return loader.load(name, new FileSystemResource(file));
+        } catch (YAMLException invalid) {
+            throw new IOException("Invalid YAML syntax in " + name
+                    + "; fix the YAML settings file before running automatic schema updates");
+        }
+    }
+
+    private static boolean needsDocumentSeparator(String current) {
+        if (current.isBlank()) {
+            return false;
+        }
+        for (String rawLine : current.lines().toList()) {
+            String trimmed = rawLine.strip();
+            if ("...".equals(trimmed) || trimmed.startsWith("... ") || trimmed.startsWith("...\t")
+                    || "---".equals(trimmed) || trimmed.startsWith("--- ") || trimmed.startsWith("---\t")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void validateSettingsDocuments(String name, List<PropertySource<?>> documents, List<String> keys)
+            throws IOException {
+        boolean multiDocument = documents.size() > 1;
         for (PropertySource<?> document : documents) {
-            if (hasConditionalActivation(document)) {
+            if (hasSpringConfigActivate(document)) {
+                throw new IOException("Refused " + (multiDocument ? "multi-document " : "")
+                        + "YAML with conditional activation in " + name
+                        + "; use one document per YAML settings file for automatic schema updates");
+            }
+            if (multiDocument && hasSpringProfiles(document)) {
                 throw new IOException("Refused multi-document YAML with conditional activation in " + name
                         + "; use one document per YAML settings file for automatic schema updates");
             }
         }
+        if (!multiDocument) {
+            return;
+        }
         var seen = new HashSet<String>();
         for (PropertySource<?> document : documents) {
             for (String key : keys) {
-                if (document.containsProperty(key) && !seen.add(key)) {
+                if (!document.containsProperty(key)) {
+                    continue;
+                }
+                if (ATTACHMENT_ACTIVE_KEY.equals(key)) {
+                    Object value = document.getProperty(key);
+                    if (value == null || value.toString().isBlank()) {
+                        continue;
+                    }
+                }
+                if (!seen.add(key)) {
                     throw new IOException("Refused conflicting duplicate setting '" + key + "' across YAML documents in "
                             + name + "; use one document per YAML settings file for automatic schema updates");
                 }
@@ -525,10 +567,10 @@ public final class HostDatabaseUpdate {
         }
     }
 
-    private static boolean hasConditionalActivation(PropertySource<?> document) {
+    private static boolean hasSpringConfigActivate(PropertySource<?> document) {
         if (document instanceof EnumerablePropertySource<?> enumerable) {
             for (String propertyName : enumerable.getPropertyNames()) {
-                if (isConditionalActivationKey(propertyName)) {
+                if (isSpringConfigActivateKey(propertyName)) {
                     return true;
                 }
             }
@@ -536,11 +578,25 @@ public final class HostDatabaseUpdate {
         return false;
     }
 
-    private static boolean isConditionalActivationKey(String key) {
+    private static boolean hasSpringProfiles(PropertySource<?> document) {
+        if (document instanceof EnumerablePropertySource<?> enumerable) {
+            for (String propertyName : enumerable.getPropertyNames()) {
+                if (isSpringProfilesKey(propertyName)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isSpringConfigActivateKey(String key) {
         return "spring.config.activate".equals(key)
                 || key.startsWith("spring.config.activate.")
-                || key.startsWith("spring.config.activate[")
-                || "spring.profiles".equals(key)
+                || key.startsWith("spring.config.activate[");
+    }
+
+    private static boolean isSpringProfilesKey(String key) {
+        return "spring.profiles".equals(key)
                 || key.startsWith("spring.profiles.")
                 || key.startsWith("spring.profiles[");
     }

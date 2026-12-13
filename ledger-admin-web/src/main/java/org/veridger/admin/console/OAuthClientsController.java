@@ -35,12 +35,12 @@ public class OAuthClientsController {
             "authMethod", "authMethod");
 
     private static final Map<String, String> EDIT_INPUTS = Map.of(
-            "clientId", "clientId",
-            "client_id", "clientId",
-            "clientName", "clientName",
-            "client_name", "clientName",
-            "redirectUrisText", "redirectUrisText",
-            "redirect_uris", "redirectUrisText");
+            "clientId", "editClientId",
+            "client_id", "editClientId",
+            "clientName", "editClientName",
+            "client_name", "editClientName",
+            "redirectUrisText", "editRedirectUrisText",
+            "redirect_uris", "editRedirectUrisText");
 
     private static final Map<String, String> CONFIRM_INPUTS = Map.of("confirmName", "confirmName");
 

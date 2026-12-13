@@ -107,6 +107,15 @@ function initializeAdminPage() {
     if (focusable) { focusable.focus(); }
   }
 
+  function focusTrigger(dialog) {
+    const trigger = dialogTriggerMap.get(dialog);
+    if (trigger && typeof trigger.focus === "function" && document.contains(trigger)) {
+      trigger.focus();
+    }
+  }
+
+  // The focus goes back to the trigger in the same task as the close: the close event comes later (Chromium fires it with
+  // the next rendering frame), and until then the browser leaves the focus on whatever had it before the dialog opened.
   function closeModal(dialog) {
     if (!dialog || !dialog.open) { return; }
     clearModalStatus(dialog);
@@ -115,16 +124,14 @@ function initializeAdminPage() {
     } else {
       dialog.removeAttribute("open");
     }
+    focusTrigger(dialog);
   }
 
   document.querySelectorAll("dialog.modal-dialog").forEach((dialog) => {
-    // Restore focus to trigger when closed
+    // Restore focus to trigger when the browser closes the dialog by itself (Escape, a form of method dialog)
     dialog.addEventListener("close", () => {
       clearModalStatus(dialog);
-      const trigger = dialogTriggerMap.get(dialog);
-      if (trigger && typeof trigger.focus === "function" && document.contains(trigger)) {
-        trigger.focus();
-      }
+      focusTrigger(dialog);
     });
     // Protect Korean IME composition from closing dialog on Escape
     dialog.addEventListener("cancel", (event) => {
@@ -434,6 +441,26 @@ function initializeAdminPage() {
     const modalId = trigger.dataset.modalOpen;
     const dialog = modalId ? document.getElementById(modalId) : null;
     if (!dialog) { return; }
+
+    // Clear prior 4xx server/SPA validation errors and aria-invalid state when reopening a shared <dialog>
+    dialog.querySelectorAll(".alert-danger:not([data-modal-status]):not([data-project-edit-error]), .field-error, [data-spa-write-error]")
+      .forEach((el) => el.remove());
+    dialog.querySelectorAll("[aria-invalid]").forEach((el) => el.removeAttribute("aria-invalid"));
+    dialog.querySelectorAll("[aria-describedby]").forEach((el) => {
+      const remaining = (el.getAttribute("aria-describedby") || "")
+        .split(/\s+/)
+        .filter((id) => id && !id.endsWith("-error"));
+      if (remaining.length > 0) {
+        el.setAttribute("aria-describedby", remaining.join(" "));
+      } else {
+        el.removeAttribute("aria-describedby");
+      }
+    });
+    const modalStatusEl = dialog.querySelector("[data-modal-status]");
+    if (modalStatusEl) {
+      modalStatusEl.textContent = "";
+      modalStatusEl.hidden = true;
+    }
 
     // Reset plain add form when requested
     if (trigger.dataset.modalReset === "true") {
@@ -1214,13 +1241,35 @@ function initializeAdminPage() {
   // System updates: immediate feedback on submit and lightweight status polling while staging or awaiting host updater.
   const applyUpdateForm = document.getElementById("apply-update-form");
   if (applyUpdateForm) {
+    const submitBtn = applyUpdateForm.querySelector('button[type="submit"]');
+    const defaultSubmitText = submitBtn ? submitBtn.textContent : "";
+    const resetApplyUpdateModal = () => {
+      delete applyUpdateForm.dataset.submitting;
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = defaultSubmitText;
+      }
+      const dialog = applyUpdateForm.closest("dialog");
+      if (dialog) {
+        dialog.querySelectorAll("[data-modal-close]").forEach((btn) => { btn.disabled = false; });
+        const statusEl = dialog.querySelector("[data-update-modal-status]");
+        if (statusEl) {
+          statusEl.textContent = "";
+          statusEl.hidden = true;
+        }
+      }
+    };
+    applyUpdateForm.addEventListener("veridger:write-failed", resetApplyUpdateModal, { signal: pageListeners.signal });
+    const applyDialog = applyUpdateForm.closest("dialog");
+    if (applyDialog) {
+      applyDialog.addEventListener("close", resetApplyUpdateModal, { signal: pageListeners.signal });
+    }
     applyUpdateForm.addEventListener("submit", (event) => {
       if (applyUpdateForm.dataset.submitting === "true") {
         event.preventDefault();
         return;
       }
       applyUpdateForm.dataset.submitting = "true";
-      const submitBtn = applyUpdateForm.querySelector('button[type="submit"]');
       if (submitBtn) {
         submitBtn.disabled = true;
         if (submitBtn.dataset.busyText) { submitBtn.textContent = submitBtn.dataset.busyText; }
@@ -1262,7 +1311,14 @@ function initializeAdminPage() {
           if (res.ok) {
             const snap = await res.json();
             if (snap.state !== initialState || (snap.currentVersion && snap.currentVersion !== initialVersion)) {
-              window.location.reload();
+              const reloadEvent = new CustomEvent("veridger:update-reload", {
+                bubbles: true,
+                cancelable: true,
+                detail: snap
+              });
+              if (updateCard.dispatchEvent(reloadEvent)) {
+                window.location.reload();
+              }
               return;
             }
           } else if (res.status >= 500 && progressText && updateCard.dataset.updateRestarting) {

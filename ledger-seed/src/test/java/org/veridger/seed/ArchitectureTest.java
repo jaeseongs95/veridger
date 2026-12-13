@@ -44,7 +44,7 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("R9-D0091 R9-D0092 the kind of the file system and the permissions of a file are asked and made in ledger-files only")
+    @DisplayName("the kind of the file system and the permissions of a file are asked and made in ledger-files only")
     void fileSystemCapabilityIsProbedInFilesOnly() {
         ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly().check(MAIN);
     }

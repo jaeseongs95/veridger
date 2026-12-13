@@ -8,6 +8,7 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryPermission;
@@ -212,25 +213,39 @@ public final class HeadlessBrowser {
             }
             // The helpers of the browser outlive it for a moment and close the files of the profile; they may end on their own.
             for (ProcessHandle helper : tree.handles()) {
-                helper.onExit().completeOnTimeout(helper, GRACE.toSeconds(), TimeUnit.SECONDS).join();
+                if (isLive(helper)) {
+                    helper.onExit().completeOnTimeout(helper, GRACE.toSeconds(), TimeUnit.SECONDS).join();
+                }
             }
         } catch (IOException | InterruptedException | AssertionError thrown) {
             failure = thrown;
             throw thrown;
         } finally {
-            try {
-                if (group > 0) {
+            IOException cleanUpFailure = null;
+            if (group > 0) {
+                try {
                     stopGroup(group);
+                } catch (IOException e) {
+                    cleanUpFailure = recordCleanup(cleanUpFailure, e);
                 }
+            }
+            try {
                 stop(tree, GRACE);
+            } catch (IOException e) {
+                cleanUpFailure = recordCleanup(cleanUpFailure, e);
+            }
+            try {
                 if (Files.exists(profile, LinkOption.NOFOLLOW_LINKS)) {
                     deleteTree(profile);
                 }
-            } catch (IOException cleanUp) {
+            } catch (IOException e) {
+                cleanUpFailure = recordCleanup(cleanUpFailure, e);
+            }
+            if (cleanUpFailure != null) {
                 if (failure == null) {
-                    throw cleanUp;
+                    throw cleanUpFailure;
                 }
-                failure.addSuppressed(cleanUp);
+                failure.addSuppressed(cleanUpFailure);
             }
         }
     }
@@ -291,11 +306,16 @@ public final class HeadlessBrowser {
                 long left = Math.max(0, deadline - System.nanoTime());
                 Instant ended = tree.end(handle).completeOnTimeout(null, left, TimeUnit.NANOSECONDS).join();
                 if (ended == null) {
-                    alive.add(handle);
-                    continue;
+                    if (isZombieOrDead(handle.pid())) {
+                        ended = Instant.now();
+                    } else {
+                        alive.add(handle);
+                        continue;
+                    }
                 }
+                Instant endedAt = ended;
                 handle.descendants().filter(child -> !tree.contains(child))
-                        .filter(child -> child.info().startInstant().map(start -> !start.isAfter(ended)).orElse(false))
+                        .filter(child -> child.info().startInstant().map(start -> !start.isAfter(endedAt)).orElse(false))
                         .forEach(child -> {
                             tree.add(child);
                             next.add(child);
@@ -372,7 +392,56 @@ public final class HeadlessBrowser {
         Files.delete(path);
     }
 
-    /** Whether a process (one that has ended but was not collected yet included) is in the process group. */
+    private static IOException recordCleanup(IOException first, IOException next) {
+        if (first == null) {
+            return next;
+        }
+        first.addSuppressed(next);
+        return first;
+    }
+
+    /** Whether {@code handle} is alive and not a Linux zombie ({@code Z}) or dead ({@code X}) process. */
+    static boolean isLive(ProcessHandle handle) {
+        return handle.isAlive() && !isZombieOrDead(handle.pid());
+    }
+
+    private static boolean isZombieOrDead(long pid) {
+        return isZombieOrDead(pid, false);
+    }
+
+    private static boolean isZombieOrDead(long pid, boolean missingMeansDead) {
+        Path proc = Path.of("/proc");
+        if (pid <= 0 || !Files.isDirectory(proc)) {
+            return false;
+        }
+        try {
+            return isZombieOrDeadStat(Files.readString(proc.resolve(Long.toString(pid)).resolve("stat"),
+                    StandardCharsets.US_ASCII));
+        } catch (NoSuchFileException vanished) {
+            return missingMeansDead;
+        } catch (IOException unreadable) {
+            return false;
+        }
+    }
+
+    static boolean isZombieOrDeadStat(String statContent) {
+        if (statContent == null) {
+            return false;
+        }
+        int close = statContent.lastIndexOf(')');
+        if (close < 0) {
+            return false;
+        }
+        for (int i = close + 1; i < statContent.length(); i++) {
+            char c = statContent.charAt(i);
+            if (!Character.isWhitespace(c)) {
+                return c == 'Z' || c == 'X' || c == 'x';
+            }
+        }
+        return false;
+    }
+
+    /** Whether a live process is in the process group. */
     static boolean groupHasProcesses(long group) throws IOException {
         return Signals.groupHasProcesses(group);
     }
@@ -395,9 +464,54 @@ public final class HeadlessBrowser {
             call(List.of(PKILL, "-KILL", "-g", idOf(group)));
         }
 
-        /** Whether a process (one that has ended but was not collected yet included) is in the group. */
+        /** Whether a live (non-zombie, non-dead) process is in the group. */
         static boolean groupHasProcesses(long group) throws IOException {
-            return call(List.of(PGREP, "-g", idOf(group)));
+            List<Long> pids = listGroup(group);
+            for (long pid : pids) {
+                if (!isZombieOrDead(pid, true)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static List<Long> listGroup(long group) throws IOException {
+            List<String> command = List.of(PGREP, "-g", idOf(group));
+            if (!Files.isExecutable(Path.of(command.getFirst()))) {
+                throw new IOException("no " + command.getFirst() + ": the process group of the browser cannot be stopped");
+            }
+            Process tool = new ProcessBuilder(command).redirectErrorStream(false).start();
+            boolean interrupted = false;
+            try {
+                tool.getOutputStream().close();
+                List<String> lines = tool.inputReader(StandardCharsets.UTF_8).lines().toList();
+                String errors = tool.errorReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+                while (true) {
+                    try {
+                        int exit = tool.waitFor();
+                        if (exit == NONE_MATCHED) {
+                            return List.of();
+                        }
+                        if (exit == MATCHED) {
+                            List<Long> result = new ArrayList<>();
+                            for (String line : lines) {
+                                String trimmed = line.strip();
+                                if (!trimmed.isEmpty()) {
+                                    result.add(Long.parseLong(trimmed));
+                                }
+                            }
+                            return result;
+                        }
+                        throw new IOException(command + " failed with " + exit + ": " + errors.strip());
+                    } catch (InterruptedException again) {
+                        interrupted = true;
+                    }
+                }
+            } finally {
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
         }
 
         private static String idOf(long group) {

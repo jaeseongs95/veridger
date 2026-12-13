@@ -125,13 +125,25 @@ class CriterionVersionArchiveTest {
             assertThat(migrator(owner, shippedFilesUpTo(38)).migrate()).endsWith(38);
             seedLedger(jdbc);
             long id = 100;
+            List<OwnerAction> v38Actions = List.of(
+                    OwnerAction.GRANT_ISSUED, OwnerAction.GRANT_REVOKED, OwnerAction.SESSION_ALIAS_SET,
+                    OwnerAction.KEY_REGISTERED, OwnerAction.KEY_REPLACED, OwnerAction.KEY_REVOKED,
+                    OwnerAction.HOST_KEY_REGISTERED, OwnerAction.HOST_KEY_REVOKED,
+                    OwnerAction.TOKEN_ISSUED, OwnerAction.TOKEN_REVOKED, OwnerAction.CODE_SET,
+                    OwnerAction.PROJECT_ADDED, OwnerAction.PROJECT_RENAMED, OwnerAction.PROJECT_EDITED,
+                    OwnerAction.MILESTONE_CLOSED, OwnerAction.MILESTONE_ARCHIVED, OwnerAction.MILESTONE_RESTORED,
+                    OwnerAction.MILESTONE_RENAMED, OwnerAction.DRIVER_REGISTERED, OwnerAction.IMPORT,
+                    OwnerAction.PASSKEY_CODE_ISSUED, OwnerAction.PASSKEY_REGISTERED, OwnerAction.PASSKEY_REVOKED,
+                    OwnerAction.PASSKEY_RESET, OwnerAction.ATTACHMENT_REKEY, OwnerAction.ATTACHMENT_LOCATION,
+                    OwnerAction.ATTACHMENT_LIMIT, OwnerAction.ORPHANS_PURGED, OwnerAction.SESSION_POLICY_SET,
+                    OwnerAction.SESSION_REVOKED, OwnerAction.SESSION_REVOKED_ALL, OwnerAction.SESSION_COMPROMISE,
+                    OwnerAction.OAUTH_CLIENT_ADDED, OwnerAction.OAUTH_CLIENT_REVOKED,
+                    OwnerAction.OAUTH_GRANT_ISSUED, OwnerAction.OAUTH_GRANT_REVOKED,
+                    OwnerAction.OAUTH_KEY_RETIRED, OwnerAction.SIGN_IN_CHANGED);
             List<String> earlier = new ArrayList<>();
-            for (OwnerAction action : OwnerAction.values()) {
-                if (action != OwnerAction.CRIT_LINK_RESTORED && action != OwnerAction.CRIT_LINK_DISCARDED
-                        && action != OwnerAction.OAUTH_CLIENT_EDITED) {
-                    earlier.add(action.name());
-                    assertThat(insertAudit(jdbc, id++, action.name())).as(action.name()).isEqualTo(1);
-                }
+            for (OwnerAction action : v38Actions) {
+                earlier.add(action.name());
+                assertThat(insertAudit(jdbc, id++, action.name())).as(action.name()).isEqualTo(1);
             }
             long newBefore = id;
             assertThatThrownBy(() -> insertAudit(jdbc, newBefore, "CRIT_LINK_RESTORED"))

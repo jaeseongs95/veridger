@@ -278,23 +278,23 @@
           <label for="oauth-client-name" th:text="#{oauth.register.name}">Client name</label>
           <input id="oauth-client-name" name="clientName" type="text" maxlength="200" required
                  th:value="${manualClientForm.clientName()}"
-                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('clientName')} ? 'true'"
-                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('clientName')} ? 'oauth-client-name-error'">
-          <p th:if="${fieldErrors != null and fieldErrors.containsKey('clientName')}" id="oauth-client-name-error"
+                 th:aria-invalid="${registerForm != null and fieldErrors != null and fieldErrors.containsKey('clientName')} ? 'true'"
+                 th:aria-describedby="${registerForm != null and fieldErrors != null and fieldErrors.containsKey('clientName')} ? 'oauth-client-name-error'">
+          <p th:if="${registerForm != null and fieldErrors != null and fieldErrors.containsKey('clientName')}" id="oauth-client-name-error"
              class="field-error" th:text="${fieldErrors.get('clientName')}">Enter a client name.</p>
         </div>
         <div class="form-field">
           <label for="oauth-redirect-uris" th:text="#{oauth.register.redirects}">Allowed redirect URIs</label>
           <textarea id="oauth-redirect-uris" name="redirectUrisText" rows="3" required
                     th:text="${manualClientForm.redirectUrisText()}"
-                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('redirectUrisText')} ? 'true'"
-                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('redirectUrisText')} ? 'oauth-redirects-hint oauth-redirects-error' : 'oauth-redirects-hint'"></textarea>
+                    th:aria-invalid="${registerForm != null and fieldErrors != null and fieldErrors.containsKey('redirectUrisText')} ? 'true'"
+                    th:aria-describedby="${registerForm != null and fieldErrors != null and fieldErrors.containsKey('redirectUrisText')} ? 'oauth-redirects-hint oauth-redirects-error' : 'oauth-redirects-hint'"></textarea>
           <p id="oauth-redirects-hint" class="hint" th:text="#{oauth.register.redirectsHint}">One URI per line: an https:// address, or http://127.0.0.1, http://[::1] or http://localhost; no fragment.</p>
-          <p th:if="${fieldErrors != null and fieldErrors.containsKey('redirectUrisText')}" id="oauth-redirects-error"
+          <p th:if="${registerForm != null and fieldErrors != null and fieldErrors.containsKey('redirectUrisText')}" id="oauth-redirects-error"
              class="field-error" th:text="${fieldErrors.get('redirectUrisText')}">Line 3: not an allowed redirect URI.</p>
         </div>
         <fieldset class="form-field oauth-auth-methods"
-                  th:attr="aria-invalid=${fieldErrors != null and fieldErrors.containsKey('authMethod')} ? 'true'">
+                  th:attr="aria-invalid=${registerForm != null and fieldErrors != null and fieldErrors.containsKey('authMethod')} ? 'true'">
           <legend th:text="#{oauth.register.authMethod}">Token endpoint authentication</legend>
           <label th:each="m : ${authMethods}" class="radio-option">
             <input type="radio" name="authMethod" th:value="${m.wireValue()}"
@@ -304,7 +304,7 @@
               <span class="hint" th:text="#{${'oauth.authMethod.help.' + m.wireValue()}}">For desktop and command-line apps.</span>
             </span>
           </label>
-          <p th:if="${fieldErrors != null and fieldErrors.containsKey('authMethod')}" class="field-error"
+          <p th:if="${registerForm != null and fieldErrors != null and fieldErrors.containsKey('authMethod')}" class="field-error"
              th:text="${fieldErrors.get('authMethod')}">Choose a method.</p>
         </fieldset>
         <div class="modal-footer">
@@ -349,20 +349,20 @@
           <label for="edit-client-name" th:text="#{oauth.register.name}">Client name</label>
           <input id="edit-client-name" name="clientName" type="text" maxlength="200" required
                  th:value="${editClientForm != null ? editClientForm.clientName() : ''}"
-                 th:aria-invalid="${editClientForm != null and fieldErrors != null and fieldErrors.containsKey('clientName')} ? 'true'"
-                 th:aria-describedby="${editClientForm != null and fieldErrors != null and fieldErrors.containsKey('clientName')} ? 'oauth-edit-name-error'">
-          <p th:if="${editClientForm != null and fieldErrors != null and fieldErrors.containsKey('clientName')}" id="oauth-edit-name-error"
-             class="field-error" th:text="${fieldErrors.get('clientName')}">Enter a client name.</p>
+                 th:aria-invalid="${editClientForm != null and fieldErrors != null and fieldErrors.containsKey('editClientName')} ? 'true'"
+                 th:aria-describedby="${editClientForm != null and fieldErrors != null and fieldErrors.containsKey('editClientName')} ? 'oauth-edit-name-error'">
+          <p th:if="${editClientForm != null and fieldErrors != null and fieldErrors.containsKey('editClientName')}" id="oauth-edit-name-error"
+             class="field-error" th:text="${fieldErrors.get('editClientName')}">Enter a client name.</p>
         </div>
         <div class="form-field">
           <label for="edit-redirect-uris" th:text="#{oauth.register.redirects}">Allowed redirect URIs</label>
           <textarea id="edit-redirect-uris" name="redirectUrisText" rows="3" required
                     th:text="${editClientForm != null ? editClientForm.redirectUrisText() : ''}"
-                    th:aria-invalid="${editClientForm != null and fieldErrors != null and fieldErrors.containsKey('redirectUrisText')} ? 'true'"
-                    th:aria-describedby="${editClientForm != null and fieldErrors != null and fieldErrors.containsKey('redirectUrisText')} ? 'oauth-edit-redirects-hint oauth-edit-redirects-error' : 'oauth-edit-redirects-hint'"></textarea>
+                    th:aria-invalid="${editClientForm != null and fieldErrors != null and fieldErrors.containsKey('editRedirectUrisText')} ? 'true'"
+                    th:aria-describedby="${editClientForm != null and fieldErrors != null and fieldErrors.containsKey('editRedirectUrisText')} ? 'oauth-edit-redirects-hint oauth-edit-redirects-error' : 'oauth-edit-redirects-hint'"></textarea>
           <p id="oauth-edit-redirects-hint" class="hint" th:text="#{oauth.register.redirectsHint}">One URI per line: an https:// address (trailing /* allowed after a fixed path), or http://127.0.0.1, http://[::1] or http://localhost; no fragment.</p>
-          <p th:if="${editClientForm != null and fieldErrors != null and fieldErrors.containsKey('redirectUrisText')}" id="oauth-edit-redirects-error"
-             class="field-error" th:text="${fieldErrors.get('redirectUrisText')}">Line 1: not an allowed redirect URI.</p>
+          <p th:if="${editClientForm != null and fieldErrors != null and fieldErrors.containsKey('editRedirectUrisText')}" id="oauth-edit-redirects-error"
+             class="field-error" th:text="${fieldErrors.get('editRedirectUrisText')}">Line 1: not an allowed redirect URI.</p>
         </div>
         <div class="modal-footer">
           <div class="modal-footer-actions">

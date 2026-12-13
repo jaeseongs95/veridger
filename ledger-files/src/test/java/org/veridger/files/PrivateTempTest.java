@@ -225,4 +225,30 @@ class PrivateTempTest {
                 .hasMessageContaining("exposed to another account");
         assertThat(exposedAcl.nodePaths()).containsExactly("/exposed-parent");
     }
+
+    @Test
+    @DisplayName("default temp parent verification rejects symbolic link or junction parent and deletes the created directory")
+    void defaultTempParentVerificationRefusesLinkAndCleansUp(@TempDir Path temp) throws IOException {
+        Path target = Files.createDirectory(temp.resolve("real-tmp"));
+        Path linkedTmp = temp.resolve("linked-tmp");
+        DirectoryLinks.createDirectoryLink(linkedTmp, target);
+        try {
+            Path createdThroughLink = Files.createDirectory(linkedTmp.resolve("child-temp"));
+            assertThatThrownBy(() -> PrivateTemp.verifyDefaultParent(createdThroughLink))
+                    .isInstanceOf(FileSystemException.class);
+            assertThat(target.resolve("child-temp")).doesNotExist();
+        } finally {
+            Files.deleteIfExists(linkedTmp);
+        }
+    }
+
+    @Test
+    @DisplayName("default temp parent verification refuses a path that has no parent folder")
+    void defaultTempParentVerificationRefusesAPathWithoutParent() {
+        Path withoutParent = Path.of("veridger-temp-without-parent");
+        assertThatThrownBy(() -> PrivateTemp.verifyDefaultParent(withoutParent))
+                .isInstanceOf(FileSystemException.class)
+                .hasMessageContaining("has no parent");
+        assertThat(withoutParent).doesNotExist();
+    }
 }
