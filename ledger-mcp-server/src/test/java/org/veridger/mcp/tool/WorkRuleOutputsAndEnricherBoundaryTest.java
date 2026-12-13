@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.mcp.tool;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.veridger.application.workrule.WorkRuleModels;
+import org.veridger.application.workrule.WorkRuleNoticeService;
+import org.veridger.application.write.WriteStatus;
+import org.veridger.domain.workrule.RulesEnforce;
+import org.veridger.domain.workrule.WorkRuleDraftAction;
+import org.veridger.domain.workrule.WorkRuleLevel;
+import org.veridger.domain.workrule.WorkRulePhase;
+import org.veridger.domain.workrule.WorkRuleProposalState;
+import org.veridger.domain.workrule.WorkRuleRole;
+
+/**
+ * Boundary tests for {@link WorkRuleOutputs} DTO mapping/null-list normalization and
+ * {@link WorkRuleNoticeEnricher} fallback/argument-extraction paths.
+ */
+class WorkRuleOutputsAndEnricherBoundaryTest {
+
+    private record CustomNoticeable(List<WorkRuleOutputs.RuleNotice> notices)
+            implements WorkRuleOutputs.Noticeable<CustomNoticeable> {
+
+        @Override
+        public CustomNoticeable withRulesNotice(List<WorkRuleOutputs.RuleNotice> next) {
+            return new CustomNoticeable(next);
+        }
+    }
+
+    @Test
+    @DisplayName("WorkRuleOutputs normalizes null lists, maps RuleChangePair, nullable draft/proposal enums, and empty notices/checks")
+    void workRuleOutputsNullNormalizationAndMappings() {
+        Instant now = Instant.parse("2026-12-13T00:00:00Z");
+
+        // Compact constructor null-list normalization
+        assertThat(new WorkRuleOutputs.RuleItem("R-1", "S", 1L, "MUST", null, "ALL", "PROCESS", 1, "T", "B", null,
+                null, null).phases()).isEmpty();
+        WorkRuleOutputs.RuleChanges emptyChanges = new WorkRuleOutputs.RuleChanges(null, null, null);
+        assertThat(emptyChanges.added()).isEmpty();
+        assertThat(emptyChanges.changed()).isEmpty();
+        assertThat(emptyChanges.retired()).isEmpty();
+
+        WorkRuleOutputs.Rules emptyRules = new WorkRuleOutputs.Rules("p1", 0L, null, "NONE", null, null, null, null);
+        assertThat(emptyRules.composition()).isEmpty();
+        assertThat(emptyRules.rules()).isNull();
+
+        assertThat(new WorkRuleOutputs.DraftItem("R-1", "S", "ADD", null, null, null, null, null, null, null, 0, null,
+                null, null, null, 0L).phases()).isEmpty();
+        WorkRuleOutputs.DraftDiff emptyDraftDiff = new WorkRuleOutputs.DraftDiff(null, null, null);
+        assertThat(emptyDraftDiff.added()).isEmpty();
+        assertThat(emptyDraftDiff.changed()).isEmpty();
+        assertThat(emptyDraftDiff.retired()).isEmpty();
+
+        assertThat(new WorkRuleOutputs.Proposal("P-1", "p1", "S", "RETIRE", "R-1", 1L, 1L, false, false, null, null,
+                null, null, null, null, null, null, null, "reason text", "PENDING", "claude:a", now, 0L).phases())
+                .isEmpty();
+
+        WorkRuleOutputs.RuleDrafts emptyDrafts = new WorkRuleOutputs.RuleDrafts("p1", "S", 0L, null, emptyDraftDiff, 0,
+                200, 0, 65536, null, true);
+        assertThat(emptyDrafts.items()).isEmpty();
+        assertThat(emptyDrafts.pendingProposals()).isEmpty();
+
+        WorkRuleOutputs.RulesPublished emptyPublished = new WorkRuleOutputs.RulesPublished(WriteStatus.COMMITTED, "p1",
+                "S", 1L, "sha", 1L, "sha", null, "claude:a", null, null);
+        assertThat(emptyPublished.newVersions()).isEmpty();
+
+        // Empty / null notices and ruleChecks
+        assertThat(WorkRuleOutputs.notices(null)).isEmpty();
+        assertThat(WorkRuleOutputs.notices(List.of())).isEmpty();
+        assertThat(WorkRuleOutputs.ruleChecks(null)).isEmpty();
+        assertThat(WorkRuleOutputs.ruleChecks(List.of())).isEmpty();
+
+        // Mapping RuleChangePair in WorkRuleOutputs.rules(...)
+        WorkRuleModels.RuleItemView itemV2 = new WorkRuleModels.RuleItemView("S-R-0001", "S", 2L, WorkRuleLevel.MUST,
+                List.of(WorkRulePhase.GENERAL), WorkRuleRole.ALL, "PROCESS", 10, "T", "B", null, null, null,
+                "user:owner", now);
+        WorkRuleModels.RulesSnapshot snap = new WorkRuleModels.RulesSnapshot("p1", 2L, "sha", RulesEnforce.ACK,
+                List.of(), List.of(itemV2),
+                new WorkRuleModels.RuleChanges(List.of(),
+                        List.of(new WorkRuleModels.RuleChangePair("S-R-0001", 1L, 2L, itemV2)), List.of()),
+                null);
+        WorkRuleOutputs.Rules mappedRules = WorkRuleOutputs.rules(snap);
+        assertThat(mappedRules.changes().changed()).singleElement().satisfies(pair -> {
+            assertThat(pair.id()).isEqualTo("S-R-0001");
+            assertThat(pair.fromVerNo()).isEqualTo(1L);
+            assertThat(pair.toVerNo()).isEqualTo(2L);
+            assertThat(pair.rule().verNo()).isEqualTo(2L);
+        });
+
+        // Mapping DraftItemView (both populated and null enums) and ProposalView with null level/role (RETIRE proposal)
+        WorkRuleModels.DraftItemView fullDraft = new WorkRuleModels.DraftItemView("S-R-0002", "S",
+                WorkRuleDraftAction.ADD, WorkRuleLevel.MUST, List.of(WorkRulePhase.GENERAL), WorkRuleRole.ALL,
+                "PROCESS", null, null, null, 20, "T", "B", null, null, 0L);
+        WorkRuleModels.DraftItemView nullEnumDraft = new WorkRuleModels.DraftItemView("S-R-0001", "S",
+                WorkRuleDraftAction.RETIRE, null, List.of(), null, null, null, null, null, 10, null, null, null, null,
+                0L);
+        WorkRuleModels.ProposalView retireProp = new WorkRuleModels.ProposalView("S-P-0001", "p1", "S",
+                WorkRuleDraftAction.RETIRE, "S-R-0001", 1L, 1L, false, false, null, List.of(), null, null, null, null,
+                null, null, null, "retire obsolete rule", WorkRuleProposalState.PENDING, "claude:a", now, null, null,
+                null, 0L);
+        WorkRuleModels.RuleDraftsView draftsView = new WorkRuleModels.RuleDraftsView("p1", "S", 1L,
+                List.of(fullDraft, nullEnumDraft), new WorkRuleModels.DraftDiff(List.of(), List.of(), List.of("S-R-0001")), 1,
+                200, 0, 65536, List.of(retireProp), true);
+        WorkRuleOutputs.RuleDrafts mappedDrafts = WorkRuleOutputs.drafts(draftsView);
+        assertThat(mappedDrafts.items()).hasSize(2);
+        assertThat(mappedDrafts.items().get(0).level()).isEqualTo("MUST");
+        assertThat(mappedDrafts.items().get(0).role()).isEqualTo("ALL");
+        assertThat(mappedDrafts.items().get(1).level()).isNull();
+        assertThat(mappedDrafts.items().get(1).role()).isNull();
+        assertThat(mappedDrafts.pendingProposals()).singleElement().satisfies(p -> {
+            assertThat(p.level()).isNull();
+            assertThat(p.role()).isNull();
+        });
+    }
+
+    @Test
+    @DisplayName("WorkRuleNoticeEnricher handles unknown Noticeable, null arguments, non-Map batch ops, and blank/zero hint filters")
+    void noticeEnricherFallbackAndArgumentBoundaries() {
+        WorkRuleNoticeService noticeService = mock(WorkRuleNoticeService.class);
+        WorkRuleNoticeEnricher enricher = new WorkRuleNoticeEnricher(noticeService);
+
+        // Non-noticeable object passes through unchanged
+        Object plain = "plain";
+        assertThat(enricher.enrich(plain, Map.of())).isSameAs(plain);
+
+        // Custom Noticeable with null arguments exercises default switch branches and arguments == null guard
+        CustomNoticeable custom = new CustomNoticeable(null);
+        when(noticeService.forHints(any(), anyCollection(), anyCollection(), anyCollection())).thenReturn(List.of());
+        assertThat(enricher.enrich(custom, null)).isSameAs(custom);
+        verify(noticeService).forHints(eq(null), eq(java.util.Set.of()), eq(List.of()), eq(java.util.Set.of()));
+
+        // RuleProposed with non-positive historyId, blank projectId, and mixed ops list (non-Map item, blank strings, nested fields)
+        WorkRuleNoticeService noticeService2 = mock(WorkRuleNoticeService.class);
+        WorkRuleNoticeEnricher enricher2 = new WorkRuleNoticeEnricher(noticeService2);
+        when(noticeService2.forHints(any(), anyCollection(), anyCollection(), anyCollection()))
+                .thenReturn(List.of(new WorkRuleModels.RuleNotice("p-arg", 2L, null)));
+
+        WorkRuleOutputs.RuleProposed proposed = new WorkRuleOutputs.RuleProposed(WriteStatus.COMMITTED, "S-P-0001",
+                "   ", "S", "ADD", 0L, "claude:s1", null, null);
+        Map<String, Object> args = Map.of(
+                "project_id", "   ",
+                "a", "E-I-0001",
+                "b", 12345,
+                "ops", List.of(
+                        "not-a-map",
+                        Map.of("project_id", "p-arg", "a", "   ", "fields", Map.of("project_id", "p-nested"))));
+        Object enriched = enricher2.enrich(proposed, args);
+        assertThat(enriched).isInstanceOfSatisfying(WorkRuleOutputs.RuleProposed.class,
+                r -> assertThat(r.rulesNotice()).singleElement()
+                        .extracting(WorkRuleOutputs.RuleNotice::projectId).isEqualTo("p-arg"));
+
+        verify(noticeService2).forHints(eq("claude:s1"), eq(Set.of("p-arg", "p-nested")), eq(List.of()),
+                eq(Set.of("E-I-0001")));
+
+        // Verify all WriteOutputs / AdrOutputs / WorkRuleOutputs Noticeable subtypes extract hints cleanly
+        WorkRuleNoticeService noticeService3 = mock(WorkRuleNoticeService.class);
+        WorkRuleNoticeEnricher enricher3 = new WorkRuleNoticeEnricher(noticeService3);
+        when(noticeService3.forHints(any(), anyCollection(), anyCollection(), anyCollection()))
+                .thenReturn(List.of(new WorkRuleModels.RuleNotice("p1", 1L, null)));
+        String author = "claude:s2";
+        List<Object> allNoticeables = List.of(
+                new WriteOutputs.Saved(WriteStatus.COMMITTED, "task", "E-T-0001", 1L, 10L, author, null, null),
+                new WriteOutputs.Transitioned(WriteStatus.COMMITTED, "task", "E-T-0001", "PLANNED", "ACTIVE", 2L, 11L,
+                        author, null, null),
+                new WriteOutputs.DeliverableRecorded(WriteStatus.COMMITTED, "task", "E-T-0001", 1L, "ACTIVE", author,
+                        2L, 12L, 13L, author, null, null),
+                new WriteOutputs.CaseRecorded(WriteStatus.COMMITTED, "issue", "E-I-0001", 1L, "E-I-0001", 14L, author,
+                        null, null),
+                new WriteOutputs.Linked(WriteStatus.COMMITTED, "link", "X", false, 15L, author, null, null),
+                new WriteOutputs.Corrected(WriteStatus.COMMITTED, 10L, 16L, author, null, null),
+                new WriteOutputs.VerificationRecorded(WriteStatus.COMMITTED, "V-1", "p1", "PASS", List.of(), 17L,
+                        author, null, null),
+                new WriteOutputs.TestSynced(WriteStatus.COMMITTED, "p1", "M1", "R1", "PUBLISHED", null, false, 1, 1, 0,
+                        0, 0, 1, "R1", 18L, author, null, null, null),
+                new WriteOutputs.TestResultsRecorded(WriteStatus.COMMITTED, "p1", "M1", "RUN1", "k", "R1", false, 1, 0,
+                        0, 0, 0, 1, 1, 0, 19L, author, null, "COMPLETE", null, null),
+                new AdrOutputs.AdrSaved(WriteStatus.COMMITTED, "E-ADR-0001", "p1", "PROPOSED", 1L, List.of(), 20L,
+                        author, null, null),
+                new WorkRuleOutputs.RuleDecided(WriteStatus.COMMITTED, "E-P-0001", "p1", "E", "ACCEPTED", 1L, 21L,
+                        author, null, null),
+                new WorkRuleOutputs.RulesPublished(WriteStatus.COMMITTED, "p1", "E", 1L, "sha", 1L, "sha", List.of(),
+                        author, null, null),
+                new WriteOutputs.Batched(WriteStatus.COMMITTED, 3, author, null, List.of(
+                        new WriteOutputs.MilestoneChanged("p1", "M1", "v1", true, 1L, 0, 0),
+                        new WriteOutputs.TestScopeChanged("p1", "task", "E-T-0001", "M1", "ADD", 1, 1, 0, 22L),
+                        new WriteOutputs.TestWaiverChanged("p1", "M1", "W1", "C1", "ACTIVE", 1L, 23L)), null));
+        for (Object dto : allNoticeables) {
+            assertThat(enricher3.enrich(dto, Map.of("ops", List.of(Map.of("fields", "not-a-map")))))
+                    .isNotSameAs(dto);
+        }
+    }
+}
