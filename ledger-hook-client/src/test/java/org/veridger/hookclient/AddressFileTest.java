@@ -33,7 +33,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.files.ProcessAccount;
 
-/** (address file): the file the program writes and every client reads. */
+/** Address file: the file the program writes and every client reads. */
 class AddressFileTest {
 
     @TempDir
@@ -140,7 +140,7 @@ class AddressFileTest {
     }
 
     @Test
-    @DisplayName(" / WCL-11 a reader that holds the address file open does not make the replacement fail: the write waits for it to let go (it lets go during the third pause of the write, on the clock of the test), then the new address is in place and no temporary file is left")
+    @DisplayName("WCL-11: a reader that holds the address file open does not make the replacement fail: the write waits for it to let go (it lets go during the third pause of the write, on the clock of the test), then the new address is in place and no temporary file is left")
     void replacementWaitsForAReaderThatHoldsTheFileOpen() throws Exception {
         boolean refused = anOpenReaderBlocksReplacement();
         Path target = folder.resolve("address");

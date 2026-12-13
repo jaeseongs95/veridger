@@ -544,7 +544,7 @@ class InstallScriptsTest {
 
     @Test
     @DisplayName("the guides document --java check timing right after creating the service user")
-    void r9d0066_readmeDocumentsJavaCheckTiming() {
+    void readmeDocumentsJavaCheckTiming() {
         String english = Language.EN.guide().lines().stream().filter(line -> line.startsWith("| `--java=<path>`"))
                 .findFirst().orElseThrow();
         assertThat(english).contains("right after it creates the service user and before it makes anything else");

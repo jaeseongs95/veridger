@@ -102,11 +102,11 @@ README의 관리자 화면 이미지(`docs/screenshots/*.png`)는 Gradle 태스�
 GitHub Environment `release`(배포 브랜치는 `main`)의 비밀 `RELEASE_SIGNING_SSH_KEY`로만 존재합니다. 설치기, 호스트 업데이터, 관리 웹의 업데이트 확인은 각자 내장한 공개키로
 `SHA256SUMS`의 서명을 검증합니다(설치 안내의 릴리스 검증 참조).
 
-`release/**`에서 `main`으로 가는 릴리스 후보 풀 리퀘스트는 `.github/workflows/repository-checks.yml` 한 번의 실행으로 검증합니다
+`release/**` 또는 `hotfix/**`에서 `main`으로 가는 릴리스·핫픽스 풀 리퀘스트는 `.github/workflows/repository-checks.yml` 한 번의 실행으로 검증합니다
 (`.github/workflows/release-candidate-verification.yml`은 PR 전에 필요할 때 수동 `workflow_dispatch`로만 실행하며 `push` 중복 실행을 하지 않습니다). 이 워크플로는
 저장소의 Ubuntu·Windows 검사를 실행하고, 커밋을 SonarQube로 분석해 Quality Gate를 기다린 다음, 처리가 끝난 분석을
 `.github/scripts/sonar_quality_criteria.py`로 저장소의 품질 기준과 대조합니다. 기준은 전체·신규 코드 커버리지 각 95.0% 이상,
-전체·신규 중복 줄 각 1.0% 미만, 그리고 전체 코드와 신규 코드 모두에서 미해결 보안·신뢰성·유지관리성 이슈 0건, 그리고 검토 대기(`TO_REVIEW`) 보안 핫스팟 0건입니다. 이 지표는 서버가
+전체·신규 중복 줄 각 1.0% 미만, 그리고 전체 코드와 신규 코드 모두에서 미해결 보안·신뢰성·유지관리성 이슈 0건, 검토 대기(`TO_REVIEW`) 보안 핫스팟 0건, 분석 경고 `0`건입니다. 이 지표는 서버가
 숨기지 않은 것만 세므로, 서버에서 숨긴 것이 있어도 실패합니다. 손으로 수용(accepted)이나 오탐(false positive)으로 처리한 이슈,
 검토 완료로 표시한 보안 핫스팟, 프로젝트에 저장되었거나 상속된 분석 범위·이슈 제외 설정(`sonar.exclusions`,
 `sonar.inclusions`, 시험·전역·커버리지·중복 제외, `sonar.issue.ignore.*`, `sonar.issue.enforce.multicriteria`)이 그것입니다.
@@ -119,8 +119,8 @@ GitHub Environment `release`(배포 브랜치는 `main`)의 비밀 `RELEASE_SIGN
 `sonar.token-file`이 가리키는 파일을 `--token-file`로 주면 그 파일에서 읽으며, 출력하지 않습니다. Gradle 속성과
 마찬가지로 파일의 첫 줄에서 토큰을 읽습니다.
 
-워크플로의 Gradle 의존성 캐시는 두 경우에만 저장합니다. 모든 브랜치와 풀 리퀘스트의 실행이 복원하는 `main`의 모든 실행(푸시 또는
-수동 실행)과, 그 브랜치의 이후 실행이 복원하는 `release/**` 브랜치의 푸시입니다. 풀 리퀘스트를 포함한 그 밖의 실행은 읽기만 합니다. 릴리스를 병합하면
+워크플로의 Gradle 의존성 캐시는 모든 브랜치와 풀 리퀘스트의 실행이 복원하는 `main`의 실행(푸시 또는 수동 실행)에서만 저장합니다.
+풀 리퀘스트를 포함한 그 밖의 실행은 읽기만 합니다. 릴리스를 병합하면
 `.github/workflows/main-checks.yml`이 `main`에서 저장소 검사를 실행하므로, 모든 실행이 복원하는 캐시가 최신 릴리스의 의존성을
 담습니다.
 

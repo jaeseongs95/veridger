@@ -174,7 +174,7 @@ class PrepareHostCommandTest {
     @Test
     @RequiresPosixPermissions
     @DisplayName("Linux: a run that fails after it changed the mode of a directory puts the mode back as it found it, as the Windows platform does with the ACLs: the services that were stopped for the run can start again")
-    void r9d0094_aFailedLinuxRunPutsTheModesBack(Cli cli) throws IOException {
+    void aFailedLinuxRunPutsTheModesBack(Cli cli) throws IOException {
         Path lib = tmp.resolve("root/opt/veridger");
         Files.createDirectories(lib);
         Files.setPosixFilePermissions(lib, PosixFilePermissions.fromString("rwx------"));

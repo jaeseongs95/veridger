@@ -261,7 +261,7 @@ class ArchitectureTest {
 
     @Test
     @DisplayName("the kind of the file system (POSIX, ACL, DOS) is asked in ledger-files only")
-    void r9d0091_fileSystemCapabilityIsProbedInFilesOnly() {
+    void fileSystemCapabilityIsProbedInFilesOnly() {
         ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly().check(MAIN);
     }
 }
