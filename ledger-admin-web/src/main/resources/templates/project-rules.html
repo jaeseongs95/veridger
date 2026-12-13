@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments :: head(#{rules.project.title(${project.displayName()})})}"></head>
+<body>
+<th:block th:replace="~{fragments :: header('projects')}"></th:block>
+<main id="main" class="record-page">
+  <nav class="breadcrumb" th:attr="aria-label=#{nav.projects}">
+    <a th:href="@{/projects}" th:text="#{nav.projects}">Projects</a>
+    <span class="breadcrumb-sep" aria-hidden="true">/</span>
+    <a th:href="@{/(project=${project.id()})}" th:text="${project.displayName()}">Project</a>
+    <span class="breadcrumb-sep" aria-hidden="true">/</span>
+    <span th:text="#{rules.title}">Work rules</span>
+  </nav>
+
+  <div class="page-header">
+    <div class="page-header-text">
+      <h1 th:text="#{rules.project.title(${project.displayName()})}">Work rules</h1>
+      <div class="form-actions">
+        <span class="badge" th:text="#{rules.summary.rev(${snapshot.rulesRev()})}">Rev 0</span>
+        <span class="badge" th:text="#{${'rules.enforce.' + snapshot.rulesEnforce().name()}}">NONE</span>
+        <span class="badge" th:text="#{rules.summary.activeCount(${snapshot.rules().size()})}">0 rules</span>
+      </div>
+    </div>
+    <div class="page-header-actions">
+      <a class="button secondary btn-sm" th:href="@{/rule-sets}" th:text="#{nav.rule-sets}">Shared rule sets</a>
+    </div>
+  </div>
+
+  <nav class="version-kinds" th:attr="aria-label=#{rules.tabs.label}">
+    <a class="button secondary" th:href="@{/projects/{id}/rules(id=${project.id()},tab='rules')}"
+       th:attr="aria-current=${activeTab == 'rules'} ? 'page'" th:text="#{rules.tab.rules}">Rules</a>
+    <a class="button secondary" th:href="@{/projects/{id}/rules(id=${project.id()},tab='publish')}"
+       th:attr="aria-current=${activeTab == 'publish'} ? 'page'" th:text="#{rules.tab.publish}">Publish</a>
+    <a class="button secondary" th:href="@{/projects/{id}/rules(id=${project.id()},tab='revisions')}"
+       th:attr="aria-current=${activeTab == 'revisions'} ? 'page'" th:text="#{rules.tab.revisions}">Revisions</a>
+    <a class="button secondary" th:href="@{/projects/{id}/rules(id=${project.id()},tab='proposals')}"
+       th:attr="aria-current=${activeTab == 'proposals'} ? 'page'"
+       th:text="#{rules.tab.proposals(${pendingProposals.size()})}">Proposals</a>
+    <a class="button secondary" th:href="@{/projects/{id}/rules(id=${project.id()},tab='acknowledgements')}"
+       th:attr="aria-current=${activeTab == 'acknowledgements'} ? 'page'"
+       th:text="#{rules.tab.acknowledgements}">Acknowledgements</a>
+    <a class="button secondary" th:href="@{/projects/{id}/rules(id=${project.id()},tab='violations')}"
+       th:attr="aria-current=${activeTab == 'violations'} ? 'page'"
+       th:text="#{rules.tab.violations}">Violations</a>
+  </nav>
+
+  <!-- TAB 1: Effective Rules, Drafts, Shared Set Links -->
+  <th:block th:if="${activeTab == 'rules'}">
+    <th:block th:replace="~{rule-fragments :: ruleFilterForm(@{/projects/{id}/rules(id=${project.id()})}, ${filter}, ${levels}, ${phases}, ${roles}, ${kinds}, @{/projects/{id}/rules(id=${project.id()},tab='rules')})}"></th:block>
+
+    <section class="card">
+      <h2 th:text="#{rules.effective.title}">Effective published rules</h2>
+      <p th:if="${ruleGroups.isEmpty()}" class="hint" th:text="#{rules.effective.empty}">No published rules match.</p>
+
+      <div th:each="grp : ${ruleGroups}" class="card">
+        <div class="card-header">
+          <h3>
+            <span th:text="${grp.setName()}">Set</span>
+            <code th:text="${grp.setCode()}">SET</code>
+            <span th:if="${grp.projectOwned()}" class="badge badge-ACTIVE" th:text="#{rules.set.projectOwned}">Project set</span>
+            <span th:if="${!grp.projectOwned() and grp.allProjects()}" class="badge badge-PASS" th:text="#{rules.set.allProjects}">All projects</span>
+            <span th:if="${!grp.projectOwned() and !grp.allProjects()}" class="badge" th:text="#{rules.set.shared}">Shared set</span>
+          </h3>
+          <a th:unless="${grp.projectOwned()}" class="button secondary btn-sm"
+             th:href="@{/rule-sets/{code}(code=${grp.setCode()})}"
+             th:text="#{rules.set.openShared}">Manage shared set</a>
+        </div>
+
+        <div class="deliverable-list">
+          <article th:each="r : ${grp.rules()}" class="deliverable-card">
+            <div class="deliverable-card-head">
+              <div class="deliverable-card-badges">
+                <code th:text="${r.ruleId()}">R-1</code>
+                <span class="badge" th:text="|v${r.verNo()}|">v1</span>
+                <span class="badge" th:text="#{${'rules.level.' + r.level().name()}}">MUST</span>
+                <span class="badge" th:text="#{${'rules.role.' + r.role().name()}}">ALL</span>
+                <span class="badge" th:text="${@labels.codeName('WORK_RULE_KIND', r.kindCode())}">PROCESS</span>
+                <span th:if="${overriddenIds.contains(r.ruleId())}" class="badge badge-WARNING"
+                      th:text="#{rules.overridden}">Overridden</span>
+              </div>
+              <div class="deliverable-card-meta">
+                <span th:each="ph : ${r.phases()}" class="badge" th:text="#{${'rules.phase.' + ph.name()}}">GENERAL</span>
+              </div>
+            </div>
+            <h4 th:text="${r.title()}">Rule title</h4>
+            <p class="prewrap" th:text="${r.body()}">Rule body</p>
+            <p th:if="${r.overridesRuleId() != null}" class="hint">
+              <span th:text="#{rules.field.overrides}">Overrides</span>:
+              <code th:text="${r.overridesRuleId()}">OTHER-1</code>
+            </p>
+            <th:block th:if="${grp.projectOwned()}">
+              <th:block th:replace="~{rule-fragments :: ruleOwnerControls(${r}, @{/projects/{id}/rules/drafts(id=${project.id()})}, ${levels}, ${phases}, ${roles}, ${kinds})}"></th:block>
+            </th:block>
+            <p th:unless="${grp.projectOwned()}" class="hint">
+              <span th:text="#{rules.set.editInSharedHint}">Edit in shared set:</span>
+              <a th:href="@{/rule-sets/{code}(code=${grp.setCode()})}" th:text="${grp.setCode()}">SHARED</a>
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <th:block th:replace="~{rule-fragments :: addDraftCard(@{/projects/{id}/rules/drafts(id=${project.id()})}, ${draftForm}, ${levels}, ${phases}, ${roles}, ${kinds})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: draftsCard(${drafts}, @{/projects/{id}/rules/drafts/delete(id=${project.id()})}, @{/projects/{id}/rules(id=${project.id()},tab='publish')})}"></th:block>
+
+    <section class="card">
+      <h2 th:text="#{rules.linkedSets.title}">Linked shared rule sets</h2>
+      <p th:if="${linkedSets.isEmpty()}" class="hint" th:text="#{rules.linkedSets.empty}">No shared rule sets linked.</p>
+      <ul th:unless="${linkedSets.isEmpty()}" class="version-links">
+        <li th:each="ls : ${linkedSets}" class="version-summary">
+          <div>
+            <a class="code" th:href="@{/rule-sets/{code}(code=${ls.setCode()})}" th:text="${ls.setCode()}">SHARED</a>
+            <span th:text="${ls.name()}">Shared name</span>
+            <span class="badge" th:text="#{rules.linkedSets.order(${ls.sortOrder()})}">Order 10</span>
+          </div>
+          <form method="post" th:action="@{/projects/{id}/rules/sets/unlink(id=${project.id()})}">
+            <input type="hidden" name="setCode" th:value="${ls.setCode()}">
+            <button type="submit" class="secondary btn-sm" th:text="#{rules.linkedSets.unlink}">Unlink</button>
+          </form>
+        </li>
+      </ul>
+
+      <form th:if="${linkedSets.size() > 1}" method="post"
+            th:action="@{/projects/{id}/rules/sets/reorder(id=${project.id()})}" class="form-wide">
+        <div class="form-field">
+          <label for="reorder-codes" th:text="#{rules.linkedSets.reorderLabel}">Set order (comma-separated codes)</label>
+          <input id="reorder-codes" name="orderedCodes" type="text" required th:value="${linkedSetOrderCsv}">
+        </div>
+        <button type="submit" class="secondary btn-sm" th:text="#{rules.linkedSets.reorderBtn}">Update order</button>
+      </form>
+
+      <form th:if="${!availableSharedSets.isEmpty()}" method="post"
+            th:action="@{/projects/{id}/rules/sets/link(id=${project.id()})}" class="form-wide">
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="link-set-code" th:text="#{rules.linkedSets.choose}">Link shared set</label>
+            <select id="link-set-code" name="setCode" required>
+              <option th:each="s : ${availableSharedSets}" th:value="${s.setCode()}"
+                      th:text="${s.setCode() + ' — ' + s.name()}">SET</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="link-set-order" th:text="#{rules.field.sortOrder}">Order (optional)</label>
+            <input id="link-set-order" name="sortOrder" type="number" min="0" max="999999">
+          </div>
+        </div>
+        <button type="submit" class="secondary btn-sm" th:text="#{rules.linkedSets.linkBtn}">Link set</button>
+      </form>
+    </section>
+  </th:block>
+
+  <!-- TAB 2: Publish -->
+  <th:block th:if="${activeTab == 'publish'}">
+    <th:block th:replace="~{rule-fragments :: publishPanel(${preview}, @{/projects/{id}/rules/publish(id=${project.id()})}, ${hasLiveRulePublishGrant}, false, null, false, null, ${publishReason})}"></th:block>
+  </th:block>
+
+  <!-- TAB 3: Revisions -->
+  <th:block th:if="${activeTab == 'revisions'}">
+    <th:block th:replace="~{rule-fragments :: revisionsPanel(${revisions}, ${fromRev}, ${toRev}, ${revDiff}, ${draftCount}, @{/projects/{id}/rules(id=${project.id()})}, @{/projects/{id}/rules/revert(id=${project.id()})})}"></th:block>
+  </th:block>
+
+  <!-- TAB 4: Proposals -->
+  <th:block th:if="${activeTab == 'proposals'}">
+    <th:block th:replace="~{rule-fragments :: proposalsPanel(${pendingProposals}, ${decidedProposals}, '/projects/' + ${project.id()} + '/rules/proposals')}"></th:block>
+  </th:block>
+
+  <!-- TAB 5: Acknowledgements -->
+  <section th:if="${activeTab == 'acknowledgements'}" class="card">
+    <h2 th:text="#{rules.acks.title}">Author acknowledgements</h2>
+    <p class="hint" th:text="#{rules.acks.currentRev(${snapshot.rulesRev()})}">Current project rules revision: 0</p>
+    <p th:if="${acks.isEmpty()}" class="hint" th:text="#{rules.acks.empty}">No acknowledgements recorded yet.</p>
+    <div th:unless="${acks.isEmpty()}" class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col" th:text="#{grants.author}">Session</th>
+            <th scope="col" th:text="#{rules.acks.rev}">Last acknowledged rev</th>
+            <th scope="col" th:text="#{rules.acks.at}">Acknowledged at</th>
+            <th scope="col" th:text="#{common.status}">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr th:each="a : ${acks}">
+            <td th:text="${@sessionNames.label(a.authorId(), a.ackedAt())}">author</td>
+            <td class="num" th:text="${a.revNo()}">1</td>
+            <td class="cell-time"><time th:replace="~{fragments :: time(${a.ackedAt()})}">t</time></td>
+            <td>
+              <span th:if="${a.behind()}" class="badge badge-WARNING" th:text="#{rules.acks.behind}">Behind</span>
+              <span th:unless="${a.behind()}" class="badge badge-PASS" th:text="#{rules.acks.upToDate}">Current</span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- TAB 6: Violations -->
+  <section th:if="${activeTab == 'violations'}" class="card">
+    <h2 th:text="#{rules.violations.title}">Rule violations</h2>
+    <p th:if="${violations.isEmpty()}" class="hint" th:text="#{rules.violations.empty}">No issues linked to rules.</p>
+    <div th:unless="${violations.isEmpty()}" class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col" th:text="#{col.id}">Rule ID</th>
+            <th scope="col" th:text="#{col.title}">Rule</th>
+            <th scope="col" th:text="#{rules.violations.count}">Issues</th>
+            <th scope="col" th:text="#{nav.issues}">Linked issues</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr th:each="v : ${violations}">
+            <td class="code cell-nowrap" th:text="${v.ruleId()}">R-1</td>
+            <td th:text="${v.title()}">Rule title</td>
+            <td class="num" th:text="${v.issueIds().size()}">1</td>
+            <td>
+              <div class="pill-list">
+                <a th:each="issueId : ${v.issueIds()}" class="code"
+                   th:href="@{/issues/{id}(id=${issueId})}" th:text="${issueId}">P1-I-0001</a>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<th:block th:replace="~{fragments :: footer}"></th:block>
+</body>
+</html>

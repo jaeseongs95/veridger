@@ -8,6 +8,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
+import org.veridger.admin.security.AdminSecurityConfiguration;
 import org.veridger.application.admin.StepUpState;
 import org.veridger.domain.value.OwnerIdentity;
 
@@ -74,21 +75,27 @@ public final class ReauthSession {
         return StepUpState.verified(currentMethod, verifiedAt);
     }
 
-    /** Stamps a completed step-up verification onto {@code session}. */
+    /** Stamps a completed step-up verification onto {@code session}, including the single-use re-auth attribute. */
     public static void markVerified(HttpSession session, String method, Instant now) {
         session.setAttribute(VERIFIED_AT_ATTR, now);
         session.setAttribute(VERIFIED_METHOD_ATTR, method);
+        session.setAttribute(AdminSecurityConfiguration.REAUTH_AT_ATTR, now);
     }
 
     /** Restricts post-reauth redirects to safe same-origin relative paths (default {@code /oauth}). */
     public static String safeReturnTo(String raw) {
-        if (raw == null || raw.isBlank()) {
+        if (raw == null || raw.isBlank() || raw.length() > 512) {
             return "/oauth";
         }
         String trimmed = raw.strip();
-        if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.contains("\r") || trimmed.contains("\n")
-                || trimmed.contains("\\")) {
+        if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.contains("\\") || trimmed.contains("#")) {
             return "/oauth";
+        }
+        for (int i = 0; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            if (c < 0x20 || c == 0x7f) {
+                return "/oauth";
+            }
         }
         return trimmed;
     }

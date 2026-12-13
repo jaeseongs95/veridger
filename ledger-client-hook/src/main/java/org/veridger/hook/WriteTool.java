@@ -8,15 +8,15 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
- * The twenty-two tools of the server that carry the host attestation (the external contract): seventeen ledger tools
+ * The twenty-seven tools of the server that carry the host attestation (the external contract): twenty-two ledger tools
  * named {@code ledger_<operation>} and the five snake_case attachment tools named {@code artifact_<operation>}. Read
- * tools ({@code ledger_get}, {@code ledger_history}, {@code ledger_search}, {@code ledger_issues}, ...) are
- * deliberately absent.
+ * tools ({@code ledger_get}, {@code ledger_history}, {@code ledger_search}, {@code ledger_issues}, {@code ledger_rules},
+ * ...) are deliberately absent.
  *
- * <p>The sixteen mutating ledger write tools carry the {@code operationKey} of the call in the claim. {@code ledger_whoami}
- * and the five attachment tools do not: their claim's operation key is empty (the begin is made idempotent by its own
- * {@code operationKey}, which the digest of the arguments covers, and chunk and finish are bound to the upload by
- * {@code uploadId} / {@code attachmentId}, taking no {@code operationKey}).
+ * <p>The twenty mutating ledger write tools carry the {@code operationKey} of the call in the claim. {@code ledger_whoami},
+ * {@code ledger_rule_drafts}, and the five attachment tools do not: their claim's operation key is empty (the begin is
+ * made idempotent by its own {@code operationKey}, which the digest of the arguments covers, and chunk and finish are
+ * bound to the upload by {@code uploadId} / {@code attachmentId}, taking no {@code operationKey}).
  */
 public enum WriteTool {
     ISSUE_SAVE("ledger_issue_save", true),
@@ -36,6 +36,11 @@ public enum WriteTool {
     ADR_SAVE("ledger_adr_save", true),
     TEST_SYNC("ledger_test_sync", true),
     TEST_RESULTS("ledger_test_results", true),
+    RULE_PROPOSE("ledger_rule_propose", true),
+    RULES_ACK("ledger_rules_ack", true),
+    RULE_DRAFTS("ledger_rule_drafts", false),
+    RULE_DECIDE("ledger_rule_decide", true),
+    RULES_PUBLISH("ledger_rules_publish", true),
     ARTIFACT_BEGIN("artifact_begin", false),
     ARTIFACT_CHUNK("artifact_chunk", false),
     ARTIFACT_FINISH("artifact_finish", false),

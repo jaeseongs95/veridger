@@ -80,7 +80,7 @@ class WriteScenarioTest {
     }
 
     private static Saved saved(String entity, String id, long version, String author) {
-        return new Saved(WriteStatus.COMMITTED, entity, id, version, 0, author, AUTHOR_LOGIN);
+        return new Saved(WriteStatus.COMMITTED, entity, id, version, 0, author, AUTHOR_LOGIN, null);
     }
 
     @Test
@@ -140,7 +140,7 @@ class WriteScenarioTest {
         assertThat(withoutDeliverable.code()).isEqualTo("DELIVERABLE_REQUIRED");
         assertThat(deliverable).usingRecursiveComparison().ignoringFields("historyId", "deliverableId", "transitionHistoryId")
                 .isEqualTo(new DeliverableRecorded(WriteStatus.COMMITTED, "issue", issue, 0, "RESOLVED",
-                        Scenario.AUTHOR, 3, 0, 0L, Scenario.AUTHOR, AUTHOR_LOGIN));
+                        Scenario.AUTHOR, 3, 0, 0L, Scenario.AUTHOR, AUTHOR_LOGIN, null));
         advance(deliverable.historyId());
     }
 
@@ -166,7 +166,7 @@ class WriteScenarioTest {
 
         assertThat(verified).usingRecursiveComparison().ignoringFields("historyId")
                 .isEqualTo(new Transitioned(WriteStatus.COMMITTED, "issue", issue, "RESOLVED", "VERIFIED", 4, 0,
-                        Scenario.REVIEWER, REVIEWER_LOGIN));
+                        Scenario.REVIEWER, REVIEWER_LOGIN, null));
         advance(verified.historyId());
     }
 
@@ -194,7 +194,7 @@ class WriteScenarioTest {
         assertThat(selfReview.code()).isEqualTo("SAME_SESSION");
         assertThat(verified).usingRecursiveComparison().ignoringFields("historyId")
                 .isEqualTo(new Transitioned(WriteStatus.COMMITTED, "spec", spec, "COMPLETED", "VERIFIED", 3, 0,
-                        Scenario.REVIEWER, REVIEWER_LOGIN));
+                        Scenario.REVIEWER, REVIEWER_LOGIN, null));
         advance(verified.historyId());
     }
 
@@ -218,11 +218,11 @@ class WriteScenarioTest {
         assertThat(List.of(active, done, verified)).usingRecursiveFieldByFieldElementComparatorIgnoringFields(
                 "historyId").containsExactly(
                         new Transitioned(WriteStatus.COMMITTED, "task", task, "PLANNED", "ACTIVE", 2, 0,
-                                Scenario.AUTHOR, AUTHOR_LOGIN),
+                                Scenario.AUTHOR, AUTHOR_LOGIN, null),
                         new Transitioned(WriteStatus.COMMITTED, "task", task, "ACTIVE", "COMPLETED", 3, 0,
-                                Scenario.AUTHOR, AUTHOR_LOGIN),
+                                Scenario.AUTHOR, AUTHOR_LOGIN, null),
                         new Transitioned(WriteStatus.COMMITTED, "task", task, "COMPLETED", "VERIFIED", 4, 0,
-                                Scenario.REVIEWER, REVIEWER_LOGIN));
+                                Scenario.REVIEWER, REVIEWER_LOGIN, null));
         advance(verified.historyId());
     }
 
@@ -240,7 +240,7 @@ class WriteScenarioTest {
                 .isEqualTo(saved("criterion", criterion, 1, Scenario.AUTHOR));
         assertThat(met).usingRecursiveComparison().ignoringFields("historyId")
                 .isEqualTo(new Transitioned(WriteStatus.COMMITTED, "criterion", criterion, "UNKNOWN", "MET", 2, 0,
-                        Scenario.REVIEWER, REVIEWER_LOGIN));
+                        Scenario.REVIEWER, REVIEWER_LOGIN, null));
         advance(met.historyId());
     }
 
@@ -256,7 +256,7 @@ class WriteScenarioTest {
 
         assertThat(issueTask).usingRecursiveComparison().ignoringFields("historyId")
                 .isEqualTo(new Linked(WriteStatus.COMMITTED, "issue_task", issue + "|" + task, false, 0,
-                        Scenario.AUTHOR, AUTHOR_LOGIN));
+                        Scenario.AUTHOR, AUTHOR_LOGIN, null));
         assertThat(specTask.entity()).isEqualTo("spec_task");
         assertThat(again.code()).isEqualTo("NOTHING_CHANGES");
         advance(specTask.historyId());
@@ -294,7 +294,7 @@ class WriteScenarioTest {
 
         assertThat(recorded).usingRecursiveComparison().ignoringFields("historyId", "caseId")
                 .isEqualTo(new CaseRecorded(WriteStatus.COMMITTED, "issue_case", secondIssue + "|" + recorded.caseId(),
-                        0, secondIssue, 0, Scenario.AUTHOR, AUTHOR_LOGIN));
+                        0, secondIssue, 0, Scenario.AUTHOR, AUTHOR_LOGIN, null));
         advance(recorded.historyId());
     }
 
@@ -307,7 +307,7 @@ class WriteScenarioTest {
 
         assertThat(corrected).usingRecursiveComparison().ignoringFields("historyId")
                 .isEqualTo(new Corrected(WriteStatus.COMMITTED, firstIssueHistoryId, 0, Scenario.AUTHOR,
-                        AUTHOR_LOGIN));
+                        AUTHOR_LOGIN, null));
         advance(corrected.historyId());
     }
 

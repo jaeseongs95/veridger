@@ -96,6 +96,23 @@ final class TableReadProbes {
             Map.entry("upload_staging", "SELECT COUNT(*) FROM upload_staging WHERE 1 = 0"),
             Map.entry("upload_quota_gate", "SELECT COUNT(*) FROM upload_quota_gate WHERE 1 = 0"),
             Map.entry("request_receipt", "SELECT COUNT(*) FROM request_receipt WHERE 1 = 0"),
+            Map.entry("work_rule_lock", "SELECT COUNT(*) FROM work_rule_lock WHERE 1 = 0"),
+            Map.entry("code_namespace", "SELECT COUNT(*) FROM code_namespace WHERE 1 = 0"),
+            Map.entry("work_rule_set", "SELECT COUNT(*) FROM work_rule_set WHERE 1 = 0"),
+            Map.entry("work_rule_set_project", "SELECT COUNT(*) FROM work_rule_set_project WHERE 1 = 0"),
+            Map.entry("work_rule", "SELECT COUNT(*) FROM work_rule WHERE 1 = 0"),
+            Map.entry("work_rule_ver", "SELECT COUNT(*) FROM work_rule_ver WHERE 1 = 0"),
+            Map.entry("work_rule_ver_phase", "SELECT COUNT(*) FROM work_rule_ver_phase WHERE 1 = 0"),
+            Map.entry("work_rule_rev", "SELECT COUNT(*) FROM work_rule_rev WHERE 1 = 0"),
+            Map.entry("work_rule_rev_item", "SELECT COUNT(*) FROM work_rule_rev_item WHERE 1 = 0"),
+            Map.entry("project_rules_head", "SELECT COUNT(*) FROM project_rules_head WHERE 1 = 0"),
+            Map.entry("project_rules_rev", "SELECT COUNT(*) FROM project_rules_rev WHERE 1 = 0"),
+            Map.entry("project_rules_rev_set", "SELECT COUNT(*) FROM project_rules_rev_set WHERE 1 = 0"),
+            Map.entry("work_rule_proposal", "SELECT COUNT(*) FROM work_rule_proposal WHERE 1 = 0"),
+            Map.entry("work_rule_draft", "SELECT COUNT(*) FROM work_rule_draft WHERE 1 = 0"),
+            Map.entry("work_rule_ack", "SELECT COUNT(*) FROM work_rule_ack WHERE 1 = 0"),
+            Map.entry("work_rule_waiver", "SELECT COUNT(*) FROM work_rule_waiver WHERE 1 = 0"),
+            Map.entry("issue_rule_link", "SELECT COUNT(*) FROM issue_rule_link WHERE 1 = 0"),
             Map.entry("schema_history", "SELECT COUNT(*) FROM schema_history WHERE 1 = 0"));
 
     private TableReadProbes() {

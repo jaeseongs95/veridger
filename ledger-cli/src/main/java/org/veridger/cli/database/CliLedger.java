@@ -13,6 +13,10 @@ import org.veridger.application.admin.ProjectService;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthKeyAdminService;
 import org.veridger.application.oauth.OAuthSettingService;
+import org.veridger.application.workrule.WorkRuleDraftService;
+import org.veridger.application.workrule.WorkRulePublishService;
+import org.veridger.application.workrule.WorkRuleReadService;
+import org.veridger.application.workrule.WorkRuleSetService;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.domain.error.LedgerException;
@@ -37,6 +41,10 @@ public final class CliLedger {
     private final OAuthKeyAdminService oauthKeys;
     private final OAuthSettingService oauthSettings;
     private final CriterionVersionLinkService criterionVersionLinks;
+    private final WorkRuleReadService workRuleRead;
+    private final WorkRuleSetService workRuleSets;
+    private final WorkRuleDraftService workRuleDrafts;
+    private final WorkRulePublishService workRulePublish;
     private final CliActor actor;
     private final SchemaReadiness readiness;
     private final LedgerRefusals refusals;
@@ -45,7 +53,9 @@ public final class CliLedger {
             GrantService grants, PasskeyService passkeys,
             HostKeyService hostKeys, OAuthAdminService oauth, OAuthKeyAdminService oauthKeys,
             OAuthSettingService oauthSettings,
-            CriterionVersionLinkService criterionVersionLinks, CliActor actor, SchemaReadiness readiness,
+            CriterionVersionLinkService criterionVersionLinks, WorkRuleReadService workRuleRead,
+            WorkRuleSetService workRuleSets, WorkRuleDraftService workRuleDrafts,
+            WorkRulePublishService workRulePublish, CliActor actor, SchemaReadiness readiness,
             LedgerRefusals refusals) {
         this.projects = projects;
         this.codes = codes;
@@ -57,6 +67,10 @@ public final class CliLedger {
         this.oauthKeys = oauthKeys;
         this.oauthSettings = oauthSettings;
         this.criterionVersionLinks = criterionVersionLinks;
+        this.workRuleRead = workRuleRead;
+        this.workRuleSets = workRuleSets;
+        this.workRuleDrafts = workRuleDrafts;
+        this.workRulePublish = workRulePublish;
         this.actor = actor;
         this.readiness = readiness;
         this.refusals = refusals;
@@ -110,6 +124,26 @@ public final class CliLedger {
      */
     public CriterionVersionLinkService criterionVersionLinks() {
         return criterionVersionLinks;
+    }
+
+    /** Work-rule read and Markdown rendering ({@code rules-export}, {@code rule-set list}). */
+    public WorkRuleReadService workRuleRead() {
+        return workRuleRead;
+    }
+
+    /** Shared work-rule set administration ({@code rule-set}). */
+    public WorkRuleSetService workRuleSets() {
+        return workRuleSets;
+    }
+
+    /** Work-rule draft authoring and Markdown import ({@code rules-import}). */
+    public WorkRuleDraftService workRuleDrafts() {
+        return workRuleDrafts;
+    }
+
+    /** Owner work-rule publishing and dry-run preview ({@code rules-publish}). */
+    public WorkRulePublishService workRulePublish() {
+        return workRulePublish;
     }
 
     /** The schema of the ledger as configured ({@code ledger.schema.name}), or {@code null} for the default schema of the account. */

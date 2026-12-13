@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments :: head(#{nav.rule-sets})}"></head>
+<body>
+<th:block th:replace="~{fragments :: header('rule-sets')}"></th:block>
+<main id="main" class="record-page">
+  <div class="page-header">
+    <div class="page-header-text">
+      <h1 th:text="#{nav.rule-sets}">Shared rule sets</h1>
+      <p class="hint" th:text="#{rules.sets.intro}">Manage reusable rule sets linked to selected projects or applied across all projects.</p>
+    </div>
+  </div>
+
+  <section class="card">
+    <h2 th:text="#{rules.sets.createTitle}">Create shared rule set</h2>
+    <form method="post" th:action="@{/rule-sets}" class="form-wide">
+      <div class="form-grid">
+        <div class="form-field">
+          <label for="set-code" th:text="#{rules.sets.code}">Set code</label>
+          <input id="set-code" name="code" type="text" required maxlength="32" pattern="[A-Z][A-Z0-9_]{0,31}"
+                 autocomplete="off" th:value="${createSetForm != null ? createSetForm.code() : ''}">
+          <p class="hint" th:text="#{rules.sets.codeHint}">Uppercase letters, digits, underscores. Shares namespace with project codes.</p>
+        </div>
+        <div class="form-field">
+          <label for="set-name" th:text="#{rules.sets.name}">Set name</label>
+          <input id="set-name" name="name" type="text" required maxlength="200" autocomplete="off"
+                 th:value="${createSetForm != null ? createSetForm.name() : ''}">
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="submit" th:text="#{rules.sets.createBtn}">Create set</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2 th:text="#{rules.sets.listTitle}">Shared rule sets</h2>
+    <p th:if="${sharedSets.isEmpty()}" class="hint" th:text="#{rules.sets.empty}">No shared rule sets yet.</p>
+    <div th:unless="${sharedSets.isEmpty()}" class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col" th:text="#{rules.sets.code}">Code</th>
+            <th scope="col" th:text="#{rules.sets.name}">Name</th>
+            <th scope="col" th:text="#{common.status}">Status</th>
+            <th scope="col" th:text="#{rules.sets.scope}">Scope</th>
+            <th scope="col" th:text="#{rules.revisions.rev}">Latest rev</th>
+            <th scope="col" th:text="#{projects.actions}">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr th:each="s : ${sharedSets}">
+            <td class="code cell-nowrap">
+              <a th:href="@{/rule-sets/{code}(code=${s.setCode()})}" th:text="${s.setCode()}">COMMON</a>
+            </td>
+            <td th:text="${s.name()}">Common rules</td>
+            <td>
+              <span th:class="${s.state().name() == 'ACTIVE'} ? 'badge badge-ACTIVE' : 'badge badge-INACTIVE'"
+                    th:text="#{${'rules.setState.' + s.state().name()}}">Active</span>
+            </td>
+            <td>
+              <span th:if="${s.allProjects()}" class="badge badge-PASS" th:text="#{rules.set.allProjects}">All projects</span>
+              <span th:unless="${s.allProjects()}" th:text="#{rules.sets.linkedCount(${s.linkedProjectCount()})}">0 linked</span>
+            </td>
+            <td class="num" th:text="${s.latestRevNo() != null ? s.latestRevNo() : 0}">0</td>
+            <td class="cell-actions">
+              <div class="form-actions">
+                <a class="button secondary btn-sm" th:href="@{/rule-sets/{code}(code=${s.setCode()})}"
+                   th:text="#{rules.sets.manage}">Manage</a>
+                <form th:if="${s.state().name() == 'ACTIVE' and !s.allProjects() and s.linkedProjectCount() == 0}"
+                      method="post" th:action="@{/rule-sets/{code}/retire(code=${s.setCode()})}">
+                  <button type="submit" class="secondary btn-sm" th:text="#{rules.sets.retire}">Retire</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<th:block th:replace="~{fragments :: footer}"></th:block>
+</body>
+</html>

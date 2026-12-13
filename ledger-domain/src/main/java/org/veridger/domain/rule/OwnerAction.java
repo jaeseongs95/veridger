@@ -85,5 +85,15 @@ public enum OwnerAction {
     /** The owner pruned unused dynamically registered OAuth clients immediately. */
     OAUTH_DCR_PRUNED,
     /** The owner cleared pending OAuth consent requests. */
-    OAUTH_CONSENT_CLEAR
+    OAUTH_CONSENT_CLEAR,
+    /** The owner published a work rule set revision. */
+    RULE_PUBLISH,
+    /** The owner created, renamed, retired, edited drafts of, or reverted a work rule set. */
+    RULE_SET_EDIT,
+    /** The owner linked, unlinked, reordered, or toggled all-projects on a shared work rule set. */
+    RULE_SET_LINK,
+    /** The owner accepted or rejected a work rule proposal. */
+    RULE_PROPOSAL_DECIDE,
+    /** The owner completed an issue or task in a CHECK project while required rules were unchecked. */
+    RULE_GATE_OVERRIDE
 }

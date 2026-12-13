@@ -20,7 +20,11 @@ public enum CodeGroup implements Token {
      * {@code atrb01} is the suggestion of the code for the project attribute {@code test_cases}: the create and edit screens of a
      * project tick it when a kind with {@code Y} is chosen. No gate reads it.
      */
-    PROJECT_KIND(false, new CodeAttributeSlot(1, "테스트 케이스 기본 제안", "Suggest test cases", AttributeFormat.FLAG, false));
+    PROJECT_KIND(false, new CodeAttributeSlot(1, "테스트 케이스 기본 제안", "Suggest test cases", AttributeFormat.FLAG, false)),
+    /** Display categories of project work rules (PROCESS, QUALITY, SECURITY, DOCS, RELEASE, COMMS, ENV). */
+    WORK_RULE_KIND(false),
+    /** Closed set of project work-rule enforcement modes (NONE, ACK, CHECK). */
+    RULES_ENFORCEMENT(true);
 
     /** The slot of {@link #PROJECT_KIND} that suggests turning test cases on. */
     public static final int TEST_CASES_SUGGESTION_SLOT = 1;
@@ -41,6 +45,11 @@ public enum CodeGroup implements Token {
     /** True when every write of a row needs an active code even if keeping an existing value. */
     public boolean alwaysActive() {
         return alwaysActive;
+    }
+
+    /** True when the group's values are a closed system set (no additions, no deactivation). */
+    public boolean closed() {
+        return this == RULES_ENFORCEMENT;
     }
 
     /** The attribute columns that this group gives a meaning to, by slot number; the others are free text. */

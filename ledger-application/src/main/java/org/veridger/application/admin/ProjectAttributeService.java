@@ -10,10 +10,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.veridger.application.tests.TestStandings;
+import org.veridger.application.workrule.WorkRuleEnforcementPolicy;
 import org.veridger.application.write.Rows;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.ProjectRepository;
+import org.veridger.domain.workrule.RulesEnforce;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
@@ -71,15 +73,17 @@ public class ProjectAttributeService {
     private final ProjectAttrRepository attrs;
     private final ProjectRepository projects;
     private final CommonCodeRepository codes;
+    private final WorkRuleEnforcementPolicy rulesPolicy;
     private final OwnerAuditWriter audit;
     private final TestStandings testStandings;
     private final Clock clock;
 
     public ProjectAttributeService(ProjectAttrRepository attrs, ProjectRepository projects, CommonCodeRepository codes,
-            OwnerAuditWriter audit, TestStandings testStandings, Clock clock) {
+            WorkRuleEnforcementPolicy rulesPolicy, OwnerAuditWriter audit, TestStandings testStandings, Clock clock) {
         this.attrs = attrs;
         this.projects = projects;
         this.codes = codes;
+        this.rulesPolicy = rulesPolicy;
         this.audit = audit;
         this.testStandings = testStandings;
         this.clock = clock;
@@ -128,6 +132,8 @@ public class ProjectAttributeService {
         if (!projects.touch(project.id(), expected)) {
             throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", project.id().value()));
         }
+        plannedRulesEnforce(plan).ifPresent(
+                enforce -> rulesPolicy.requireConsistentAfterProjectLock(project.id(), enforce));
         write(plan);
         if (plan.rows().containsKey(ProjectAttrDef.TEST_CI_GATE)
                 || plan.rows().containsKey(ProjectAttrDef.TEST_CASES)) {
@@ -135,6 +141,16 @@ public class ProjectAttributeService {
         }
         audit.record(actor, OwnerAction.PROJECT_EDITED, project.id().value(), String.join(", ", plan.details()));
         return true;
+    }
+
+    /** Returns the target {@link RulesEnforce} if {@code plan} alters {@code rules_enforce}, or empty otherwise. */
+    public Optional<RulesEnforce> plannedRulesEnforce(ValuesPlan plan) {
+        if (plan == null || !plan.rows().containsKey(ProjectAttrDef.RULES_ENFORCE)) {
+            return Optional.empty();
+        }
+        List<ProjectAttrValue> next = plan.rows().get(ProjectAttrDef.RULES_ENFORCE);
+        String code = next.isEmpty() || next.getFirst().code() == null ? null : next.getFirst().code().value();
+        return Optional.of(rulesPolicy.parseCandidate(code));
     }
 
     /**
@@ -164,6 +180,10 @@ public class ProjectAttributeService {
             CodeCatalog catalog = def.codeGroup() == null ? null : codes.catalog(def.codeGroup());
             List<ProjectAttrValue> held = current.stream().filter(row -> Objects.equals(row.attr(), def.name())).toList();
             List<ProjectAttrValue> next = input.rows(def, catalog, held);
+            if (Objects.equals(ProjectAttrDef.RULES_ENFORCE, def.name())) {
+                String code = next.isEmpty() || next.getFirst().code() == null ? null : next.getFirst().code().value();
+                rulesPolicy.parseCandidate(code);
+            }
             if (!sameRows(held, next)) {
                 rows.put(def.name(), next);
                 details.add(def.name() + "=" + display(next));

@@ -21,6 +21,7 @@ import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.tests.TestStandings;
+import org.veridger.application.workrule.WorkRuleAckGate;
 import org.veridger.application.tests.ingest.IngestLimits;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
@@ -90,11 +91,12 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
     private final TestIngestRoom room;
     private final ObjectProvider<TestIngestStore> store;
     private final TestIngestProperties limits;
+    private final WorkRuleAckGate workRuleAckGate;
 
     public TestResultsOperation(WriteGate gate, ReceiptService receipts, Rows rows, IdAllocator ids,
             TestMilestones milestones, TestPlanRepository plans, TestRunRepository runs, TestStandings standings,
             HistoryWriter history, Clock clock, TestIngestRepository ingests, ObjectProvider<TestIngestStore> store,
-            TestIngestProperties limits, TestIngestRoom room) {
+            TestIngestProperties limits, TestIngestRoom room, WorkRuleAckGate workRuleAckGate) {
         super(gate, receipts, ReceiptOperation.TEST_RESULTS, TestResultsResult.class);
         this.gate = gate;
         this.rows = rows;
@@ -109,6 +111,21 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         this.room = room;
         this.store = store;
         this.limits = limits;
+        this.workRuleAckGate = workRuleAckGate;
+    }
+
+    @Override
+    protected boolean enforceRulesAck() {
+        return false;
+    }
+
+    private void authorizeUpload(WriteContext ctx, ProjectId project) {
+        ctx.authorize(gate, List.of(new Target(project, Scope.TEST_UPLOAD)));
+        String author = ctx.author().value();
+        if (!author.startsWith("ci:") && !author.startsWith("ci-oidc:")) {
+            workRuleAckGate.requireAcknowledged(ctx.author(), ctx.session().channel(), ctx.session().console(),
+                    List.of(project), ctx.workRuleHeads());
+        }
     }
 
     /** The file of a run as {@code upload} declares it. */
@@ -164,7 +181,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
             String givenKey, String environment, String params) {
         ctx.pinProject(rows, project);
         Project row = rows.project(project);
-        ctx.authorize(gate, List.of(new Target(project, Scope.TEST_UPLOAD)));
+        authorizeUpload(ctx, project);
         milestones.requireEnabled(project.value());
         TestMilestones.Milestone milestone = milestones.activeMilestone(project.value(), c.milestoneId(), c.milestone());
         if (ctx.ci() != null) {
@@ -248,7 +265,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
             String givenKey, String environment, String params) {
         ctx.pinProject(rows, project);
         Project row = rows.project(project);
-        ctx.authorize(gate, List.of(new Target(project, Scope.TEST_UPLOAD)));
+        authorizeUpload(ctx, project);
         milestones.requireEnabled(project.value());
         if (store.getIfAvailable() == null) {
             throw ValidationException.invalid("upload", ValidationReason.TEST_INGEST_OFF);
@@ -326,7 +343,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
      */
     private TestResultsResult publishIngest(WriteContext ctx, ProjectId project, TestResultsCommand c, String ingestId) {
         ctx.pinProject(rows, project);
-        ctx.authorize(gate, List.of(new Target(project, Scope.TEST_UPLOAD)));
+        authorizeUpload(ctx, project);
         milestones.requireEnabled(project.value());
         TestIngestRepository.Ingest file = ingests.find(ingestId)
                 .filter(i -> Objects.equals(i.projectId(), project.value())

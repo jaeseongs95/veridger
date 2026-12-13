@@ -21,6 +21,8 @@ import org.veridger.application.read.DetailService.DeliverableView;
 import org.veridger.application.read.DetailService.MilestoneRef;
 import org.veridger.application.read.VerificationReadService;
 import org.veridger.application.tests.TestStandings;
+import org.veridger.application.workrule.WorkRuleModels.MissingRule;
+import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
 import org.veridger.application.write.TestGate;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
@@ -159,9 +161,9 @@ public class DetailScreens {
         milestones.changeItemMilestone(HistoryEntity.TASK, id, name, !remove);
     }
 
-    /** Moves the issue to another state as the owner. */
-    public void changeIssueStatus(OwnerIdentity owner, StatusForm form, FailurePage<PageModel> failure) {
-        change(owner, form, failure, this::issueModel);
+    /** Moves the issue to another state as the owner; returns any unchecked CHECK-mode rules for non-blocking warning. */
+    public List<MissingRule> changeIssueStatus(OwnerIdentity owner, StatusForm form, FailurePage<PageModel> failure) {
+        return change(owner, form, failure, this::issueModel);
     }
 
     /** Moves the specification to another state as the owner. */
@@ -169,9 +171,9 @@ public class DetailScreens {
         change(owner, form, failure, this::specModel);
     }
 
-    /** Moves the task to another state as the owner. */
-    public void changeTaskStatus(OwnerIdentity owner, StatusForm form, FailurePage<PageModel> failure) {
-        change(owner, form, failure, this::taskModel);
+    /** Moves the task to another state as the owner; returns any unchecked CHECK-mode rules for non-blocking warning. */
+    public List<MissingRule> changeTaskStatus(OwnerIdentity owner, StatusForm form, FailurePage<PageModel> failure) {
+        return change(owner, form, failure, this::taskModel);
     }
 
     /** Moves the release gate (milestone criterion) to another state as the owner. */
@@ -179,12 +181,12 @@ public class DetailScreens {
         change(owner, form, failure, this::criterionModel);
     }
 
-    private void change(OwnerIdentity owner, StatusForm form, FailurePage<PageModel> failure,
+    private List<MissingRule> change(OwnerIdentity owner, StatusForm form, FailurePage<PageModel> failure,
             Function<String, PageModel> page) {
         failure.show(() -> withStatusPanel(page.apply(form.id()), form.entity(), form.id(), form));
         String key = form.operationKey() == null ? UUID.randomUUID().toString() : form.operationKey();
-        transitions.change(owner, key, form.entity().token(), form.id(), form.version(), form.to(), form.reason(),
-                form.verificationWaivedReason(), form.testsWaivedReason());
+        return transitions.changeWithRuleWarning(owner, key, form.entity().token(), form.id(), form.version(),
+                form.to(), form.reason(), form.verificationWaivedReason(), form.testsWaivedReason());
     }
 
     /**
@@ -205,6 +207,14 @@ public class DetailScreens {
             choices = choices.withTests(completion, true, tc.unmet(), tc.members(), tc.planRevId());
         }
         model.put("statusChoices", choices);
+        if (entity == HistoryEntity.ISSUE || entity == HistoryEntity.TASK) {
+            RuleCheckStatus ruleStatus = transitions.rulesCheckStatus(entity.token(), id);
+            if (ruleStatus != null && ruleStatus.hasMissing()) {
+                model.put("ruleCheckWarning", ruleStatus);
+                model.put("ruleCheckCompletion",
+                        entity == HistoryEntity.ISSUE ? IssueStatus.RESOLVED.name() : TaskState.COMPLETED.name());
+            }
+        }
         model.put("statusOperationKey", refused != null && refused.operationKey() != null ? refused.operationKey()
                 : UUID.randomUUID().toString());
         if (refused != null) {

@@ -43,7 +43,6 @@ class SignedCallReuseTest {
 
     private static final String ATTESTATION = "_hostAttestation";
     private static final String OPERATION_KEY = "operationKey";
-    private static final String WHOAMI = "ledger_whoami";
     private static final String MISMATCH = "ATTESTATION_BINDING_MISMATCH";
     private static final long TWO_TO_THE_53 = 1L << 53;
 
@@ -80,10 +79,13 @@ class SignedCallReuseTest {
         return new Args(turned);
     }
 
-    /** The same call with one argument of its own changed: its reason, or, for a batch that has none, its operations. */
+    /** The same call with one argument of its own changed: its reason, rules_rev (ack), or batch operations. */
     private static Args changed(McpSession session, WriteCase write, Seed seed, Args call) {
         if (call.values().containsKey("reason")) {
             return call.with("reason", call.values().get("reason") + " (changed)");
+        }
+        if (call.values().containsKey("rules_rev")) {
+            return call.with("rules_rev", 999L);
         }
         Calls.Batch other = Calls.Batch.of(write.actor(),
                 Calls.Op.save("issue", Calls.Fields.issue(seed.project(), "changed content")));
@@ -175,9 +177,9 @@ class SignedCallReuseTest {
         ToolError reference = null;
 
         for (WriteCase write : WriteCase.all()) {
-            String operationKey = WHOAMI.equals(write.tool()) ? "" : UUID.randomUUID().toString();
+            String operationKey = write.hasOperationKey() ? UUID.randomUUID().toString() : "";
             Args plain = write.call(session, seed);
-            if (!WHOAMI.equals(write.tool())) {
+            if (write.hasOperationKey()) {
                 plain = plain.with(OPERATION_KEY, operationKey);
             }
             Args unregistered = signed(plain, stranger, strangerId, write.tool(), operationKey, now);
@@ -193,7 +195,7 @@ class SignedCallReuseTest {
                 }
                 assertThat(error).as("the answer of %s", write.tool()).isEqualTo(reference);
             }
-            if (!WHOAMI.equals(write.tool())) {
+            if (write.hasOperationKey()) {
                 assertThat(Ledger.receipts(scenario, operationKey)).isZero();
             }
         }

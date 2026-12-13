@@ -14,6 +14,8 @@ import java.util.Set;
 import java.util.function.Predicate;
 import org.veridger.application.ci.CiAuthService;
 import org.veridger.application.ci.CiCaller;
+import org.veridger.application.workrule.WorkRuleAckGate;
+import org.veridger.application.workrule.WorkRuleHeadCache;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
@@ -53,12 +55,15 @@ public class WriteGate {
     private final McpCallerResolver callerResolver;
     private final GrantStateRepository grants;
     private final CiAuthService ciAuth;
+    private final WorkRuleAckGate workRuleAckGate;
     private final Clock clock;
 
-    public WriteGate(McpCallerResolver callerResolver, GrantStateRepository grants, CiAuthService ciAuth, Clock clock) {
+    public WriteGate(McpCallerResolver callerResolver, GrantStateRepository grants, CiAuthService ciAuth,
+            WorkRuleAckGate workRuleAckGate, Clock clock) {
         this.callerResolver = callerResolver;
         this.grants = grants;
         this.ciAuth = ciAuth;
+        this.workRuleAckGate = workRuleAckGate;
         this.clock = clock;
     }
 
@@ -153,6 +158,27 @@ public class WriteGate {
                 .map(ProjectId::value).distinct().toList();
     }
 
+    /** Verifies that {@code author} holds at least one live grant on {@code project}. */
+    public void requireAnyLiveOnProject(AuthorId author, ProjectId project) {
+        if (grants.findLive(author, project, clock.instant()).isEmpty()) {
+            throw new TrustException(TrustCode.SESSION_NOT_GRANTED,
+                    List.of(author.value(), "any", project.value()),
+                    Map.of("author", List.of(author.value()), "project", List.of(project.value())));
+        }
+    }
+
+    /** Stamps the canonically first live grant of {@code author} on {@code project} (used by {@code ledger_rules_ack}). */
+    public void authorizeAnyOnProject(AuthorId author, ProjectId project) {
+        List<SessionGrant> live = grants.findLive(author, project, clock.instant());
+        if (live.isEmpty()) {
+            throw new TrustException(TrustCode.SESSION_NOT_GRANTED,
+                    List.of(author.value(), "any", project.value()),
+                    Map.of("author", List.of(author.value()), "project", List.of(project.value())));
+        }
+        Scope chosen = live.stream().map(SessionGrant::scope).sorted(LockOrder.SCOPE).findFirst().orElseThrow();
+        authorize(author, new Target(project, chosen));
+    }
+
     /** Verifies that {@code author} still holds at least one live grant (used by unsigned capability upload paths). */
     public void requireAnyLiveGrant(AuthorId author) {
         if (grants.findLive(author, clock.instant()).isEmpty()) {
@@ -227,6 +253,16 @@ public class WriteGate {
             ciAuth.requireLive(caller.authorId(), caller.credentialId(), target.project().value(),
                     caller.milestoneId(), target.scope());
         }
+    }
+
+    /** Enforces lockless work-rule acknowledgement across every distinct project in {@code targets}. */
+    public void requireWorkRulesAcknowledged(AuthorId author, Channel channel, boolean console,
+            Collection<Target> targets, WorkRuleHeadCache cache) {
+        if (console || channel == Channel.ADMIN || targets == null || targets.isEmpty()) {
+            return;
+        }
+        List<ProjectId> projectIds = targets.stream().map(Target::project).distinct().toList();
+        workRuleAckGate.requireAcknowledged(author, channel, console, projectIds, cache);
     }
 
     private Optional<Target> liveGrantTarget(AuthorId author, Target requested) {

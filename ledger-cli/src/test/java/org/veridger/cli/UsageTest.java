@@ -197,6 +197,7 @@ class UsageTest {
                 "code-set",
                 "codes", "grant", "revoke", "grants", "host-key-register", "host-key-revoke", "host-key-list", "oauth-client-add", "oauth-client-list", "oauth-grant-list", "oauth-client-revoke", "oauth-grant-revoke", "oauth-key-retire", "oauth-setting", "oauth-key-rotate", "attachments-check", "attachments-rekey", "attachments-key-create",
                 "attachments-prepare", "attachments-send", "attachments-upload", "attachments-download", "tests-convert", "tests-upload", "tests-status", "tests-sync",
+                "rules-publish", "rules-export", "rules-import", "rule-set",
                 "mcp-check", "render-deploy", "prepare-host", "install-default");
     }
 
@@ -294,6 +295,14 @@ class UsageTest {
                 Arguments.of(new String[] { "tests-upload", "--ci", "results.xml", "--project=p1", "--oidc-token-file=tok" }, ErrorCode.INVALID_OPTION_VALUE),
                 Arguments.of(new String[] { "tests-upload", "--ci", "results.xml", "--project=p1", "--url=http://remote.example/api" }, ErrorCode.INVALID_OPTION_VALUE),
                 Arguments.of(new String[] { "tests-upload", "--ci", "m1.ndjson", "m2.ndjson", "--project=p1", "--sync" }, ErrorCode.TOO_MANY_ARGUMENTS),
+                Arguments.of(new String[] { "rules-publish" }, ErrorCode.MISSING_ARGUMENT),
+                Arguments.of(new String[] { "rules-publish", "--set=S" }, ErrorCode.MISSING_ARGUMENT),
+                Arguments.of(new String[] { "rules-export" }, ErrorCode.MISSING_ARGUMENT),
+                Arguments.of(new String[] { "rules-export", "--project=p", "--out=x", "--lang=fr" },
+                        ErrorCode.INVALID_OPTION_VALUE),
+                Arguments.of(new String[] { "rules-import" }, ErrorCode.MISSING_ARGUMENT),
+                Arguments.of(new String[] { "rule-set" }, ErrorCode.MISSING_ARGUMENT),
+                Arguments.of(new String[] { "rule-set", "bogus" }, ErrorCode.INVALID_OPTION_VALUE),
                 Arguments.of(new String[] { "mcp-check", "--force" }, ErrorCode.UNKNOWN_OPTION));
     }
 

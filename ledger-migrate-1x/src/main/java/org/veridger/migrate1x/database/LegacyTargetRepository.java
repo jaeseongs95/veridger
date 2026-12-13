@@ -17,7 +17,10 @@ import javax.sql.DataSource;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.schema.HistoryOwnerKeyFill;
 import org.veridger.database.schema.HistoryProjectIdFill;
+import org.veridger.database.schema.WorkRuleFill;
 import org.veridger.database.time.UtcTime;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.rule.OwnerAction;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -106,6 +109,22 @@ public class LegacyTargetRepository {
         names.add("test_oidc_trust");
         names.add("test_oidc_jti");
         names.add("test_ci_exchange");
+        names.add("code_namespace");
+        names.add("work_rule_set");
+        names.add("work_rule_set_project");
+        names.add("work_rule");
+        names.add("work_rule_ver");
+        names.add("work_rule_ver_phase");
+        names.add("work_rule_rev");
+        names.add("work_rule_rev_item");
+        names.add("project_rules_head");
+        names.add("project_rules_rev");
+        names.add("project_rules_rev_set");
+        names.add("work_rule_proposal");
+        names.add("work_rule_draft");
+        names.add("work_rule_ack");
+        names.add("work_rule_waiver");
+        names.add("issue_rule_link");
         names.add("upload_staging");
         names.add("request_receipt");
         names.add("ledger_session");
@@ -229,6 +248,54 @@ public class LegacyTargetRepository {
                 FROM session_grant g
                 GROUP BY g.author_id
                 """).update();
+    }
+
+    /**
+     * Backfills {@code code_namespace}, PROJECT {@code work_rule_set}, and rev-0 {@code project_rules_head} rows for every
+     * imported project using the exact backfill statements extracted from the schema migration ({@link WorkRuleFill}).
+     */
+    public void fillWorkRules() {
+        for (String statement : WorkRuleFill.statements()) {
+            jdbc.sql(statement).update();
+        }
+    }
+
+    /**
+     * Verifies that every imported project has its {@code code_namespace} reservation, PROJECT {@code work_rule_set}, and
+     * rev-0 {@code project_rules_head} row after {@link #fillWorkRules()}.
+     */
+    public void verifyWorkRuleBackfill() {
+        List<String> missingNamespace = jdbc.sql("""
+                SELECT p.id FROM project p
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM code_namespace n
+                    WHERE n.code = p.code AND n.kind = 'PROJECT'
+                )
+                ORDER BY p.id
+                """).query(String.class).list();
+        List<String> missingSet = jdbc.sql("""
+                SELECT p.id FROM project p
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM work_rule_set s
+                    WHERE s.set_code = p.code AND s.kind = 'PROJECT' AND s.project_id = p.id
+                )
+                ORDER BY p.id
+                """).query(String.class).list();
+        List<String> missingHead = jdbc.sql("""
+                SELECT p.id FROM project p
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM project_rules_head h
+                    WHERE h.project_id = p.id AND h.rev_no = 0
+                )
+                ORDER BY p.id
+                """).query(String.class).list();
+        if (!missingNamespace.isEmpty() || !missingSet.isEmpty() || !missingHead.isEmpty()) {
+            throw new InfrastructureException(InfrastructureCode.INTEGRITY_VIOLATION, List.of(
+                    "work_rule_backfill",
+                    String.join(",", missingNamespace),
+                    String.join(",", missingSet),
+                    String.join(",", missingHead)));
+        }
     }
 
     /**

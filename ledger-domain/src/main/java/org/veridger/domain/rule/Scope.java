@@ -41,7 +41,11 @@ public enum Scope implements Token {
      * Deciding a held revision of a plan of test cases and the waivers of single cases; like {@link #VERIFY} it is
      * granted only on its own, to a reviewer.
      */
-    TEST_REVIEW("test_review");
+    TEST_REVIEW("test_review"),
+    /** Proposing additions, changes or retirements of work rules; granted only on its own (outside bundles). */
+    RULE_PROPOSE("rule_propose"),
+    /** Delegated review and publication of a project's own PROJECT work rule set; granted only on its own. */
+    RULE_PUBLISH("rule_publish");
 
     private final String token;
 
@@ -63,7 +67,7 @@ public enum Scope implements Token {
 
     public static List<Scope> assignable() {
         return Arrays.stream(values()).filter(scope -> scope.bundledScope != null || scope == VERIFY
-                || scope == TEST_REVIEW).toList();
+                || scope == TEST_REVIEW || scope == RULE_PROPOSE || scope == RULE_PUBLISH).toList();
     }
 
     public List<Scope> effectiveScopes() {
@@ -90,7 +94,8 @@ public enum Scope implements Token {
         return switch (entity) {
             case ISSUE, SPEC, TASK, CRITERION, ADR -> entity.updateScope();
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE ->
+                    ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
                 throw ValidationException.invalid("entity", ValidationReason.HAS_NO_STATE, entity.token());
         };
     }

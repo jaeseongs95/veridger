@@ -131,7 +131,37 @@
     window.location.href = "/passkeys?success";
   }
 
-  async function reauthPasskey() {
+  async function withBusy(button, task, busyLabel) {
+    if (button && button.dataset.busy === "true") { return; }
+    clearStatus();
+    const originalText = button ? button.textContent : null;
+    if (button) {
+      button.dataset.busy = "true";
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      if (busyLabel) { button.textContent = busyLabel; }
+    }
+    try {
+      const done = await task();
+      if (done === "reset" && button) {
+        button.dataset.busy = "false";
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+        if (originalText !== null) { button.textContent = originalText; }
+      }
+    } catch (failure) {
+      console.error(failure);
+      show(friendlyMessage(failure));
+      if (button) {
+        button.dataset.busy = "false";
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+        if (originalText !== null) { button.textContent = originalText; }
+      }
+    }
+  }
+
+  async function reauthPasskey(button) {
     const options = await post("/reauth/passkey/options");
     const credential = await navigator.credentials.get({
       publicKey: {
@@ -149,34 +179,19 @@
         clientDataJSON: b64.encode(response.clientDataJSON),
         signature: b64.encode(response.signature),
         userHandle: response.userHandle ? b64.encode(response.userHandle) : undefined
-      }
+      },
+      credType: credential.type,
+      authenticatorAttachment: credential.authenticatorAttachment
     });
     if (!(result && result.verified)) { throw new Error(); }
+    const statusId = button ? button.dataset.reauthStatus : null;
+    const target = statusId ? document.getElementById(statusId) : null;
+    if (target) {
+      target.textContent = target.dataset.confirmedText || "Confirmed";
+      return "reset";
+    }
     window.location.reload();
-  }
-
-  async function withBusy(button, task, busyLabel) {
-    if (button && button.dataset.busy === "true") { return; }
-    clearStatus();
-    const originalText = button ? button.textContent : null;
-    if (button) {
-      button.dataset.busy = "true";
-      button.disabled = true;
-      button.setAttribute("aria-busy", "true");
-      if (busyLabel) { button.textContent = busyLabel; }
-    }
-    try {
-      await task();
-    } catch (failure) {
-      console.error(failure);
-      show(friendlyMessage(failure));
-      if (button) {
-        button.dataset.busy = "false";
-        button.disabled = false;
-        button.removeAttribute("aria-busy");
-        if (originalText !== null) { button.textContent = originalText; }
-      }
-    }
+    return null;
   }
 
   function initializePasskeys() {
@@ -207,7 +222,7 @@
     reauthButtons.forEach((button) => {
       if (button.dataset.reauthBound === "true") { return; }
       button.dataset.reauthBound = "true";
-      button.addEventListener("click", () => withBusy(button, reauthPasskey, busyText));
+      button.addEventListener("click", () => withBusy(button, () => reauthPasskey(button), busyText));
     });
   }
 

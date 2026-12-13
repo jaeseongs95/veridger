@@ -6,11 +6,14 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import org.veridger.application.ci.CiCaller;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.HistoryWriter;
+import org.veridger.application.workrule.WorkRuleHeadCache;
+import org.veridger.application.workrule.WorkRuleHeadCache.HeadSnapshot;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.ConflictCode;
@@ -34,10 +37,22 @@ import org.veridger.domain.value.TaskId;
  * What the body of a write knows: the trusted session, the validated reason, the operation key, and an optional
  * {@link BatchBuffer} when running inside {@link BatchService#batch}.
  */
-public record WriteContext(GateSession session, Reason reason, OperationKey operationKey, BatchBuffer batch) {
+public record WriteContext(GateSession session, Reason reason, OperationKey operationKey, BatchBuffer batch,
+        WorkRuleHeadCache workRuleHeads, boolean enforceRulesAck) {
 
     public WriteContext(GateSession session, Reason reason, OperationKey operationKey) {
-        this(session, reason, operationKey, null);
+        this(session, reason, operationKey, null, new WorkRuleHeadCache(), true);
+    }
+
+    public WriteContext(GateSession session, Reason reason, OperationKey operationKey, BatchBuffer batch) {
+        this(session, reason, operationKey, batch, batch != null ? batch.workRuleHeads() : new WorkRuleHeadCache(),
+                true);
+    }
+
+    public WriteContext(GateSession session, Reason reason, OperationKey operationKey, BatchBuffer batch,
+            boolean enforceRulesAck) {
+        this(session, reason, operationKey, batch, batch != null ? batch.workRuleHeads() : new WorkRuleHeadCache(),
+                enforceRulesAck);
     }
 
     public AuthorId author() {
@@ -157,15 +172,23 @@ public record WriteContext(GateSession session, Reason reason, OperationKey oper
         }
         if (batch == null) {
             gate.authorizeAll(author(), targets);
-            return;
-        }
-        for (Target target : targets) {
-            if (!batch.isAuthorized(target)) {
-                gate.requireLive(author(), target);
-                throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION,
-                        List.of("session_grant", target.project().value() + ":" + target.scope().token()));
+        } else {
+            for (Target target : targets) {
+                if (!batch.isAuthorized(target)) {
+                    gate.requireLive(author(), target);
+                    throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION,
+                            List.of("session_grant", target.project().value() + ":" + target.scope().token()));
+                }
             }
         }
+        if (enforceRulesAck) {
+            gate.requireWorkRulesAcknowledged(author(), session.channel(), session.console(), targets, workRuleHeads);
+        }
+    }
+
+    /** Returns the per-transaction cached lockless work-rule head snapshot for {@code projectId}. */
+    HeadSnapshot workRuleHead(ProjectId projectId, Function<ProjectId, HeadSnapshot> loader) {
+        return workRuleHeads.getOrLoad(projectId, loader);
     }
 
     /**
@@ -196,14 +219,19 @@ public record WriteContext(GateSession session, Reason reason, OperationKey oper
 
     /** Marks a verification recorded inside this batch so subsequent operations see its exact in-batch ordering. */
     void markRecordedVerification(String id, VerificationVerdict verdict, long verNo,
-            List<VerificationRepository.Target> targets) {
+            List<VerificationRepository.Target> targets, List<VerificationRepository.Item> items) {
         if (batch != null) {
-            batch.recordVerification(id, verdict, verNo, targets);
+            batch.recordVerification(id, verdict, verNo, targets, items);
         }
     }
 
     /** The latest verification recorded for {@code (entity, targetId)} earlier in this batch, or empty outside a batch. */
     Optional<VerificationRepository.Latest> latestBatchVerification(DeliverableTarget entity, String targetId) {
         return batch == null ? Optional.empty() : batch.latestRecordedVerification(entity, targetId);
+    }
+
+    /** The items of a verification recorded earlier in this batch, or empty when not from this batch. */
+    Optional<List<VerificationRepository.Item>> batchVerificationItems(String verificationId) {
+        return batch == null ? Optional.empty() : batch.recordedVerificationItems(verificationId);
     }
 }

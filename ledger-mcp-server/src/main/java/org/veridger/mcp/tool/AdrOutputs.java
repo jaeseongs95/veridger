@@ -23,7 +23,16 @@ public final class AdrOutputs {
             @JsonProperty("version") long version,
             @JsonProperty("superseded") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> superseded,
             @JsonProperty("history_id") long historyId, @JsonProperty("author") String author,
-            @JsonProperty("login") String login) {
+            @JsonProperty("login") String login,
+            @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
+            List<WorkRuleOutputs.RuleNotice> rulesNotice)
+            implements WorkRuleOutputs.Noticeable<AdrSaved> {
+
+        @Override
+        public AdrSaved withRulesNotice(List<WorkRuleOutputs.RuleNotice> notices) {
+            return new AdrSaved(status, id, projectId, adrStatus, version, superseded, historyId, author, login,
+                    notices);
+        }
     }
 
     /** One record of {@code ledger_adrs}. */
@@ -68,7 +77,7 @@ public final class AdrOutputs {
 
     public static AdrSaved saved(WriteResult.AdrResult r) {
         return new AdrSaved(r.status(), r.id(), r.projectId(), r.adrStatus(), r.version(), r.superseded(),
-                r.historyId(), r.author(), r.login());
+                r.historyId(), r.author(), r.login(), null);
     }
 
     public static AdrRow row(AdrReadService.AdrItem a) {

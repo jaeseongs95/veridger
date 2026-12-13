@@ -13,11 +13,17 @@ import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.history.Snapshot;
 import org.veridger.application.receipt.ReceiptService;
+import org.veridger.application.workrule.WorkRuleAckGate;
+import org.veridger.application.workrule.WorkRuleHeadCache.HeadSnapshot;
 import org.veridger.application.write.WriteResult.LinkResult;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.WorkRuleReadRepository;
+import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
+import org.veridger.domain.model.IssueRuleLink;
+import org.veridger.domain.workrule.WorkRuleId;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
@@ -67,18 +73,22 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
     private final CommonCodeRepository codes;
     private final LinkRepository links;
     private final MilestoneRepository milestones;
+    private final WorkRuleReadRepository workRules;
+    private final WorkRuleAckGate ackGate;
     private final HistoryRepository historyRows;
     private final HistoryWriter history;
 
     public LinkOperation(WriteGate gate, ReceiptService receipts, Rows rows, CommonCodeRepository codes,
-            LinkRepository links, MilestoneRepository milestones, HistoryRepository historyRows,
-            HistoryWriter history) {
+            LinkRepository links, MilestoneRepository milestones, WorkRuleReadRepository workRules,
+            WorkRuleAckGate ackGate, HistoryRepository historyRows, HistoryWriter history) {
         super(gate, receipts, ReceiptOperation.LINK, LinkResult.class);
         this.gate = gate;
         this.rows = rows;
         this.codes = codes;
         this.links = links;
         this.milestones = milestones;
+        this.workRules = workRules;
+        this.ackGate = ackGate;
         this.historyRows = historyRows;
         this.history = history;
     }
@@ -116,7 +126,8 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 LinkKind.SPEC_TASK.token(),
                 LinkKind.CRITERION_TASK.token(),
                 LinkKind.CRITERION_ISSUE.token(),
-                LinkKind.CRITERION_SPEC.token()));
+                LinkKind.CRITERION_SPEC.token(),
+                LinkKind.ISSUE_RULE.token()));
         catalog.validCodes().forEach(code -> allowed.add(code.value()));
         return ValidationException.invalid("kind", ValidationReason.UNKNOWN_VALUE, allowed, String.valueOf(token));
     }
@@ -145,6 +156,10 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             case RELATION -> List.of(
                     new Target(rows.issue(IssueId.of(c.a())).projectId(), Scope.ISSUE_UPDATE),
                     new Target(rows.issue(IssueId.of(c.b())).projectId(), Scope.ISSUE_UPDATE));
+            case ISSUE_RULE -> {
+                WorkRuleId.of(c.b());
+                yield List.of(new Target(rows.issue(IssueId.of(c.a())).projectId(), Scope.ISSUE_UPDATE));
+            }
         });
     }
 
@@ -187,6 +202,11 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             case RELATION -> {
                 IssueRelation.Pair pair = IssueRelation.Pair.of(IssueId.of(c.a()), IssueId.of(c.b()), direction);
                 yield List.of(pair.first().value(), pair.second().value());
+            }
+            case ISSUE_RULE -> {
+                IssueId.of(c.a());
+                WorkRuleId.of(c.b());
+                yield List.of(c.a(), c.b());
             }
         };
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty().text("kind", c.kind())
@@ -299,6 +319,23 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 ProjectId ownerProject = Objects.equals(relation.a(), first) ? firstProject : secondProject;
                 yield new PreparedLink(relation, ownerProject);
             }
+            case ISSUE_RULE -> {
+                IssueId issue = IssueId.of(a);
+                WorkRuleId rule = WorkRuleId.of(b);
+                ctx.requirePinnedIssue(issue);
+                ProjectId issueProject = rows.issue(issue).projectId();
+                ctx.authorize(gate, List.of(new Target(issueProject, Scope.ISSUE_UPDATE)));
+                if (!remove) {
+                    HeadSnapshot head = ctx.workRuleHead(issueProject, ackGate::loadHead);
+                    boolean effective = head.revNo() > 0 && workRules.rulesOfProjectRev(issueProject.value(),
+                            head.revNo()).stream().map(RuleVerRow::ruleId)
+                            .anyMatch(id -> Objects.equals(id, rule.value()));
+                    if (!effective) {
+                        throw ValidationException.invalid("b", ValidationReason.WORK_RULE_NOT_APPLICABLE, rule.value());
+                    }
+                }
+                yield new PreparedLink(new IssueRuleLink(issue, rule, author), issueProject);
+            }
         };
         Link link = prepared.link();
         HistoryWriter.Entry entry = HistoryWriter.Entry.of(link.historyEntity(), link.historyId(),
@@ -332,6 +369,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             case SpecTaskLink l -> links.add(l);
             case IssueRelation l -> links.add(l);
             case CriterionLink l -> links.add(l);
+            case IssueRuleLink l -> links.add(l);
         };
     }
 
@@ -342,6 +380,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             case SpecTaskLink l -> links.remove(l.specId(), l.taskId());
             case IssueRelation l -> links.remove(l);
             case CriterionLink l -> links.remove(l);
+            case IssueRuleLink l -> links.remove(l.issueId(), l.ruleId());
         };
     }
 
@@ -381,6 +420,9 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             case CriterionLink l -> links.linksOf(l.criterionId()).stream()
                     .filter(x -> Objects.equals(x.linkKey(), l.linkKey()))
                     .findFirst().<Snapshot>map(Snapshot.CriterionLinkRow::of);
+            case IssueRuleLink l -> links.rulesOfIssue(l.issueId()).stream()
+                    .filter(x -> Objects.equals(x.ruleId(), l.ruleId()))
+                    .findFirst().<Snapshot>map(Snapshot.IssueRuleRow::of);
         };
     }
 

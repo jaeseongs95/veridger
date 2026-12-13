@@ -38,7 +38,21 @@ public enum TransitionCode implements ErrorCode {
      */
     TESTS_INCOMPLETE,
     /** A test case tool or operation is used in a project whose attribute {@code test_cases} is off. Argument: the project. */
-    TESTS_DISABLED;
+    TESTS_DISABLED,
+    /**
+     * An author MCP write targeted a project with {@code rules_enforce} set to {@code ACK} or {@code CHECK} and at least
+     * one active rule before the author acknowledged the current revision. Arguments: project id, current revision,
+     * rules SHA-256, minimum hook version.
+     */
+    RULES_NOT_ACKNOWLEDGED,
+    /**
+     * A completion ({@code RESOLVED} or {@code COMPLETED}) in a {@code CHECK} project did not check every required
+     * {@code MUST}/{@code BEFORE_COMPLETE} rule at its current version in the standing passing verification record,
+     * and gave no {@code rules_waived_reason}. Arguments: entity, id, missing rule count, rules revision.
+     */
+    RULES_UNCHECKED,
+    /** Publishing a work rule set produced the exact same canonical ruleset hash as the latest revision. */
+    NO_CHANGE;
 
     @Override
     public ErrorCategory category() {

@@ -21,9 +21,11 @@ public record HistoryKey(HistoryEntity entity, String id) {
     /** The primary owning entity id of this history row. */
     public String ownerId() {
         return switch (entity) {
-            case ISSUE, SPEC, TASK, CRITERION, MILESTONE, ADR, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE -> id;
+            case ISSUE, SPEC, TASK, CRITERION, MILESTONE, ADR, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN,
+                    TEST_SCOPE, RULE, RULE_PROPOSAL, RULE_ACK -> id;
             case DELIVERABLE -> deliverableTargetId(id);
-            case ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, ISSUE_CASE, CRITERION_LINK, ADR_LINK ->
+            case ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, ISSUE_CASE, CRITERION_LINK, ADR_LINK,
+                    ISSUE_RULE_LINK ->
                 before(LINK_SEPARATOR);
         };
     }

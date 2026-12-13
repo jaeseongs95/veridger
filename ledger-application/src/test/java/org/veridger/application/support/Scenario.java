@@ -191,7 +191,7 @@ public final class Scenario {
         }
         return new TransitionCommand(c.operationKey(), c.entity(), c.id(), c.expectedVersion(), c.to(), c.reason(),
                 c.evidenceUri(), c.evidenceSha256(), c.mergedInto(), archivedAttachment(actor), c.verificationWaivedReason(),
-                c.testsWaivedReason());
+                c.testsWaivedReason(), c.rulesWaivedReason());
     }
 
     public RecordDeliverableCommand withEvidence(String actor, RecordDeliverableCommand c) {
@@ -200,7 +200,8 @@ public final class Scenario {
         }
         return new RecordDeliverableCommand(c.operationKey(), c.targetEntity(), c.targetId(), c.kind(),
                 c.deliverableRef(), c.reason(), c.location(), c.summary(), c.checkRef(), c.checkResult(), c.checkedAt(),
-                c.markDone(), archivedAttachment(actor), c.verificationWaivedReason(), c.testsWaivedReason());
+                c.markDone(), archivedAttachment(actor), c.verificationWaivedReason(), c.testsWaivedReason(),
+                c.rulesWaivedReason());
     }
 
     public RecordCaseCommand withEvidence(String actor, RecordCaseCommand c) {

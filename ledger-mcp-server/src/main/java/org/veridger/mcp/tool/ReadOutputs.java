@@ -281,6 +281,9 @@ public final class ReadOutputs {
             @JsonProperty("verification_required") boolean verificationRequired,
             @JsonProperty("attributes") @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, List<String>> attributes,
             @JsonProperty("tests_enabled") boolean testsEnabled, @JsonProperty("test_gate") boolean testGate,
+            @JsonProperty("rules_rev") long rulesRev,
+            @JsonProperty("rules_sha256") String rulesSha256,
+            @JsonProperty("rules_enforce") String rulesEnforce,
             @JsonProperty("milestones") List<MilestoneSummary> milestones) {
     }
 
@@ -502,7 +505,8 @@ public final class ReadOutputs {
     public static ProjectRow projectRow(CatalogService.ProjectView p, List<CatalogService.MilestoneView> milestones) {
         String distinctTitle = Objects.equals(p.title(), p.displayName()) ? null : p.title();
         return new ProjectRow(p.id(), p.code(), p.displayName(), distinctTitle, p.verificationRequired(),
-                p.attributes(), p.testsEnabled(), p.testGate(), milestones == null ? null
+                p.attributes(), p.testsEnabled(), p.testGate(), p.rulesRev(), p.rulesSha256(), p.rulesEnforce(),
+                milestones == null ? null
                 : milestones.stream().map(m -> new MilestoneSummary(m.milestoneId(), m.name(), m.sortOrder(),
                         m.description(), m.status(),
                         m.openIssues(), m.totalIssues(), m.openSpecs(), m.totalSpecs(), m.openTasks(),

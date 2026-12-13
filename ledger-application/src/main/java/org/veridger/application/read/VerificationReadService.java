@@ -15,6 +15,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.veridger.application.workrule.WorkRuleModels.RuleCheckRow;
+import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.write.VerificationGate;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.KeysetPage;
@@ -77,7 +79,16 @@ public class VerificationReadService {
      * (retracted ones included), how many it has, and its waivers.
      */
     public record ForTarget(boolean required, boolean enforced, String status, Summary latest, List<Summary> recent,
-            long total, List<WaiverView> waivers) {
+            long total, List<WaiverView> waivers, List<RuleCheckRow> ruleChecks) {
+
+        public ForTarget {
+            ruleChecks = ruleChecks == null ? List.of() : List.copyOf(ruleChecks);
+        }
+
+        public ForTarget(boolean required, boolean enforced, String status, Summary latest, List<Summary> recent,
+                long total, List<WaiverView> waivers) {
+            this(required, enforced, status, latest, recent, total, waivers, List.of());
+        }
 
         /** Whether the latest standing record passed and is current. */
         public boolean isPassed() {
@@ -90,7 +101,12 @@ public class VerificationReadService {
         }
     }
 
-    public record ItemView(int no, String what, String how, String expected, String actual, String outcome) {
+    public record ItemView(int no, String what, String how, String expected, String actual, String outcome,
+            String ruleId, Long ruleVerNo) {
+
+        public ItemView(int no, String what, String how, String expected, String actual, String outcome) {
+            this(no, what, how, expected, actual, outcome, null, null);
+        }
     }
 
     public record RetractionView(long historyId, String reason, String retractedBy, Instant retractedAt) {
@@ -99,7 +115,18 @@ public class VerificationReadService {
     /** One record in full. */
     public record Detail(String id, String projectId, String result, String methodSummary, String environment,
             Instant performedAt, Instant recordedAt, String performedBy, List<TargetView> targets, List<ItemView> items,
-            List<String> attachmentIds, RetractionView retraction, Long historyId) {
+            List<String> attachmentIds, RetractionView retraction, Long historyId, List<RuleCheckRow> ruleChecks) {
+
+        public Detail {
+            ruleChecks = ruleChecks == null ? List.of() : List.copyOf(ruleChecks);
+        }
+
+        public Detail(String id, String projectId, String result, String methodSummary, String environment,
+                Instant performedAt, Instant recordedAt, String performedBy, List<TargetView> targets,
+                List<ItemView> items, List<String> attachmentIds, RetractionView retraction, Long historyId) {
+            this(id, projectId, result, methodSummary, environment, performedAt, recordedAt, performedBy, targets,
+                    items, attachmentIds, retraction, historyId, List.of());
+        }
     }
 
     /** One row of the list: a record (with its targets) or a waived completion. */
@@ -138,15 +165,18 @@ public class VerificationReadService {
     private final EntityLookupRepository lookup;
     private final ProjectRepository projects;
     private final Cursors cursors;
+    private final WorkRuleReadService workRules;
 
     public VerificationReadService(VerificationRepository verifications, VerificationQueryRepository queries,
-            VerificationGate gate, EntityLookupRepository lookup, ProjectRepository projects, Cursors cursors) {
+            VerificationGate gate, EntityLookupRepository lookup, ProjectRepository projects, Cursors cursors,
+            WorkRuleReadService workRules) {
         this.verifications = verifications;
         this.queries = queries;
         this.gate = gate;
         this.lookup = lookup;
         this.projects = projects;
         this.cursors = cursors;
+        this.workRules = workRules;
     }
 
     /**
@@ -159,9 +189,11 @@ public class VerificationReadService {
                 .map(VerificationReadService::summary).toList();
         Summary latest = status.latestId() == null ? null : latestOf(newest, status.latestId());
         boolean enforced = entity != HistoryEntity.SPEC;
+        List<RuleCheckRow> ruleChecks = enforced
+                ? workRules.ruleCheckTable(project, kind, id, status.latestId()) : List.of();
         return new ForTarget(status.required(), enforced, VerificationTargetStatus.fromGap(status.missing()).name(),
                 latest, newest, verifications.countFor(kind, id),
-                verifications.waivers(kind, id).stream().map(VerificationReadService::waiver).toList());
+                verifications.waivers(kind, id).stream().map(VerificationReadService::waiver).toList(), ruleChecks);
     }
 
     /**
@@ -204,11 +236,12 @@ public class VerificationReadService {
                 stored.performedAt(), stored.recordedAt(), stored.createdBy(),
                 recordTargets.stream().map(t -> targetView(t, hydrated)).toList(),
                 verifications.items(stored.id()).stream().map(i -> new ItemView(i.no(), i.what(), i.how(), i.expected(),
-                        i.actual(), i.outcome().name())).toList(),
+                        i.actual(), i.outcome().name(), i.ruleId(), i.ruleVerNo())).toList(),
                 verifications.evidence(stored.id()),
                 retractionOf(stored.id()),
                 // a record and its CREATE row are written in one transaction
-                verifications.creation(stored.id()).orElseThrow());
+                verifications.creation(stored.id()).orElseThrow(),
+                workRules.ruleCheckTable(stored.projectId(), null, null, stored.id()));
     }
 
     /** The records and waived completions that match, newest first. */

@@ -703,7 +703,7 @@ class ReadQueryTest {
                 .doesNotContain("same_site", "same_family", "same_work_unit", "regression_of");
         assertThat(catalog.codes(new CodesQuery(null, true, 1000, null)).items()).extracting(
                 CatalogService.CodeView::group).containsOnly("ISSUE_CATEGORY", "ISSUE_SEVERITY", "DELIVERABLE_KIND",
-                        "RELATION_KIND", "PROJECT_KIND");
+                        "RELATION_KIND", "PROJECT_KIND", "WORK_RULE_KIND", "RULES_ENFORCEMENT");
         Expect.failure(() -> catalog.codes(new CodesQuery("X", null, null, null)), ValidationCode.VALIDATION_FAILED);
     }
 

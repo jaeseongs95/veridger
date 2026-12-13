@@ -15,6 +15,7 @@ import org.veridger.application.gate.Target;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
+import org.veridger.application.workrule.WorkRuleHeadCache;
 import org.veridger.application.write.WriteResult.CorrectResult;
 import org.veridger.application.write.WriteResult.LinkResult;
 import org.veridger.application.write.WriteResult.RecordCaseResult;
@@ -70,7 +71,7 @@ final class BatchBuffer {
     }
 
     private record RecordedVerification(String id, VerificationVerdict verdict, long verNo,
-            List<VerificationRepository.Target> targets) {
+            List<VerificationRepository.Target> targets, List<VerificationRepository.Item> items) {
     }
 
     private final Set<ProjectId> pinnedProjects;
@@ -86,6 +87,7 @@ final class BatchBuffer {
     private final List<Map.Entry<Long, LongConsumer>> afterHistory = new ArrayList<>();
     private final Set<String> retractions = new HashSet<>();
     private final List<RecordedVerification> recordedVerifications = new ArrayList<>();
+    private final WorkRuleHeadCache workRuleHeads = new WorkRuleHeadCache();
 
     BatchBuffer(Set<ProjectId> pinnedProjects, Set<IssueId> pinnedIssues, Set<SpecId> pinnedSpecs,
             Set<TaskId> pinnedTasks, Set<CriterionId> pinnedCriteria, Set<Target> authorizedGrants,
@@ -195,10 +197,26 @@ final class BatchBuffer {
         return retractions.isEmpty() ? Set.of() : Set.copyOf(retractions);
     }
 
+    WorkRuleHeadCache workRuleHeads() {
+        return workRuleHeads;
+    }
+
     /** Records a verification created inside this batch in operation order so later gate checks honor its exact sequence. */
     void recordVerification(String id, VerificationVerdict verdict, long verNo,
-            List<VerificationRepository.Target> targets) {
-        recordedVerifications.add(new RecordedVerification(id, verdict, verNo, List.copyOf(targets)));
+            List<VerificationRepository.Target> targets, List<VerificationRepository.Item> items) {
+        recordedVerifications.add(new RecordedVerification(id, verdict, verNo, List.copyOf(targets),
+                items == null ? List.of() : List.copyOf(items)));
+    }
+
+    /** Returns the recorded items of a verification created earlier in this batch, or empty if not from this batch. */
+    Optional<List<VerificationRepository.Item>> recordedVerificationItems(String verificationId) {
+        for (int i = recordedVerifications.size() - 1; i >= 0; i--) {
+            RecordedVerification rec = recordedVerifications.get(i);
+            if (Objects.equals(rec.id(), verificationId)) {
+                return Optional.of(rec.items());
+            }
+        }
+        return Optional.empty();
     }
 
     /** The latest non-retracted verification recorded for {@code (entity, targetId)} earlier in this batch, or empty if none. */
@@ -316,6 +334,10 @@ final class BatchBuffer {
                     r.author(), r.login());
             case WriteResult.RecordVerificationResult r -> new WriteResult.RecordVerificationResult(r.status(), r.id(),
                     r.projectId(), r.result(), r.targets(), resolve(r.historyId(), historyIds), r.author(), r.login());
+            case WriteResult.RuleProposeResult r -> r;
+            case WriteResult.RulesAckResult r -> r;
+            case WriteResult.RuleDecideResult r -> r;
+            case WriteResult.RulesPublishResult r -> r;
         };
     }
 }

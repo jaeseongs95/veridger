@@ -122,4 +122,26 @@ public sealed interface WriteResult {
     record MilestoneResult(String projectId, String milestoneId, String name, boolean created, Long sortOrder,
             int linked, int unlinked, String author, String reason) implements WriteResult {
     }
+
+    record RuleProposeResult(WriteStatus status, String proposalId, String projectId, String setCode, String action,
+            long historyId, String author, String login) implements WriteResult {
+    }
+
+    record RulesAckResult(WriteStatus status, String projectId, long ackedRev, String rulesSha256,
+            boolean newlyRecorded, Long historyId, String author, String login) implements WriteResult {
+    }
+
+    record RuleDecideResult(WriteStatus status, String proposalId, String projectId, String setCode, String state,
+            long draftRev, long historyId, String author, String login) implements WriteResult {
+    }
+
+    record RulesPublishResult(WriteStatus status, String projectId, String setCode, long setRevNo, String setSha256,
+            long rulesRev, String rulesSha256,
+            List<org.veridger.application.workrule.WorkRuleModels.PublishedRuleVer> newVersions,
+            String author, String login) implements WriteResult {
+
+        public RulesPublishResult {
+            newVersions = newVersions == null ? List.of() : List.copyOf(newVersions);
+        }
+    }
 }

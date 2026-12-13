@@ -17,6 +17,8 @@ import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.VerificationRepository;
+import org.veridger.database.repository.WorkRuleReadRepository;
+import org.veridger.database.repository.WorkRuleReadRepository.HeadRow;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CommonCode;
@@ -58,15 +60,24 @@ public class CatalogService {
     public record ProjectView(String id, String code, String title, @JsonIgnore String displayName,
             @JsonIgnore boolean active, @JsonIgnore long version, @JsonIgnore boolean verificationRequired,
             @JsonIgnore Map<String, List<String>> attributes, @JsonIgnore boolean testsEnabled,
-            @JsonIgnore boolean testGate) {
+            @JsonIgnore boolean testGate, @JsonIgnore long rulesRev, @JsonIgnore String rulesSha256,
+            @JsonIgnore String rulesEnforce) {
 
         public ProjectView {
             attributes = attributes == null ? Map.of() : attributes;
         }
 
         public ProjectView(String id, String code, String title, String displayName, boolean active, long version,
+                boolean verificationRequired, Map<String, List<String>> attributes, boolean testsEnabled,
+                boolean testGate) {
+            this(id, code, title, displayName, active, version, verificationRequired, attributes, testsEnabled,
+                    testGate, 0L, null, "NONE");
+        }
+
+        public ProjectView(String id, String code, String title, String displayName, boolean active, long version,
                 boolean verificationRequired) {
-            this(id, code, title, displayName, active, version, verificationRequired, Map.of(), false, false);
+            this(id, code, title, displayName, active, version, verificationRequired, Map.of(), false, false, 0L, null,
+                    "NONE");
         }
 
         public ProjectView(String id, String code, String title, String displayName, boolean active, long version) {
@@ -110,15 +121,18 @@ public class CatalogService {
     private final MilestoneRepository milestones;
     private final VerificationRepository verifications;
     private final ProjectAttrRepository attributes;
+    private final WorkRuleReadRepository workRules;
 
     public CatalogService(ProjectRepository projects, CommonCodeRepository codes, Cursors cursors,
-            MilestoneRepository milestones, VerificationRepository verifications, ProjectAttrRepository attributes) {
+            MilestoneRepository milestones, VerificationRepository verifications, ProjectAttrRepository attributes,
+            WorkRuleReadRepository workRules) {
         this.projects = projects;
         this.codes = codes;
         this.cursors = cursors;
         this.milestones = milestones;
         this.verifications = verifications;
         this.attributes = attributes;
+        this.workRules = workRules;
     }
 
     /** The definitions of the project attributes, in the order of display. */
@@ -190,12 +204,16 @@ public class CatalogService {
         java.util.Set<String> withoutVerification = verifications.projectsWithoutVerification();
         List<ProjectAttrDef> definitions = attributes.definitions();
         Map<String, List<ProjectAttrValue>> stored = attributes.allValues();
+        Map<String, HeadRow> heads = workRules.findAllHeads();
         return slice(listed, start, maxRows, PageCursor.Kind.PROJECTS, criteria, key, p -> {
             ProjectAttributes attrs = new ProjectAttributes(p.id().value(), definitions,
                     stored.getOrDefault(p.id().value(), List.of()));
+            HeadRow head = heads.get(p.id().value());
+            long rulesRev = head == null ? 0L : head.revNo();
+            String rulesSha = head == null ? null : head.sha256();
             return new ProjectView(p.id().value(), p.code().value(), p.title(), p.displayName(), p.isActive(),
                     p.version(), !withoutVerification.contains(p.id().value()), attrs.effective(), attrs.testsEnabled(),
-                    attrs.testGate());
+                    attrs.testGate(), rulesRev, rulesSha, attrs.rulesEnforce().name());
         });
     }
 

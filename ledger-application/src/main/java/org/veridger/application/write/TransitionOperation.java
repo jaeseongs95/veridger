@@ -89,8 +89,11 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
     /** The key of the change that a completion without a met test scope carries: the waiver reason. */
     static final String TESTS_WAIVED = "tests_waived";
 
-    /** The two waiver reasons of a call, each null when not given. */
-    private record Waivers(String verification, String tests) {
+    /** The key of the change that a completion without checked work rules carries: the waiver reason. */
+    static final String RULES_WAIVED = "rules_waived";
+
+    /** The three waiver reasons of a call, each null when not given. */
+    private record Waivers(String verification, String tests, String rules) {
     }
 
     private static final HistoryEntity[] STATEFUL = {
@@ -117,13 +120,14 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
     private final ReviewReversals reversals;
     private final VerificationGate verificationGate;
     private final TestGate testGate;
+    private final WorkRuleCheckGate workRuleCheckGate;
     private final Clock clock;
 
     public TransitionOperation(WriteGate gate, ReceiptService receipts, Rows rows,
             DeliverableRepository deliverables, IssueCaseRepository cases, MergeChainRepository mergeChain,
             MilestoneRepository milestones, HistoryRepository historyRows, HistoryQueryRepository historyQueries,
             HistoryWriter history, LedgerJson json, AttachmentLinks attachments, ReviewReversals reversals,
-            VerificationGate verificationGate, TestGate testGate, Clock clock) {
+            VerificationGate verificationGate, TestGate testGate, WorkRuleCheckGate workRuleCheckGate, Clock clock) {
         super(gate, receipts, ReceiptOperation.TRANSITION, TransitionResult.class);
         this.gate = gate;
         this.rows = rows;
@@ -139,6 +143,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         this.reversals = reversals;
         this.verificationGate = verificationGate;
         this.testGate = testGate;
+        this.workRuleCheckGate = workRuleCheckGate;
         this.clock = clock;
     }
 
@@ -168,7 +173,8 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                     .orElseGet(() -> Resolution.unresolved(CriterionId.malformed()));
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR, ADR_LINK,
-                    VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE ->
+                    VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
                 throw new IllegalStateException("STATEFUL has no such entity");
         }).orElseGet(() -> Resolution.unresolved(Tokens.unknown("entity", c.entity(), STATEFUL))));
     }
@@ -230,7 +236,8 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         EntityId.of(c.id());
         Evidence evidence = Evidence.of(c.evidenceUri(), c.evidenceSha256(), c.attachmentId());
         Waivers waiver = new Waivers(TextRule.VERIFICATION_WAIVED_REASON.optional(c.verificationWaivedReason()),
-                TextRule.TESTS_WAIVED_REASON.optional(c.testsWaivedReason()));
+                TextRule.TESTS_WAIVED_REASON.optional(c.testsWaivedReason()),
+                TextRule.RULES_WAIVED_REASON.optional(c.rulesWaivedReason()));
         IssueId mergedInto = c.mergedInto() == null || c.mergedInto().isBlank() ? null
                 : IssueId.of(c.mergedInto());
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty().text("entity", entity.token())
@@ -240,7 +247,8 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                 .text("merged_into", mergedInto == null ? null : mergedInto.value())
                 .text("attachment_id", c.attachmentId())
                 .text("verification_waived_reason", waiver.verification())
-                .text("tests_waived_reason", waiver.tests());
+                .text("tests_waived_reason", waiver.tests())
+                .text("rules_waived_reason", waiver.rules());
         long version = c.expectedVersion();
         String attachment = c.attachmentId();
         return new Prepared<>(payload, ctx -> {
@@ -255,7 +263,8 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                 case CRITERION -> criterion(ctx, CriterionId.of(c.id()), version,
                         Tokens.parse("to", c.to(), CriterionState.values()), evidence, attachment);
                 case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE,
-                        MILESTONE, ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE ->
+                        MILESTONE, ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                        RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
                     throw new IllegalStateException("Tokens.parse refused it");
             };
         });
@@ -403,6 +412,8 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         if (!locked) {
             authorize(ctx, authTargets);
         }
+        WorkRuleCheckGate.WaiverPlan rulesWaived = reversal ? null
+                : workRuleCheckGate.waiverOf(ctx, HistoryEntity.ISSUE, id.value(), row.projectId(), to, waiver.rules());
         ChangeSet changes = to == IssueStatus.MERGED
                 ? ChangeSet.empty().with("merged_into", null, mergedInto.value()) : ChangeSet.empty();
         if (waived.isPresent()) {
@@ -410,6 +421,9 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         }
         if (testsWaived != null) {
             changes = changes.with(TESTS_WAIVED, null, waiver.tests());
+        }
+        if (rulesWaived != null) {
+            changes = changes.with(RULES_WAIVED, null, rulesWaived.reason());
         }
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.ISSUE, id.value(),
                 HistoryOp.TRANSITION, changes).withStates(row.status().name(), to.name()).withEvidence(evidence)
@@ -420,6 +434,10 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         if (testsWaived != null) {
             testGate.recordWaiver(ctx, historyId, HistoryEntity.ISSUE, id.value(), row.projectId(), to.name(),
                     waiver.tests(), testsWaived);
+        }
+        if (rulesWaived != null) {
+            workRuleCheckGate.recordWaiver(ctx, historyId, HistoryEntity.ISSUE, id.value(), row.projectId(), to.name(),
+                    rulesWaived);
         }
         return result(ctx, HistoryEntity.ISSUE, id.value(), row.status().name(), to.name(), saved.version(),
                 historyId, reviewReturn, reversal);
@@ -569,11 +587,16 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                         waiver.verification());
         TestGate.Status testsWaived = reversal ? null
                 : testGate.waiverOf(HistoryEntity.TASK, id.value(), pinnedProject, to, waiver.tests());
+        WorkRuleCheckGate.WaiverPlan rulesWaived = reversal ? null
+                : workRuleCheckGate.waiverOf(ctx, HistoryEntity.TASK, id.value(), pinnedProject, to, waiver.rules());
         Task saved = rows.saveTask(row.transitioned(to, now));
         ChangeSet changes = waived.map(reason -> ChangeSet.empty().with(VERIFICATION_WAIVED, null, reason))
                 .orElse(ChangeSet.empty());
         if (testsWaived != null) {
             changes = changes.with(TESTS_WAIVED, null, waiver.tests());
+        }
+        if (rulesWaived != null) {
+            changes = changes.with(RULES_WAIVED, null, rulesWaived.reason());
         }
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TASK, id.value(),
                 HistoryOp.TRANSITION, changes).withStates(row.state().name(), to.name())
@@ -584,6 +607,10 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         if (testsWaived != null) {
             testGate.recordWaiver(ctx, historyId, HistoryEntity.TASK, id.value(), pinnedProject, to.name(),
                     waiver.tests(), testsWaived);
+        }
+        if (rulesWaived != null) {
+            workRuleCheckGate.recordWaiver(ctx, historyId, HistoryEntity.TASK, id.value(), pinnedProject, to.name(),
+                    rulesWaived);
         }
         return result(ctx, HistoryEntity.TASK, id.value(), row.state().name(), to.name(), saved.version(),
                 historyId, reviewReturn, reversal);

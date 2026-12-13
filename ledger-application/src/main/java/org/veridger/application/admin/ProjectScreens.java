@@ -12,6 +12,7 @@ import org.veridger.application.admin.ProjectService.EditCommand;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.admin.ProjectService.RenameCommand;
 import org.veridger.application.read.CatalogService.ProjectView;
+import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.ProjectAttrInput;
@@ -19,6 +20,7 @@ import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.value.OwnerIdentity;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
@@ -75,14 +77,22 @@ public class ProjectScreens {
     private final ProjectAttributeService attributes;
     private final CommonCodeService codes;
     private final JsonMapper json;
+    private final WorkRuleReadService workRules;
 
     public ProjectScreens(ChoiceLists choices, ProjectService projects, ProjectAttributeService attributes,
             CommonCodeService codes, JsonMapper json) {
+        this(choices, projects, attributes, codes, json, null);
+    }
+
+    @Autowired
+    public ProjectScreens(ChoiceLists choices, ProjectService projects, ProjectAttributeService attributes,
+            CommonCodeService codes, JsonMapper json, WorkRuleReadService workRules) {
         this.choices = choices;
         this.projects = projects;
         this.attributes = attributes;
         this.codes = codes;
         this.json = json;
+        this.workRules = workRules;
     }
 
     /**
@@ -185,6 +195,14 @@ public class ProjectScreens {
         Map<String, String> attrJson = new LinkedHashMap<>();
         stored.forEach((id, attrs) -> attrJson.put(id, json.writeValueAsString(storedValues(attrs))));
         model.put("projectAttrJson", attrJson);
+        Map<String, Integer> unackedCounts = new LinkedHashMap<>();
+        if (workRules != null) {
+            for (ProjectView p : all) {
+                unackedCounts.put(p.id(), workRules.unackedAuthorCount(p.id()));
+            }
+        }
+        model.put("projectUnackedCounts", unackedCounts);
+        model.put("minWorkRuleHookVersion", "15.4.0");
         if (formKey != null) {
             model.put(formKey, form);
             List<ProjectAttrInput> typed = form instanceof ProjectCommand add ? add.attributes()

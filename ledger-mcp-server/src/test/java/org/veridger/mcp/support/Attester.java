@@ -31,11 +31,12 @@ public final class Attester {
     private static final String ATTESTATION = "_hostAttestation";
     private static final String OPERATION_KEY = "operationKey";
     private static final String WHOAMI = "ledger_whoami";
-    /** The tools that carry the attestation: the writes, whoami and the five attachment tools (a read tool never gets one). */
+    private static final String RULE_DRAFTS = "ledger_rule_drafts";
+    /** The tools that carry the attestation: the writes, whoami, rule_drafts and the five attachment tools. */
     private static final Set<String> ATTESTED_TOOLS = Stream.concat(ToolContract.WRITE.stream(),
             ToolContract.ATTACHMENT.stream()).collect(Collectors.toUnmodifiableSet());
-    /** The tools whose attestation is signed with an empty operation key: whoami and the attachment tools. */
-    private static final Set<String> WITHOUT_OPERATION_KEY = Stream.concat(Stream.of(WHOAMI),
+    /** The tools whose attestation is signed with an empty operation key: whoami, rule_drafts and the attachment tools. */
+    private static final Set<String> WITHOUT_OPERATION_KEY = Stream.concat(Stream.of(WHOAMI, RULE_DRAFTS),
             ToolContract.ATTACHMENT.stream()).collect(Collectors.toUnmodifiableSet());
 
     private final KeyRing keys;

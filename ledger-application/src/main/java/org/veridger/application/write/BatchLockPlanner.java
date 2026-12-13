@@ -274,7 +274,8 @@ class BatchLockPlanner {
             case CRITERION -> addCriterionWithOptionalProject(s.id(), criterionIds, projectIds, discoveredCriteria,
                     true);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE -> {
+                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
             }
         }
     }
@@ -296,7 +297,8 @@ class BatchLockPlanner {
             case CRITERION -> addCriterionWithOptionalProject(t.id(), criterionIds, projectIds, discoveredCriteria,
                     true);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE -> {
+                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
             }
         }
     }
@@ -353,6 +355,7 @@ class BatchLockPlanner {
                 addIssueIfPresent(l.a(), issueIds);
                 addIssueIfPresent(l.b(), issueIds);
             }
+            case ISSUE_RULE -> addIssueIfPresent(l.a(), issueIds);
         }
     }
 
@@ -445,7 +448,8 @@ class BatchLockPlanner {
                         case TASK -> taskProjects.put(s.id(), p);
                         case CRITERION -> criterionProjects.put(s.id(), p);
                         case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK,
-                                ISSUE_CASE, MILESTONE, VERIFICATION -> {
+                                ISSUE_CASE, MILESTONE, ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN,
+                                TEST_SCOPE, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
                         }
                     }
                 }
@@ -461,7 +465,8 @@ class BatchLockPlanner {
             case TASK -> resolveTaskProject(s.id(), taskProjects);
             case CRITERION -> resolveCriterionProject(s.id(), criterionProjects);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE ->
+                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
                 Optional.empty();
         };
         current.ifPresent(p -> targets.add(new Target(p, scope)));
@@ -473,7 +478,8 @@ class BatchLockPlanner {
                 case TASK -> taskProjects.put(s.id(), dest);
                 case CRITERION -> criterionProjects.put(s.id(), dest);
                 case ISSUE, DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK,
-                        ISSUE_CASE, MILESTONE, VERIFICATION -> {
+                        ISSUE_CASE, MILESTONE, ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN,
+                        TEST_SCOPE, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
                 }
             }
         }
@@ -493,7 +499,8 @@ class BatchLockPlanner {
             case TASK -> resolveTaskProject(t.id(), taskProjects);
             case CRITERION -> resolveCriterionProject(t.id(), criterionProjects);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE ->
+                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
                 Optional.empty();
         };
         // Batches always run on Channel.AUTHOR (Scope.VERIFY is rejected by VERIFY_NEEDS_REVIEWER_LOGIN)
@@ -557,6 +564,8 @@ class BatchLockPlanner {
                 resolveIssueProject(l.a(), issueProjects).ifPresent(p -> targets.add(new Target(p, Scope.ISSUE_UPDATE)));
                 resolveIssueProject(l.b(), issueProjects).ifPresent(p -> targets.add(new Target(p, Scope.ISSUE_UPDATE)));
             }
+            case ISSUE_RULE -> resolveIssueProject(l.a(), issueProjects)
+                    .ifPresent(p -> targets.add(new Target(p, Scope.ISSUE_UPDATE)));
         }
     }
 

@@ -51,8 +51,13 @@ public class VerificationRepository {
         }
     }
 
-    /** One check item of a record, numbered from 1 in the order it was given. */
-    public record Item(int no, String what, String how, String expected, String actual, CheckOutcome outcome) {
+    /** One check item of a record, numbered from 1 in the order it was given, with optional work rule reference. */
+    public record Item(int no, String what, String how, String expected, String actual, CheckOutcome outcome,
+            String ruleId, Long ruleVerNo) {
+
+        public Item(int no, String what, String how, String expected, String actual, CheckOutcome outcome) {
+            this(no, what, how, expected, actual, outcome, null, null);
+        }
     }
 
     /** The retraction of a record: the correction row that retracted it, why, by whom and when. */
@@ -147,10 +152,12 @@ public class VerificationRepository {
         }
         for (Item item : items) {
             jdbc.sql("INSERT INTO verification_item (verification_id, item_no, what_text, how_text, expected_text, actual_text, "
-                    + "outcome) VALUES (:ver, :no, :what, :how, :expected, :actual, :outcome)")
+                    + "outcome, rule_id, rule_ver_no) VALUES (:ver, :no, :what, :how, :expected, :actual, :outcome, :ruleId, :ruleVerNo)")
                     .param("ver", record.id()).param("no", item.no()).param("what", item.what()).param("how", item.how())
                     .param("expected", item.expected()).param("actual", item.actual())
                     .param("outcome", item.outcome().name())
+                    .param("ruleId", item.ruleId())
+                    .param("ruleVerNo", item.ruleVerNo())
                     .update();
         }
         for (String attachment : attachmentIds) {
@@ -190,11 +197,12 @@ public class VerificationRepository {
     }
 
     public List<Item> items(String id) {
-        return jdbc.sql("SELECT item_no, what_text, how_text, expected_text, actual_text, outcome FROM verification_item "
-                + "WHERE verification_id = :id ORDER BY item_no").param("id", id)
+        return jdbc.sql("SELECT item_no, what_text, how_text, expected_text, actual_text, outcome, rule_id, rule_ver_no "
+                + "FROM verification_item WHERE verification_id = :id ORDER BY item_no").param("id", id)
                 .query((rs, n) -> new Item(rs.getInt("item_no"), rs.getString("what_text"), rs.getString("how_text"),
                         rs.getString("expected_text"), rs.getString("actual_text"),
-                        CheckOutcome.valueOf(rs.getString("outcome"))))
+                        CheckOutcome.valueOf(rs.getString("outcome")), rs.getString("rule_id"),
+                        rs.getObject("rule_ver_no") == null ? null : rs.getLong("rule_ver_no")))
                 .list();
     }
 

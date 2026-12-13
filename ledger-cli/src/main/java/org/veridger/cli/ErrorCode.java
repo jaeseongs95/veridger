@@ -82,7 +82,12 @@ public enum ErrorCode implements ErrorKey {
     ATTACHMENT_SETTING_FAILED,
     OWNER_ACCOUNT_REQUIRED,
     BACKUP_UNREADABLE,
-    BACKUP_AFTER_UPGRADE;
+    BACKUP_AFTER_UPGRADE,
+    RULES_CONFIRM_REQUIRED,
+    RULES_EXPORT_DRIFT,
+    RULES_EXPORT_FOREIGN_FILE,
+    RULES_FILE_INVALID,
+    RULES_FILE_WRITE_FAILED;
 
     public String messageKey() {
         return "error." + name();

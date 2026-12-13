@@ -83,7 +83,7 @@
               </summary>
               <div class="scope-chip-grid oauth-scope-grid">
                 <div th:each="s : ${scopes}" class="scope-chip"
-                     th:classappend="${s.token() == 'verify'} ? ' scope-chip-sensitive' : ''">
+                     th:classappend="${s.token() == 'verify' or s.token() == 'test_review' or s.token() == 'rule_publish' or s.token() == 'rule_propose'} ? ' scope-chip-sensitive' : ''">
                   <label class="scope-chip-control">
                     <input type="checkbox" name="projectScopes"
                            th:value="${p.id() + ':' + s.token()}"
@@ -98,6 +98,14 @@
               </div>
             </details>
           </fieldset>
+        </div>
+        <div class="alert alert-warning" role="alert" data-rule-publish-warning hidden>
+          <strong th:text="#{grants.warning.rulePublish.title}">Delegated work-rule publishing (rule_publish)</strong>
+          <p th:text="#{grants.warning.rulePublish.body}">Applies only to this project's own rule set. Self-approval is blocked per session only (not across two sessions of the same person, and owner-authored drafts can be published by a delegated session). Published rules are delivered as instructions to all sessions; grant standalone to a trusted session only.</p>
+        </div>
+        <div class="alert alert-warning" role="alert" data-rule-propose-warning hidden>
+          <strong th:text="#{grants.warning.rulePropose.title}">Work-rule proposals (rule_propose)</strong>
+          <p th:text="#{grants.warning.rulePropose.body}">Proposals enter review as untrusted agent-authored data and do not publish rules directly.</p>
         </div>
       </th:block>
 

@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.IssueRelation;
+import org.veridger.domain.model.IssueRuleLink;
 import org.veridger.domain.model.IssueSpecLink;
 import org.veridger.domain.model.IssueTaskLink;
 import org.veridger.domain.model.SpecTaskLink;
@@ -22,6 +23,7 @@ import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
+import org.veridger.domain.workrule.WorkRuleId;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -160,6 +162,46 @@ public class LinkRepository {
     public boolean remove(CriterionLink link) {
         return jdbc.sql("DELETE FROM criterion_link WHERE link_key = :key").param("key", link.linkKey())
                 .update() == 1;
+    }
+
+    public boolean add(IssueRuleLink link) {
+        return jdbc.sql("INSERT INTO issue_rule_link (issue_id, rule_id, created_by) "
+                + "SELECT i.id, :rule, :by FROM issue i WHERE i.id = :issue "
+                + "AND NOT EXISTS (SELECT 1 FROM issue_rule_link x WHERE x.issue_id = :issue AND x.rule_id = :rule)")
+                .param("rule", link.ruleId().value())
+                .param("by", link.createdBy().value())
+                .param("issue", link.issueId().value())
+                .update() == 1;
+    }
+
+    public boolean remove(IssueId issue, WorkRuleId rule) {
+        return jdbc.sql("DELETE FROM issue_rule_link WHERE issue_id = :issue AND rule_id = :rule")
+                .param("issue", issue.value()).param("rule", rule.value()).update() == 1;
+    }
+
+    public List<IssueRuleLink> rulesOfIssue(IssueId issue) {
+        return jdbc.sql("SELECT issue_id, rule_id, created_by FROM issue_rule_link WHERE issue_id = :issue "
+                + "ORDER BY rule_id")
+                .param("issue", issue.value())
+                .query((rs, n) -> new IssueRuleLink(IssueId.of(rs.getString("issue_id")),
+                        WorkRuleId.of(rs.getString("rule_id")), ActorId.ofStored(rs.getString("created_by"))))
+                .list();
+    }
+
+    public List<String> issuesOfRule(WorkRuleId rule) {
+        return jdbc.sql("SELECT issue_id FROM issue_rule_link WHERE rule_id = :rule ORDER BY issue_id")
+                .param("rule", rule.value()).query(String.class).list();
+    }
+
+    public Map<String, List<String>> issuesOfRulesInProject(String projectId) {
+        Map<String, List<String>> out = new java.util.LinkedHashMap<>();
+        jdbc.sql("SELECT l.rule_id, l.issue_id FROM issue_rule_link l JOIN issue i ON i.id = l.issue_id "
+                + "WHERE i.project_id = :project ORDER BY l.rule_id, l.issue_id")
+                .param("project", projectId)
+                .query((rs, n) -> Map.entry(rs.getString("rule_id"), rs.getString("issue_id")))
+                .list()
+                .forEach(entry -> out.computeIfAbsent(entry.getKey(), k -> new ArrayList<>()).add(entry.getValue()));
+        return out;
     }
 
     /** Ids of the criteria linked to an issue, in id order. */

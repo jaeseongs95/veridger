@@ -29,7 +29,15 @@ public enum HistoryEntity implements Token {
     /** A run of test cases: its opening, its publication, and its abandonment. */
     TEST_RUN("test_run"),
     /** The selectors that pick the test cases of an issue or a task from the plan of its milestone. */
-    TEST_SCOPE("test_scope");
+    TEST_SCOPE("test_scope"),
+    /** A published work rule of a project set. */
+    RULE("rule"),
+    /** A proposal to add, change or retire a work rule. */
+    RULE_PROPOSAL("rule_proposal"),
+    /** An author's acknowledgement of a project's published work rules revision. */
+    RULE_ACK("rule_ack"),
+    /** A link recording an issue as a violation of a work rule. */
+    ISSUE_RULE_LINK("issue_rule_link");
 
     private final String token;
 
@@ -53,14 +61,17 @@ public enum HistoryEntity implements Token {
             case ADR -> Scope.ADR_CREATE;
             case VERIFICATION -> Scope.VERIFICATION_REC;
             case TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE -> updateScope();
-            case ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, ADR_LINK -> updateScope();
+            case ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, ADR_LINK,
+                    ISSUE_RULE_LINK -> updateScope();
+            case RULE -> Scope.RULE_PUBLISH;
+            case RULE_PROPOSAL, RULE_ACK -> Scope.RULE_PROPOSE;
         };
     }
 
     /** Updates to relationships and observations belong to their owning record. */
     public Scope updateScope() {
         return switch (this) {
-            case ISSUE, ISSUE_TASK, ISSUE_RELATION, ISSUE_CASE -> Scope.ISSUE_UPDATE;
+            case ISSUE, ISSUE_TASK, ISSUE_RELATION, ISSUE_CASE, ISSUE_RULE_LINK -> Scope.ISSUE_UPDATE;
             case SPEC, ISSUE_SPEC, SPEC_TASK -> Scope.SPEC_UPDATE;
             case TASK -> Scope.TASK_UPDATE;
             case CRITERION, CRITERION_LINK -> Scope.CRITERION_UPDATE;
@@ -71,6 +82,8 @@ public enum HistoryEntity implements Token {
             case TEST_CASE, TEST_PLAN -> Scope.TEST_SYNC;
             case TEST_RUN -> Scope.TEST_UPLOAD;
             case TEST_SCOPE -> Scope.TEST_SCOPE;
+            case RULE, RULE_PROPOSAL -> Scope.RULE_PUBLISH;
+            case RULE_ACK -> Scope.RULE_PROPOSE;
         };
     }
 }

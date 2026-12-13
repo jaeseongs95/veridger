@@ -6,7 +6,7 @@ package org.veridger.application.write;
 public sealed interface WriteCommand
         permits SaveCommand, TransitionCommand, RecordDeliverableCommand, RecordCaseCommand, LinkCommand, CorrectCommand,
         AdrSaveCommand, RecordVerificationCommand, TestSyncCommand, TestResultsCommand, TestScopeCommand,
-        TestWaiverCommand {
+        TestWaiverCommand, RuleProposeCommand, RulesAckCommand, RuleDecideCommand, RulesPublishCommand {
 
     /** The idempotency key as text; the server never makes one up, so an absent or empty key is refused (VALIDATION_FAILED, path {@code operationKey}). */
     String operationKey();

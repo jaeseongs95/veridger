@@ -8,7 +8,9 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.veridger.application.attachment.AttachmentLinks;
@@ -18,9 +20,14 @@ import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
+import org.veridger.application.workrule.WorkRuleAckGate;
+import org.veridger.application.workrule.WorkRuleHeadCache.HeadSnapshot;
 import org.veridger.application.write.WriteResult.RecordVerificationResult;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.VerificationRepository;
+import org.veridger.database.repository.WorkRuleReadRepository;
+import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
+import org.veridger.domain.workrule.WorkRuleId;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Project;
@@ -66,17 +73,22 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
     private final Rows rows;
     private final IdAllocator ids;
     private final VerificationRepository verifications;
+    private final WorkRuleReadRepository workRules;
+    private final WorkRuleAckGate ackGate;
     private final HistoryWriter history;
     private final AttachmentLinks attachments;
     private final Clock clock;
 
     public RecordVerificationOperation(WriteGate gate, ReceiptService receipts, Rows rows, IdAllocator ids,
-            VerificationRepository verifications, HistoryWriter history, AttachmentLinks attachments, Clock clock) {
+            VerificationRepository verifications, WorkRuleReadRepository workRules, WorkRuleAckGate ackGate,
+            HistoryWriter history, AttachmentLinks attachments, Clock clock) {
         super(gate, receipts, ReceiptOperation.RECORD_VERIFICATION, RecordVerificationResult.class);
         this.gate = gate;
         this.rows = rows;
         this.ids = ids;
         this.verifications = verifications;
+        this.workRules = workRules;
+        this.ackGate = ackGate;
         this.history = history;
         this.attachments = attachments;
         this.clock = clock;
@@ -117,7 +129,7 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
                 .with("items", new CanonicalPayload.Items(items.stream()
                         .map(i -> (CanonicalPayload) CanonicalPayload.Fields.empty().text("what", i.what())
                                 .text("how", i.how()).text("expected", i.expected()).text("actual", i.actual())
-                                .text("outcome", i.outcome().name()))
+                                .text("outcome", i.outcome().name()).text("rule_id", i.ruleId()))
                         .toList()))
                 .text("result", verdict.name())
                 .text("performed_at", ChangeSet.text(performedAt))
@@ -154,13 +166,15 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
             }
         }
         ctx.authorize(gate, List.of(new Target(project, Scope.VERIFICATION_REC)));
+        List<VerificationRepository.Item> stampedItems = stampRuleVersions(ctx, project, items);
         long number = ids.nextVerificationNo(row.code());
         VerificationId id = VerificationId.of(row.code(), number);
         List<VerificationRepository.Target> stored = targets.stream()
                 .map(t -> new VerificationRepository.Target(DeliverableTarget.of(t.entity()), t.id())).toList();
         verifications.insert(new VerificationRepository.Stored(id.value(), project.value(), number, verdict, method,
-                environment, performedAt == null ? now : performedAt, now, ctx.author().value()), stored, items, evidence);
-        ctx.markRecordedVerification(id.value(), verdict, number, stored);
+                environment, performedAt == null ? now : performedAt, now, ctx.author().value()), stored, stampedItems,
+                evidence);
+        ctx.markRecordedVerification(id.value(), verdict, number, stored, stampedItems);
         List<String> targetIds = targets.stream().map(TargetRef::id).toList();
         ChangeSet changes = ChangeSet.empty()
                 .with("targets", null, String.join(", ", targetIds))
@@ -230,13 +244,53 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
             if (item == null) {
                 throw ValidationException.invalid(path, ValidationReason.REQUIRED);
             }
+            CheckOutcome outcome = Tokens.parse(path + ".outcome", item.outcome(), CheckOutcome.values());
+            String actual = text(path + ".actual", TextRule.CHECK_DETAIL, item.actual(), false);
+            String ruleId = null;
+            if (item.ruleId() != null && !item.ruleId().isBlank()) {
+                ruleId = WorkRuleId.of(item.ruleId().trim()).value();
+                if (outcome == CheckOutcome.NA && actual == null) {
+                    throw ValidationException.invalid(path + ".actual", ValidationReason.WORK_RULE_NA_REASON_REQUIRED,
+                            ruleId);
+                }
+            }
             out.add(new VerificationRepository.Item(i + 1, text(path + ".what", TextRule.CHECK_WHAT, item.what(), true),
                     text(path + ".how", TextRule.CHECK_DETAIL, item.how(), false),
                     text(path + ".expected", TextRule.CHECK_DETAIL, item.expected(), false),
-                    text(path + ".actual", TextRule.CHECK_DETAIL, item.actual(), false),
-                    Tokens.parse(path + ".outcome", item.outcome(), CheckOutcome.values())));
+                    actual, outcome, ruleId, null));
         }
         return List.copyOf(out);
+    }
+
+    private List<VerificationRepository.Item> stampRuleVersions(WriteContext ctx, ProjectId project,
+            List<VerificationRepository.Item> items) {
+        boolean anyRule = items.stream().anyMatch(i -> i.ruleId() != null);
+        if (!anyRule) {
+            return items;
+        }
+        HeadSnapshot head = ctx.workRuleHead(project, ackGate::loadHead);
+        Map<String, Long> effectiveVerByRule = new LinkedHashMap<>();
+        if (head.revNo() > 0) {
+            for (RuleVerRow r : workRules.rulesOfProjectRev(project.value(), head.revNo())) {
+                effectiveVerByRule.put(r.ruleId(), r.verNo());
+            }
+        }
+        List<VerificationRepository.Item> stamped = new ArrayList<>(items.size());
+        for (int i = 0; i < items.size(); i++) {
+            VerificationRepository.Item it = items.get(i);
+            if (it.ruleId() == null) {
+                stamped.add(it);
+                continue;
+            }
+            Long verNo = effectiveVerByRule.get(it.ruleId());
+            if (verNo == null) {
+                throw ValidationException.invalid("items[" + i + "].rule_id", ValidationReason.WORK_RULE_NOT_APPLICABLE,
+                        it.ruleId());
+            }
+            stamped.add(new VerificationRepository.Item(it.no(), it.what(), it.how(), it.expected(), it.actual(),
+                    it.outcome(), it.ruleId(), verNo));
+        }
+        return List.copyOf(stamped);
     }
 
     /** A text of a check item by the limits of {@code rule}, refused under the path of the item. */

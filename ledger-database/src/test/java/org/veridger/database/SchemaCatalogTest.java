@@ -56,7 +56,11 @@ class SchemaCatalogTest {
             "verification", "verification_target", "verification_item", "verification_evidence", "verification_retraction",
             "verification_waiver", "criterion_version_link", "project_attr_def", "project_attr",
             "test_case", "test_plan_rev", "test_plan_decision", "test_plan_head", "test_plan_member", "test_plan_diff", "test_case_alias", "test_selector", "test_scope_member", "test_run", "test_run_shard", "test_result", "test_case_state", "test_ms_summary", "test_case_waiver", "test_ingest", "test_ingest_file", "test_completion_waiver",
-            "test_ci_token", "test_oidc_trust", "test_oidc_jti", "test_ci_exchange");
+            "test_ci_token", "test_oidc_trust", "test_oidc_jti", "test_ci_exchange",
+            "work_rule_lock", "code_namespace", "work_rule_set", "work_rule_set_project", "work_rule",
+            "work_rule_ver", "work_rule_ver_phase", "work_rule_rev", "work_rule_rev_item",
+            "project_rules_head", "project_rules_rev", "project_rules_rev_set", "work_rule_proposal",
+            "work_rule_draft", "work_rule_ack", "work_rule_waiver", "issue_rule_link");
 
     /** The timestamp columns of the schema, exactly as the catalogue lists them (SCH-018). */
     static final Set<String> TIMESTAMP_COLUMNS = Set.of("issue.created_at", "issue.updated_at", "spec.created_at",
@@ -91,7 +95,10 @@ class SchemaCatalogTest {
             "test_ci_token.created_at", "test_ci_token.expires_at", "test_ci_token.last_used_at", "test_ci_token.revoked_at",
             "test_oidc_trust.created_at", "test_oidc_trust.updated_at",
             "test_oidc_jti.expires_at", "test_oidc_jti.created_at",
-            "test_ci_exchange.created_at", "test_ci_exchange.expires_at", "test_ci_exchange.revoked_at");
+            "test_ci_exchange.created_at", "test_ci_exchange.expires_at", "test_ci_exchange.revoked_at",
+            "work_rule_ver.created_at", "work_rule_rev.published_at", "project_rules_rev.created_at",
+            "work_rule_proposal.proposed_at", "work_rule_proposal.decided_at", "work_rule_ack.acked_at",
+            "work_rule_waiver.waived_at");
 
     private LedgerTestContext ctx;
     private JdbcClient jdbc;
@@ -353,7 +360,8 @@ class SchemaCatalogTest {
         assertThat(jdbc.sql("SELECT COUNT(*) FROM common_code WHERE code_group = 'ISSUE_CATEGORY'")
                 .query(Integer.class).single()).isZero();
         assertThat(jdbc.sql("SELECT DISTINCT code_group FROM common_code").query(String.class).list())
-                .containsExactlyInAnyOrder("ISSUE_SEVERITY", "DELIVERABLE_KIND", "RELATION_KIND", "PROJECT_KIND");
+                .containsExactlyInAnyOrder("ISSUE_SEVERITY", "DELIVERABLE_KIND", "RELATION_KIND", "PROJECT_KIND",
+                        "WORK_RULE_KIND", "RULES_ENFORCEMENT");
         assertThat(jdbc.sql("SELECT code FROM common_code WHERE code_group = 'PROJECT_KIND' AND atrb01 = 'Y'")
                 .query(String.class).list()).containsExactly("software");
     }

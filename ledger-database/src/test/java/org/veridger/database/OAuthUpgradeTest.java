@@ -405,8 +405,13 @@ class OAuthUpgradeTest {
                         || action == OwnerAction.OAUTH_KEY_ROTATE
                         || action == OwnerAction.OAUTH_GRANT_REV_ALL
                         || action == OwnerAction.OAUTH_DCR_PRUNED
-                        || action == OwnerAction.OAUTH_CONSENT_CLEAR) {
-                    continue; // added by V43, V50, V51
+                        || action == OwnerAction.OAUTH_CONSENT_CLEAR
+                        || action == OwnerAction.RULE_PUBLISH
+                        || action == OwnerAction.RULE_SET_EDIT
+                        || action == OwnerAction.RULE_SET_LINK
+                        || action == OwnerAction.RULE_PROPOSAL_DECIDE
+                        || action == OwnerAction.RULE_GATE_OVERRIDE) {
+                    continue; // added by V43, V50, V51, V52
                 }
                 assertThat(jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) "
                         + "VALUES (:id, :ts, 'passkey:owner', :op, 'after V42')")
@@ -434,6 +439,13 @@ class OAuthUpgradeTest {
             Timestamp ts = Timestamp.from(T0);
             long id = 100;
             for (OwnerAction action : OwnerAction.values()) {
+                if (action == OwnerAction.RULE_PUBLISH
+                        || action == OwnerAction.RULE_SET_EDIT
+                        || action == OwnerAction.RULE_SET_LINK
+                        || action == OwnerAction.RULE_PROPOSAL_DECIDE
+                        || action == OwnerAction.RULE_GATE_OVERRIDE) {
+                    continue; // added by V52
+                }
                 assertThat(jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) "
                         + "VALUES (:id, :ts, 'passkey:owner', :op, 'after V51')")
                         .param("id", id++).param("ts", ts).param("op", action.name()).update())

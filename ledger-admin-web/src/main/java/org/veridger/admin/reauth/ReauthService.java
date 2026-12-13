@@ -17,6 +17,7 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.web.webauthn.api.AuthenticatorAssertionResponse;
+import org.springframework.security.web.webauthn.api.AuthenticatorAttachment;
 import org.springframework.security.web.webauthn.api.Bytes;
 import org.springframework.security.web.webauthn.api.PublicKeyCredential;
 import org.springframework.security.web.webauthn.api.PublicKeyCredentialDescriptor;
@@ -48,7 +49,7 @@ import org.veridger.domain.value.OwnerIdentity;
 public class ReauthService {
 
     /** Credential descriptor returned inside {@link PasskeyOptionsBody}. */
-    public record AllowCredential(String id, String type) {
+    public record AllowCredential(String id, String type, List<String> transports) {
     }
 
     /** PublicKeyCredentialRequestOptions JSON payload for browser {@code navigator.credentials.get}. */
@@ -62,7 +63,8 @@ public class ReauthService {
     }
 
     /** Browser WebAuthn assertion payload posted to {@code POST /reauth/passkey/verify}. */
-    public record PasskeyAssertionBody(String id, String rawId, PasskeyAssertionResponse response) {
+    public record PasskeyAssertionBody(String id, String rawId, PasskeyAssertionResponse response, String credType,
+            String authenticatorAttachment, Map<String, Object> clientExtensionResults) {
     }
 
     private final AdminTokenProvider tokenProvider;
@@ -113,7 +115,9 @@ public class ReauthService {
         List<AllowCredential> allow = new ArrayList<>();
         if (options.getAllowCredentials() != null) {
             for (PublicKeyCredentialDescriptor desc : options.getAllowCredentials()) {
-                allow.add(new AllowCredential(desc.getId().toBase64UrlString(), "public-key"));
+                List<String> transports = desc.getTransports() == null ? List.of()
+                        : desc.getTransports().stream().filter(Objects::nonNull).map(t -> t.getValue()).toList();
+                allow.add(new AllowCredential(desc.getId().toBase64UrlString(), "public-key", transports));
             }
         }
         long timeoutMs = options.getTimeout() == null ? 60_000L : options.getTimeout().toMillis();
@@ -155,6 +159,11 @@ public class ReauthService {
             credBuilder.rawId(Bytes.fromBase64(body.rawId()));
             credBuilder.type(PublicKeyCredentialType.PUBLIC_KEY);
             credBuilder.response(respBuilder.build());
+            if ("platform".equals(body.authenticatorAttachment())) {
+                credBuilder.authenticatorAttachment(AuthenticatorAttachment.PLATFORM);
+            } else if ("cross-platform".equals(body.authenticatorAttachment())) {
+                credBuilder.authenticatorAttachment(AuthenticatorAttachment.CROSS_PLATFORM);
+            }
             PublicKeyCredential<AuthenticatorAssertionResponse> credential = credBuilder.build();
             operations.authenticate(new RelyingPartyAuthenticationRequest(options, credential));
         } catch (AuthenticationException | IllegalArgumentException | WebAuthnException invalid) {
@@ -162,7 +171,7 @@ public class ReauthService {
         }
         attempts.succeeded();
         ReauthSession.markVerified(session, StepUpState.METHOD_PASSKEY, clock.instant());
-        return Map.of("verified", true);
+        return Map.of("verified", true, "method", StepUpState.METHOD_PASSKEY);
     }
 
     /** Begins forced OIDC re-login ({@code max_age=0}, {@code prompt=login}) for an OIDC-signed-in owner. */

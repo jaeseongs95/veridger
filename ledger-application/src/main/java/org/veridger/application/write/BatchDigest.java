@@ -42,7 +42,8 @@ final class BatchDigest {
                     .text("evidence_sha256", t.evidenceSha256()).text("merged_into", t.mergedInto())
                     .text("attachment_id", t.attachmentId())
                     .text("verification_waived_reason", t.verificationWaivedReason())
-                    .text("tests_waived_reason", t.testsWaivedReason());
+                    .text("tests_waived_reason", t.testsWaivedReason())
+                    .text("rules_waived_reason", t.rulesWaivedReason());
             case BatchOpInput.RecordDeliverable d -> CanonicalPayload.Fields.empty().text("op", "record_deliverable")
                     .text("target_entity", d.targetEntity()).text("target_id", d.targetId()).text("kind", d.kind())
                     .text("deliverable_ref", d.deliverableRef()).text("reason", d.reason())
@@ -50,7 +51,8 @@ final class BatchDigest {
                     .text("check_result", d.checkResult()).text("checked_at", d.checkedAt())
                     .text("mark_done", text(d.markDone())).text("attachment_id", d.attachmentId())
                     .text("verification_waived_reason", d.verificationWaivedReason())
-                    .text("tests_waived_reason", d.testsWaivedReason());
+                    .text("tests_waived_reason", d.testsWaivedReason())
+                    .text("rules_waived_reason", d.rulesWaivedReason());
             case BatchOpInput.RecordCase c -> CanonicalPayload.Fields.empty().text("op", "record_case")
                     .text("issue_id", c.issueId()).text("observation", c.observation()).text("reason", c.reason())
                     .text("evidence", c.evidence()).text("source_quote", c.sourceQuote())
@@ -83,7 +85,8 @@ final class BatchDigest {
         CanonicalPayload.Items items = v.items() == null ? null : new CanonicalPayload.Items(v.items().stream()
                 .<CanonicalPayload>map(i -> i == null ? new CanonicalPayload.Items(List.of())
                         : CanonicalPayload.Fields.empty().text("what", i.what()).text("how", i.how())
-                                .text("expected", i.expected()).text("actual", i.actual()).text("outcome", i.outcome()))
+                                .text("expected", i.expected()).text("actual", i.actual()).text("outcome", i.outcome())
+                                .text("rule_id", i.ruleId()))
                 .toList());
         return CanonicalPayload.Fields.empty().text("op", "record_verification").text("project_id", v.projectId())
                 .with("targets", targets).text("method_summary", v.methodSummary()).with("items", items)

@@ -29,7 +29,9 @@ class SqlRulesTest {
     private static final List<String> APPEND_ONLY_TABLES = List.of(
             "history", "owner_audit", "attachment", "attachment_file", "attachment_storage",
             "test_plan_rev", "test_plan_decision", "test_plan_member", "test_plan_diff", "test_case_alias",
-            "test_run_shard", "test_result");
+            "test_run_shard", "test_result",
+            "work_rule_ver", "work_rule_ver_phase", "work_rule_rev", "work_rule_rev_item",
+            "project_rules_rev", "project_rules_rev_set", "work_rule_ack", "work_rule_waiver");
     private static final Pattern MUTATING_VERB = Pattern.compile(
             "(?is)\\b(?:update\\s+(?:only\\s+)?|delete\\s+from\\s+)([a-z_][a-z0-9_]*)\\b");
     private static final List<String> MULTI_TENANT_TOKENS = List.of(

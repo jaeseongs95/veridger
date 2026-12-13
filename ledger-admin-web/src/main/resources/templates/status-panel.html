@@ -81,6 +81,17 @@
            aria-live="polite" th:attr="data-completion-state=${choices.completion()}"
            th:hidden="${statusForm == null or statusForm.to() != choices.completion()}"
            th:text="${choices.testsMembers() == 0} ? #{status.tests.emptyScope} : #{status.tests.unmet(${choices.testsUnmet()}, ${choices.testsMembers()})}">Unmet test cases.</p>
+        <div th:if="${ruleCheckWarning != null}" id="status-rules-note" class="alert alert-warning"
+             aria-live="polite" th:attr="data-completion-state=${ruleCheckCompletion}"
+             th:hidden="${statusForm == null or statusForm.to() != ruleCheckCompletion}">
+          <strong th:text="#{status.rulesUncheckedNoteTitle(${ruleCheckWarning.missing().size()})}">Unchecked MUST rules (owner transition will proceed with audit)</strong>
+          <ul class="plain-list">
+            <li th:each="m : ${ruleCheckWarning.missing()}">
+              <code th:text="${m.ruleId()}">R-1</code>
+              <span th:text="|v${m.verNo()} — ${m.title()}|">Rule</span>
+            </li>
+          </ul>
+        </div>
         <div class="form-field">
           <label for="status-reason" th:text="#{status.reason}">Reason</label>
           <textarea id="status-reason" name="reason" required minlength="10" maxlength="1000" rows="3"

@@ -50,7 +50,17 @@ public enum ConflictCode implements ErrorCode {
     /** The consent screen binding does not match an active pending consent; refresh the consent page. */
     OAUTH_CONSENT_CHANGED,
     /** A signing key rotation request is already pending or requested too recently. */
-    OAUTH_KEY_ROTATE_LIMIT;
+    OAUTH_KEY_ROTATE_LIMIT,
+    /**
+     * {@code ledger_rules_ack} sent a revision number or SHA-256 that does not match the project's current head
+     * revision. Arguments: project id, current revision, current SHA-256 (or {@code -}).
+     */
+    RULES_REV_MISMATCH,
+    /**
+     * Publishing, linking, or applying a work rule set globally would exceed the active rule count limit (200 per set)
+     * or the effective ruleset canonical byte limit (65,536 bytes). Arguments: limit description.
+     */
+    RULES_LIMIT;
 
     @Override
     public ErrorCategory category() {

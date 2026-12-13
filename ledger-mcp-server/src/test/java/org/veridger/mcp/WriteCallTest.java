@@ -539,7 +539,7 @@ class WriteCallTest {
 
         assertThat(verifiedIssue).usingRecursiveComparison().ignoringFields("historyId")
                 .isEqualTo(new WriteOutputs.Transitioned(WriteStatus.COMMITTED, "issue", seed.resolved(),
-                        "RESOLVED", "VERIFIED", 3, 0, Scenario.REVIEWER, "ledger_reviewer"));
+                        "RESOLVED", "VERIFIED", 3, 0, Scenario.REVIEWER, "ledger_reviewer", null));
 
         session.ok("ledger_record_deliverable",
                 Ledger.withAttachment(session, Calls.RecordDeliverable.ofSpec(seed.spec(), "spec-rev-verify", Scenario.AUTHOR), seed.authorAttachment()),
@@ -549,7 +549,7 @@ class WriteCallTest {
                 WriteOutputs.Transitioned.class);
         assertThat(verifiedSpec).usingRecursiveComparison().ignoringFields("historyId")
                 .isEqualTo(new WriteOutputs.Transitioned(WriteStatus.COMMITTED, "spec", seed.spec(),
-                        "COMPLETED", "VERIFIED", 3, 0, Scenario.REVIEWER, "ledger_reviewer"));
+                        "COMPLETED", "VERIFIED", 3, 0, Scenario.REVIEWER, "ledger_reviewer", null));
     }
 
     @Test

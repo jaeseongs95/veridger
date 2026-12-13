@@ -3,6 +3,7 @@
 package org.veridger.application.write;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import org.veridger.application.ci.CiCaller;
@@ -15,6 +16,7 @@ import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CanonicalPayload;
+import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Reason;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.Sha256;
@@ -51,6 +53,16 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
 
     protected Lookup resolve(C command, Channel channel) {
         return resolve(command);
+    }
+
+    /** Whether {@link WriteContext#authorize} automatically enforces the lockless work-rule ACK gate. */
+    protected boolean enforceRulesAck() {
+        return true;
+    }
+
+    /** Optional project for operations that require any live grant on that project (e.g. {@code ledger_rules_ack}). */
+    protected Optional<ProjectId> anyGrantProject(C command) {
+        return Optional.empty();
     }
 
     /** Validates and normalises the input; the work is run only when the receipt is new. */
@@ -97,6 +109,7 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
                             .map(stored -> targetsAnswered(command, stored, now));
                 },
                 batch == null ? null : batch::isAuthorized);
+        anyGrantProject(command).ifPresent(project -> gate.requireAnyLiveOnProject(session.author(), project));
         return execute(session, command, batch, preloadedReceipt.get());
     }
 
@@ -139,7 +152,8 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
                     yield replayed.response();
                 }
                 case ReceiptService.Reservation.Reserved<R> reserved -> {
-                    R result = prepared.execute().apply(new WriteContext(session, reason, operationKey, batch));
+                    R result = prepared.execute().apply(
+                            new WriteContext(session, reason, operationKey, batch, enforceRulesAck()));
                     if (batch == null) {
                         receipts.finish(operationKey, session.author(), result);
                     } else {

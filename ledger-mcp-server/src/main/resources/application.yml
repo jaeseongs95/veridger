@@ -22,6 +22,9 @@ spring:
         version: 0.0.0
         type: SYNC
         protocol: STREAMABLE
+        capabilities:
+          resource: true
+          prompt: true
         # The version of the server is the version of the build (generateVersionProperties of the module sets
         # spring.ai.mcp.server.version, which wins over the placeholder value above), so the text names it without a copy to keep.
         instructions: >-
@@ -34,6 +37,7 @@ spring:
           (4) Shared rules: responses use ApiResult (ok, data on success, error on failure; null and empty auxiliary fields omitted). Narrow payloads with the fields argument (1..16 dotted paths, up to 4 names; keeps truncated/next_cursor when selecting items, plus not_found; omit on artifact_begin/artifact_read) and set structured_only=true only when the client reads structuredContent. Write tools require caller-chosen operationKey (1..128 characters; identical retry replays, conflicting args fail with OPERATION_CONFLICT; failed calls do not consume the key), _hostAttestation (auto-filled by client hook; never set manually; OAuth clients omit it, their writes act as the oauth: author of the access token within its grants), and expected_version from ledger_get on edits/transitions.
           (5) Attachments: for local files run ledger-cli attachments-upload plan -> artifact_begin -> ledger-cli attachments-upload send (uses transferUrl from artifact_begin; add --url=<server address> only when transferUrl is omitted—otherwise CLI uses local server—or when overriding) -> artifact_finish, then pass attachmentId as attachment_id on same-session writes; never send local bytes via artifact_chunk (the server refuses it unless its owner allows it). To download originals: artifact_status -> artifact_read -> ledger-cli attachments-download (same transferUrl/--url rule), then read locally; artifact_download_chunk is only for HTTP-less clients.
           (6) Test cases (projects with tests_enabled): ledger_test_sync (sync the plan of a milestone from a manifest) -> ledger_test_results (record a run) -> ledger_tests (catalog, revisions, diffs, runs, gaps).
+          (7) Work rules: read ledger_rules(project=...) (or resource veridger://projects/{id}/rules / prompt work_rules) before editing; acknowledge active rules with ledger_rules_ack (min hook 15.4.0; rules_enforce ACK/CHECK gates writes/completions); propose rule changes via ledger_rule_propose; delegated rule_publish sessions review drafts via ledger_rule_drafts and decide/publish via ledger_rule_decide and ledger_rules_publish.
         streamable-http:
           mcp-endpoint: /mcp
         # The catalog (ToolCatalog) is the only one that registers the tools, with the definitions built for this server. With the

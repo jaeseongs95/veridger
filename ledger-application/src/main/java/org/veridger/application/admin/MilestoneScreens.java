@@ -8,12 +8,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
 import org.veridger.application.admin.MilestoneService.ItemForm;
 import org.veridger.application.admin.MilestoneService.Readiness;
 import org.veridger.application.tests.TestStandings;
+import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.database.repository.TestPlanRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.domain.model.ProjectAttributes;
@@ -53,15 +55,24 @@ public class MilestoneScreens {
     private final TestPlanRepository testPlans;
     private final TestRunRepository testRuns;
     private final TestStandings testStandings;
+    private final WorkRuleReadService workRules;
 
     public MilestoneScreens(ChoiceLists choices, MilestoneService milestones, ProjectAttributeService attributes,
             TestPlanRepository testPlans, TestRunRepository testRuns, TestStandings testStandings) {
+        this(choices, milestones, attributes, testPlans, testRuns, testStandings, null);
+    }
+
+    @Autowired
+    public MilestoneScreens(ChoiceLists choices, MilestoneService milestones, ProjectAttributeService attributes,
+            TestPlanRepository testPlans, TestRunRepository testRuns, TestStandings testStandings,
+            WorkRuleReadService workRules) {
         this.choices = choices;
         this.milestones = milestones;
         this.attributes = attributes;
         this.testPlans = testPlans;
         this.testRuns = testRuns;
         this.testStandings = testStandings;
+        this.workRules = workRules;
     }
 
     @Transactional(readOnly = true)
@@ -174,6 +185,7 @@ public class MilestoneScreens {
         model.put("workspace", result);
         model.put("readiness", summary);
         model.put("milestoneTests", milestoneTests(project, milestoneId));
+        model.put("beforeReleaseRules", workRules == null ? List.of() : workRules.beforeReleaseChecklist(project));
         model.put("kind", kind.token());
         model.put("kinds", KINDS);
         model.put("after", after);

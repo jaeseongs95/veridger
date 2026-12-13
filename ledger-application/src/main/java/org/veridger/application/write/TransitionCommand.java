@@ -9,13 +9,20 @@ package org.veridger.application.write;
  */
 public record TransitionCommand(String operationKey, String entity, String id, Long expectedVersion, String to,
         String reason, String evidenceUri, String evidenceSha256, String mergedInto, String attachmentId,
-        String verificationWaivedReason, String testsWaivedReason) implements WriteCommand {
+        String verificationWaivedReason, String testsWaivedReason, String rulesWaivedReason) implements WriteCommand {
+
+    public TransitionCommand(String operationKey, String entity, String id, Long expectedVersion, String to,
+            String reason, String evidenceUri, String evidenceSha256, String mergedInto, String attachmentId,
+            String verificationWaivedReason, String testsWaivedReason) {
+        this(operationKey, entity, id, expectedVersion, to, reason, evidenceUri, evidenceSha256, mergedInto, attachmentId,
+                verificationWaivedReason, testsWaivedReason, null);
+    }
 
     public TransitionCommand(String operationKey, String entity, String id, Long expectedVersion, String to,
             String reason, String evidenceUri, String evidenceSha256, String mergedInto, String attachmentId,
             String verificationWaivedReason) {
         this(operationKey, entity, id, expectedVersion, to, reason, evidenceUri, evidenceSha256, mergedInto, attachmentId,
-                verificationWaivedReason, null);
+                verificationWaivedReason, null, null);
     }
 
     public TransitionCommand(String operationKey, String entity, String id, Long expectedVersion, String to,

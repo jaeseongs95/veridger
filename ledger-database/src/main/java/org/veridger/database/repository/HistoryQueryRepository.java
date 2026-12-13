@@ -206,7 +206,7 @@ public class HistoryQueryRepository {
             + "OR (h.entity = 'SPEC' AND " + SPEC_DIRECT + ") "
             + "OR (h.entity = 'TASK' AND " + TASK_DIRECT + ") "
             + "OR (h.entity = 'CRITERION' AND " + CRITERION_DIRECT + ") "
-            + "OR (h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', 'ISSUE_SPEC') AND " + ISSUE_CHILD + ") "
+            + "OR (h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', 'ISSUE_SPEC', 'ISSUE_RULE_LINK') AND " + ISSUE_CHILD + ") "
             + "OR (h.entity = 'SPEC_TASK' AND " + SPEC_CHILD + ") "
             + "OR (h.entity = 'DELIVERABLE' AND " + DELIVERABLE_IN_PROJECT + ") "
             + "OR (h.entity = 'CRITERION_LINK' AND " + CRITERION_CHILD + ") "
@@ -214,7 +214,7 @@ public class HistoryQueryRepository {
             + "OR (h.entity = 'ADR' AND " + ADR_DIRECT + ") "
             + "OR (h.entity = 'ADR_LINK' AND " + ADR_CHILD + ") "
             + "OR (h.entity = 'VERIFICATION' AND " + VERIFICATION_DIRECT + ") "
-            + "OR (h.entity IN ('TEST_CASE', 'TEST_PLAN', 'TEST_RUN', 'TEST_SCOPE') AND " + TEST_IN_PROJECT + "))";
+            + "OR (h.entity IN ('TEST_CASE', 'TEST_PLAN', 'TEST_RUN', 'TEST_SCOPE', 'RULE', 'RULE_PROPOSAL', 'RULE_ACK') AND " + TEST_IN_PROJECT + "))";
 
     /**
      * The first history row that carries the attachment and is about an entity of one of the projects (a row of a spec or
@@ -262,7 +262,7 @@ public class HistoryQueryRepository {
                             )
                         )
                       END
-                      ELSE CASE WHEN h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', 'ISSUE_SPEC') THEN (
+                      ELSE CASE WHEN h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', 'ISSUE_SPEC', 'ISSUE_RULE_LINK') THEN (
                         SELECT p.project_id FROM issue p WHERE p.id = COALESCE(h.owner_key, %s)
                       ) END
                     END)
@@ -885,13 +885,14 @@ public class HistoryQueryRepository {
         return switch (row.entity()) {
             case ISSUE, SPEC, TASK, CRITERION, ADR -> new OwnerTarget(row.entity(), row.entityId());
             case ADR_LINK -> row.ownerKey() == null ? null : new OwnerTarget(HistoryEntity.ADR, row.ownerKey());
-            case ISSUE_CASE, ISSUE_TASK, ISSUE_RELATION, ISSUE_SPEC -> issueTarget(
+            case ISSUE_CASE, ISSUE_TASK, ISSUE_RELATION, ISSUE_SPEC, ISSUE_RULE_LINK -> issueTarget(
                     row.ownerKey() != null ? row.ownerKey() : beforeFirstSeparatorText(row.entityId()));
             case SPEC_TASK -> row.ownerKey() == null ? null : new OwnerTarget(HistoryEntity.SPEC, row.ownerKey());
             case CRITERION_LINK ->
                 row.ownerKey() == null ? null : new OwnerTarget(HistoryEntity.CRITERION, row.ownerKey());
             case DELIVERABLE -> resolveDeliverableTarget(row);
-            case MILESTONE, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE -> null;
+            case MILESTONE, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                    RULE, RULE_PROPOSAL, RULE_ACK -> null;
         };
     }
 
@@ -952,7 +953,7 @@ public class HistoryQueryRepository {
             case SPEC -> SPEC_DIRECT;
             case TASK -> TASK_DIRECT;
             case CRITERION -> CRITERION_DIRECT;
-            case ISSUE_CASE, ISSUE_TASK, ISSUE_RELATION, ISSUE_SPEC -> ISSUE_CHILD;
+            case ISSUE_CASE, ISSUE_TASK, ISSUE_RELATION, ISSUE_SPEC, ISSUE_RULE_LINK -> ISSUE_CHILD;
             case SPEC_TASK -> SPEC_CHILD;
             case DELIVERABLE -> DELIVERABLE_IN_PROJECT;
             case CRITERION_LINK -> CRITERION_CHILD;
@@ -960,7 +961,7 @@ public class HistoryQueryRepository {
             case ADR -> ADR_DIRECT;
             case ADR_LINK -> ADR_CHILD;
             case VERIFICATION -> VERIFICATION_DIRECT;
-            case TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE -> TEST_IN_PROJECT;
+            case TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, RULE, RULE_PROPOSAL, RULE_ACK -> TEST_IN_PROJECT;
         };
     }
 

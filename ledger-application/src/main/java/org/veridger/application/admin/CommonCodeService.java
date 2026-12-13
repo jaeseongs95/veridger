@@ -176,6 +176,12 @@ public class CommonCodeService {
      */
     private CodeResult create(CodeCommand command, CodeGroup group, CodeValue code, CodeState state,
             OwnerIdentity actor) {
+        if (group.closed()) {
+            throw ValidationException.invalid("code", ValidationReason.CLOSED_CODE_GROUP, group.name());
+        }
+        if (group == CodeGroup.RELATION_KIND && "issue_rule".equals(code.value())) {
+            throw ValidationException.invalid("code", ValidationReason.RESERVED_LINK_TOKEN, "issue_rule");
+        }
         int sort = command.sortOrder() != null ? command.sortOrder() : DEFAULT_SORT_ORDER;
         CommonCode created = new CommonCode(group, code, command.nameKo(), command.nameEn(), command.descriptionKo(),
                 command.descriptionEn(), sort, state, directionOf(command, CodeDirection.CANONICAL), AuthorId.OWNER,
@@ -195,6 +201,9 @@ public class CommonCodeService {
     /** Changes the code that exists, if that changes anything, by an update that is conditional on the version read. */
     private CodeResult change(VersionedCode row, CodeCommand command, CodeState state, OwnerIdentity actor) {
         CommonCode current = row.code();
+        if (current.group().closed() && state != CodeState.ACTIVE) {
+            throw ValidationException.invalid("state", ValidationReason.CLOSED_CODE_GROUP, current.group().name());
+        }
         int sort = command.sortOrder() != null ? command.sortOrder() : current.sortOrder();
         CommonCode wanted = new CommonCode(current.group(), current.code(), command.nameKo(), command.nameEn(),
                 command.descriptionKo(), command.descriptionEn(), sort, state,
