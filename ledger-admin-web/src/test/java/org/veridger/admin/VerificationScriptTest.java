@@ -42,9 +42,10 @@ import tools.jackson.databind.json.JsonMapper;
 @AdminTest
 class VerificationScriptTest {
 
-    private static final List<String> SCRIPTS = List.of("local-time.js", "passkey.js", "admin-shell.js", "admin-ui.js",
-            "admin-navigation.js");
-    private static final List<String> STYLES = List.of("tokens.css", "admin.css");
+    private static final List<String> SCRIPTS = List.of("theme-init.js", "local-time.js", "passkey.js", "admin-shell.js",
+            "admin-ui.js", "admin-navigation.js");
+    private static final List<String> STYLES = List.of("tokens.css", "base.css", "layout.css", "components.css", "pages.css",
+            "utilities.css");
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"awm-results\">(.*?)</pre>", Pattern.DOTALL);
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String BEFORE = """
@@ -114,6 +115,7 @@ class VerificationScriptTest {
         JsonNode result = run("/tasks/detail?id=" + task, """
                 const awm = window.awm;
                 const r = {};
+                awm.q("#status-open-sheet").click();
                 const to = awm.q("#status-to");
                 const choose = (value) => { to.value = value; to.dispatchEvent(new Event("change", { bubbles: true })); };
                 r.noteAtStart = awm.shown("#status-verification-note");
@@ -127,13 +129,14 @@ class VerificationScriptTest {
                 waiver.value = "The bench is broken.";
                 waiver.dispatchEvent(new Event("input", { bubbles: true }));
                 r.labelWithReason = awm.q("#status-submit").textContent.trim();
-                awm.q("#status-reason").value = "the owner decided this at the console";
-                awm.q("#status-submit").click();
-                r.posts = awm.posts;
                 choose("CANCELLED");
                 r.noteOnOther = awm.shown("#status-verification-note");
                 r.waiverOnOther = awm.shown("#status-waiver-field");
                 r.labelOnOther = awm.q("#status-submit").textContent.trim();
+                choose("COMPLETED");
+                awm.q("#status-reason").value = "the owner decided this at the console";
+                awm.q("#status-submit").click();
+                r.posts = awm.posts;
                 r.card = awm.shown("#verification-card");
                 r.status = awm.q("#verification-status").textContent.trim();
                 awm.done(r);

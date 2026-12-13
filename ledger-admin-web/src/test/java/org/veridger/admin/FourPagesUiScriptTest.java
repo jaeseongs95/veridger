@@ -56,9 +56,10 @@ import tools.jackson.databind.json.JsonMapper;
 @AdminTest
 class FourPagesUiScriptTest {
 
-    private static final List<String> SCRIPTS = List.of("local-time.js", "passkey.js", "admin-shell.js", "admin-ui.js",
-            "admin-navigation.js");
-    private static final List<String> STYLES = List.of("tokens.css", "admin.css");
+    private static final List<String> SCRIPTS = List.of("theme-init.js", "local-time.js", "passkey.js", "admin-shell.js",
+            "admin-ui.js", "admin-navigation.js");
+    private static final List<String> STYLES = List.of("tokens.css", "base.css", "layout.css", "components.css", "pages.css",
+            "utilities.css");
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"uip-results\">(.*?)</pre>", Pattern.DOTALL);
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final AtomicInteger SEQUENCE = new AtomicInteger();
@@ -134,12 +135,19 @@ class FourPagesUiScriptTest {
             JsonNode res = run(html, size[0], size[1], """
                     const recordRows = [...document.querySelectorAll("tr[data-verification-row='verification']")];
                     const waiverRows = [...document.querySelectorAll("tr[data-verification-row='waiver']")];
+                    const wrap = document.querySelector(".table-wrap");
+                    const tableScroll = wrap ? wrap.scrollWidth - wrap.clientWidth : 0;
+                    const sheetTrigger = document.querySelector(".filter-sheet-trigger");
+                    const compactMode = Boolean(sheetTrigger && getComputedStyle(sheetTrigger.closest(".filter-compact-bar")).display !== "none");
+                    if (compactMode) { sheetTrigger.click(); }
                     const latestInput = document.getElementById("latest");
                     const latestLabel = document.querySelector("label[for='latest']");
                     const lr = latestInput.getBoundingClientRect();
                     const lb = latestLabel.getBoundingClientRect();
                     window.uip.done({
                       overflow: document.documentElement.scrollWidth - window.innerWidth,
+                      tableScroll,
+                      compactMode,
                       recordTimeCounts: recordRows.map((tr) => tr.querySelectorAll("td.cell-time time").length),
                       recordIds: recordRows.map((tr) => tr.querySelector(".verification-link .verification-id")?.textContent.trim()),
                       waiverTimeCounts: waiverRows.map((tr) => tr.querySelectorAll("td.cell-time time").length),
@@ -151,11 +159,17 @@ class FourPagesUiScriptTest {
                     });
                     """);
             assertThat(res.get("overflow").asInt()).as("width %d", size[0]).isLessThanOrEqualTo(0);
+            assertThat(res.get("tableScroll").asInt()).as("width %d table scroll", size[0]).isLessThanOrEqualTo(0);
             assertThat(ints(res.get("recordTimeCounts"))).containsOnly(1);
             assertThat(texts(res.get("recordIds"))).contains(verificationId);
             assertThat(ints(res.get("waiverTimeCounts"))).containsOnly(1);
             assertThat(res.get("waiverHasLink").asBoolean()).isFalse();
-            assertThat(texts(res.get("targetCellDisplays"))).containsOnly("table-cell");
+            if (size[0] >= 600) {
+                assertThat(texts(res.get("targetCellDisplays"))).containsOnly("table-cell");
+            } else {
+                assertThat(res.get("compactMode").asBoolean()).isTrue();
+                assertThat(texts(res.get("targetCellDisplays"))).containsOnly("flex");
+            }
             assertThat(res.get("latestInControls").asBoolean()).isTrue();
             assertThat(res.get("latestInGrid").asBoolean()).isFalse();
             assertThat(res.get("latestHorizontal").asBoolean()).isTrue();

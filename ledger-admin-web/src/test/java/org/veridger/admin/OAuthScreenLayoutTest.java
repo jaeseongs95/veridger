@@ -176,8 +176,8 @@ class OAuthScreenLayoutTest {
         String html = owner.perform(owner.get("/oauth")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
 
-        assertThat(count(html, "<table class=\"oauth-table oauth-clients-table\">")).isEqualTo(1);
-        assertThat(count(html, "<table class=\"oauth-table oauth-families-table\">")).isEqualTo(1);
+        assertThat(count(html, "<table class=\"oauth-table oauth-clients-table adaptive-table\" role=\"table\">")).isEqualTo(1);
+        assertThat(count(html, "<table class=\"oauth-table oauth-families-table adaptive-table\" role=\"table\">")).isEqualTo(1);
         assertThat(html)
                 .contains("<span class=\"oauth-id\" title=\"" + familyId + "\"><code>" + familyId + "</code></span>")
                 .contains("<span class=\"oauth-id\" title=\"" + clientId + "\"><code>" + clientId + "</code></span>")
@@ -190,7 +190,7 @@ class OAuthScreenLayoutTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(korean).contains("클라이언트 ID " + clientId + " 복사").contains("계열 ID " + familyId + " 복사");
 
-        String css = resource("static/css/admin.css");
+        String css = resource("static/css/pages.css");
         assertThat(rule(css, ".oauth-table")).contains("table-layout: fixed");
         assertThat(rule(css, ".oauth-id")).contains("text-overflow: ellipsis").contains("white-space: nowrap")
                 .contains("overflow: hidden");
@@ -256,7 +256,7 @@ class OAuthScreenLayoutTest {
 
     /** The declarations of the first rule of the style sheet whose selector list is exactly the given selector. */
     private static String rule(String css, String selector) {
-        Matcher matcher = Pattern.compile("(?m)^" + Pattern.quote(selector) + "\\s*\\{([^}]*)\\}").matcher(css);
+        Matcher matcher = Pattern.compile("(?m)^\\s*" + Pattern.quote(selector) + "\\s*\\{([^}]*)\\}").matcher(css);
         assertThat(matcher.find()).as("a rule for %s", selector).isTrue();
         return matcher.group(1);
     }

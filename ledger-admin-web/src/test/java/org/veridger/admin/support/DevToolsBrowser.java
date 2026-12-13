@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.admin.screenshots;
+package org.veridger.admin.support;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -24,18 +25,18 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
-import org.veridger.admin.support.HeadlessBrowser;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
  * The headless Chrome or Edge of the script tests ({@link HeadlessBrowser}), driven over the Chrome DevTools Protocol with the
- * WebSocket client of the JDK: one page with a fixed window, the light colour scheme, reduced motion, the {@code en-US} language
- * and the UTC time zone, so that the same pages give the same pictures on every run. The browser and its profile are removed by
- * {@link HeadlessBrowser#run} when the browser ends, which {@link #close} asks for.
+ * WebSocket client of the JDK: one page whose viewport, mobile/touch emulation, colour scheme and reduced motion can be switched
+ * deterministically without restarting the browser. Used by both the responsive viewport matrix tests and README screenshot
+ * capture. The browser and its profile are removed by {@link HeadlessBrowser#run} when the browser ends, which {@link #close}
+ * asks for.
  */
-final class DevToolsBrowser implements AutoCloseable {
+public final class DevToolsBrowser implements AutoCloseable {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Duration START = Duration.ofSeconds(30);
@@ -49,7 +50,8 @@ final class DevToolsBrowser implements AutoCloseable {
     private final AtomicInteger ids = new AtomicInteger();
     private final HttpClient http;
     private final URI browserSocket;
-    private final int width;
+    private int width;
+    private boolean mobile;
 
     private DevToolsBrowser(CompletableFuture<Void> process, HttpClient http, URI browserSocket, URI page, int width)
             throws InterruptedException, ExecutionException, TimeoutException {
@@ -60,8 +62,8 @@ final class DevToolsBrowser implements AutoCloseable {
         this.socket = http.newWebSocketBuilder().buildAsync(page, new Listener()).get(START.toSeconds(), TimeUnit.SECONDS);
     }
 
-    /** Starts the browser with its profile in {@code work} and opens its one page at the given width. */
-    static DevToolsBrowser start(Path work, int width, int height) throws IOException, InterruptedException,
+    /** Starts the browser with its profile in {@code work} and opens its one page at the given width and height. */
+    public static DevToolsBrowser start(Path work, int width, int height) throws IOException, InterruptedException,
             ExecutionException, TimeoutException {
         Path profile = work.resolve("profile");
         Files.createDirectories(profile);
@@ -74,7 +76,7 @@ final class DevToolsBrowser implements AutoCloseable {
             try {
                 HeadlessBrowser.run(command, work.resolve("browser.out"), work.resolve("browser.err"), profile, LIFETIME);
             } catch (IOException e) {
-                throw new java.io.UncheckedIOException(e);
+                throw new UncheckedIOException(e);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException(e);
@@ -96,19 +98,22 @@ final class DevToolsBrowser implements AutoCloseable {
      */
     private static List<String> activePort(Path file, CompletableFuture<Void> process) {
         Instant end = Instant.now().plus(START);
+        IOException lastError = null;
         while (Instant.now().isBefore(end) && !process.isDone()) {
             try {
-                List<String> lines = Files.readAllLines(file, StandardCharsets.US_ASCII);
-                if (lines.size() >= 2 && !lines.getFirst().isBlank() && lines.get(1).startsWith("/")) {
-                    return lines;
+                if (Files.isRegularFile(file)) {
+                    List<String> lines = Files.readAllLines(file, StandardCharsets.US_ASCII);
+                    if (lines.size() >= 2 && !lines.getFirst().isBlank() && lines.get(1).startsWith("/")) {
+                        return lines;
+                    }
                 }
             } catch (IOException e) {
-                // not written yet
+                lastError = e;
             }
             LockSupport.parkNanos(Duration.ofMillis(100).toNanos());
         }
         process.join();
-        throw new IllegalStateException("the browser wrote no DevTools port within " + START);
+        throw new IllegalStateException("the browser wrote no DevTools port within " + START, lastError);
     }
 
     private static URI pageSocket(HttpClient http, int port) throws IOException, InterruptedException {
@@ -124,35 +129,79 @@ final class DevToolsBrowser implements AutoCloseable {
 
     private void prepare(int height) {
         call("Page.enable", JSON.createObjectNode());
+        call("Page.bringToFront", JSON.createObjectNode());
         call("Runtime.enable", JSON.createObjectNode());
         metrics(height);
         call("Emulation.setTimezoneOverride", object().put("timezoneId", "UTC"));
         call("Emulation.setLocaleOverride", object().put("locale", "en-US"));
-        ObjectNode media = object();
-        media.putArray("features").add(object().put("name", "prefers-color-scheme").put("value", "light"))
-                .add(object().put("name", "prefers-reduced-motion").put("value", "reduce"));
-        call("Emulation.setEmulatedMedia", media);
+        setColorScheme("light");
         ObjectNode headers = object();
         headers.putObject("headers").put("Accept-Language", "en-US,en;q=0.9");
         call("Network.enable", JSON.createObjectNode());
         call("Network.setExtraHTTPHeaders", headers);
     }
 
+    /** Switches the viewport size and mobile/coarse-pointer emulation and waits until layout and media queries settle. */
+    public void setViewport(int newWidth, int newHeight, boolean newMobile) {
+        this.width = newWidth;
+        this.mobile = newMobile;
+        ObjectNode touch = object().put("enabled", mobile);
+        if (mobile) {
+            touch.put("maxTouchPoints", 5);
+        }
+        call("Emulation.setTouchEmulationEnabled", touch);
+        call("Emulation.setDeviceMetricsOverride", object().put("width", width).put("height", newHeight)
+                .put("deviceScaleFactor", 1).put("mobile", mobile));
+        evaluate("""
+                new Promise((resolve) => {
+                  let frames = 0;
+                  function check() {
+                    void document.documentElement.offsetWidth;
+                    const pointerOk = window.matchMedia("(pointer: coarse)").matches === %s;
+                    const widthOk = Math.abs(window.innerWidth - %d) <= 1;
+                    frames++;
+                    if ((pointerOk && widthOk && frames >= 2) || frames >= 30) {
+                      resolve(true);
+                    } else {
+                      requestAnimationFrame(check);
+                    }
+                  }
+                  requestAnimationFrame(check);
+                })""".formatted(newMobile, newWidth));
+        settle();
+    }
+
+    /** Switches the emulated {@code prefers-color-scheme} ({@code "light"} or {@code "dark"}). */
+    public void setColorScheme(String scheme) {
+        ObjectNode media = object();
+        media.putArray("features").add(object().put("name", "prefers-color-scheme").put("value", scheme))
+                .add(object().put("name", "prefers-reduced-motion").put("value", "reduce"));
+        call("Emulation.setEmulatedMedia", media);
+    }
+
     private void metrics(int height) {
         call("Emulation.setDeviceMetricsOverride", object().put("width", width).put("height", height)
-                .put("deviceScaleFactor", 1).put("mobile", false));
+                .put("deviceScaleFactor", 1).put("mobile", mobile));
     }
 
     /** Opens the address and waits until the page has loaded and its fonts are ready. */
-    void open(String url) {
+    public void open(String url) {
         CompletableFuture<JsonNode> loaded = next("Page.loadEventFired");
         call("Page.navigate", object().put("url", url));
         await(loaded);
         settle();
     }
 
-    /** Runs the script in the page and returns its value; a script that throws fails the capture. */
-    JsonNode evaluate(String script) {
+    /** Reloads the current page and waits until load and layout settle. */
+    public void reload() {
+        CompletableFuture<JsonNode> loaded = next("Page.loadEventFired");
+        call("Page.reload", JSON.createObjectNode());
+        await(loaded);
+        settle();
+    }
+
+    /** Runs the script in the page and returns its value; a script that throws fails the test or capture. */
+    public JsonNode evaluate(String script) {
         JsonNode answer = call("Runtime.evaluate", object().put("expression", script).put("awaitPromise", true)
                 .put("returnByValue", true));
         if (answer.has("exceptionDetails")) {
@@ -162,7 +211,7 @@ final class DevToolsBrowser implements AutoCloseable {
     }
 
     /** Runs a script that makes the page load another one (a form that is sent) and waits for that page. */
-    void submit(String script) {
+    public void submit(String script) {
         CompletableFuture<JsonNode> loaded = next("Page.loadEventFired");
         evaluate(script);
         await(loaded);
@@ -170,7 +219,7 @@ final class DevToolsBrowser implements AutoCloseable {
     }
 
     /** Writes a picture of the whole page (as high as its content, at least the window) as PNG. */
-    void capture(Path file, int minimumHeight) throws IOException {
+    public void capture(Path file, int minimumHeight) throws IOException {
         int height = Math.max(minimumHeight, contentHeight());
         metrics(height);
         settle();
@@ -192,7 +241,7 @@ final class DevToolsBrowser implements AutoCloseable {
     }
 
     /** Waits for the fonts and two frames, so that the layout and the scripts of the page have run. */
-    private void settle() {
+    public void settle() {
         evaluate("document.fonts.ready.then(() => new Promise((done) => requestAnimationFrame(() => "
                 + "requestAnimationFrame(() => done(true)))))");
     }

@@ -55,9 +55,10 @@ import tools.jackson.databind.json.JsonMapper;
 @AdminTest
 class TableWordWrapScriptTest {
 
-    private static final List<String> SCRIPTS = List.of("local-time.js", "passkey.js", "admin-shell.js", "admin-ui.js",
-            "admin-navigation.js");
-    private static final List<String> STYLES = List.of("tokens.css", "admin.css");
+    private static final List<String> SCRIPTS = List.of("theme-init.js", "local-time.js", "passkey.js", "admin-shell.js",
+            "admin-ui.js", "admin-navigation.js");
+    private static final List<String> STYLES = List.of("tokens.css", "base.css", "layout.css", "components.css", "pages.css",
+            "utilities.css");
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"wrap-results\">(.*?)</pre>", Pattern.DOTALL);
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String LONG_TOKEN = "https://example.org/" + "a1b2c3d4e5f6".repeat(12);
@@ -207,7 +208,7 @@ class TableWordWrapScriptTest {
     }
 
     @Test
-    @DisplayName("at 390 x 844 the tables of the admin lists keep their words whole and scroll inside their frame; the page itself is not wider than the screen")
+    @DisplayName("at 390 x 844 the adaptive tables of the admin lists keep their words whole as stacked row cards without sideways scrolling")
     void tablesScrollOnAPhone() throws Exception {
         Seeded project = project();
         List<String> failures = new ArrayList<>();
@@ -218,6 +219,7 @@ class TableWordWrapScriptTest {
             if (result.get("pageWider").asBoolean() || result.get("framesWider").asInt() > 0) {
                 failures.add(page + ": wider than the screen");
             }
+            texts(result.get("scrolling")).forEach(table -> failures.add(page + ": scrolls sideways on a phone (" + table + ")"));
         }
         assertThat(failures).isEmpty();
     }

@@ -259,6 +259,11 @@ class PagesTest {
     }
 
     private static String css() throws IOException {
-        return Files.readString(Path.of("src", "main", "resources", "static", "css", "admin.css"));
+        Path dir = Path.of("src", "main", "resources", "static", "css");
+        StringBuilder all = new StringBuilder();
+        for (String name : List.of("tokens.css", "base.css", "layout.css", "components.css", "pages.css", "utilities.css")) {
+            all.append(Files.readString(dir.resolve(name))).append('\n');
+        }
+        return all.toString();
     }
 }
