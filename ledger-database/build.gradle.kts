@@ -18,6 +18,7 @@ dependencies {
     api("tools.jackson.dataformat:jackson-dataformat-yaml")
 
     testImplementation(testFixtures(project(":ledger-domain")))
+    testImplementation(testFixtures(project(":ledger-files")))
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     // The test slices of Spring Boot 4 are modules of their own (version from the Boot BOM): @JdbcTest and @DataJdbcTest
     // for the repository tests, on the local PostgreSQL instance (see the test fixtures below).
@@ -41,4 +42,8 @@ dependencies {
     testFixturesImplementation("org.springframework:spring-jdbc")
     testFixturesImplementation("org.awaitility:awaitility")
     testFixturesImplementation("tools.jackson.core:jackson-databind")
+}
+
+tasks.test {
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
 }

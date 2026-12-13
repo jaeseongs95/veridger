@@ -25,7 +25,7 @@ import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.CliExtension.Outcome;
 import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.RecordingOutput;
-import org.veridger.cli.support.TestDirectoryLinks;
+import org.veridger.testing.DirectoryLinks;
 import org.veridger.cli.support.TestLedgerDatabase;
 import org.veridger.domain.workrule.WorkRuleCanonical;
 import org.veridger.domain.workrule.WorkRuleLevel;
@@ -186,7 +186,7 @@ class WorkRulesCommandsTest {
         // AC3: directory link / junction ancestor refused on both export and import
         Path realDir = Files.createDirectories(tmp.resolve("real-dir"));
         Path linkDir = tmp.resolve("link-dir");
-        TestDirectoryLinks.create(linkDir, realDir);
+        DirectoryLinks.createDirectoryLink(linkDir, realDir);
         Outcome exportLink = run(cli, "rules-export", "--project=p1", "--out=" + linkDir.resolve("out.md"));
         assertThat(exportLink.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(exportLink.code()).contains(ErrorCode.RULES_FILE_INVALID);

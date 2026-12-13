@@ -3,6 +3,7 @@
 package org.veridger.hookclient;
 
 import java.io.IOException;
+import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
@@ -24,13 +25,28 @@ import java.util.Objects;
 public final class ResidentRuntime {
 
     private static final String FOLDER = "resident-runtime";
+    private static final long REMOVE_FIRST_WAIT_MILLIS = 5;
+    private static final long REMOVE_LONGEST_WAIT_MILLIS = 50;
+    static final long REMOVE_WAIT_LIMIT_MILLIS = 1_000;
 
     private final Path root;
     private final OwnerOnlyFiles files;
+    private final Ticker ticker;
+    private final long removeWaitLimitMillis;
 
     public ResidentRuntime(Path home, OwnerOnlyFiles files) {
+        this(home, files, Ticker.SYSTEM, REMOVE_WAIT_LIMIT_MILLIS);
+    }
+
+    ResidentRuntime(Path home, OwnerOnlyFiles files, Ticker ticker) {
+        this(home, files, ticker, REMOVE_WAIT_LIMIT_MILLIS);
+    }
+
+    ResidentRuntime(Path home, OwnerOnlyFiles files, Ticker ticker, long removeWaitLimitMillis) {
         this.root = home.resolve(".veridger").resolve(FOLDER);
         this.files = files;
+        this.ticker = ticker;
+        this.removeWaitLimitMillis = removeWaitLimitMillis;
     }
 
     /** The copy of the program of this build; made now if it does not exist. */
@@ -79,28 +95,53 @@ public final class ResidentRuntime {
         return kept;
     }
 
-    private static boolean remove(Path build) throws IOException {
+    private boolean remove(Path build) throws IOException {
         BasicFileAttributes attributes = readAttributesIfPresent(build);
         if (attributes == null) {
             return true;
         }
         if (attributes.isSymbolicLink() || attributes.isOther() || !attributes.isDirectory()) {
-            try {
-                Files.delete(build);
-                return true;
-            } catch (IOException inUse) {
-                return false;
-            }
+            return deleteWithBackoff(build);
         }
         try (DirectoryStream<Path> entries = Files.newDirectoryStream(build)) {
             for (Path entry : entries) {
-                Files.delete(entry);
+                if (!deleteWithBackoff(entry)) {
+                    return false;
+                }
             }
-            Files.delete(build);
-            return true;
-        } catch (IOException inUse) {
-            // a running program of that build holds its file: it stays until it ends
+        } catch (IOException unreadable) {
             return false;
+        }
+        return deleteWithBackoff(build);
+    }
+
+    /**
+     * Deletes {@code path} using pure Java NIO with short exponential backoff when an ending process briefly keeps a file handle
+     * open after exit (matching {@link AddressFile} replacement semantics without native Win32 handle polling).
+     */
+    private boolean deleteWithBackoff(Path path) {
+        long waited = 0;
+        long wait = REMOVE_FIRST_WAIT_MILLIS;
+        while (true) {
+            try {
+                Files.deleteIfExists(path);
+                return true;
+            } catch (DirectoryNotEmptyException nonEmpty) {
+                return false;
+            } catch (IOException inUse) {
+                long pause = Math.min(wait, removeWaitLimitMillis - waited);
+                if (pause <= 0) {
+                    return false;
+                }
+                try {
+                    ticker.sleep(pause);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+                waited += pause;
+                wait = Math.min(wait * 2, REMOVE_LONGEST_WAIT_MILLIS);
+            }
         }
     }
 

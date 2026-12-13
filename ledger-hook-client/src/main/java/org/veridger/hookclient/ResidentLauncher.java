@@ -7,6 +7,7 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.FileSystems;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -35,6 +36,7 @@ public final class ResidentLauncher {
     static final long POLL_MILLIS = 20;
     /** How long a program that is asked to end, or that refused a call, is waited for until it is gone. */
     static final long GONE_WAIT_MILLIS = 5_000;
+    private static final Path POSIX_SH = Path.of("/bin/sh");
 
     /** Process liveness and forced termination abstraction for lifecycle control and deterministic testing. */
     interface ProcessControl {
@@ -42,9 +44,6 @@ public final class ResidentLauncher {
         boolean isLive(ResidentAddress address);
 
         void destroy(ResidentAddress address);
-
-        /** Whether the process of this address, seen ended, has let go of its files; waits up to {@code waitMillis} for it. */
-        boolean released(ResidentAddress address, long waitMillis);
     }
 
     /**
@@ -164,15 +163,6 @@ public final class ResidentLauncher {
         return GoneWait.GONE;
     }
 
-    /**
-     * Whether the process with this pid, seen ended, has let go of all it held, waiting up to {@code waitMillis} for it: on Windows
-     * the process object tells ({@link WindowsIsolatedProcess#awaitReleased}); elsewhere a file that is open can be removed, and
-     * nothing is waited for.
-     */
-    static boolean processReleased(long pid, long waitMillis) {
-        return !WindowsIsolatedProcess.isSupported() || WindowsIsolatedProcess.awaitReleased(pid, waitMillis);
-    }
-
     /** The log file of the program of this key folder, which the messages of a failed start name. */
     Path logFile() {
         return state.logFile();
@@ -194,7 +184,7 @@ public final class ResidentLauncher {
         if (found instanceof ResidentFinder.Lookup.OtherBuild other) {
             retire(other.address(), end);
         }
-        ResidentRuntime runtime = new ResidentRuntime(Path.of(environment.userHome()), files);
+        ResidentRuntime runtime = new ResidentRuntime(Path.of(environment.userHome()), files, ticker);
         Path copy = runtime.install(jar);
         runtime.pruneOtherBuilds(jar.build());
         files.createIfMissing(state.logFile());
@@ -242,12 +232,6 @@ public final class ResidentLauncher {
             throw new ResidentException(
                     "the resident hook program (pid " + old.pid() + ") did not exit after stop and forced termination");
         }
-        // the copy of its jar is removed next (pruneOtherBuilds): on Windows the ended process holds it until it is gone in full
-        Deadline.Wait release = limit.waitUpTo(goneWaitMillis);
-        if (!processes.released(old, release.millis())) {
-            throw release.cutByBudget() ? notEndedInTime(old) : new ResidentException("the resident hook program (pid "
-                    + old.pid() + ") ended but did not let go of its files");
-        }
         addressFile.remove();
     }
 
@@ -269,10 +253,17 @@ public final class ResidentLauncher {
         if (starter != null) {
             return starter.start(command);
         }
+        if (Files.isExecutable(POSIX_SH)) {
+            return spawnDirect(detached(command));
+        }
         if (WindowsIsolatedProcess.isSupported()) {
             return WindowsIsolatedProcess.spawn(command, environment.temporary(), state.logFile());
         }
-        ProcessBuilder builder = new ProcessBuilder(detached(command)).directory(environment.temporary().toFile())
+        return spawnDirect(command);
+    }
+
+    private StartedResident spawnDirect(List<String> command) throws IOException {
+        ProcessBuilder builder = new ProcessBuilder(command).directory(environment.temporary().toFile())
                 .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(state.logFile().toFile()));
         Process process = builder.start();
         // no input: the program reads nothing from the client, and an open pipe would tie it to this process

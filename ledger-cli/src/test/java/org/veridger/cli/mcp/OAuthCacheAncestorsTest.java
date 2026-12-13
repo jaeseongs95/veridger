@@ -27,6 +27,9 @@ class OAuthCacheAncestorsTest {
         case SYSTEM -> "NT AUTHORITY\\SYSTEM";
         case ADMINISTRATORS -> "BUILTIN\\Administrators";
         case SERVICE -> "NT AUTHORITY\\LOCAL SERVICE";
+        case EVERYONE -> "Everyone";
+        case AUTHENTICATED_USERS -> "NT AUTHORITY\\Authenticated Users";
+        case USERS -> "BUILTIN\\Users";
     };
 
     private static final UserPrincipal CURRENT = principal("PC\\me");

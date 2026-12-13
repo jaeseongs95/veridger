@@ -108,9 +108,8 @@ class InstallCmdFailureTest {
     @Test
     @DisplayName("the line that notes the running services finds a running service whatever the language of sc.exe is (run by cmd.exe against RpcSs, which always runs, and against a service that does not exist)")
     void theNoteOfRunningServicesIsLanguageFree(@org.junit.jupiter.api.io.TempDir Path tmp) throws Exception {
-        java.nio.file.FileSystem files = tmp.getFileSystem();
-        org.junit.jupiter.api.Assumptions.assumeTrue(files.supportedFileAttributeViews().contains("acl")
-                && !files.supportedFileAttributeViews().contains("posix"), "needs cmd.exe and the service manager of Windows");
+        org.junit.jupiter.api.Assumptions.assumeTrue(org.veridger.testing.HostShells.hasCmdExe(),
+                "needs cmd.exe and the service manager of Windows");
         // the lines that take the system folder from cmd.exe (VI_SYS32), which the line runs sc.exe from
         List<String> system = code().subList(index(code(), "set \"__APPDIR__=\""), index(code(), "set \"windir=") + 1);
         String note = code().get(index(code(), "\"%VI_SYS32%\\sc.exe\" query"));

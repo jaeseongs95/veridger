@@ -16,6 +16,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.HostShells;
 
 /**
  * The environment that a test gives a child process holds one variable of each name, whatever the case in which the shell that
@@ -58,8 +59,7 @@ class ChildEnvironmentTest {
     @Test
     @DisplayName("on Windows a child cmd.exe started with an environment that inherited PROGRAMFILES in capitals and was given ProgramFiles (and ProgramW6432, from which a 64-bit child takes it) by the test sees one ProgramFiles variable, with the value of the test")
     void theChildSeesOneVariable(@TempDir Path tmp) throws Exception {
-        var views = tmp.getFileSystem().supportedFileAttributeViews();
-        Assumptions.assumeTrue(views.contains("acl") && !views.contains("posix"), "needs the cmd.exe of Windows");
+        Assumptions.assumeTrue(HostShells.hasCmdExe(), "needs the cmd.exe of Windows");
         ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", "set").redirectErrorStream(true);
         Map<String, String> environment = builder.environment();
         // the environment as Git Bash hands it down: the name in capitals only
@@ -97,8 +97,7 @@ class ChildEnvironmentTest {
     @Test
     @DisplayName("HEI-02 on Windows a child cmd.exe whose environment inherited PSMODULEPATH, classpath and Java_Tool_Options in another case than the test names them sees none of them after the test removed PSModulePath and the JVM option variables")
     void hei02_theChildSeesNoRemovedVariable(@TempDir Path tmp) throws Exception {
-        var views = tmp.getFileSystem().supportedFileAttributeViews();
-        Assumptions.assumeTrue(views.contains("acl") && !views.contains("posix"), "needs the cmd.exe of Windows");
+        Assumptions.assumeTrue(HostShells.hasCmdExe(), "needs the cmd.exe of Windows");
         ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", "set").redirectErrorStream(true);
         Map<String, String> environment = builder.environment();
         // the environment as another shell hands it down: the names in a case of their own

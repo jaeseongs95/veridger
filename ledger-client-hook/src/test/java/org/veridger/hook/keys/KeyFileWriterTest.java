@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.files.FileProtection;
 
 /**
  * HK-044 (creation part): the key file is created without a race. The loser of the {@code CREATE_NEW} race must never
@@ -19,7 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class KeyFileWriterTest {
 
-    private static final KeyFileWriter WRITER = new KeyFileWriter(new Protection.Unprotected());
+    private static final KeyFileWriter WRITER = new KeyFileWriter(new Protection(new FileProtection.Unprotected()));
 
     @Test
     @DisplayName("HK-044 a file that does not exist is created with the given bytes: the answer is true")

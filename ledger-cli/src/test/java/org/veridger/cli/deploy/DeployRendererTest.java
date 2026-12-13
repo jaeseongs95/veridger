@@ -315,7 +315,7 @@ class DeployRendererTest {
 
     /** The two properties of a Linux host that the post-processor supplies: the tool then reads /etc/<name>. */
     private static String linuxHost(String placeholder) {
-        Object value = HostDefaults.settingsPlaceholders(org.veridger.files.FileKind.POSIX).get(placeholder);
+        Object value = HostDefaults.settingsPlaceholders(false).get(placeholder);
         return value == null ? null : value.toString();
     }
 

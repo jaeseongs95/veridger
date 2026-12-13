@@ -32,6 +32,9 @@ class WellKnownAccountsTest {
         case SERVICE -> "NT-AUTORITÄT\\LOKALER DIENST";
         case SYSTEM -> "NT-AUTORITÄT\\SYSTEM";
         case ADMINISTRATORS -> "VORDEFINIERT\\Administratoren";
+        case EVERYONE -> "Jeder";
+        case AUTHENTICATED_USERS -> "NT-AUTORITÄT\\Authentifizierte Benutzer";
+        case USERS -> "VORDEFINIERT\\Benutzer";
     };
 
     private static boolean hasAcls() {
@@ -39,11 +42,14 @@ class WellKnownAccountsTest {
     }
 
     @Test
-    @DisplayName("The SIDs are the well-known ones: S-1-5-19 LocalService, S-1-5-18 SYSTEM, S-1-5-32-544 Administrators")
+    @DisplayName("The SIDs are the well-known ones: S-1-5-19 LocalService, S-1-5-18 SYSTEM, S-1-5-32-544 Administrators, S-1-1-0 Everyone, S-1-5-11 Authenticated Users, S-1-5-32-545 Users")
     void theSidsAreTheWellKnownOnes() {
         assertThat(WellKnownAccount.SERVICE.sid()).isEqualTo("S-1-5-19");
         assertThat(WellKnownAccount.SYSTEM.sid()).isEqualTo("S-1-5-18");
         assertThat(WellKnownAccount.ADMINISTRATORS.sid()).isEqualTo("S-1-5-32-544");
+        assertThat(WellKnownAccount.EVERYONE.sid()).isEqualTo("S-1-1-0");
+        assertThat(WellKnownAccount.AUTHENTICATED_USERS.sid()).isEqualTo("S-1-5-11");
+        assertThat(WellKnownAccount.USERS.sid()).isEqualTo("S-1-5-32-545");
     }
 
     @Test
@@ -57,9 +63,11 @@ class WellKnownAccountsTest {
             String name = WellKnownAccounts.host().nameOf(account);
             assertThat(name).as(account.name()).isNotBlank();
             found.put(account, lookup.lookupPrincipalByName(name));
-            assertThat(found.get(account).getName()).as("the name of the principal of %s", account).isEqualToIgnoringCase(name);
+            String principalName = found.get(account).getName();
+            String normalized = principalName.startsWith("\\") ? principalName.substring(1) : principalName;
+            assertThat(normalized).as("the name of the principal of %s", account).isEqualToIgnoringCase(name);
         }
-        assertThat(found.values()).as("three different accounts").doesNotHaveDuplicates();
+        assertThat(found.values()).as("distinct well-known accounts").doesNotHaveDuplicates();
     }
 
     @Test
@@ -75,7 +83,8 @@ class WellKnownAccountsTest {
         assertThat(ServicePrincipalAcl.isAdministrative(lookup.lookupPrincipalByName(host.nameOf(WellKnownAccount.ADMINISTRATORS))))
                 .isTrue();
         assertThat(ServicePrincipalAcl.isAdministrative(ServicePrincipalAcl.principal(HOST))).as("LocalService is not").isFalse();
-        assertThat(ServicePrincipalAcl.isAdministrative(lookup.lookupPrincipalByName("Everyone"))).as("Everyone is not").isFalse();
+        assertThat(ServicePrincipalAcl.isAdministrative(
+                ServicePrincipalAcl.principal(HOST, WellKnownAccount.EVERYONE, host))).as("Everyone is not").isFalse();
     }
 
     @Test

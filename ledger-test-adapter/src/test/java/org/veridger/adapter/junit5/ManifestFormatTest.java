@@ -11,7 +11,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -19,6 +18,7 @@ import org.veridger.adapter.junit5.ManifestFormat.CaseEntry;
 import org.veridger.adapter.junit5.ManifestFormat.Outcome;
 import org.veridger.adapter.junit5.ManifestFormat.ResultEntry;
 import org.veridger.adapter.junit5.ManifestFormat.ResultFold;
+import org.veridger.testing.DirectoryLinks;
 
 class ManifestFormatTest {
 
@@ -247,24 +247,10 @@ class ManifestFormatTest {
 
         Path realTargetDir = Files.createDirectories(tmp.resolve("real-target"));
         Path linkDir = tmp.resolve("linked-dir");
-        boolean linkCreated = createDirectoryLinkOrJunction(linkDir, realTargetDir);
-        assertThat(linkCreated).as("directory link or NTFS junction created for traversal guard test").isTrue();
+        DirectoryLinks.createDirectoryLink(linkDir, realTargetDir);
         assertThatThrownBy(() -> SafeFileWriter.writeLinesAtomically(
                 linkDir.resolve("escaped.ndjson").toString(), List.of("{\"format_version\":1,\"kind\":\"header\"}")))
                 .isInstanceOf(IOException.class);
         assertThat(realTargetDir.resolve("escaped.ndjson")).doesNotExist();
-    }
-
-    private static boolean createDirectoryLinkOrJunction(Path link, Path target) throws Exception {
-        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
-        if (os.contains("win")) {
-            Process p = new ProcessBuilder("cmd.exe", "/c", "mklink", "/J",
-                    link.toAbsolutePath().toString(), target.toAbsolutePath().toString())
-                    .redirectErrorStream(true)
-                    .start();
-            return p.waitFor() == 0;
-        }
-        Files.createSymbolicLink(link, target);
-        return true;
     }
 }

@@ -66,11 +66,6 @@ final class InstalledInstance {
         return new InstalledInstance(Platform.LINUX, directory);
     }
 
-    /** True on the platform whose paths are those of the packaged Linux server. */
-    boolean isLinux() {
-        return platform == Platform.LINUX;
-    }
-
     /** The settings directory of the instance on this host (settings, registration, driver jars, the secret directory). */
     Path etc() {
         return platform == Platform.LINUX ? directory.resolve("etc").resolve(LINUX_NAME) : directory.resolve("etc");

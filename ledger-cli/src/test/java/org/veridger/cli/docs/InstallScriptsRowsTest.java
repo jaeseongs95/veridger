@@ -434,8 +434,7 @@ class InstallScriptsRowsTest {
     }
 
     private static void requireWindows(Path tmp) {
-        var views = tmp.getFileSystem().supportedFileAttributeViews();
-        Assumptions.assumeTrue(views.contains("acl") && !views.contains("posix"), "needs the cmd.exe of Windows");
+        Assumptions.assumeTrue(org.veridger.testing.HostShells.hasCmdExe(), "needs the cmd.exe of Windows");
     }
 
     /**

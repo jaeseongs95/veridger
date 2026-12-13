@@ -30,11 +30,12 @@ dependencies {
     implementation(project(":ledger-seed"))
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
-    testImplementation(libs.jna)
     // ArchUnit 1.5.1: see gradle/libs.versions.toml
     testImplementation(libs.archunit)
     // The shared architecture and source rules (ARC-033: no operating system detection) live in the attestation test fixtures.
     testImplementation(testFixtures(project(":ledger-attestation")))
+    // Shared test fixtures for directory links, host shell probes, and broad-access helpers.
+    testImplementation(testFixtures(project(":ledger-files")))
     // OwnerOnlyFiles (owner-only file rights) needs a domain class, so it stays in the domain test fixtures.
     testImplementation(testFixtures(project(":ledger-domain")))
     // The test database support (the PostgreSQL of the test PC: settings, pools, schema per test, PostgreSQL driver).

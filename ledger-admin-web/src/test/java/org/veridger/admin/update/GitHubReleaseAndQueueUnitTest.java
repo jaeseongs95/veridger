@@ -247,7 +247,7 @@ class GitHubReleaseAndQueueUnitTest {
         Path updateDir = Files.createDirectory(dir.resolve("update-with-linked-staged"));
         Path outside = Files.createDirectory(dir.resolve("outside-staged"));
         Path stagedLink = updateDir.resolve("staged");
-        org.veridger.admin.support.TestDirectoryLinks.create(stagedLink, outside);
+        org.veridger.testing.DirectoryLinks.createDirectoryLink(stagedLink, outside);
         try {
             FileUpdateQueue queue = new FileUpdateQueue(props("http://127.0.0.1:8080", updateDir));
             assertThatThrownBy(() -> queue.stageAndRequest(release, Map.of("ledger-cli.jar", sample),
@@ -264,7 +264,7 @@ class GitHubReleaseAndQueueUnitTest {
         Files.writeString(realUpdate.resolve("status.properties"), "state=SUCCEEDED\ntargetVersion=4.3.1\n",
                 StandardCharsets.UTF_8);
         Path linkedUpdate = dir.resolve("linked-update");
-        org.veridger.admin.support.TestDirectoryLinks.create(linkedUpdate, realUpdate);
+        org.veridger.testing.DirectoryLinks.createDirectoryLink(linkedUpdate, realUpdate);
         try {
             FileUpdateQueue queue = new FileUpdateQueue(props("http://127.0.0.1:8080", linkedUpdate));
             assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.IDLE);
@@ -283,7 +283,7 @@ class GitHubReleaseAndQueueUnitTest {
         Files.writeString(nestedUpdate.resolve("status.properties"), "state=FAILED\ndetail=old\n",
                 StandardCharsets.UTF_8);
         Path linkedParent = dir.resolve("linked-parent");
-        org.veridger.admin.support.TestDirectoryLinks.create(linkedParent, realParent);
+        org.veridger.testing.DirectoryLinks.createDirectoryLink(linkedParent, realParent);
         try {
             FileUpdateQueue queue = new FileUpdateQueue(props("http://127.0.0.1:8080", linkedParent.resolve("update")));
             assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.IDLE);

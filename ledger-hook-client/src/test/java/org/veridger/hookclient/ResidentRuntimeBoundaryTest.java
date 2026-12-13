@@ -12,14 +12,13 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.veridger.files.FileKind;
 import org.veridger.files.FileProtection;
 import org.veridger.files.ProcessAccount;
+import org.veridger.testing.DirectoryLinks;
 
 /** Error-path, concurrent-install race, and locked-build pruning tests for {@link ResidentRuntime}. */
 class ResidentRuntimeBoundaryTest {
@@ -112,7 +111,7 @@ class ResidentRuntimeBoundaryTest {
         Path outsideFile = Files.writeString(outside.resolve("precious.txt"), "do-not-delete", StandardCharsets.UTF_8);
 
         Path linkedBuild = runtimeRoot.resolve("build-linked");
-        createDirectoryLink(linkedBuild, outside);
+        DirectoryLinks.createDirectoryLink(linkedBuild, outside);
         try {
             assertThatThrownBy(() -> runtime.install(new ResidentJar(sourceJar, "build-linked")))
                     .isInstanceOf(FileSystemException.class);
@@ -173,7 +172,7 @@ class ResidentRuntimeBoundaryTest {
         failDelFaults.failDelete = true;
         ResidentRuntime failDelRuntime = new ResidentRuntime(
                 new OwnerOnlyFilesErrorTest.FaultFileSystem(FileSystems.getDefault(), failDelFaults).wrap(home),
-                new OwnerOnlyFiles(new FileProtection.Unprotected()));
+                new OwnerOnlyFiles(new FileProtection.Unprotected()), new FakeTicker(), 50L);
         assertThat(failDelRuntime.pruneOtherBuilds("build-keep")).isEqualTo(1);
         assertThat(keepMe).exists();
 
@@ -250,31 +249,5 @@ class ResidentRuntimeBoundaryTest {
         assertThatThrownBy(() -> realRuntime.install(new ResidentJar(sourceJar, "build-copy-check")))
                 .isInstanceOf(IOException.class);
         assertThat(copyPath).isDirectory();
-    }
-
-    private static void createDirectoryLink(Path link, Path target) throws IOException {
-        try {
-            Files.createSymbolicLink(link, target);
-        } catch (IOException | UnsupportedOperationException | SecurityException unavailable) {
-            if (FileKind.of(link.getFileSystem()) != FileKind.ACL) {
-                throw unavailable;
-            }
-            Process process = new ProcessBuilder("cmd.exe", "/c", "mklink", "/J", link.toString(), target.toString())
-                    .redirectErrorStream(true).start();
-            try {
-                String output;
-                try (var reader = process.inputReader(StandardCharsets.UTF_8)) {
-                    output = reader.lines().collect(Collectors.joining("\n"));
-                }
-                int exit = process.waitFor();
-                if (exit != 0) {
-                    throw new IOException("mklink /J failed (" + exit + "): " + output, unavailable);
-                }
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                process.destroyForcibly();
-                throw new IOException("Interrupted while creating directory junction", interrupted);
-            }
-        }
     }
 }

@@ -26,6 +26,7 @@ import org.w3c.dom.NodeList;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.HostShells;
 
 /**
  * and on Linux and macOS: {@code deploy/install-hook.sh} run by {@code sh}, with a jar that plays the hook
@@ -58,7 +59,7 @@ class InstallHookShTest {
     }
 
     private static void requirePosix(Path tmp) {
-        Assumptions.assumeTrue(tmp.getFileSystem().supportedFileAttributeViews().contains("posix"), "needs a POSIX host");
+        Assumptions.assumeTrue(HostShells.hasPosixShell(), "needs a POSIX shell");
         Assumptions.assumeTrue(runs(List.of("sh", "-c", "command -v python3 >/dev/null 2>&1 && command -v base64 >/dev/null 2>&1")),
                 "needs a POSIX sh with python3 and base64");
     }

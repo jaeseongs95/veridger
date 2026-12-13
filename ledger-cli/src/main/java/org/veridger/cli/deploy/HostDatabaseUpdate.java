@@ -681,8 +681,7 @@ public final class HostDatabaseUpdate {
     }
 
     private static void migrate(Configuration config, Path candidate, Path backup) throws IOException, InterruptedException {
-        Path bin = Path.of(System.getProperty("java.home"), "bin");
-        Path java = Files.isRegularFile(bin.resolve("java")) ? bin.resolve("java") : bin.resolve("java.exe");
+        Path java = currentJava(System.getProperty("java.home"));
         var arguments = new ArrayList<>(List.of(java.toString(), JvmPreset.OPTIONS, "-jar",
                 candidate.resolve(DeployLayout.CLI_JAR).toString(), "--spring.config.location=classpath:/application.properties",
                 "--ledger.secrets.home=" + config.directory().toString().replace('\\', '/'),
@@ -696,5 +695,16 @@ public final class HostDatabaseUpdate {
             arguments.add("--ledger.schema.name=" + config.database().schema());
         }
         HostUpdateProcess.migrate(arguments, config.directory(), config.secret(), backup.resolve("migration.log"));
+    }
+
+    static Path currentJava(String javaHome) {
+        return ProcessHandle.current().info().command()
+                .filter(command -> !command.isBlank())
+                .map(Path::of)
+                .orElseGet(() -> {
+                    Path bin = Path.of(javaHome, "bin");
+                    Path standard = bin.resolve("java");
+                    return Files.isRegularFile(standard) ? standard : bin.resolve("java.exe");
+                });
     }
 }

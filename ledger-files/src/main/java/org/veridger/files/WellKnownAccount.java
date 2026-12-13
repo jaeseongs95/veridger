@@ -16,7 +16,13 @@ public enum WellKnownAccount {
     /** The local system (LocalSystem). */
     SYSTEM("S-1-5-18"),
     /** The built-in group of the administrators of the computer. */
-    ADMINISTRATORS("S-1-5-32-544");
+    ADMINISTRATORS("S-1-5-32-544"),
+    /** The built-in World group (Everyone). */
+    EVERYONE("S-1-1-0"),
+    /** The built-in Authenticated Users group. */
+    AUTHENTICATED_USERS("S-1-5-11"),
+    /** The built-in Users group. */
+    USERS("S-1-5-32-545");
 
     private final String sid;
 

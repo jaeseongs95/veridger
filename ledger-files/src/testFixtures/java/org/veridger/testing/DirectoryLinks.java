@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.files;
+package org.veridger.testing;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
@@ -10,24 +10,27 @@ import java.nio.file.Path;
 import java.util.stream.Collectors;
 
 /**
- * Creates a directory link for security regression tests on every host without skipping on unprivileged Windows:
- * uses {@link Files#createSymbolicLink} where permitted and falls back to an NTFS directory junction
- * ({@code mklink /J}) on ACL file systems.
+ * Shared test helper for creating a directory link without skipping on unprivileged Windows hosts: always tries the standard
+ * NIO {@link Files#createSymbolicLink(Path, Path, java.nio.file.attribute.FileAttribute[])} API first and falls back to an
+ * NTFS directory junction ({@code cmd.exe /d /c mklink /J}) only when symlink creation fails and an executable {@code cmd.exe}
+ * is available on the host.
  */
-final class DirectoryLinks {
+public final class DirectoryLinks {
 
     private DirectoryLinks() {
     }
 
-    static void createDirectoryLink(Path link, Path target) throws IOException {
+    /** Creates a directory link at {@code link} pointing to {@code target}. */
+    public static void createDirectoryLink(Path link, Path target) throws IOException {
         try {
             Files.createSymbolicLink(link, target);
         } catch (IOException | UnsupportedOperationException | SecurityException unavailable) {
-            if (FileKind.of(link.getFileSystem()) != FileKind.ACL) {
-                throw unavailable;
-            }
-            Process process = new ProcessBuilder("cmd.exe", "/c", "mklink", "/J", link.toString(), target.toString())
-                    .redirectErrorStream(true).start();
+            Path cmdExe = HostShells.findCmdExe().orElseThrow(
+                    () -> unavailable instanceof IOException io ? io : new IOException(unavailable));
+            Process process = new ProcessBuilder(cmdExe.toString(), "/d", "/c", "mklink", "/J",
+                    link.toString(), target.toString())
+                    .redirectErrorStream(true)
+                    .start();
             try {
                 String output;
                 try (var reader = process.inputReader(UTF_8)) {

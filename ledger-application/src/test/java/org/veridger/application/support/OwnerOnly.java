@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import org.veridger.files.FileModes;
 import org.veridger.files.FileProtection;
+import org.veridger.files.ProcessAccount;
 
 /**
  * Folders and files that a test makes itself and then hands to code that refuses what another account can reach (the OAuth key
@@ -38,8 +39,7 @@ public final class OwnerOnly {
     }
 
     private static FileProtection protection(Path path) throws IOException {
-        return FileProtection.select(path.getFileSystem(), fs -> new FileProtection.Acl(
-                fs.getUserPrincipalLookupService().lookupPrincipalByName(System.getProperty("user.name"))))
+        return FileProtection.select(path.getFileSystem(), fs -> new FileProtection.Acl(ProcessAccount.principal(fs)))
                 .orElseGet(FileProtection.Unprotected::new);
     }
 }

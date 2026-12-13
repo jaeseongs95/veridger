@@ -8,18 +8,24 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.cli.ErrorCode;
-import org.veridger.files.WellKnownAccount;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.CliExtension.Outcome;
@@ -27,7 +33,9 @@ import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.RecordingOutput;
 import org.veridger.cli.support.RequiresNonPosixFileSystem;
 import org.veridger.cli.support.ScriptedSecretInput;
-import org.veridger.cli.support.WindowsEffectiveRights;
+import org.veridger.files.ServicePrincipalAcl;
+import org.veridger.files.WellKnownAccount;
+import org.veridger.files.WellKnownAccounts;
 
 /**
  * PCS-035, PCS-036 (and WSEC-12, changed): {@code prepare-host} on a real file system with ACLs (Windows), run twice, with a secret
@@ -42,7 +50,6 @@ class WindowsSecretsTest {
 
     private static final String HOME_OPTION = "--home=C:/ProgramData/veridger";
     private static final String JAVA = "--java=C:/Program Files/Java/jdk-25/bin/java.exe";
-    private static final WellKnownAccount SERVICE = WellKnownAccount.SERVICE;
 
     @TempDir
     Path tmp;
@@ -86,7 +93,14 @@ class WindowsSecretsTest {
     }
 
     private static List<AclEntry> acl(Path path) throws IOException {
-        return Files.getFileAttributeView(path, AclFileAttributeView.class).getAcl();
+        return Files.getFileAttributeView(path, AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS).getAcl();
+    }
+
+    private static Set<AclEntryPermission> allowedPermissions(Path path, UserPrincipal principal) throws IOException {
+        return acl(path).stream()
+                .filter(entry -> entry.type() == AclEntryType.ALLOW && entry.principal().equals(principal))
+                .flatMap(entry -> entry.permissions().stream())
+                .collect(Collectors.toSet());
     }
 
     private static List<List<AclEntry>> acls(List<Path> paths) throws IOException {
@@ -120,23 +134,26 @@ class WindowsSecretsTest {
         assertThat(acl(secret)).isEqualTo(before.get(5));
         assertThat(acl(folder)).as("the folder of the use is not changed by a re-run").isEqualTo(before.get(6));
         assertThat(acl(secret)).as("the service account and the installing user only").hasSize(2);
+        UserPrincipal service = ServicePrincipalAcl.principal(FileSystems.getDefault());
+        UserPrincipal everyone = ServicePrincipalAcl.principal(
+                FileSystems.getDefault(), WellKnownAccount.EVERYONE, WellKnownAccounts.host());
         for (Path path : List.of(secrets, folder, keys, secret)) {
-            int service = WindowsEffectiveRights.of(path, SERVICE);
-            assertThat(service & WindowsEffectiveRights.FILE_READ_DATA).as("read of %s", path).isNotZero();
-            assertThat(service & (WindowsEffectiveRights.FILE_WRITE_DATA | WindowsEffectiveRights.DELETE
-                    | WindowsEffectiveRights.WRITE_DAC | WindowsEffectiveRights.WRITE_OWNER)).as("no change of %s", path).isZero();
-            assertThat(WindowsEffectiveRights.of(path, "Everyone")).as("Everyone on %s", path).isZero();
+            Set<AclEntryPermission> servicePerms = allowedPermissions(path, service);
+            assertThat(servicePerms).as("read of %s", path).contains(AclEntryPermission.READ_DATA);
+            assertThat(servicePerms).as("no change of %s", path).doesNotContain(
+                    AclEntryPermission.WRITE_DATA, AclEntryPermission.DELETE,
+                    AclEntryPermission.WRITE_ACL, AclEntryPermission.WRITE_OWNER);
+            assertThat(allowedPermissions(path, everyone)).as("Everyone on %s", path).isEmpty();
         }
         Path jar = home().resolve("lib").resolve(DeployLayout.MCP_JAR);
-        assertThat(WindowsEffectiveRights.of(jar, SERVICE) & WindowsEffectiveRights.FILE_READ_DATA).as("the service account reads the jar").isNotZero();
-        assertThat(WindowsEffectiveRights.of(jar, SERVICE) & WindowsEffectiveRights.FILE_WRITE_DATA).as("and does not write it").isZero();
-        assertThat(WindowsEffectiveRights.of(home().resolve("etc"), SERVICE) & WindowsEffectiveRights.FILE_READ_DATA)
-                .as("the service account reads the settings folder").isNotZero();
-        assertThat(WindowsEffectiveRights.of(home().resolve("etc"), SERVICE) & WindowsEffectiveRights.FILE_WRITE_DATA)
-                .as("the service account does not write the settings folder directly").isZero();
+        assertThat(allowedPermissions(jar, service)).as("the service account reads the jar")
+                .contains(AclEntryPermission.READ_DATA).doesNotContain(AclEntryPermission.WRITE_DATA);
+        assertThat(allowedPermissions(home().resolve("etc"), service))
+                .as("the service account reads etc without writing it")
+                .contains(AclEntryPermission.READ_DATA).doesNotContain(AclEntryPermission.WRITE_DATA);
         for (String writable : List.of("etc/driver-state", "etc/update")) {
-            assertThat(WindowsEffectiveRights.of(home().resolve(writable), SERVICE) & WindowsEffectiveRights.FILE_WRITE_DATA)
-                    .as("the service account writes %s", writable).isNotZero();
+            assertThat(allowedPermissions(home().resolve(writable), service))
+                    .as("the service account writes %s", writable).contains(AclEntryPermission.WRITE_DATA);
         }
     }
 

@@ -47,6 +47,8 @@ public class HostDefaultsEnvironmentPostProcessor implements EnvironmentPostProc
 
     @Override
     public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
-        environment.getPropertySources().addLast(new MapPropertySource(SOURCE_NAME, HostDefaults.settingsPlaceholders(fileSystem)));
+        String programData = environment.getProperty("ProgramData");
+        environment.getPropertySources().addLast(new MapPropertySource(SOURCE_NAME,
+                HostDefaults.settingsPlaceholders(fileSystem, programData)));
     }
 }
