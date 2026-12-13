@@ -32,8 +32,6 @@ public final class OAuthUriPolicy {
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
     private static final Pattern DOT = Pattern.compile("\\.");
     private static final Pattern WILDCARD_SEGMENT = Pattern.compile("[A-Za-z0-9._-]+");
-    private static final Pattern REDIRECT_HOST_PATTERN = Pattern.compile(
-            "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$");
     private static final int MAX_WILDCARD_SEGMENT_LENGTH = 512;
 
     private OAuthUriPolicy() {
@@ -322,10 +320,43 @@ public final class OAuthUriPolicy {
             return Optional.empty();
         }
         String trimmed = raw.strip().toLowerCase(Locale.ROOT);
-        if (trimmed.length() > 253 || !REDIRECT_HOST_PATTERN.matcher(trimmed).matches()) {
+        if (!isValidRedirectHost(trimmed)) {
             return Optional.empty();
         }
         return Optional.of(trimmed);
+    }
+
+    private static boolean isValidRedirectHost(String host) {
+        if (host.length() > 253) {
+            return false;
+        }
+        for (String label : DOT.split(host, -1)) {
+            if (!isValidHostLabel(label)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isValidHostLabel(String label) {
+        int len = label.length();
+        if (len < 1 || len > 63) {
+            return false;
+        }
+        if (!isAsciiLowerAlnum(label.charAt(0)) || !isAsciiLowerAlnum(label.charAt(len - 1))) {
+            return false;
+        }
+        for (int i = 1; i < len - 1; i++) {
+            char c = label.charAt(i);
+            if (!isAsciiLowerAlnum(c) && c != '-') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isAsciiLowerAlnum(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
     }
 
     /** Validates and deduplicates 0 to {@value #MAX_DCR_REDIRECT_HOSTS} exact DCR redirect hostnames. */

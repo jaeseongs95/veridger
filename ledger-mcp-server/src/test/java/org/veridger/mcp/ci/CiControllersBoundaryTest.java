@@ -1,0 +1,259 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.mcp.ci;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.veridger.application.attachment.AttachmentProperties;
+import org.veridger.application.attachment.AttachmentTransferProperties;
+import org.veridger.application.ci.CiAuthService;
+import org.veridger.application.ci.CiCaller;
+import org.veridger.application.ci.CiOidcExchangeService;
+import org.veridger.application.ci.CiOidcExchangeService.ExchangeResult;
+import org.veridger.application.ci.CiPruneService;
+import org.veridger.application.ci.CiPruneService.PruneCounts;
+import org.veridger.application.write.TestIngestService;
+import org.veridger.application.write.TestManifestService;
+import org.veridger.application.write.TestSyncService;
+import org.veridger.application.write.WriteResult;
+import org.veridger.application.write.WriteResult.TestResultsResult;
+import org.veridger.application.write.WriteResult.TestResultsResult.Upload;
+import org.veridger.application.write.WriteResult.TestSyncResult;
+import org.veridger.application.write.WriteStatus;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
+import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.LookupException;
+import org.veridger.domain.error.TransitionCode;
+import org.veridger.domain.error.TransitionException;
+import org.veridger.domain.error.TrustCode;
+import org.veridger.domain.error.TrustException;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.rule.TestIngestState;
+import org.veridger.domain.value.AuthorId;
+import org.veridger.mcp.ci.CiOidcExchangeController.CiErrorResponse;
+import org.veridger.mcp.ci.CiOidcExchangeController.ExchangeRequest;
+import org.veridger.mcp.ci.CiOidcExchangeController.ExchangeResponse;
+import org.veridger.mcp.ci.CiTestsController.CaseItem;
+import org.veridger.mcp.ci.CiTestsController.IngestRequest;
+import org.veridger.mcp.ci.CiTestsController.IngestResponse;
+import org.veridger.mcp.ci.CiTestsController.RenameItem;
+import org.veridger.mcp.ci.CiTestsController.ResultItem;
+import org.veridger.mcp.ci.CiTestsController.ResultsRequest;
+import org.veridger.mcp.ci.CiTestsController.ResultsResponse;
+import org.veridger.mcp.ci.CiTestsController.SyncRequest;
+import org.veridger.mcp.ci.CiTestsController.SyncResponse;
+import org.veridger.mcp.upload.TestIngestTickets;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Security and HTTP error-mapping boundary tests for {@link CiTestsController}, {@link CiOidcExchangeController},
+ * and {@link CiPruneSchedule}.
+ */
+class CiControllersBoundaryTest {
+
+    private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
+    private static final Clock FIXED_CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
+    private static final CiCaller CALLER = new CiCaller(AuthorId.of("ci-oidc:tp_1"), "cx_1", "DEMO", null, true,
+            "repo:acme/app", "refs/heads/main", "abc", true);
+
+    private static <T> ObjectProvider<T> providerOf(T value) {
+        ObjectProvider<T> provider = mock();
+        when(provider.getIfAvailable()).thenReturn(value);
+        return provider;
+    }
+
+    @Test
+    @DisplayName("CiOidcExchangeController extracts Bearer/body JWTs, maps all LedgerException categories to HTTP 400/401/403/404/409/429/503, and sets no-store headers")
+    void oidcExchangeControllerBoundaries() {
+        CiOidcExchangeService exchangeService = mock(CiOidcExchangeService.class);
+        CiOidcExchangeController controller = new CiOidcExchangeController(exchangeService);
+
+        // extractBearer edge cases
+        assertThat(CiOidcExchangeController.extractBearer(null)).isNull();
+        assertThat(CiOidcExchangeController.extractBearer("Basic abc")).isNull();
+        assertThat(CiOidcExchangeController.extractBearer("Bearer")).isNull();
+        assertThat(CiOidcExchangeController.extractBearer("Bearer ")).isNull();
+        assertThat(CiOidcExchangeController.extractBearer("bearer    ")).isNull();
+        assertThat(CiOidcExchangeController.extractBearer("bearer   jwt-val  ")).isEqualTo("jwt-val");
+
+        // Header Bearer takes precedence; body token used when Authorization absent; null request handled safely
+        ExchangeResult result = new ExchangeResult("vdc_tok", NOW.plusSeconds(900), 900, "DEMO", "tp_1",
+                List.of("test_upload", "test_sync"));
+        when(exchangeService.exchange("DEMO", "hdr-jwt", 600)).thenReturn(result);
+        ResponseEntity<ExchangeResponse> fromHeader = controller.exchange("Bearer hdr-jwt",
+                new ExchangeRequest("DEMO", "body-jwt", 600));
+        assertThat(fromHeader.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(fromHeader.getHeaders().getFirst(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store");
+        assertThat(fromHeader.getHeaders().getFirst(HttpHeaders.PRAGMA)).isEqualTo("no-cache");
+        assertThat(fromHeader.getBody().accessToken()).isEqualTo("vdc_tok");
+        assertThat(fromHeader.getBody().tokenType()).isEqualTo("Bearer");
+
+        when(exchangeService.exchange("DEMO", "body-jwt", null)).thenReturn(result);
+        assertThat(controller.exchange(null, new ExchangeRequest("DEMO", "body-jwt", null)).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+
+        when(exchangeService.exchange(null, null, null))
+                .thenThrow(new TrustException(TrustCode.CI_OIDC_REJECTED, List.of()));
+        assertThatThrownBy(() -> controller.exchange(null, null)).isInstanceOf(TrustException.class);
+
+        // Complete status mapping across every LedgerException code and category
+        assertThat(CiOidcExchangeController.mapStatus(new TrustException(TrustCode.CI_CREDENTIAL_INVALID, List.of())))
+                .isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(CiOidcExchangeController.mapStatus(new TrustException(TrustCode.CI_OIDC_REJECTED, List.of())))
+                .isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(CiOidcExchangeController.mapStatus(new TrustException(TrustCode.CI_OIDC_RATE_LIMITED, List.of())))
+                .isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        assertThat(CiOidcExchangeController.mapStatus(new TrustException(TrustCode.CI_SCOPE_FORBIDDEN, List.of("test_sync", "DEMO"))))
+                .isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(CiOidcExchangeController.mapStatus(new LookupException(LookupCode.NOT_FOUND, List.of("project", "X"))))
+                .isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(CiOidcExchangeController.mapStatus(ValidationException.invalid("f", ValidationReason.REQUIRED)))
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(CiOidcExchangeController.mapStatus(new ConflictException(ConflictCode.VERSION_CONFLICT, List.of("x"))))
+                .isEqualTo(HttpStatus.CONFLICT);
+        assertThat(CiOidcExchangeController.mapStatus(new TransitionException(TransitionCode.TRANSITION_INVALID, List.of("a", "b"))))
+                .isEqualTo(HttpStatus.CONFLICT);
+        assertThat(CiOidcExchangeController.mapStatus(new InfrastructureException(InfrastructureCode.INTERNAL_ERROR, List.of())))
+                .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+
+        ResponseEntity<CiErrorResponse> err = controller.ledgerError(new TrustException(TrustCode.CI_OIDC_RATE_LIMITED, List.of()));
+        assertThat(err.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        assertThat(err.getHeaders().getFirst(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store");
+        assertThat(err.getBody().code()).isEqualTo("CI_OIDC_RATE_LIMITED");
+    }
+
+    @Test
+    @DisplayName("CiTestsController handles ingest (manifest & results), inline/file results, inline/file sync, null payloads, disabled ingest, and ticket boundaries")
+    void ciTestsControllerBoundaries() {
+        CiAuthService ciAuth = mock(CiAuthService.class);
+        TestSyncService syncService = mock(TestSyncService.class);
+        TestIngestService ingestService = mock(TestIngestService.class);
+        TestManifestService manifestService = mock(TestManifestService.class);
+        TestIngestTickets ticketIssuer = new TestIngestTickets(FIXED_CLOCK, JsonMapper.builder().build());
+        AttachmentTransferProperties transferProps = new AttachmentTransferProperties("https://mcp.example", false);
+
+        when(ciAuth.authenticateBearer("vdc_ok")).thenReturn(Optional.of(CALLER));
+        when(ciAuth.authenticateBearer(null)).thenReturn(Optional.empty());
+
+        CiTestsController full = new CiTestsController(ciAuth, syncService, providerOf(ingestService),
+                providerOf(manifestService), providerOf(ticketIssuer), providerOf(transferProps), FIXED_CLOCK);
+        CiTestsController noIngest = new CiTestsController(ciAuth, syncService, providerOf(null),
+                providerOf(null), providerOf(null), providerOf(null), FIXED_CLOCK);
+
+        // Unauthenticated rejected
+        assertThatThrownBy(() -> full.ingest(null, null))
+                .isInstanceOf(TrustException.class)
+                .extracting(e -> ((TrustException) e).code()).isEqualTo(TrustCode.CI_CREDENTIAL_INVALID);
+
+        // Null request bodies rejected with ValidationException
+        assertThatThrownBy(() -> full.ingest("Bearer vdc_ok", null)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> full.results("Bearer vdc_ok", null)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> full.sync("Bearer vdc_ok", null)).isInstanceOf(ValidationException.class);
+
+        // Ingest manifest (blank project/opKey/reason default cleanly) with STAGED open ticket + transferUrl
+        Upload openUpload = new Upload("ing_1", 1024L, "a".repeat(64), "TEST_NDJSON", 0L, TestIngestState.STAGED.name(),
+                NOW.plusSeconds(300));
+        TestSyncResult manifestStaged = new TestSyncResult(WriteStatus.COMMITTED, "DEMO", "ms_1", null, "STAGED", null,
+                false, 0, 0, 0, 0, 0, 0, null, 1L, CALLER.authorId().value(), null, openUpload);
+        when(syncService.syncAsCi(eq(CALLER), any())).thenReturn(manifestStaged);
+
+        ResponseEntity<IngestResponse> manifestResp = full.ingest("Bearer vdc_ok",
+                new IngestRequest("   ", "ms_1", null, "manifest", null, null, "TEST_NDJSON", 1024L, "a".repeat(64),
+                        "  ", "  "));
+        assertThat(manifestResp.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(manifestResp.getBody().uploadTicket()).isNotBlank();
+        assertThat(manifestResp.getBody().transferUrl()).isEqualTo("https://mcp.example");
+        assertThat(manifestResp.getBody().chunkBytes()).isEqualTo(AttachmentProperties.CHUNK_BYTES);
+
+        // Ingest results with transferProps=null (open ticket, null transferUrl), plus closed/expired/no-issuer variants
+        CiTestsController openNoTransfer = new CiTestsController(ciAuth, syncService, providerOf(ingestService),
+                providerOf(manifestService), providerOf(ticketIssuer), providerOf(null), FIXED_CLOCK);
+        TestResultsResult resStaged = new TestResultsResult(WriteStatus.COMMITTED, "DEMO", "ms_1", "run_1", "rk",
+                "rev_1", false, 1, 0, 0, 0, 0, 1, 1, 0, 1L, CALLER.authorId().value(), null, "STAGED", openUpload);
+        when(syncService.resultsAsCi(eq(CALLER), any())).thenReturn(resStaged);
+        assertThat(openNoTransfer.ingest("Bearer vdc_ok",
+                new IngestRequest("DEMO", "ms_1", null, "results", "rk", "linux", "TEST_NDJSON", 1024L, "a".repeat(64),
+                        "op-1", "custom reason")).getBody().transferUrl()).isNull();
+
+        // Already parsed / expired / null-stagedUntil / missing ticket issuer -> ticket fields null
+        for (Upload closedUpload : List.of(
+                new Upload("ing_2", 10L, "a".repeat(64), "TEST_NDJSON", 10L, TestIngestState.PARSED.name(), NOW.plusSeconds(60)),
+                new Upload("ing_3", 10L, "a".repeat(64), "TEST_NDJSON", 0L, TestIngestState.STAGED.name(), null),
+                new Upload("ing_4", 10L, "a".repeat(64), "TEST_NDJSON", 0L, TestIngestState.STAGED.name(), NOW.minusSeconds(1)))) {
+            when(syncService.resultsAsCi(eq(CALLER), any())).thenReturn(new TestResultsResult(WriteStatus.COMMITTED,
+                    "DEMO", "ms_1", "run_1", "rk", "rev_1", false, 1, 0, 0, 0, 0, 1, 1, 0, 1L,
+                    CALLER.authorId().value(), null, "STAGED", closedUpload));
+            assertThat(full.ingest("Bearer vdc_ok",
+                    new IngestRequest(null, "ms_1", null, null, "rk", null, "TEST_NDJSON", 10L, "a".repeat(64),
+                            null, null)).getBody().uploadTicket()).isNull();
+        }
+        assertThat(noIngest.ingest("Bearer vdc_ok",
+                new IngestRequest("DEMO", "ms_1", null, null, "rk", null, "TEST_NDJSON", 10L, "a".repeat(64),
+                        null, null)).getBody().uploadTicket()).isNull();
+
+        // results: inline items without ingestId -> syncService.resultsAsCi; with ingestId when ingestService disabled -> TEST_INGEST_OFF
+        ResultsRequest inlineResults = new ResultsRequest("DEMO", "ms_1", null, "rk", "linux", "  ",
+                List.of(new ResultItem("c1", "suite::k1", "PASS", false, 1, 12L, "ok")), "op-2", "r");
+        ResponseEntity<ResultsResponse> inlineRes = full.results("Bearer vdc_ok", inlineResults);
+        assertThat(inlineRes.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(inlineRes.getBody().pass()).isEqualTo(1);
+
+        ResultsRequest stagedResults = new ResultsRequest("DEMO", "ms_1", null, "rk", "linux", "ing_1", null, "op-3", "r");
+        when(ingestService.publishAsCi(eq(CALLER), any())).thenReturn(resStaged);
+        assertThat(full.results("Bearer vdc_ok", stagedResults).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThatThrownBy(() -> noIngest.results("Bearer vdc_ok", stagedResults)).isInstanceOf(ValidationException.class);
+
+        // sync: inline cases + renames without ingestId -> syncService.syncAsCi; with ingestId -> manifestService or TEST_INGEST_OFF
+        SyncRequest inlineSync = new SyncRequest("DEMO", "ms_1", null, "  ", "refs/heads/main",
+                List.of(new CaseItem("k1", "junit", "n1", "T.java", List.of("fast"), false)),
+                List.of(new RenameItem("old::k", "k1")), "op-4", "r");
+        ResponseEntity<SyncResponse> inlineSyncResp = full.sync("Bearer vdc_ok", inlineSync);
+        assertThat(inlineSyncResp.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(inlineSyncResp.getBody().projectId()).isEqualTo("DEMO");
+
+        SyncRequest stagedSync = new SyncRequest("DEMO", "ms_1", null, "ing_1", "refs/heads/main", null, null, "op-5", "r");
+        when(manifestService.syncAsCi(eq(CALLER), any())).thenReturn(manifestStaged);
+        assertThat(full.sync("Bearer vdc_ok", stagedSync).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThatThrownBy(() -> noIngest.sync("Bearer vdc_ok", stagedSync)).isInstanceOf(ValidationException.class);
+
+        // Exception handler formats LedgerException with no-store
+        ResponseEntity<CiErrorResponse> err = full.ledgerError(ValidationException.invalid("x", ValidationReason.REQUIRED));
+        assertThat(err.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(err.getBody().code()).isEqualTo("VALIDATION_FAILED");
+    }
+
+    @Test
+    @DisplayName("CiPruneSchedule invokes pruneBatch and logs when either jtis or exchanges were pruned")
+    void ciPruneScheduleBoundaries() {
+        CiPruneService prune = mock(CiPruneService.class);
+        CiPruneSchedule schedule = new CiPruneSchedule(prune);
+
+        when(prune.pruneBatch(CiPruneService.DEFAULT_BATCH_SIZE))
+                .thenReturn(new PruneCounts(0, 0), new PruneCounts(2, 0), new PruneCounts(0, 3));
+        schedule.pruneExpired();
+        schedule.pruneExpired();
+        schedule.pruneExpired();
+        verify(prune, org.mockito.Mockito.times(3)).pruneBatch(CiPruneService.DEFAULT_BATCH_SIZE);
+    }
+}

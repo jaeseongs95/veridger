@@ -51,7 +51,7 @@ public class OidcJwtVerifier {
     }
 
     /** Minimal unverified header + payload parsed before policy lookup (signature is NEVER trusted until verify()). */
-    record ParsedJwt(String alg, String kid, String signingInput, byte[] signature, Map<?, ?> claims, String raw) {
+    record ParsedJwt(String alg, String kid, String signingInput, String signatureBase64, Map<?, ?> claims, String raw) {
         String issuer() {
             return stringClaim(claims, "iss");
         }
@@ -104,8 +104,9 @@ public class OidcJwtVerifier {
             if (claims == null) {
                 return Optional.empty();
             }
+            String signatureBase64 = Base64.getUrlEncoder().withoutPadding().encodeToString(sigBytes);
             String signingInput = headerPart + "." + payloadPart;
-            return Optional.of(new ParsedJwt(header.alg(), header.kid(), signingInput, sigBytes, claims, trimmed));
+            return Optional.of(new ParsedJwt(header.alg(), header.kid(), signingInput, signatureBase64, claims, trimmed));
         } catch (IllegalArgumentException | InfrastructureException bad) {
             return Optional.empty();
         }
@@ -182,6 +183,7 @@ public class OidcJwtVerifier {
             return false;
         }
         byte[] input = parsed.signingInput().getBytes(StandardCharsets.US_ASCII);
+        byte[] signatureBytes = Base64.getUrlDecoder().decode(parsed.signatureBase64());
         for (OidcKeySource.VerificationKey candidate : keys) {
             if (parsed.kid() != null && !parsed.kid().isBlank() && candidate.kid() != null
                     && !Objects.equals(parsed.kid(), candidate.kid())) {
@@ -191,7 +193,7 @@ public class OidcJwtVerifier {
                     && !Objects.equals(parsed.alg(), candidate.alg())) {
                 continue;
             }
-            if (verifyWithKey(parsed.alg(), candidate.publicKey(), input, parsed.signature())) {
+            if (verifyWithKey(parsed.alg(), candidate.publicKey(), input, signatureBytes)) {
                 return true;
             }
         }
