@@ -12,6 +12,8 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -23,6 +25,8 @@ import java.util.regex.Pattern;
 public final class RealHttp {
 
     private static final Pattern CSRF_FIELD = Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"");
+    private static final HttpClient DEFAULT_CLIENT = newClient(null);
+    private static final ConcurrentMap<InetAddress, HttpClient> BOUND_CLIENTS = new ConcurrentHashMap<>();
     public static final String SESSION_COOKIE = "LEDGER_ADMIN_SESSION";
 
     /** What the server answered. */
@@ -64,9 +68,13 @@ public final class RealHttp {
      */
     public RealHttp(int port, InetAddress from) {
         this.port = port;
+        this.client = from == null ? DEFAULT_CLIENT : BOUND_CLIENTS.computeIfAbsent(from, RealHttp::newClient);
+    }
+
+    private static HttpClient newClient(InetAddress from) {
         HttpClient.Builder builder = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
                 .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(10));
-        this.client = (from == null ? builder : builder.localAddress(from)).build();
+        return (from == null ? builder : builder.localAddress(from)).build();
     }
 
     public int port() {

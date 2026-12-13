@@ -85,11 +85,16 @@ public final class DevToolsBrowser implements AutoCloseable {
         List<String> active = activePort(profile.resolve("DevToolsActivePort"), process);
         int port = Integer.parseInt(active.getFirst().strip());
         HttpClient http = HttpClient.newHttpClient();
-        URI page = pageSocket(http, port);
-        URI browserSocket = URI.create("ws://127.0.0.1:" + port + active.get(1).strip());
-        DevToolsBrowser browser = new DevToolsBrowser(process, http, browserSocket, page, width);
-        browser.prepare(height);
-        return browser;
+        try {
+            URI page = pageSocket(http, port);
+            URI browserSocket = URI.create("ws://127.0.0.1:" + port + active.get(1).strip());
+            DevToolsBrowser browser = new DevToolsBrowser(process, http, browserSocket, page, width);
+            browser.prepare(height);
+            return browser;
+        } catch (Throwable failure) {
+            http.close();
+            throw failure;
+        }
     }
 
     /**
@@ -292,7 +297,11 @@ public final class DevToolsBrowser implements AutoCloseable {
                 browser.sendText(JSON.writeValueAsString(object().put("id", 1).put("method", "Browser.close")), true)
                         .get(CALL.toSeconds(), TimeUnit.SECONDS);
             } finally {
-                process.get(LIFETIME.toSeconds(), TimeUnit.SECONDS);
+                try {
+                    process.get(LIFETIME.toSeconds(), TimeUnit.SECONDS);
+                } finally {
+                    http.close();
+                }
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

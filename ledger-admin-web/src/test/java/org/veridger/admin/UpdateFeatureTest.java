@@ -122,7 +122,13 @@ class UpdateFeatureTest {
                         currentVersion, updateDir.resolve(".schema-updates")));
     }
 
+    private static final RestClient SHARED_REST_CLIENT = buildTestRestClient();
+
     private static RestClient testRestClient() {
+        return SHARED_REST_CLIENT;
+    }
+
+    private static RestClient buildTestRestClient() {
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
                 java.net.http.HttpClient.newBuilder()
                         .version(java.net.http.HttpClient.Version.HTTP_1_1)

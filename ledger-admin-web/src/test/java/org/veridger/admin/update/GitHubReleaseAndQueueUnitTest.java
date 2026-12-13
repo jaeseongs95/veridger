@@ -61,7 +61,13 @@ class GitHubReleaseAndQueueUnitTest {
                         List.of("127.0.0.1", "localhost"), updateDir, Duration.ofSeconds(5), "4.3.0"));
     }
 
+    private static final RestClient SHARED_REST_CLIENT = buildRestClient();
+
     private static RestClient restClient() {
+        return SHARED_REST_CLIENT;
+    }
+
+    private static RestClient buildRestClient() {
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
                 java.net.http.HttpClient.newBuilder()
                         .version(java.net.http.HttpClient.Version.HTTP_1_1)
