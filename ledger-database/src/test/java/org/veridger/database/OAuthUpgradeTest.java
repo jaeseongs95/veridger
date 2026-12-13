@@ -397,8 +397,10 @@ class OAuthUpgradeTest {
 
             long id = 10;
             for (OwnerAction action : OwnerAction.values()) {
-                if (action == OwnerAction.PROJECT_ATTR_DEF) {
-                    continue; // added by V43
+                if (action == OwnerAction.PROJECT_ATTR_DEF || action == OwnerAction.RULE_PUBLISH
+                        || action == OwnerAction.RULE_SET_EDIT || action == OwnerAction.RULE_SET_LINK
+                        || action == OwnerAction.RULE_PROPOSAL_DECIDE || action == OwnerAction.RULE_GATE_OVERRIDE) {
+                    continue; // added by V43 / V50
                 }
                 assertThat(jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) "
                         + "VALUES (:id, :ts, 'passkey:owner', :op, 'after V42')")

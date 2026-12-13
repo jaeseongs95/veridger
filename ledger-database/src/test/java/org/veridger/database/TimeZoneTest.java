@@ -53,7 +53,16 @@ import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.database.repository.TestPlanRepository;
 import org.veridger.database.repository.TestRunRepository;
+import org.veridger.database.repository.WorkRuleAckRepository;
+import org.veridger.database.repository.WorkRuleMutationRepository;
 import org.veridger.database.time.UtcTime;
+import org.veridger.domain.workrule.WorkRuleDraftAction;
+import org.veridger.domain.workrule.WorkRuleLevel;
+import org.veridger.domain.workrule.WorkRulePhase;
+import org.veridger.domain.workrule.WorkRuleProposalState;
+import org.veridger.domain.workrule.WorkRuleRole;
+import org.veridger.domain.workrule.WorkRuleSetKind;
+import org.veridger.domain.workrule.WorkRuleSetState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestPlanState;
 import org.veridger.domain.rule.TestRunSource;
@@ -320,6 +329,13 @@ class TimeZoneTest {
             expected.put("test_ingest.purge_after", I.plusSeconds(43));
             expected.put("test_ingest_file.created_at", I.plusSeconds(44));
             expected.put("test_completion_waiver.waived_at", I.plusSeconds(45));
+            expected.put("work_rule_ver.created_at", I.plusSeconds(46));
+            expected.put("work_rule_rev.published_at", I.plusSeconds(47));
+            expected.put("project_rules_rev.created_at", I.plusSeconds(48));
+            expected.put("work_rule_proposal.proposed_at", I.plusSeconds(49));
+            expected.put("work_rule_proposal.decided_at", I.plusSeconds(50));
+            expected.put("work_rule_ack.acked_at", I.plusSeconds(51));
+            expected.put("work_rule_waiver.waived_at", I.plusSeconds(52));
             assertThat(expected.keySet()).containsExactlyInAnyOrderElementsOf(SchemaCatalogTest.TIMESTAMP_COLUMNS);
             Map<String, LocalDateTime> actual = expected.keySet().stream().collect(Collectors.toMap(
                     column -> column, column -> rawWall(ctx, "SELECT MAX(" + column.substring(column.indexOf('.') + 1)
@@ -471,6 +487,7 @@ class TimeZoneTest {
             return null;
         });
         writeTestTimestamps(ctx, project, criterion.milestoneId());
+        writeWorkRuleTimestamps(ctx, project, issue, historyId);
         ctx.tx(() -> ctx.bean(ReceiptRepository.class).insert(Receipt.reserve(
                 new OperationKey(UUID.randomUUID().toString()), ReceiptOperation.SAVE, Sha256.of("a".repeat(64)),
                 Seed.ALICE, Channel.AUTHOR, I)));
@@ -572,6 +589,38 @@ class TimeZoneTest {
             assertThat(clients.revoke(clientId, I.plusSeconds(19), "passkey:owner")).isTrue();
             tokenPolicy.updatePolicy(3600, 86400, "passkey:owner", I.plusSeconds(30));
             assertThat(tokenPolicy.readPolicy().updatedAt()).isEqualTo(I.plusSeconds(30));
+            return null;
+        });
+    }
+
+    /** Writes every timestamp column of the work-rule tables through their repositories. */
+    private void writeWorkRuleTimestamps(LedgerTestContext ctx, Project project, Issue issue, long historyId) {
+        WorkRuleMutationRepository mut = ctx.bean(WorkRuleMutationRepository.class);
+        WorkRuleAckRepository ack = ctx.bean(WorkRuleAckRepository.class);
+        String code = project.code().value();
+        String ruleId = code + "-R-0001";
+        String propId = code + "-P-0001";
+        String sha = "a".repeat(64);
+        ctx.tx(() -> {
+            mut.insertNamespace(code, WorkRuleSetKind.PROJECT);
+            mut.insertSet(code, WorkRuleSetKind.PROJECT, project.id().value(), code, false);
+            mut.insertHead(project.id().value(), 0, null);
+            mut.insertRule(ruleId, code, 1, WorkRuleSetState.ACTIVE);
+            mut.insertRuleVer(ruleId, 1, WorkRuleLevel.MUST, WorkRuleRole.ALL, "PROCESS", null, null, null, 1,
+                    List.of(WorkRulePhase.GENERAL), "Rule", "Body", "token:owner", I.plusSeconds(46));
+            mut.insertSetRev(code, 1, sha, "token:owner", I.plusSeconds(47), "initial publish", false);
+            mut.insertSetRevItem(code, 1, ruleId, 1);
+            mut.insertProjectRev(project.id().value(), 1, sha, I.plusSeconds(48));
+            mut.insertProjectRevSet(project.id().value(), 1, 0, code, 1, sha);
+            mut.updateHead(project.id().value(), 1, sha);
+            mut.insertProposal(propId, project.id().value(), code, WorkRuleDraftAction.ADD, null, null,
+                    WorkRuleLevel.SHOULD, WorkRuleRole.ALL, "PROCESS", null, null, null, "Prop", "Body",
+                    List.of(WorkRulePhase.GENERAL), "propose reason", Seed.ALICE.value(), I.plusSeconds(49));
+            mut.decideProposal(propId, WorkRuleProposalState.REJECTED, "token:owner", I.plusSeconds(50),
+                    "reject reason", 0);
+            ack.insertAckIfAbsent(project.id().value(), Seed.ALICE.value(), 1, sha, I.plusSeconds(51));
+            ack.insertWaiver(historyId, project.id().value(), DeliverableTarget.ISSUE, issue.id().value(),
+                    "RESOLVED", 1, ruleId + "@v1", "waived reason", Seed.ALICE.value(), I.plusSeconds(52));
             return null;
         });
     }

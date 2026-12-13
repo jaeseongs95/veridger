@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.veridger.domain.rule.AttributeFormat;
+import org.veridger.domain.workrule.RulesEnforce;
 
 /**
  * The attributes of one project as they are in effect: the stored values of each definition, or its default value when the
@@ -62,6 +63,14 @@ public record ProjectAttributes(String projectId, List<ProjectAttrDef> definitio
     /** Whether the test gate holds completions and milestone closes: test cases are on and {@code test_gate} is on. */
     public boolean testGate() {
         return testsEnabled() && flag(ProjectAttrDef.TEST_GATE);
+    }
+
+    /**
+     * The project's work-rule enforcement mode ({@code NONE}, {@code ACK}, {@code CHECK}). Fails closed with
+     * {@code VALIDATION_FAILED} if a stored value lies outside that closed set.
+     */
+    public RulesEnforce rulesEnforce() {
+        return value(ProjectAttrDef.RULES_ENFORCE).map(RulesEnforce::parseStored).orElse(RulesEnforce.NONE);
     }
 
     /** The main code of a code attribute, when it has one. */

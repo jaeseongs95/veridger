@@ -69,5 +69,15 @@ public enum OwnerAction {
      * The owner added or changed the definition of a project attribute ({@code project_attr_def}); the subject is the attribute
      * name, the detail what changed. A change of the values of a project is {@link #PROJECT_EDITED}.
      */
-    PROJECT_ATTR_DEF
+    PROJECT_ATTR_DEF,
+    /** The owner published a work rule set revision. */
+    RULE_PUBLISH,
+    /** The owner created, renamed, retired, edited drafts of, or reverted a work rule set. */
+    RULE_SET_EDIT,
+    /** The owner linked, unlinked, reordered, or toggled all-projects on a shared work rule set. */
+    RULE_SET_LINK,
+    /** The owner accepted or rejected a work rule proposal. */
+    RULE_PROPOSAL_DECIDE,
+    /** The owner completed an issue or task in a CHECK project while required rules were unchecked. */
+    RULE_GATE_OVERRIDE
 }

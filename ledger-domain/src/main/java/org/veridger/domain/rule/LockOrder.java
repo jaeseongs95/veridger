@@ -5,19 +5,24 @@ package org.veridger.domain.rule;
 import java.util.Comparator;
 import java.util.function.Function;
 import org.veridger.domain.value.ProjectId;
+import org.veridger.domain.workrule.WorkRuleSetCode;
 
 /**
- * The one order in which the rows of a project and of a session grant are locked. Two transactions that lock the same rows in
- * different orders can wait for each other, so every path that locks them sorts in Java with the comparators of this class and
- * locks in the sorted order: the write gate, the batch, the project moves, the correction and the revocation of grants. No path
- * relies on an {@code ORDER BY}, because the order of a database depends on its collation (en_US.UTF-8 puts {@code alpha}
- * before {@code Zeta}, the order of {@code String} puts it after).
+ * The one order in which rows are locked across transactions:
  *
- * <p>After the grants, a write of an issue relation holds the code of its relation kind ({@code CommonCodeRepository.holdDirection}:
- * the owner's change of a direction waits for it), and a batch holds the codes of all its relation kinds before the first
- * write, sorted by the characters of the code (Phase 1.6 of {@code BatchLockPlanner}).
+ * <ol>
+ *   <li>{@code project} rows by {@link #PROJECT}</li>
+ *   <li>Work-rule locks: {@code work_rule_lock} sentinel -> {@code work_rule_set} rows by {@link #SET_CODE} ->
+ *       {@code project_rules_head} rows by {@link #PROJECT} (no path that holds any of these pins a {@code project}
+ *       afterward; write gates and {@code ledger_rules_ack} read {@code project_rules_head} without locking it)</li>
+ *   <li>Entity rows ({@code issue -> spec -> task -> milestone_criterion}, and {@code work_rule_proposal})</li>
+ *   <li>{@code session_grant} rows by {@link #grant}</li>
+ *   <li>{@code common_code} direction locks by code text</li>
+ *   <li>Counters ({@code Counter})</li>
+ * </ol>
  *
- * <p>The order of the numbers, which the same transactions take last, is documented at {@code Counter}.
+ * <p>No path relies on a database {@code ORDER BY} for lock ordering, because database collation may differ from Java
+ * byte order.
  */
 public final class LockOrder {
 
@@ -26,6 +31,9 @@ public final class LockOrder {
      * is the order of the bytes: {@code Zeta} before {@code _x} before {@code a-b} before {@code alpha}.
      */
     public static final Comparator<ProjectId> PROJECT = Comparator.comparing(ProjectId::value);
+
+    /** Work rule set codes in ASCII byte order ({@code [A-Z][A-Z0-9_]{0,31}}). */
+    public static final Comparator<WorkRuleSetCode> SET_CODE = Comparator.comparing(WorkRuleSetCode::value);
 
     /** Scopes by their stored names, independent of enum declaration order. */
     public static final Comparator<Scope> SCOPE = Comparator.comparing(Scope::name);

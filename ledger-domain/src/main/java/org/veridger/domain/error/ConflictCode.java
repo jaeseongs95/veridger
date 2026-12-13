@@ -46,7 +46,17 @@ public enum ConflictCode implements ErrorCode {
      * {@code artifact_chunk} is off: the owner of the server has not set {@code ledger.attachments.transfer.mcp-chunks}, so no file
      * bytes are taken through the MCP tool and nothing is stored. The files go with {@code ledger-cli attachments-upload} over HTTP.
      */
-    ARTIFACT_MCP_CHUNK_DISABLED;
+    ARTIFACT_MCP_CHUNK_DISABLED,
+    /**
+     * {@code ledger_rules_ack} sent a revision number or SHA-256 that does not match the project's current head
+     * revision. Arguments: project id, current revision, current SHA-256 (or {@code -}).
+     */
+    RULES_REV_MISMATCH,
+    /**
+     * Publishing, linking, or applying a work rule set globally would exceed the active rule count limit (200 per set)
+     * or the effective ruleset canonical byte limit (65,536 bytes). Arguments: limit description.
+     */
+    RULES_LIMIT;
 
     @Override
     public ErrorCategory category() {

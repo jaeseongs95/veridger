@@ -54,7 +54,11 @@ class SchemaCatalogTest {
             "oauth_signing_key", "oauth_client", "oauth_auth_code", "oauth_token_family", "oauth_refresh_token", "oauth_token_policy",
             "verification", "verification_target", "verification_item", "verification_evidence", "verification_retraction",
             "verification_waiver", "criterion_version_link", "project_attr_def", "project_attr",
-            "test_case", "test_plan_rev", "test_plan_decision", "test_plan_head", "test_plan_member", "test_plan_diff", "test_case_alias", "test_selector", "test_scope_member", "test_run", "test_run_shard", "test_result", "test_case_state", "test_ms_summary", "test_case_waiver", "test_ingest", "test_ingest_file", "test_completion_waiver");
+            "test_case", "test_plan_rev", "test_plan_decision", "test_plan_head", "test_plan_member", "test_plan_diff", "test_case_alias", "test_selector", "test_scope_member", "test_run", "test_run_shard", "test_result", "test_case_state", "test_ms_summary", "test_case_waiver", "test_ingest", "test_ingest_file", "test_completion_waiver",
+            "work_rule_lock", "code_namespace", "work_rule_set", "work_rule_set_project", "work_rule",
+            "work_rule_ver", "work_rule_ver_phase", "work_rule_rev", "work_rule_rev_item",
+            "project_rules_head", "project_rules_rev", "project_rules_rev_set", "work_rule_proposal",
+            "work_rule_draft", "work_rule_ack", "work_rule_waiver", "issue_rule_link");
 
     /** The timestamp columns of the schema, exactly as the catalogue lists them (SCH-018). */
     static final Set<String> TIMESTAMP_COLUMNS = Set.of("issue.created_at", "issue.updated_at", "spec.created_at",
@@ -83,7 +87,10 @@ class SchemaCatalogTest {
             "oauth_token_family.revoked_at", "oauth_refresh_token.issued_at", "oauth_refresh_token.rotated_at", "oauth_token_policy.updated_at",
             "verification.performed_at", "verification.recorded_at", "verification_retraction.retracted_at",
             "verification_waiver.waived_at", "criterion_version_link.restored_at",
-            "test_case.created_at", "test_plan_rev.created_at", "test_plan_decision.decided_at", "test_selector.created_at", "test_run.created_at", "test_run.published_at", "test_run_shard.created_at", "test_case_state.result_at", "test_case_waiver.requested_at", "test_case_waiver.decided_at", "test_ingest.created_at", "test_ingest.purge_after", "test_ingest_file.created_at", "test_completion_waiver.waived_at");
+            "test_case.created_at", "test_plan_rev.created_at", "test_plan_decision.decided_at", "test_selector.created_at", "test_run.created_at", "test_run.published_at", "test_run_shard.created_at", "test_case_state.result_at", "test_case_waiver.requested_at", "test_case_waiver.decided_at", "test_ingest.created_at", "test_ingest.purge_after", "test_ingest_file.created_at", "test_completion_waiver.waived_at",
+            "work_rule_ver.created_at", "work_rule_rev.published_at", "project_rules_rev.created_at",
+            "work_rule_proposal.proposed_at", "work_rule_proposal.decided_at", "work_rule_ack.acked_at",
+            "work_rule_waiver.waived_at");
 
     private LedgerTestContext ctx;
     private JdbcClient jdbc;
@@ -345,7 +352,8 @@ class SchemaCatalogTest {
         assertThat(jdbc.sql("SELECT COUNT(*) FROM common_code WHERE code_group = 'ISSUE_CATEGORY'")
                 .query(Integer.class).single()).isZero();
         assertThat(jdbc.sql("SELECT DISTINCT code_group FROM common_code").query(String.class).list())
-                .containsExactlyInAnyOrder("ISSUE_SEVERITY", "DELIVERABLE_KIND", "RELATION_KIND", "PROJECT_KIND");
+                .containsExactlyInAnyOrder("ISSUE_SEVERITY", "DELIVERABLE_KIND", "RELATION_KIND", "PROJECT_KIND",
+                        "WORK_RULE_KIND", "RULES_ENFORCEMENT");
         assertThat(jdbc.sql("SELECT code FROM common_code WHERE code_group = 'PROJECT_KIND' AND atrb01 = 'Y'")
                 .query(String.class).list()).containsExactly("software");
     }

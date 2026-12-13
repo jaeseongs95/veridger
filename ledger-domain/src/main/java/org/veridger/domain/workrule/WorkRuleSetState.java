@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.domain.workrule;
+
+import org.veridger.domain.value.Token;
+
+/** Lifecycle state of a work rule set. */
+public enum WorkRuleSetState implements Token {
+    ACTIVE,
+    RETIRED;
+
+    @Override
+    public String token() {
+        return name();
+    }
+}

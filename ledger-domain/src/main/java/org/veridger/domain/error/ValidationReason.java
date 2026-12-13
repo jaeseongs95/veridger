@@ -179,7 +179,35 @@ public enum ValidationReason {
     /** Uploaded test files are kept with the attachments, and attachments are not enabled on this server. */
     TEST_INGEST_OFF,
     /** {0} = the state of the uploaded file or its run: it cannot take this step in that state. */
-    TEST_INGEST_STATE;
+    TEST_INGEST_STATE,
+    /** Not of the form {@code <SET_CODE>-R-<number of 4 or more digits>}. */
+    WORK_RULE_ID_FORMAT,
+    /** Not of the form {@code <SET_CODE>-P-<number of 4 or more digits>}. */
+    WORK_RULE_PROPOSAL_ID_FORMAT,
+    /** {0} = code group: codes in this closed system group cannot be added or deactivated. */
+    CLOSED_CODE_GROUP,
+    /** {0} = code: this code name is reserved as a structural link token and cannot be used in RELATION_KIND. */
+    RESERVED_LINK_TOKEN,
+    /** Enabling {@code rules_enforce=CHECK} requires {@code verification_required=Y}, and disabling it requires leaving CHECK. */
+    RULES_CHECK_NEEDS_VERIFICATION,
+    /** {0} = rule id: the rule is not applicable to the project. */
+    WORK_RULE_NOT_APPLICABLE,
+    /** {0} = set code: the rule set is not applicable to the project. */
+    WORK_RULE_SET_NOT_APPLICABLE,
+    /** {0} = rule id: the target rule does not belong to the target set. */
+    WORK_RULE_WRONG_SET,
+    /** {0} = rule id: overrides must target an existing published rule in a different set without forming a cycle. */
+    WORK_RULE_OVERRIDE_INVALID,
+    /** {0} = reason: the set operation is disallowed for this set kind or state. */
+    WORK_RULE_SET_CONSTRAINT,
+    /** {0} = proposal id: the proposal is no longer PENDING. */
+    WORK_RULE_PROPOSAL_DECIDED,
+    /** {0} = adr id: the referenced ADR does not exist (or does not belong to the project for a PROJECT set). */
+    WORK_RULE_ADR_INVALID,
+    /** Markdown format cannot be combined with phase, role, since_rev, or fields. */
+    WORK_RULES_MARKDOWN_CONFLICT,
+    /** {0} = rule id: an NA verification item that names a rule requires a non-blank actual reason. */
+    WORK_RULE_NA_REASON_REQUIRED;
 
     private static final String PREFIX = "reason.";
 
