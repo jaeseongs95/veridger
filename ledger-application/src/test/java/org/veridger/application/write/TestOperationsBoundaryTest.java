@@ -554,7 +554,24 @@ class TestOperationsBoundaryTest {
                 Collections.singletonList(null), null, "r"))).isInstanceOf(ValidationException.class);
         assertThatThrownBy(() -> syncOp.prepare(new TestSyncCommand("op", "P1", "M1", null, oneCase,
                 List.of(new RenameInput("old", "pkg.A.t1()"), new RenameInput("old", "pkg.A.t1()")), null, "r")))
-                .isInstanceOf(ValidationException.class);
+                .isInstanceOfSatisfying(ValidationException.class, e -> {
+                    assertThat(e.issues().getFirst().path()).isEqualTo("renames[1].from");
+                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.LISTED_TWICE);
+                });
+        assertThatThrownBy(() -> syncOp.prepare(new TestSyncCommand("op", "P1", "M1", null, oneCase,
+                List.of(new RenameInput("old1", "pkg.A.t1()"), new RenameInput("old2", "pkg.A.t1()")), null, "r")))
+                .isInstanceOfSatisfying(ValidationException.class, e -> {
+                    assertThat(e.issues().getFirst().path()).isEqualTo("renames[1].to");
+                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.LISTED_TWICE);
+                });
+        List<CaseInput> nfcCase = List.of(new CaseInput("pkg.caf\u00e9()", null, null, null, List.of(), false));
+        assertThatThrownBy(() -> syncOp.prepare(new TestSyncCommand("op", "P1", "M1", null, nfcCase,
+                List.of(new RenameInput("old1", "pkg.caf\u00e9()"), new RenameInput("old2", "pkg.cafe\u0301()")),
+                null, "r")))
+                .isInstanceOfSatisfying(ValidationException.class, e -> {
+                    assertThat(e.issues().getFirst().path()).isEqualTo("renames[1].to");
+                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.LISTED_TWICE);
+                });
         assertThatThrownBy(() -> syncOp.prepare(new TestSyncCommand("op", "P1", "M1", null,
                 List.of(new CaseInput("pkg.A.t1()", null, null, null, List.of("a,b"), false)), null, null, "r")))
                 .isInstanceOf(ValidationException.class);

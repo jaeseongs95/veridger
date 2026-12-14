@@ -526,6 +526,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         cases.forEach(m -> keys.add(m.key().value()));
         List<Rename> out = new ArrayList<>(input.size());
         Set<String> from = new HashSet<>();
+        Set<String> to = new HashSet<>();
         for (int i = 0; i < input.size(); i++) {
             TestSyncCommand.RenameInput r = input.get(i);
             String path = "renames[" + i + "]";
@@ -539,6 +540,9 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             }
             if (!from.add(old.value())) {
                 throw ValidationException.invalid(path + ".from", ValidationReason.LISTED_TWICE, old.value());
+            }
+            if (!to.add(now.value())) {
+                throw ValidationException.invalid(path + ".to", ValidationReason.LISTED_TWICE, now.value());
             }
             out.add(new Rename(old, now));
         }

@@ -3,6 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -38,6 +39,7 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.TestStanding;
@@ -415,5 +417,30 @@ class TestScopeReviewTest {
                 "commit rename-already-disabled", Scenario.REASON));
         assertThat(stillDisabled.state()).isEqualTo("PUBLISHED");
         assertThat(stillDisabled.heldReason()).isNull();
+    }
+
+    @Test
+    @DisplayName("Many-to-one renames sharing the same target key are rejected with VALIDATION_FAILED (LISTED_TWICE) before database write")
+    void duplicateRenameTargetIsRejectedWithValidationFailed(Scenario s) {
+        enable(s);
+        TestSyncResult first = sync(s, keys(10));
+        assertThat(first.state()).isEqualTo("PUBLISHED");
+
+        List<CaseInput> mergedManifest = new ArrayList<>(keys(8));
+        mergedManifest.add(new CaseInput("suite::merged", "junit", null, null, null, false));
+        assertThatThrownBy(() -> s.bean(TestSyncService.class).sync(Scenario.AUTHOR, new TestSyncCommand(
+                UUID.randomUUID().toString(), s.projectId(), null, MILESTONE,
+                mergedManifest,
+                List.of(new RenameInput("suite::case9", "suite::merged"),
+                        new RenameInput("suite::case10", "suite::merged")),
+                "commit duplicate-to", Scenario.REASON)))
+                .isInstanceOfSatisfying(ValidationException.class, e -> {
+                    assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED);
+                    assertThat(e.issues().getFirst().path()).isEqualTo("renames[1].to");
+                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.LISTED_TWICE);
+                });
+
+        // Plan head remains unchanged at the original 10-case revision
+        assertThat(view(s, "revision", null).tally().members()).isEqualTo(10);
     }
 }
