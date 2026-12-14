@@ -4,10 +4,13 @@ package org.veridger.application.admin;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.read.CatalogService;
+import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.domain.rule.CodeAttributeSlot;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
@@ -28,11 +31,14 @@ public class CodeScreens {
     private final ChoiceLists choices;
     private final CommonCodeService codes;
     private final JsonMapper json;
+    private final ProjectAttrRepository projectAttrs;
 
-    public CodeScreens(ChoiceLists choices, CommonCodeService codes, JsonMapper json) {
+    public CodeScreens(ChoiceLists choices, CommonCodeService codes, JsonMapper json,
+            ProjectAttrRepository projectAttrs) {
         this.choices = choices;
         this.codes = codes;
         this.json = json;
+        this.projectAttrs = projectAttrs;
     }
 
     /** The page: every code and the groups, states and directions the form offers. */
@@ -49,8 +55,17 @@ public class CodeScreens {
      */
     public void set(CodeCommand command, boolean confirmReactivation, OwnerIdentity actor, Object input,
             FailurePage<PageModel> failure) {
+        set(command, confirmReactivation, false, actor, input, failure);
+    }
+
+    /**
+     * Adds or changes one code as the owner, requiring {@code confirmImpact} when changing a declared operational
+     * attribute slot of an existing code.
+     */
+    public void set(CodeCommand command, boolean confirmReactivation, boolean confirmImpact, OwnerIdentity actor,
+            Object input, FailurePage<PageModel> failure) {
         failure.show(() -> PageModel.of(model(input)));
-        codes.set(command, confirmReactivation, actor);
+        codes.set(command, confirmReactivation, confirmImpact, actor);
     }
 
     /**
@@ -85,6 +100,21 @@ public class CodeScreens {
         model.put("states", CodeState.values());
         model.put("directions", CodeDirection.values());
         model.put("attributeSlots", slotFields());
+        Map<String, Long> affectedProjects = new LinkedHashMap<>();
+        Set<String> operationalGroups = new LinkedHashSet<>();
+        Map<String, List<String>> operationalSlots = new LinkedHashMap<>();
+        for (CodeGroup group : CodeGroup.values()) {
+            if (!group.attributeSlots().isEmpty()) {
+                operationalGroups.add(group.token());
+                operationalSlots.put(group.token(), group.attributeSlots().stream()
+                        .map(CodeAttributeSlot::column).toList());
+                Map<String, Long> counts = projectAttrs.countProjectsByCodeInGroup(group);
+                counts.forEach((code, count) -> affectedProjects.put(group.token() + "/" + code, count));
+            }
+        }
+        model.put("codeAffectedProjects", affectedProjects);
+        model.put("operationalGroups", operationalGroups);
+        model.put("operationalSlotsJson", json.writeValueAsString(operationalSlots));
         if (form != null) {
             model.put("codeForm", form);
         }

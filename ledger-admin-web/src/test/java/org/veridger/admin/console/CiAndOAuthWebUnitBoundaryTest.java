@@ -66,13 +66,15 @@ class CiAndOAuthWebUnitBoundaryTest {
         when(screens.issueToken(eq("DEMO"), any(), eq("https://mcp.example/mcp"), eq(ACTOR), any())).thenReturn(created);
         RedirectAttributesModelMap issueFlash = new RedirectAttributesModelMap();
         assertThat(controller.issueToken("DEMO", new IssueTokenForm("nightly", "", "30"), ACTOR, VERIFIED,
-                new MockHttpServletRequest(), issueFlash)).isEqualTo("redirect:/projects/DEMO/ci");
+                new MockHttpServletRequest(), issueFlash)).isEqualTo("redirect:/projects/{id}/ci");
+        assertThat(issueFlash.getAttribute("id")).isEqualTo("DEMO");
         assertThat(issueFlash.getFlashAttributes().get("flashKey")).isEqualTo("flash.ciTokenIssued");
 
         // POST revokeToken
         RedirectAttributesModelMap revokeFlash = new RedirectAttributesModelMap();
         assertThat(controller.revokeToken("DEMO", new RevokeTokenForm("ct_1"), ACTOR, VERIFIED,
-                new MockHttpServletRequest(), revokeFlash)).isEqualTo("redirect:/projects/DEMO/ci");
+                new MockHttpServletRequest(), revokeFlash)).isEqualTo("redirect:/projects/{id}/ci");
+        assertThat(revokeFlash.getAttribute("id")).isEqualTo("DEMO");
         assertThat(revokeFlash.getFlashAttributes().get("flashKey")).isEqualTo("flash.ciTokenRevoked");
         verify(screens).revokeToken(eq("DEMO"), eq("ct_1"), eq("https://mcp.example/mcp"), eq(ACTOR), any());
 
@@ -80,13 +82,15 @@ class CiAndOAuthWebUnitBoundaryTest {
         RedirectAttributesModelMap saveFlash = new RedirectAttributesModelMap();
         assertThat(controller.saveTrustPolicy("DEMO", new TrustPolicyForm("", "", "Main", "https://idp.example",
                 "veridger:demo", "repo:acme/*", "", false, false, null, null, "ACTIVE"), ACTOR, VERIFIED,
-                new MockHttpServletRequest(), saveFlash)).isEqualTo("redirect:/projects/DEMO/ci");
+                new MockHttpServletRequest(), saveFlash)).isEqualTo("redirect:/projects/{id}/ci");
+        assertThat(saveFlash.getAttribute("id")).isEqualTo("DEMO");
         assertThat(saveFlash.getFlashAttributes().get("flashKey")).isEqualTo("flash.ciTrustSaved");
 
         // POST setTrustPolicyState
         RedirectAttributesModelMap stateFlash = new RedirectAttributesModelMap();
         assertThat(controller.setTrustPolicyState("DEMO", new TrustStateForm("tp_1", "PAUSED", "1"), ACTOR, VERIFIED,
-                new MockHttpServletRequest(), stateFlash)).isEqualTo("redirect:/projects/DEMO/ci");
+                new MockHttpServletRequest(), stateFlash)).isEqualTo("redirect:/projects/{id}/ci");
+        assertThat(stateFlash.getAttribute("id")).isEqualTo("DEMO");
         assertThat(stateFlash.getFlashAttributes().get("flashKey")).isEqualTo("flash.ciTrustUpdated");
         verify(screens).setTrustPolicyState(eq("DEMO"), eq("tp_1"), eq("PAUSED"), eq("1"),
                 eq("https://mcp.example/mcp"), eq(ACTOR), eq(VERIFIED), any());

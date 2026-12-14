@@ -7,7 +7,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
+import java.sql.Timestamp;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
@@ -22,6 +26,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilters;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.admin.support.AdminTestInfrastructure;
@@ -33,17 +38,44 @@ import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.admin.ProjectAttributeService.DefinitionCommand;
+import org.veridger.application.ci.CiTokenService;
+import org.veridger.application.ci.CiTokenService.IssueCommand;
+import org.veridger.application.ci.OidcTrustService;
+import org.veridger.application.ci.OidcTrustService.SavePolicyCommand;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
+import org.veridger.application.workrule.WorkRuleDraftService;
+import org.veridger.application.workrule.WorkRuleModels.DraftInput;
+import org.veridger.application.workrule.WorkRuleModels.RuleSetView;
+import org.veridger.application.workrule.WorkRuleModels.RulesSnapshot;
+import org.veridger.application.workrule.WorkRulePublishService;
+import org.veridger.application.workrule.WorkRuleReadService;
+import org.veridger.application.workrule.WorkRuleSetService;
 import org.veridger.application.write.AdrSaveCommand;
 import org.veridger.application.write.AdrService;
+import org.veridger.application.write.LinkCommand;
+import org.veridger.application.write.LinkService;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.RecordVerificationCommand;
 import org.veridger.application.write.RecordVerificationCommand.ItemInput;
 import org.veridger.application.write.RecordVerificationCommand.TargetInput;
 import org.veridger.application.write.RecordVerificationService;
+import org.veridger.application.write.RuleProposeCommand;
+import org.veridger.application.write.RulesAckCommand;
+import org.veridger.application.write.TestResultsCommand;
+import org.veridger.application.write.TestResultsCommand.ResultInput;
+import org.veridger.application.write.TestSyncCommand;
+import org.veridger.application.write.TestSyncCommand.CaseInput;
+import org.veridger.application.write.TestSyncService;
+import org.veridger.application.write.WorkRuleWriteService;
+import org.veridger.application.write.WriteResult.TestSyncResult;
+import org.veridger.domain.model.OidcClaimRule;
+import org.veridger.domain.model.ProjectAttrInput;
+import org.veridger.domain.rule.OidcClaimMatch;
+import org.veridger.domain.rule.OidcTrustState;
+import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.testing.TestOwners;
 import org.veridger.testing.database.TestDatabaseScanFilter;
 import org.veridger.testing.database.TestDriverRegistration;
@@ -109,10 +141,14 @@ class ResponsiveViewportMatrixScriptTest {
                     + " > innerWidth=" + vw + (culprit ? " culprit=" + culprit + " right=" + Math.round(maxRight) : ""));
               }
 
-              // Non-matrix .table-wrap must never scroll horizontally
+              // Non-matrix .table-wrap must never scroll horizontally and must use adaptive-table (or session-table)
               for (const wrap of document.querySelectorAll(".table-wrap:not(.table-wrap--matrix)")) {
                 const style = getComputedStyle(wrap);
                 if (style.display === "none" || style.visibility === "hidden") continue;
+                const tbl = wrap.querySelector(":scope > table");
+                if (tbl && !tbl.classList.contains("adaptive-table") && !tbl.classList.contains("session-table")) {
+                  problems.push("non-adaptive-table: " + (tbl.className || "(no class)"));
+                }
                 if (wrap.clientWidth > 0 && wrap.scrollWidth > wrap.clientWidth + 1) {
                   problems.push("table-wrap-scroll: scrollWidth=" + wrap.scrollWidth + " > clientWidth=" + wrap.clientWidth);
                 }
@@ -249,6 +285,39 @@ class ResponsiveViewportMatrixScriptTest {
     @Autowired
     private ProjectAttributeService attributes;
 
+    @Autowired
+    private TestSyncService testSync;
+
+    @Autowired
+    private CiTokenService ciTokens;
+
+    @Autowired
+    private OidcTrustService oidcTrusts;
+
+    @Autowired
+    private WorkRuleReadService workRulesRead;
+
+    @Autowired
+    private WorkRuleDraftService workRuleDrafts;
+
+    @Autowired
+    private WorkRulePublishService workRulePublish;
+
+    @Autowired
+    private WorkRuleSetService workRuleSets;
+
+    @Autowired
+    private WorkRuleWriteService workRuleWrites;
+
+    @Autowired
+    private LinkService links;
+
+    @Autowired
+    private JdbcClient jdbc;
+
+    @Autowired
+    private Clock clock;
+
     @Test
     @DisplayName("all admin screens pass the nine-viewport responsive, accessibility, zoom, and interaction checks")
     void allScreensPassNineViewportMatrixAndInteractions(@TempDir Path work) throws Exception {
@@ -295,11 +364,28 @@ class ResponsiveViewportMatrixScriptTest {
             screens.put("history", "/history?project=" + data.project().project());
             screens.put("projects", "/projects");
             screens.put("project-attributes", "/project-attributes?project=" + data.project().project());
+            screens.put("project-ci", "/projects/" + encode(data.project().project()) + "/ci");
             screens.put("codes", "/codes");
             screens.put("grants", "/grants");
             screens.put("grants-detail", "/grants?author=" + encode(Seeds.AUTHOR));
             screens.put("oauth", "/oauth");
+            screens.put("oauth-keys", "/oauth?tab=keys");
+            screens.put("oauth-ci", "/oauth?tab=ci");
+            screens.put("oauth-audit", "/oauth?tab=audit");
             screens.put("oauth-consent", data.consentPath());
+            screens.put("tests", "/tests?project=" + data.project().project());
+            screens.put("tests-plans", "/tests/plans?project=" + data.project().project()
+                    + "&milestoneId=" + encode(data.milestoneId()));
+            screens.put("tests-revision", "/tests/revisions/" + encode(data.heldTestRevId()));
+            screens.put("tests-runs", "/tests/runs?project=" + data.project().project());
+            screens.put("project-rules", "/projects/" + encode(data.project().project()) + "/rules?tab=rules");
+            screens.put("project-rules-publish", "/projects/" + encode(data.project().project()) + "/rules?tab=publish");
+            screens.put("project-rules-revisions", "/projects/" + encode(data.project().project()) + "/rules?tab=revisions");
+            screens.put("project-rules-proposals", "/projects/" + encode(data.project().project()) + "/rules?tab=proposals");
+            screens.put("project-rules-acks", "/projects/" + encode(data.project().project()) + "/rules?tab=acknowledgements");
+            screens.put("project-rules-violations", "/projects/" + encode(data.project().project()) + "/rules?tab=violations");
+            screens.put("rule-sets", "/rule-sets");
+            screens.put("rule-set-revisions", "/rule-sets/" + encode(data.sharedRuleSetCode()) + "?tab=revisions");
             screens.put("attachments", "/attachments");
             screens.put("driver", "/driver");
             screens.put("passkeys", "/passkeys");
@@ -316,6 +402,9 @@ class ResponsiveViewportMatrixScriptTest {
                 auditPageAcrossViewports(browser, base, screen.getValue(), isDetail, isOverview, failures);
             }
             assertThat(failures).as("9-viewport matrix layout/touch/input audit").isEmpty();
+
+            // 2b. Verify live DOM invariants on /oauth (Step-Up), /projects (EN attributes), and /codes (impact confirm)
+            verifyLiveDomControlsOnOAuthProjectsAndCodes(browser, base);
 
             // 3. Drawer boundary (1199px drawer vs 1200px fixed rail) + inert + scroll-lock + focus restore + IME Escape
             verifyDrawerBoundary(browser, base, data.project().project());
@@ -606,14 +695,104 @@ class ResponsiveViewportMatrixScriptTest {
         browser.setColorScheme("light");
     }
 
+    private void verifyLiveDomControlsOnOAuthProjectsAndCodes(DevToolsBrowser browser, String base) {
+        browser.setViewport(1280, 800, false);
+        browser.open(base + "/oauth");
+        JsonNode oauthResult = browser.evaluate("""
+                (() => {
+                  const heading = document.getElementById("reauth-heading");
+                  return {
+                    hasHeading: Boolean(heading),
+                    visible: Boolean(heading && heading.getBoundingClientRect().height > 0),
+                    hasTokenForm: Boolean(document.querySelector('form[action="/reauth/token"]'))
+                  };
+                })()""");
+        assertThat(oauthResult.path("hasHeading").asBoolean()).as("default /oauth renders #reauth-heading").isTrue();
+        assertThat(oauthResult.path("visible").asBoolean()).as("default /oauth #reauth-heading is visible").isTrue();
+        assertThat(oauthResult.path("hasTokenForm").asBoolean()).as("default /oauth includes token reauth form").isTrue();
+
+        browser.open(base + "/projects");
+        JsonNode projResult = browser.evaluate("""
+                (() => {
+                  const openBtn = document.querySelector('[data-modal-open="modal-project-add"]');
+                  openBtn.click();
+                  const modal = document.getElementById("modal-project-add");
+                  const text = modal ? modal.textContent : "";
+                  const closeBtn = modal ? modal.querySelector('[data-modal-close]') : null;
+                  if (closeBtn) closeBtn.click();
+                  return {
+                    hasKind: text.includes("Kind"),
+                    hasSoftware: text.includes("Software"),
+                    hasKoreanLeak: text.includes("구분") || text.includes("소프트웨어") || text.includes("테스트 케이스")
+                  };
+                })()""");
+        assertThat(projResult.path("hasKind").asBoolean()).as("English /projects modal renders Kind").isTrue();
+        assertThat(projResult.path("hasSoftware").asBoolean()).as("English /projects modal renders Software").isTrue();
+        assertThat(projResult.path("hasKoreanLeak").asBoolean()).as("English /projects modal has zero Korean attribute leak")
+                .isFalse();
+
+        browser.open(base + "/codes");
+        JsonNode codesResult = browser.evaluate("""
+                (() => {
+                  const btn = document.querySelector('button[data-code-action="edit"][data-group="PROJECT_KIND"][data-code="software"]');
+                  btn.click();
+                  const notice = document.getElementById("code-affected-notice");
+                  const impactField = document.getElementById("impact-confirm-field");
+                  const impactSummary = document.getElementById("impact-confirm-summary");
+                  const confirmBox = document.getElementById("confirmImpact");
+                  const atrb1 = document.getElementById("atrb-1");
+                  const initial = {
+                    noticeVisible: !notice.hidden,
+                    noticeText: notice.textContent.trim(),
+                    impactHidden: impactField.hidden,
+                    confirmRequired: confirmBox.required
+                  };
+                  atrb1.value = "N";
+                  atrb1.dispatchEvent(new Event("input", { bubbles: true }));
+                  const changed = {
+                    impactHidden: impactField.hidden,
+                    confirmRequired: confirmBox.required,
+                    summaryText: impactSummary.textContent.trim()
+                  };
+                  atrb1.value = "Y";
+                  atrb1.dispatchEvent(new Event("input", { bubbles: true }));
+                  const reverted = {
+                    impactHidden: impactField.hidden,
+                    confirmRequired: confirmBox.required
+                  };
+                  document.querySelector('#modal-code-editor [data-modal-close]').click();
+                  return { initial, changed, reverted };
+                })()""");
+        assertThat(codesResult.path("initial").path("noticeVisible").asBoolean())
+                .as("affected projects notice shown on operational code edit").isTrue();
+        assertThat(codesResult.path("initial").path("noticeText").asString()).contains("1");
+        assertThat(codesResult.path("initial").path("impactHidden").asBoolean())
+                .as("impact confirm hidden when operational slot unchanged").isTrue();
+        assertThat(codesResult.path("initial").path("confirmRequired").asBoolean()).isFalse();
+        assertThat(codesResult.path("changed").path("impactHidden").asBoolean())
+                .as("impact confirm shown when atrb01 changed").isFalse();
+        assertThat(codesResult.path("changed").path("confirmRequired").asBoolean()).isTrue();
+        assertThat(codesResult.path("changed").path("summaryText").asString()).contains("1");
+        assertThat(codesResult.path("reverted").path("impactHidden").asBoolean())
+                .as("impact confirm hidden again when atrb01 reverted").isTrue();
+        assertThat(codesResult.path("reverted").path("confirmRequired").asBoolean()).isFalse();
+    }
+
     private record SeededData(Seeded project, String milestoneId, String issueId, String specId, String taskId,
-            String criterionId, String adrId, long deliverableId, String verificationId, String consentPath) {
+            String criterionId, String adrId, long deliverableId, String verificationId, String consentPath,
+            String heldTestRevId, String sharedRuleSetCode) {
     }
 
     private SeededData seedAllScreens() throws Exception {
         Seeded project = seeds.project();
+        attributes.set(project.project(), List.of(
+                new ProjectAttrInput("kind", List.of("software"), null),
+                new ProjectAttrInput("test_cases", List.of("Y"), null),
+                new ProjectAttrInput("test_gate", List.of("Y"), null)), null, TestOwners.OWNER);
         grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(),
-                List.of("verification_record", "adr_create", "adr_update"), null, null), TestOwners.OWNER);
+                List.of("verification_record", "adr_create", "adr_update",
+                        "test_sync", "test_upload", "test_scope", "test_review"),
+                null, null), TestOwners.OWNER);
         seeds.milestone(project, "1.0.0");
         String milestoneId = seeds.milestoneId(project, "1.0.0");
         String issueId = seeds.issue(project, "Responsive viewport layout issue with a long descriptive title");
@@ -639,11 +818,100 @@ class ResponsiveViewportMatrixScriptTest {
                 "PASS", Seeds.REASON, null, "Headless Chromium", null)).id();
         attributes.define(new DefinitionCommand("deploy_env", "배포 환경", "Deploy environment", "TEXT", null,
                 false, false, false, 1, null, null, 20, "ACTIVE", null), TestOwners.OWNER);
+
+        // Seed 15.1.0 Test cases, published plan, HELD revision, and test run
+        testSync.sync(Seeds.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), project.project(), null, "1.0.0",
+                List.of(new CaseInput("suite::responsive_layout_case", "junit", "Responsive layout check",
+                                "src/test/ResponsiveTest.java", List.of("ui", "mobile"), false),
+                        new CaseInput("suite::adaptive_table_case", "junit", "Adaptive table check",
+                                "src/test/TableTest.java", List.of("ui"), false)),
+                List.of(), "rev-initial", Seeds.REASON));
+        TestSyncResult heldRev = testSync.sync(Seeds.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(),
+                project.project(), null, "1.0.0",
+                List.of(new CaseInput("suite::responsive_layout_case", "junit", "Responsive layout check",
+                                "src/test/ResponsiveTest.java", List.of("ui", "mobile"), false),
+                        new CaseInput("suite::adaptive_table_case", "junit", "Adaptive table check",
+                                "src/test/TableTest.java", List.of("ui"), true)),
+                List.of(), "rev-held", Seeds.REASON));
+        testSync.results(Seeds.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(), project.project(), null,
+                "1.0.0", "rk-vp-1", "ubuntu-24.04",
+                List.of(new ResultInput(null, "suite::responsive_layout_case", "PASS", false, 1, 24L, null),
+                        new ResultInput(null, "suite::adaptive_table_case", "FAIL", false, 1, 88L,
+                                "Simulated failure detail message for responsive table wrapping")),
+                Seeds.REASON));
+
+        // Seed 15.1.0 CI upload token + vendor-neutral OIDC trust policy (also populates /oauth?tab=ci and audit)
+        ciTokens.issue(new IssueCommand(project.project(), milestoneId, "Nightly Matrix Runner Token", 30),
+                TestOwners.OWNER);
+        oidcTrusts.create(new SavePolicyCommand(project.project(), "Release Pipeline OIDC Trust",
+                "https://oidc.ci.example.test", "veridger:test-server", "org/app:ref:refs/heads/main",
+                List.of(new OidcClaimRule("branch", OidcClaimMatch.EXACT, "main", 1),
+                        new OidcClaimRule("environment", OidcClaimMatch.GLOB, "prod-*", 0)),
+                true, false, "ref_name", "commit_sha", OidcTrustState.ACTIVE), TestOwners.OWNER);
+
+        // Seed OAuth client, live token family, Ed25519 signing key, and rotation request (populates all /oauth tabs)
         DcrOutcome registered = oauthAdmin.registerDynamicClient(new DcrRequest("Viewport Test Client",
                 List.of(CALLBACK_URI), List.of("authorization_code", "refresh_token"), List.of("code"), "none"),
                 Integer.MAX_VALUE);
         assertThat(registered).isInstanceOf(DcrOutcome.Registered.class);
         String clientId = ((DcrOutcome.Registered) registered).client().client().clientId();
+        jdbc.sql("""
+                INSERT INTO oauth_token_family (
+                    family_id, client_id, author_id, resource_uri, granted_scopes, approved_by,
+                    created_at, refreshed_at, expires_at
+                ) VALUES (
+                    :fid, :cid, 'oauth:vp-matrix', :res, 'mcp:tools offline_access', 'token:owner',
+                    CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '7' DAY
+                )
+                """).param("fid", "fam-vp-" + UUID.randomUUID().toString().substring(0, 8))
+                .param("cid", clientId).param("res", RESOURCE_URI).update();
+        KeyPair pair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        String pubKey = Base64.getEncoder().encodeToString(pair.getPublic().getEncoded());
+        String keyId = "ok_vp_" + UUID.randomUUID().toString().substring(0, 8);
+        jdbc.sql("INSERT INTO oauth_signing_key (key_id, public_key, key_state, created_at) VALUES (:kid, :pub, 'VERIFY_ONLY', :ts)")
+                .param("kid", keyId).param("pub", pubKey).param("ts", Timestamp.from(clock.instant().minusSeconds(60)))
+                .update();
+        jdbc.sql("INSERT INTO oauth_key_request (id, requested_by, requested_at, fulfilled_at, new_key_id, note) VALUES (:id, :by, :ts, NULL, NULL, :note)")
+                .param("id", "okr_vp_" + UUID.randomUUID().toString().substring(0, 8))
+                .param("by", "token:owner").param("ts", Timestamp.from(clock.instant()))
+                .param("note", "Quarterly signing key rotation request for viewport verification").update();
+
+        // Seed 15.4.0 Work rules: published rule, staged draft, ACK, issue violation, decided proposal, shared rule set
+        RuleSetView projectSet = workRulesRead.findProjectSet(project.project());
+        workRuleDrafts.saveDraftAsOwner(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
+                List.of("BEFORE_COMPLETE"), "ALL", "QUALITY", null, null, null, 10,
+                "Enforce responsive adaptive tables on every screen",
+                "Every non-matrix table must adapt cleanly across compact, medium, and desktop viewports."),
+                TestOwners.OWNER);
+        workRulePublish.publishAsOwner(projectSet.setCode(), "Initial viewport matrix rule publish", null,
+                TestOwners.OWNER);
+        workRuleDrafts.saveDraftAsOwner(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
+                List.of("GENERAL"), "AUTHOR", "DOCS", null, null, null, 20,
+                "Keep staged draft publish preview table compact",
+                "Staged draft row ensuring publish preview table renders with real data."), TestOwners.OWNER);
+        RulesSnapshot ruleSnap = workRulesRead.readRules(project.project(), null, null, true, null, "json", "en", null);
+        workRuleWrites.ack(Seeds.AUTHOR, new RulesAckCommand(UUID.randomUUID().toString(), project.project(),
+                ruleSnap.rulesRev(), ruleSnap.rulesSha256()));
+        links.link(Seeds.AUTHOR, new LinkCommand(UUID.randomUUID().toString(), "issue_rule", issueId,
+                projectSet.setCode() + "-R-0001", Seeds.REASON, false));
+        String proposer = "codex:vp-prop-" + UUID.randomUUID().toString().substring(0, 6);
+        grants.grant(new GrantCommand(proposer, project.project(), List.of("rule_propose"), null, null),
+                TestOwners.OWNER);
+        var prop = workRuleWrites.propose(proposer, new RuleProposeCommand(UUID.randomUUID().toString(),
+                project.project(), projectSet.setCode(), "ADD", null, "Decided matrix proposal",
+                "Proposal body text for decided proposals table.", "SHOULD", List.of("GENERAL"), "ALL", "PROCESS",
+                null, null, null, "Seeding decided proposal row"));
+        workRuleDrafts.decideProposalAsOwner(prop.proposalId(), false, "Rejected to populate decided table", 0L,
+                TestOwners.OWNER);
+        String sharedRuleSetCode = "SHVP" + project.code().replaceAll("[^A-Z0-9]", "");
+        workRuleSets.addSharedSet(sharedRuleSetCode, "Shared Viewport Standards", TestOwners.OWNER);
+        workRuleDrafts.saveDraftAsOwner(sharedRuleSetCode, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
+                List.of("GENERAL"), "ALL", "SECURITY", null, null, null, 10,
+                "Shared security rule for responsive matrix",
+                "Shared set rule body verifying /rule-sets and revisions tables."), TestOwners.OWNER);
+        workRulePublish.publishAsOwner(sharedRuleSetCode, "Publish shared viewport standards", null, TestOwners.OWNER);
+        workRuleSets.linkSharedSet(project.project(), sharedRuleSetCode, null, TestOwners.OWNER);
+
         byte[] digest = MessageDigest.getInstance("SHA-256")
                 .digest("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk".getBytes(StandardCharsets.US_ASCII));
         String challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
@@ -659,7 +927,7 @@ class ResponsiveViewportMatrixScriptTest {
                 .build().toUriString();
 
         return new SeededData(project, milestoneId, issueId, specId, taskId, criterionId, adrId, deliverableId,
-                verificationId, consentPath);
+                verificationId, consentPath, heldRev.revisionId(), sharedRuleSetCode);
     }
 
     private static String encode(String value) {

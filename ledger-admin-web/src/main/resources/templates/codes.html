@@ -83,7 +83,9 @@
                 <span th:if="${v != null}" class="stat-pill"
                       th:text="${(meaning == null ? f.column() : (#locale.language == 'ko' ? meaning.nameKo() : meaning.nameEn())) + ': ' + v}">test cases: Y</span>
               </th:block>
-              <span th:if="${#maps.isEmpty(c.attributes())}" class="muted" th:text="#{common.noneValue}">—</span>
+              <span th:if="${operationalGroups.contains(c.group())}" class="stat-pill" data-code-affected
+                    th:text="#{codes.affectedProjects(${codeAffectedProjects.getOrDefault(c.group() + '/' + c.code(), 0L)})}">Affected projects: 0</span>
+              <span th:if="${#maps.isEmpty(c.attributes()) and !operationalGroups.contains(c.group())}" class="muted" th:text="#{common.noneValue}">—</span>
             </div>
           </td>
           <td class="cell-actions col-p1" role="cell">
@@ -92,7 +94,7 @@
               <button type="button" class="secondary btn-sm"
                       data-modal-open="modal-code-editor"
                       data-code-action="edit"
-                      th:attr="data-group=${c.group()},data-code=${c.code()},data-name-ko=${c.nameKo()},data-name-en=${c.nameEn() != null ? c.nameEn() : ''},data-description-ko=${c.descriptionKo() != null ? c.descriptionKo() : ''},data-description-en=${c.descriptionEn() != null ? c.descriptionEn() : ''},data-sort-order=${c.sortOrder()},data-state=${c.state()},data-direction=${c.group() == 'RELATION_KIND' ? c.direction().token() : ''},data-attrs=${codeAttrJson.get(c.group() + '/' + c.code())}"
+                      th:attr="data-group=${c.group()},data-code=${c.code()},data-name-ko=${c.nameKo()},data-name-en=${c.nameEn() != null ? c.nameEn() : ''},data-description-ko=${c.descriptionKo() != null ? c.descriptionKo() : ''},data-description-en=${c.descriptionEn() != null ? c.descriptionEn() : ''},data-sort-order=${c.sortOrder()},data-state=${c.state()},data-direction=${c.group() == 'RELATION_KIND' ? c.direction().token() : ''},data-attrs=${codeAttrJson.get(c.group() + '/' + c.code())},data-affected-projects=${codeAffectedProjects.getOrDefault(c.group() + '/' + c.code(), 0L)}"
                       th:text="#{codes.edit}">Edit</button>
               <button th:if="${#strings.toString(c.state()) == 'ACTIVE'}" type="button" class="ghost danger-text btn-sm"
                       data-modal-open="modal-code-state"
@@ -140,7 +142,11 @@
       </div>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
 
-      <form id="code-editor-form" method="post" th:action="@{/codes}" class="form-wide">
+      <form id="code-editor-form" method="post" th:action="@{/codes}" class="form-wide"
+            th:with="formKey=${codeForm != null and codeForm.group() != null and codeForm.code() != null ? codeForm.group().token() + '/' + codeForm.code() : ''},
+                     editingRecovery=${codeForm != null and codeAttrJson.containsKey(formKey)},
+                     recoveryAffected=${editingRecovery ? codeAffectedProjects.getOrDefault(formKey, 0L) : 0L}"
+            th:attr="data-operational-slots=${operationalSlotsJson},data-code-action=${editingRecovery ? 'edit' : 'add'},data-original-attrs=${editingRecovery ? codeAttrJson.get(formKey) : '{}'},data-affected-projects=${recoveryAffected}">
         <div class="form-grid">
           <div class="form-field">
             <label for="group" th:text="#{codes.group}">Group</label>
@@ -192,6 +198,10 @@
           <fieldset id="code-attributes-field" class="form-field form-field-full" data-code-attributes>
             <legend th:text="#{codes.attributes}">Attributes</legend>
             <p class="hint" th:text="#{codes.attributes.hint}">Columns atrb01 to atrb10.</p>
+            <p id="code-affected-notice" class="hint"
+               th:attr="data-notice-pattern=#{codes.affectedProjectsNotice}"
+               th:hidden="${!(editingRecovery and codeForm.group() != null and operationalGroups.contains(codeForm.group().token()))}"
+               th:text="#{codes.affectedProjectsNotice(${recoveryAffected})}">Projects currently using this code: 0</p>
             <div class="form-grid">
               <div class="form-field" th:each="f : ${attributeSlots}" data-code-slot>
                 <label th:for="${'atrb-' + f.slot()}">
@@ -206,6 +216,22 @@
               </div>
             </div>
           </fieldset>
+          <div id="impact-confirm-field" class="form-field form-field-full alert alert-warning"
+               th:with="impactErr=${fieldErrors != null and fieldErrors.containsKey('confirmImpact')}"
+               th:hidden="${!impactErr}">
+            <p id="impact-confirm-summary"
+               th:attr="data-summary-pattern=#{codes.impactSummary}"
+               th:text="#{codes.impactSummary(${recoveryAffected})}">Changing an operational attribute affects 0 project(s) currently using this code.</p>
+            <label class="check">
+              <input id="confirmImpact" type="checkbox" name="confirmImpact" value="yes"
+                     th:checked="${codeForm != null and codeForm.confirmsImpact()}"
+                     th:aria-invalid="${impactErr} ? 'true'"
+                     th:aria-describedby="${impactErr} ? 'impact-confirm-summary confirm-impact-error' : 'impact-confirm-summary'">
+              <span th:text="#{codes.confirmImpact}">I confirm changing this operational attribute and understand the impact on existing projects.</span>
+            </label>
+            <p th:if="${impactErr}" id="confirm-impact-error" class="field-error" role="alert"
+               th:text="${fieldErrors.get('confirmImpact')}">Confirmation is required.</p>
+          </div>
           <div id="reactivation-field" class="form-field form-field-full alert">
             <label class="check">
               <input id="confirmReactivation" type="checkbox" name="confirmReactivation" value="yes"

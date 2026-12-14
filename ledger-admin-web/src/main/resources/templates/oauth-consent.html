@@ -81,6 +81,12 @@
                       th:attr="data-count-pattern=#{oauth.consent.projectChosen}"
                       th:text="#{oauth.consent.projectChosen(${chosen}, ${#lists.size(scopes)})}">0 of 13 chosen</span>
               </summary>
+              <div class="preset-row">
+                <button type="button" class="ghost btn-sm" data-scope-preset="all" th:text="#{grants.preset.all}">Select all</button>
+                <button type="button" class="ghost btn-sm" data-scope-preset="standard" th:text="#{grants.preset.standard}">Standard (no verify)</button>
+                <button type="button" class="ghost btn-sm" data-scope-preset="readonly" th:text="#{grants.preset.readonly}">Read-only</button>
+                <button type="button" class="ghost btn-sm" data-scope-preset="none" th:text="#{grants.preset.none}">Clear all</button>
+              </div>
               <div class="scope-chip-grid oauth-scope-grid">
                 <div th:each="s : ${scopes}" class="scope-chip"
                      th:classappend="${s.token() == 'verify' or s.token() == 'test_review' or s.token() == 'rule_publish' or s.token() == 'rule_propose'} ? ' scope-chip-sensitive' : ''">

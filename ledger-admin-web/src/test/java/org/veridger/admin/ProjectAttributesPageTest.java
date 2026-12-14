@@ -3,10 +3,12 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
+import java.util.Locale;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
@@ -14,6 +16,7 @@ import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
@@ -124,5 +127,142 @@ class ProjectAttributesPageTest {
         MultiValueMap<String, String> wrong = Form.of("group", "PROJECT_KIND", "code", code, "nameKo", "종류", "atrb", "maybe");
         browser.perform(browser.form("/codes", wrong, browser.csrfOf("/codes"))).andExpect(status().isBadRequest());
         assertThat(jdbc.sql(query).param("c", code).query(String.class).single()).isEqualTo("Y/note");
+    }
+
+    @Test
+    @DisplayName("Project add and edit modals localize attribute labels and code options according to Accept-Language without leaking Korean into English")
+    void projectModalsLocalizeAttributeLabelsAndCodeOptions() throws Exception {
+        Browser browser = Browser.signedIn(mvc);
+
+        String english = page(browser, "/projects", "en");
+        String addEn = sectionBetween(english, "id=\"modal-project-add\"", "</dialog>");
+        String editEn = sectionBetween(english, "id=\"modal-project-edit\"", "</dialog>");
+        for (String modal : List.of(addEn, editEn)) {
+            assertThat(modal)
+                    .contains(">Kind<", ">Software<", ">Data<", ">Research<", ">Test cases<", ">Test gate<",
+                            ">Rules enforcement<")
+                    .doesNotContain("구분", "소프트웨어", "테스트 케이스", "테스트 게이트", "규칙 집행");
+        }
+
+        String korean = page(browser, "/projects", "ko");
+        String addKo = sectionBetween(korean, "id=\"modal-project-add\"", "</dialog>");
+        String editKo = sectionBetween(korean, "id=\"modal-project-edit\"", "</dialog>");
+        for (String modal : List.of(addKo, editKo)) {
+            assertThat(modal)
+                    .contains(">구분<", ">소프트웨어<", ">테스트 케이스 사용<", ">테스트 완료 차단<", ">규칙 집행<");
+        }
+    }
+
+    @Test
+    @DisplayName("/codes displays affected project count for operational groups, rejects unconfirmed operational attribute edits, allows non-operational edits, and saves with confirmation")
+    void operationalCodeAttributeChangeShowsImpactAndRequiresConfirmation() throws Exception {
+        String unique = Long.toString(System.nanoTime(), 36);
+        String code = "opk" + unique;
+        Browser browser = Browser.signedIn(mvc);
+
+        // Create a PROJECT_KIND code with atrb01=Y and atrb02=init
+        MultiValueMap<String, String> create = Form.of("group", "PROJECT_KIND", "code", code, "nameKo", "운영분류",
+                "nameEn", "Op Kind", "sortOrder", "85");
+        create.add("atrb", "Y");
+        create.add("atrb", "init");
+        browser.perform(browser.form("/codes", create, browser.csrfOf("/codes")))
+                .andExpect(redirectedUrl("/codes"));
+
+        // Create two projects using this kind
+        for (int i = 1; i <= 2; i++) {
+            String pid = "op" + i + unique;
+            String pcode = ("OP" + i + unique).toUpperCase(Locale.ROOT);
+            browser.perform(browser.form("/projects", Form.of("id", pid, "code", pcode, "title", "Op Project " + i,
+                    "attr_names", "kind", "attr_kind", code), browser.csrfOf("/projects")))
+                    .andExpect(redirectedUrl("/projects"));
+        }
+
+        // GET /codes renders affected project count in EN and KO and attaches data-affected-projects
+        String enCodes = page(browser, "/codes", "en");
+        String enRow = rowOf(enCodes, code);
+        assertThat(enRow).contains("Affected projects: 2").contains("data-affected-projects=\"2\"");
+        assertThat(enCodes).contains("data-operational-slots=").contains("PROJECT_KIND").contains("atrb01");
+
+        String koCodes = page(browser, "/codes", "ko");
+        assertThat(rowOf(koCodes, code)).contains("영향 프로젝트: 2개");
+
+        String attrQuery = "SELECT atrb01 || '/' || atrb02 FROM common_code WHERE code_group = 'PROJECT_KIND' AND code = :c";
+
+        // Unconfirmed change to atrb01 is rejected (JSON + HTML in EN and KO) without mutating DB
+        MultiValueMap<String, String> unconfirmed = Form.of("group", "PROJECT_KIND", "code", code, "nameKo", "운영분류",
+                "nameEn", "Op Kind", "sortOrder", "85");
+        unconfirmed.add("atrb", "N");
+        unconfirmed.add("atrb", "init");
+        browser.perform(browser.form("/codes", unconfirmed, browser.csrfOf("/codes"))
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors[0].path").value("confirm_impact"))
+                .andExpect(jsonPath("$.details.affectedProjects[0]").value("2"));
+        assertThat(jdbc.sql(attrQuery).param("c", code).query(String.class).single()).isEqualTo("Y/init");
+
+        String recoveryEn = browser.perform(browser.form("/codes", unconfirmed, browser.csrfOf("/codes"))
+                        .header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        assertThat(recoveryEn)
+                .contains("data-open-on-load=\"true\"")
+                .contains("id=\"confirm-impact-error\"")
+                .contains("2");
+
+        String recoveryKo = browser.perform(browser.form("/codes", unconfirmed, browser.csrfOf("/codes"))
+                        .header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        assertThat(recoveryKo).contains("id=\"confirm-impact-error\"").contains("2");
+
+        // Blank confirmImpact parameter must also be rejected
+        MultiValueMap<String, String> blankConfirm = Form.of("group", "PROJECT_KIND", "code", code, "nameKo", "운영분류",
+                "nameEn", "Op Kind", "sortOrder", "85", "confirmImpact", "   ");
+        blankConfirm.add("atrb", "N");
+        blankConfirm.add("atrb", "init");
+        browser.perform(browser.form("/codes", blankConfirm, browser.csrfOf("/codes"))
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].path").value("confirm_impact"));
+        assertThat(jdbc.sql(attrQuery).param("c", code).query(String.class).single()).isEqualTo("Y/init");
+
+        // Changing non-operational fields (nameEn + atrb02) without confirmImpact is allowed
+        MultiValueMap<String, String> nonOperational = Form.of("group", "PROJECT_KIND", "code", code, "nameKo", "운영분류",
+                "nameEn", "Op Kind Renamed", "sortOrder", "85");
+        nonOperational.add("atrb", "Y");
+        nonOperational.add("atrb", "note-updated");
+        browser.perform(browser.form("/codes", nonOperational, browser.csrfOf("/codes")))
+                .andExpect(redirectedUrl("/codes"));
+        assertThat(jdbc.sql(attrQuery).param("c", code).query(String.class).single()).isEqualTo("Y/note-updated");
+
+        // Confirmed change to atrb01 succeeds, updates DB, and records CODE_SET audit with affected_projects=2
+        MultiValueMap<String, String> confirmed = Form.of("group", "PROJECT_KIND", "code", code, "nameKo", "운영분류",
+                "nameEn", "Op Kind Renamed", "sortOrder", "85", "confirmImpact", "yes");
+        confirmed.add("atrb", "N");
+        confirmed.add("atrb", "note-updated");
+        browser.perform(browser.form("/codes", confirmed, browser.csrfOf("/codes")))
+                .andExpect(redirectedUrl("/codes"));
+        assertThat(jdbc.sql(attrQuery).param("c", code).query(String.class).single()).isEqualTo("N/note-updated");
+        String auditDetail = jdbc.sql(
+                "SELECT detail FROM owner_audit WHERE operation = 'CODE_SET' AND subject = :s ORDER BY id DESC LIMIT 1")
+                .param("s", "PROJECT_KIND/" + code).query(String.class).single();
+        assertThat(auditDetail).contains("attributes=atrb01").contains("affected_projects=2");
+    }
+
+    private static String sectionBetween(String html, String startMarker, String endMarker) {
+        int start = html.indexOf(startMarker);
+        assertThat(start).as("marker %s present", startMarker).isNotNegative();
+        int end = html.indexOf(endMarker, start);
+        assertThat(end).as("end marker %s after %s", endMarker, startMarker).isGreaterThan(start);
+        return html.substring(start, end);
+    }
+
+    private static String rowOf(String html, String code) {
+        int at = html.indexOf(">" + code + "<");
+        assertThat(at).as("code %s present in table", code).isNotNegative();
+        int start = html.lastIndexOf("<tr", at);
+        int end = html.indexOf("</tr>", at);
+        assertThat(start).isNotNegative();
+        assertThat(end).isGreaterThan(start);
+        return html.substring(start, end);
     }
 }

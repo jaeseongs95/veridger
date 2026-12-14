@@ -5,6 +5,7 @@ package org.veridger.admin.console;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.List;
+import java.util.Map;
 import org.veridger.admin.web.FormErrors;
 import org.veridger.application.admin.CodeScreens;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
@@ -35,21 +36,24 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 @Controller
 public class CodesController {
 
+    private static final Map<String, String> CODE_INPUTS = Map.of("confirm_impact", "confirmImpact");
+
     /**
-     * The form; {@code confirmReactivation} is the checkbox that confirms making a retired code active again. A state that
+     * The form; {@code confirmReactivation} is the checkbox that confirms making a retired code active again, and
+     * {@code confirmImpact} confirms changing a declared operational attribute slot of an existing code. A state that
      * is left empty is ACTIVE. The direction is for a code of the group RELATION_KIND; left empty, a new code is CANONICAL and
      * an existing code keeps the direction it has.
      */
     public record CodeForm(CodeGroup group, String code, String nameKo, String nameEn, String descriptionKo,
             String descriptionEn, Integer sortOrder, CodeState state, CodeDirection direction,
-            String confirmReactivation, List<String> atrb) {
+            String confirmReactivation, List<String> atrb, String confirmImpact) {
 
         /** The form of a client that sends no attribute columns: the code keeps the values it has. */
         public CodeForm(CodeGroup group, String code, String nameKo, String nameEn, String descriptionKo,
                 String descriptionEn, Integer sortOrder, CodeState state, CodeDirection direction,
                 String confirmReactivation) {
             this(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, direction,
-                    confirmReactivation, null);
+                    confirmReactivation, null, null);
         }
 
         /** The value typed for one attribute column (1 .. 10), or null when the form sent none. */
@@ -66,6 +70,11 @@ public class CodesController {
         /** Whether the checkbox that confirms making a retired code active again is ticked. */
         boolean confirmsReactivation() {
             return confirmReactivation != null;
+        }
+
+        /** Whether the checkbox that confirms changing an operational attribute is ticked. */
+        public boolean confirmsImpact() {
+            return confirmImpact != null && !confirmImpact.isBlank();
         }
 
         private static String token(Token value) {
@@ -92,8 +101,8 @@ public class CodesController {
     @PostMapping("/codes")
     String set(@Valid @ModelAttribute CodeForm form, BindingResult errors, OwnerIdentity actor,
             HttpServletRequest request, RedirectAttributes flash) {
-        screens.set(form.command(), form.confirmsReactivation(), actor, form,
-                pages.failureAfter(request, "codes", forms.pending(errors)));
+        screens.set(form.command(), form.confirmsReactivation(), form.confirmsImpact(), actor, form,
+                pages.failureAfter(request, "codes", CODE_INPUTS, forms.pending(errors)));
         flash.addFlashAttribute("flashKey", "flash.codeSaved");
         return "redirect:/codes";
     }

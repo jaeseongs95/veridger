@@ -169,26 +169,31 @@
        th:text="#{rules.tab.publish}">Publish</a>
   </div>
   <p th:if="${drafts.isEmpty()}" class="hint" th:text="#{rules.draft.empty}">No staged drafts.</p>
-  <div th:unless="${drafts.isEmpty()}" class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th scope="col" th:text="#{col.id}">ID</th>
-          <th scope="col" th:text="#{rules.draft.action}">Action</th>
-          <th scope="col" th:text="#{col.title}">Title</th>
-          <th scope="col" th:text="#{rules.draft.origin}">Origin</th>
-          <th scope="col" th:text="#{projects.actions}">Actions</th>
+  <div th:unless="${drafts.isEmpty()}" class="table-wrap results-table" role="region" tabindex="0" th:attr="aria-label=#{rules.draft.title}">
+    <table class="adaptive-table" role="table">
+      <caption class="sr-only" th:text="#{rules.draft.title}">Staged drafts</caption>
+      <thead role="rowgroup">
+        <tr role="row">
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{rules.draft.action}">Action</th>
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{col.title}">Title</th>
+          <th scope="col" role="columnheader" class="col-p2" th:text="#{rules.draft.origin}">Origin</th>
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{projects.actions}">Actions</th>
         </tr>
       </thead>
-      <tbody>
-        <tr th:each="d : ${drafts}">
-          <td class="code cell-nowrap" th:text="${d.ruleId()}">RULE-1</td>
-          <td><span class="badge" th:text="#{${'rules.action.' + d.action().name()}}">ADD</span></td>
-          <td>
-            <strong th:text="${d.title()}">Rule title</strong>
-            <p class="prewrap" th:text="${d.body()}">Rule body</p>
+      <tbody role="rowgroup">
+        <tr th:each="d : ${drafts}" role="row">
+          <td class="code cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><span th:text="${d.ruleId()}">RULE-1</span></td>
+          <td class="col-p1" role="cell"><span class="cell-label" th:text="#{rules.draft.action}">Action</span><span class="badge" th:text="#{${'rules.action.' + d.action().name()}}">ADD</span></td>
+          <td class="cell-title col-p1" role="cell">
+            <span class="cell-label" th:text="#{col.title}">Title</span>
+            <div>
+              <strong th:text="${d.title()}">Rule title</strong>
+              <p class="prewrap" th:text="${d.body()}">Rule body</p>
+            </div>
           </td>
-          <td>
+          <td class="cell-owner col-p2" role="cell">
+            <span class="cell-label" th:text="#{rules.draft.origin}">Origin</span>
             <span th:if="${d.originAuthor() == null}" class="badge" th:text="#{rules.draft.originOwner}">Owner edit</span>
             <span th:if="${d.originAuthor() != null}">
               <span class="badge" th:text="#{rules.draft.originProposal}">Proposal</span>
@@ -196,7 +201,8 @@
               <code th:if="${d.originProposalId() != null}" th:text="${d.originProposalId()}">P-1</code>
             </span>
           </td>
-          <td class="cell-actions">
+          <td class="cell-actions col-p1" role="cell">
+            <span class="cell-label" th:text="#{projects.actions}">Actions</span>
             <form method="post" th:action="${deleteAction}">
               <input type="hidden" name="ruleId" th:value="${d.ruleId()}">
               <button type="submit" class="secondary btn-sm" th:text="#{rules.draft.discard}">Discard</button>
@@ -237,20 +243,22 @@
     <dd class="num" th:text="${preview.affectedProjects().size()}">1</dd>
   </dl>
 
-  <div th:if="${!preview.affectedProjects().isEmpty()}" class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th scope="col" th:text="#{common.project}">Project</th>
-          <th scope="col" th:text="#{rules.publish.byteUsage}">Canonical bytes</th>
-          <th scope="col" th:text="#{common.status}">Status</th>
+  <div th:if="${!preview.affectedProjects().isEmpty()}" class="table-wrap results-table" role="region" tabindex="0" th:attr="aria-label=#{rules.publish.affectedCount}">
+    <table class="adaptive-table" role="table">
+      <caption class="sr-only" th:text="#{rules.publish.affectedCount}">Affected projects</caption>
+      <thead role="rowgroup">
+        <tr role="row">
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{common.project}">Project</th>
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{rules.publish.byteUsage}">Canonical bytes</th>
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{common.status}">Status</th>
         </tr>
       </thead>
-      <tbody>
-        <tr th:each="ap : ${preview.affectedProjects()}">
-          <td class="code" th:text="${ap.projectId()}">p1</td>
-          <td class="num" th:text="${ap.canonicalBytes()} + ' / ' + ${preview.maxCanonicalBytes()}">0 / 65536</td>
-          <td>
+      <tbody role="rowgroup">
+        <tr th:each="ap : ${preview.affectedProjects()}" role="row">
+          <td class="code cell-id col-p1" role="cell"><span class="cell-label" th:text="#{common.project}">Project</span><span th:text="${ap.projectId()}">p1</span></td>
+          <td class="num col-p1" role="cell"><span class="cell-label" th:text="#{rules.publish.byteUsage}">Canonical bytes</span><span th:text="${ap.canonicalBytes()} + ' / ' + ${preview.maxCanonicalBytes()}">0 / 65536</span></td>
+          <td class="col-p1" role="cell">
+            <span class="cell-label" th:text="#{common.status}">Status</span>
             <span th:class="${ap.exceeded()} ? 'badge badge-FAIL' : 'badge badge-PASS'"
                   th:text="${ap.exceeded()} ? #{rules.limit.exceeded} : #{rules.limit.ok}">OK</span>
           </td>
@@ -326,29 +334,34 @@
   <p th:if="${revisions.isEmpty()}" class="hint" th:text="#{rules.revisions.empty}">No revisions published yet.</p>
 
   <th:block th:unless="${revisions.isEmpty()}">
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col" th:text="#{rules.revisions.rev}">Rev</th>
-            <th scope="col" th:text="#{rules.revisions.publisher}">Published by</th>
-            <th scope="col" th:text="#{col.at}">At</th>
-            <th scope="col" th:text="#{rules.revisions.sha}">SHA-256</th>
-            <th scope="col" th:text="#{history.reason}">Reason</th>
-            <th scope="col" th:text="#{projects.actions}">Actions</th>
+    <div class="table-wrap results-table" role="region" tabindex="0" th:attr="aria-label=#{rules.revisions.title}">
+      <table class="adaptive-table" role="table">
+        <caption class="sr-only" th:text="#{rules.revisions.title}">Published revisions</caption>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{rules.revisions.rev}">Rev</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{rules.revisions.publisher}">Published by</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{col.at}">At</th>
+            <th scope="col" role="columnheader" class="col-p3" th:text="#{rules.revisions.sha}">SHA-256</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{history.reason}">Reason</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{projects.actions}">Actions</th>
           </tr>
         </thead>
-        <tbody>
-          <tr th:each="rev : ${revisions}">
-            <td class="num cell-nowrap" th:text="${rev.revNo()}">1</td>
-            <td class="cell-nowrap">
-              <span th:text="${@sessionNames.label(rev.publishedBy(), rev.publishedAt())}">owner</span>
-              <span th:if="${rev.delegated()}" class="badge badge-WARNING" th:text="#{rules.revisions.delegated}">Delegated</span>
+        <tbody role="rowgroup">
+          <tr th:each="rev : ${revisions}" role="row">
+            <td class="num col-p1" role="cell"><span class="cell-label" th:text="#{rules.revisions.rev}">Rev</span><span th:text="${rev.revNo()}">1</span></td>
+            <td class="cell-owner col-p1" role="cell">
+              <span class="cell-label" th:text="#{rules.revisions.publisher}">Published by</span>
+              <span>
+                <span th:text="${@sessionNames.label(rev.publishedBy(), rev.publishedAt())}">owner</span>
+                <span th:if="${rev.delegated()}" class="badge badge-WARNING" th:text="#{rules.revisions.delegated}">Delegated</span>
+              </span>
             </td>
-            <td class="cell-time"><time th:replace="~{fragments :: time(${rev.publishedAt()})}">t</time></td>
-            <td class="code" th:text="${#strings.abbreviate(rev.sha256(), 18)}">sha</td>
-            <td th:text="${rev.reason()}">reason</td>
-            <td class="cell-actions">
+            <td class="cell-time col-p2" role="cell"><span class="cell-label" th:text="#{col.at}">At</span><time th:replace="~{fragments :: time(${rev.publishedAt()})}">t</time></td>
+            <td class="code cell-id col-p3" role="cell"><span class="cell-label" th:text="#{rules.revisions.sha}">SHA-256</span><span th:text="${#strings.abbreviate(rev.sha256(), 18)}">sha</span></td>
+            <td class="cell-reason col-p2" role="cell"><span class="cell-label" th:text="#{history.reason}">Reason</span><span th:text="${rev.reason()}">reason</span></td>
+            <td class="col-p1" role="cell">
+              <span class="cell-label" th:text="#{projects.actions}">Actions</span>
               <details class="disclosure">
                 <summary class="button secondary btn-sm" th:text="#{rules.revisions.revertAction}">Revert drafts to this rev</summary>
                 <form method="post" th:action="${revertAction}" class="form-wide">
@@ -494,24 +507,25 @@
 
   <h2 th:text="#{rules.proposals.decidedTitle}">Decided proposals</h2>
   <p th:if="${decidedProposals.isEmpty()}" class="hint" th:text="#{rules.proposals.decidedEmpty}">No decided proposals yet.</p>
-  <div th:unless="${decidedProposals.isEmpty()}" class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th scope="col" th:text="#{col.id}">ID</th>
-          <th scope="col" th:text="#{common.status}">Status</th>
-          <th scope="col" th:text="#{rules.proposal.proposer}">Proposed by</th>
-          <th scope="col" th:text="#{rules.proposal.decider}">Decided by</th>
-          <th scope="col" th:text="#{history.reason}">Decision reason</th>
+  <div th:unless="${decidedProposals.isEmpty()}" class="table-wrap results-table" role="region" tabindex="0" th:attr="aria-label=#{rules.proposals.decidedTitle}">
+    <table class="adaptive-table" role="table">
+      <caption class="sr-only" th:text="#{rules.proposals.decidedTitle}">Decided proposals</caption>
+      <thead role="rowgroup">
+        <tr role="row">
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{common.status}">Status</th>
+          <th scope="col" role="columnheader" class="col-p2" th:text="#{rules.proposal.proposer}">Proposed by</th>
+          <th scope="col" role="columnheader" class="col-p3" th:text="#{rules.proposal.decider}">Decided by</th>
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{history.reason}">Decision reason</th>
         </tr>
       </thead>
-      <tbody>
-        <tr th:each="p : ${decidedProposals}">
-          <td class="code" th:text="${p.proposalId()}">P-1</td>
-          <td><span class="badge" th:text="#{${'rules.proposal.state.' + p.state().name()}}">ACCEPTED</span></td>
-          <td th:text="${@sessionNames.label(p.proposedBy(), p.proposedAt())}">agent</td>
-          <td th:text="${p.decidedBy() != null ? @sessionNames.label(p.decidedBy(), p.decidedAt()) : '—'}">owner</td>
-          <td class="prewrap" th:text="${p.decisionReason()}">reason</td>
+      <tbody role="rowgroup">
+        <tr th:each="p : ${decidedProposals}" role="row">
+          <td class="code cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><span th:text="${p.proposalId()}">P-1</span></td>
+          <td class="col-p1" role="cell"><span class="cell-label" th:text="#{common.status}">Status</span><span class="badge" th:text="#{${'rules.proposal.state.' + p.state().name()}}">ACCEPTED</span></td>
+          <td class="cell-owner col-p2" role="cell"><span class="cell-label" th:text="#{rules.proposal.proposer}">Proposed by</span><span th:text="${@sessionNames.label(p.proposedBy(), p.proposedAt())}">agent</span></td>
+          <td class="cell-owner col-p3" role="cell"><span class="cell-label" th:text="#{rules.proposal.decider}">Decided by</span><span th:text="${p.decidedBy() != null ? @sessionNames.label(p.decidedBy(), p.decidedAt()) : '—'}">owner</span></td>
+          <td class="cell-reason col-p1" role="cell"><span class="cell-label" th:text="#{history.reason}">Decision reason</span><span class="prewrap" th:text="${p.decisionReason()}">reason</span></td>
         </tr>
       </tbody>
     </table>

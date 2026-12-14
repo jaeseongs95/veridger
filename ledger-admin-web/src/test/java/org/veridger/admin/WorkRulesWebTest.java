@@ -51,8 +51,12 @@ import org.veridger.application.workrule.WorkRuleModels.RuleSetView;
 import org.veridger.application.workrule.WorkRuleModels.RulesSnapshot;
 import org.veridger.application.workrule.WorkRulePublishService;
 import org.veridger.application.workrule.WorkRuleReadService;
+import org.veridger.application.workrule.WorkRuleSetService;
+import org.veridger.application.write.LinkCommand;
+import org.veridger.application.write.LinkService;
 import org.veridger.application.write.RuleDecideCommand;
 import org.veridger.application.write.RuleProposeCommand;
+import org.veridger.application.write.RulesAckCommand;
 import org.veridger.application.write.RulesPublishCommand;
 import org.veridger.application.write.WorkRuleWriteService;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
@@ -94,7 +98,11 @@ class WorkRulesWebTest {
     @Autowired
     private WorkRulePublishService workRulePublish;
     @Autowired
+    private WorkRuleSetService workRuleSets;
+    @Autowired
     private WorkRuleWriteService workRuleWrites;
+    @Autowired
+    private LinkService links;
     @Autowired
     private GrantService grants;
     @Autowired
@@ -475,7 +483,7 @@ class WorkRulesWebTest {
     }
 
     @Test
-    @DisplayName("Unauthenticated access refused, 9 viewports have zero horizontal overflow, Standard preset excludes rule_publish/rule_propose, and warnings show on direct click, Select all, and OAuth consent")
+    @DisplayName("Unauthenticated access refused, populated work-rules screens pass all 9 viewports with zero document and table-wrap overflow, Standard preset excludes verify/test_review/rule_publish/rule_propose, and OAuth consent supports scope presets and warnings")
     void ac9And12_authzNineViewportsAndSensitiveScopeWarnings() throws Exception {
         Seeded p = seeds.project();
 
@@ -484,36 +492,70 @@ class WorkRulesWebTest {
         anon.perform(anon.get("/projects/" + p.project() + "/rules")).andExpect(status().is3xxRedirection());
         anon.perform(anon.get("/rule-sets")).andExpect(status().is3xxRedirection());
 
+        // Populate real rows across all work-rules tabs and shared rule sets so adaptive tables are tested with data
+        RuleSetView projectSet = workRulesRead.findProjectSet(p.project());
+        workRuleDrafts.saveDraftAsOwner(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
+                List.of("BEFORE_COMPLETE"), "ALL", "QUALITY", null, null, null, 10,
+                "Verify adaptive table layout under populated rows",
+                "Long rule body confirming responsive layout does not trigger horizontal table overflow."),
+                TestOwners.OWNER);
+        workRulePublish.publishAsOwner(projectSet.setCode(), "Publish initial rules for viewport test", null,
+                TestOwners.OWNER);
+        // Stage an unpublished draft so publish preview tab renders both draft table and affected-projects table
+        workRuleDrafts.saveDraftAsOwner(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
+                List.of("GENERAL"), "AUTHOR", "DOCS", null, null, null, 20,
+                "Staged draft for publish preview table", "Staged body text for responsive check."),
+                TestOwners.OWNER);
+        // Record author acknowledgement + linked issue violation + decided proposal
+        RulesSnapshot snap = workRulesRead.readRules(p.project(), null, null, true, null, "json", "en", null);
+        workRuleWrites.ack(Seeds.AUTHOR, new RulesAckCommand(UUID.randomUUID().toString(), p.project(),
+                snap.rulesRev(), snap.rulesSha256()));
+        String issueId = seeds.issue(p, "Rule violation issue for responsive table check");
+        String firstRuleId = projectSet.setCode() + "-R-0001";
+        links.link(Seeds.AUTHOR, new LinkCommand(UUID.randomUUID().toString(), "issue_rule", issueId, firstRuleId,
+                Seeds.REASON, false));
+        String proposer = "codex:wr-vp-" + SEQ.incrementAndGet();
+        grants.grant(new GrantCommand(proposer, p.project(), List.of("rule_propose"), null, null), TestOwners.OWNER);
+        var prop = workRuleWrites.propose(proposer, new RuleProposeCommand(UUID.randomUUID().toString(), p.project(),
+                projectSet.setCode(), "ADD", null, "Decided proposal row", "Proposal body text", "SHOULD",
+                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, "Proposal for decided table"));
+        workRuleDrafts.decideProposalAsOwner(prop.proposalId(), false, "Rejected for responsive table coverage", 0L,
+                TestOwners.OWNER);
+        // Create and publish a shared rule set so /rule-sets and /rule-sets/{code}?tab=revisions have populated tables
+        String sharedCode = "VPSET" + SEQ.incrementAndGet();
+        workRuleSets.addSharedSet(sharedCode, "Shared Viewport Rule Set", TestOwners.OWNER);
+        workRuleDrafts.saveDraftAsOwner(sharedCode, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
+                List.of("GENERAL"), "ALL", "SECURITY", null, null, null, 10,
+                "Shared viewport security rule", "Shared body confirming zero table overflow."), TestOwners.OWNER);
+        workRulePublish.publishAsOwner(sharedCode, "Publish shared viewport set", null, TestOwners.OWNER);
+        workRuleSets.linkSharedSet(p.project(), sharedCode, null, TestOwners.OWNER);
+
         Browser owner = Browser.signedIn(mvc);
-        String projectRulesHtml = owner.perform(owner.get("/projects/" + p.project() + "/rules"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        String ruleSetsHtml = owner.perform(owner.get("/rule-sets"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        Map<String, String> populatedScreens = new java.util.LinkedHashMap<>();
+        populatedScreens.put("project-rules", "/projects/" + p.project() + "/rules?tab=rules");
+        populatedScreens.put("project-rules-publish", "/projects/" + p.project() + "/rules?tab=publish");
+        populatedScreens.put("project-rules-revisions", "/projects/" + p.project() + "/rules?tab=revisions");
+        populatedScreens.put("project-rules-proposals", "/projects/" + p.project() + "/rules?tab=proposals");
+        populatedScreens.put("project-rules-acks", "/projects/" + p.project() + "/rules?tab=acknowledgements");
+        populatedScreens.put("project-rules-violations", "/projects/" + p.project() + "/rules?tab=violations");
+        populatedScreens.put("rule-sets", "/rule-sets");
+        populatedScreens.put("rule-set-revisions", "/rule-sets/" + sharedCode + "?tab=revisions");
 
-        // Check all 9 responsive viewports in headless browser
-        int[][] viewports = {
-            {360, 800}, {390, 844}, {412, 915}, {768, 1024}, {1024, 768},
-            {1280, 800}, {1440, 900}, {1920, 1080}, {2560, 1440}
-        };
-        for (int[] vp : viewports) {
-            JsonNode layout = runInBrowser(projectRulesHtml, vp[0], vp[1], """
-                    window.wrDone({ overflow: document.documentElement.scrollWidth - window.innerWidth, width: window.innerWidth });
-                    """);
-            assertThat(layout.get("overflow").asInt())
-                    .as("project-rules zero horizontal overflow at %dx%d", vp[0], vp[1]).isLessThanOrEqualTo(0);
+        for (Map.Entry<String, String> entry : populatedScreens.entrySet()) {
+            String html = owner.perform(owner.get(entry.getValue()))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            verifyNineViewportsPopulated(entry.getKey(), html);
         }
-        JsonNode setsMobile = runInBrowser(ruleSetsHtml, 360, 800, """
-                window.wrDone({ overflow: document.documentElement.scrollWidth - window.innerWidth });
-                """);
-        assertThat(setsMobile.get("overflow").asInt()).isLessThanOrEqualTo(0);
 
-        // Grants page: Standard preset, sensitive chip class, direct selection, Select all
+        // Grants page: Standard preset excludes verify, test_review, rule_publish, rule_propose; sensitive warnings work
         String grantsHtml = owner.perform(owner.get("/grants")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         JsonNode grantsCheck = runInBrowser(grantsHtml, 1280, 800, """
                 const form = document.getElementById("add-project-form");
                 const readBox = form.querySelector('input[name="scopes"][value="read"]');
                 const issueBox = form.querySelector('input[name="scopes"][value="issue_create"]');
+                const verifyBox = form.querySelector('input[name="scopes"][value="verify"]');
+                const testReviewBox = form.querySelector('input[name="scopes"][value="test_review"]');
                 const pubBox = form.querySelector('input[name="scopes"][value="rule_publish"]');
                 const propBox = form.querySelector('input[name="scopes"][value="rule_propose"]');
                 const pubChipSensitive = pubBox.closest(".scope-chip").classList.contains("scope-chip-sensitive");
@@ -521,9 +563,15 @@ class WorkRulesWebTest {
                 const pubWarn = form.querySelector("[data-rule-publish-warning]");
                 const propWarn = form.querySelector("[data-rule-propose-warning]");
 
-                // 1) Standard preset checks read & regular write scopes, NOT rule_publish or rule_propose
+                // 1) Pre-check ALL scopes first, then click Standard preset: verify, test_review, rule_publish,
+                //    and rule_propose must ALL be unchecked while read and regular write scopes stay checked
+                form.querySelector('[data-scope-preset="all"]').click();
+                const preAllChecked = verifyBox.checked && testReviewBox.checked && pubBox.checked && propBox.checked;
                 form.querySelector('[data-scope-preset="standard"]').click();
                 const stdRead = readBox.checked;
+                const stdIssue = issueBox.checked;
+                const stdVerify = verifyBox.checked;
+                const stdTestReview = testReviewBox.checked;
                 const stdPub = pubBox.checked;
                 const stdProp = propBox.checked;
                 const stdPubWarnHidden = pubWarn.hidden;
@@ -531,7 +579,8 @@ class WorkRulesWebTest {
 
                 // 1b) Read-only preset checks ONLY read and clears all write/review scopes
                 form.querySelector('[data-scope-preset="readonly"]').click();
-                const roReadOnly = readBox.checked && !issueBox.checked && !pubBox.checked && !propBox.checked
+                const roReadOnly = readBox.checked && !issueBox.checked && !verifyBox.checked && !testReviewBox.checked
+                  && !pubBox.checked && !propBox.checked
                   && form.querySelectorAll('input[name="scopes"]:checked').length === 1;
 
                 // 2) Direct click on rule_publish & rule_propose shows warnings
@@ -547,12 +596,17 @@ class WorkRulesWebTest {
                 const allPubWarnShown = !pubWarn.hidden && pubBox.checked;
                 const allPropWarnShown = !propWarn.hidden && propBox.checked;
 
-                window.wrDone({ pubChipSensitive, propChipSensitive, stdRead, roReadOnly, stdPub, stdProp, stdPubWarnHidden,
-                  stdPropWarnHidden, directPubWarnShown, directPropWarnShown, noneHidden, allPubWarnShown, allPropWarnShown });
+                window.wrDone({ pubChipSensitive, propChipSensitive, preAllChecked, stdRead, stdIssue, stdVerify,
+                  stdTestReview, roReadOnly, stdPub, stdProp, stdPubWarnHidden, stdPropWarnHidden, directPubWarnShown,
+                  directPropWarnShown, noneHidden, allPubWarnShown, allPropWarnShown });
                 """);
         assertThat(grantsCheck.get("pubChipSensitive").asBoolean()).isTrue();
         assertThat(grantsCheck.get("propChipSensitive").asBoolean()).isTrue();
+        assertThat(grantsCheck.get("preAllChecked").asBoolean()).isTrue();
         assertThat(grantsCheck.get("stdRead").asBoolean()).isTrue();
+        assertThat(grantsCheck.get("stdIssue").asBoolean()).isTrue();
+        assertThat(grantsCheck.get("stdVerify").asBoolean()).isFalse();
+        assertThat(grantsCheck.get("stdTestReview").asBoolean()).isFalse();
         assertThat(grantsCheck.get("roReadOnly").asBoolean()).isTrue();
         assertThat(grantsCheck.get("stdPub").asBoolean()).isFalse();
         assertThat(grantsCheck.get("stdProp").asBoolean()).isFalse();
@@ -564,7 +618,7 @@ class WorkRulesWebTest {
         assertThat(grantsCheck.get("allPubWarnShown").asBoolean()).isTrue();
         assertThat(grantsCheck.get("allPropWarnShown").asBoolean()).isTrue();
 
-        // OAuth consent screen: sensitive chip classes + warnings on selection
+        // OAuth consent screen: sensitive chip classes + scope presets (all, standard, readonly, none) + warnings
         DcrOutcome outcome = oauthAdmin.registerDynamicClient(new DcrRequest("WorkRule OAuth Client",
                 List.of(CALLBACK_URI), List.of("authorization_code", "refresh_token"), List.of("code"), "none"),
                 Integer.MAX_VALUE);
@@ -584,22 +638,191 @@ class WorkRulesWebTest {
                 .andReturn().getResponse().getContentAsString();
         JsonNode oauthCheck = runInBrowser(consentHtml, 1280, 800, """
                 const form = document.getElementById("oauth-consent-form");
-                const pubBox = form.querySelector('input[name="projectScopes"][value$=":rule_publish"]');
-                const propBox = form.querySelector('input[name="projectScopes"][value$=":rule_propose"]');
+                const group = form.querySelector("details.oauth-project-scopes");
+                group.open = true;
+                const box = (token) => group.querySelector('input[name="projectScopes"][value$=":' + token + '"]');
+                const allBoxes = () => [...group.querySelectorAll('input[name="projectScopes"]')];
+                const checkedTokens = () => allBoxes().filter((b) => b.checked).map((b) => b.value.split(":").pop());
+                const chosenEl = group.querySelector("[data-oauth-chosen]");
+                const pubBox = box("rule_publish");
+                const propBox = box("rule_propose");
                 const pubSensitive = pubBox.closest(".scope-chip").classList.contains("scope-chip-sensitive");
                 const propSensitive = propBox.closest(".scope-chip").classList.contains("scope-chip-sensitive");
                 const pubWarn = form.querySelector("[data-rule-publish-warning]");
                 const propWarn = form.querySelector("[data-rule-propose-warning]");
                 const initialHidden = pubWarn.hidden && propWarn.hidden;
+
+                // Select all preset checks every scope and shows sensitive warnings
+                group.querySelector('[data-scope-preset="all"]').click();
+                const allCount = checkedTokens().length;
+                const totalCount = allBoxes().length;
+                const allWarningsShown = !pubWarn.hidden && !propWarn.hidden;
+                const chosenAll = chosenEl.textContent.trim();
+
+                // Standard preset unchecks verify, test_review, rule_publish, rule_propose while keeping read & issue_create
+                group.querySelector('[data-scope-preset="standard"]').click();
+                const stdTokens = checkedTokens();
+                const stdExcludedClear = !box("verify").checked && !box("test_review").checked
+                  && !pubBox.checked && !propBox.checked;
+                const stdRegularChecked = box("read").checked && box("issue_create").checked;
+                const stdWarningsHidden = pubWarn.hidden && propWarn.hidden;
+                const chosenStd = chosenEl.textContent.trim();
+
+                // Read-only preset checks ONLY read
+                group.querySelector('[data-scope-preset="readonly"]').click();
+                const roTokens = checkedTokens();
+                const chosenRo = chosenEl.textContent.trim();
+
+                // Clear all preset unchecks everything
+                group.querySelector('[data-scope-preset="none"]').click();
+                const noneCount = checkedTokens().length;
+                const chosenNone = chosenEl.textContent.trim();
+
+                // Direct clicks on rule_publish and rule_propose re-show warnings
                 pubBox.click();
                 propBox.click();
                 const shownAfterClick = !pubWarn.hidden && !propWarn.hidden;
-                window.wrDone({ pubSensitive, propSensitive, initialHidden, shownAfterClick });
+
+                window.wrDone({
+                  pubSensitive, propSensitive, initialHidden, allCount, totalCount, allWarningsShown, chosenAll,
+                  stdCount: stdTokens.length, stdExcludedClear, stdRegularChecked, stdWarningsHidden, chosenStd,
+                  roTokens, chosenRo, noneCount, chosenNone, shownAfterClick
+                });
                 """);
+        int totalScopes = oauthCheck.get("totalCount").asInt();
         assertThat(oauthCheck.get("pubSensitive").asBoolean()).isTrue();
         assertThat(oauthCheck.get("propSensitive").asBoolean()).isTrue();
         assertThat(oauthCheck.get("initialHidden").asBoolean()).isTrue();
+        assertThat(oauthCheck.get("allCount").asInt()).isEqualTo(totalScopes);
+        assertThat(oauthCheck.get("allWarningsShown").asBoolean()).isTrue();
+        assertThat(oauthCheck.get("chosenAll").asString()).contains(totalScopes + " of " + totalScopes);
+        assertThat(oauthCheck.get("stdCount").asInt()).isEqualTo(totalScopes - 4);
+        assertThat(oauthCheck.get("stdExcludedClear").asBoolean()).isTrue();
+        assertThat(oauthCheck.get("stdRegularChecked").asBoolean()).isTrue();
+        assertThat(oauthCheck.get("stdWarningsHidden").asBoolean()).isTrue();
+        assertThat(oauthCheck.get("chosenStd").asString()).contains((totalScopes - 4) + " of " + totalScopes);
+        assertThat(oauthCheck.get("roTokens").size()).isEqualTo(1);
+        assertThat(oauthCheck.get("roTokens").get(0).asString()).isEqualTo("read");
+        assertThat(oauthCheck.get("chosenRo").asString()).contains("1 of " + totalScopes);
+        assertThat(oauthCheck.get("noneCount").asInt()).isZero();
+        assertThat(oauthCheck.get("chosenNone").asString()).contains("0 of " + totalScopes);
         assertThat(oauthCheck.get("shownAfterClick").asBoolean()).isTrue();
+    }
+
+    private void verifyNineViewportsPopulated(String routeLabel, String html) throws Exception {
+        Path dir = Files.createDirectories(work.resolve("wrvp" + SEQ.incrementAndGet()));
+        Files.createDirectories(dir.resolve("js"));
+        Files.createDirectories(dir.resolve("css"));
+        for (String script : SCRIPTS) {
+            try (InputStream in = new ClassPathResource("static/js/" + script).getInputStream()) {
+                Files.copy(in, dir.resolve("js").resolve(script));
+            }
+        }
+        for (String style : STYLES) {
+            try (InputStream in = new ClassPathResource("static/css/" + style).getInputStream()) {
+                Files.copy(in, dir.resolve("css").resolve(style));
+            }
+        }
+        Files.writeString(dir.resolve("measure.js"), """
+                "use strict";
+                window.addEventListener("message", (event) => {
+                  let req;
+                  try { req = typeof event.data === "string" ? JSON.parse(event.data) : event.data; } catch (e) { return; }
+                  if (!req || req.type !== "measure") { return; }
+                  window.setTimeout(() => {
+                    try {
+                      void document.documentElement.offsetWidth;
+                      const failures = [];
+                      const docOverflow = document.documentElement.scrollWidth - window.innerWidth;
+                      if (docOverflow > 1) {
+                        failures.push(req.w + "x" + req.h + " doc-overflow=" + docOverflow);
+                      }
+                      const rows = document.querySelectorAll("tbody tr").length;
+                      for (const wrap of document.querySelectorAll(".table-wrap:not(.table-wrap--matrix)")) {
+                        const style = window.getComputedStyle(wrap);
+                        if (style.display === "none" || style.visibility === "hidden") { continue; }
+                        if (wrap.clientWidth > 0 && wrap.scrollWidth > wrap.clientWidth + 1) {
+                          failures.push(req.w + "x" + req.h + " table-wrap-overflow=" + (wrap.scrollWidth - wrap.clientWidth));
+                        }
+                      }
+                      window.parent.postMessage(JSON.stringify({ type: "measured", failures, rows }), "*");
+                    } catch (err) {
+                      window.parent.postMessage(JSON.stringify({ type: "error", message: String(err) }), "*");
+                    }
+                  }, 15);
+                });
+                window.addEventListener("load", () => {
+                  window.parent.postMessage(JSON.stringify({ type: "ready" }), "*");
+                });
+                """);
+        String page = html.replace("=\"/js/", "=\"js/").replace("=\"/css/", "=\"css/")
+                .replace("</body>", "<script src=\"measure.js\" defer></script></body>");
+        Files.writeString(dir.resolve("page.html"), page);
+        Files.writeString(dir.resolve("outer.js"), """
+                "use strict";
+                const viewports = [
+                  [360, 780], [390, 844], [412, 915], [768, 1024], [820, 1180],
+                  [1024, 768], [1280, 800], [1440, 900], [1920, 1080]
+                ];
+                const allFailures = [];
+                let maxRows = 0;
+                let idx = 0;
+                function finish(payload) {
+                  const pre = document.createElement("pre");
+                  pre.id = "wr-results";
+                  pre.textContent = JSON.stringify(payload);
+                  document.body.appendChild(pre);
+                }
+                function nextViewport() {
+                  const frame = document.getElementById("screen");
+                  if (idx >= viewports.length) {
+                    finish({ failures: allFailures, maxRows });
+                    return;
+                  }
+                  const [w, h] = viewports[idx++];
+                  frame.style.width = w + "px";
+                  frame.style.height = h + "px";
+                  window.setTimeout(() => {
+                    frame.contentWindow.postMessage(JSON.stringify({ type: "measure", w, h }), "*");
+                  }, 15);
+                }
+                window.addEventListener("message", (event) => {
+                  let msg;
+                  try { msg = typeof event.data === "string" ? JSON.parse(event.data) : event.data; } catch (e) { return; }
+                  if (msg.type === "ready") {
+                    nextViewport();
+                  } else if (msg.type === "measured") {
+                    for (const f of msg.failures) { allFailures.push(f); }
+                    if (msg.rows > maxRows) { maxRows = msg.rows; }
+                    nextViewport();
+                  } else if (msg.type === "error") {
+                    allFailures.push("measure-error: " + msg.message);
+                    finish({ failures: allFailures, maxRows });
+                  }
+                });
+                """);
+        Path outer = dir.resolve("outer.html");
+        Files.writeString(outer, """
+                <!DOCTYPE html><html><head><meta charset="utf-8"><script src="outer.js"></script></head><body style="margin:0">
+                <iframe id="screen" src="page.html" style="border:0;width:360px;height:780px"></iframe>
+                </body></html>
+                """);
+        Path out = dir.resolve("dom.html");
+        Path err = dir.resolve("browser.log");
+        HeadlessBrowser.run(List.of(HeadlessBrowser.executable(), "--headless=new", "--no-sandbox", "--disable-gpu",
+                "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking",
+                "--window-size=1960,1220", "--user-data-dir=" + dir.resolve("profile"), "--virtual-time-budget=5000",
+                "--dump-dom", outer.toUri().toString()), out, err, dir.resolve("profile"), Duration.ofSeconds(120));
+        String dom = Files.readString(out, StandardCharsets.UTF_8);
+        Matcher m = RESULTS.matcher(dom);
+        assertThat(m.find()).as("%s dom=%s log=%s", routeLabel, dom, Files.readString(err, StandardCharsets.UTF_8))
+                .isTrue();
+        String json = m.group(1).replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&");
+        JsonNode parsed = JSON.readTree(json);
+        assertThat(parsed.get("failures")).as("%s 9-viewport doc & table-wrap overflow", routeLabel).isEmpty();
+        if (!"project-rules".equals(routeLabel)) {
+            assertThat(parsed.get("maxRows").asInt()).as("%s seeded table rows present", routeLabel).isPositive();
+        }
     }
 
     private void performPasskeyReauth(Browser browser, String csrf, SoftwarePasskey passkey) throws Exception {
