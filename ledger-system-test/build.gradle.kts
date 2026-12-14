@@ -33,6 +33,9 @@ val migrateJar = project(":ledger-migrate-1x").tasks.named<Jar>("bootJar")
 
 tasks.test {
     dependsOn(cliJar, mcpJar, adminJar, hookRuntime, migrateJar)
+    // Each system test class starts multiple packaged Spring Boot jars (MCP server, admin web, CLI, resident hook, migrator):
+    // keep this module single-forked even when -Pledger.test.forks>1 is passed so child JVMs do not contend for memory or CPU.
+    maxParallelForks = 1
     // The paths are passed in, never guessed. The jars are inputs, so a change of a product jar runs the test again
     // (the database is an input too, which is why the test is never up to date, see the root build).
     inputs.files(cliJar, mcpJar, adminJar, hookRuntime, migrateJar)
