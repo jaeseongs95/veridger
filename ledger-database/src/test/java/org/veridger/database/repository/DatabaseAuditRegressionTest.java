@@ -27,6 +27,7 @@ import org.veridger.domain.model.Project;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.ProjectAttrValue;
 import org.veridger.domain.model.SessionGrant;
+import org.veridger.domain.model.Task;
 import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.Channel;
@@ -35,6 +36,7 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.Scope;
+import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestPlanState;
@@ -250,6 +252,122 @@ class DatabaseAuditRegressionTest {
             return null;
         });
         assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("AttentionSql ignores post-completion CI failures when test_ci_gate=N and surfaces them only when test_ci_gate=Y")
+    void attentionSqlIgnoresCiFailuresWhenCiGateIsOff() {
+        Project project = seed.project();
+        String pid = project.id().value();
+        String code = project.code().value();
+        String msId = "ms-" + UUID.randomUUID().toString().substring(0, 8);
+        ctx.tx(() -> {
+            ctx.bean(MilestoneRepository.class).insert(pid, msId, "1.0", "first");
+            return null;
+        });
+        Issue issue = seed.issue(project, 1, "completed issue", T0);
+        Task task = seed.task(project, 1, "completed task");
+
+        TestPlanRepository plans = ctx.bean(TestPlanRepository.class);
+        TestScopeRepository scopes = ctx.bean(TestScopeRepository.class);
+        TestRunRepository runs = ctx.bean(TestRunRepository.class);
+        IssueRepository issues = ctx.bean(IssueRepository.class);
+        TaskRepository tasks = ctx.bean(TaskRepository.class);
+        HistoryRepository history = ctx.bean(HistoryRepository.class);
+        IdAllocator ids = ctx.bean(IdAllocator.class);
+        ProjectAttrRepository attrs = ctx.bean(ProjectAttrRepository.class);
+        AttentionQueryRepository attention = ctx.bean(AttentionQueryRepository.class);
+
+        String caseId = code + "-TC-000001";
+        String rev1 = code + "-TP-0001";
+
+        LedgerTestContext.as(Seed.ALICE, () -> ctx.tx(() -> {
+            issues.save(issue.transitioned(IssueStatus.RESOLVED, null, T0.plusSeconds(10)));
+            history.insert(new HistoryEntry(ids.next(Counter.HISTORY), T0.plusSeconds(10), Seed.ALICE,
+                    Channel.AUTHOR.login(), ActorAssurance.DECLARED, HistoryEntity.ISSUE, issue.id().value(),
+                    HistoryOp.TRANSITION, IssueStatus.OPEN.name(), IssueStatus.RESOLVED.name(),
+                    JsonDocument.EMPTY_OBJECT, null, "resolved before CI failure", null, null, null,
+                    OperationKey.parse(UUID.randomUUID().toString()), null, null));
+
+            tasks.save(task.transitioned(TaskState.COMPLETED, T0.plusSeconds(10)));
+            history.insert(new HistoryEntry(ids.next(Counter.HISTORY), T0.plusSeconds(10), Seed.ALICE,
+                    Channel.AUTHOR.login(), ActorAssurance.DECLARED, HistoryEntity.TASK, task.id().value(),
+                    HistoryOp.TRANSITION, TaskState.ACTIVE.name(), TaskState.COMPLETED.name(),
+                    JsonDocument.EMPTY_OBJECT, null, "completed before CI failure", null, null, null,
+                    OperationKey.parse(UUID.randomUUID().toString()), null, null));
+
+            plans.insertCases(List.of(new TestPlanRepository.Case(caseId, pid, 1, "pkg.B.t1()",
+                    Sha256.ofText("pkg.B.t1()").hex(), "junit5", "B1", null, null, rev1, TestCaseState.ACTIVE,
+                    Seed.ALICE.value(), T0)));
+            plans.insertRevision(new TestPlanRepository.Revision(rev1, pid, msId, 1, null,
+                    Sha256.ofText("ci-gate-m1").hex(), "r1", 1, 1, 0, 0, 0, TestPlanState.PUBLISHED, null,
+                    Seed.ALICE.value(), T0));
+            plans.insertMembers(rev1, List.of(new TestPlanRepository.Member(caseId, false)));
+
+            TestPlanRepository.Head h0 = plans.headOrCreate(pid, msId);
+            TestPlanRepository.Head h1 = plans.moveHead(h0, rev1);
+
+            scopes.replaceMembers(new TestScopeRepository.Owner("ISSUE", issue.id().value()), pid, msId, rev1,
+                    List.of(caseId));
+            scopes.replaceMembers(new TestScopeRepository.Owner("TASK", task.id().value()), pid, msId, rev1,
+                    List.of(caseId));
+
+            // 1) Local PASS after completion
+            long seq1 = plans.nextPublishSeq(h1);
+            TestRunRepository.Run localPass = new TestRunRepository.Run(code + "-TR-0001", pid, msId, 1, rev1,
+                    "rk-local-pass", Sha256.ofText("rk-lp").hex(), "local", TestRunSource.LOCAL, null, null, null, 1,
+                    TestRunState.OPEN, null, 0, 0, 0, 0, 0, Seed.ALICE.value(), T0.plusSeconds(20), null, 0);
+            runs.insertRun(localPass);
+            List<TestRunRepository.Result> passRes = List.of(
+                    new TestRunRepository.Result(caseId, 1, TestOutcome.PASS, false, 1, null, null));
+            runs.insertResults(localPass.id(), passRes);
+            runs.publish(localPass, seq1, 1, 0, 0, 0, 0, T0.plusSeconds(20));
+            runs.applyResults(pid, msId, localPass, passRes, seq1, T0.plusSeconds(20));
+
+            // 2) Subsequent CI FAIL after completion while test_ci_gate='N' (default)
+            TestPlanRepository.Head h2 = plans.head(pid, msId).orElseThrow();
+            long seq2 = plans.nextPublishSeq(h2);
+            TestRunRepository.Run ciFail = new TestRunRepository.Run(code + "-TR-0002", pid, msId, 2, rev1,
+                    "rk-ci-fail", Sha256.ofText("rk-cf").hex(), "ci", TestRunSource.CI, "sub", "main", "cafebabe", 1,
+                    TestRunState.OPEN, null, 0, 0, 0, 0, 0, "ci:bot", T0.plusSeconds(30), null, 0);
+            runs.insertRun(ciFail);
+            List<TestRunRepository.Result> failRes = List.of(
+                    new TestRunRepository.Result(caseId, 1, TestOutcome.FAIL, false, 1, null, "ci failed"));
+            runs.insertResults(ciFail.id(), failRes);
+            runs.publish(ciFail, seq2, 0, 1, 0, 0, 0, T0.plusSeconds(30));
+            runs.applyResults(pid, msId, ciFail, failRes, seq2, T0.plusSeconds(30));
+            return null;
+        }));
+
+        // Default test_ci_gate='N': post-completion CI FAIL must NOT trigger false positives
+        assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
+                .isEmpty();
+        assertThat(attention.page(project.id(), AttentionKind.DONE_THEN_FAILED, MaxRows.of(10), null).rows())
+                .isEmpty();
+
+        // Enabling test_ci_gate='Y': CI FAIL must surface for both issue and task
+        ctx.tx(() -> {
+            attrs.replace(pid, ProjectAttrDef.TEST_CI_GATE,
+                    List.of(ProjectAttrValue.ofText(ProjectAttrDef.TEST_CI_GATE, "Y")), AuthorId.OWNER, T0.plusSeconds(35));
+            return null;
+        });
+        assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
+                .extracting(AttentionQueryRepository.Item::id)
+                .containsExactly(issue.id().value());
+        assertThat(attention.page(project.id(), AttentionKind.DONE_THEN_FAILED, MaxRows.of(10), null).rows())
+                .extracting(AttentionQueryRepository.Item::id)
+                .containsExactly(task.id().value());
+
+        // Switching back to test_ci_gate='N': CI-only failure alerts disappear again
+        ctx.tx(() -> {
+            attrs.replace(pid, ProjectAttrDef.TEST_CI_GATE,
+                    List.of(ProjectAttrValue.ofText(ProjectAttrDef.TEST_CI_GATE, "N")), AuthorId.OWNER, T0.plusSeconds(36));
+            return null;
+        });
+        assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
+                .isEmpty();
+        assertThat(attention.page(project.id(), AttentionKind.DONE_THEN_FAILED, MaxRows.of(10), null).rows())
                 .isEmpty();
     }
 
