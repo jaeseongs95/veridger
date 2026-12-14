@@ -8,12 +8,15 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
@@ -1127,5 +1130,66 @@ class DocsTest {
         String licenseHeadingKo = Language.KO.readme().part("라이선스").text();
         assertThat(licenseHeadingEn).contains("](CONTRIBUTING.md)").contains("](ADDITIONAL-TERMS.md#commercial-licensing)");
         assertThat(licenseHeadingKo).contains("](CONTRIBUTING.ko.md)").contains("](ADDITIONAL-TERMS.ko.md#상용-라이선스)");
+    }
+
+    @Test
+    @DisplayName("Every internal Markdown #anchor link across root docs and docs/**/*.md resolves to a GitHub-slugified heading in its target file")
+    void internalMarkdownAnchorsResolve() {
+        List<Path> markdownFiles = new ArrayList<>();
+        for (String rootDoc : List.of("README.md", "README.ko.md", "SECURITY.md", "SECURITY.ko.md",
+                "CONTRIBUTING.md", "CONTRIBUTING.ko.md", "ADDITIONAL-TERMS.md", "ADDITIONAL-TERMS.ko.md")) {
+            if (Repository.exists(rootDoc)) {
+                markdownFiles.add(Repository.resolve(rootDoc).toAbsolutePath().normalize());
+            }
+        }
+        for (Path doc : Repository.files("docs", ".md")) {
+            markdownFiles.add(doc.toAbsolutePath().normalize());
+        }
+        assertThat(markdownFiles).hasSizeGreaterThan(60);
+
+        Map<Path, Set<String>> slugsByFile = new HashMap<>();
+        List<String> broken = new ArrayList<>();
+        Path repoRoot = Repository.resolve("").toAbsolutePath().normalize();
+
+        for (Path source : markdownFiles) {
+            Markdown md = Markdown.of(Repository.read(source));
+            for (String link : md.linksOutsideCodeSpans()) {
+                if (link.startsWith("http://") || link.startsWith("https://") || link.startsWith("mailto:")) {
+                    continue;
+                }
+                int hash = link.indexOf('#');
+                if (hash < 0) {
+                    continue;
+                }
+                String targetPart = link.substring(0, hash);
+                String rawFragment = link.substring(hash + 1);
+                String fragment = URLDecoder.decode(rawFragment.replace("+", "%2B"), StandardCharsets.UTF_8)
+                        .toLowerCase(Locale.ROOT);
+                Path target = targetPart.isEmpty()
+                        ? source
+                        : source.resolveSibling(targetPart).toAbsolutePath().normalize();
+                if (!java.nio.file.Files.isRegularFile(target)) {
+                    broken.add(repoRoot.relativize(source) + ": missing anchor target for " + link);
+                    continue;
+                }
+                Set<String> slugs = slugsByFile.computeIfAbsent(target,
+                        p -> Markdown.of(Repository.read(p)).headingSlugs());
+                if (!slugs.contains(fragment)) {
+                    broken.add(repoRoot.relativize(source) + ": broken anchor " + link);
+                }
+            }
+        }
+        assertThat(broken).as("broken internal Markdown #anchor links").isEmpty();
+
+        // Negative control verifying Korean/English slugification and duplicate heading suffixes.
+        Markdown sample = Markdown.of("""
+                # Upgrading & Breaking Changes
+                #### Windows 설치기의 알려진 한계
+                ### Security
+                ### Security
+                """);
+        assertThat(sample.headingSlugs())
+                .contains("upgrading--breaking-changes", "windows-설치기의-알려진-한계", "security", "security-1")
+                .doesNotContain("windows-설치기의-알려진-제한");
     }
 }
