@@ -48,6 +48,16 @@ public final class FileModes {
     }
 
     /**
+     * Volume-aware variant of {@link #creation(FileSystem, String)} probing the {@link java.nio.file.FileStore} backing
+     * {@code path}.
+     */
+    public static FileAttribute<?>[] creation(Path path, String mode) {
+        return FileKind.of(path) == FileKind.POSIX
+                ? new FileAttribute<?>[] {PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString(mode))}
+                : new FileAttribute<?>[0];
+    }
+
+    /**
      * Gives an existing file {@code mode}; nothing where the file system has no POSIX permissions. The file itself is changed, never
      * what a symbolic link points to ({@link LinkOption#NOFOLLOW_LINKS}: {@code Files.setPosixFilePermissions} follows links).
      */
@@ -60,7 +70,7 @@ public final class FileModes {
      * than following them to their target.
      */
     public static void apply(Path file, Set<PosixFilePermission> mode) throws IOException {
-        if (FileKind.of(file.getFileSystem()) == FileKind.POSIX) {
+        if (FileKind.of(file) == FileKind.POSIX) {
             setPermissions(file, mode);
         }
     }
@@ -76,10 +86,9 @@ public final class FileModes {
     }
 
     private static void change(Path file, String mode, boolean readOnly) throws IOException {
-        FileSystem fileSystem = file.getFileSystem();
-        if (FileKind.of(fileSystem) == FileKind.POSIX) {
+        if (FileKind.of(file) == FileKind.POSIX) {
             setPermissions(file, PosixFilePermissions.fromString(mode));
-        } else if (FileKind.hasDosView(fileSystem)) {
+        } else if (FileKind.hasDosView(file)) {
             PathGuards.requireNotLink(file);
             DosFileAttributeView dos = Files.getFileAttributeView(file, DosFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
             if (dos != null) {

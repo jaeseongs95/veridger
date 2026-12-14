@@ -166,6 +166,40 @@ public class GrantStateRepository {
     private record ReadGrantRow(String author, ProjectId project) {
     }
 
+    /**
+     * Distinct authors holding at least one live grant on {@code project} at {@code now}, verifying exact project
+     * character case in Java so case-insensitive DBMS collations cannot mix projects.
+     */
+    public Set<String> liveAuthorsOfProject(ProjectId project, Instant now) {
+        List<ReadGrantRow> rows = jdbc.sql("SELECT DISTINCT author_id, project_id FROM session_grant "
+                + "WHERE project_id = :project AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > :now)")
+                .param("project", project.value())
+                .param("now", UtcTime.toDb(now))
+                .query((rs, n) -> new ReadGrantRow(rs.getString("author_id"), ProjectId.of(rs.getString("project_id"))))
+                .list();
+        Set<String> out = new LinkedHashSet<>();
+        for (ReadGrantRow row : rows) {
+            if (Objects.equals(project, row.project())) {
+                out.add(row.author());
+            }
+        }
+        return Set.copyOf(out);
+    }
+
+    /** Whether any author holds a live grant for {@code scope} on {@code project} at {@code now}. */
+    public boolean hasLiveScopeOnProject(ProjectId project, Scope scope, Instant now) {
+        return jdbc.sql("SELECT project_id FROM session_grant "
+                + "WHERE project_id = :project AND grant_scope = :scope AND revoked_at IS NULL "
+                + "AND (expires_at IS NULL OR expires_at > :now)")
+                .param("project", project.value())
+                .param("scope", scope.name())
+                .param("now", UtcTime.toDb(now))
+                .query(String.class)
+                .list()
+                .stream()
+                .anyMatch(found -> Objects.equals(project.value(), found));
+    }
+
     /** The live grants of an author at {@code now}, ordered by project and scope. */
     public List<SessionGrant> findLive(AuthorId author, Instant now) {
         return findLive(author, null, now);

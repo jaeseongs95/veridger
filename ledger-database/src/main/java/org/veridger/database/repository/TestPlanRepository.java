@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.veridger.database.time.UtcTime;
+import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestPlanChange;
 import org.veridger.domain.rule.TestPlanState;
@@ -32,7 +33,7 @@ public class TestPlanRepository {
 
     /** One case of the catalog. */
     public record Case(String id, String projectId, long caseNo, String caseKey, String keyHash, String framework,
-            String displayName, String sourcePath, String tags, String firstRevId, String state, String createdBy,
+            String displayName, String sourcePath, String tags, String firstRevId, TestCaseState state, String createdBy,
             Instant createdAt) {
     }
 
@@ -136,7 +137,8 @@ public class TestPlanRepository {
      * normalized key or display name (case ignored), {@code state} filters {@code ACTIVE}/{@code RETIRED}, and
      * {@code framework} filters exact framework name.
      */
-    public List<Case> casePage(String project, String contains, String state, String framework, long afterNo, int limit) {
+    public List<Case> casePage(String project, String contains, TestCaseState state, String framework, long afterNo,
+            int limit) {
         StringBuilder sql = new StringBuilder("SELECT " + CASE_COLUMNS + " FROM test_case WHERE project_id = :project "
                 + "AND case_no > :after");
         if (contains != null) {
@@ -156,7 +158,7 @@ public class TestPlanRepository {
             spec = spec.param("contains", LikePattern.contains(contains));
         }
         if (state != null) {
-            spec = spec.param("state", state);
+            spec = spec.param("state", state.token());
         }
         if (framework != null) {
             spec = spec.param("framework", framework);
@@ -196,7 +198,7 @@ public class TestPlanRepository {
             ps.setString(8, c.sourcePath());
             ps.setString(9, c.tags());
             ps.setString(10, c.firstRevId());
-            ps.setString(11, c.state());
+            ps.setString(11, c.state().token());
             ps.setString(12, c.createdBy());
             ps.setObject(13, UtcTime.toDb(c.createdAt()));
         });
@@ -214,7 +216,9 @@ public class TestPlanRepository {
         }
         return jdbc.sql("SELECT " + REVISION_COLUMNS + " FROM test_plan_rev WHERE project_id = :project "
                 + "AND milestone_id = :milestone AND manifest_sha256 = :sha "
-                + "AND (id = :head OR (state = 'HELD' AND parent_rev_id = :head)) ORDER BY rev_no DESC")
+                + "AND (id = :head OR (state = 'HELD' AND parent_rev_id = :head "
+                + "AND NOT EXISTS (SELECT 1 FROM test_plan_decision d WHERE d.rev_id = test_plan_rev.id))) "
+                + "ORDER BY rev_no DESC")
                 .param("project", project).param("milestone", milestone).param("sha", manifestSha256)
                 .param("head", headRevId).query(TestPlanRepository::revisionRow).list().stream().findFirst();
     }
@@ -481,8 +485,8 @@ public class TestPlanRepository {
     private static Case caseRow(ResultSet rs, int n) throws SQLException {
         return new Case(rs.getString("id"), rs.getString("project_id"), rs.getLong("case_no"), rs.getString("case_key"),
                 rs.getString("key_hash"), rs.getString("framework"), rs.getString("display_name"),
-                rs.getString("source_path"), rs.getString("case_tags"), rs.getString("first_rev_id"), rs.getString("state"),
-                rs.getString("created_by"), UtcTime.read(rs, "created_at"));
+                rs.getString("source_path"), rs.getString("case_tags"), rs.getString("first_rev_id"),
+                TestCaseState.valueOf(rs.getString("state")), rs.getString("created_by"), UtcTime.read(rs, "created_at"));
     }
 
     private static Revision revisionRow(ResultSet rs, int n) throws SQLException {

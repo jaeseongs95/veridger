@@ -100,9 +100,9 @@ public class OAuthPendingConsentRepository {
                 .query(String.class)
                 .list();
         int deleted = 0;
-        for (String id : ids) {
-            deleted += jdbc.sql("DELETE FROM oauth_pending_consent WHERE consent_id = :id")
-                    .param("id", id)
+        for (List<String> chunk : InLists.chunks(ids)) {
+            deleted += jdbc.sql("DELETE FROM oauth_pending_consent WHERE consent_id IN (:ids)")
+                    .param("ids", chunk)
                     .update();
         }
         return deleted;

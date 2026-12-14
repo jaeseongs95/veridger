@@ -47,6 +47,7 @@ import org.veridger.domain.model.ProjectAttrValue;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestTally;
@@ -276,7 +277,7 @@ class ProjectAttributesBoundaryTest {
         when(runs.countedStates("P1", "M1", "P-TP-0001", 1, false)).thenReturn(new LinkedHashMap<>());
         when(plans.cases(List.of("C1", "C2"))).thenReturn(Map.of("C1",
                 new TestPlanRepository.Case("C1", "P1", 1, "pkg.A.t1()", "h1", "junit5", "T1", null, null,
-                        "P-TP-0001", "ACTIVE", "author", NOW)));
+                        "P-TP-0001", TestCaseState.ACTIVE, "author", NOW)));
         List<UnmetCase> noCiUnmet = standings.unmetPreview("P1", "M1", 5);
         assertThat(noCiUnmet).hasSize(2);
         assertThat(noCiUnmet.get(1).key()).isEqualTo("C2");

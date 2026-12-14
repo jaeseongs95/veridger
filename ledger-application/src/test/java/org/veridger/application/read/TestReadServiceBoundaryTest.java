@@ -33,6 +33,7 @@ import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestPlanChange;
 import org.veridger.domain.rule.TestPlanState;
 import org.veridger.domain.rule.TestStanding;
@@ -88,7 +89,7 @@ class TestReadServiceBoundaryTest {
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS));
         when(h.plans.casePage("P1", null, 0L, 11)).thenReturn(List.of(
                 new TestPlanRepository.Case("ACME-TC-000001", "P1", 1, "pkg.A.t1()", "h1", "junit5", "T1", null,
-                        null, "ACME-TP-0001", "ACTIVE", "a", NOW)));
+                        null, "ACME-TP-0001", TestCaseState.ACTIVE, "a", NOW)));
         View catBlankContains = h.service.read(new Query("P1", null, null, null, "   ", "   ", null, 10, null));
         assertThat(catBlankContains.view()).isEqualTo("catalog");
         assertThat(catBlankContains.cases().getFirst().tags()).isEmpty();

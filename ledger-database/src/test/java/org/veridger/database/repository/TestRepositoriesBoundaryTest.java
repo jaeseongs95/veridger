@@ -20,6 +20,7 @@ import org.veridger.domain.model.ProjectAttrValue;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.domain.rule.TestIngestState;
 import org.veridger.domain.rule.TestOutcome;
@@ -79,13 +80,13 @@ class TestRepositoriesBoundaryTest {
         ctx.tx(() -> {
             plans.insertCases(List.of(
                     new TestPlanRepository.Case(c1, pid, 1, "pkg.A.t1()", Sha256.ofText("pkg.A.t1()").hex(),
-                            "junit5", "T1", "src/A.java", "smoke", rev1, "ACTIVE", Seed.ALICE.value(), T0),
+                            "junit5", "T1", "src/A.java", "smoke", rev1, TestCaseState.ACTIVE, Seed.ALICE.value(), T0),
                     new TestPlanRepository.Case(c2, pid, 2, "pkg.A.t2()", Sha256.ofText("pkg.A.t2()").hex(),
-                            "junit5", "T2", "src/A.java", null, rev1, "ACTIVE", Seed.ALICE.value(), T0),
+                            "junit5", "T2", "src/A.java", null, rev1, TestCaseState.ACTIVE, Seed.ALICE.value(), T0),
                     new TestPlanRepository.Case(c3, pid, 3, "pkg.A.t3()", Sha256.ofText("pkg.A.t3()").hex(),
-                            "pytest", "T3", "src/A.py", null, rev1, "RETIRED", Seed.ALICE.value(), T0),
+                            "pytest", "T3", "src/A.py", null, rev1, TestCaseState.RETIRED, Seed.ALICE.value(), T0),
                     new TestPlanRepository.Case(c4, pid, 4, "pkg.A.t4()", Sha256.ofText("pkg.A.t4()").hex(),
-                            "junit5", "T4", "src/A.java", null, rev2, "ACTIVE", Seed.ALICE.value(), T0)));
+                            "junit5", "T4", "src/A.java", null, rev2, TestCaseState.ACTIVE, Seed.ALICE.value(), T0)));
             plans.insertRevision(new TestPlanRepository.Revision(rev1, pid, msId, 1, null, sha, "ref1",
                     3, 3, 0, 0, 1, TestPlanState.PUBLISHED, null, Seed.ALICE.value(), T0));
             plans.insertMembers(rev1, List.of(
@@ -107,7 +108,8 @@ class TestRepositoriesBoundaryTest {
         });
 
         // TestPlanRepository uncovered methods & branches:
-        assertThat(plans.casePage(pid, "pkg", "RETIRED", "pytest", 0, 10)).extracting(TestPlanRepository.Case::id)
+        assertThat(plans.casePage(pid, "pkg", TestCaseState.RETIRED, "pytest", 0, 10))
+                .extracting(TestPlanRepository.Case::id)
                 .containsExactly(c3);
         assertThat(plans.findCase(pid, c1)).isPresent();
         assertThat(plans.findCase(pid, code + "-TC-999999")).isEmpty();

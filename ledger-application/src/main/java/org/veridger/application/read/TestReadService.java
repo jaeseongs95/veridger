@@ -372,8 +372,8 @@ public class TestReadService {
 
     private static CaseRow caseRow(TestPlanRepository.Case c) {
         List<String> tags = c.tags() == null ? List.of() : new ArrayList<>(Arrays.asList(c.tags().split(",")));
-        return new CaseRow(c.id(), c.caseKey(), c.framework(), c.displayName(), c.sourcePath(), List.copyOf(tags), c.state(),
-                c.firstRevId(), c.createdAt());
+        return new CaseRow(c.id(), c.caseKey(), c.framework(), c.displayName(), c.sourcePath(), List.copyOf(tags),
+                c.state().token(), c.firstRevId(), c.createdAt());
     }
 
     private static RevisionRow revisionRow(TestPlanRepository.Revision r, String headRev) {

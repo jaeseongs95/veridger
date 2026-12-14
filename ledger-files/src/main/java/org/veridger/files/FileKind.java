@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.FileStore;
 import java.nio.file.FileSystem;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Set;
 
@@ -45,7 +46,7 @@ public enum FileKind {
      */
     public static FileKind of(Path path) {
         for (Path cursor = path.toAbsolutePath(); cursor != null; cursor = cursor.getParent()) {
-            if (Files.exists(cursor)) {
+            if (Files.exists(cursor, LinkOption.NOFOLLOW_LINKS)) {
                 try {
                     return of(Files.getFileStore(cursor));
                 } catch (IOException unavailable) {
@@ -67,5 +68,19 @@ public enum FileKind {
     /** Whether {@code fileSystem} has the DOS attribute view (the read-only flag of a file), which a POSIX one is asked about first. */
     static boolean hasDosView(FileSystem fileSystem) {
         return fileSystem.supportedFileAttributeViews().contains("dos");
+    }
+
+    /** Whether the file store backing {@code path} has the DOS attribute view, falling back to {@link #hasDosView(FileSystem)}. */
+    static boolean hasDosView(Path path) {
+        for (Path cursor = path.toAbsolutePath(); cursor != null; cursor = cursor.getParent()) {
+            if (Files.exists(cursor, LinkOption.NOFOLLOW_LINKS)) {
+                try {
+                    return Files.getFileStore(cursor).supportsFileAttributeView("dos");
+                } catch (IOException unavailable) {
+                    return hasDosView(path.getFileSystem());
+                }
+            }
+        }
+        return hasDosView(path.getFileSystem());
     }
 }

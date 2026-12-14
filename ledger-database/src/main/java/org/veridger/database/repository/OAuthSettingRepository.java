@@ -50,10 +50,10 @@ public class OAuthSettingRepository {
                 .update();
     }
 
-    private static SettingRow readRow(ResultSet rs, int rowNum) throws SQLException {
-        Integer dcrEnabled = (Integer) rs.getObject("dcr_enabled");
-        Integer dcrMax = (Integer) rs.getObject("dcr_max_clients");
-        Integer pruneSec = (Integer) rs.getObject("prune_retention_sec");
+    static SettingRow readRow(ResultSet rs, int rowNum) throws SQLException {
+        Integer dcrEnabled = readNullableInt(rs, "dcr_enabled");
+        Integer dcrMax = readNullableInt(rs, "dcr_max_clients");
+        Integer pruneSec = readNullableInt(rs, "prune_retention_sec");
         String hostsRaw = rs.getString("dcr_redirect_hosts");
         return new SettingRow(
                 OAuthOperationalState.valueOf(rs.getString("op_state")),
@@ -63,5 +63,17 @@ public class OAuthSettingRepository {
                 hostsRaw == null ? null : JsonDocument.of(hostsRaw),
                 rs.getString("updated_by"),
                 UtcTime.read(rs, "updated_at"));
+    }
+
+    private static Integer readNullableInt(ResultSet rs, String column) throws SQLException {
+        Object value = rs.getObject(column);
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        int parsed = rs.getInt(column);
+        return rs.wasNull() ? null : parsed;
     }
 }

@@ -42,6 +42,7 @@ import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestPlanState;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
+import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.PageCursor;
@@ -63,7 +64,6 @@ public class TestScreens {
     private static final int MAX_QUERY_LEN = 200;
     private static final int DETAIL_LIST_LIMIT = 50;
     private static final int UNMET_PREVIEW_LIMIT = 10;
-    private static final Set<String> CASE_STATES = Set.of("ACTIVE", "RETIRED");
 
     /** Request parameters for {@code GET /tests}. */
     public record CaseListRequest(String project, String q, String state, String framework, int limit, String cursor) {
@@ -257,9 +257,9 @@ public class TestScreens {
         }
         String project = choice.selected();
         String q = cleanQuery("q", req.q());
-        String state = parseCaseState(req.state());
+        TestCaseState state = parseCaseState(req.state());
         String framework = cleanOptional(req.framework(), 32);
-        CasesFilterKey key = new CasesFilterKey("cases", project, q, state, framework);
+        CasesFilterKey key = new CasesFilterKey("cases", project, q, state == null ? null : state.token(), framework);
         long afterNo = cursors.decode(req.cursor(), PageCursor.Kind.TESTS, key).map(Cursors.Position::number)
                 .orElse(0L);
         List<TestPlanRepository.Case> found = plans.casePage(project, q, state, framework, afterNo, req.limit() + 1);
@@ -269,7 +269,7 @@ public class TestScreens {
         String next = truncated ? cursors.encode(PageCursor.Kind.TESTS, key, null,
                 Long.toString(slice.getLast().caseNo())) : null;
         data.put("frameworks", plans.frameworks(project));
-        data.put("caseStates", List.of("ACTIVE", "RETIRED"));
+        data.put("caseStates", Tokens.allowed(TestCaseState.values()));
         return new ListView<>(choice, true, data, new Page<>(items, truncated, next),
                 pageSessions.of(items.stream().map(CaseItemView::createdBy)));
     }
@@ -709,7 +709,7 @@ public class TestScreens {
                 : List.copyOf(new ArrayList<>(Arrays.asList(c.tags().split(","))));
         boolean manual = Objects.equals(ConsoleTestCaseOperation.MANUAL_FIRST_REV, c.firstRevId());
         return new CaseItemView(c.id(), c.caseNo(), c.caseKey(), c.framework(), c.displayName(), c.sourcePath(), tags,
-                c.firstRevId(), manual, c.state(), c.createdBy(), c.createdAt());
+                c.firstRevId(), manual, c.state().token(), c.createdBy(), c.createdAt());
     }
 
     private static RevisionItemView revisionView(TestPlanRepository.Revision r, Map<String, String> milestoneNames,
@@ -771,16 +771,11 @@ public class TestScreens {
         return value.length() > maxLen ? value.substring(0, maxLen) : value;
     }
 
-    private static String parseCaseState(String raw) {
+    private static TestCaseState parseCaseState(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
-        String upper = raw.strip().toUpperCase(Locale.ROOT);
-        if (!CASE_STATES.contains(upper)) {
-            throw ValidationException.invalid("state", ValidationReason.UNKNOWN_VALUE, List.of("ACTIVE", "RETIRED"),
-                    raw);
-        }
-        return upper;
+        return TestCaseState.parse("state", raw);
     }
 
     private static TestPlanState parsePlanState(String raw) {

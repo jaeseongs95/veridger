@@ -63,6 +63,7 @@ import org.veridger.domain.workrule.WorkRuleProposalState;
 import org.veridger.domain.workrule.WorkRuleRole;
 import org.veridger.domain.workrule.WorkRuleSetKind;
 import org.veridger.domain.workrule.WorkRuleSetState;
+import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestPlanState;
 import org.veridger.domain.rule.TestRunSource;
@@ -377,7 +378,7 @@ class TimeZoneTest {
             plans.insertDecision(new TestPlanRepository.Decision(rev, TestPlanState.PUBLISHED, "fine", "user:owner",
                     I.plusSeconds(34)));
             plans.insertCases(List.of(new TestPlanRepository.Case(caseId, p, 1, "k", "b".repeat(64), null, null, null,
-                    null, rev, "ACTIVE", Seed.ALICE.value(), I.plusSeconds(32))));
+                    null, rev, TestCaseState.ACTIVE, Seed.ALICE.value(), I.plusSeconds(32))));
             TestRunRepository.Run open = new TestRunRepository.Run(run, p, milestone, 1, rev, "rk", "c".repeat(64), null,
                     TestRunSource.LOCAL, null, null, null, 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0, Seed.ALICE.value(),
                     I.plusSeconds(35), null, 0);

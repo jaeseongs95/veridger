@@ -62,6 +62,7 @@ import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestSelectorMode;
+import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
@@ -166,7 +167,7 @@ class AdminScreensAndServicesBoundaryTest {
         when(testStandings.ofScope(eq("P1"), eq("m-1"), any(), eq(T0))).thenReturn(overflow);
         when(testPlans.cases(any())).thenReturn(Map.of(
                 "c1", new TestPlanRepository.Case("c1", "P1", 1L, "key.one", "a".repeat(64), "junit", "Case 1",
-                        null, null, "rev-1", "ACTIVE", "claude:s1", T0)));
+                        null, null, "rev-1", TestCaseState.ACTIVE, "claude:s1", T0)));
         DetailScreens.TestsCardView overflowCard = (DetailScreens.TestsCardView) screens.task("P1-T-1").attributes().get("testsCard");
         assertThat(overflowCard.hasMoreUnmet()).isTrue();
         assertThat(overflowCard.unmetPreview()).hasSize(5);

@@ -74,6 +74,7 @@ import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.MilestoneStatus;
+import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.domain.rule.TestIngestState;
 import org.veridger.domain.rule.TestOutcome;
@@ -333,7 +334,7 @@ class TestOperationsBoundaryTest {
         assertThatThrownBy(() -> askById.execute().apply(ctx(AUTHOR, Channel.AUTHOR))).isInstanceOf(LookupException.class);
 
         TestPlanRepository.Case kase = new TestPlanRepository.Case("ACME-TC-000001", "P1", 1, "pkg.A.t1()", "h",
-                "junit5", "t1", null, null, "ACME-TP-0001", "ACTIVE", AUTHOR.value(), NOW);
+                "junit5", "t1", null, null, "ACME-TP-0001", TestCaseState.ACTIVE, AUTHOR.value(), NOW);
         when(plans.findCase("P1", "ACME-TC-000001")).thenReturn(Optional.of(kase));
         when(plans.head("P1", "M1")).thenReturn(Optional.empty());
         assertThatThrownBy(() -> askById.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))

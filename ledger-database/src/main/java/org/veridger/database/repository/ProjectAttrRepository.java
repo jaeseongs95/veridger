@@ -83,6 +83,28 @@ public class ProjectAttrRepository {
                 .query(Long.class).single() > 0;
     }
 
+    /** Number of distinct projects currently referencing {@code (group, code)} in any project attribute. */
+    public long countProjectsUsingCode(CodeGroup group, CodeValue code) {
+        return jdbc.sql("SELECT COUNT(DISTINCT project_id) FROM project_attr "
+                + "WHERE val_group = :group AND val_code = :code")
+                .param("group", group.name())
+                .param("code", code.value())
+                .query(Long.class)
+                .single();
+    }
+
+    /** Number of distinct projects referencing each code in {@code group}, keyed by code value. */
+    public Map<String, Long> countProjectsByCodeInGroup(CodeGroup group) {
+        Map<String, Long> out = new LinkedHashMap<>();
+        jdbc.sql("SELECT val_code, COUNT(DISTINCT project_id) AS n FROM project_attr "
+                + "WHERE val_group = :group AND val_code IS NOT NULL GROUP BY val_code ORDER BY val_code")
+                .param("group", group.name())
+                .query(rs -> {
+                    out.put(rs.getString("val_code"), rs.getLong("n"));
+                });
+        return out;
+    }
+
     /**
      * The number of projects by the main code of a code attribute, and under {@code null} the number of projects that have no
      * main code of it. Every project counts once.

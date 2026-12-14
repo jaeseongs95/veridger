@@ -54,6 +54,7 @@ import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.domain.rule.TestIngestState;
 import org.veridger.domain.rule.TestOutcome;
@@ -174,7 +175,7 @@ class TestIngestPipelineBoundaryTest {
         TestCaseKey key = TestCaseKey.of("pkg.A.t1()", "key");
         when(plans.casesByHash(eq("P1"), any())).thenReturn(Map.of(key.hash(),
                 new TestPlanRepository.Case("ACME-TC-000001", "P1", 1, key.value(), key.hash(), "junit5", "t1",
-                        null, null, "ACME-TP-0001", "ACTIVE", AUTHOR.value(), NOW)));
+                        null, null, "ACME-TP-0001", TestCaseState.ACTIVE, AUTHOR.value(), NOW)));
         when(plans.membersAmong(eq("ACME-TP-0001"), any())).thenReturn(Map.of());
         assertThatThrownBy(() -> steps.resolve(openRun,
                 List.of(new TestRecord.ResultLine(key, TestOutcome.PASS, false, 1, 1L, null, 2))))

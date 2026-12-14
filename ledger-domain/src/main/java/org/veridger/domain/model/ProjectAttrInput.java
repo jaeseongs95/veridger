@@ -98,7 +98,7 @@ public record ProjectAttrInput(String attr, List<String> values, String main) {
         try {
             return TextRule.ATTRIBUTE_TEXT.required(value);
         } catch (ValidationException tooLong) {
-            throw ValidationException.invalid(field, ValidationReason.MUST_BE_AT_MOST_CHARS,
+            throw ValidationException.invalid(field, ValidationReason.MUST_BE_AT_MOST_CHARS, tooLong,
                     String.valueOf(TextRule.ATTRIBUTE_TEXT.max()));
         }
     }

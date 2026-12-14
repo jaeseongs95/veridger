@@ -2,9 +2,11 @@
 
 package org.veridger.database.repository;
 
+import java.sql.Statement;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
@@ -13,14 +15,18 @@ import org.veridger.database.time.UtcTime;
 @Repository
 public class OidcJtiRepository {
 
+    private static final int DELETE_BATCH_SIZE = 500;
+
     public record JtiKey(String trustId, String jtiHash) {
     }
 
     private final JdbcClient jdbc;
+    private final JdbcTemplate batchJdbc;
     private final SqlBuilder sql;
 
-    public OidcJtiRepository(JdbcClient jdbc, SqlBuilder sql) {
+    public OidcJtiRepository(JdbcClient jdbc, JdbcTemplate batchJdbc, SqlBuilder sql) {
         this.jdbc = jdbc;
+        this.batchJdbc = batchJdbc;
         this.sql = sql;
     }
 
@@ -54,12 +60,24 @@ public class OidcJtiRepository {
                 .param("row_count", batchSize)
                 .query((rs, n) -> new JtiKey(rs.getString("trust_id"), rs.getString("jti_hash")))
                 .list();
+        if (keys.isEmpty()) {
+            return 0;
+        }
+        int[][] counts = batchJdbc.batchUpdate(
+                "DELETE FROM test_oidc_jti WHERE trust_id = ? AND jti_hash = ?",
+                keys, DELETE_BATCH_SIZE, (ps, key) -> {
+                    ps.setString(1, key.trustId());
+                    ps.setString(2, key.jtiHash());
+                });
         int deleted = 0;
-        for (JtiKey key : keys) {
-            deleted += jdbc.sql("DELETE FROM test_oidc_jti WHERE trust_id = :trustId AND jti_hash = :jtiHash")
-                    .param("trustId", key.trustId())
-                    .param("jtiHash", key.jtiHash())
-                    .update();
+        for (int[] batch : counts) {
+            for (int n : batch) {
+                if (n > 0) {
+                    deleted += n;
+                } else if (n == Statement.SUCCESS_NO_INFO) {
+                    deleted++;
+                }
+            }
         }
         return deleted;
     }

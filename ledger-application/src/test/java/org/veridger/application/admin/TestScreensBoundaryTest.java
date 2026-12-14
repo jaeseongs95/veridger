@@ -54,6 +54,7 @@ import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.rule.MilestoneStatus;
+import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.domain.rule.TestIngestState;
 import org.veridger.domain.rule.TestOutcome;
@@ -144,10 +145,11 @@ class TestScreensBoundaryTest {
 
         // Valid state, oversized framework clipped to 32, truncated page produces nextCursor.
         TestPlanRepository.Case c1 = new TestPlanRepository.Case("ACME-TC-000001", "P1", 1, "pkg.A.t1()", "h1",
-                "junit5", "T1", "src/A.java", "", ConsoleTestCaseOperation.MANUAL_FIRST_REV, "ACTIVE", "author", NOW);
+                "junit5", "T1", "src/A.java", "", ConsoleTestCaseOperation.MANUAL_FIRST_REV, TestCaseState.ACTIVE,
+                "author", NOW);
         TestPlanRepository.Case c2 = new TestPlanRepository.Case("ACME-TC-000002", "P1", 2, "pkg.A.t2()", "h2",
-                "junit5", "T2", "src/A.java", "smoke,fast", "ACME-TP-0001", "RETIRED", "author", NOW);
-        when(h.plans.casePage(eq("P1"), eq("pkg"), eq("RETIRED"), eq("f".repeat(32)), eq(0L), eq(2)))
+                "junit5", "T2", "src/A.java", "smoke,fast", "ACME-TP-0001", TestCaseState.RETIRED, "author", NOW);
+        when(h.plans.casePage(eq("P1"), eq("pkg"), eq(TestCaseState.RETIRED), eq("f".repeat(32)), eq(0L), eq(2)))
                 .thenReturn(List.of(c1, c2));
         var listView = h.screens.cases(new CaseListRequest(null, " pkg ", "retired", "f".repeat(40), 1, null));
         assertThat(listView.page().truncated()).isTrue();
@@ -359,7 +361,7 @@ class TestScreensBoundaryTest {
 
         // cases() with explicit blank-padded project, blank state/q/framework, untruncated slice with null tags.
         TestPlanRepository.Case nullTagCase = new TestPlanRepository.Case("ACME-TC-000010", "P1", 10, "pkg.B.t1()", "h",
-                "junit5", "T10", null, null, "ACME-TP-0001", "ACTIVE", "author", NOW);
+                "junit5", "T10", null, null, "ACME-TP-0001", TestCaseState.ACTIVE, "author", NOW);
         when(h.plans.casePage("P1", null, null, null, 0L, 11)).thenReturn(List.of(nullTagCase));
         var untruncCases = h.screens.cases(new CaseListRequest("  P1  ", "   ", "   ", "   ", 10, null));
         assertThat(untruncCases.page().truncated()).isFalse();
@@ -368,7 +370,7 @@ class TestScreensBoundaryTest {
         // caseDetail() with populated caseMilestones, untruncated results, and testsDisabled project.
         when(h.attributes.of("P_DIS")).thenReturn(new ProjectAttributes("P_DIS", List.of(), List.of()));
         TestPlanRepository.Case disCase = new TestPlanRepository.Case("ACME-TC-000011", "P_DIS", 11, "pkg.C.t1()", "h",
-                "junit5", "T11", null, null, "ACME-TP-0001", "ACTIVE", "author", NOW);
+                "junit5", "T11", null, null, "ACME-TP-0001", TestCaseState.ACTIVE, "author", NOW);
         when(h.plans.findCase("ACME-TC-000011")).thenReturn(Optional.of(disCase));
         when(h.plans.aliasesByCase("P_DIS", "ACME-TC-000011")).thenReturn(List.of());
         when(h.plans.caseMilestones("P_DIS", "ACME-TC-000011")).thenReturn(List.of(
