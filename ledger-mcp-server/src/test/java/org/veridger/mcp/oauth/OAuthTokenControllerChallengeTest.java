@@ -21,6 +21,8 @@ import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.application.oauth.OAuthTokenService.RevokeOutcome;
 import org.veridger.application.oauth.OAuthTokenService.TokenOutcome;
 import org.veridger.application.oauth.OAuthTokenService.TokenPolicy;
+import org.veridger.domain.rule.OAuthGrantType;
+import org.veridger.domain.rule.OAuthOperationalState;
 
 /**
  * OCV-25: which refusals of the token and revocation endpoints ask the client for its HTTP Basic credentials
@@ -127,5 +129,25 @@ class OAuthTokenControllerChallengeTest {
         OAuthTokenController unsupported = controller(refusing(OAuthProtocolError.UNSUPPORTED_GRANT_TYPE));
         refused(() -> unsupported.token(unsupportedGrantForm, null),
                 OAuthErrorCode.UNSUPPORTED_GRANT_TYPE, false);
+    }
+
+    @Test
+    @DisplayName("PAUSED rejects authorization_code before calling OAuthTokenService while allowing refresh_token through")
+    void pausedRejectsAuthorizationCodeAndAllowsRefreshToken() {
+        OAuthEndpointPolicy pausedPolicy = mock(OAuthEndpointPolicy.class);
+        when(pausedPolicy.effectiveState()).thenReturn(OAuthOperationalState.PAUSED);
+        when(pausedPolicy.tokenPolicy()).thenReturn(new TokenPolicy("https://mcp.example.test",
+                "https://mcp.example.test/mcp", Duration.ofMinutes(15), Duration.ofDays(30)));
+        OAuthTokenService unused = mock(OAuthTokenService.class);
+        OAuthTokenController pausedController = new OAuthTokenController(pausedPolicy, unused);
+
+        MultiValueMap<String, String> authCodeForm = formWithGrantType(OAuthGrantType.AUTHORIZATION_CODE.wireValue());
+        refused(() -> pausedController.token(authCodeForm, null), OAuthErrorCode.TEMPORARILY_UNAVAILABLE, false);
+        verifyNoInteractions(unused);
+
+        OAuthTokenService refreshService = refusing(OAuthProtocolError.INVALID_GRANT);
+        OAuthTokenController pausedRefresh = new OAuthTokenController(pausedPolicy, refreshService);
+        MultiValueMap<String, String> refreshForm = formWithGrantType(OAuthGrantType.REFRESH_TOKEN.wireValue());
+        refused(() -> pausedRefresh.token(refreshForm, null), OAuthErrorCode.INVALID_GRANT, false);
     }
 }

@@ -7,6 +7,7 @@ import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
 import org.veridger.application.write.RuleDecideCommand;
 import org.veridger.application.write.WorkRuleWriteService;
+import org.veridger.domain.workrule.RuleProposalDecision;
 import org.veridger.mcp.tool.Choice;
 import org.veridger.mcp.tool.ToolAdapter;
 import org.veridger.mcp.tool.WorkRuleOutputs;
@@ -31,7 +32,7 @@ public class LedgerRuleDecideTool implements ToolAdapter {
             @McpToolParam(description = "param.rule_project_id", required = true) String project_id,
             @McpToolParam(description = "param.rule_proposal_id", required = true) String proposal_id,
             @McpToolParam(description = "param.rule_decision", required = true)
-            @Choice(from = {}, fixed = {"ACCEPT", "REJECT"}) String decision,
+            @Choice(from = RuleProposalDecision.class) String decision,
             @McpToolParam(description = "param.reason", required = true) String reason,
             @McpToolParam(description = "param.expected_version", required = true) Long expected_version,
             @McpToolParam(description = "param.operation_key", required = true) String operationKey,

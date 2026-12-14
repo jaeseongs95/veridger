@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ch.qos.logback.classic.Level;
@@ -121,6 +122,34 @@ class McpRejectionLoggingTest {
         assertThat(messages).anySatisfy(msg -> assertThat(msg).contains("reason=insufficient_scope"));
         assertThat(messages).anySatisfy(msg -> assertThat(msg).contains("reason=invalid_static_token"));
         assertThat(messages).noneMatch(msg -> msg.contains(fakeJwt) || msg.contains(secretStatic));
+    }
+
+    @Test
+    @DisplayName("McpBearerAuthenticationProvider rejects CI tokens (vdc_/vdu_) immediately without invoking AgentTokenProvider or OAuth services and logs ci_token_forbidden_on_mcp")
+    void bearerAuthBlocksCiTokensEarlyWithoutCallingAgentTokens() {
+        AgentTokenProvider agentTokens = mock(AgentTokenProvider.class);
+        OAuthEndpointPolicy policy = mock(OAuthEndpointPolicy.class);
+        OAuthTokenService oauthTokens = mock(OAuthTokenService.class);
+        when(agentTokens.authenticate(any())).thenThrow(new BadCredentialsException("bad static"));
+
+        McpBearerAuthenticationProvider provider = new McpBearerAuthenticationProvider(agentTokens, policy, oauthTokens);
+
+        String exchangeToken = "vdc_secret_oidc_exchange_token_value_12345";
+        String uploadToken = "vdu_secret_ci_upload_token_value_67890";
+
+        assertThatThrownBy(() -> provider.authenticate(new BearerTokenAuthenticationToken(exchangeToken)))
+                .isInstanceOf(BadCredentialsException.class);
+        assertThatThrownBy(() -> provider.authenticate(new BearerTokenAuthenticationToken(uploadToken)))
+                .isInstanceOf(BadCredentialsException.class);
+
+        verifyNoInteractions(agentTokens, policy, oauthTokens);
+
+        List<String> messages = appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+        assertThat(messages).hasSize(2).allSatisfy(msg -> assertThat(msg)
+                .contains("reason=ci_token_forbidden_on_mcp")
+                .doesNotContain("invalid_static_token")
+                .doesNotContain(exchangeToken)
+                .doesNotContain(uploadToken));
     }
 
     @Test
