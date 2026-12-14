@@ -6,8 +6,8 @@ import org.springframework.boot.gradle.tasks.aot.ProcessAot
 // The hook is a Spring Boot application without a web server: bootJar builds the executable jar, and Spring Boot AOT (processAot)
 // pre-computes bean definitions at build time to skip runtime ASM scanning and condition probing.
 plugins {
-    // Spring Boot Gradle plugin: bootJar builds the one executable jar (java -jar ledger-client-hook.jar); the version is the catalog Boot version.
-    id("org.springframework.boot") version libs.versions.springBoot.get()
+    // Spring Boot Gradle plugin: bootJar builds the one executable jar (java -jar ledger-client-hook.jar); version managed at the root.
+    id("org.springframework.boot")
 }
 
 val residentJarName = "ledger-hook-resident.jar"

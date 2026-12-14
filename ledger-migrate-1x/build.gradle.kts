@@ -4,8 +4,8 @@
 // of the jars of the 2.0 services holds a class of it.
 
 plugins {
-    // Spring Boot Gradle plugin: bootJar builds the one executable jar (java -jar ledger-migrate-1x.jar); the version is the catalog Boot version.
-    id("org.springframework.boot") version libs.versions.springBoot.get()
+    // Spring Boot Gradle plugin: bootJar builds the one executable jar (java -jar ledger-migrate-1x.jar); version managed at the root.
+    id("org.springframework.boot")
 }
 
 dependencies {
