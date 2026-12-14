@@ -15,18 +15,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.stereotype.Component;
 import org.veridger.application.ci.OidcJwtVerifier.ParsedJwt;
 import org.veridger.application.ci.OidcJwtVerifier.VerifiedToken;
-import org.veridger.database.repository.CiExchangeTokenRepository;
-import org.veridger.database.repository.OidcJtiRepository;
-import org.veridger.database.repository.OidcTrustRepository;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
 import org.veridger.domain.model.CiExchangeToken;
 import org.veridger.domain.model.OidcTrustPolicy;
-import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Sha256;
 
@@ -34,9 +29,11 @@ import org.veridger.domain.value.Sha256;
  * Exchanges verified vendor-neutral OIDC JWTs for short-lived database-verified CI credentials ({@code vdc_}).
  * Enforces a per-policy 60-calls-per-minute rate limit (never IP-based), {@code jti} replay prevention, and a
  * 15-minute default / 1-hour maximum lifetime.
+ *
+ * <p>Opens no transaction of its own so remote OIDC discovery and JWKS HTTP I/O run strictly outside database
+ * transactions; each short database step delegates to {@link CiOidcExchangeSteps}.
  */
-@Service
-@Transactional
+@Component
 public class CiOidcExchangeService {
 
     public static final int DEFAULT_TTL_SECONDS = 900;
@@ -53,23 +50,21 @@ public class CiOidcExchangeService {
             String trustId, List<String> scopes) {
     }
 
-    private final OidcTrustService trustService;
-    private final OidcTrustRepository trusts;
+    private final CiOidcExchangeSteps steps;
     private final OidcJwtVerifier verifier;
-    private final OidcJtiRepository jtis;
-    private final CiExchangeTokenRepository exchanges;
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
     private final Map<String, Deque<Instant>> rateWindows = new ConcurrentHashMap<>();
 
-    public CiOidcExchangeService(OidcTrustService trustService, OidcTrustRepository trusts, OidcJwtVerifier verifier,
-            OidcJtiRepository jtis, CiExchangeTokenRepository exchanges, Clock clock) {
-        this.trustService = trustService;
-        this.trusts = trusts;
+    public CiOidcExchangeService(CiOidcExchangeSteps steps, OidcJwtVerifier verifier, Clock clock) {
+        this.steps = steps;
         this.verifier = verifier;
-        this.jtis = jtis;
-        this.exchanges = exchanges;
         this.clock = clock;
+    }
+
+    /** Returns an exchange service sharing the same transactional database steps and clock with {@code customVerifier}. */
+    public CiOidcExchangeService withVerifier(OidcJwtVerifier customVerifier) {
+        return new CiOidcExchangeService(steps, customVerifier, clock);
     }
 
     /**
@@ -90,37 +85,32 @@ public class CiOidcExchangeService {
         if (issuer == null || issuer.isBlank()) {
             throw rejected();
         }
-        List<OidcTrustPolicy> candidates = trustService.listActiveByProjectAndIssuer(normalizedProject, issuer);
+        List<OidcTrustPolicy> candidates = steps.activePolicies(normalizedProject, issuer);
         if (candidates.isEmpty()) {
             throw rejected();
         }
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        Instant checkAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
         for (OidcTrustPolicy policy : candidates) {
-            checkRateLimit(policy.id(), now);
+            checkRateLimit(policy.id(), checkAt);
             Optional<VerifiedToken> verifiedOpt = verifier.verifyAgainst(parsed, policy);
             if (verifiedOpt.isEmpty()) {
                 continue;
             }
             VerifiedToken verified = verifiedOpt.orElseThrow();
+            Instant issuedAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
             Instant jtiExpiry = verified.expiresAt().plus(OidcJwtVerifier.CLOCK_SKEW).truncatedTo(ChronoUnit.MICROS);
-            if (!jtis.consume(policy.id(), verified.jtiHash(), jtiExpiry, now)) {
-                throw rejected();
-            }
             int ttlSeconds = clampTtl(requestedTtlSeconds);
-            Instant expiresAt = now.plusSeconds(ttlSeconds);
+            Instant expiresAt = issuedAt.plusSeconds(ttlSeconds);
             String exchangeId = randomExchangeId();
             String rawToken = CiExchangeToken.PREFIX + randomUrlSecret();
             String tokenHash = Sha256.ofText(rawToken).hex();
-            String allowedScopes = policy.allowsSync()
-                    ? CiExchangeToken.UPLOAD_AND_SYNC
-                    : CiExchangeToken.UPLOAD_ONLY;
-            CiExchangeToken stored = new CiExchangeToken(exchangeId, policy.id(), normalizedProject, tokenHash,
-                    allowedScopes, verified.subject(), verified.ciRef(), verified.ciCommit(), now, expiresAt, null);
-            exchanges.insert(stored);
-            List<String> scopes = policy.allowsSync()
-                    ? List.of("test_upload", "test_sync")
-                    : List.of("test_upload");
-            return new ExchangeResult(rawToken, expiresAt, ttlSeconds, normalizedProject, policy.id(), scopes);
+            Optional<List<String>> scopesOpt = steps.commitExchange(policy.id(), normalizedProject, exchangeId,
+                    tokenHash, verified, jtiExpiry, issuedAt, expiresAt);
+            if (scopesOpt.isEmpty()) {
+                throw rejected();
+            }
+            return new ExchangeResult(rawToken, expiresAt, ttlSeconds, normalizedProject, policy.id(),
+                    scopesOpt.orElseThrow());
         }
         throw rejected();
     }
@@ -129,28 +119,12 @@ public class CiOidcExchangeService {
      * Authenticates a presented {@code vdc_} exchange token against the database and verifies both the exchange row
      * and its parent OIDC trust policy remain active.
      */
-    @Transactional(readOnly = true)
     public Optional<CiCaller> authenticate(String rawToken) {
         if (rawToken == null || !rawToken.startsWith(CiExchangeToken.PREFIX) || rawToken.length() < 20) {
             return Optional.empty();
         }
         String hash = Sha256.ofText(rawToken).hex();
-        Optional<CiExchangeToken> found = exchanges.findByTokenHash(hash);
-        if (found.isEmpty()) {
-            return Optional.empty();
-        }
-        CiExchangeToken token = found.orElseThrow();
-        Instant now = clock.instant();
-        if (!token.isLive(now)) {
-            return Optional.empty();
-        }
-        Optional<OidcTrustRepository.PolicyRow> policy = trusts.findById(token.trustId());
-        if (policy.isEmpty() || policy.orElseThrow().state() != OidcTrustState.ACTIVE) {
-            return Optional.empty();
-        }
-        boolean allowSync = token.allowsSync() && policy.orElseThrow().allowSyncFlag() == 1;
-        return Optional.of(new CiCaller(token.authorId(), token.id(), token.projectId(), null, allowSync,
-                token.ciSubject(), token.ciRef(), token.ciCommit(), true));
+        return steps.authenticate(hash, clock.instant());
     }
 
     private void checkRateLimit(String policyId, Instant now) {

@@ -176,10 +176,10 @@ public class HttpOidcKeySource implements OidcKeySource {
             return resp;
         } catch (IOException failure) {
             LOG.info("OIDC key fetch failed for {}: {}", uri.getHost(), failure.getMessage());
-            throw rejected();
+            throw rejected(failure);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            throw rejected();
+            throw rejected(interrupted);
         }
     }
 
@@ -187,7 +187,7 @@ public class HttpOidcKeySource implements OidcKeySource {
         try {
             return json.read(body, type);
         } catch (InfrastructureException invalid) {
-            throw rejected();
+            throw rejected(invalid);
         }
     }
 
@@ -196,7 +196,7 @@ public class HttpOidcKeySource implements OidcKeySource {
         try {
             uri = new URI(raw);
         } catch (URISyntaxException bad) {
-            throw rejected();
+            throw rejected(bad);
         }
         if (!"https".equalsIgnoreCase(uri.getScheme())
                 || uri.getHost() == null || uri.getHost().isBlank()
@@ -214,7 +214,7 @@ public class HttpOidcKeySource implements OidcKeySource {
         try {
             return new URI(trimmed + "/.well-known/openid-configuration");
         } catch (URISyntaxException bad) {
-            throw rejected();
+            throw rejected(bad);
         }
     }
 
@@ -237,7 +237,7 @@ public class HttpOidcKeySource implements OidcKeySource {
         try {
             addresses = hostResolver.resolve(host);
         } catch (UnknownHostException failure) {
-            throw rejected();
+            throw rejected(failure);
         }
         if (addresses == null || addresses.length == 0) {
             throw rejected();
@@ -407,5 +407,9 @@ public class HttpOidcKeySource implements OidcKeySource {
 
     private static TrustException rejected() {
         return new TrustException(TrustCode.CI_OIDC_REJECTED, List.of());
+    }
+
+    private static TrustException rejected(Throwable cause) {
+        return new TrustException(TrustCode.CI_OIDC_REJECTED, List.of(), Map.of(), cause);
     }
 }

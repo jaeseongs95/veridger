@@ -226,7 +226,7 @@ public class OidcTrustService {
         try {
             uri = new URI(trimmed);
         } catch (URISyntaxException bad) {
-            throw ValidationException.invalid("issuer", ValidationReason.CI_OIDC_ISSUER_HTTPS);
+            throw ValidationException.invalid("issuer", ValidationReason.CI_OIDC_ISSUER_HTTPS, bad);
         }
         if (!"https".equalsIgnoreCase(uri.getScheme())
                 || uri.getHost() == null || uri.getHost().isBlank()

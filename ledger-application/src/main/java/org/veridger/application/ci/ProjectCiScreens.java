@@ -32,6 +32,7 @@ import org.veridger.domain.rule.OidcClaimMatch;
 import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectId;
+import org.veridger.domain.value.Tokens;
 
 /**
  * Application screen service for {@code /projects/{id}/ci}: project-scoped CI upload tokens and vendor-neutral OIDC
@@ -254,7 +255,7 @@ public class ProjectCiScreens {
         try {
             return Integer.parseInt(raw.strip());
         } catch (NumberFormatException bad) {
-            throw ValidationException.invalid("ttlDays", ValidationReason.NOT_AN_INTEGER);
+            throw ValidationException.invalid("ttlDays", ValidationReason.NOT_AN_INTEGER, bad);
         }
     }
 
@@ -265,7 +266,7 @@ public class ProjectCiScreens {
         try {
             return Long.parseLong(raw.strip());
         } catch (NumberFormatException bad) {
-            throw ValidationException.invalid("version", ValidationReason.NOT_AN_INTEGER);
+            throw ValidationException.invalid("version", ValidationReason.NOT_AN_INTEGER, bad);
         }
     }
 
@@ -280,13 +281,6 @@ public class ProjectCiScreens {
         if (raw == null || raw.isBlank()) {
             throw ValidationException.invalid("state", ValidationReason.REQUIRED);
         }
-        String upper = raw.strip().toUpperCase(Locale.ROOT);
-        for (OidcTrustState candidate : OidcTrustState.values()) {
-            if (Objects.equals(candidate.name(), upper)) {
-                return candidate;
-            }
-        }
-        throw ValidationException.invalid("state", ValidationReason.UNKNOWN_VALUE,
-                List.of("ACTIVE", "PAUSED", "REVOKED"), raw);
+        return Tokens.parseName("state", raw.strip().toUpperCase(Locale.ROOT), OidcTrustState.values());
     }
 }

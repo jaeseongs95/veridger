@@ -37,11 +37,45 @@ public class OidcJwtVerifier {
     public static final int MAX_TOKEN_BYTES = 16 * 1024;
     public static final Duration CLOCK_SKEW = Duration.ofMinutes(5);
     public static final long MAX_LIFETIME_SECONDS = 3600L;
+    private static final long MIN_EPOCH_SECOND = Instant.MIN.getEpochSecond();
+    private static final long MAX_EPOCH_SECOND = Instant.MAX.getEpochSecond() - CLOCK_SKEW.getSeconds();
+    private static final Base64.Encoder URL_ENCODER = Base64.getUrlEncoder().withoutPadding();
     private static final int MIN_RSA_BITS = 2048;
     private static final int ES256_SIG_BYTES = 64;
     private static final int MAX_SUBJECT_LENGTH = 500;
     private static final int MAX_REF_LENGTH = 200;
     private static final int MAX_COMMIT_LENGTH = 64;
+
+    /** Closed set of asymmetric JWS algorithms permitted for OIDC CI exchange tokens. */
+    enum OidcJwsAlgorithm {
+        RS256("RS256", "SHA256withRSA"),
+        ES256("ES256", "SHA256withECDSAinP1363Format");
+
+        private final String wireName;
+        private final String jcaName;
+
+        OidcJwsAlgorithm(String wireName, String jcaName) {
+            this.wireName = wireName;
+            this.jcaName = jcaName;
+        }
+
+        String wireName() {
+            return wireName;
+        }
+
+        String jcaName() {
+            return jcaName;
+        }
+
+        static Optional<OidcJwsAlgorithm> parse(String raw) {
+            for (OidcJwsAlgorithm candidate : values()) {
+                if (Objects.equals(candidate.wireName, raw)) {
+                    return Optional.of(candidate);
+                }
+            }
+            return Optional.empty();
+        }
+    }
 
     private record JwtHeader(String alg, String kid, String typ) {
     }
@@ -51,9 +85,13 @@ public class OidcJwtVerifier {
     }
 
     /** Minimal unverified header + payload parsed before policy lookup (signature is NEVER trusted until verify()). */
-    record ParsedJwt(String alg, String kid, String signingInput, String signatureBase64, Map<?, ?> claims, String raw) {
+    record ParsedJwt(OidcJwsAlgorithm alg, String kid, String signingInput, String signatureBase64, Map<?, ?> claims) {
         String issuer() {
             return stringClaim(claims, "iss");
+        }
+
+        String canonicalToken() {
+            return signingInput + "." + signatureBase64;
         }
     }
 
@@ -87,27 +125,47 @@ public class OidcJwtVerifier {
         String headerPart = trimmed.substring(0, firstDot);
         String payloadPart = trimmed.substring(firstDot + 1, secondDot);
         String sigPart = trimmed.substring(secondDot + 1);
-        if (sigPart.isEmpty()) {
+        Optional<byte[]> headerOpt = decodeCanonicalBase64Url(headerPart);
+        Optional<byte[]> payloadOpt = decodeCanonicalBase64Url(payloadPart);
+        Optional<byte[]> sigOpt = decodeCanonicalBase64Url(sigPart);
+        if (headerOpt.isEmpty() || payloadOpt.isEmpty() || sigOpt.isEmpty()) {
             return Optional.empty();
         }
         try {
-            byte[] headerBytes = Base64.getUrlDecoder().decode(headerPart);
-            byte[] payloadBytes = Base64.getUrlDecoder().decode(payloadPart);
-            byte[] sigBytes = Base64.getUrlDecoder().decode(sigPart);
-            String headerText = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(headerBytes)).toString();
-            String payloadText = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(payloadBytes)).toString();
+            String headerText = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(headerOpt.orElseThrow())).toString();
+            String payloadText = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(payloadOpt.orElseThrow())).toString();
             JwtHeader header = json.read(headerText, JwtHeader.class);
-            if (header == null || !isSupportedAlg(header.alg())) {
+            Optional<OidcJwsAlgorithm> algOpt = header == null ? Optional.empty() : OidcJwsAlgorithm.parse(header.alg());
+            if (algOpt.isEmpty()) {
                 return Optional.empty();
             }
             Map<?, ?> claims = json.read(payloadText, Map.class);
             if (claims == null) {
                 return Optional.empty();
             }
-            String signatureBase64 = Base64.getUrlEncoder().withoutPadding().encodeToString(sigBytes);
+            String signatureBase64 = URL_ENCODER.encodeToString(sigOpt.orElseThrow());
             String signingInput = headerPart + "." + payloadPart;
-            return Optional.of(new ParsedJwt(header.alg(), header.kid(), signingInput, signatureBase64, claims, trimmed));
-        } catch (IllegalArgumentException | InfrastructureException bad) {
+            return Optional.of(new ParsedJwt(algOpt.orElseThrow(), header.kid(), signingInput, signatureBase64, claims));
+        } catch (InfrastructureException bad) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Decodes a single RFC 7515/4648 unpadded Base64URL segment and rejects any {@code '='} padding or non-zero unused
+     * trailing bits so equivalent non-canonical encodings cannot bypass {@code jti}-less replay hashing.
+     */
+    private static Optional<byte[]> decodeCanonicalBase64Url(String part) {
+        if (part == null || part.isEmpty() || part.indexOf('=') >= 0) {
+            return Optional.empty();
+        }
+        try {
+            byte[] decoded = Base64.getUrlDecoder().decode(part);
+            if (!Objects.equals(URL_ENCODER.encodeToString(decoded), part)) {
+                return Optional.empty();
+            }
+            return Optional.of(decoded);
+        } catch (IllegalArgumentException bad) {
             return Optional.empty();
         }
     }
@@ -130,12 +188,10 @@ public class OidcJwtVerifier {
         Instant now = clock.instant();
         Long expSec = longClaim(claims, "exp");
         Long iatSec = longClaim(claims, "iat");
-        Long nbfSec = longClaim(claims, "nbf");
-        if (expSec == null || iatSec == null) {
+        if (expSec == null || iatSec == null || !isValidEpochSecond(expSec) || !isValidEpochSecond(iatSec)) {
             return Optional.empty();
         }
-        long lifetime = expSec - iatSec;
-        if (lifetime <= 0 || lifetime > MAX_LIFETIME_SECONDS) {
+        if (expSec <= iatSec || expSec - iatSec > MAX_LIFETIME_SECONDS) {
             return Optional.empty();
         }
         Instant exp = Instant.ofEpochSecond(expSec);
@@ -146,7 +202,11 @@ public class OidcJwtVerifier {
         if (iat.isAfter(now.plus(CLOCK_SKEW))) {
             return Optional.empty();
         }
-        if (nbfSec != null) {
+        if (claims.get("nbf") != null) {
+            Long nbfSec = longClaim(claims, "nbf");
+            if (nbfSec == null || !isValidEpochSecond(nbfSec)) {
+                return Optional.empty();
+            }
             Instant nbf = Instant.ofEpochSecond(nbfSec);
             if (nbf.isAfter(now.plus(CLOCK_SKEW))) {
                 return Optional.empty();
@@ -172,7 +232,7 @@ public class OidcJwtVerifier {
         String jti = stringClaim(claims, "jti");
         String jtiHash = jti != null && !jti.isBlank()
                 ? Sha256.ofText("jti:" + jti).hex()
-                : Sha256.ofText("tok:" + parsed.raw()).hex();
+                : Sha256.ofText("tok:" + parsed.canonicalToken()).hex();
         String ciRef = extractMappedClaim(claims, policy.refClaim(), MAX_REF_LENGTH);
         String ciCommit = extractMappedClaim(claims, policy.commitClaim(), MAX_COMMIT_LENGTH);
         return Optional.of(new VerifiedToken(sub, ciRef, ciCommit, jtiHash, exp));
@@ -190,7 +250,7 @@ public class OidcJwtVerifier {
                 continue;
             }
             if (candidate.alg() != null && !candidate.alg().isBlank()
-                    && !Objects.equals(parsed.alg(), candidate.alg())) {
+                    && !Objects.equals(parsed.alg().wireName(), candidate.alg())) {
                 continue;
             }
             if (verifyWithKey(parsed.alg(), candidate.publicKey(), input, signatureBytes)) {
@@ -200,34 +260,36 @@ public class OidcJwtVerifier {
         return false;
     }
 
-    private static boolean verifyWithKey(String alg, PublicKey key, byte[] input, byte[] sigBytes) {
+    private static boolean verifyWithKey(OidcJwsAlgorithm alg, PublicKey key, byte[] input, byte[] sigBytes) {
         try {
-            if ("RS256".equals(alg) && key instanceof RSAPublicKey rsa) {
-                if (rsa.getModulus().bitLength() < MIN_RSA_BITS) {
-                    return false;
+            return switch (alg) {
+                case RS256 -> {
+                    if (!(key instanceof RSAPublicKey rsa) || rsa.getModulus().bitLength() < MIN_RSA_BITS) {
+                        yield false;
+                    }
+                    Signature sig = Signature.getInstance(alg.jcaName());
+                    sig.initVerify(rsa);
+                    sig.update(input);
+                    yield sig.verify(sigBytes);
                 }
-                Signature sig = Signature.getInstance("SHA256withRSA");
-                sig.initVerify(rsa);
-                sig.update(input);
-                return sig.verify(sigBytes);
-            }
-            if ("ES256".equals(alg) && key instanceof ECPublicKey ec) {
-                if (sigBytes.length != ES256_SIG_BYTES || ec.getParams().getCurve().getField().getFieldSize() != 256) {
-                    return false;
+                case ES256 -> {
+                    if (!(key instanceof ECPublicKey ec) || sigBytes.length != ES256_SIG_BYTES
+                            || ec.getParams().getCurve().getField().getFieldSize() != 256) {
+                        yield false;
+                    }
+                    Signature sig = Signature.getInstance(alg.jcaName());
+                    sig.initVerify(ec);
+                    sig.update(input);
+                    yield sig.verify(sigBytes);
                 }
-                Signature sig = Signature.getInstance("SHA256withECDSAinP1363Format");
-                sig.initVerify(ec);
-                sig.update(input);
-                return sig.verify(sigBytes);
-            }
-            return false;
+            };
         } catch (GeneralSecurityException invalid) {
             return false;
         }
     }
 
-    private static boolean isSupportedAlg(String alg) {
-        return "RS256".equals(alg) || "ES256".equals(alg);
+    private static boolean isValidEpochSecond(long epochSecond) {
+        return epochSecond >= MIN_EPOCH_SECOND && epochSecond <= MAX_EPOCH_SECOND;
     }
 
     private static boolean audienceMatches(Object audClaim, String expected) {
@@ -283,8 +345,8 @@ public class OidcJwtVerifier {
 
     private static Long longClaim(Map<?, ?> claims, String name) {
         Object value = claims.get(name);
-        if (value instanceof Number num) {
-            return num.longValue();
+        if (value instanceof Integer || value instanceof Long) {
+            return ((Number) value).longValue();
         }
         return null;
     }
