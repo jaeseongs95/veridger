@@ -31,9 +31,6 @@ class SqlRulesTest {
     private static final String DML_GRANTS_PATH = "ledger-database/src/main/resources/db-templates/dml-grants.sql";
     private static final String SCHEMA_HISTORY_REPO =
             "ledger-database/src/main/java/org/veridger/database/repository/SchemaHistoryRepository.java";
-    private static final Pattern GRANT_STATEMENT = Pattern.compile(
-            "(?im)^\\s*GRANT\\s+([^;]+?)\\s+ON\\s+([a-z_][a-z0-9_]*)\\s+TO\\b");
-    private static final Pattern MUTATING_PRIVILEGE = Pattern.compile("(?i)\\b(?:UPDATE|DELETE)\\b");
     private static final Pattern MUTATING_VERB = Pattern.compile(
             "(?is)\\b(update\\s+(?:only\\s+)?|delete\\s+from\\s+)([a-z_][a-z0-9_]*)\\b");
     private static final Pattern COMMENTS = Pattern.compile("/\\*[\\s\\S]*?\\*/|//[^\\n]*");
@@ -58,11 +55,27 @@ class SqlRulesTest {
 
     static Set<String> parseAppendOnlyTables(String dmlGrantsSql) {
         Set<String> tables = new LinkedHashSet<>();
-        Matcher matcher = GRANT_STATEMENT.matcher(dmlGrantsSql);
-        while (matcher.find()) {
-            String privileges = matcher.group(1);
-            if (!MUTATING_PRIVILEGE.matcher(privileges).find()) {
-                tables.add(matcher.group(2).toLowerCase(Locale.ROOT));
+        for (String rawLine : dmlGrantsSql.lines().toList()) {
+            String line = rawLine.strip();
+            if (line.isEmpty() || line.startsWith("--")) {
+                continue;
+            }
+            String upper = line.toUpperCase(Locale.ROOT);
+            if (!upper.startsWith("GRANT ")) {
+                continue;
+            }
+            int onIndex = upper.indexOf(" ON ");
+            int toIndex = onIndex < 0 ? -1 : upper.indexOf(" TO ", onIndex + 4);
+            if (onIndex < 0 || toIndex < 0) {
+                continue;
+            }
+            String privileges = upper.substring("GRANT ".length(), onIndex);
+            if (privileges.contains("UPDATE") || privileges.contains("DELETE")) {
+                continue;
+            }
+            String table = line.substring(onIndex + 4, toIndex).strip().toLowerCase(Locale.ROOT);
+            if (!table.isEmpty()) {
+                tables.add(table);
             }
         }
         return Set.copyOf(tables);

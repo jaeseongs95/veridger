@@ -154,7 +154,7 @@ class ReadGateIsolationRegressionTest {
         // 2. readerA filtering issues(project=A, taskId=B-T-1) returns an empty page identical to a nonexistent task
         Page<IssueItem> crossTaskPage = catalogReads.issues(readerA,
                 new IssuesQuery(projA, null, null, null, null, null, null, null, taskB1, null, 50, null));
-        String nonexistentTaskB = taskB1.replaceAll("\\d+$", "9999");
+        String nonexistentTaskB = taskB1.substring(0, taskB1.lastIndexOf('-') + 1) + "9999";
         Page<IssueItem> missingTaskPage = catalogReads.issues(readerA,
                 new IssuesQuery(projA, null, null, null, null, null, null, null, nonexistentTaskB, null, 50, null));
         assertThat(crossTaskPage.items()).isEmpty();

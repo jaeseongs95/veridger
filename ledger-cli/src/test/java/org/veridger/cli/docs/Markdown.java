@@ -21,7 +21,6 @@ record Markdown(List<String> lines) {
 
     private static final Pattern CODE_SPAN = Pattern.compile("`([^`\\n]+)`");
     private static final Pattern LINK = Pattern.compile("\\]\\(([^)\\s]+)\\)");
-    private static final Pattern ATX_HEADING = Pattern.compile("^#{1,6}\\s+(.+?)\\s*#*\\s*$");
     private static final Pattern INLINE_LINK = Pattern.compile("\\[([^\\]]+)]\\([^)]+\\)");
     private static final Pattern HTML_TAG = Pattern.compile("</?[^>]+>");
 
@@ -164,16 +163,33 @@ record Markdown(List<String> lines) {
         Map<String, Integer> counts = new HashMap<>();
         Set<String> slugs = new LinkedHashSet<>();
         for (String line : prose()) {
-            Matcher matcher = ATX_HEADING.matcher(line);
-            if (!matcher.matches()) {
+            String heading = extractAtxHeading(line);
+            if (heading == null) {
                 continue;
             }
-            String base = githubSlug(matcher.group(1));
+            String base = githubSlug(heading);
             int seen = counts.getOrDefault(base, 0);
             counts.put(base, seen + 1);
             slugs.add(seen == 0 ? base : base + "-" + seen);
         }
         return Set.copyOf(slugs);
+    }
+
+    private static String extractAtxHeading(String line) {
+        int hashes = 0;
+        while (hashes < line.length() && hashes < 6 && line.charAt(hashes) == '#') {
+            hashes++;
+        }
+        if (hashes == 0 || hashes >= line.length() || !Character.isWhitespace(line.charAt(hashes))) {
+            return null;
+        }
+        String body = line.substring(hashes).strip();
+        int end = body.length();
+        while (end > 0 && body.charAt(end - 1) == '#') {
+            end--;
+        }
+        body = body.substring(0, end).strip();
+        return body.isEmpty() ? null : body;
     }
 
     /** Computes the GitHub Markdown heading slug for {@code heading}. */
