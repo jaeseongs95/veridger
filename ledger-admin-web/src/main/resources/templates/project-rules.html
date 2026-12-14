@@ -169,22 +169,24 @@
     <h2 th:text="#{rules.acks.title}">Author acknowledgements</h2>
     <p class="hint" th:text="#{rules.acks.currentRev(${snapshot.rulesRev()})}">Current project rules revision: 0</p>
     <p th:if="${acks.isEmpty()}" class="hint" th:text="#{rules.acks.empty}">No acknowledgements recorded yet.</p>
-    <div th:unless="${acks.isEmpty()}" class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col" th:text="#{grants.author}">Session</th>
-            <th scope="col" th:text="#{rules.acks.rev}">Last acknowledged rev</th>
-            <th scope="col" th:text="#{rules.acks.at}">Acknowledged at</th>
-            <th scope="col" th:text="#{common.status}">Status</th>
+    <div th:unless="${acks.isEmpty()}" class="table-wrap results-table" role="region" tabindex="0" th:attr="aria-label=#{rules.acks.title}">
+      <table class="adaptive-table" role="table">
+        <caption class="sr-only" th:text="#{rules.acks.title}">Author acknowledgements</caption>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{grants.author}">Session</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{rules.acks.rev}">Last acknowledged rev</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{rules.acks.at}">Acknowledged at</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{common.status}">Status</th>
           </tr>
         </thead>
-        <tbody>
-          <tr th:each="a : ${acks}">
-            <td th:text="${@sessionNames.label(a.authorId(), a.ackedAt())}">author</td>
-            <td class="num" th:text="${a.revNo()}">1</td>
-            <td class="cell-time"><time th:replace="~{fragments :: time(${a.ackedAt()})}">t</time></td>
-            <td>
+        <tbody role="rowgroup">
+          <tr th:each="a : ${acks}" role="row">
+            <td class="cell-owner col-p1" role="cell"><span class="cell-label" th:text="#{grants.author}">Session</span><span th:text="${@sessionNames.label(a.authorId(), a.ackedAt())}">author</span></td>
+            <td class="num col-p1" role="cell"><span class="cell-label" th:text="#{rules.acks.rev}">Last acknowledged rev</span><span th:text="${a.revNo()}">1</span></td>
+            <td class="cell-time col-p2" role="cell"><span class="cell-label" th:text="#{rules.acks.at}">Acknowledged at</span><time th:replace="~{fragments :: time(${a.ackedAt()})}">t</time></td>
+            <td class="col-p1" role="cell">
+              <span class="cell-label" th:text="#{common.status}">Status</span>
               <span th:if="${a.behind()}" class="badge badge-WARNING" th:text="#{rules.acks.behind}">Behind</span>
               <span th:unless="${a.behind()}" class="badge badge-PASS" th:text="#{rules.acks.upToDate}">Current</span>
             </td>
@@ -198,22 +200,24 @@
   <section th:if="${activeTab == 'violations'}" class="card">
     <h2 th:text="#{rules.violations.title}">Rule violations</h2>
     <p th:if="${violations.isEmpty()}" class="hint" th:text="#{rules.violations.empty}">No issues linked to rules.</p>
-    <div th:unless="${violations.isEmpty()}" class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col" th:text="#{col.id}">Rule ID</th>
-            <th scope="col" th:text="#{col.title}">Rule</th>
-            <th scope="col" th:text="#{rules.violations.count}">Issues</th>
-            <th scope="col" th:text="#{nav.issues}">Linked issues</th>
+    <div th:unless="${violations.isEmpty()}" class="table-wrap results-table" role="region" tabindex="0" th:attr="aria-label=#{rules.violations.title}">
+      <table class="adaptive-table" role="table">
+        <caption class="sr-only" th:text="#{rules.violations.title}">Rule violations</caption>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">Rule ID</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{col.title}">Rule</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{rules.violations.count}">Issues</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{nav.issues}">Linked issues</th>
           </tr>
         </thead>
-        <tbody>
-          <tr th:each="v : ${violations}">
-            <td class="code cell-nowrap" th:text="${v.ruleId()}">R-1</td>
-            <td th:text="${v.title()}">Rule title</td>
-            <td class="num" th:text="${v.issueIds().size()}">1</td>
-            <td>
+        <tbody role="rowgroup">
+          <tr th:each="v : ${violations}" role="row">
+            <td class="code cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">Rule ID</span><span th:text="${v.ruleId()}">R-1</span></td>
+            <td class="cell-title col-p1" role="cell"><span class="cell-label" th:text="#{col.title}">Rule</span><span th:text="${v.title()}">Rule title</span></td>
+            <td class="num col-p2" role="cell"><span class="cell-label" th:text="#{rules.violations.count}">Issues</span><span th:text="${v.issueIds().size()}">1</span></td>
+            <td class="cell-targets col-p1" role="cell">
+              <span class="cell-label" th:text="#{nav.issues}">Linked issues</span>
               <div class="pill-list">
                 <a th:each="issueId : ${v.issueIds()}" class="code"
                    th:href="@{/issues/{id}(id=${issueId})}" th:text="${issueId}">P1-I-0001</a>

@@ -60,6 +60,15 @@ public class Pages {
     }
 
     /**
+     * As {@link #failureAfter(HttpServletRequest, String, Runnable)} for a form that marks failed inputs named in
+     * {@code inputs}.
+     */
+    public FailurePage<PageModel> failureAfter(HttpServletRequest request, String view, Map<String, String> inputs,
+            Runnable pending) {
+        return failure(request, view, inputs, pending, Function.identity());
+    }
+
+    /**
      * As {@link #failure(HttpServletRequest, String, Map)} for a screen whose page {@code present} completes with what the
      * console adds to it.
      */

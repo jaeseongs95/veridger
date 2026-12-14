@@ -442,6 +442,21 @@ function initializeAdminPage() {
 
   const STANDARD_EXCLUDED_SCOPES = new Set(["verify", "test_review", "rule_publish", "rule_propose"]);
 
+  function scopeTokenOf(box) {
+    if (box.name === "projectScopes") {
+      const sep = box.value.lastIndexOf(":");
+      return sep >= 0 ? box.value.slice(sep + 1) : box.value;
+    }
+    return box.value;
+  }
+
+  function syncOAuthProjectChosen(group) {
+    if (!group) { return; }
+    const boxes = group.querySelectorAll('input[name="projectScopes"]');
+    const chosen = group.querySelectorAll('input[name="projectScopes"]:checked').length;
+    formatCount(group.querySelector("[data-oauth-chosen]"), chosen, boxes.length);
+  }
+
   function syncSensitiveRuleWarnings(container) {
     const hasPublish = Boolean(
       container.querySelector('input[type="checkbox"][name="scopes"][value="rule_publish"]:checked')
@@ -462,7 +477,9 @@ function initializeAdminPage() {
       group.checked = allChecked;
       group.indeterminate = !allChecked && members.some((member) => member.checked);
     });
-    syncSensitiveRuleWarnings(form);
+    const warningRoot = form.closest("form") || form;
+    syncSensitiveRuleWarnings(warningRoot);
+    if (form.classList.contains("oauth-project-scopes")) { syncOAuthProjectChosen(form); }
     if (form.hasAttribute("data-scope-matrix")) { syncMatrix(form); }
   }
 
@@ -482,14 +499,17 @@ function initializeAdminPage() {
   listen("click", (event) => {
     const presetBtn = event.target.closest("[data-scope-preset]");
     if (presetBtn) {
-      const container = presetBtn.closest("[data-scope-matrix], [data-scope-picker]");
+      const container = presetBtn.closest("[data-scope-matrix], [data-scope-picker], .oauth-project-scopes");
       if (!container) { return; }
       const preset = presetBtn.dataset.scopePreset;
-      const boxes = container.querySelectorAll('input[type="checkbox"][name="scopes"]');
+      const boxes = container.querySelectorAll(
+        'input[type="checkbox"][name="scopes"], input[type="checkbox"][name="projectScopes"]'
+      );
       boxes.forEach((box) => {
+        const token = scopeTokenOf(box);
         if (preset === "all") { box.checked = true; }
-        else if (preset === "standard") { box.checked = !STANDARD_EXCLUDED_SCOPES.has(box.value); }
-        else if (preset === "readonly") { box.checked = box.value === "read"; }
+        else if (preset === "standard") { box.checked = !STANDARD_EXCLUDED_SCOPES.has(token); }
+        else if (preset === "readonly") { box.checked = token === "read"; }
         else if (preset === "none") { box.checked = false; }
       });
       syncScopeSelection(container);
@@ -508,13 +528,27 @@ function initializeAdminPage() {
     }
   });
 
-  // 8. Common Codes editor conditional state (direction for RELATION_KIND, reactivation warning)
+  // 8. Common Codes editor conditional state (direction for RELATION_KIND, operational attribute impact, reactivation)
   const codeGroupSelect = document.getElementById("group");
   const codeDirectionWrap = document.getElementById("direction-field");
   const codeDirectionSelect = document.getElementById("direction");
   const codeStateSelect = document.getElementById("state");
   const codeReactivationWrap = document.getElementById("reactivation-field");
+  const codeImpactWrap = document.getElementById("impact-confirm-field");
+  const codeImpactSummary = document.getElementById("impact-confirm-summary");
+  const codeImpactBox = document.getElementById("confirmImpact");
+  const codeAffectedNotice = document.getElementById("code-affected-notice");
   const codeEditorForm = document.getElementById("code-editor-form");
+
+  function parseJsonObject(raw) {
+    if (!raw) { return {}; }
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch (ignored) {
+      return {};
+    }
+  }
 
   function syncCodeSlotLabels() {
     if (!codeGroupSelect) { return; }
@@ -531,8 +565,7 @@ function initializeAdminPage() {
   }
 
   function fillCodeAttributes(json) {
-    let values = {};
-    try { values = json ? JSON.parse(json) : {}; } catch (e) { values = {}; }
+    const values = parseJsonObject(json);
     document.querySelectorAll("[data-code-slot] input[data-slot-column]").forEach((input) => {
       const value = values[input.dataset.slotColumn];
       input.value = typeof value === "string" ? value : "";
@@ -554,10 +587,52 @@ function initializeAdminPage() {
       codeReactivationWrap.classList.toggle("alert-warning", reactivating);
       codeReactivationWrap.hidden = !wasInactive;
     }
+    if (codeEditorForm && codeGroupSelect) {
+      const opSlotsByGroup = parseJsonObject(codeEditorForm.dataset.operationalSlots);
+      const opSlots = Array.isArray(opSlotsByGroup[codeGroupSelect.value]) ? opSlotsByGroup[codeGroupSelect.value] : [];
+      const isEdit = codeEditorForm.dataset.codeAction === "edit";
+      const affected = codeEditorForm.dataset.affectedProjects || "0";
+      if (codeAffectedNotice) {
+        const showNotice = isEdit && opSlots.length > 0;
+        codeAffectedNotice.hidden = !showNotice;
+        if (showNotice && codeAffectedNotice.dataset.noticePattern) {
+          codeAffectedNotice.textContent = codeAffectedNotice.dataset.noticePattern.replace("{0}", affected);
+        }
+      }
+      if (codeImpactWrap && codeImpactBox) {
+        const origAttrs = parseJsonObject(codeEditorForm.dataset.originalAttrs);
+        let opChanged = false;
+        if (isEdit && opSlots.length > 0) {
+          opSlots.forEach((col) => {
+            const input = codeEditorForm.querySelector(`input[data-slot-column="${col}"]`);
+            if (!input) { return; }
+            const orig = typeof origAttrs[col] === "string" ? origAttrs[col].trim() : "";
+            const curr = (input.value || "").trim();
+            if (curr !== orig) {
+              opChanged = true;
+            }
+          });
+        }
+        const hasServerError = Boolean(document.getElementById("confirm-impact-error"));
+        const showImpact = opChanged || hasServerError;
+        codeImpactWrap.hidden = !showImpact;
+        codeImpactBox.required = showImpact;
+        if (!showImpact) { codeImpactBox.checked = false; }
+        if (showImpact && codeImpactSummary && codeImpactSummary.dataset.summaryPattern) {
+          codeImpactSummary.textContent = codeImpactSummary.dataset.summaryPattern.replace("{0}", affected);
+        }
+      }
+    }
   }
   if (codeGroupSelect) {
     codeGroupSelect.addEventListener("change", syncCodeFormState);
     if (codeStateSelect) { codeStateSelect.addEventListener("change", syncCodeFormState); }
+    if (codeEditorForm) {
+      codeEditorForm.querySelectorAll("[data-code-slot] input[data-slot-column]").forEach((input) => {
+        input.addEventListener("input", syncCodeFormState);
+        input.addEventListener("change", syncCodeFormState);
+      });
+    }
     syncCodeFormState();
   }
 
@@ -910,11 +985,15 @@ function initializeAdminPage() {
         if (codeEditorForm) {
           codeEditorForm.reset();
           codeEditorForm.dataset.originalState = "ACTIVE";
+          codeEditorForm.dataset.codeAction = "add";
+          codeEditorForm.dataset.originalAttrs = "{}";
+          codeEditorForm.dataset.affectedProjects = "0";
         }
         setField("state", "ACTIVE");
         setField("direction", "");
         fillCodeAttributes("");
         if (confirmBox) { confirmBox.checked = false; }
+        if (codeImpactBox) { codeImpactBox.checked = false; }
       } else {
         setField("group", trigger.dataset.group || "");
         setField("code", trigger.dataset.code || "");
@@ -926,8 +1005,14 @@ function initializeAdminPage() {
         setField("state", trigger.dataset.state || "ACTIVE");
         setField("direction", trigger.dataset.direction || "");
         fillCodeAttributes(trigger.dataset.attrs || "");
-        if (codeEditorForm) { codeEditorForm.dataset.originalState = trigger.dataset.state || "ACTIVE"; }
+        if (codeEditorForm) {
+          codeEditorForm.dataset.originalState = trigger.dataset.state || "ACTIVE";
+          codeEditorForm.dataset.codeAction = "edit";
+          codeEditorForm.dataset.originalAttrs = trigger.dataset.attrs || "{}";
+          codeEditorForm.dataset.affectedProjects = trigger.dataset.affectedProjects || "0";
+        }
         if (confirmBox) { confirmBox.checked = false; }
+        if (codeImpactBox) { codeImpactBox.checked = false; }
       }
       syncCodeFormState();
     }
@@ -1501,10 +1586,7 @@ function initializeAdminPage() {
     oauthConsentForm.addEventListener("change", (event) => {
       syncSensitiveRuleWarnings(oauthConsentForm);
       const group = event.target.closest?.(".oauth-project-scopes");
-      if (!group) { return; }
-      const boxes = group.querySelectorAll('input[name="projectScopes"]');
-      const chosen = group.querySelectorAll('input[name="projectScopes"]:checked').length;
-      formatCount(group.querySelector("[data-oauth-chosen]"), chosen, boxes.length);
+      syncOAuthProjectChosen(group);
     }, { signal: pageListeners.signal });
   }
   // OAuth: the credentials of a new client are shown once; the panel takes the focus, and a secret must be confirmed as

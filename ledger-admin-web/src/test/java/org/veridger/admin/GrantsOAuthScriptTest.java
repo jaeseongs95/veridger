@@ -496,40 +496,57 @@ class GrantsOAuthScriptTest {
                 const betaTrigger = [...document.querySelectorAll("[data-modal-open='modal-edit-client']")]
                   .find((btn) => btn.dataset.clientName === __SECOND_NAME__);
                 let betaFocusCount = 0;
-                betaTrigger.addEventListener("focus", () => { betaFocusCount += 1; });
-                betaTrigger.click();
-
-                const reopened = {
-                  open: dialog.open,
-                  alerts: dialog.querySelectorAll(".alert-danger:not([data-modal-status]):not([data-project-edit-error])").length,
-                  fieldErrors: dialog.querySelectorAll(".field-error").length,
-                  spaErrors: dialog.querySelectorAll("[data-spa-write-error]").length,
-                  ariaInvalid: dialog.querySelectorAll("[aria-invalid]").length,
-                  describedBy: redirects.getAttribute("aria-describedby") || "",
-                  clientId: awm.q("#edit-client-id").value,
-                  clientIdLabel: awm.q("#edit-client-id-label").textContent.trim(),
-                  clientName: nameInput.value,
-                  redirectUris: redirects.value
+                const origFocus = HTMLElement.prototype.focus;
+                HTMLElement.prototype.focus = function (...args) {
+                  if (this === betaTrigger) { betaFocusCount += 1; }
+                  return origFocus.apply(this, args);
                 };
+                let reopened;
+                let focusAfterNormalClose;
+                let focusAfterDisabledClose;
+                try {
+                  betaTrigger.click();
 
-                // Close via closeModal and also fire the native close event: trigger focus must run once, not twice
-                dialog.querySelector("button.secondary[data-modal-close]").click();
-                dialog.dispatchEvent(new Event("close"));
-                await awm.settle();
-                const focusAfterNormalClose = {
-                  activeIsTrigger: document.activeElement === betaTrigger,
-                  betaFocusCount
-                };
+                  reopened = {
+                    open: dialog.open,
+                    alerts: dialog.querySelectorAll(".alert-danger:not([data-modal-status]):not([data-project-edit-error])").length,
+                    fieldErrors: dialog.querySelectorAll(".field-error").length,
+                    spaErrors: dialog.querySelectorAll("[data-spa-write-error]").length,
+                    ariaInvalid: dialog.querySelectorAll("[aria-invalid]").length,
+                    describedBy: redirects.getAttribute("aria-describedby") || "",
+                    clientId: awm.q("#edit-client-id").value,
+                    clientIdLabel: awm.q("#edit-client-id-label").textContent.trim(),
+                    clientName: nameInput.value,
+                    redirectUris: redirects.value
+                  };
 
-                // Reopen, disable trigger, then close: focus falls back inside #main rather than dropping to body
-                betaTrigger.click();
-                betaTrigger.disabled = true;
-                dialog.querySelector("button.secondary[data-modal-close]").click();
-                const focusAfterDisabledClose = {
-                  notBody: document.activeElement !== document.body,
-                  insideMain: Boolean(document.activeElement && document.activeElement.closest("#main")),
-                  activeTag: document.activeElement ? document.activeElement.tagName : ""
-                };
+                  // Close via closeModal and wait for the async native close event: trigger focus() must be invoked
+                  // exactly once (removing dialogTriggerMap.delete(dialog) causes a second focus() call on close).
+                  betaFocusCount = 0;
+                  const nativeCloseFired = new Promise((resolve) => {
+                    dialog.addEventListener("close", () => resolve(true), { once: true });
+                  });
+                  dialog.querySelector("button.secondary[data-modal-close]").click();
+                  await nativeCloseFired;
+                  await new Promise((resolve) => window.requestAnimationFrame(() => window.setTimeout(resolve, 0)));
+                  await awm.settle();
+                  focusAfterNormalClose = {
+                    activeIsTrigger: document.activeElement === betaTrigger,
+                    betaFocusCount
+                  };
+
+                  // Reopen, disable trigger, then close: focus falls back inside #main rather than dropping to body
+                  betaTrigger.click();
+                  betaTrigger.disabled = true;
+                  dialog.querySelector("button.secondary[data-modal-close]").click();
+                  focusAfterDisabledClose = {
+                    notBody: document.activeElement !== document.body,
+                    insideMain: Boolean(document.activeElement && document.activeElement.closest("#main")),
+                    activeTag: document.activeElement ? document.activeElement.tagName : ""
+                  };
+                } finally {
+                  HTMLElement.prototype.focus = origFocus;
+                }
 
                 awm.done({ initial, reopened, focusAfterNormalClose, focusAfterDisabledClose });
                 """.replace("__SECOND_NAME__", JSON.writeValueAsString(secondName));
@@ -559,6 +576,35 @@ class GrantsOAuthScriptTest {
         assertThat(result.get("focusAfterNormalClose").get("betaFocusCount").asInt()).isEqualTo(1);
         assertThat(result.get("focusAfterDisabledClose").get("notBody").asBoolean()).isTrue();
         assertThat(result.get("focusAfterDisabledClose").get("insideMain").asBoolean()).isTrue();
+    }
+
+    @Test
+    @DisplayName("Grants Standard preset clears pre-checked test_review, verify, rule_publish, and rule_propose while keeping read and regular scopes checked")
+    void grantsStandardPresetUnchecksAllExcludedSensitiveScopes() throws Exception {
+        Browser owner = Browser.signedIn(mvc);
+        String html = render(owner, "/grants");
+        JsonNode result = run(html, 1280, 800, Map.of(), """
+                const awm = window.awm;
+                const form = awm.q("#add-project-form");
+                const byValue = (v) => form.querySelector('input[name="scopes"][value="' + v + '"]');
+                const excluded = ["verify", "test_review", "rule_publish", "rule_propose"];
+                form.querySelector('[data-scope-preset="all"]').click();
+                const preChecked = excluded.every((v) => byValue(v).checked);
+                form.querySelector('[data-scope-preset="standard"]').click();
+                const excludedAfter = Object.fromEntries(excluded.map((v) => [v, byValue(v).checked]));
+                const readChecked = byValue("read").checked;
+                const issueCreateChecked = byValue("issue_create").checked;
+                const taskUpdateChecked = byValue("task_update").checked;
+                awm.done({ preChecked, excludedAfter, readChecked, issueCreateChecked, taskUpdateChecked });
+                """);
+        assertThat(result.get("preChecked").asBoolean()).isTrue();
+        assertThat(result.get("excludedAfter").get("verify").asBoolean()).isFalse();
+        assertThat(result.get("excludedAfter").get("test_review").asBoolean()).isFalse();
+        assertThat(result.get("excludedAfter").get("rule_publish").asBoolean()).isFalse();
+        assertThat(result.get("excludedAfter").get("rule_propose").asBoolean()).isFalse();
+        assertThat(result.get("readChecked").asBoolean()).isTrue();
+        assertThat(result.get("issueCreateChecked").asBoolean()).isTrue();
+        assertThat(result.get("taskUpdateChecked").asBoolean()).isTrue();
     }
 
     /** Sessions of a new host: {@code count - 1} without a name and one named one with two projects, the last in the list. */

@@ -94,6 +94,49 @@ class OAuthConsoleAndCiWebTest {
     }
 
     @Test
+    @DisplayName("Default /oauth (All) tab displays Step-Up re-authentication panel alongside Step-Up actions and unlocks them after token re-auth")
+    void defaultOAuthTabShowsStepUpReauthAndUnlocksStepUpActions() throws Exception {
+        String unusedClientId = registerDcr("Default Tab Prune Client");
+        Browser owner = Browser.signedIn(mvc);
+        String csrf = owner.csrfOf("/oauth");
+
+        String en = owner.perform(owner.get("/oauth"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(en)
+                .contains("id=\"reauth-heading\"")
+                .contains("action=\"/reauth/token\"")
+                .contains("action=\"/oauth/clients/prune-dcr\"")
+                .contains("action=\"/oauth/consents/clear\"")
+                .contains("data-modal-open=\"modal-revoke-all-families\"");
+
+        String ko = owner.perform(owner.get("/oauth").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(ko).contains("id=\"reauth-heading\"").contains("action=\"/reauth/token\"");
+
+        // Step-Up action on default /oauth is blocked prior to re-authentication
+        owner.perform(owner.form("/oauth/clients/prune-dcr", Form.of("returnTo", "/oauth"), csrf)
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isBadRequest());
+
+        // Complete Step-Up re-auth from default /oauth and confirm verified badge + unlocked prune-dcr action
+        owner.perform(owner.form("/reauth/token", Form.of(
+                        "token", AdminTestSettings.TOKEN,
+                        "returnTo", "/oauth?limit=50"), csrf))
+                .andExpect(redirectedUrl("/oauth?limit=50"));
+
+        String verifiedHtml = owner.perform(owner.get("/oauth"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(verifiedHtml).contains("id=\"reauth-heading\"").contains("badge-ACTIVE").contains("alert-success");
+
+        owner.perform(owner.form("/oauth/clients/prune-dcr", Form.of("returnTo", "/oauth"), csrf))
+                .andExpect(redirectedUrl("/oauth?limit=50"));
+        assertThat(oauthAdmin.findClient(unusedClientId)).isEmpty();
+    }
+
+    @Test
     @DisplayName("Consent binding rejects missing/mismatched/replayed consentId with 409 without consuming live consents, and approve button displays target host")
     void consentBindingAndHostOnApproveButton() throws Exception {
         String clientId = registerDcr("Consent Guard Client");

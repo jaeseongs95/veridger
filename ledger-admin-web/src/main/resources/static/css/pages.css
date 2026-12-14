@@ -1547,6 +1547,46 @@
     padding: var(--space-4);
   }
 
+  .oauth-reauth {
+    padding: var(--space-3) var(--space-4);
+    margin-bottom: var(--space-3);
+  }
+
+  .oauth-reauth .card-header {
+    margin-bottom: var(--space-1);
+  }
+
+  .oauth-reauth .hint {
+    margin: 0 0 var(--space-2);
+  }
+
+  .oauth-reauth .alert {
+    margin: 0;
+  }
+
+  .oauth-reauth form.filters {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0;
+    margin: 0;
+    align-items: center;
+  }
+
+  .oauth-reauth .filter-field {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    flex: 1 1 18rem;
+  }
+
+  .oauth-reauth .filter-field input {
+    flex: 1 1 14rem;
+    min-width: 0;
+  }
+
   .oauth-status-head {
     display: flex;
     flex-wrap: wrap;
@@ -1884,6 +1924,10 @@
   }
 
   .oauth-project-scopes[open] > summary {
+    margin-bottom: var(--space-2);
+  }
+
+  .oauth-project-scopes .preset-row {
     margin-bottom: var(--space-2);
   }
 

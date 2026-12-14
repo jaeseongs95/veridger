@@ -99,7 +99,8 @@ public class ProjectCiController {
                 failure(request, projectId, TOKEN_INPUTS, stepUp));
         flash.addFlashAttribute("flashKey", "flash.ciTokenIssued");
         flash.addFlashAttribute("createdCiToken", created);
-        return "redirect:/projects/" + projectId + "/ci";
+        flash.addAttribute("id", projectId);
+        return "redirect:/projects/{id}/ci";
     }
 
     @PostMapping("/projects/{id}/ci/tokens/revoke")
@@ -108,7 +109,8 @@ public class ProjectCiController {
         screens.revokeToken(projectId, form.tokenId(), oauthProperties.mcpResourceUrl(), actor,
                 failure(request, projectId, null, stepUp));
         flash.addFlashAttribute("flashKey", "flash.ciTokenRevoked");
-        return "redirect:/projects/" + projectId + "/ci";
+        flash.addAttribute("id", projectId);
+        return "redirect:/projects/{id}/ci";
     }
 
     @PostMapping("/projects/{id}/ci/trust")
@@ -117,7 +119,8 @@ public class ProjectCiController {
         screens.saveTrustPolicy(projectId, form.input(), oauthProperties.mcpResourceUrl(), actor, stepUp,
                 failure(request, projectId, TRUST_INPUTS, stepUp));
         flash.addFlashAttribute("flashKey", "flash.ciTrustSaved");
-        return "redirect:/projects/" + projectId + "/ci";
+        flash.addAttribute("id", projectId);
+        return "redirect:/projects/{id}/ci";
     }
 
     @PostMapping("/projects/{id}/ci/trust/state")
@@ -126,7 +129,8 @@ public class ProjectCiController {
         screens.setTrustPolicyState(projectId, form.policyId(), form.state(), form.version(),
                 oauthProperties.mcpResourceUrl(), actor, stepUp, failure(request, projectId, null, stepUp));
         flash.addFlashAttribute("flashKey", "flash.ciTrustUpdated");
-        return "redirect:/projects/" + projectId + "/ci";
+        flash.addAttribute("id", projectId);
+        return "redirect:/projects/{id}/ci";
     }
 
     private FailurePage<PageModel> failure(HttpServletRequest request, String projectId, Map<String, String> inputs,

@@ -117,38 +117,43 @@
     <div th:if="${#lists.isEmpty(ciTokens)}" class="empty-state">
       <p class="empty-state-title" th:text="#{ci.tokens.none}">No CI upload tokens have been issued yet.</p>
     </div>
-    <div th:if="${!#lists.isEmpty(ciTokens)}" class="table-wrap" role="region" tabindex="0" aria-labelledby="ci-tokens-heading">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col" th:text="#{ci.tokens.label}">Label</th>
-            <th scope="col" th:text="#{ci.tokens.prefix}">Prefix</th>
-            <th scope="col" th:text="#{ci.tokens.milestone}">Milestone</th>
-            <th scope="col" th:text="#{ci.tokens.expires}">Expires</th>
-            <th scope="col" th:text="#{ci.tokens.lastUsed}">Last used</th>
-            <th scope="col" th:text="#{oauth.clients.status}">Status</th>
-            <th scope="col"><span class="sr-only" th:text="#{common.actions}">Actions</span></th>
+    <div th:if="${!#lists.isEmpty(ciTokens)}" class="table-wrap results-table" role="region" tabindex="0" aria-labelledby="ci-tokens-heading">
+      <table class="adaptive-table" role="table">
+        <caption class="sr-only" th:text="#{ci.tokens.title}">Upload tokens</caption>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{ci.tokens.label}">Label</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{ci.tokens.prefix}">Prefix</th>
+            <th scope="col" role="columnheader" class="col-p3" th:text="#{ci.tokens.milestone}">Milestone</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{ci.tokens.expires}">Expires</th>
+            <th scope="col" role="columnheader" class="col-p3" th:text="#{ci.tokens.lastUsed}">Last used</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{oauth.clients.status}">Status</th>
+            <th scope="col" role="columnheader" class="col-p1"><span class="sr-only" th:text="#{common.actions}">Actions</span></th>
           </tr>
         </thead>
-        <tbody>
-          <tr th:each="t : ${ciTokens}">
-            <td th:text="${t.label()}">Release upload</td>
-            <td><code th:text="${t.tokenPrefix() + '…'}">vdu_12345678…</code></td>
-            <td>
+        <tbody role="rowgroup">
+          <tr th:each="t : ${ciTokens}" role="row">
+            <td class="cell-title col-p1" role="cell"><span class="cell-label" th:text="#{ci.tokens.label}">Label</span><span th:text="${t.label()}">Release upload</span></td>
+            <td class="cell-id col-p2" role="cell"><span class="cell-label" th:text="#{ci.tokens.prefix}">Prefix</span><code th:text="${t.tokenPrefix() + '…'}">vdu_12345678…</code></td>
+            <td class="col-p3" role="cell">
+              <span class="cell-label" th:text="#{ci.tokens.milestone}">Milestone</span>
               <span th:if="${t.milestoneId() != null}" th:text="${milestoneNames.getOrDefault(t.milestoneId(), t.milestoneId())}">1.0.0</span>
               <span th:if="${t.milestoneId() == null}" class="muted" th:text="#{ci.tokens.allMilestones}">Project-wide</span>
             </td>
-            <td class="num"><th:block th:replace="~{fragments :: time(${t.expiresAt()})}"></th:block></td>
-            <td class="num">
+            <td class="num cell-time col-p2" role="cell"><span class="cell-label" th:text="#{ci.tokens.expires}">Expires</span><th:block th:replace="~{fragments :: time(${t.expiresAt()})}"></th:block></td>
+            <td class="num cell-time col-p3" role="cell">
+              <span class="cell-label" th:text="#{ci.tokens.lastUsed}">Last used</span>
               <th:block th:if="${t.lastUsedAt() != null}"><th:block th:replace="~{fragments :: time(${t.lastUsedAt()})}"></th:block></th:block>
               <span th:if="${t.lastUsedAt() == null}" class="muted" th:text="#{common.noneValue}">—</span>
             </td>
-            <td>
+            <td class="col-p1" role="cell">
+              <span class="cell-label" th:text="#{oauth.clients.status}">Status</span>
               <span th:if="${t.isLive(now)}" class="badge badge-ACTIVE" th:text="#{oauth.status.live}">Active</span>
               <span th:if="${t.isRevoked()}" class="badge" th:text="#{oauth.status.revoked}">Revoked</span>
               <span th:if="${!t.isRevoked() and !t.isLive(now)}" class="badge" th:text="#{oauth.status.expired}">Expired</span>
             </td>
-            <td class="cell-actions">
+            <td class="cell-actions col-p1" role="cell">
+              <span class="cell-label" th:text="#{common.actions}">Actions</span>
               <form th:if="${t.isLive(now)}" method="post" th:action="@{/projects/{id}/ci/tokens/revoke(id=${projectId})}">
                 <input type="hidden" name="tokenId" th:value="${t.id()}">
                 <button type="submit" class="secondary danger-outline btn-sm" th:text="#{oauth.clients.revokeAction}">Revoke…</button>
@@ -232,39 +237,46 @@
     <div th:if="${#lists.isEmpty(oidcPolicies)}" class="empty-state">
       <p class="empty-state-title" th:text="#{ci.oidc.none}">No OIDC trust policies have been registered yet.</p>
     </div>
-    <div th:if="${!#lists.isEmpty(oidcPolicies)}" class="table-wrap" role="region" tabindex="0" aria-labelledby="ci-oidc-heading">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col" th:text="#{ci.oidc.label}">Label</th>
-            <th scope="col" th:text="#{ci.oidc.issuer}">Issuer</th>
-            <th scope="col" th:text="#{ci.oidc.audience}">Audience</th>
-            <th scope="col" th:text="#{ci.oidc.subject}">Subject</th>
-            <th scope="col" th:text="#{ci.oidc.claimRules}">Claim rules</th>
-            <th scope="col" th:text="#{ci.oidc.permissions}">Permissions</th>
-            <th scope="col" th:text="#{oauth.clients.status}">Status</th>
-            <th scope="col"><span class="sr-only" th:text="#{common.actions}">Actions</span></th>
+    <div th:if="${!#lists.isEmpty(oidcPolicies)}" class="table-wrap results-table" role="region" tabindex="0" aria-labelledby="ci-oidc-heading">
+      <table class="adaptive-table" role="table">
+        <caption class="sr-only" th:text="#{ci.oidc.title}">OIDC trust policies</caption>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{ci.oidc.label}">Label</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{ci.oidc.issuer}">Issuer</th>
+            <th scope="col" role="columnheader" class="col-p3" th:text="#{ci.oidc.audience}">Audience</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{ci.oidc.subject}">Subject</th>
+            <th scope="col" role="columnheader" class="col-p3" th:text="#{ci.oidc.claimRules}">Claim rules</th>
+            <th scope="col" role="columnheader" class="col-p3" th:text="#{ci.oidc.permissions}">Permissions</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{oauth.clients.status}">Status</th>
+            <th scope="col" role="columnheader" class="col-p1"><span class="sr-only" th:text="#{common.actions}">Actions</span></th>
           </tr>
         </thead>
-        <tbody>
-          <tr th:each="p : ${oidcPolicies}">
-            <td th:text="${p.label()}">Main branch</td>
-            <td><code th:text="${p.issuer()}">https://issuer.example</code></td>
-            <td><code th:text="${p.audience()}">veridger:server</code></td>
-            <td><code th:text="${p.subjectPattern()}">org/repo:*</code></td>
-            <td>
-              <pre th:if="${!#strings.isEmpty(policyRulesText.get(p.id()))}"><code th:text="${policyRulesText.get(p.id())}"></code></pre>
+        <tbody role="rowgroup">
+          <tr th:each="p : ${oidcPolicies}" role="row">
+            <td class="cell-title col-p1" role="cell"><span class="cell-label" th:text="#{ci.oidc.label}">Label</span><span th:text="${p.label()}">Main branch</span></td>
+            <td class="cell-id col-p2" role="cell"><span class="cell-label" th:text="#{ci.oidc.issuer}">Issuer</span><code th:text="${p.issuer()}">https://issuer.example</code></td>
+            <td class="cell-id col-p3" role="cell"><span class="cell-label" th:text="#{ci.oidc.audience}">Audience</span><code th:text="${p.audience()}">veridger:server</code></td>
+            <td class="cell-id col-p2" role="cell"><span class="cell-label" th:text="#{ci.oidc.subject}">Subject</span><code th:text="${p.subjectPattern()}">org/repo:*</code></td>
+            <td class="cell-changes col-p3" role="cell">
+              <span class="cell-label" th:text="#{ci.oidc.claimRules}">Claim rules</span>
+              <pre th:if="${!#strings.isEmpty(policyRulesText.get(p.id()))}" class="pre-wrap"><code th:text="${policyRulesText.get(p.id())}"></code></pre>
               <span th:if="${#strings.isEmpty(policyRulesText.get(p.id()))}" class="muted" th:text="#{common.noneValue}">—</span>
             </td>
-            <td>
-              <span class="badge">test_upload</span>
-              <span th:if="${p.allowsSync()}" class="badge badge-ACTIVE">test_sync</span>
+            <td class="col-p3" role="cell">
+              <span class="cell-label" th:text="#{ci.oidc.permissions}">Permissions</span>
+              <div class="pill-list">
+                <span class="badge">test_upload</span>
+                <span th:if="${p.allowsSync()}" class="badge badge-ACTIVE">test_sync</span>
+              </div>
             </td>
-            <td>
+            <td class="col-p1" role="cell">
+              <span class="cell-label" th:text="#{oauth.clients.status}">Status</span>
               <span class="badge" th:classappend="${p.state().name() == 'ACTIVE'} ? ' badge-ACTIVE' : ''"
                     th:text="#{${'ci.oidc.state.' + p.state().name()}}">ACTIVE</span>
             </td>
-            <td class="cell-actions">
+            <td class="cell-actions col-p1" role="cell">
+              <span class="cell-label" th:text="#{common.actions}">Actions</span>
               <div class="action-btn-group">
                 <form th:if="${p.state().name() == 'ACTIVE'}" method="post" th:action="@{/projects/{id}/ci/trust/state(id=${projectId})}">
                   <input type="hidden" name="policyId" th:value="${p.id()}">

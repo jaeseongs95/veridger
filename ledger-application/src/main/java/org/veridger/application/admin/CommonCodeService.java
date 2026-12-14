@@ -3,17 +3,21 @@
 package org.veridger.application.admin;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.LinkRepository;
+import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.VersionedCode;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
+import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CodeAttributes;
 import org.veridger.domain.model.CommonCode;
@@ -26,6 +30,7 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Tokens;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -84,13 +89,21 @@ public class CommonCodeService {
     private final CodeRevisionRepository revision;
     private final OwnerAuditWriter audit;
     private final LinkRepository links;
+    private final ProjectAttrRepository projectAttrs;
 
     public CommonCodeService(CommonCodeRepository codes, CodeRevisionRepository revision, OwnerAuditWriter audit,
             LinkRepository links) {
+        this(codes, revision, audit, links, null);
+    }
+
+    @Autowired
+    public CommonCodeService(CommonCodeRepository codes, CodeRevisionRepository revision, OwnerAuditWriter audit,
+            LinkRepository links, ProjectAttrRepository projectAttrs) {
         this.codes = codes;
         this.revision = revision;
         this.audit = audit;
         this.links = links;
+        this.projectAttrs = projectAttrs;
     }
 
     /**
@@ -105,7 +118,7 @@ public class CommonCodeService {
      *         another action created the code at the same moment
      */
     public CodeResult set(CodeCommand command, OwnerIdentity actor) {
-        return set(command, true, actor);
+        return set(command, true, true, actor);
     }
 
     /**
@@ -113,6 +126,15 @@ public class CommonCodeService {
      * inside the transaction before reactivating an {@code INACTIVE} code to {@code ACTIVE}.
      */
     public CodeResult set(CodeCommand command, boolean confirmReactivation, OwnerIdentity actor) {
+        return set(command, confirmReactivation, true, actor);
+    }
+
+    /**
+     * Same as {@link #set(CodeCommand, boolean, OwnerIdentity)}, also requiring explicit confirmation ({@code confirmImpact})
+     * inside the transaction whenever a declared operational attribute slot of an existing code is changed.
+     */
+    public CodeResult set(CodeCommand command, boolean confirmReactivation, boolean confirmImpact,
+            OwnerIdentity actor) {
         CodeGroup group = Tokens.parse("group", command.group(), CodeGroup.values());
         CodeValue code = CodeValue.of(command.code());
         CodeState state = stateOf(command);
@@ -122,7 +144,7 @@ public class CommonCodeService {
                             && state == CodeState.ACTIVE) {
                         throw ValidationException.invalid("confirm_reactivation", ValidationReason.REQUIRED);
                     }
-                    return change(existing, command, state, actor);
+                    return change(existing, command, state, confirmImpact, actor);
                 })
                 .orElseGet(() -> create(command, group, code, state, actor));
     }
@@ -199,7 +221,8 @@ public class CommonCodeService {
     }
 
     /** Changes the code that exists, if that changes anything, by an update that is conditional on the version read. */
-    private CodeResult change(VersionedCode row, CodeCommand command, CodeState state, OwnerIdentity actor) {
+    private CodeResult change(VersionedCode row, CodeCommand command, CodeState state, boolean confirmImpact,
+            OwnerIdentity actor) {
         CommonCode current = row.code();
         if (current.group().closed() && state != CodeState.ACTIVE) {
             throw ValidationException.invalid("state", ValidationReason.CLOSED_CODE_GROUP, current.group().name());
@@ -214,6 +237,17 @@ public class CommonCodeService {
             return new CodeResult(wanted, revision.current());
         }
         requireDirectionNotInUse(current, wanted);
+        boolean operationalChanged = operationalAttributeChanged(current, wanted);
+        long affected = 0L;
+        if (operationalChanged) {
+            affected = affectedProjects(current.group(), current.code());
+            if (!confirmImpact) {
+                throw new ValidationException(ValidationCode.VALIDATION_FAILED, List.of("confirm_impact"),
+                        List.of(new ValidationIssue("confirm_impact", ValidationReason.REQUIRED,
+                                List.of(Long.toString(affected)), List.of())),
+                        Map.of("affectedProjects", List.of(Long.toString(affected))));
+            }
+        }
         String subject = current.group().name() + "/" + current.code().value();
         if (!codes.update(wanted, row.version())) {
             // another action changed the code after it was read: not overwritten, the owner decides again
@@ -223,9 +257,24 @@ public class CommonCodeService {
                     List.of("common_code", subject, Long.toString(row.version()), Long.toString(now)));
         }
         revision.bump();
+        String impactDetail = operationalChanged ? " affected_projects=" + affected : "";
         audit.record(actor, OwnerAction.CODE_SET, subject,
-                "changed state=" + state.name() + attributeDetail(wanted.attributes().changedFrom(current.attributes())));
+                "changed state=" + state.name() + attributeDetail(wanted.attributes().changedFrom(current.attributes()))
+                        + impactDetail);
         return new CodeResult(wanted, revision.current());
+    }
+
+    private static boolean operationalAttributeChanged(CommonCode current, CommonCode wanted) {
+        for (CodeAttributeSlot slot : current.group().attributeSlots()) {
+            if (!Objects.equals(current.attributes().get(slot.slot()), wanted.attributes().get(slot.slot()))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private long affectedProjects(CodeGroup group, CodeValue code) {
+        return projectAttrs == null ? 0L : projectAttrs.countProjectsUsingCode(group, code);
     }
 
     /**
