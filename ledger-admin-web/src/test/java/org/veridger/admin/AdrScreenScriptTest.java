@@ -213,9 +213,8 @@ class AdrScreenScriptTest {
         Path file = work.resolve("host.html");
         Files.writeString(file, """
                 <!DOCTYPE html>
-                <html><head><meta charset="utf-8"></head><body style="margin:0">
+                <html><head><meta charset="utf-8"><script src="host.js"></script></head><body style="margin:0">
                 <iframe src="page.html" style="display:block;border:0;width:%dpx;height:%dpx"></iframe>
-                <script src="host.js"></script>
                 </body></html>
                 """.formatted(width, height));
         Files.writeString(work.resolve("host.js"), """

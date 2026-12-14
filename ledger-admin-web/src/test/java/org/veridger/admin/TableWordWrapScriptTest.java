@@ -273,9 +273,8 @@ class TableWordWrapScriptTest {
         Path file = dir.resolve("host.html");
         Files.writeString(file, """
                 <!DOCTYPE html>
-                <html><head><meta charset="utf-8"></head><body style="margin:0">
+                <html><head><meta charset="utf-8"><script src="host.js"></script></head><body style="margin:0">
                 <iframe src="page.html" style="display:block;border:0;width:%dpx;height:%dpx"></iframe>
-                <script src="host.js"></script>
                 </body></html>
                 """.formatted(width, height));
         Files.writeString(dir.resolve("host.js"), """
@@ -296,8 +295,8 @@ class TableWordWrapScriptTest {
                 Duration.ofSeconds(120));
         String dom = Files.readString(out, StandardCharsets.UTF_8);
         Matcher matcher = RESULTS.matcher(dom);
-        assertThat(matcher.find()).as("the results of %s (log %s)", uri, Files.readString(err, StandardCharsets.UTF_8))
-                .isTrue();
+        assertThat(matcher.find()).as("the results of %s (dom %s, log %s)", uri, dom,
+                Files.readString(err, StandardCharsets.UTF_8)).isTrue();
         JsonNode results = JSON.readTree(matcher.group(1).replace("&lt;", "<").replace("&gt;", ">")
                 .replace("&quot;", "\"").replace("&amp;", "&"));
         assertThat(results.path("scenarioError").isMissingNode()).as("the scenario of %s ran to its end: %s", uri,

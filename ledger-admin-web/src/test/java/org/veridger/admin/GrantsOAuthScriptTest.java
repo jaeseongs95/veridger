@@ -151,9 +151,9 @@ class GrantsOAuthScriptTest {
 
     /** The outer page: a frame of the size of the screen and the results the frame sends. */
     private static final String OUTER = """
-            <!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0">
+            <!DOCTYPE html><html><head><meta charset="utf-8"><script src="outer.js"></script></head><body style="margin:0">
             <iframe id="screen" src="page.html" style="border:0;width:%dpx;height:%dpx"></iframe>
-            <script src="outer.js"></script></body></html>
+            </body></html>
             """;
     private static final String OUTER_SCRIPT = """
             "use strict";

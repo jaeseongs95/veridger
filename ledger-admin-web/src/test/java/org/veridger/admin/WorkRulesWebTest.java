@@ -876,9 +876,9 @@ class WorkRulesWebTest {
                 """);
         Path outer = dir.resolve("outer.html");
         Files.writeString(outer, """
-                <!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0">
+                <!DOCTYPE html><html><head><meta charset="utf-8"><script src="outer.js"></script></head><body style="margin:0">
                 <iframe id="screen" src="page.html" style="border:0;width:%dpx;height:%dpx"></iframe>
-                <script src="outer.js"></script></body></html>
+                </body></html>
                 """.formatted(width, height));
         Path out = dir.resolve("dom.html");
         Path err = dir.resolve("browser.log");
