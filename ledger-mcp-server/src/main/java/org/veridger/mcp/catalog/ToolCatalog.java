@@ -38,6 +38,7 @@ import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.ToolContract;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.workrule.WorkRuleFormat;
 import org.veridger.mcp.error.ToolResults;
 import org.veridger.mcp.oauth.OAuthCallerAuthentication;
 import org.veridger.mcp.reflection.CodeSlot;
@@ -233,7 +234,7 @@ public class ToolCatalog implements SmartInitializingSingleton {
         return results.run(() -> {
             Map<String, Object> args = request.arguments();
             if ("ledger_rules".equals(binding.name()) && args != null
-                    && "markdown".equals(args.get("format"))
+                    && Objects.equals(WorkRuleFormat.MARKDOWN.token(), args.get("format"))
                     && args.get(ResultOptions.FIELD_SELECTION_ARGUMENT) != null) {
                 throw ValidationException.invalid("format", ValidationReason.WORK_RULES_MARKDOWN_CONFLICT);
             }

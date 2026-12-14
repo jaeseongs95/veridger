@@ -7,12 +7,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
@@ -47,6 +50,7 @@ import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
+import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.TestIngestState;
@@ -241,6 +245,93 @@ class CiControllersBoundaryTest {
         ResponseEntity<CiErrorResponse> err = full.ledgerError(ValidationException.invalid("x", ValidationReason.REQUIRED));
         assertThat(err.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(err.getBody().code()).isEqualTo("VALIDATION_FAILED");
+    }
+
+    @Test
+    @DisplayName("CiTestsController rejects null elements in results/cases/renames and unknown ingest kind with 400 VALIDATION_FAILED, and routes valid ingest kinds")
+    void ciTestsControllerRejectsNullElementsAndUnknownIngestKind() {
+        CiAuthService ciAuth = mock(CiAuthService.class);
+        TestSyncService syncService = mock(TestSyncService.class);
+        TestIngestService ingestService = mock(TestIngestService.class);
+        TestManifestService manifestService = mock(TestManifestService.class);
+        when(ciAuth.authenticateBearer("vdc_ok")).thenReturn(Optional.of(CALLER));
+
+        CiTestsController controller = new CiTestsController(ciAuth, syncService, providerOf(ingestService),
+                providerOf(manifestService), providerOf(null), providerOf(null), FIXED_CLOCK);
+
+        ResultItem validResult = new ResultItem("c1", "suite::k1", "PASS", false, 1, 12L, "ok");
+        CaseItem validCase = new CaseItem("k1", "junit", "n1", "T.java", List.of("fast"), false);
+        RenameItem validRename = new RenameItem("old::k", "k1");
+
+        // Null elements in results -> ValidationException (results[0] / results[1]), HTTP 400 VALIDATION_FAILED
+        assertValidation400(controller, "results[0]", ValidationReason.REQUIRED,
+                () -> controller.results("Bearer vdc_ok", new ResultsRequest("DEMO", "ms_1", null, "rk", "linux", null,
+                        Arrays.asList((ResultItem) null), "op-1", "r")));
+        assertValidation400(controller, "results[1]", ValidationReason.REQUIRED,
+                () -> controller.results("Bearer vdc_ok", new ResultsRequest("DEMO", "ms_1", null, "rk", "linux", null,
+                        Arrays.asList(validResult, null), "op-2", "r")));
+
+        // Null elements in cases -> ValidationException (cases[0] / cases[1]), HTTP 400 VALIDATION_FAILED
+        assertValidation400(controller, "cases[0]", ValidationReason.REQUIRED,
+                () -> controller.sync("Bearer vdc_ok", new SyncRequest("DEMO", "ms_1", null, null, null,
+                        Arrays.asList((CaseItem) null), null, "op-3", "r")));
+        assertValidation400(controller, "cases[1]", ValidationReason.REQUIRED,
+                () -> controller.sync("Bearer vdc_ok", new SyncRequest("DEMO", "ms_1", null, null, null,
+                        Arrays.asList(validCase, null), null, "op-4", "r")));
+
+        // Null elements in renames -> ValidationException (renames[0] / renames[1]), HTTP 400 VALIDATION_FAILED
+        assertValidation400(controller, "renames[0]", ValidationReason.REQUIRED,
+                () -> controller.sync("Bearer vdc_ok", new SyncRequest("DEMO", "ms_1", null, null, null,
+                        List.of(validCase), Arrays.asList((RenameItem) null), "op-5", "r")));
+        assertValidation400(controller, "renames[1]", ValidationReason.REQUIRED,
+                () -> controller.sync("Bearer vdc_ok", new SyncRequest("DEMO", "ms_1", null, null, null,
+                        List.of(validCase), Arrays.asList(validRename, null), "op-6", "r")));
+
+        // Unknown ingest kinds (including typo) -> ValidationException (kind, UNKNOWN_VALUE), HTTP 400 VALIDATION_FAILED
+        for (String badKind : List.of("bogus_kind", "manfiest")) {
+            assertValidation400(controller, "kind", ValidationReason.UNKNOWN_VALUE,
+                    () -> controller.ingest("Bearer vdc_ok", new IngestRequest("DEMO", "ms_1", null, badKind, "rk",
+                            "linux", "TEST_NDJSON", 10L, "a".repeat(64), "op-bad", "r")));
+        }
+
+        verifyNoInteractions(syncService, ingestService, manifestService);
+
+        // Valid ingest kinds: results / RESULTS / null / blank -> resultsAsCi; manifest / MANIFEST -> syncAsCi
+        Upload upload = new Upload("ing_1", 10L, "a".repeat(64), "TEST_NDJSON", 0L, TestIngestState.STAGED.name(),
+                NOW.plusSeconds(60));
+        when(syncService.resultsAsCi(eq(CALLER), any())).thenReturn(new TestResultsResult(WriteStatus.COMMITTED,
+                "DEMO", "ms_1", "run_1", "rk", "rev_1", false, 0, 0, 0, 0, 0, 0, 0, 0, 1L,
+                CALLER.authorId().value(), null, "OPEN", upload));
+        when(syncService.syncAsCi(eq(CALLER), any())).thenReturn(new TestSyncResult(WriteStatus.COMMITTED, "DEMO",
+                "ms_1", null, "STAGED", null, false, 0, 0, 0, 0, 0, 0, null, 1L, CALLER.authorId().value(), null,
+                upload));
+
+        for (String resultsKind : Arrays.asList("results", "RESULTS", null, "   ")) {
+            assertThat(controller.ingest("Bearer vdc_ok", new IngestRequest("DEMO", "ms_1", null, resultsKind, "rk",
+                    "linux", "TEST_NDJSON", 10L, "a".repeat(64), "op-r", "r")).getStatusCode())
+                    .isEqualTo(HttpStatus.OK);
+        }
+        for (String manifestKind : List.of("manifest", "MANIFEST")) {
+            assertThat(controller.ingest("Bearer vdc_ok", new IngestRequest("DEMO", "ms_1", null, manifestKind, null,
+                    null, "MANIFEST_NDJSON", 10L, "a".repeat(64), "op-m", "r")).getStatusCode())
+                    .isEqualTo(HttpStatus.OK);
+        }
+        verify(syncService, times(4)).resultsAsCi(eq(CALLER), any());
+        verify(syncService, times(2)).syncAsCi(eq(CALLER), any());
+    }
+
+    private static void assertValidation400(CiTestsController controller, String expectedPath,
+            ValidationReason expectedReason, org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(ValidationException.class, ex -> {
+            assertThat(ex.code()).isEqualTo(ValidationCode.VALIDATION_FAILED);
+            assertThat(ex.issues()).hasSize(1);
+            assertThat(ex.issues().getFirst().path()).isEqualTo(expectedPath);
+            assertThat(ex.issues().getFirst().reason()).isEqualTo(expectedReason);
+            ResponseEntity<CiErrorResponse> http = controller.ledgerError(ex);
+            assertThat(http.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertThat(http.getHeaders().getFirst(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store");
+            assertThat(http.getBody().code()).isEqualTo("VALIDATION_FAILED");
+        });
     }
 
     @Test

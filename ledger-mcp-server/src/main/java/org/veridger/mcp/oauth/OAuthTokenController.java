@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
+import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.CacheControl;
@@ -23,6 +24,7 @@ import org.veridger.application.oauth.OAuthTokenService.RevokeOutcome;
 import org.veridger.application.oauth.OAuthTokenService.RevokeRequest;
 import org.veridger.application.oauth.OAuthTokenService.TokenOutcome;
 import org.veridger.application.oauth.OAuthTokenService.TokenRequest;
+import org.veridger.domain.rule.OAuthGrantType;
 import org.veridger.domain.rule.OAuthOperationalState;
 
 /**
@@ -67,8 +69,10 @@ public class OAuthTokenController {
             return ResponseEntity.notFound().build();
         }
         rejectDuplicateParameters(form);
-        if (state == OAuthOperationalState.PAUSED && "authorization_code".equals(form.getFirst("grant_type"))) {
-            LOG.info("oauth token rejected: grant_type=authorization_code error=temporarily_unavailable reason=oauth_paused");
+        if (state == OAuthOperationalState.PAUSED
+                && Objects.equals(OAuthGrantType.AUTHORIZATION_CODE.wireValue(), form.getFirst("grant_type"))) {
+            LOG.info("oauth token rejected: grant_type={} error=temporarily_unavailable reason=oauth_paused",
+                    OAuthGrantType.AUTHORIZATION_CODE.wireValue());
             throw new OAuthProtocolException(OAuthErrorCode.TEMPORARILY_UNAVAILABLE);
         }
         ClientCredentials credentials = new ClientCredentials(authorizationHeader, form.getFirst("client_id"),
@@ -163,10 +167,9 @@ public class OAuthTokenController {
         if (grantType == null || grantType.isBlank()) {
             return "missing";
         }
-        if ("authorization_code".equals(grantType) || "refresh_token".equals(grantType)) {
-            return grantType;
-        }
-        return "other";
+        return OAuthGrantType.fromWireValue(grantType)
+                .map(OAuthGrantType::wireValue)
+                .orElse("other");
     }
 
     private static boolean hasBasicHeader(String authorizationHeader) {

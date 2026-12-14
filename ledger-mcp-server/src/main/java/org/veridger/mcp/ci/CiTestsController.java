@@ -5,6 +5,7 @@ package org.veridger.mcp.ci;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -32,6 +33,7 @@ import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.rule.TestIngestKind;
 import org.veridger.domain.rule.TestIngestState;
 import org.veridger.mcp.upload.TestIngestTickets;
 
@@ -182,23 +184,29 @@ public class CiTestsController {
         String projectId = effectiveProject(caller, req.projectId());
         String opKey = defaultOpKey(req.operationKey());
         String reason = defaultReason(req.reason());
+        TestIngestKind kind = TestIngestKind.parseOrDefault("kind", req.kind());
         TestResultsCommand.UploadInput upload = new TestResultsCommand.UploadInput(req.size(), req.sha256(),
                 req.format());
-        if ("manifest".equalsIgnoreCase(req.kind())) {
-            TestSyncCommand cmd = new TestSyncCommand(opKey, projectId, req.milestoneId(), req.milestone(), null, null,
-                    upload, null, null, reason);
-            WriteResult.TestSyncResult staged = syncService.syncAsCi(caller, cmd);
-            return ResponseEntity.ok()
-                    .header(HttpHeaders.CACHE_CONTROL, "no-store")
-                    .body(toIngestResponse(caller, staged.projectId(), staged.milestoneId(), null, staged.upload()));
-        }
-        TestResultsCommand cmd = new TestResultsCommand(opKey, projectId, req.milestoneId(), req.milestone(),
-                req.runKey(), req.environment(), null, upload, null, reason);
-        WriteResult.TestResultsResult staged = syncService.resultsAsCi(caller, cmd);
-        return ResponseEntity.ok()
-                .header(HttpHeaders.CACHE_CONTROL, "no-store")
-                .body(toIngestResponse(caller, staged.projectId(), staged.milestoneId(), staged.runId(),
-                        staged.upload()));
+        return switch (kind) {
+            case MANIFEST -> {
+                TestSyncCommand cmd = new TestSyncCommand(opKey, projectId, req.milestoneId(), req.milestone(), null,
+                        null, upload, null, null, reason);
+                WriteResult.TestSyncResult staged = syncService.syncAsCi(caller, cmd);
+                yield ResponseEntity.ok()
+                        .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                        .body(toIngestResponse(caller, staged.projectId(), staged.milestoneId(), null,
+                                staged.upload()));
+            }
+            case RESULTS -> {
+                TestResultsCommand cmd = new TestResultsCommand(opKey, projectId, req.milestoneId(), req.milestone(),
+                        req.runKey(), req.environment(), null, upload, null, reason);
+                WriteResult.TestResultsResult staged = syncService.resultsAsCi(caller, cmd);
+                yield ResponseEntity.ok()
+                        .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                        .body(toIngestResponse(caller, staged.projectId(), staged.milestoneId(), staged.runId(),
+                                staged.upload()));
+            }
+        };
     }
 
     @PostMapping(path = CiApiSecurityConfiguration.TESTS_RESULTS_PATH,
@@ -213,10 +221,7 @@ public class CiTestsController {
         String projectId = effectiveProject(caller, req.projectId());
         String opKey = defaultOpKey(req.operationKey());
         String reason = defaultReason(req.reason());
-        List<TestResultsCommand.ResultInput> items = req.results() == null ? null : req.results().stream()
-                .map(r -> new TestResultsCommand.ResultInput(r.caseId(), r.key(), r.outcome(), r.flaky(), r.attempts(),
-                        r.durationMs(), r.message()))
-                .toList();
+        List<TestResultsCommand.ResultInput> items = mapResults(req.results());
         TestResultsCommand cmd = new TestResultsCommand(opKey, projectId, req.milestoneId(), req.milestone(),
                 req.runKey(), req.environment(), items, null, req.ingestId(), reason);
         WriteResult.TestResultsResult res;
@@ -248,13 +253,8 @@ public class CiTestsController {
         String projectId = effectiveProject(caller, req.projectId());
         String opKey = defaultOpKey(req.operationKey());
         String reason = defaultReason(req.reason());
-        List<TestSyncCommand.CaseInput> cases = req.cases() == null ? null : req.cases().stream()
-                .map(c -> new TestSyncCommand.CaseInput(c.key(), c.framework(), c.name(), c.path(), c.tags(),
-                        c.disabled()))
-                .toList();
-        List<TestSyncCommand.RenameInput> renames = req.renames() == null ? null : req.renames().stream()
-                .map(r -> new TestSyncCommand.RenameInput(r.from(), r.to()))
-                .toList();
+        List<TestSyncCommand.CaseInput> cases = mapCases(req.cases());
+        List<TestSyncCommand.RenameInput> renames = mapRenames(req.renames());
         TestSyncCommand cmd = new TestSyncCommand(opKey, projectId, req.milestoneId(), req.milestone(), cases, renames,
                 null, req.ingestId(), req.sourceRef(), reason);
         WriteResult.TestSyncResult res;
@@ -299,6 +299,52 @@ public class CiTestsController {
 
     private static String defaultReason(String given) {
         return given == null || given.isBlank() ? DEFAULT_CI_REASON : given.strip();
+    }
+
+    private static List<TestResultsCommand.ResultInput> mapResults(List<ResultItem> raw) {
+        if (raw == null) {
+            return null;
+        }
+        List<TestResultsCommand.ResultInput> out = new ArrayList<>(raw.size());
+        for (int i = 0; i < raw.size(); i++) {
+            ResultItem r = raw.get(i);
+            if (r == null) {
+                throw ValidationException.invalid("results[" + i + "]", ValidationReason.REQUIRED);
+            }
+            out.add(new TestResultsCommand.ResultInput(r.caseId(), r.key(), r.outcome(), r.flaky(), r.attempts(),
+                    r.durationMs(), r.message()));
+        }
+        return List.copyOf(out);
+    }
+
+    private static List<TestSyncCommand.CaseInput> mapCases(List<CaseItem> raw) {
+        if (raw == null) {
+            return null;
+        }
+        List<TestSyncCommand.CaseInput> out = new ArrayList<>(raw.size());
+        for (int i = 0; i < raw.size(); i++) {
+            CaseItem c = raw.get(i);
+            if (c == null) {
+                throw ValidationException.invalid("cases[" + i + "]", ValidationReason.REQUIRED);
+            }
+            out.add(new TestSyncCommand.CaseInput(c.key(), c.framework(), c.name(), c.path(), c.tags(), c.disabled()));
+        }
+        return List.copyOf(out);
+    }
+
+    private static List<TestSyncCommand.RenameInput> mapRenames(List<RenameItem> raw) {
+        if (raw == null) {
+            return null;
+        }
+        List<TestSyncCommand.RenameInput> out = new ArrayList<>(raw.size());
+        for (int i = 0; i < raw.size(); i++) {
+            RenameItem r = raw.get(i);
+            if (r == null) {
+                throw ValidationException.invalid("renames[" + i + "]", ValidationReason.REQUIRED);
+            }
+            out.add(new TestSyncCommand.RenameInput(r.from(), r.to()));
+        }
+        return List.copyOf(out);
     }
 
     private IngestResponse toIngestResponse(CiCaller caller, String projectId, String milestoneId, String runId,

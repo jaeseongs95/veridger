@@ -177,6 +177,99 @@ class CiHttpApiTest {
         assertThat(publishAfterRevoke.body()).contains("CI_CREDENTIAL_INVALID");
     }
 
+    @Test
+    @DisplayName("CI HTTP endpoints return 400 VALIDATION_FAILED on null elements in results/cases/renames and on unknown ingest kind")
+    void ciEndpointsRejectNullArrayElementsAndUnknownIngestKind(McpSession session, Scenario scenario) throws Exception {
+        attrs.set(scenario.projectId(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)),
+                null, TestOwners.OWNER);
+        milestones.add(scenario.projectId(), "ci-http-val-m1", null);
+        String msId = milestones.list(scenario.projectId(), true).stream()
+                .filter(m -> "ci-http-val-m1".equals(m.name())).findFirst().orElseThrow().id();
+        String alice = scenario.actorWith("ci-val-setup", "read", "test_sync", "test_upload");
+        Map<String, Object> syncArgs = new LinkedHashMap<>();
+        syncArgs.put("project_id", scenario.projectId());
+        syncArgs.put("milestone_id", msId);
+        syncArgs.put("cases", List.of(Map.of("key", "ci.val-case-1", "framework", "junit")));
+        syncArgs.put("reason", Scenario.REASON);
+        syncArgs.put("operationKey", Calls.freshKey());
+        syncArgs.put("_hostAttestation", alice);
+        session.ok("ledger_test_sync", syncArgs, WriteOutputs.TestSynced.class);
+
+        CiTokenService.IssuedToken issued = ciTokens.issue(
+                new CiTokenService.IssueCommand(scenario.projectId(), msId, "val-runner", 14), TestOwners.OWNER);
+        String bearer = "Bearer " + issued.rawToken();
+        String projectId = scenario.projectId();
+
+        // Null array elements -> HTTP 400 VALIDATION_FAILED (never 500 NPE)
+        HttpResponse<String> nullResult = postRawJson("/api/ci/tests/results", bearer,
+                "{\"project_id\":\"" + projectId + "\",\"milestone_id\":\"" + msId + "\",\"results\":[null]}");
+        assertThat(nullResult.statusCode()).isEqualTo(400);
+        assertThat(nullResult.headers().firstValue("Cache-Control")).contains("no-store");
+        assertThat(nullResult.body()).contains("VALIDATION_FAILED");
+
+        HttpResponse<String> nullCase = postRawJson("/api/ci/tests/sync", bearer,
+                "{\"project_id\":\"" + projectId + "\",\"milestone_id\":\"" + msId + "\",\"cases\":[null]}");
+        assertThat(nullCase.statusCode()).isEqualTo(400);
+        assertThat(nullCase.headers().firstValue("Cache-Control")).contains("no-store");
+        assertThat(nullCase.body()).contains("VALIDATION_FAILED");
+
+        HttpResponse<String> nullRename = postRawJson("/api/ci/tests/sync", bearer,
+                "{\"project_id\":\"" + projectId + "\",\"milestone_id\":\"" + msId
+                        + "\",\"cases\":[{\"key\":\"ci.val-case-1\",\"framework\":\"junit\"}],\"renames\":[null]}");
+        assertThat(nullRename.statusCode()).isEqualTo(400);
+        assertThat(nullRename.headers().firstValue("Cache-Control")).contains("no-store");
+        assertThat(nullRename.body()).contains("VALIDATION_FAILED");
+
+        // Unknown / typo ingest kinds -> HTTP 400 VALIDATION_FAILED (no silent fallback to results)
+        byte[] junitXml = ("<testsuite name=\"ci\"><testcase classname=\"ci\" name=\"val-case-1\"/></testsuite>")
+                .getBytes(StandardCharsets.UTF_8);
+        String sha256 = Sha256.ofBytes(junitXml).hex();
+        for (String badKind : List.of("bogus_kind", "manfiest")) {
+            HttpResponse<String> badIngest = postJson("/api/ci/tests/ingest", bearer, Map.of(
+                    "project_id", projectId,
+                    "milestone_id", msId,
+                    "kind", badKind,
+                    "run_key", "ci-bad-kind-" + badKind,
+                    "format", "JUNIT_XML",
+                    "size", junitXml.length,
+                    "sha256", sha256));
+            assertThat(badIngest.statusCode()).as("kind=%s", badKind).isEqualTo(400);
+            assertThat(badIngest.headers().firstValue("Cache-Control")).contains("no-store");
+            assertThat(badIngest.body()).as("kind=%s", badKind).contains("VALIDATION_FAILED");
+        }
+
+        // Explicit kind="results" and blank kind="   " both stage results ingests (publish first to free the per-project staging slot)
+        HttpResponse<String> explicitResults = postJson("/api/ci/tests/ingest", bearer, Map.of(
+                "project_id", projectId,
+                "milestone_id", msId,
+                "kind", "results",
+                "run_key", "ci-good-kind-results-" + UUID.randomUUID(),
+                "format", "JUNIT_XML",
+                "size", junitXml.length,
+                "sha256", sha256));
+        assertThat(explicitResults.statusCode()).isEqualTo(200);
+        JsonNode explicitJson = mapper.readTree(explicitResults.body());
+        String explicitIngestId = explicitJson.get("ingest_id").asString();
+        assertThat(postChunk(explicitJson.get("upload_ticket").asString(), explicitIngestId, 0, sha256, junitXml)
+                .statusCode()).isEqualTo(200);
+        assertThat(postJson("/api/ci/tests/results", bearer, Map.of(
+                "project_id", projectId,
+                "milestone_id", msId,
+                "ingest_id", explicitIngestId)).statusCode()).isEqualTo(200);
+
+        HttpResponse<String> blankKind = postJson("/api/ci/tests/ingest", bearer, Map.of(
+                "project_id", projectId,
+                "milestone_id", msId,
+                "kind", "   ",
+                "run_key", "ci-good-kind-blank-" + UUID.randomUUID(),
+                "format", "JUNIT_XML",
+                "size", junitXml.length,
+                "sha256", sha256));
+        assertThat(blankKind.statusCode()).isEqualTo(200);
+        assertThat(mapper.readTree(blankKind.body()).get("ingest_id").asString()).isNotBlank()
+                .isNotEqualTo(explicitIngestId);
+    }
+
     private HttpResponse<String> postChunk(String ticket, String ingestId, long sequence, String sha256, byte[] chunk)
             throws Exception {
         String boundary = UUID.randomUUID().toString();
@@ -204,7 +297,10 @@ class CiHttpApiTest {
 
     private HttpResponse<String> postJson(String path, String authorization, Map<String, Object> body)
             throws Exception {
-        String payload = ledgerJson.write(body).text();
+        return postRawJson(path, authorization, ledgerJson.write(body).text());
+    }
+
+    private HttpResponse<String> postRawJson(String path, String authorization, String payload) throws Exception {
         HttpRequest req = HttpRequest.newBuilder(url(path))
                 .timeout(Duration.ofSeconds(10))
                 .header("Authorization", authorization)

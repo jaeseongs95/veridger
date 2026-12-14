@@ -6,6 +6,7 @@ import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
 import org.veridger.application.read.McpCatalogReadService;
+import org.veridger.domain.workrule.WorkRuleFormat;
 import org.veridger.domain.workrule.WorkRulePhase;
 import org.veridger.domain.workrule.WorkRuleRole;
 import org.veridger.mcp.tool.Choice;
@@ -37,7 +38,7 @@ public class LedgerRulesTool implements ToolAdapter {
             @McpToolParam(description = "param.rules_include_text", required = false) Boolean include_text,
             @McpToolParam(description = "param.rules_since_rev", required = false) Long since_rev,
             @McpToolParam(description = "param.rules_format", required = false)
-            @Choice(from = {}, fixed = {"json", "markdown"}) String format,
+            @Choice(from = WorkRuleFormat.class) String format,
             @McpToolParam(description = "param.rules_lang", required = false)
             @Choice(from = {}, fixed = {"en", "ko"}) String lang,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
