@@ -103,9 +103,9 @@ public class TestsSyncCommand implements Command {
                 }
             });
         } catch (IngestFormatException refused) {
-            throw refused(file, refused.problem(), refused.line());
+            throw refused(file, refused.problem(), refused.line(), refused);
         } catch (IOException unreadable) {
-            throw refused(file, IngestProblem.UNREADABLE, 0);
+            throw refused(file, IngestProblem.UNREADABLE, 0, unreadable);
         }
         if (cases[0] == 0) {
             throw refused(file, IngestProblem.NO_CASES, 0);
@@ -115,7 +115,11 @@ public class TestsSyncCommand implements Command {
     }
 
     private FailureException refused(Path file, IngestProblem problem, long line) {
-        return new FailureException(ErrorCode.TESTS_FILE_INVALID, file.toString(),
+        return refused(file, problem, line, null);
+    }
+
+    private FailureException refused(Path file, IngestProblem problem, long line, Throwable cause) {
+        return new FailureException(ErrorCode.TESTS_FILE_INVALID, cause, file.toString(),
                 messages.get("tests.problem." + problem.name()), Long.toString(line));
     }
 

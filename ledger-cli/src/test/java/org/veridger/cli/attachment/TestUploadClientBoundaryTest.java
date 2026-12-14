@@ -22,6 +22,7 @@ import org.veridger.cli.seed.PackagedSeed;
 import org.veridger.cli.support.TransferTestServer;
 import org.veridger.cli.support.TransferTestServer.Reply;
 import org.veridger.domain.value.Sha256;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 class TestUploadClientBoundaryTest {
@@ -97,11 +98,13 @@ class TestUploadClientBoundaryTest {
                             e -> assertThat(e.arguments()).contains("EmptyAnswer"));
         }
 
-        // Malformed JSON -> JacksonException wrapped in FailureException.
+        // Malformed JSON -> JacksonException wrapped in FailureException with original cause preserved.
         try (TransferTestServer server = TransferTestServer.start(req -> Reply.json(200, "{broken"))) {
             assertThatThrownBy(() -> client().progress(staging, server.url()))
-                    .isInstanceOfSatisfying(FailureException.class,
-                            e -> assertThat(e.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED));
+                    .isInstanceOfSatisfying(FailureException.class, e -> {
+                        assertThat(e.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
+                        assertThat(e.getCause()).isInstanceOf(JacksonException.class);
+                    });
         }
     }
 

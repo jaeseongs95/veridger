@@ -38,6 +38,7 @@ import org.veridger.testing.DirectoryLinks;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.files.FileKind;
 import org.veridger.files.FileModes;
+import org.yaml.snakeyaml.error.YAMLException;
 
 /** Boundary, tampered-credential, empty-schema migration, and interrupt tests for {@link HostDatabaseUpdate}. */
 @ExtendWith(OutputCaptureExtension.class)
@@ -803,6 +804,17 @@ class HostDatabaseUpdateBoundaryTest {
             assertThat(HostDatabaseUpdate.initAttachmentKey(settings, "veridger", false, null, null,
                     () -> "key-marker00000099")).as("the key is read back").isEqualTo(created);
         }
+    }
+
+    @Test
+    @DisplayName("initAttachmentKey preserves YAMLException cause when local.yaml contains invalid YAML syntax")
+    void initAttachmentKeyPreservesYamlExceptionCause() throws IOException {
+        Files.writeString(settings.resolve("local.yaml"), "ledger:\n  attachments: [unterminated\n");
+        assertThatThrownBy(() -> HostDatabaseUpdate.initAttachmentKey(settings, "veridger", false,
+                null, null, () -> "key-bad000000001"))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("Invalid YAML syntax in local.yaml")
+                .hasCauseInstanceOf(YAMLException.class);
     }
 
     private static void writeMigrationJar(Path target, String... migrations) throws IOException {

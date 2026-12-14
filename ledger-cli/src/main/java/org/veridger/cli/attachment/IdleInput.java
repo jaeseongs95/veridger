@@ -38,7 +38,9 @@ final class IdleInput implements AutoCloseable {
         } catch (TimeoutException stalled) {
             pending.cancel(true);
             source.close();
-            throw new SocketTimeoutException("no data for " + idle.toSeconds() + " s");
+            SocketTimeoutException timeout = new SocketTimeoutException("no data for " + idle.toSeconds() + " s");
+            timeout.initCause(stalled);
+            throw timeout;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             source.close();

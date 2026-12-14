@@ -173,7 +173,7 @@ public class TestsUploadCommand implements Command {
                     projectId, milestone, milestoneId, runKey, environment, false, oidc, oidcTokenFile, url));
             output.info(response);
         } catch (IOException io) {
-            throw new FailureException(ErrorCode.TESTS_OUT_FAILED, out == null ? "temp" : out,
+            throw new FailureException(ErrorCode.TESTS_OUT_FAILED, io, out == null ? "temp" : out,
                     io.getClass().getSimpleName());
         } finally {
             deleteQuietly(tempMerged);
@@ -231,9 +231,9 @@ public class TestsUploadCommand implements Command {
                 });
             }
         } catch (IngestFormatException refused) {
-            throw refused(file, refused.problem(), refused.line());
+            throw refused(file, refused.problem(), refused.line(), refused);
         } catch (IOException unreadable) {
-            throw refused(file, IngestProblem.UNREADABLE, 0);
+            throw refused(file, IngestProblem.UNREADABLE, 0, unreadable);
         }
         if (results[0] == 0) {
             throw refused(file, IngestProblem.NO_RESULTS, 0);
@@ -257,9 +257,9 @@ public class TestsUploadCommand implements Command {
                 }
             });
         } catch (IngestFormatException refused) {
-            throw refused(file, refused.problem(), refused.line());
+            throw refused(file, refused.problem(), refused.line(), refused);
         } catch (IOException unreadable) {
-            throw refused(file, IngestProblem.UNREADABLE, 0);
+            throw refused(file, IngestProblem.UNREADABLE, 0, unreadable);
         }
         if (cases[0] == 0) {
             throw refused(file, IngestProblem.NO_CASES, 0);
@@ -267,7 +267,11 @@ public class TestsUploadCommand implements Command {
     }
 
     private FailureException refused(Path file, IngestProblem problem, long line) {
-        return new FailureException(ErrorCode.TESTS_FILE_INVALID, file.toString(),
+        return refused(file, problem, line, null);
+    }
+
+    private FailureException refused(Path file, IngestProblem problem, long line, Throwable cause) {
+        return new FailureException(ErrorCode.TESTS_FILE_INVALID, cause, file.toString(),
                 messages.get("tests.problem." + problem.name()), Long.toString(line));
     }
 

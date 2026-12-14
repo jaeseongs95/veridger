@@ -37,7 +37,7 @@ final class TestStagingFile {
         try {
             path = Path.of(raw).toAbsolutePath().normalize();
         } catch (InvalidPathException invalid) {
-            throw new UsageException(ErrorCode.TESTS_STAGING_INVALID, raw);
+            throw new UsageException(ErrorCode.TESTS_STAGING_INVALID, invalid, raw);
         }
         JsonNode root;
         try {

@@ -169,7 +169,7 @@ public class TestUploadClient {
             }
             return value;
         } catch (IOException | JacksonException malformed) {
-            throw TransferHttp.failed(base, malformed.getClass().getSimpleName());
+            throw TransferHttp.failed(base, malformed.getClass().getSimpleName(), malformed);
         }
     }
 }

@@ -76,10 +76,10 @@ final class TransferHttp {
         try {
             response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
         } catch (IOException failure) {
-            throw failed(base, failure.getClass().getSimpleName());
+            throw failed(base, failure.getClass().getSimpleName(), failure);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            throw failed(base, "interrupted");
+            throw failed(base, "interrupted", interrupted);
         }
         int status = response.statusCode();
         if (status / 100 == 2) {
@@ -99,6 +99,10 @@ final class TransferHttp {
 
     static FailureException failed(URI base, String reason) {
         return new FailureException(ErrorCode.ATTACHMENTS_TRANSFER_FAILED, base.toString(), reason);
+    }
+
+    static FailureException failed(URI base, String reason, Throwable cause) {
+        return new FailureException(ErrorCode.ATTACHMENTS_TRANSFER_FAILED, cause, base.toString(), reason);
     }
 
     /** The start of an error body of the server, read up to a small limit and closed; empty when it cannot be read. */

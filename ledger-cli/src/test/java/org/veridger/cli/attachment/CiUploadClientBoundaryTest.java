@@ -9,6 +9,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicReference;
@@ -165,7 +166,10 @@ class CiUploadClientBoundaryTest {
             resultsReply.set(Reply.truncated("{\"state\":\"PUB".getBytes()));
             assertThatThrownBy(() -> uploader.upload(new CiUploadClient.Request(payload, "TEST_NDJSON", "DEMO",
                     null, null, null, null, false, true, null, server.url())))
-                    .isInstanceOf(FailureException.class);
+                    .isInstanceOfSatisfying(FailureException.class, failure -> {
+                        assertThat(failure.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
+                        assertThat(failure.getCause()).isInstanceOf(IOException.class);
+                    });
         }
     }
 }

@@ -150,7 +150,7 @@ public class AttachmentsDownloadCommand implements Command {
         try {
             return input.read(buffer);
         } catch (IOException interrupted) {
-            throw TransferHttp.failed(base, interrupted.getClass().getSimpleName());
+            throw TransferHttp.failed(base, interrupted.getClass().getSimpleName(), interrupted);
         }
     }
 

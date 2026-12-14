@@ -3,10 +3,13 @@
 package org.veridger.cli.tests;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
@@ -17,8 +20,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.application.tests.ingest.IngestFormatException;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.ExitStatus;
+import org.veridger.cli.UsageException;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.CliExtension.Outcome;
@@ -138,8 +143,24 @@ class TestsUploadCommandTest {
 
         Path cases = Files.writeString(tmp.resolve("cases.ndjson"),
                 HEADER + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"acme::one\"}\n");
-        assertThat(run(cli, new RecordingOutput(), "tests-upload", "plan", cases.toString()).code())
-                .contains(ErrorCode.TESTS_FILE_INVALID);
+        Outcome casesRefused = run(cli, new RecordingOutput(), "tests-upload", "plan", cases.toString());
+        assertThat(casesRefused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(casesRefused.refusal().orElseThrow().getCause()).isInstanceOf(IngestFormatException.class);
+        Outcome missingManifest = run(cli, new RecordingOutput(), "tests-upload", "--ci", "--sync", "--project=P1",
+                tmp.resolve("missing-manifest.ndjson").toString());
+        assertThat(missingManifest.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(missingManifest.refusal().orElseThrow().getCause()).isInstanceOf(IOException.class);
+        Path resultsAsManifest = Files.writeString(tmp.resolve("results-as-manifest.ndjson"),
+                HEADER + result("acme::one", "PASS"));
+        Outcome wrongManifest = run(cli, new RecordingOutput(), "tests-upload", "--ci", "--sync", "--project=P1",
+                resultsAsManifest.toString());
+        assertThat(wrongManifest.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(wrongManifest.refusal().orElseThrow().getCause()).isInstanceOf(IngestFormatException.class);
+        assertThatThrownBy(() -> TestStagingFile.read("bad\u0000path", mapper))
+                .isInstanceOfSatisfying(UsageException.class, e -> {
+                    assertThat(e.code()).isEqualTo(ErrorCode.TESTS_STAGING_INVALID);
+                    assertThat(e.getCause()).isInstanceOf(InvalidPathException.class);
+                });
         Path empty = Files.writeString(tmp.resolve("empty.ndjson"), HEADER);
         assertThat(run(cli, new RecordingOutput(), "tests-upload", "plan", empty.toString()).code())
                 .contains(ErrorCode.TESTS_FILE_INVALID);

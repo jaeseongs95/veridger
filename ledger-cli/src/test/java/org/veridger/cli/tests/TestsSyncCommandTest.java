@@ -5,6 +5,7 @@ package org.veridger.cli.tests;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.application.tests.ingest.IngestFormatException;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.ExitStatus;
 import org.veridger.cli.support.CliExtension;
@@ -71,8 +73,12 @@ class TestsSyncCommandTest {
                 + "{\"format_version\":1,\"kind\":\"result\",\"key\":\"acme::one\",\"outcome\":\"PASS\"}\n");
         Outcome refused = run(cli, new RecordingOutput(), "tests-sync", "plan", results.toString());
         assertThat(refused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(refused.refusal().orElseThrow().getCause()).isInstanceOf(IngestFormatException.class);
         assertThat(refused.refusal().orElseThrow().arguments()).endsWith("a line of a manifest is a result, not a test case",
                 "3");
+        Outcome missing = run(cli, new RecordingOutput(), "tests-sync", "plan", tmp.resolve("missing.ndjson").toString());
+        assertThat(missing.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(missing.refusal().orElseThrow().getCause()).isInstanceOf(IOException.class);
         Path empty = Files.writeString(tmp.resolve("empty.ndjson"), HEADER);
         assertThat(run(cli, new RecordingOutput(), "tests-sync", "plan", empty.toString()).code())
                 .contains(ErrorCode.TESTS_FILE_INVALID);

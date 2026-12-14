@@ -204,7 +204,7 @@ public class CiUploadClient {
             String text = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(raw)).toString().strip();
             return text.isEmpty() ? null : text;
         } catch (IOException unreadable) {
-            throw new FailureException(ErrorCode.IO_FAILED, normalized.toString(),
+            throw new FailureException(ErrorCode.IO_FAILED, unreadable, normalized.toString(),
                     unreadable.getClass().getSimpleName());
         }
     }
@@ -233,7 +233,7 @@ public class CiUploadClient {
             }
             return StandardCharsets.UTF_8.decode(ByteBuffer.wrap(bytes)).toString().strip();
         } catch (IOException unreadable) {
-            throw TransferHttp.failed(base, unreadable.getClass().getSimpleName());
+            throw TransferHttp.failed(base, unreadable.getClass().getSimpleName(), unreadable);
         }
     }
 
