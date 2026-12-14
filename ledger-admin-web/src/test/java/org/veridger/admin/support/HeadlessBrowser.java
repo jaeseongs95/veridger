@@ -449,12 +449,14 @@ public final class HeadlessBrowser {
         private static final String PKILL = "/usr/bin/pkill";
         private static final int MATCHED = 0;
         private static final int NONE_MATCHED = 1;
+        private static volatile String groupFlag;
 
         private Signals() {}
 
         /** Sends the kill signal to every process of the group; a group that holds no process is left as it is. */
         static void killGroup(long group) throws IOException {
-            call(List.of(PKILL, "-KILL", "-g", idOf(group)));
+            String flag = resolveGroupFlag();
+            call(List.of(PKILL, "-KILL", flag, idOf(group)));
         }
 
         /** Whether a live (non-zombie, non-dead) process is in the group. */
@@ -468,43 +470,45 @@ public final class HeadlessBrowser {
             return false;
         }
 
+        /**
+         * Probes whether the installed {@code pgrep}/{@code pkill} supports {@code -g} (procps-ng/BSD process group) or falls
+         * back to {@code -s} (BusyBox session ID, matching {@code setsid} sessions where SID equals PGID).
+         */
+        private static String resolveGroupFlag() throws IOException {
+            String cached = groupFlag;
+            if (cached != null) {
+                return cached;
+            }
+            if (!Files.isExecutable(Path.of(PGREP))) {
+                throw new IOException("no " + PGREP + ": the process group of the browser cannot be stopped");
+            }
+            ProcessResult probe = exec(List.of(PGREP, "-g", Long.toString(ProcessHandle.current().pid())));
+            String flag = ((probe.exit == MATCHED || probe.exit == NONE_MATCHED) && probe.errors.isBlank()) ? "-g" : "-s";
+            groupFlag = flag;
+            return flag;
+        }
+
         private static List<Long> listGroup(long group) throws IOException {
-            List<String> command = List.of(PGREP, "-g", idOf(group));
+            String flag = resolveGroupFlag();
+            List<String> command = List.of(PGREP, flag, idOf(group));
             if (!Files.isExecutable(Path.of(command.getFirst()))) {
                 throw new IOException("no " + command.getFirst() + ": the process group of the browser cannot be stopped");
             }
-            Process tool = new ProcessBuilder(command).redirectErrorStream(false).start();
-            boolean interrupted = false;
-            try {
-                tool.getOutputStream().close();
-                List<String> lines = tool.inputReader(StandardCharsets.UTF_8).lines().toList();
-                String errors = tool.errorReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
-                while (true) {
-                    try {
-                        int exit = tool.waitFor();
-                        if (exit == NONE_MATCHED) {
-                            return List.of();
-                        }
-                        if (exit == MATCHED) {
-                            List<Long> result = new ArrayList<>();
-                            for (String line : lines) {
-                                String trimmed = line.strip();
-                                if (!trimmed.isEmpty()) {
-                                    result.add(Long.parseLong(trimmed));
-                                }
-                            }
-                            return result;
-                        }
-                        throw new IOException(command + " failed with " + exit + ": " + errors.strip());
-                    } catch (InterruptedException again) {
-                        interrupted = true;
+            ProcessResult result = exec(command);
+            if (result.exit == NONE_MATCHED && result.errors.isBlank()) {
+                return List.of();
+            }
+            if (result.exit == MATCHED) {
+                List<Long> pids = new ArrayList<>();
+                for (String line : result.lines) {
+                    String trimmed = line.strip();
+                    if (!trimmed.isEmpty()) {
+                        pids.add(Long.parseLong(trimmed));
                     }
                 }
-            } finally {
-                if (interrupted) {
-                    Thread.currentThread().interrupt();
-                }
+                return pids;
             }
+            throw new IOException(command + " failed with " + result.exit + ": " + result.errors.strip());
         }
 
         private static String idOf(long group) {
@@ -519,19 +523,30 @@ public final class HeadlessBrowser {
             if (!Files.isExecutable(Path.of(command.getFirst()))) {
                 throw new IOException("no " + command.getFirst() + ": the process group of the browser cannot be stopped");
             }
-            Process tool = new ProcessBuilder(command).redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                    .redirectErrorStream(false).start();
+            ProcessResult result = exec(command);
+            if (result.exit == MATCHED) {
+                return true;
+            }
+            if (result.exit == NONE_MATCHED && result.errors.isBlank()) {
+                return false;
+            }
+            throw new IOException(command + " failed with " + result.exit + ": " + result.errors.strip());
+        }
+
+        private record ProcessResult(int exit, List<String> lines, String errors) {
+        }
+
+        private static ProcessResult exec(List<String> command) throws IOException {
+            Process tool = new ProcessBuilder(command).redirectErrorStream(false).start();
             boolean interrupted = false;
             try {
                 tool.getOutputStream().close();
+                List<String> lines = tool.inputReader(StandardCharsets.UTF_8).lines().toList();
                 String errors = tool.errorReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
                 while (true) {
                     try {
                         int exit = tool.waitFor();
-                        if (exit == MATCHED || exit == NONE_MATCHED) {
-                            return exit == MATCHED;
-                        }
-                        throw new IOException(command + " failed with " + exit + ": " + errors.strip());
+                        return new ProcessResult(exit, lines, errors);
                     } catch (InterruptedException again) {
                         interrupted = true;
                     }

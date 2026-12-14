@@ -614,7 +614,10 @@
     width: 100%;
   }
 
-  .history-table :is(th, td),
+  .history-table :is(th, td) {
+    padding-inline: 6px;
+  }
+
   .deliverables-table :is(th, td) {
     padding-inline: var(--space-2);
   }
@@ -641,12 +644,10 @@
     text-align: start;
   }
 
-  .history-table .cell-reason > a {
+  .history-table .cell-reason a {
     display: block;
     margin-top: var(--space-1);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     max-width: 100%;
   }
 
