@@ -163,7 +163,7 @@ class TestCaseUpgradeTest {
             assertThat(rows(jdbc, "SELECT next_tc_no, next_tp_no, next_tr_no FROM project ORDER BY id"))
                     .containsOnly("next_tc_no=0,next_tp_no=0,next_tr_no=0,");
             for (String table : RIGHTS.keySet()) {
-                if (table.equals("test_completion_waiver") || table.startsWith("test_ci_")
+                if ("test_completion_waiver".equals(table) || table.startsWith("test_ci_")
                         || table.startsWith("test_oidc_") || table.startsWith("oauth_")) {
                     continue;
                 }
