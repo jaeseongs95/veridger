@@ -64,6 +64,7 @@ import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.Tokens;
 
 /**
  * Application screen service for the OAuth 2.1 browser authorization flow ({@code /oauth/authorize},
@@ -777,28 +778,14 @@ public class OAuthScreens {
         if (raw == null || raw.isBlank()) {
             throw ValidationException.invalid("opState", ValidationReason.REQUIRED);
         }
-        String upper = raw.strip().toUpperCase(Locale.ROOT);
-        for (OAuthOperationalState candidate : OAuthOperationalState.values()) {
-            if (Objects.equals(candidate.name(), upper)) {
-                return candidate;
-            }
-        }
-        throw ValidationException.invalid("opState", ValidationReason.UNKNOWN_VALUE, List.of("ON", "PAUSED", "OFF"),
-                raw);
+        return Tokens.parseName("opState", raw.strip().toUpperCase(Locale.ROOT), OAuthOperationalState.values());
     }
 
     private static OidcTrustState parseTrustState(String raw) {
         if (raw == null || raw.isBlank()) {
             throw ValidationException.invalid("state", ValidationReason.REQUIRED);
         }
-        String upper = raw.strip().toUpperCase(Locale.ROOT);
-        for (OidcTrustState candidate : OidcTrustState.values()) {
-            if (Objects.equals(candidate.name(), upper)) {
-                return candidate;
-            }
-        }
-        throw ValidationException.invalid("state", ValidationReason.UNKNOWN_VALUE,
-                List.of("ACTIVE", "PAUSED", "REVOKED"), raw);
+        return Tokens.parseName("state", raw.strip().toUpperCase(Locale.ROOT), OidcTrustState.values());
     }
 
     private static Boolean parseOptionalBoolean(String raw) {
@@ -822,7 +809,7 @@ public class OAuthScreens {
         try {
             return Integer.parseInt(raw.strip());
         } catch (NumberFormatException bad) {
-            throw ValidationException.invalid(field, ValidationReason.NOT_AN_INTEGER);
+            throw ValidationException.invalid(field, ValidationReason.NOT_AN_INTEGER, bad);
         }
     }
 
@@ -833,7 +820,7 @@ public class OAuthScreens {
         try {
             return Long.parseLong(raw.strip());
         } catch (NumberFormatException bad) {
-            throw ValidationException.invalid("version", ValidationReason.NOT_AN_INTEGER);
+            throw ValidationException.invalid("version", ValidationReason.NOT_AN_INTEGER, bad);
         }
     }
 

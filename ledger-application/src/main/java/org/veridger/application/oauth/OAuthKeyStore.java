@@ -336,7 +336,7 @@ public class OAuthKeyStore {
         try {
             return ServicePrincipalAcl.principal(fileSystem);
         } catch (UserPrincipalNotFoundException unknown) {
-            throw unsafe("the service account is not known to the file system");
+            throw unsafe("the service account is not known to the file system", unknown);
         } catch (IOException failure) {
             throw new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
                     List.of(failure.getClass().getSimpleName()), failure);
@@ -347,7 +347,7 @@ public class OAuthKeyStore {
         try {
             return ProcessAccount.principal(fileSystem);
         } catch (UserPrincipalNotFoundException unknown) {
-            throw unsafe("the account of this process is not known to the file system");
+            throw unsafe("the account of this process is not known to the file system", unknown);
         } catch (IOException failure) {
             throw new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
                     List.of(failure.getClass().getSimpleName()), failure);
@@ -356,5 +356,9 @@ public class OAuthKeyStore {
 
     private static InfrastructureException unsafe(String detail) {
         return new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE, List.of(detail));
+    }
+
+    private static InfrastructureException unsafe(String detail, Throwable cause) {
+        return new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE, List.of(detail), cause);
     }
 }

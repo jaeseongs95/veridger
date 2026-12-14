@@ -210,7 +210,7 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
                 try {
                     UUID.fromString(waiverId);
                 } catch (IllegalArgumentException e) {
-                    throw ValidationException.invalid("waiver_id", ValidationReason.MUST_BE_UUID);
+                    throw ValidationException.invalid("waiver_id", ValidationReason.MUST_BE_UUID, e);
                 }
                 if (c.expectedVersion() == null) {
                     throw ValidationException.invalid("expected_version", ValidationReason.REQUIRED);

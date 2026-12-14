@@ -48,7 +48,6 @@ import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.CheckOutcome;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.Scope;
@@ -57,6 +56,8 @@ import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.workrule.RulesEnforce;
 import org.veridger.domain.workrule.WorkRuleCanonical;
+import org.veridger.domain.workrule.WorkRuleCheckStatus;
+import org.veridger.domain.workrule.WorkRuleFormat;
 import org.veridger.domain.workrule.WorkRuleLevel;
 import org.veridger.domain.workrule.WorkRuleMarkdown;
 import org.veridger.domain.workrule.WorkRulePhase;
@@ -104,18 +105,14 @@ public class WorkRuleReadService {
         if (!projects.existsById(id)) {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("project", id.value()));
         }
-        String fmt = format == null || format.isBlank() ? "json" : format.trim();
-        if (!"json".equals(fmt) && !"markdown".equals(fmt)) {
-            throw ValidationException.invalid("format", ValidationReason.UNKNOWN_VALUE, List.of("json", "markdown"),
-                    fmt);
-        }
+        WorkRuleFormat fmt = WorkRuleFormat.parseOrDefault("format", format);
         String language = lang == null || lang.isBlank() ? "en" : lang.trim();
         if (!"en".equals(language) && !"ko".equals(language)) {
             throw ValidationException.invalid("lang", ValidationReason.UNKNOWN_VALUE, List.of("en", "ko"), language);
         }
         boolean hasFilter = (phase != null && !phase.isBlank()) || (role != null && !role.isBlank())
                 || sinceRev != null || (fields != null && !fields.isEmpty());
-        if ("markdown".equals(fmt) && hasFilter) {
+        if (fmt == WorkRuleFormat.MARKDOWN && hasFilter) {
             throw ValidationException.invalid("format", ValidationReason.WORK_RULES_MARKDOWN_CONFLICT);
         }
 
@@ -127,7 +124,7 @@ public class WorkRuleReadService {
                 .map(c -> new CompositionEntry(c.setCode(), c.setRevNo(), c.setSha256())).toList();
         List<RuleVerRow> allRules = read.rulesOfProjectRev(id.value(), head.revNo());
 
-        if ("markdown".equals(fmt)) {
+        if (fmt == WorkRuleFormat.MARKDOWN) {
             List<WorkRuleCanonical.SetEntry> setEntries = compRows.stream()
                     .map(c -> new WorkRuleCanonical.SetEntry(c.setCode(), c.setRevNo(), c.setSha256())).toList();
             WorkRuleMarkdown.Snapshot mdSnapshot = new WorkRuleMarkdown.Snapshot(id.value(), head.revNo(),
@@ -161,7 +158,7 @@ public class WorkRuleReadService {
 
     /** Renders deterministic Markdown bytes/text for {@code projectId} and {@code lang} ({@code en} or {@code ko}). */
     public String renderMarkdown(String projectId, String lang) {
-        return readRules(projectId, null, null, true, null, "markdown", lang, null).markdown();
+        return readRules(projectId, null, null, true, null, WorkRuleFormat.MARKDOWN.token(), lang, null).markdown();
     }
 
     /**
@@ -205,9 +202,20 @@ public class WorkRuleReadService {
     /** Lists all shared rule sets with their latest revision metadata and linked project count. */
     public List<RuleSetView> listSharedSets() {
         List<SetRow> sets = read.listSharedSets();
+        if (sets.isEmpty()) {
+            return List.of();
+        }
+        List<String> setCodes = sets.stream().map(SetRow::setCode).toList();
+        Map<String, SetRevRow> latestByCode = read.latestSetRevs(setCodes);
+        Map<String, Integer> linkedCounts = read.linkedProjectCountsOfSets(setCodes);
         List<RuleSetView> out = new ArrayList<>(sets.size());
         for (SetRow s : sets) {
-            out.add(toSetView(s));
+            SetRevRow latest = latestByCode.get(s.setCode());
+            int linkedCount = linkedCounts.getOrDefault(s.setCode(), 0);
+            Long latestRevNo = latest != null ? latest.revNo() : null;
+            String latestSha = latest != null ? latest.sha256() : null;
+            out.add(new RuleSetView(s.setCode(), s.kind(), s.projectId(), s.name(), s.allProjects(), s.draftRev(),
+                    s.state(), s.version(), latestRevNo, latestSha, linkedCount));
         }
         return List.copyOf(out);
     }
@@ -233,13 +241,18 @@ public class WorkRuleReadService {
     /** Shared sets explicitly linked to {@code projectId} in link order. */
     public List<LinkedSetView> linkedSetsOfProject(String projectId) {
         List<LinkedSetRow> linksList = read.linkedSetsOfProject(projectId);
+        if (linksList.isEmpty()) {
+            return List.of();
+        }
+        List<String> setCodes = linksList.stream().map(LinkedSetRow::setCode).distinct().toList();
+        Map<String, SetRow> setsByCode = read.findSets(setCodes);
+        Map<String, SetRevRow> latestByCode = read.latestSetRevs(setCodes);
         List<LinkedSetView> out = new ArrayList<>(linksList.size());
         for (LinkedSetRow link : linksList) {
-            Optional<SetRow> setOpt = read.findSet(link.setCode());
-            if (setOpt.isPresent()) {
-                SetRow s = setOpt.orElseThrow();
-                Optional<SetRevRow> latest = read.latestSetRev(s.setCode());
-                Long latestRevNo = latest.isPresent() ? latest.orElseThrow().revNo() : null;
+            SetRow s = setsByCode.get(link.setCode());
+            if (s != null) {
+                SetRevRow latest = latestByCode.get(s.setCode());
+                Long latestRevNo = latest != null ? latest.revNo() : null;
                 out.add(new LinkedSetView(s.setCode(), s.name(), link.sortOrder(), latestRevNo, s.state()));
             }
         }
@@ -304,16 +317,14 @@ public class WorkRuleReadService {
         if (currentRev <= 0 || read.countActiveRulesInProjectRev(projectId, currentRev) == 0) {
             return 0;
         }
-        ProjectId pid = ProjectId.of(projectId);
-        Set<String> liveAuthors = new LinkedHashSet<>();
-        for (SessionGrant grant : grants.findAllLive(clock.instant())) {
-            if (Objects.equals(pid, grant.projectId())) {
-                liveAuthors.add(grant.authorId().value());
-            }
+        Set<String> liveAuthors = grants.liveAuthorsOfProject(ProjectId.of(projectId), clock.instant());
+        if (liveAuthors.isEmpty()) {
+            return 0;
         }
+        Set<String> ackedAuthors = read.ackedAuthorsAtRev(projectId, currentRev);
         int unacked = 0;
         for (String author : liveAuthors) {
-            if (!read.hasAck(projectId, author, currentRev)) {
+            if (!ackedAuthors.contains(author)) {
                 unacked++;
             }
         }
@@ -322,13 +333,7 @@ public class WorkRuleReadService {
 
     /** Whether {@code projectId} currently has any live {@link Scope#RULE_PUBLISH} grant. */
     public boolean hasLiveRulePublishGrant(String projectId) {
-        ProjectId pid = ProjectId.of(projectId);
-        for (SessionGrant grant : grants.findAllLive(clock.instant())) {
-            if (Objects.equals(pid, grant.projectId()) && grant.scope() == Scope.RULE_PUBLISH) {
-                return true;
-            }
-        }
-        return false;
+        return grants.hasLiveScopeOnProject(ProjectId.of(projectId), Scope.RULE_PUBLISH, clock.instant());
     }
 
     /** Rules with linked violation issues for {@code projectId}. */
@@ -418,17 +423,21 @@ public class WorkRuleReadService {
                 }
             }
             if (matchedCurrent != null) {
+                WorkRuleCheckStatus status = matchedCurrent.outcome() == CheckOutcome.PASS
+                        ? WorkRuleCheckStatus.PASS : WorkRuleCheckStatus.NA;
                 rows.add(new RuleCheckRow(rule.ruleId(), rule.verNo(), rule.title(), rule.level(),
-                        matchedCurrent.outcome().name(), matchedCurrent.ruleVerNo(), matchedCurrent.actual()));
+                        status.token(), matchedCurrent.ruleVerNo(), matchedCurrent.actual()));
             } else if (waivedRuleIds.contains(rule.ruleId())) {
-                rows.add(new RuleCheckRow(rule.ruleId(), rule.verNo(), rule.title(), rule.level(), "WAIVED",
+                rows.add(new RuleCheckRow(rule.ruleId(), rule.verNo(), rule.title(), rule.level(),
+                        WorkRuleCheckStatus.WAIVED.token(),
                         matchedStale == null ? null : matchedStale.ruleVerNo(), null));
             } else if (matchedStale != null) {
-                rows.add(new RuleCheckRow(rule.ruleId(), rule.verNo(), rule.title(), rule.level(), "STALE_VER",
+                rows.add(new RuleCheckRow(rule.ruleId(), rule.verNo(), rule.title(), rule.level(),
+                        WorkRuleCheckStatus.STALE_VER.token(),
                         matchedStale.ruleVerNo(), matchedStale.actual()));
             } else {
-                rows.add(new RuleCheckRow(rule.ruleId(), rule.verNo(), rule.title(), rule.level(), "MISSING",
-                        null, null));
+                rows.add(new RuleCheckRow(rule.ruleId(), rule.verNo(), rule.title(), rule.level(),
+                        WorkRuleCheckStatus.MISSING.token(), null, null));
             }
         }
         return List.copyOf(rows);
@@ -450,30 +459,63 @@ public class WorkRuleReadService {
     }
 
     List<ProposalView> enrichProposals(List<ProposalRow> rows) {
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        Set<String> targetRuleIds = new LinkedHashSet<>();
+        Set<String> overrideRuleIds = new LinkedHashSet<>();
+        for (ProposalRow p : rows) {
+            if (p.targetRuleId() != null) {
+                targetRuleIds.add(p.targetRuleId());
+            }
+            if (p.overridesRuleId() != null) {
+                overrideRuleIds.add(p.overridesRuleId());
+            }
+        }
+        Map<String, RuleRow> targetRules = targetRuleIds.isEmpty() ? Map.of() : read.findRules(targetRuleIds);
+        Map<String, RuleVerRow> targetLatestVers = targetRules.isEmpty()
+                ? Map.of()
+                : read.findLatestRuleVers(targetRules.keySet());
+        for (RuleVerRow ver : targetLatestVers.values()) {
+            if (ver.overridesRuleId() != null) {
+                overrideRuleIds.add(ver.overridesRuleId());
+            }
+        }
+        Map<String, RuleRow> overrideRules = new LinkedHashMap<>();
+        Set<String> missingOverrideIds = new LinkedHashSet<>();
+        for (String ovrId : overrideRuleIds) {
+            RuleRow loaded = targetRules.get(ovrId);
+            if (loaded != null) {
+                overrideRules.put(ovrId, loaded);
+            } else {
+                missingOverrideIds.add(ovrId);
+            }
+        }
+        if (!missingOverrideIds.isEmpty()) {
+            overrideRules.putAll(read.findRules(missingOverrideIds));
+        }
         List<ProposalView> out = new ArrayList<>(rows.size());
         for (ProposalRow p : rows) {
             Long currentVer = null;
             boolean stale = false;
             boolean ownerOnlyOverride = false;
             if (p.targetRuleId() != null) {
-                Optional<RuleRow> ruleOpt = read.findRule(p.targetRuleId());
-                if (ruleOpt.isPresent()) {
-                    RuleRow rule = ruleOpt.orElseThrow();
+                RuleRow rule = targetRules.get(p.targetRuleId());
+                if (rule != null) {
                     currentVer = rule.verNo();
                     stale = p.baseVerNo() != null && !Objects.equals(p.baseVerNo(), currentVer);
-                    Optional<RuleVerRow> verOpt = read.findRuleVer(rule.ruleId(), rule.verNo());
-                    if (verOpt.isPresent() && verOpt.orElseThrow().overridesRuleId() != null) {
-                        String ovr = verOpt.orElseThrow().overridesRuleId();
-                        Optional<RuleRow> ovrTarget = read.findRule(ovr);
-                        if (ovrTarget.isPresent() && !Objects.equals(ovrTarget.orElseThrow().setCode(), p.setCode())) {
+                    RuleVerRow ver = targetLatestVers.get(rule.ruleId());
+                    if (ver != null && ver.overridesRuleId() != null) {
+                        RuleRow ovrTarget = overrideRules.get(ver.overridesRuleId());
+                        if (ovrTarget != null && !Objects.equals(ovrTarget.setCode(), p.setCode())) {
                             ownerOnlyOverride = true;
                         }
                     }
                 }
             }
             if (!ownerOnlyOverride && p.overridesRuleId() != null) {
-                Optional<RuleRow> ovrTarget = read.findRule(p.overridesRuleId());
-                if (ovrTarget.isPresent() && !Objects.equals(ovrTarget.orElseThrow().setCode(), p.setCode())) {
+                RuleRow ovrTarget = overrideRules.get(p.overridesRuleId());
+                if (ovrTarget != null && !Objects.equals(ovrTarget.setCode(), p.setCode())) {
                     ownerOnlyOverride = true;
                 }
             }

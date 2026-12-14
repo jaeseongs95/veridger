@@ -19,6 +19,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -91,7 +92,7 @@ class GatesAndStoreBoundaryTest {
     }
 
     @Test
-    @DisplayName("ReadGate covers allowedProjectValues, blank/null openProjectRead refusal, and blank openProjectsRead fallback")
+    @DisplayName("ReadGate enforces live READ grants on openProjectRead and openAnyRead, rejects blank projects, and returns allowedProjectsOf")
     void readGateCoversProjectValuesAndBlankGuards() {
         McpCallerResolver resolver = mock(McpCallerResolver.class);
         GrantStateRepository grants = mock(GrantStateRepository.class);
@@ -99,16 +100,64 @@ class GatesAndStoreBoundaryTest {
 
         AuthorId author = AuthorId.of("claude:read-1");
         ProjectId p1 = ProjectId.of("P1");
+        ProjectId p2 = ProjectId.of("P2");
         when(resolver.verify(eq("tok"), any(), eq(""))).thenReturn(author);
         when(grants.liveReadProjectIds(author, T0)).thenReturn(Set.of(p1));
+        when(grants.hasLive(author, p1, Scope.READ, T0)).thenReturn(true);
+        when(grants.hasLive(author, p2, Scope.READ, T0)).thenReturn(false);
 
         assertThatThrownBy(() -> readGate.openProjectRead("tok", null))
                 .isInstanceOf(ValidationException.class);
         assertThatThrownBy(() -> readGate.openProjectRead("tok", "   "))
                 .isInstanceOf(ValidationException.class);
 
+        // openProjectRead refuses ungranted project with SESSION_NOT_GRANTED and grants permitted project
+        assertThatThrownBy(() -> readGate.openProjectRead("tok", "P2"))
+                .isInstanceOfSatisfying(TrustException.class,
+                        ex -> assertThat(ex.code()).isEqualTo(TrustCode.SESSION_NOT_GRANTED));
+        ReadGate.ReadSession granted = readGate.openProjectRead("tok", " P1 ");
+        assertThat(granted.author()).isEqualTo(author);
+        assertThat(granted.allowedProjects()).containsExactly(p1);
+
+        // openProjectsRead falls back to openAnyRead when blank and enforces openProjectRead when provided
         ReadGate.ReadSession session = readGate.openProjectsRead("tok", "   ");
         assertThat(session.allowedProjectValues()).containsExactly("P1");
+        assertThat(readGate.openProjectsRead("tok", "P1").allowedProjects()).containsExactly(p1);
+        assertThatThrownBy(() -> readGate.openProjectsRead("tok", "P2"))
+                .isInstanceOfSatisfying(TrustException.class,
+                        ex -> assertThat(ex.code()).isEqualTo(TrustCode.SESSION_NOT_GRANTED));
+
+        // openAnyRead refuses caller with no live READ grants
+        AuthorId ungranted = AuthorId.of("claude:no-read");
+        when(resolver.verify(eq("no-tok"), any(), eq(""))).thenReturn(ungranted);
+        when(grants.liveReadProjectIds(ungranted, T0)).thenReturn(Set.of());
+        assertThatThrownBy(() -> readGate.openAnyRead("no-tok"))
+                .isInstanceOfSatisfying(TrustException.class,
+                        ex -> assertThat(ex.code()).isEqualTo(TrustCode.SESSION_NOT_GRANTED));
+
+        assertThat(readGate.allowedProjectsOf(author)).containsExactly(p1);
+    }
+
+    @Test
+    @DisplayName("WriteGate preserves underlying TrustException cause when verification author check fails")
+    void writeGatePreservesCauseOnUnprovenVerification() {
+        McpCallerResolver resolver = mock(McpCallerResolver.class);
+        GrantStateRepository grants = mock(GrantStateRepository.class);
+        CiAuthService ciAuth = mock(CiAuthService.class);
+        WorkRuleAckGate ackGate = mock(WorkRuleAckGate.class);
+        WriteGate gate = new WriteGate(resolver, grants, ciAuth, ackGate, FIXED_CLOCK);
+
+        TrustException rootCause = new TrustException(TrustCode.HOST_ATTESTATION_REQUIRED, List.of());
+        when(resolver.verifyForWrite(eq("bad-actor"), any(), eq("op-v"))).thenThrow(rootCause);
+
+        Lookup verifyLookup = Lookup.verifiable(
+                () -> new Resolution.Resolved(List.of(new Target(ProjectId.of("P1"), Scope.VERIFY))));
+        assertThatThrownBy(() -> gate.open("bad-actor", "op-v", Channel.AUTHOR, verifyLookup,
+                (a, now) -> Optional.empty()))
+                .isInstanceOfSatisfying(TrustException.class, ex -> {
+                    assertThat(ex.code()).isEqualTo(TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
+                    assertThat(ex.getCause()).isSameAs(rootCause);
+                });
     }
 
     @Test

@@ -147,7 +147,7 @@ public class OAuthTokenPolicyService {
         try {
             amount = Long.parseLong(matcher.group(1));
         } catch (NumberFormatException e) {
-            throw ValidationException.invalid(field, ValidationReason.MUST_BE_DURATION);
+            throw ValidationException.invalid(field, ValidationReason.MUST_BE_DURATION, e);
         }
         if (amount <= 0) {
             throw ValidationException.invalid(field, ValidationReason.MUST_BE_POSITIVE);
@@ -164,7 +164,7 @@ public class OAuthTokenPolicyService {
             long seconds = Math.multiplyExact(amount, multiplier);
             return Duration.ofSeconds(seconds);
         } catch (ArithmeticException e) {
-            throw ValidationException.invalid(field, ValidationReason.MUST_BE_DURATION);
+            throw ValidationException.invalid(field, ValidationReason.MUST_BE_DURATION, e);
         }
     }
 

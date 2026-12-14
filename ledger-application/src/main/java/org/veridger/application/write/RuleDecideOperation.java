@@ -38,6 +38,7 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.ProjectId;
+import org.veridger.domain.workrule.RuleProposalDecision;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.domain.workrule.WorkRuleProposalId;
 import org.veridger.domain.workrule.WorkRuleProposalState;
@@ -96,11 +97,8 @@ public class RuleDecideOperation extends WriteOperation<RuleDecideCommand, RuleD
     protected Prepared<RuleDecideResult> prepare(RuleDecideCommand c) {
         ProjectId projectId = ProjectId.of(c.projectId());
         WorkRuleProposalId proposalId = WorkRuleProposalId.of(c.proposalId());
-        if (c.decision() == null || (!"ACCEPT".equals(c.decision()) && !"REJECT".equals(c.decision()))) {
-            throw ValidationException.invalid("decision", ValidationReason.UNKNOWN_VALUE, List.of("ACCEPT", "REJECT"),
-                    String.valueOf(c.decision()));
-        }
-        boolean accept = "ACCEPT".equals(c.decision());
+        RuleProposalDecision decision = RuleProposalDecision.parse("decision", c.decision());
+        boolean accept = decision == RuleProposalDecision.ACCEPT;
         String reason = WorkRuleText.requiredReason("reason", c.reason());
         if (c.expectedVersion() == null || c.expectedVersion() < 0) {
             throw ValidationException.invalid("expected_version", ValidationReason.REQUIRED);
@@ -109,7 +107,7 @@ public class RuleDecideOperation extends WriteOperation<RuleDecideCommand, RuleD
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty()
                 .text("project_id", projectId.value())
                 .text("proposal_id", proposalId.value())
-                .text("decision", c.decision())
+                .text("decision", decision.token())
                 .text("expected_version", Long.toString(expectedVersion));
         return new Prepared<>(payload, ctx -> execute(ctx, projectId, proposalId.value(), accept, reason,
                 expectedVersion));

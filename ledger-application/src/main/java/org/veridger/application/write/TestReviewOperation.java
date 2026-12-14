@@ -245,7 +245,7 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
             try {
                 id = UUID.fromString(id).toString();
             } catch (IllegalArgumentException e) {
-                throw ValidationException.invalid("id", ValidationReason.MUST_BE_UUID);
+                throw ValidationException.invalid("id", ValidationReason.MUST_BE_UUID, e);
             }
         }
         if (c.expectedVersion() == null) {

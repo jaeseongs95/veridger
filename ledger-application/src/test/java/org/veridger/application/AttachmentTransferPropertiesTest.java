@@ -66,4 +66,12 @@ class AttachmentTransferPropertiesTest {
         assertThatThrownBy(() -> new AttachmentTransferProperties(url, false)).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("ledger.attachments.transfer.url").hasMessageNotContaining("secret");
     }
+
+    @Test
+    @DisplayName("a syntactically invalid URI preserves the underlying IllegalArgumentException cause")
+    void malformedUriPreservesCause() {
+        assertThatThrownBy(() -> new AttachmentTransferProperties("not a url", false))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasCauseInstanceOf(IllegalArgumentException.class);
+    }
 }

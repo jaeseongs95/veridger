@@ -249,11 +249,14 @@ class OAuthScreensAndPolicyBoundaryTest {
                 new SettingInput(null, "", "", "", ""),
                 new SettingInput("  ", "", "", "", ""),
                 new SettingInput("BOGUS", "", "", "", ""),
-                new SettingInput("ON", "maybe", "", "", ""),
-                new SettingInput("ON", "true", "not-int", "", ""))) {
+                new SettingInput("ON", "maybe", "", "", ""))) {
             assertThatThrownBy(() -> full.updateSetting(bad, CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE,
                     ACTOR, VERIFIED, captureFailure)).isInstanceOf(ValidationException.class);
         }
+        assertThatThrownBy(() -> full.updateSetting(new SettingInput("ON", "true", "not-int", "", ""), CEILING,
+                "https://mcp.example/mcp", ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure))
+                .isInstanceOf(ValidationException.class)
+                .hasCauseInstanceOf(NumberFormatException.class);
         for (String boolToken : List.of("true", "1", "on", "false", "0", "off")) {
             full.updateSetting(new SettingInput("ON", boolToken, "10", "1h", "a.example\n , \nb.example"),
                     CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure);
@@ -284,6 +287,16 @@ class OAuthScreensAndPolicyBoundaryTest {
         assertThatThrownBy(() -> full.setCiTrustState("tp_1", "BOGUS", "4", CEILING, "https://mcp.example/mcp",
                 ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure)).isInstanceOf(ValidationException.class);
         assertThatThrownBy(() -> full.setCiTrustState("tp_1", "PAUSED", "bad-ver", CEILING, "https://mcp.example/mcp",
-                ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure)).isInstanceOf(ValidationException.class);
+                ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure))
+                .isInstanceOf(ValidationException.class)
+                .hasCauseInstanceOf(NumberFormatException.class);
+
+        // OAuthTokenPolicyService.parseDuration preserves NumberFormatException and ArithmeticException causes
+        assertThatThrownBy(() -> OAuthTokenPolicyService.parseDuration("ttl", "999999999999999999999999s"))
+                .isInstanceOf(ValidationException.class)
+                .hasCauseInstanceOf(NumberFormatException.class);
+        assertThatThrownBy(() -> OAuthTokenPolicyService.parseDuration("ttl", "9223372036854775807d"))
+                .isInstanceOf(ValidationException.class)
+                .hasCauseInstanceOf(ArithmeticException.class);
     }
 }

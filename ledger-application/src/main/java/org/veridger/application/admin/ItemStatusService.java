@@ -8,6 +8,8 @@ import org.veridger.application.workrule.WorkRuleModels.MissingRule;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
 import org.veridger.application.write.ConsoleTransitionService;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.IssueStatus;
+import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -121,8 +123,10 @@ public class ItemStatusService {
      */
     public List<MissingRule> changeWithRuleWarning(OwnerIdentity owner, String operationKey, String entity, String id,
             Long version, String to, String reason, String verificationWaivedReason, String testsWaivedReason) {
-        boolean completing = (Objects.equals(HistoryEntity.ISSUE.token(), entity) && "RESOLVED".equals(to))
-                || (Objects.equals(HistoryEntity.TASK.token(), entity) && "COMPLETED".equals(to));
+        boolean completing = (Objects.equals(HistoryEntity.ISSUE.token(), entity)
+                && Objects.equals(IssueStatus.RESOLVED.name(), to))
+                || (Objects.equals(HistoryEntity.TASK.token(), entity)
+                        && Objects.equals(TaskState.COMPLETED.name(), to));
         RuleCheckStatus status = completing ? transitions.rulesCheckStatus(entity, id)
                 : new RuleCheckStatus(false, 0L, List.of());
         transitions.change(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason,
