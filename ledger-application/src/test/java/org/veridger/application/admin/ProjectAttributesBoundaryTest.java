@@ -213,6 +213,15 @@ class ProjectAttributesBoundaryTest {
                 ProjectAttrInput.single("req_attr", "ok")), false);
         assertThat(cleared.changes()).isTrue();
         assertThat(cleared.rows().get(ProjectAttrDef.RULES_ENFORCE)).isEmpty();
+
+        // refreshStandingsIfAffected refreshes only when TEST_CI_GATE or TEST_CASES changed
+        service.refreshStandingsIfAffected(null);
+        service.refreshStandingsIfAffected(new ValuesPlan("P1", Map.of("req_attr", List.of()), List.of()));
+        verify(standings, never()).refreshAllForProject(anyString());
+        service.refreshStandingsIfAffected(new ValuesPlan("P1", Map.of(ProjectAttrDef.TEST_CI_GATE, List.of()), List.of()));
+        verify(standings).refreshAllForProject("P1");
+        service.refreshStandingsIfAffected(new ValuesPlan("P2", Map.of(ProjectAttrDef.TEST_CASES, List.of()), List.of()));
+        verify(standings).refreshAllForProject("P2");
     }
 
     @Test
@@ -259,6 +268,18 @@ class ProjectAttributesBoundaryTest {
                 "C2", new TestPlanRepository.Member("C2", false)));
         Map<String, TestStanding> afterSince = standings.of("P1", "M1", NOW);
         assertThat(afterSince).containsEntry("C1", TestStanding.NOT_RUN).containsEntry("C2", TestStanding.MET);
+
+        // 2b. Stale APPROVED waiver from an earlier plan revision MUST NOT waive a failing case in TestStandings.of
+        Map<String, TestRunRepository.CaseState> failingStates = new LinkedHashMap<>();
+        failingStates.put("C1", new TestRunRepository.CaseState("C1", "P-TP-0001", TestOutcome.FAIL, false, "R1", 2, NOW));
+        when(runs.countedStates("P1", "M1", "P-TP-0001", 1, false)).thenReturn(failingStates);
+        when(waivers.ofMilestone("P1", "M1", List.of(TestWaiverState.APPROVED))).thenReturn(List.of(
+                new TestWaiverRepository.Waiver("w-stale", "P1", "M1", "C1", "P-TP-0000",
+                        org.veridger.domain.rule.TestWaiverKind.FAIL, "stale", TestWaiverState.APPROVED,
+                        "claude:a", NOW, "claude:r", NOW, "approved on old rev", 1L)));
+        Map<String, TestStanding> withStaleWaiver = standings.of("P1", "M1");
+        assertThat(withStaleWaiver.get("C1")).isEqualTo(TestStanding.FAIL);
+        when(waivers.ofMilestone("P1", "M1", List.of(TestWaiverState.APPROVED))).thenReturn(List.of());
 
         // 3. unmetPreview guards: limit <= 0, missing/null head, includeCi=false empty and missing-case fallback.
         assertThat(standings.unmetPreview("P1", "M1", 0)).isEmpty();

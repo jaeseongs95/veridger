@@ -18,10 +18,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.admin.ProjectService;
+import org.veridger.application.admin.ProjectService.EditCommand;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.ci.CiAuthService;
 import org.veridger.application.ci.CiCaller;
@@ -38,8 +42,10 @@ import org.veridger.application.support.Scenario;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
+import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
+import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestResultsCommand.ResultInput;
 import org.veridger.application.write.TestSyncCommand;
@@ -47,10 +53,8 @@ import org.veridger.application.write.TestSyncCommand.CaseInput;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
-import org.veridger.database.repository.CiExchangeTokenRepository;
 import org.veridger.database.repository.MilestoneRepository;
-import org.veridger.database.repository.OidcJtiRepository;
-import org.veridger.database.repository.OidcTrustRepository;
+import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TrustCode;
@@ -58,10 +62,15 @@ import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.model.CiToken;
 import org.veridger.domain.model.OidcClaimRule;
 import org.veridger.domain.model.OidcTrustPolicy;
+import org.veridger.domain.model.Project;
+import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.ProjectAttrInput;
+import org.veridger.domain.rule.MilestoneReadinessState;
+import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.OidcClaimMatch;
 import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.rule.TestRunSource;
+import org.veridger.domain.value.ProjectId;
 import org.veridger.testing.TestOwners;
 
 /**
@@ -211,14 +220,17 @@ class CiAuthAndGateIntegrationTest {
         ecGen.initialize(new ECGenParameterSpec("secp256r1"));
         KeyPair ecPair = ecGen.generateKeyPair();
 
-        OidcKeySource stubKeys = (iss, kid, allowPriv) -> List.of(
-                new OidcKeySource.VerificationKey("rsa-1", "RS256", rsaPair.getPublic()),
-                new OidcKeySource.VerificationKey("ec-1", "ES256", ecPair.getPublic()));
+        AtomicBoolean txActiveDuringKeyResolution = new AtomicBoolean(true);
+        OidcKeySource stubKeys = (iss, kid, allowPriv) -> {
+            txActiveDuringKeyResolution.set(TransactionSynchronizationManager.isActualTransactionActive());
+            return List.of(
+                    new OidcKeySource.VerificationKey("rsa-1", "RS256", rsaPair.getPublic()),
+                    new OidcKeySource.VerificationKey("ec-1", "ES256", ecPair.getPublic()));
+        };
         Clock clock = s.bean(Clock.class);
         LedgerJson json = s.bean(LedgerJson.class);
         OidcJwtVerifier verifier = new OidcJwtVerifier(stubKeys, json, clock);
-        CiOidcExchangeService exchange = new CiOidcExchangeService(trustService, s.bean(OidcTrustRepository.class),
-                verifier, s.bean(OidcJtiRepository.class), s.bean(CiExchangeTokenRepository.class), clock);
+        CiOidcExchangeService exchange = s.bean(CiOidcExchangeService.class).withVerifier(verifier);
 
         Instant now = clock.instant();
         // Reject alg=none
@@ -250,6 +262,9 @@ class CiAuthAndGateIntegrationTest {
                 "sub", "job:release-42", "branch", "main", "sha", "deadbeef1234",
                 "iat", now.getEpochSecond(), "exp", now.plusSeconds(300).getEpochSecond(), "jti", "j-unique-1"));
         var exchangedRs = exchange.exchange(s.projectId(), rsJwt, 1800);
+        assertThat(txActiveDuringKeyResolution.get())
+                .as("OIDC key resolution (remote HTTP discovery/JWKS) must execute outside any DB transaction")
+                .isFalse();
         assertThat(exchangedRs.accessToken()).startsWith("vdc_");
         assertThat(exchangedRs.expiresInSeconds()).isEqualTo(1800);
         assertThat(exchangedRs.scopes()).containsExactly("test_upload", "test_sync");
@@ -285,8 +300,7 @@ class CiAuthAndGateIntegrationTest {
         // Re-activate and verify 60/min per-policy rate limit (no IP limit)
         OidcTrustPolicy reactivated = trustService.setState(policy.id(), OidcTrustState.ACTIVE,
                 policy.version() + 1, TestOwners.OWNER);
-        CiOidcExchangeService freshExchange = new CiOidcExchangeService(trustService, s.bean(OidcTrustRepository.class),
-                verifier, s.bean(OidcJtiRepository.class), s.bean(CiExchangeTokenRepository.class), clock);
+        CiOidcExchangeService freshExchange = s.bean(CiOidcExchangeService.class).withVerifier(verifier);
         for (int i = 0; i < CiOidcExchangeService.RATE_LIMIT_PER_MINUTE; i++) {
             String jwt = signJwt(json, "ES256", "ec-1", ecPair.getPrivate(), Map.of("iss", issuer, "aud", aud,
                     "sub", "job:release-rl", "branch", "main", "iat", now.getEpochSecond(),
@@ -298,6 +312,119 @@ class CiAuthAndGateIntegrationTest {
                 "exp", now.plusSeconds(300).getEpochSecond(), "jti", "j-rl-61"));
         Expect.failure(() -> freshExchange.exchange(s.projectId(), jwt61, null), TrustCode.CI_OIDC_RATE_LIMITED);
         assertThat(reactivated.state()).isEqualTo(OidcTrustState.ACTIVE);
+    }
+
+    @Test
+    @DisplayName("jti-less OIDC JWT rejects padded and flipped-trailing-bit Base64URL replay variants without issuing a second token")
+    void jtiLessOidcJwtRejectsNonCanonicalBase64UrlReplay(Scenario s) throws Exception {
+        OidcTrustService trustService = s.bean(OidcTrustService.class);
+        String issuer = "https://oidc-replay.example.test";
+        String aud = "veridger:replay-test";
+        OidcTrustPolicy policy = trustService.create(new OidcTrustService.SavePolicyCommand(s.projectId(),
+                "replay policy", issuer, aud, "job:build-*", List.of(), false, false, null, null,
+                OidcTrustState.ACTIVE), TestOwners.OWNER);
+
+        KeyPairGenerator ecGen = KeyPairGenerator.getInstance("EC");
+        ecGen.initialize(new ECGenParameterSpec("secp256r1"));
+        KeyPair ecPair = ecGen.generateKeyPair();
+
+        OidcKeySource stubKeys = (iss, kid, allowPriv) -> List.of(
+                new OidcKeySource.VerificationKey("ec-r1", "ES256", ecPair.getPublic()));
+        Clock clock = s.bean(Clock.class);
+        LedgerJson json = s.bean(LedgerJson.class);
+        OidcJwtVerifier verifier = new OidcJwtVerifier(stubKeys, json, clock);
+        CiOidcExchangeService exchange = s.bean(CiOidcExchangeService.class).withVerifier(verifier);
+
+        Instant now = clock.instant();
+        // jti-less ES256 JWT: 64-byte signature encodes to 86 Base64URL chars with 4 unused low bits
+        String canonicalJwt = signJwt(json, "ES256", "ec-r1", ecPair.getPrivate(), Map.of(
+                "iss", issuer, "aud", aud, "sub", "job:build-1",
+                "iat", now.getEpochSecond(), "exp", now.plusSeconds(300).getEpochSecond()));
+
+        var first = exchange.exchange(s.projectId(), canonicalJwt, null);
+        assertThat(first.accessToken()).startsWith("vdc_");
+        assertThat(s.count("SELECT COUNT(*) FROM test_ci_exchange WHERE trust_id = ?", policy.id())).isEqualTo(1L);
+
+        // Exact replay is refused
+        Expect.failure(() -> exchange.exchange(s.projectId(), canonicalJwt, null), TrustCode.CI_OIDC_REJECTED);
+
+        // Padded signature variant (==) is refused and emits no second vdc_ token
+        String paddedJwt = canonicalJwt + "==";
+        Expect.failure(() -> exchange.exchange(s.projectId(), paddedJwt, null), TrustCode.CI_OIDC_REJECTED);
+
+        // Non-zero unused trailing bit in last ES256 signature character is refused and emits no second vdc_ token
+        String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        char lastChar = canonicalJwt.charAt(canonicalJwt.length() - 1);
+        char mutatedChar = alphabet.charAt(alphabet.indexOf(lastChar) ^ 0x01);
+        String trailingBitJwt = canonicalJwt.substring(0, canonicalJwt.length() - 1) + mutatedChar;
+        Expect.failure(() -> exchange.exchange(s.projectId(), trailingBitJwt, null), TrustCode.CI_OIDC_REJECTED);
+
+        assertThat(s.count("SELECT COUNT(*) FROM test_ci_exchange WHERE trust_id = ?", policy.id())).isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("ProjectService.edit refreshes test standings and milestone close gate when test_ci_gate toggles Y->N and N->Y")
+    void projectServiceEditRefreshesTestStandingsInBothDirections(Scenario s) {
+        ProjectAttributeService attrs = s.bean(ProjectAttributeService.class);
+        ProjectService projects = s.bean(ProjectService.class);
+        ProjectRepository projectRepo = s.bean(ProjectRepository.class);
+        MilestoneService milestones = s.bean(MilestoneService.class);
+        CiTokenService ciTokens = s.bean(CiTokenService.class);
+        CiAuthService ciAuth = s.bean(CiAuthService.class);
+        TestSyncService testSync = s.bean(TestSyncService.class);
+
+        attrs.set(s.projectId(), List.of(
+                ProjectAttrInput.single(ProjectAttrDef.TEST_CASES, "Y"),
+                ProjectAttrInput.single(ProjectAttrDef.TEST_CI_GATE, "Y")), null, TestOwners.OWNER);
+        s.grant(Scenario.AUTHOR, s.projectId(), "test_sync", "test_upload");
+        s.ensureMilestone("ms-edit");
+        String msId = milestones.readiness(s.projectId(), true).stream()
+                .filter(r -> "ms-edit".equals(r.name())).findFirst().orElseThrow().id();
+        // Attach a MET criterion so ms-edit is READY_TO_CLOSE whenever tests_unmet == 0 (never EMPTY)
+        SaveResult readyCriterion = s.newCriterion("gate-ready", "ms-edit", "G-EDIT");
+        s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
+                s.move("criterion", readyCriterion.id(), 1L, "COMPLETED", Scenario.EVIDENCE)));
+        s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER,
+                s.move("criterion", readyCriterion.id(), 2L, "MET", Scenario.EVIDENCE)));
+
+        testSync.sync(Scenario.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), s.projectId(), msId, null,
+                List.of(new CaseInput("suite::ciOnly", "junit", "ciOnly", "Ci.java", null, false)),
+                List.of(), "rev-edit", Scenario.REASON));
+
+        CiTokenService.IssuedToken issued = ciTokens.issue(
+                new CiTokenService.IssueCommand(s.projectId(), msId, "ci-runner", 7), TestOwners.OWNER);
+        CiCaller ciCaller = ciAuth.authenticateBearer(issued.rawToken()).orElseThrow();
+        testSync.resultsAsCi(ciCaller, new TestResultsCommand(UUID.randomUUID().toString(), s.projectId(), msId, null,
+                "ci-only-run", "ci-env",
+                List.of(new ResultInput(null, "suite::ciOnly", "PASS", false, 1, 10L, null)), Scenario.REASON));
+
+        // With test_ci_gate=Y and CI PASS only, tests_unmet == 0 and milestone is READY_TO_CLOSE
+        MilestoneService.Readiness before = milestones.readiness(s.projectId(), true).stream()
+                .filter(r -> msId.equals(r.id())).findFirst().orElseThrow();
+        assertThat(before.testsUnmet()).isZero();
+        assertThat(before.readinessState()).isEqualTo(MilestoneReadinessState.READY_TO_CLOSE);
+
+        // Toggle test_ci_gate Y -> N via ProjectService.edit: tests_unmet MUST rise to 1 and close(force=false) MUST fail!
+        Project cur1 = projectRepo.findById(ProjectId.of(s.projectId())).orElseThrow();
+        projects.edit(new EditCommand(cur1.id().value(), cur1.displayName(), cur1.title(), cur1.isActive(),
+                cur1.version(), List.of(ProjectAttrInput.single(ProjectAttrDef.TEST_CI_GATE, "N"))), TestOwners.OWNER);
+        MilestoneService.Readiness afterOff = milestones.readiness(s.projectId(), true).stream()
+                .filter(r -> msId.equals(r.id())).findFirst().orElseThrow();
+        assertThat(afterOff.testsUnmet()).isEqualTo(1L);
+        assertThat(afterOff.readinessState()).isEqualTo(MilestoneReadinessState.BLOCKED);
+        Expect.failure(() -> milestones.changeStatus(s.projectId(), msId, MilestoneStatus.CLOSED, false,
+                TestOwners.OWNER), TransitionCode.MILESTONE_NOT_READY);
+
+        // Toggle test_ci_gate N -> Y via ProjectService.edit: tests_unmet MUST drop back to 0 and close(force=false) MUST succeed!
+        Project cur2 = projectRepo.findById(ProjectId.of(s.projectId())).orElseThrow();
+        projects.edit(new EditCommand(cur2.id().value(), cur2.displayName(), cur2.title(), cur2.isActive(),
+                cur2.version(), List.of(ProjectAttrInput.single(ProjectAttrDef.TEST_CI_GATE, "Y"))), TestOwners.OWNER);
+        MilestoneService.Readiness afterOn = milestones.readiness(s.projectId(), true).stream()
+                .filter(r -> msId.equals(r.id())).findFirst().orElseThrow();
+        assertThat(afterOn.testsUnmet()).isZero();
+        assertThat(afterOn.readinessState()).isEqualTo(MilestoneReadinessState.READY_TO_CLOSE);
+        assertThat(milestones.changeStatus(s.projectId(), msId, MilestoneStatus.CLOSED, false, TestOwners.OWNER))
+                .isTrue();
     }
 
     private static String unsignedJwt(LedgerJson json, Map<String, Object> header, Map<String, Object> payload) {
