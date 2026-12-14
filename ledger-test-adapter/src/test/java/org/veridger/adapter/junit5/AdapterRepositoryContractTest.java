@@ -37,7 +37,8 @@ class AdapterRepositoryContractTest {
     private static final Pattern SCRIPT_NETWORK_CALL = Pattern.compile(
             "(?i)\\b(?:curl|wget|Invoke-WebRequest|Invoke-RestMethod)\\b");
     private static final Pattern ADAPTER_OS_SNIFF = Pattern.compile(
-            "\\b(?:os" + "\\.name|sys\\.platform|process\\.platform)\\b");
+            "\\b(?:os" + "\\.name|sys\\.platform|process\\.platform)\\b"
+                    + "|\\b(?:os\\.platform|os\\.type|platform\\.system|platform\\.platform)\\s*\\(");
     private static final Pattern ROOT_BUILD_VERSION = Pattern.compile(
             "(?m)^version\\s*=\\s*\"([0-9]+\\.[0-9]+\\.[0-9]+)\"$");
 
@@ -191,6 +192,10 @@ class AdapterRepositoryContractTest {
         assertThat(ADAPTER_OS_SNIFF.matcher("if " + "os" + ".name == 'nt':").find()).isTrue();
         assertThat(ADAPTER_OS_SNIFF.matcher("if sys.platform == 'win32':").find()).isTrue();
         assertThat(ADAPTER_OS_SNIFF.matcher("process.platform === 'win32'").find()).isTrue();
+        assertThat(ADAPTER_OS_SNIFF.matcher("os.platform() === 'win32'").find()).isTrue();
+        assertThat(ADAPTER_OS_SNIFF.matcher("os.type() === 'Windows_NT'").find()).isTrue();
+        assertThat(ADAPTER_OS_SNIFF.matcher("platform.system() == 'Windows'").find()).isTrue();
+        assertThat(ADAPTER_OS_SNIFF.matcher("platform.platform().startswith('Win')").find()).isTrue();
     }
 
     @Test

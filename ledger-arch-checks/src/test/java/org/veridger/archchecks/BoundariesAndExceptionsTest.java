@@ -179,7 +179,8 @@ class BoundariesAndExceptionsTest {
         Path adaptersDir = repoRoot.resolve("adapters");
         assertThat(adaptersDir).isDirectory();
         var adapterOsSniff = java.util.regex.Pattern.compile(
-                "\\b(?:os" + "\\.name|sys\\.platform|process\\.platform)\\b");
+                "\\b(?:os" + "\\.name|sys\\.platform|process\\.platform)\\b"
+                        + "|\\b(?:os\\.platform|os\\.type|platform\\.system|platform\\.platform)\\s*\\(");
         Set<String> skipped = Set.of(".git", "build", ".gradle", "__pycache__", "node_modules", ".pytest_cache");
         try (var walk = Files.walk(adaptersDir)) {
             for (Path file : walk.filter(Files::isRegularFile).sorted().toList()) {

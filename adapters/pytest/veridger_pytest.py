@@ -471,17 +471,25 @@ def write_ndjson_atomically(raw_path: str, lines: Sequence[str]) -> Path:
     payload = "\n".join(lines) + "\n"
     fd, tmp_name = tempfile.mkstemp(prefix=".veridger-adapter-", suffix=".tmp", dir=str(parent))
     tmp_path = Path(tmp_name)
+    moved = False
+    primary_error: BaseException | None = None
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(payload)
         _reject_link_or_dir_target(target)
         os.replace(tmp_path, target)
+        moved = True
         return target
+    except BaseException as exc:
+        primary_error = exc
+        raise
     finally:
-        try:
-            tmp_path.unlink(missing_ok=True)
-        except OSError:
-            pass
+        if not moved:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                if primary_error is None:
+                    raise
 
 
 def _extract_skip_reason(report: Any) -> str | None:

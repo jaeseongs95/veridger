@@ -292,3 +292,38 @@ def test_real_pytest_collect_only_and_execution(tmp_path: Path) -> None:
     assert r_by_key["pkg.test_sample.test_runtime_skip"]["outcome"] == "SKIP"
     assert r_by_key["pkg.test_sample.test_param[1]"]["outcome"] == "PASS"
     assert r_by_key["pkg.test_sample.test_param[2]"]["outcome"] == "PASS"
+
+
+def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unlink_calls: list[Path] = []
+    real_unlink = Path.unlink
+
+    def tracking_unlink(self: Path, missing_ok: bool = False) -> None:
+        unlink_calls.append(self)
+        real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", tracking_unlink)
+    target = tmp_path / "clean.ndjson"
+    vp.write_ndjson_atomically(str(target), [vp.format_header_line()])
+    assert target.is_file()
+    assert unlink_calls == []
+
+    def fail_replace(src: Path, dst: Path) -> None:
+        raise OSError("primary replace failure")
+
+    def fail_unlink(self: Path, missing_ok: bool = False) -> None:
+        unlink_calls.append(self)
+        raise OSError("cleanup unlink ebusy")
+
+    monkeypatch.setattr(vp.os, "replace", fail_replace)
+    monkeypatch.setattr(Path, "unlink", fail_unlink)
+    failed_target = tmp_path / "failed.ndjson"
+    with pytest.raises(OSError, match="primary replace failure"):
+        vp.write_ndjson_atomically(str(failed_target), [vp.format_header_line()])
+    assert len(unlink_calls) == 1
+    # Clean up the leftover temp file after monkeypatch restored by fixture
+    monkeypatch.setattr(Path, "unlink", real_unlink)
+    for leftover in unlink_calls:
+        leftover.unlink(missing_ok=True)
