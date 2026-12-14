@@ -82,11 +82,14 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
     private final HistoryRepository historyRows;
     private final AttachmentLinks attachments;
     private final VerificationGate verificationGate;
+    private final TestGate testGate;
+    private final WorkRuleCheckGate workRuleCheckGate;
     private final Clock clock;
 
     public RecordDeliverableOperation(WriteGate gate, ReceiptService receipts, Rows rows,
             CodeRules codeRules, DeliverableRepository deliverables, IdAllocator ids, HistoryWriter history,
-            AttachmentLinks attachments, HistoryRepository historyRows, VerificationGate verificationGate, Clock clock) {
+            AttachmentLinks attachments, HistoryRepository historyRows, VerificationGate verificationGate, TestGate testGate,
+            WorkRuleCheckGate workRuleCheckGate, Clock clock) {
         super(gate, receipts, ReceiptOperation.RECORD_DELIVERABLE, RecordDeliverableResult.class);
         this.gate = gate;
         this.rows = rows;
@@ -97,6 +100,8 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         this.historyRows = historyRows;
         this.attachments = attachments;
         this.verificationGate = verificationGate;
+        this.testGate = testGate;
+        this.workRuleCheckGate = workRuleCheckGate;
         this.clock = clock;
     }
 
@@ -152,6 +157,8 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         }
         boolean mark = c.markDone() == null || c.markDone();
         String waiver = TextRule.VERIFICATION_WAIVED_REASON.optional(c.verificationWaivedReason());
+        String testsWaiver = TextRule.TESTS_WAIVED_REASON.optional(c.testsWaivedReason());
+        String rulesWaiver = TextRule.RULES_WAIVED_REASON.optional(c.rulesWaivedReason());
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty()
                 .text("target_entity", target.token())
                 .text("target_id", targetId)
@@ -164,9 +171,12 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
                 .text("checked_at", ChangeSet.text(checkedAt))
                 .text("mark", Boolean.toString(mark))
                 .text("attachment_id", c.attachmentId())
-                .text("verification_waived_reason", waiver);
+                .text("verification_waived_reason", waiver)
+                .text("tests_waived_reason", testsWaiver)
+                .text("rules_waived_reason", rulesWaiver);
         return new Prepared<>(payload, ctx -> execute(ctx, target, targetId, kind, deliverableRef, location, summary,
-                checkRef, checkResult, checkedAt, new Completion(mark, waiver), c.attachmentId()));
+                checkRef, checkResult, checkedAt, new Completion(mark, waiver, testsWaiver, rulesWaiver),
+                c.attachmentId()));
     }
 
     private RecordDeliverableResult execute(WriteContext ctx, DeliverableTarget target, String targetId,
@@ -201,6 +211,12 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
             if (targetUpdate.waived() != null) {
                 changes = changes.with(TransitionOperation.VERIFICATION_WAIVED, null, targetUpdate.waived());
             }
+            if (targetUpdate.testsWaived() != null) {
+                changes = changes.with(TransitionOperation.TESTS_WAIVED, null, mark.testsWaiver());
+            }
+            if (targetUpdate.rulesWaived() != null) {
+                changes = changes.with(TransitionOperation.RULES_WAIVED, null, targetUpdate.rulesWaived().reason());
+            }
             transitionHistoryId = ctx.appendHistory(history, HistoryWriter.Entry.of(target.historyEntity(), targetId,
                     HistoryOp.TRANSITION, changes)
                     .withStates(targetUpdate.fromState(), targetUpdate.toState())
@@ -210,6 +226,14 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
             if (targetUpdate.waived() != null) {
                 verificationGate.recordWaiver(ctx, transitionHistoryId, target.historyEntity(), targetId,
                         targetUpdate.projectId(), targetUpdate.toState(), targetUpdate.waived());
+            }
+            if (targetUpdate.testsWaived() != null) {
+                testGate.recordWaiver(ctx, transitionHistoryId, target.historyEntity(), targetId,
+                        targetUpdate.projectId(), targetUpdate.toState(), mark.testsWaiver(), targetUpdate.testsWaived());
+            }
+            if (targetUpdate.rulesWaived() != null) {
+                workRuleCheckGate.recordWaiver(ctx, transitionHistoryId, target.historyEntity(), targetId,
+                        targetUpdate.projectId(), targetUpdate.toState(), targetUpdate.rulesWaived());
             }
         } else if (targetUpdate.op() == HistoryOp.EDIT) {
             transitionHistoryId = ctx.appendHistory(history, HistoryWriter.Entry.of(target.historyEntity(), targetId,
@@ -272,16 +296,19 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
     }
 
     private record TargetUpdate(ProjectId projectId, HistoryOp op, String fromState, String toState, String oldOwner,
-            String newOwner, long version, Snapshot before, Known known, String waived) {
+            String newOwner, long version, Snapshot before, Known known, String waived, TestGate.Status testsWaived,
+            WorkRuleCheckGate.WaiverPlan rulesWaived) {
 
         TargetUpdate(ProjectId projectId, HistoryOp op, String fromState, String toState, String oldOwner,
                 String newOwner, long version, Snapshot before, Known known) {
-            this(projectId, op, fromState, toState, oldOwner, newOwner, version, before, known, null);
+            this(projectId, op, fromState, toState, oldOwner, newOwner, version, before, known, null, null, null);
         }
     }
 
-    /** Whether the call completes its target ({@code mark_done}), and the waiver reason of a completion without a check. */
-    private record Completion(boolean done, String waiver) {
+    /**
+     * Whether the call completes its target ({@code mark_done}), and the waiver reasons of the completion gates.
+     */
+    private record Completion(boolean done, String waiver, String testsWaiver, String rulesWaiver) {
     }
 
     private TargetUpdate updateIssue(WriteContext ctx, IssueId id, Supplier<Known> afterTheTarget, AuthorId author,
@@ -305,10 +332,15 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         if (row.status() == IssueStatus.OPEN && mark.done() && !known.exists()) {
             String waived = verificationGate.waiverOf(ctx, HistoryEntity.ISSUE, id.value(), row.projectId(),
                     IssueStatus.RESOLVED, mark.waiver());
+            TestGate.Status testsWaived = testGate.waiverOf(HistoryEntity.ISSUE, id.value(), row.projectId(),
+                    IssueStatus.RESOLVED, mark.testsWaiver());
+            WorkRuleCheckGate.WaiverPlan rulesWaived = workRuleCheckGate.waiverOf(ctx, HistoryEntity.ISSUE, id.value(),
+                    row.projectId(), IssueStatus.RESOLVED, mark.rulesWaiver());
             Issue after = row.transitioned(IssueStatus.RESOLVED, null, now).ownedBy(nextOwner, now);
             long version = rows.saveIssue(after).version();
             return new TargetUpdate(row.projectId(), HistoryOp.TRANSITION, IssueStatus.OPEN.name(),
-                    IssueStatus.RESOLVED.name(), oldOwner, newOwner, version, before, known, waived);
+                    IssueStatus.RESOLVED.name(), oldOwner, newOwner, version, before, known, waived, testsWaived,
+                    rulesWaived);
         }
         Issue after = row.ownedBy(nextOwner, now);
         long version = rows.saveIssue(after).version();
@@ -365,13 +397,17 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         TaskState nextState = canComplete && mark.done() && !known.exists() ? TaskState.COMPLETED : row.state();
         String waived = nextState == row.state() ? null : verificationGate.waiverOf(ctx, HistoryEntity.TASK,
                 id.value(), pinnedProject, nextState, mark.waiver());
+        TestGate.Status testsWaived = nextState == row.state() ? null : testGate.waiverOf(HistoryEntity.TASK,
+                id.value(), pinnedProject, nextState, mark.testsWaiver());
+        WorkRuleCheckGate.WaiverPlan rulesWaived = nextState == row.state() ? null : workRuleCheckGate.waiverOf(ctx,
+                HistoryEntity.TASK, id.value(), pinnedProject, nextState, mark.rulesWaiver());
         Task after = new Task(row.id(), row.projectId(), row.title(), row.purpose(), row.successCondition(), nextState,
                 nextOwner, row.originRef(), row.originQuote(), row.version(), row.createdAt(), now, row.createdBy(),
                 row.idKey());
         long version = rows.saveTask(after).version();
         if (nextState != row.state()) {
             return new TargetUpdate(row.projectId(), HistoryOp.TRANSITION, row.state().name(), nextState.name(),
-                    oldOwner, newOwner, version, before, known, waived);
+                    oldOwner, newOwner, version, before, known, waived, testsWaived, rulesWaived);
         }
         HistoryOp op = Objects.equals(oldOwner, newOwner) ? null : HistoryOp.EDIT;
         return new TargetUpdate(row.projectId(), op, row.state().name(), row.state().name(), oldOwner, newOwner,

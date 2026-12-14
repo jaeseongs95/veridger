@@ -11,7 +11,6 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.channels.Channels;
 import java.nio.channels.SeekableByteChannel;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -228,15 +227,20 @@ public final class DriverLoader {
         try {
             Path copy = copyDirectory == null
                     ? Files.createTempFile(COPY_PREFIX, COPY_SUFFIX,
-                            FileModes.creation(FileSystems.getDefault(), FileModes.PRIVATE))
+                            FileModes.creation(defaultTempDirectory(), FileModes.PRIVATE))
                     : Files.createTempFile(copyDirectory, COPY_PREFIX, COPY_SUFFIX,
-                            FileModes.creation(copyDirectory.getFileSystem(), FileModes.PRIVATE));
+                            FileModes.creation(copyDirectory, FileModes.PRIVATE));
             copy.toFile().deleteOnExit();
             return copy;
         } catch (IOException e) {
             throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
                     List.of("cannot make a private copy of the jar"), e);
         }
+    }
+
+    private static Path defaultTempDirectory() {
+        String configured = System.getProperty("java.io.tmpdir");
+        return Path.of(configured == null || configured.isBlank() ? "." : configured);
     }
 
     private static void writeBytes(Path copy, byte[] bytes) {

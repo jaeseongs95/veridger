@@ -16,19 +16,19 @@ import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.ToolNames;
 
-/** MCC-001: the 40 tools of the server and their standard MCP ToolAnnotations. */
+/** MCC-001: the 43 tools of the server and their standard MCP ToolAnnotations. */
 @McpServerTest
 class CatalogTest {
 
     private static final Set<String> READ_ONLY = Stream.concat(
             ToolContract.READ.stream(),
-            Stream.of("ledger_whoami", "artifact_status", "artifact_read", "artifact_download_chunk"))
+            Stream.of("ledger_whoami", "ledger_rule_drafts", "artifact_status", "artifact_read", "artifact_download_chunk"))
             .collect(Collectors.toUnmodifiableSet());
 
     @Test
-    @DisplayName("E-01 / E-32 / MCC-001 / CLI-041: tools/list (no tool grants anything) holds exactly the 40 tools (15 write, 5 snake_case attachment, 1 download, 19 read) with accurate ToolAnnotations")
+    @DisplayName("E-01 / E-32 / MCC-001 / CLI-041: tools/list (no tool grants anything) holds exactly the 49 tools (22 write/signed, 5 snake_case attachment, 1 download, 21 read) with accurate ToolAnnotations")
     void theServerHasFortyToolsWithAnnotations(McpSession session) {
-        assertThat(session.tools()).extracting(Tool::name).hasSize(40)
+        assertThat(session.tools()).extracting(Tool::name).hasSize(49)
                 .containsExactlyInAnyOrderElementsOf(ToolNames.all());
         for (Tool tool : session.tools()) {
             ToolAnnotations annotations = tool.annotations();

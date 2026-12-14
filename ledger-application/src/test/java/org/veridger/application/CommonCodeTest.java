@@ -19,10 +19,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.application.admin.CodeScreens;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.CommonCodeService.CodeResult;
 import org.veridger.application.admin.OwnerAuditWriter;
+import org.veridger.application.admin.ProjectAttributeService;
+import org.veridger.application.admin.ProjectService;
+import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Parallel;
@@ -37,7 +41,10 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CommonCode;
+import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.value.CodeValue;
@@ -282,10 +289,80 @@ class CommonCodeTest {
         assertThat(kept.nameKo()).isEqualTo("내 이름");
         assertThat(kept.state()).isEqualTo(CodeState.INACTIVE);
 
-        // R5-NB2: service enforces reactivation confirmation atomically inside CommonCodeService.set
+        // Service enforces reactivation confirmation atomically inside CommonCodeService.set
         CodeCommand reactivate = new CodeCommand("ISSUE_CATEGORY", seedName, "내 이름", "My name", "내 설명",
                 "My description", 77, "ACTIVE");
         Expect.failure(() -> real.set(reactivate, false, TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
         assertThat(real.set(reactivate, true, TestOwners.OWNER).code().state()).isEqualTo(CodeState.ACTIVE);
+    }
+
+    @Test
+    @DisplayName("Changing a declared operational attribute requires explicit confirmation with exact affected project count, records audit detail, does not block non-operational edits, and CodeScreens batches counts")
+    void operationalAttributeChangeRequiresConfirmationAndCodeScreensBatchCounts(Scenario s) {
+        CommonCodeService codes = s.bean(CommonCodeService.class);
+        CodeScreens screens = s.bean(CodeScreens.class);
+        ProjectAttributeService projectAttrs = s.bean(ProjectAttributeService.class);
+        ProjectService projectService = s.bean(ProjectService.class);
+
+        String kindCode = "op_" + s.code().toLowerCase(Locale.ROOT);
+        String subject = "PROJECT_KIND/" + kindCode;
+        // Creating a new code with an operational attribute does not require impact confirmation
+        codes.set(new CodeCommand("PROJECT_KIND", kindCode, "운영 종류", "Operational kind", null, null, 55, "ACTIVE",
+                null, List.of("Y", "note-1")), false, false, TestOwners.OWNER);
+
+        // Assign the new kind to two projects
+        String secondId = s.projectId() + "b";
+        String secondCode = s.code() + "B";
+        projectService.add(new ProjectCommand(secondId, secondCode, "Second project"), TestOwners.OWNER);
+        projectAttrs.set(s.projectId(), List.of(new ProjectAttrInput("kind", List.of(kindCode), null)), null,
+                TestOwners.OWNER);
+        projectAttrs.set(secondId, List.of(new ProjectAttrInput("kind", List.of(kindCode), null)), null,
+                TestOwners.OWNER);
+
+        // CodeScreens.page() exposes batched affected project counts and operational slot metadata
+        Map<String, Object> page = screens.page().attributes();
+        assertThat(page.get("codeAffectedProjects")).isInstanceOfSatisfying(Map.class,
+                map -> assertThat(map.get(subject)).isEqualTo(2L));
+        assertThat(page.get("operationalGroups")).isInstanceOfSatisfying(java.util.Collection.class,
+                groups -> assertThat(groups.contains("PROJECT_KIND")).isTrue());
+        assertThat((String) page.get("operationalSlotsJson")).contains("PROJECT_KIND").contains("atrb01");
+
+        // (a) Changing declared operational slot atrb01 WITHOUT confirmImpact is rejected and leaves DB/revision/audit untouched
+        long revBefore = revision(s);
+        long auditBefore = auditRows(s, subject);
+        CodeCommand changeOperational = new CodeCommand("PROJECT_KIND", kindCode, "운영 종류", "Operational kind", null,
+                null, 55, "ACTIVE", null, List.of("N", "note-1"));
+        ValidationException refused = (ValidationException) Expect.failure(
+                () -> codes.set(changeOperational, false, false, TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
+        assertThat(refused.issues()).singleElement().satisfies(issue -> {
+            assertThat(issue.path()).isEqualTo("confirm_impact");
+            assertThat(issue.reason()).isEqualTo(ValidationReason.REQUIRED);
+            assertThat(issue.reasonArgs()).containsExactly("2");
+        });
+        assertThat(refused.details()).containsEntry("affectedProjects", List.of("2"));
+        assertThat(s.bean(CommonCodeRepository.class).find(CodeGroup.PROJECT_KIND, CodeValue.of(kindCode))
+                .orElseThrow().attributes().get(1)).isEqualTo("Y");
+        assertThat(revision(s)).isEqualTo(revBefore);
+        assertThat(auditRows(s, subject)).isEqualTo(auditBefore);
+
+        // (b) Changing only non-attribute fields or undeclared slot atrb02 with confirmImpact=false succeeds without blocking
+        CodeCommand nonOperational = new CodeCommand("PROJECT_KIND", kindCode, "운영 종류 수정", "Operational kind edited",
+                "설명", "Desc", 56, "ACTIVE", null, List.of("Y", "note-2"));
+        CodeResult nonOpResult = codes.set(nonOperational, false, false, TestOwners.OWNER);
+        assertThat(nonOpResult.code().nameEn()).isEqualTo("Operational kind edited");
+        assertThat(nonOpResult.code().attributes().get(1)).isEqualTo("Y");
+        assertThat(nonOpResult.code().attributes().get(2)).isEqualTo("note-2");
+
+        // (c) Confirmed operational attribute change succeeds, bumps revision, and records affected_projects in CODE_SET audit
+        long revBeforeConfirmed = revision(s);
+        CodeCommand confirmedChange = new CodeCommand("PROJECT_KIND", kindCode, "운영 종류 수정", "Operational kind edited",
+                "설명", "Desc", 56, "ACTIVE", null, List.of("N", "note-2"));
+        CodeResult confirmed = codes.set(confirmedChange, false, true, TestOwners.OWNER);
+        assertThat(confirmed.code().attributes().get(1)).isEqualTo("N");
+        assertThat(confirmed.revision()).isEqualTo(revBeforeConfirmed + 1);
+        String latestDetail = s.ctx().jdbc()
+                .sql("SELECT detail FROM owner_audit WHERE operation = 'CODE_SET' AND subject = :subject ORDER BY id DESC LIMIT 1")
+                .param("subject", subject).query(String.class).single();
+        assertThat(latestDetail).contains("attributes=atrb01").contains("affected_projects=2");
     }
 }

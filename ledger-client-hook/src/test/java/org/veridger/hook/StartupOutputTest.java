@@ -30,7 +30,7 @@ class StartupOutputTest {
      * light client answers only a blank input alone (HK-008, HEI-07), so this one goes to the program.
      */
     private static byte[] passThrough(HostScenario host) {
-        return host.event(host.toolName("get"), Json.of("{}"));
+        return host.event(host.toolName("get").replace("ledger_get", "artifact_download_chunk"), Json.of("{}"));
     }
 
     /** The bytes of the pass-through answer of the host: its document and one line feed, or nothing. */

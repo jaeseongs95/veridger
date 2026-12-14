@@ -50,10 +50,29 @@ import org.veridger.database.repository.SessionTokenStateRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.database.repository.VerificationRepository;
+import org.veridger.database.repository.TestCompletionWaiverRepository;
+import org.veridger.database.repository.TestPlanRepository;
+import org.veridger.database.repository.TestRunRepository;
+import org.veridger.database.repository.WorkRuleAckRepository;
+import org.veridger.database.repository.WorkRuleMutationRepository;
+import org.veridger.database.time.UtcTime;
+import org.veridger.domain.workrule.WorkRuleDraftAction;
+import org.veridger.domain.workrule.WorkRuleLevel;
+import org.veridger.domain.workrule.WorkRulePhase;
+import org.veridger.domain.workrule.WorkRuleProposalState;
+import org.veridger.domain.workrule.WorkRuleRole;
+import org.veridger.domain.workrule.WorkRuleSetKind;
+import org.veridger.domain.workrule.WorkRuleSetState;
+import org.veridger.domain.rule.TestCaseState;
+import org.veridger.domain.rule.TestOutcome;
+import org.veridger.domain.rule.TestPlanState;
+import org.veridger.domain.rule.TestRunSource;
+import org.veridger.domain.rule.TestRunState;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.database.repository.OAuthAuthCodeRepository;
 import org.veridger.database.repository.OAuthClientRepository;
 import org.veridger.database.repository.OAuthSigningKeyRepository;
+import org.veridger.database.repository.OAuthTokenPolicyRepository;
 import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.database.schema.LedgerSchemaGuardConfiguration;
 import org.veridger.domain.model.Adr;
@@ -286,6 +305,24 @@ class TimeZoneTest {
             expected.put("oauth_token_family.revoked_at", I.plusSeconds(23));
             expected.put("oauth_refresh_token.issued_at", I);
             expected.put("oauth_refresh_token.rotated_at", I.plusSeconds(24));
+            expected.put("oauth_token_policy.updated_at", I.plusSeconds(30));
+            expected.put("oauth_setting.updated_at", I.plusSeconds(46));
+            expected.put("oauth_key_request.requested_at", I.plusSeconds(47));
+            expected.put("oauth_key_request.fulfilled_at", I.plusSeconds(48));
+            expected.put("oauth_pending_consent.created_at", I.plusSeconds(49));
+            expected.put("oauth_pending_consent.expires_at", I.plusSeconds(349));
+            expected.put("oauth_pending_consent.consumed_at", I.plusSeconds(50));
+            expected.put("test_ci_token.created_at", I.plusSeconds(51));
+            expected.put("test_ci_token.expires_at", I.plusSeconds(86451));
+            expected.put("test_ci_token.last_used_at", I.plusSeconds(52));
+            expected.put("test_ci_token.revoked_at", I.plusSeconds(53));
+            expected.put("test_oidc_trust.created_at", I.plusSeconds(54));
+            expected.put("test_oidc_trust.updated_at", I.plusSeconds(55));
+            expected.put("test_oidc_jti.created_at", I.plusSeconds(56));
+            expected.put("test_oidc_jti.expires_at", I.plusSeconds(3656));
+            expected.put("test_ci_exchange.created_at", I.plusSeconds(57));
+            expected.put("test_ci_exchange.expires_at", I.plusSeconds(957));
+            expected.put("test_ci_exchange.revoked_at", I.plusSeconds(58));
             expected.put("adr.created_at", I);
             expected.put("adr.decided_at", I.plusSeconds(25));
             expected.put("adr.updated_at", I.plusSeconds(26));
@@ -294,6 +331,29 @@ class TimeZoneTest {
             expected.put("verification_retraction.retracted_at", I.plusSeconds(27));
             expected.put("verification_waiver.waived_at", I.plusSeconds(28));
             expected.put("criterion_version_link.restored_at", I.plusSeconds(29));
+            expected.put("project_attr_def.created_at", I.plusSeconds(30));
+            expected.put("project_attr.created_at", I.plusSeconds(31));
+            expected.put("test_case.created_at", I.plusSeconds(32));
+            expected.put("test_plan_rev.created_at", I.plusSeconds(33));
+            expected.put("test_plan_decision.decided_at", I.plusSeconds(34));
+            expected.put("test_run.created_at", I.plusSeconds(35));
+            expected.put("test_run.published_at", I.plusSeconds(36));
+            expected.put("test_run_shard.created_at", I.plusSeconds(37));
+            expected.put("test_case_state.result_at", I.plusSeconds(38));
+            expected.put("test_selector.created_at", I.plusSeconds(39));
+            expected.put("test_case_waiver.requested_at", I.plusSeconds(40));
+            expected.put("test_case_waiver.decided_at", I.plusSeconds(41));
+            expected.put("test_ingest.created_at", I.plusSeconds(42));
+            expected.put("test_ingest.purge_after", I.plusSeconds(43));
+            expected.put("test_ingest_file.created_at", I.plusSeconds(44));
+            expected.put("test_completion_waiver.waived_at", I.plusSeconds(45));
+            expected.put("work_rule_ver.created_at", I.plusSeconds(46));
+            expected.put("work_rule_rev.published_at", I.plusSeconds(47));
+            expected.put("project_rules_rev.created_at", I.plusSeconds(48));
+            expected.put("work_rule_proposal.proposed_at", I.plusSeconds(49));
+            expected.put("work_rule_proposal.decided_at", I.plusSeconds(50));
+            expected.put("work_rule_ack.acked_at", I.plusSeconds(51));
+            expected.put("work_rule_waiver.waived_at", I.plusSeconds(52));
             assertThat(expected.keySet()).containsExactlyInAnyOrderElementsOf(SchemaCatalogTest.TIMESTAMP_COLUMNS);
             Map<String, LocalDateTime> actual = expected.keySet().stream().collect(Collectors.toMap(
                     column -> column, column -> rawWall(ctx, "SELECT MAX(" + column.substring(column.indexOf('.') + 1)
@@ -301,6 +361,56 @@ class TimeZoneTest {
             assertThat(actual).isEqualTo(expected.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey,
                     e -> wall(e.getValue()))));
         }
+    }
+
+    /** The time columns of the test cases: the plan and the runs through their repositories, the rest by their statements. */
+    private static void writeTestTimestamps(LedgerTestContext ctx, Project project, String milestone) {
+        String p = project.id().value();
+        String code = project.code().value();
+        String rev = code + "-TP-0001";
+        String caseId = code + "-TC-000001";
+        String run = code + "-TR-0001";
+        TestPlanRepository plans = ctx.bean(TestPlanRepository.class);
+        TestRunRepository runs = ctx.bean(TestRunRepository.class);
+        ctx.tx(() -> {
+            plans.insertRevision(new TestPlanRepository.Revision(rev, p, milestone, 1, null, "a".repeat(64), null, 1, 1, 0,
+                    0, 0, TestPlanState.HELD, "held", Seed.ALICE.value(), I.plusSeconds(33)));
+            plans.insertDecision(new TestPlanRepository.Decision(rev, TestPlanState.PUBLISHED, "fine", "user:owner",
+                    I.plusSeconds(34)));
+            plans.insertCases(List.of(new TestPlanRepository.Case(caseId, p, 1, "k", "b".repeat(64), null, null, null,
+                    null, rev, TestCaseState.ACTIVE, Seed.ALICE.value(), I.plusSeconds(32))));
+            TestRunRepository.Run open = new TestRunRepository.Run(run, p, milestone, 1, rev, "rk", "c".repeat(64), null,
+                    TestRunSource.LOCAL, null, null, null, 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0, Seed.ALICE.value(),
+                    I.plusSeconds(35), null, 0);
+            runs.insertRun(open);
+            runs.insertShard(run, 1, "d".repeat(64), 1, Seed.ALICE.value(), I.plusSeconds(37));
+            List<TestRunRepository.Result> results = List.of(new TestRunRepository.Result(caseId, 1, TestOutcome.PASS,
+                    false, 1, null, null));
+            runs.insertResults(run, results);
+            runs.publish(open, 1, 1, 0, 0, 0, 0, I.plusSeconds(36));
+            runs.applyResults(p, milestone, open, results, 1, I.plusSeconds(38));
+            JdbcClient jdbc = ctx.bean(JdbcClient.class);
+            jdbc.sql("INSERT INTO test_selector (project_id, owner_entity, owner_id, selector_no, milestone_id, sel_mode, "
+                    + "pattern_kind, pattern, created_by, created_at) VALUES (:p, 'TASK', 'T', 1, :m, 'INCLUDE', 'KEY', 'k', "
+                    + "'claude:a', :at)").param("p", p).param("m", milestone)
+                    .param("at", UtcTime.toDb(I.plusSeconds(39))).update();
+            jdbc.sql("INSERT INTO test_case_waiver (id, project_id, milestone_id, case_id, plan_rev_id, waiver_kind, reason, "
+                    + "state, requested_by, requested_at, decided_by, decided_at, decide_reason, version) VALUES ("
+                    + "'00000000-0000-0000-0000-000000000001', :p, :m, :c, :r, 'FAIL', 'r', 'APPROVED', 'claude:a', :at, "
+                    + "'user:owner', :decided, 'ok', 1)").param("p", p).param("m", milestone).param("c", caseId)
+                    .param("r", rev).param("at", UtcTime.toDb(I.plusSeconds(40)))
+                    .param("decided", UtcTime.toDb(I.plusSeconds(41))).update();
+            jdbc.sql("INSERT INTO test_ingest (id, project_id, milestone_id, run_id, file_format, parser_version, state, "
+                    + "error_line, error_text, created_by, created_at, purge_after, file_sha256, byte_size) VALUES ("
+                    + "'00000000-0000-0000-0000-000000000002', :p, :m, :run, 'JUNIT_XML', '1', 'PARSED', NULL, NULL, "
+                    + "'claude:a', :at, :purge, :sha, 1)").param("sha", "9".repeat(64)).param("p", p).param("m", milestone).param("run", run)
+                    .param("at", UtcTime.toDb(I.plusSeconds(42))).param("purge", UtcTime.toDb(I.plusSeconds(43))).update();
+            jdbc.sql("INSERT INTO test_ingest_file (ingest_id, chunk_no, storage_key, key_id, byte_size, chunk_sha256, "
+                    + "created_at) VALUES ('00000000-0000-0000-0000-000000000002', 1, :key, 'k1', 1, :sha, :at)")
+                    .param("key", "e".repeat(32)).param("sha", "f".repeat(64))
+                    .param("at", UtcTime.toDb(I.plusSeconds(44))).update();
+            return null;
+        });
     }
 
     private void writeAllTimestampColumns(LedgerTestContext ctx) {
@@ -381,6 +491,9 @@ class TimeZoneTest {
             verifications.insertWaiver(new VerificationRepository.Waiver(historyId, project.id().value(),
                     DeliverableTarget.ISSUE,
                     issue.id().value(), "RESOLVED", "no bench", Seed.ALICE.value(), I.plusSeconds(28)));
+            ctx.bean(TestCompletionWaiverRepository.class).insert(new TestCompletionWaiverRepository.Waiver(historyId,
+                    project.id().value(), DeliverableTarget.ISSUE, issue.id().value(), "RESOLVED", null, null, 0, 0, 0, 0,
+                    0, 0, "no runner", Seed.ALICE.value(), I.plusSeconds(45)));
             return null;
         });
         // the archive of a 12.x criterion link to another version, restored by the owner tool
@@ -391,6 +504,8 @@ class TimeZoneTest {
                     CriterionVersionArchiveRepository.SourceKind.BACKUP, null, I.plusSeconds(29), "cli:alice"));
             return null;
         });
+        writeTestTimestamps(ctx, project, criterion.milestoneId());
+        writeWorkRuleTimestamps(ctx, project, issue, historyId);
         ctx.tx(() -> ctx.bean(ReceiptRepository.class).insert(Receipt.reserve(
                 new OperationKey(UUID.randomUUID().toString()), ReceiptOperation.SAVE, Sha256.of("a".repeat(64)),
                 Seed.ALICE, Channel.AUTHOR, I)));
@@ -439,6 +554,18 @@ class TimeZoneTest {
             return null;
         });
         writeOAuthTimestampColumns(ctx, ids);
+        writeCiTimestampColumns(ctx, project.id().value(), criterion.milestoneId());
+        org.veridger.database.repository.ProjectAttrRepository attrs =
+                ctx.bean(org.veridger.database.repository.ProjectAttrRepository.class);
+        ctx.tx(() -> {
+            attrs.insertDefinition(org.veridger.domain.model.ProjectAttrDef.of("release_note", "릴리스 노트", null,
+                    org.veridger.domain.rule.AttributeFormat.TEXT, null, false, false, false, false, 1, null, null, 50,
+                    null, 0L, org.veridger.domain.value.AuthorId.OWNER, I.plusSeconds(30)));
+            attrs.replace(project.id().value(), "release_note",
+                    List.of(org.veridger.domain.model.ProjectAttrValue.ofText("release_note", "yes")),
+                    org.veridger.domain.value.AuthorId.OWNER, I.plusSeconds(31));
+            return null;
+        });
         assertThat(JdbcClient.create(ctx.pool()).sql("SELECT COUNT(*) FROM issue").query(Integer.class).single())
                 .isEqualTo(1);
     }
@@ -449,6 +576,7 @@ class TimeZoneTest {
         OAuthClientRepository clients = ctx.bean(OAuthClientRepository.class);
         OAuthAuthCodeRepository codes = ctx.bean(OAuthAuthCodeRepository.class);
         OAuthTokenRepository tokens = ctx.bean(OAuthTokenRepository.class);
+        OAuthTokenPolicyRepository tokenPolicy = ctx.bean(OAuthTokenPolicyRepository.class);
         String keyId = "f".repeat(32);
         String clientId = "oc_tz";
         String handoffHash = "1".repeat(64);
@@ -478,6 +606,78 @@ class TimeZoneTest {
             assertThat(tokens.revokeFamily(family, I.plusSeconds(23), "passkey:owner",
                     OAuthRevocationReason.OWNER_REVOKED)).isTrue();
             assertThat(clients.revoke(clientId, I.plusSeconds(19), "passkey:owner")).isTrue();
+            tokenPolicy.updatePolicy(3600, 86400, "passkey:owner", I.plusSeconds(30));
+            assertThat(tokenPolicy.readPolicy().updatedAt()).isEqualTo(I.plusSeconds(30));
+            ctx.bean(org.veridger.database.repository.OAuthSettingRepository.class).update(
+                    org.veridger.domain.rule.OAuthOperationalState.PAUSED, 0, 50, 3600,
+                    JsonDocument.of("[\"client.example.test\"]"), "passkey:owner", I.plusSeconds(46));
+            var keyRequests = ctx.bean(org.veridger.database.repository.OAuthKeyRequestRepository.class);
+            keyRequests.insert(new org.veridger.domain.model.OAuthKeyRequest("kr_tz_1", "passkey:owner",
+                    I.plusSeconds(47), null, null, "rotate"));
+            keyRequests.fulfillAllPending(I.plusSeconds(48), keyId);
+            var pendingConsents = ctx.bean(org.veridger.database.repository.OAuthPendingConsentRepository.class);
+            pendingConsents.insert(new org.veridger.domain.model.OAuthPendingConsent("pc_tz_1", clientId,
+                    "passkey:owner", "http://127.0.0.1/cb", "st", "challenge", "https://mcp.example.test/mcp",
+                    "mcp:tools", I.plusSeconds(49), I.plusSeconds(349), null));
+            assertThat(pendingConsents.consume("pc_tz_1", "passkey:owner", I.plusSeconds(50))).isTrue();
+            return null;
+        });
+    }
+
+    private void writeCiTimestampColumns(LedgerTestContext ctx, String projectId, String milestoneId) {
+        var ciTokens = ctx.bean(org.veridger.database.repository.CiTokenRepository.class);
+        var oidcTrusts = ctx.bean(org.veridger.database.repository.OidcTrustRepository.class);
+        var oidcJtis = ctx.bean(org.veridger.database.repository.OidcJtiRepository.class);
+        var ciExchanges = ctx.bean(org.veridger.database.repository.CiExchangeTokenRepository.class);
+        ctx.tx(() -> {
+            ciTokens.insert(new org.veridger.domain.model.CiToken("ct_tz_1", projectId, milestoneId, "ci token",
+                    "vdu_12345678", "4".repeat(64), org.veridger.domain.model.CiToken.UPLOAD_SCOPE, "passkey:owner",
+                    I.plusSeconds(51), I.plusSeconds(86451), null, null, null));
+            assertThat(ciTokens.touchLastUsed("ct_tz_1", I.plusSeconds(52))).isTrue();
+            assertThat(ciTokens.revoke("ct_tz_1", I.plusSeconds(53), "passkey:owner")).isTrue();
+            oidcTrusts.insert(new org.veridger.database.repository.OidcTrustRepository.PolicyRow("tp_tz_1", projectId,
+                    "ci oidc", "https://issuer.example.test", "veridger:test", "sub:1", JsonDocument.of("[]"), 0, 0,
+                    null, null, org.veridger.domain.rule.OidcTrustState.ACTIVE, 0L, "passkey:owner",
+                    I.plusSeconds(54), "passkey:owner", I.plusSeconds(54)));
+            assertThat(oidcTrusts.updateState("tp_tz_1", org.veridger.domain.rule.OidcTrustState.PAUSED, 0L,
+                    "passkey:owner", I.plusSeconds(55))).isTrue();
+            assertThat(oidcJtis.consume("tp_tz_1", "5".repeat(64), I.plusSeconds(3656), I.plusSeconds(56))).isTrue();
+            ciExchanges.insert(new org.veridger.domain.model.CiExchangeToken("cx_tz_1", "tp_tz_1", projectId,
+                    "6".repeat(64), org.veridger.domain.model.CiExchangeToken.UPLOAD_ONLY, "sub:1", null, null,
+                    I.plusSeconds(57), I.plusSeconds(957), null));
+            assertThat(ciExchanges.revokeByTrustId("tp_tz_1", I.plusSeconds(58))).isEqualTo(1);
+            return null;
+        });
+    }
+
+    /** Writes every timestamp column of the work-rule tables through their repositories. */
+    private void writeWorkRuleTimestamps(LedgerTestContext ctx, Project project, Issue issue, long historyId) {
+        WorkRuleMutationRepository mut = ctx.bean(WorkRuleMutationRepository.class);
+        WorkRuleAckRepository ack = ctx.bean(WorkRuleAckRepository.class);
+        String code = project.code().value();
+        String ruleId = code + "-R-0001";
+        String propId = code + "-P-0001";
+        String sha = "a".repeat(64);
+        ctx.tx(() -> {
+            mut.insertNamespace(code, WorkRuleSetKind.PROJECT);
+            mut.insertSet(code, WorkRuleSetKind.PROJECT, project.id().value(), code, false);
+            mut.insertHead(project.id().value(), 0, null);
+            mut.insertRule(ruleId, code, 1, WorkRuleSetState.ACTIVE);
+            mut.insertRuleVer(ruleId, 1, WorkRuleLevel.MUST, WorkRuleRole.ALL, "PROCESS", null, null, null, 1,
+                    List.of(WorkRulePhase.GENERAL), "Rule", "Body", "token:owner", I.plusSeconds(46));
+            mut.insertSetRev(code, 1, sha, "token:owner", I.plusSeconds(47), "initial publish", false);
+            mut.insertSetRevItem(code, 1, ruleId, 1);
+            mut.insertProjectRev(project.id().value(), 1, sha, I.plusSeconds(48));
+            mut.insertProjectRevSet(project.id().value(), 1, 0, code, 1, sha);
+            mut.updateHead(project.id().value(), 1, sha);
+            mut.insertProposal(propId, project.id().value(), code, WorkRuleDraftAction.ADD, null, null,
+                    WorkRuleLevel.SHOULD, WorkRuleRole.ALL, "PROCESS", null, null, null, "Prop", "Body",
+                    List.of(WorkRulePhase.GENERAL), "propose reason", Seed.ALICE.value(), I.plusSeconds(49));
+            mut.decideProposal(propId, WorkRuleProposalState.REJECTED, "token:owner", I.plusSeconds(50),
+                    "reject reason", 0);
+            ack.insertAckIfAbsent(project.id().value(), Seed.ALICE.value(), 1, sha, I.plusSeconds(51));
+            ack.insertWaiver(historyId, project.id().value(), DeliverableTarget.ISSUE, issue.id().value(),
+                    "RESOLVED", 1, ruleId + "@v1", "waived reason", Seed.ALICE.value(), I.plusSeconds(52));
             return null;
         });
     }

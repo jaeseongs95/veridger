@@ -15,7 +15,7 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * Verifies that executable jars reaching native operating-system boundary classes declare Enable-Native-Access
  * ({@code WindowsAccountNames} for well-known Windows account SIDs and {@code WindowsIsolatedProcess} in the light hook client
- * for isolated resident process startup, using the foreign function API) allow native access in the manifest of their
+ * for isolated resident process startup, both via isolated JNA boundaries) allow native access in the manifest of their
  * executable jar, so that the JVM prints no warning, and the resident hook jar that does not reach either boundary does not. On
  * a Windows host the packaged command line tool really makes the call (it asks for the service account to protect the secret it
  * stores): nothing is added to its standard output or standard error.
@@ -40,7 +40,7 @@ class NativeAccessJarTest {
     }
 
     @Test
-    @DisplayName("R9-D0095-A the jars of the command line tool, the MCP server, the admin web, the migration tool and the light hook client carry Enable-Native-Access: ALL-UNNAMED; the resident hook jar beside it does not")
+    @DisplayName("the jars of the command line tool, the MCP server, the admin web, the migration tool and the light hook client carry Enable-Native-Access: ALL-UNNAMED; the resident hook jar beside it does not")
     void theManifestsAllowNativeAccessWhereTheCallIs() throws IOException {
         for (String property : new String[] {
                 "ledger.cli.jar", "ledger.mcp.jar", "ledger.admin.jar", "ledger.migrate.jar", "ledger.hook.jar" }) {
@@ -51,7 +51,7 @@ class NativeAccessJarTest {
     }
 
     @Test
-    @DisplayName("R9-D0095-A the packaged command line tool stores a secret with nothing on its standard error and nothing but its own message on its standard output (on Windows it asks the operating system for the service account to protect the secret)")
+    @DisplayName("the packaged command line tool stores a secret with nothing on its standard error and nothing but its own message on its standard output (on Windows it asks the operating system for the service account to protect the secret)")
     void theToolPrintsNoWarning(@TempDir Path work) throws IOException {
         Path home = Files.createDirectory(work.resolve("home"));
         String secret = "native-access-probe-0123456789";

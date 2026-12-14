@@ -16,7 +16,7 @@ import org.veridger.migrate1x.support.ImportRunners;
 import org.veridger.testing.TestOwners;
 
 /**
- * T0013B-09 (PG_LEDGER_MCP-T-0013, edition 12.0.0): the history of an imported 1.x ledger stores the owner of each row where the
+ * (, edition 12.0.0): the history of an imported 1.x ledger stores the owner of each row where the
  * owner is certain, as a database migrated to V28 does (the import runs the {@code UPDATE} statements of the schema file on the
  * copied rows), and stores none where it is not. The fixture of the import ({@link LegacyFixtures#rich()}) with one more history
  * row of each kind that has an owner.
@@ -52,7 +52,7 @@ class HistoryOwnerKeyImportTest {
     }
 
     @Test
-    @DisplayName("T0013B-09 import: the history rows of an imported 1.x ledger store their owner where it is certain (the issue of a case, "
+    @DisplayName("import: the history rows of an imported 1.x ledger store their owner where it is certain (the issue of a case, "
             + "task link, relation and deliverable, the one criterion of a criterion link) and none where it is not (two criteria fit, "
             + "no such issue, no deliverable of the target, a row of an entity itself, the plain numbers of the 1.x case and fix rows), "
             + "and the comparison of the import and verify are not changed by the column")

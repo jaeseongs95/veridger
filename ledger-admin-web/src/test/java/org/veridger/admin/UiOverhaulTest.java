@@ -42,13 +42,19 @@ class UiOverhaulTest {
     void ui01_shellAndStaticAssets() throws Exception {
         Browser browser = Browser.signedIn(mvc);
 
-        browser.perform(browser.get("/css/tokens.css").accept(MediaType.ALL)).andExpect(status().isOk());
+        for (String style : List.of("/css/tokens.css", "/css/base.css", "/css/layout.css", "/css/components.css",
+                "/css/pages.css", "/css/utilities.css")) {
+            browser.perform(browser.get(style).accept(MediaType.ALL)).andExpect(status().isOk());
+        }
+        browser.perform(browser.get("/js/theme-init.js").accept(MediaType.ALL)).andExpect(status().isOk());
         browser.perform(browser.get("/js/admin-ui.js").accept(MediaType.ALL)).andExpect(status().isOk());
 
         String overview = browser.perform(browser.get("/")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(overview).contains("id=\"sidebar\"", "id=\"theme-toggle\"", "/css/tokens.css", "/js/admin-ui.js")
-                .contains("Work &amp; Monitoring", "Governance &amp; Access", "System &amp; Security");
+        assertThat(overview).contains("id=\"sidebar\"", "id=\"bottom-nav\"", "id=\"theme-toggle\"",
+                        "/js/theme-init.js", "/css/tokens.css", "/css/base.css", "/css/layout.css",
+                        "/css/components.css", "/css/pages.css", "/css/utilities.css", "/js/admin-ui.js")
+                .contains(">Work<", ">Quality<", ">Records<", ">Management<", ">System<", "href=\"/codes\"");
         assertThat(overview.indexOf("id=\"passkey-status\"")).isLessThan(overview.indexOf("<main id=\"main\""));
     }
 

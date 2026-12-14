@@ -2,13 +2,12 @@
 
 package org.veridger.mcp.config;
 
-import java.util.List;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Configuration;
 import org.veridger.application.oauth.OAuthKeyBootstrapService;
 import org.veridger.application.oauth.OAuthKeyStore;
-import org.veridger.application.oauth.OAuthKeyStore.LoadedKey;
+import org.veridger.application.oauth.OAuthKeyStore.PreparedKeys;
 import org.veridger.domain.model.OAuthSigningKey;
 import org.veridger.mcp.oauth.ConditionalOnOAuth;
 
@@ -33,9 +32,10 @@ public class OAuthKeyStartConfiguration implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
-        List<LoadedKey> diskKeys = keyStore.prepareOnDisk(properties.oauth().keyDirectory(),
-                bootstrap.retiredKeyIds());
-        OAuthSigningKey active = bootstrap.reconcileDatabase(diskKeys);
+        boolean rotateRequested = bootstrap.hasPendingRotationRequest();
+        PreparedKeys prepared = keyStore.prepareOnDisk(properties.oauth().keyDirectory(),
+                bootstrap.retiredKeyIds(), rotateRequested);
+        OAuthSigningKey active = bootstrap.reconcileDatabase(prepared.keys(), prepared.newlyGeneratedKeyId());
         keyStore.selectActiveKey(active.keyId());
     }
 }

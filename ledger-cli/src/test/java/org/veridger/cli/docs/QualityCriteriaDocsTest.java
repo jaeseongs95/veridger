@@ -26,7 +26,7 @@ class QualityCriteriaDocsTest {
     }
 
     @Test
-    @DisplayName("I0206-01: the check judges coverage from 95.0% and duplication below 1.0%, and the development guide states the same figures in both languages")
+    @DisplayName("the check judges coverage from 95.0% and duplication below 1.0%, and the development guide states the same figures in both languages")
     void theGuideStatesTheFiguresOfTheCheck() {
         assertThat(constant("MINIMUM_COVERAGE")).isEqualTo("95.0");
         assertThat(constant("DUPLICATION_LIMIT")).isEqualTo("1.0");
@@ -38,7 +38,7 @@ class QualityCriteriaDocsTest {
     }
 
     @Test
-    @DisplayName("I0206-02: AGENTS.md states the same criteria as requirements for the development and the release analysis, with no lower coverage and no goal")
+    @DisplayName("AGENTS.md states the same criteria as requirements for the development and the release analysis, with no lower coverage and no goal")
     void theContributorRulesStateTheSameRequirements() {
         String rules = Repository.read("AGENTS.md");
         String development = line(rules, "개발 SonarQube 분석은");

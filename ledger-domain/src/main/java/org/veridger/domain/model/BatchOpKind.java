@@ -13,11 +13,12 @@ import org.veridger.domain.value.Token;
 public enum BatchOpKind implements Token {
     SAVE("save", Set.of("entity", "fields", "reason"), Set.of("id", "expected_version", "milestone", "milestone_id")),
     TRANSITION("transition", Set.of("entity", "id", "expected_version", "to", "reason"),
-            Set.of("evidence_uri", "evidence_sha256", "merged_into", "attachment_id", "verification_waived_reason")),
+            Set.of("evidence_uri", "evidence_sha256", "merged_into", "attachment_id", "verification_waived_reason",
+                    "tests_waived_reason", "rules_waived_reason")),
     RECORD_DELIVERABLE("record_deliverable",
             Set.of("target_entity", "target_id", "kind", "deliverable_ref", "summary", "reason"),
             Set.of("location", "check_ref", "check_result", "checked_at", "mark_done", "attachment_id",
-                    "verification_waived_reason")),
+                    "verification_waived_reason", "tests_waived_reason", "rules_waived_reason")),
     RECORD_CASE("record_case", Set.of("issue_id", "observation", "reason"),
             Set.of("evidence", "source_quote", "observed_at", "attachment_id")),
     LINK("link", Set.of("kind", "a", "b", "reason"), Set.of("remove")),
@@ -27,7 +28,11 @@ public enum BatchOpKind implements Token {
                     "unlink_items")),
     RECORD_VERIFICATION("record_verification",
             Set.of("project_id", "targets", "method_summary", "items", "result", "reason"),
-            Set.of("performed_at", "environment", "attachment_ids"));
+            Set.of("performed_at", "environment", "attachment_ids")),
+    TEST_SCOPE("test_scope", Set.of("project_id", "entity", "id", "action"),
+            Set.of("milestone_id", "milestone", "mode", "kind", "pattern", "selector_no", "reason")),
+    TEST_WAIVER("test_waiver", Set.of("project_id", "action"),
+            Set.of("milestone_id", "milestone", "case_id", "key", "kind", "waiver_id", "expected_version", "reason"));
 
     /** The most operations one batch holds (a batch has 1 to this many). */
     public static final int MAX_OPS_PER_BATCH = 200;

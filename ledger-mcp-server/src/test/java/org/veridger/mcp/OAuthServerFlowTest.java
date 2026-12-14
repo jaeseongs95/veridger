@@ -4,6 +4,13 @@ package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.modelcontextprotocol.spec.McpError;
+import io.modelcontextprotocol.spec.McpSchema.GetPromptRequest;
+import io.modelcontextprotocol.spec.McpSchema.GetPromptResult;
+import io.modelcontextprotocol.spec.McpSchema.ReadResourceRequest;
+import io.modelcontextprotocol.spec.McpSchema.ReadResourceResult;
+import io.modelcontextprotocol.spec.McpSchema.TextContent;
+import io.modelcontextprotocol.spec.McpSchema.TextResourceContents;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -39,11 +46,16 @@ import org.veridger.application.oauth.OAuthConsentService.ApprovalHandoff;
 import org.veridger.application.oauth.OAuthConsentService.ApproveCommand;
 import org.veridger.application.oauth.OAuthConsentService.AuthorizeQuery;
 import org.veridger.application.oauth.OAuthConsentService.ProjectGrantSelection;
+import org.veridger.application.workrule.WorkRuleDraftService;
+import org.veridger.application.workrule.WorkRuleModels.DraftInput;
+import org.veridger.application.workrule.WorkRulePublishService;
 import org.veridger.attestation.ArgumentsDigest;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthGrantType;
 import org.veridger.domain.rule.OAuthResponseType;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.workrule.WorkRuleDraftAction;
+import org.veridger.mcp.catalog.WorkRuleMcpFeatures;
 import org.veridger.mcp.error.ApiResult;
 import org.veridger.mcp.oauth.OAuthDiscoveryController.AuthorizationServerMetadata;
 import org.veridger.mcp.oauth.OAuthDiscoveryController.JwksDocument;
@@ -51,6 +63,7 @@ import org.veridger.mcp.oauth.OAuthDiscoveryController.ProtectedResourceMetadata
 import org.veridger.mcp.oauth.OAuthErrorBody;
 import org.veridger.mcp.oauth.OAuthRegistrationController.RegistrationResponseBody;
 import org.veridger.mcp.oauth.OAuthTokenController.TokenResponseBody;
+import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.KeyRing;
 import org.veridger.mcp.support.Ledger;
@@ -62,6 +75,8 @@ import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.RawHttp.Reply;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.AttachmentOutputs;
+import org.veridger.mcp.tool.ReadOutputs;
+import org.veridger.mcp.tool.WorkRuleOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
@@ -510,6 +525,97 @@ class OAuthServerFlowTest {
                 json.writeValueAsString(rawHttp.toolResult(whoamiReply).structuredContent()), ApiResult.class);
         assertThat(whoamiResult.ok()).isFalse();
         assertThat(whoamiResult.error().code()).isEqualTo("ATTESTATION_BINDING_MISMATCH");
+
+        // Also refused on read tools when an OAuth caller attaches _hostAttestation
+        Map<String, Object> readArgs = new LinkedHashMap<>();
+        readArgs.put("project", scenario.projectId());
+        readArgs.put("_hostAttestation", keys.token(Scenario.AUTHOR, "ledger_issues", "", ArgumentsDigest.of(readArgs)));
+        Reply readSpoofReply = rawHttp.callTool(oauthSession, "ledger_issues", readArgs, bearer);
+        ApiResult<?> readSpoofResult = json.readValue(
+                json.writeValueAsString(rawHttp.toolResult(readSpoofReply).structuredContent()), ApiResult.class);
+        assertThat(readSpoofResult.ok()).isFalse();
+        assertThat(readSpoofResult.error().code()).isEqualTo("ATTESTATION_BINDING_MISMATCH");
+    }
+
+    @Test
+    @DisplayName("OAuth 2.1 caller with project Scope.READ accesses tools, MCP work-rules resource, and prompt for granted project only and is refused on uploads and ungranted projects")
+    void oauthReadScopeCoversToolsResourcesAndPromptsWithProjectIsolation(Scenario projA) throws Exception {
+        Scenario projB = projA.anotherProject();
+        projA.bean(WorkRuleDraftService.class).saveDraftAsOwner(projA.code(), new DraftInput(null,
+                WorkRuleDraftAction.ADD, "MUST", List.of("GENERAL"), "ALL", "SECURITY", null, null, null, 10,
+                "OAuth read-scoped rule", "Only callers with read on projA see this rule."), OWNER);
+        projA.bean(WorkRulePublishService.class).publishAsOwner(projA.code(), "Publish for OAuth read check", null,
+                OWNER);
+
+        String redirectUri = "http://127.0.0.1:54324/oauth/callback";
+        HttpRequest dcrReq = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/oauth/register"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"client_name\":\"OAuth Read Client\","
+                        + "\"redirect_uris\":[\"" + redirectUri + "\"],"
+                        + "\"token_endpoint_auth_method\":\"none\"}"))
+                .build();
+        String clientId = json.readValue(
+                httpClient.send(dcrReq, HttpResponse.BodyHandlers.ofString()).body(),
+                RegistrationResponseBody.class).clientId();
+
+        String verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-oauth-read-scope";
+        ApprovalHandoff handoff = consent.approve(new ApproveCommand(
+                new AuthorizeQuery(clientId, redirectUri, "code", "st-read", pkceChallenge(verifier), "S256",
+                        EXPECTED_RESOURCE, "mcp:tools", EXPECTED_RESOURCE),
+                "oauth:reader-" + UUID.randomUUID().toString().substring(0, 8),
+                List.of(new ProjectGrantSelection(projA.projectId(), List.of("read"))), "Read-only OAuth"), OWNER);
+        String code = extractCode(consent.completeHandoff(handoff.rawHandoff(), OWNER).locationUri());
+        HttpResponse<String> tokResp = postForm("/oauth/token", Map.of(
+                "grant_type", "authorization_code",
+                "client_id", clientId,
+                "code", code,
+                "redirect_uri", redirectUri,
+                "code_verifier", verifier,
+                "resource", EXPECTED_RESOURCE), null);
+        assertThat(tokResp.statusCode()).isEqualTo(200);
+        TokenResponseBody tokens = json.readValue(tokResp.body(), TokenResponseBody.class);
+
+        try (McpSession oauthMcp = McpSession.open(port, tokens.accessToken(), json)) {
+            ReadOutputs.Items<ReadOutputs.ProjectRow> listed = oauthMcp.readItems(
+                    oauthMcp.call("ledger_projects", Map.of()), ReadOutputs.ProjectRow.class);
+            assertThat(listed.items()).extracting(ReadOutputs.ProjectRow::id).containsExactly(projA.projectId());
+
+            WorkRuleOutputs.Rules md = oauthMcp.ok("ledger_rules",
+                    Map.of("project", projA.projectId(), "format", "markdown", "lang", "en"),
+                    WorkRuleOutputs.Rules.class);
+            assertThat(md.markdown()).contains("OAuth read-scoped rule");
+
+            // MCP Resource & Prompt succeed for granted Project A and match ledger_rules(format=markdown) byte-for-byte
+            ReadResourceResult res = oauthMcp.client().readResource(
+                    ReadResourceRequest.builder("veridger://projects/" + projA.projectId() + "/rules").build());
+            assertThat(((TextResourceContents) res.contents().getFirst()).text()).isEqualTo(md.markdown());
+
+            GetPromptResult promptRes = oauthMcp.client().getPrompt(
+                    GetPromptRequest.builder(WorkRuleMcpFeatures.PROMPT_NAME)
+                            .arguments(Map.of("project", projA.projectId())).build());
+            assertThat(((TextContent) promptRes.messages().getFirst().content()).text()).isEqualTo(md.markdown());
+
+            // Ungranted Project B and nonexistent project fail closed on tools, resource, and prompt
+            assertThat(oauthMcp.failed("ledger_issues", Args.of().with("project", projB.projectId())).code())
+                    .isEqualTo("SESSION_NOT_GRANTED");
+            assertThat(oauthMcp.failed("ledger_issues", Args.of().with("project", "NO_SUCH_OAUTH_PROJ")).code())
+                    .isEqualTo("SESSION_NOT_GRANTED");
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> oauthMcp.client().readResource(
+                    ReadResourceRequest.builder("veridger://projects/" + projB.projectId() + "/rules").build()))
+                    .isInstanceOf(McpError.class);
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> oauthMcp.client().getPrompt(
+                    GetPromptRequest.builder(WorkRuleMcpFeatures.PROMPT_NAME)
+                            .arguments(Map.of("project", projB.projectId())).build()))
+                    .isInstanceOf(McpError.class);
+
+            // Read-only OAuth session cannot begin attachment uploads
+            byte[] bytes = "denied".getBytes(StandardCharsets.UTF_8);
+            assertThat(oauthMcp.failed("artifact_begin", Map.of(
+                    "operationKey", Calls.freshKey(),
+                    "files", List.of(Map.of("fileName", "x.txt", "mediaType", "text/plain",
+                            "size", bytes.length, "sha256", sha256Hex(bytes))))).code())
+                    .isEqualTo("SESSION_NOT_GRANTED");
+        }
     }
 
     private String sendChunkedForm(String path, String body) throws IOException {

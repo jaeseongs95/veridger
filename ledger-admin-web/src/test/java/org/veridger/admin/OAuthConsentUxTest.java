@@ -43,6 +43,7 @@ class OAuthConsentUxTest {
     private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";
     private static final String CALLBACK_URI = "http://127.0.0.1:54321/oauth/callback";
     private static final Pattern SUBMIT_BUTTON = Pattern.compile("<button type=\"submit\" name=\"decision\" value=\"([a-z]+)\"");
+    private static final Pattern CONSENT_ID = Pattern.compile("name=\"consentId\"\\s+value=\"([^\"]+)\"");
 
     @Autowired
     private MockMvc mvc;
@@ -75,9 +76,10 @@ class OAuthConsentUxTest {
                 .contains("Call the ledger tools of this server as the session author below")
                 .contains("Stay connected without asking you again")
                 .contains("id=\"oauth-read-notice\"")
-                .contains("can read every project of the ledger")
+                .contains("can only call ledger_whoami")
                 .contains("<fieldset class=\"scope-fieldset oauth-project\">")
                 .contains("<code>" + project.project() + "</code>")
+                .contains("value=\"" + project.project() + ":read\"")
                 .contains("value=\"" + project.project() + ":issue_create\"")
                 .contains("class=\"scope-chip-desc\">Register new issues</span>")
                 .doesNotContain("scope-checkboxes")
@@ -90,7 +92,7 @@ class OAuthConsentUxTest {
                 .contains("승인하면 브라우저가 인가 결과를 보내는 곳")
                 .contains("아래 세션 작성자로 이 서버의 장부 도구를 호출합니다")
                 .contains("다시 묻지 않고 연결을 유지합니다")
-                .contains("프로젝트 권한이 하나도 없어도 이 세션은 읽기 도구로 장부의 모든 프로젝트를 읽을 수 있습니다");
+                .contains("프로젝트 권한이 하나도 없으면 이 세션은 ledger_whoami만 호출할 수 있습니다");
         assertThat(submitButtons(korean)).containsExactly("approve", "deny");
     }
 
@@ -129,8 +131,11 @@ class OAuthConsentUxTest {
         String clientId = registerDynamic("Field Client", CALLBACK_URI);
         Browser owner = Browser.signedIn(mvc);
         String csrf = owner.csrfOf(consentUri(clientId));
+        String consentHtml = owner.perform(owner.get(consentUri(clientId))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String consentId = extractConsentId(consentHtml);
 
-        String prefix = submit(owner, csrf, clientId, "local:wrong-prefix");
+        String prefix = submit(owner, csrf, clientId, consentId, "local:wrong-prefix");
         assertThat(prefix)
                 .contains("aria-invalid=\"true\"")
                 .contains("aria-describedby=\"oauth-author-hint oauth-author-error\"")
@@ -138,7 +143,7 @@ class OAuthConsentUxTest {
                 .contains("value=\"local:wrong-prefix\"")
                 .contains("Some entries need a change.");
 
-        String format = submit(owner, csrf, clientId, "oauth:has space");
+        String format = submit(owner, csrf, clientId, extractConsentId(prefix), "oauth:has space");
         assertThat(format)
                 .contains("aria-invalid=\"true\"")
                 .contains("id=\"oauth-author-error\" class=\"field-error\">Use an ID of the form oauth:&lt;name&gt;")
@@ -146,9 +151,12 @@ class OAuthConsentUxTest {
 
         // no author (an empty field or none at all) is no format error: the consent picks the suggested session author
         for (String empty : new String[] {"", null}) {
+            String freshHtml = owner.perform(owner.get(consentUri(clientId))).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
             MultiValueMap<String, String> fields = Form.of("clientId", clientId, "redirectUri", CALLBACK_URI,
                     "responseType", "code", "state", "st", "codeChallenge", challenge(), "codeChallengeMethod", "S256",
-                    "decision", "approve");
+                    "resource", RESOURCE_URI, "scope", "mcp:tools offline_access",
+                    "consentId", extractConsentId(freshHtml), "decision", "approve");
             if (empty != null) {
                 fields.add("author", empty);
             }
@@ -173,7 +181,8 @@ class OAuthConsentUxTest {
         assertThat(ownerError).contains("badge-FAIL").contains("id=\"sidebar\"").contains("action=\"/logout\"");
     }
 
-    private String submit(Browser owner, String csrf, String clientId, String author) throws Exception {
+    private String submit(Browser owner, String csrf, String clientId, String consentId, String author)
+            throws Exception {
         return owner.perform(owner.form("/oauth/authorize/consent", Form.of(
                         "clientId", clientId,
                         "redirectUri", CALLBACK_URI,
@@ -181,10 +190,19 @@ class OAuthConsentUxTest {
                         "state", "st",
                         "codeChallenge", challenge(),
                         "codeChallengeMethod", "S256",
+                        "resource", RESOURCE_URI,
+                        "scope", "mcp:tools offline_access",
+                        "consentId", consentId,
                         "author", author,
                         "decision", "approve"), csrf))
                 .andExpect(status().isBadRequest())
                 .andReturn().getResponse().getContentAsString();
+    }
+
+    private static String extractConsentId(String html) {
+        Matcher matcher = CONSENT_ID.matcher(html);
+        assertThat(matcher.find()).as("hidden consentId input").isTrue();
+        return matcher.group(1);
     }
 
     private static List<String> submitButtons(String html) {

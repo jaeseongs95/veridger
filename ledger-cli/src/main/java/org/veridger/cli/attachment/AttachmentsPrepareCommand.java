@@ -61,7 +61,7 @@ public class AttachmentsPrepareCommand implements Command {
         try {
             return Path.of(raw);
         } catch (InvalidPathException invalid) {
-            throw new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, raw, invalid.getReason());
+            throw new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, invalid, raw, invalid.getReason());
         }
     }
 }

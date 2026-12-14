@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Gradle init script wrapper for the Veridger JUnit 5 test client adapter.
+// Writes Veridger test manifest v1 (NDJSON) and result files locally with zero network calls.
+//
+// Usage:
+//   ./gradlew --init-script path/to/veridger-init.gradle test \
+//     -Pveridger.adapter.jar=/path/to/ledger-test-adapter.jar \
+//     -Pveridger.manifest.out=build/veridger/manifest.ndjson \
+//     -Pveridger.results.out=build/veridger/results.ndjson
+//
+// Discovery only (without executing tests):
+//   ./gradlew --init-script path/to/veridger-init.gradle veridgerDiscoverTests \
+//     -Pveridger.adapter.jar=/path/to/ledger-test-adapter.jar \
+//     -Pveridger.manifest.out=build/veridger/manifest.ndjson
+
+gradle.allprojects { proj ->
+    proj.plugins.withId('java') {
+        def adapterJarPath = proj.findProperty('veridger.adapter.jar')?.toString()?.trim()
+        def manifestOutProp = proj.findProperty('veridger.manifest.out')?.toString()?.trim()
+        def resultsOutProp = proj.findProperty('veridger.results.out')?.toString()?.trim()
+        def frameworkProp = proj.findProperty('veridger.framework')?.toString()?.trim() ?: 'junit5'
+        def sourceRootsProp = proj.findProperty('veridger.source.roots')?.toString()?.trim()
+        def projectRootDir = proj.rootProject.projectDir.absolutePath
+
+        if (adapterJarPath) {
+            def adapterFile = proj.rootProject.file(adapterJarPath)
+            proj.dependencies.add('testRuntimeOnly', proj.files(adapterFile))
+        }
+
+        def outDir = proj.layout.buildDirectory.dir('veridger').get().asFile
+        def safeProjectSlug = proj.path == ':' ? 'root' : proj.path.replaceAll('^:', '').replaceAll('[^A-Za-z0-9._-]', '_')
+
+        proj.tasks.withType(Test).configureEach { testTask ->
+            def manifestTarget = manifestOutProp
+                    ? (proj.rootProject.subprojects.isEmpty()
+                        ? proj.rootProject.file(manifestOutProp).absolutePath
+                        : new File(outDir, "${safeProjectSlug}-${testTask.name}-manifest.ndjson").absolutePath)
+                    : null
+            def resultsTarget = resultsOutProp
+                    ? (proj.rootProject.subprojects.isEmpty()
+                        ? proj.rootProject.file(resultsOutProp).absolutePath
+                        : new File(outDir, "${safeProjectSlug}-${testTask.name}-results.ndjson").absolutePath)
+                    : null
+
+            if (manifestTarget != null) {
+                testTask.systemProperty('veridger.manifest.out', manifestTarget)
+            }
+            if (resultsTarget != null) {
+                testTask.systemProperty('veridger.results.out', resultsTarget)
+            }
+            if (manifestTarget != null || resultsTarget != null) {
+                testTask.systemProperty('veridger.project.root', projectRootDir)
+                testTask.systemProperty('veridger.framework', frameworkProp)
+                testTask.systemProperty('veridger.tool.name', 'veridger-gradle-adapter')
+                if (sourceRootsProp) {
+                    testTask.systemProperty('veridger.source.roots', sourceRootsProp)
+                }
+            }
+        }
+
+        proj.tasks.register('veridgerDiscoverTests', JavaExec) { discoverTask ->
+            discoverTask.group = 'verification'
+            discoverTask.description = 'Discovers JUnit 5 tests without running them and writes a Veridger manifest v1 NDJSON file.'
+            discoverTask.dependsOn(proj.tasks.named('testClasses'))
+            discoverTask.mainClass.set('org.veridger.adapter.junit5.VeridgerJUnitDiscovery')
+            def testSourceSet = proj.extensions.getByName('sourceSets').getByName('test')
+            discoverTask.classpath = testSourceSet.runtimeClasspath
+            def targetFile = manifestOutProp
+                    ? (proj.rootProject.subprojects.isEmpty()
+                        ? proj.rootProject.file(manifestOutProp)
+                        : new File(outDir, "${safeProjectSlug}-manifest.ndjson"))
+                    : new File(outDir, "${safeProjectSlug}-manifest.ndjson")
+            def cliArgs = [
+                "--out=${targetFile.absolutePath}",
+                "--root=${projectRootDir}",
+                "--framework=${frameworkProp}",
+                "--tool=veridger-gradle-discovery"
+            ]
+            if (sourceRootsProp) {
+                cliArgs.add("--source-roots=${sourceRootsProp}")
+            }
+            testSourceSet.output.classesDirs.files.each { dir ->
+                cliArgs.add("--classpath-root=${dir.absolutePath}")
+            }
+            discoverTask.args(cliArgs)
+        }
+    }
+}

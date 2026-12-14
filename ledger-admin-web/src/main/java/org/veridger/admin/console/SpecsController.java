@@ -70,7 +70,7 @@ public class SpecsController {
         return "redirect:/specs/detail#project-milestones";
     }
 
-    /** The owner moves the specification to another state (S-0008); a refusal shows the page again with the reason. */
+    /** The owner moves the specification to another state; a refusal shows the page again with the reason. */
     @PostMapping("/specs/status")
     String status(@RequestParam("id") String id, @RequestParam(required = false) Long version,
             @RequestParam(required = false) String to, @RequestParam(required = false) String reason,

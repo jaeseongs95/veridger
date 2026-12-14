@@ -5,6 +5,7 @@ package org.veridger.cli;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -209,9 +210,10 @@ class AttachmentsUploadCommandsTest {
         }
         assertThat(run(cli, new RecordingOutput(), "attachments-upload", "plan", listOption, keyOption).exitCode())
                 .isZero();
-        assertThat(run(cli, new RecordingOutput(), "attachments-upload", "plan",
-                "--file-list=" + tmp.resolve("missing"), keyOption).code())
-                .contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
+        Outcome missingList = run(cli, new RecordingOutput(), "attachments-upload", "plan",
+                "--file-list=" + tmp.resolve("missing"), keyOption);
+        assertThat(missingList.code()).contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
+        assertThat(missingList.refusal().orElseThrow().getCause()).isInstanceOf(IOException.class);
         assertThat(run(cli, new RecordingOutput(), "attachments-upload", "send", listOption, stagingOption, "--oauth")
                 .code()).contains(ErrorCode.UNKNOWN_OPTION);
 

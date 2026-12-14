@@ -12,7 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.veridger.database.support.LedgerDataJdbcTest;
 
 /**
- * W7-SLICE-01: the round trip of every aggregate ({@code AggregateRepositoryTest}) and the query repositories
+ * the round trip of every aggregate ({@code AggregateRepositoryTest}) and the query repositories
  * ({@code QueryRepositoryTest}) run as {@code @DataJdbcTest} slices on the test PostgreSQL (a schema of its own built by the
  * migrator, every test in a transaction that is rolled back); the tests that are not moved keep their own form, for the reasons
  * that the catalogue names: a committed row that another connection must see, concurrent callers, a statement that fails on
@@ -49,7 +49,7 @@ class RepositorySliceStructureTest {
     }
 
     @Test
-    @DisplayName("W7-SLICE-01: AggregateRepositoryTest and QueryRepositoryTest are @DataJdbcTest slices of the ledger (the test schema of the migrator), and each of their tests runs in a transaction that is rolled back")
+    @DisplayName("AggregateRepositoryTest and QueryRepositoryTest are @DataJdbcTest slices of the ledger (the test schema of the migrator), and each of their tests runs in a transaction that is rolled back")
     void w7Slice01_theRepositoryTestsAreSlices() {
         for (String name : MOVED) {
             Class<?> type = load(name);
@@ -60,7 +60,7 @@ class RepositorySliceStructureTest {
     }
 
     @Test
-    @DisplayName("W7-SLICE-01: the tests that need a committed row, concurrent callers, a failing statement, the pool of another account or zone, or the DDL itself keep their form and are not slices")
+    @DisplayName("the tests that need a committed row, concurrent callers, a failing statement, the pool of another account or zone, or the DDL itself keep their form and are not slices")
     void w7Slice01_theOtherTestsKeepTheirForm() {
         List<String> notMoved = new java.util.ArrayList<>();
         notMoved.addAll(COMMITTED_OR_CONCURRENT);

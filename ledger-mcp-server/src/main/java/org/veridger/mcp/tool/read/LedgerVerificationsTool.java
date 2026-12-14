@@ -5,6 +5,7 @@ package org.veridger.mcp.tool.read;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
+import org.veridger.application.read.McpQueryReadService;
 import org.veridger.application.read.VerificationReadService;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.VerificationShow;
@@ -16,10 +17,10 @@ import org.veridger.mcp.tool.VerificationOutputs;
 @Component
 public class LedgerVerificationsTool implements ToolAdapter {
 
-    private final VerificationReadService verifications;
+    private final McpQueryReadService reads;
 
-    public LedgerVerificationsTool(VerificationReadService verifications) {
-        this.verifications = verifications;
+    public LedgerVerificationsTool(McpQueryReadService reads) {
+        this.reads = reads;
     }
 
     @Override
@@ -40,8 +41,10 @@ public class LedgerVerificationsTool implements ToolAdapter {
             @McpToolParam(description = "param.recorded_until", required = false) String recorded_until,
             @McpToolParam(description = "param.latest_only", required = false) Boolean latest_only,
             @McpToolParam(description = "param.max_rows", required = false) Integer max_rows,
-            @McpToolParam(description = "param.cursor", required = false) String cursor) {
-        return VerificationOutputs.page(verifications.list(new VerificationReadService.Query(project, target_id, target_kind,
-                show, actor, recorded_from, recorded_until, max_rows, cursor, Boolean.TRUE.equals(latest_only))));
+            @McpToolParam(description = "param.cursor", required = false) String cursor,
+            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+        return VerificationOutputs.page(reads.verifications(_hostAttestation, new VerificationReadService.Query(project,
+                target_id, target_kind, show, actor, recorded_from, recorded_until, max_rows, cursor,
+                Boolean.TRUE.equals(latest_only))));
     }
 }

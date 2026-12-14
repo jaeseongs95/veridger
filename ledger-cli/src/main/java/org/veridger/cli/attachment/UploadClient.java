@@ -205,7 +205,7 @@ public class UploadClient {
             }
         } catch (IOException cause) {
             LOG.debug("The file {} could not be read while sending chunks.", file, cause);
-            throw new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, String.valueOf(file),
+            throw new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, cause, String.valueOf(file),
                     cause.getClass().getSimpleName());
         }
     }
@@ -262,7 +262,7 @@ public class UploadClient {
                     throw refused;
                 }
                 if (retry == BUSY_WAITS.size()) {
-                    throw new FailureException(ErrorCode.ATTACHMENTS_TRANSFER_BUSY, base.toString(),
+                    throw new FailureException(ErrorCode.ATTACHMENTS_TRANSFER_BUSY, refused, base.toString(),
                             Integer.toString(retry + 1));
                 }
                 pause(BUSY_WAITS.get(retry), base);
@@ -281,7 +281,7 @@ public class UploadClient {
             pause.sleep(wait);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            throw TransferHttp.failed(base, "interrupted");
+            throw TransferHttp.failed(base, "interrupted", interrupted);
         }
     }
 
@@ -325,7 +325,7 @@ public class UploadClient {
             }
             return value;
         } catch (IOException | JacksonException malformed) {
-            throw TransferHttp.failed(base, malformed.getClass().getSimpleName());
+            throw TransferHttp.failed(base, malformed.getClass().getSimpleName(), malformed);
         }
     }
 }

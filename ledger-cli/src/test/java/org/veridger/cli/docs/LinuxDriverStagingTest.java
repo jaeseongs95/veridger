@@ -20,6 +20,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.DirectoryLinks;
 
 /**
  * The JDBC driver that the Linux installer (run as root) installs is the copy it made once, without following a link, into a
@@ -85,7 +86,7 @@ class LinuxDriverStagingTest {
     }
 
     @Test
-    @DisplayName("I0301-04 install.sh installs the JDBC driver from a copy it made into a new folder of its temporary folder: a driver replaced after the copy (by a process of the user, as the test does) is not the one installed, the installer prints the SHA-256 of the copy, and the copy is gone when the script ends")
+    @DisplayName("install.sh installs the JDBC driver from a copy it made into a new folder of its temporary folder: a driver replaced after the copy (by a process of the user, as the test does) is not the one installed, the installer prints the SHA-256 of the copy, and the copy is gone when the script ends")
     void aDriverReplacedAfterTheCopyIsNotTheOneInstalled(@TempDir Path tmp) throws Exception {
         assumeShell();
         Path driver = Files.writeString(tmp.resolve("postgresql-42.7.4.jar"), CHECKED, StandardCharsets.US_ASCII);
@@ -105,39 +106,40 @@ class LinuxDriverStagingTest {
     }
 
     @Test
-    @DisplayName("I0301-05 install.sh refuses a JDBC driver that is a symbolic link (a junction where the system has no links for the test), one that is not a regular file and one whose name has a refused character, with exit 1 and the reason, reads nothing through them and leaves no copy")
+    @DisplayName("install.sh refuses a JDBC driver that is a symbolic link (a junction where the system has no links for the test), one that is not a regular file and one whose name has a refused character, with exit 1 and the reason, reads nothing through them and leaves no copy")
     void aLinkAnOddFileOrAnOddNameIsRefused(@TempDir Path tmp) throws Exception {
         assumeShell();
         Path secret = Files.createDirectories(tmp.resolve("secret"));
         Path target = Files.writeString(secret.resolve("shadow"), "a file of root", StandardCharsets.US_ASCII);
         Path link = tmp.resolve("link.jar");
-        boolean symbolic = makeLink(link, target, secret);
+        makeLink(link, target, secret);
         Path directory = Files.createDirectories(tmp.resolve("folder.jar"));
         Path spaced = Files.writeString(tmp.resolve("my driver.jar"), CHECKED, StandardCharsets.US_ASCII);
         Path stageRoot = Files.createDirectories(tmp.resolve("stage-root"));
         Path unused = tmp.resolve("unused");
 
-        List<String> problems = new ArrayList<>();
-        record Case(Path driver, String reason) {
-        }
-        for (Case each : List.of(new Case(link, "the JDBC driver jar is a symbolic link"),
-                new Case(directory, "the JDBC driver jar is not a regular file"),
-                new Case(spaced, "the name of the JDBC driver jar has a character that is refused"))) {
-            Run run = run(tmp, each.driver(), unused, stageRoot);
-            assertThat(run.exit()).as(each.driver() + ": " + run.output()).isEqualTo(1);
-            assertThat(run.output()).as(each.driver().toString()).contains("install.sh: " + each.reason())
-                    .doesNotContain("CONTENT=").doesNotContain("a file of root");
-            problems.addAll(left(stageRoot).stream().map(Path::toString).toList());
-        }
-        assertThat(problems).as("no copy is left").isEmpty();
-        assertThat(unused).doesNotExist();
-        if (!symbolic) {
-            Files.delete(link);
+        try {
+            List<String> problems = new ArrayList<>();
+            record Case(Path driver, String reason) {
+            }
+            for (Case each : List.of(new Case(link, "the JDBC driver jar is a symbolic link"),
+                    new Case(directory, "the JDBC driver jar is not a regular file"),
+                    new Case(spaced, "the name of the JDBC driver jar has a character that is refused"))) {
+                Run run = run(tmp, each.driver(), unused, stageRoot);
+                assertThat(run.exit()).as(each.driver() + ": " + run.output()).isEqualTo(1);
+                assertThat(run.output()).as(each.driver().toString()).contains("install.sh: " + each.reason())
+                        .doesNotContain("CONTENT=").doesNotContain("a file of root");
+                problems.addAll(left(stageRoot).stream().map(Path::toString).toList());
+            }
+            assertThat(problems).as("no copy is left").isEmpty();
+            assertThat(unused).doesNotExist();
+        } finally {
+            Files.deleteIfExists(link);
         }
     }
 
     @Test
-    @DisplayName("I0301-06 install.sh copies the driver right after it has all its options, before any java runs, gives prepare-host, the driver registration and the schema updates only the copy, and removes the copy on exit")
+    @DisplayName("install.sh copies the driver right after it has all its options, before any java runs, gives prepare-host, the driver registration and the schema updates only the copy, and removes the copy on exit")
     void everyUseOfTheDriverIsTheCopy() {
         String text = text();
         int call = text.indexOf("\nstage_driver\n");
@@ -235,7 +237,7 @@ class LinuxDriverStagingTest {
         Files.writeString(realSubJars.resolve("ledger-admin-web.jar"), "admin", StandardCharsets.US_ASCII);
         Path realDriver = Files.writeString(realBase.resolve("sub/postgresql-42.7.4.jar"), CHECKED, StandardCharsets.US_ASCII);
         Path ancestorLink = tmp.resolve("ancestor-link");
-        boolean symbolic = makeLink(ancestorLink, realBase, realBase);
+        DirectoryLinks.createDirectoryLink(ancestorLink, realBase);
         try {
             ProcessBuilder juncJars = new ProcessBuilder("sh", slash(probe), slash(ancestorLink.resolve("sub/jars")))
                     .redirectErrorStream(true);
@@ -253,24 +255,16 @@ class LinuxDriverStagingTest {
             assertThat(left(stageRoot)).isEmpty();
             assertThat(realDriver).isRegularFile();
         } finally {
-            if (!symbolic) {
-                Files.deleteIfExists(ancestorLink);
-            }
+            Files.deleteIfExists(ancestorLink);
         }
     }
 
-    /** A symbolic link to the file; where the system gives the test none (Windows without the right), a junction to its folder. */
-    private static boolean makeLink(Path link, Path target, Path folder) throws Exception {
+    /** A symbolic link to the file; where the system gives the test none (Windows without the right), a directory link to its folder. */
+    private static void makeLink(Path link, Path target, Path folder) throws IOException {
         try {
             Files.createSymbolicLink(link, target);
-            return true;
-        } catch (IOException | UnsupportedOperationException noLink) {
-            Process junction = new ProcessBuilder("cmd.exe", "/d", "/c", "mklink /J \"" + link + "\" \"" + folder + "\"")
-                    .redirectErrorStream(true).start();
-            String made = junction.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
-            assertThat(junction.waitFor(60, TimeUnit.SECONDS)).isTrue();
-            assertThat(junction.exitValue()).as(made).isZero();
-            return false;
+        } catch (IOException | UnsupportedOperationException | SecurityException noLink) {
+            DirectoryLinks.createDirectoryLink(link, folder);
         }
     }
 

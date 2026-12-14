@@ -71,7 +71,7 @@ public final class Scenario {
         ctx.clock().set(TestClock.START);
         ProjectService.ProjectCommand project = new ProjectCommand(projectId, code, "Project " + number);
         ctx.bean(ProjectService.class).add(project, TestOwners.OWNER);
-        // the tests of the other rules complete issues and tasks without verification records: the rule of S-0023 is on for
+        // the tests of the other rules complete issues and tasks without verification records: the rule of is on for
         // the projects of the tests that are about it ({@link #requireVerification})
         ctx.bean(VerificationRepository.class).setVerifyRequired(projectId, false);
         List.of(AUTHOR, REVIEWER, ISSUE_ONLY, NOGRANT).forEach(ctx::enroll);
@@ -190,7 +190,8 @@ public final class Scenario {
             return c;
         }
         return new TransitionCommand(c.operationKey(), c.entity(), c.id(), c.expectedVersion(), c.to(), c.reason(),
-                c.evidenceUri(), c.evidenceSha256(), c.mergedInto(), archivedAttachment(actor), c.verificationWaivedReason());
+                c.evidenceUri(), c.evidenceSha256(), c.mergedInto(), archivedAttachment(actor), c.verificationWaivedReason(),
+                c.testsWaivedReason(), c.rulesWaivedReason());
     }
 
     public RecordDeliverableCommand withEvidence(String actor, RecordDeliverableCommand c) {
@@ -199,7 +200,8 @@ public final class Scenario {
         }
         return new RecordDeliverableCommand(c.operationKey(), c.targetEntity(), c.targetId(), c.kind(),
                 c.deliverableRef(), c.reason(), c.location(), c.summary(), c.checkRef(), c.checkResult(), c.checkedAt(),
-                c.markDone(), archivedAttachment(actor), c.verificationWaivedReason());
+                c.markDone(), archivedAttachment(actor), c.verificationWaivedReason(), c.testsWaivedReason(),
+                c.rulesWaivedReason());
     }
 
     public RecordCaseCommand withEvidence(String actor, RecordCaseCommand c) {

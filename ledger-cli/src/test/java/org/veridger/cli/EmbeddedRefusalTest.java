@@ -47,7 +47,7 @@ class EmbeddedRefusalTest {
         drivers = OwnerOnlyFiles.restrict(Files.createDirectories(root.resolve("drivers"))).toRealPath();
         file = root.resolve("config").resolve("jdbc-driver.yaml");
         jar = OwnerOnlyFiles.copy(PostgresDriverJar.path(), drivers.resolve("postgresql.jar")).toRealPath();
-        // the password is a secret of the store (the folder common), never an option of the command line (I0131-01)
+        // the password is a secret of the store (the folder common), never an option of the command line
         StoredSecrets.store(root.resolve("secrets"), "common", "ledger.jdbc.password", "unused");
     }
 

@@ -16,7 +16,7 @@ import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestHandler;
 
 /**
- * I0129: the CSRF protection of {@code POST /attachments/upload-chunk} stays on, and its token is the signed upload ticket. Run
+ * the CSRF protection of {@code POST /attachments/upload-chunk} stays on, and its token is the signed upload ticket. Run
  * with the filter of Spring Security itself, so what the chain does is what is tested: a request that carries a valid ticket
  * passes, any other one is answered with 403 by the filter, before the body is read.
  */
@@ -51,7 +51,7 @@ class TransferTicketCsrfTest {
     }
 
     @Test
-    @DisplayName("I0129-06: the filter lets a POST with a valid ticket pass, and answers a POST with no ticket, an invalid one, or two headers with 403 without passing it on")
+    @DisplayName("the filter lets a POST with a valid ticket pass, and answers a POST with no ticket, an invalid one, or two headers with 403 without passing it on")
     void onlyAValidTicketPasses() throws Exception {
         assertThat(run(request("POST", "ticket-1"))).isEqualTo(new Outcome(200, true));
         assertThat(run(request("POST", "ticket-2"))).isEqualTo(new Outcome(200, true));
@@ -66,7 +66,7 @@ class TransferTicketCsrfTest {
     }
 
     @Test
-    @DisplayName("I0129-07: the token of the request is read from the ticket header only, never from the _csrf parameter, so a body is not parsed to find it")
+    @DisplayName("the token of the request is read from the ticket header only, never from the _csrf parameter, so a body is not parsed to find it")
     void theParameterIsNotATokenAndIsNotRead() throws Exception {
         MockHttpServletRequest parameterOnly = request("POST");
         parameterOnly.setParameter("_csrf", "ticket-1");
@@ -89,7 +89,7 @@ class TransferTicketCsrfTest {
     }
 
     @Test
-    @DisplayName("I0129-08: a request that Spring Security treats as safe (GET, HEAD, OPTIONS, TRACE) needs no ticket from the CSRF filter")
+    @DisplayName("a request that Spring Security treats as safe (GET, HEAD, OPTIONS, TRACE) needs no ticket from the CSRF filter")
     void safeMethodsAreNotChecked() throws Exception {
         for (String method : new String[] {"GET", "HEAD", "OPTIONS", "TRACE"}) {
             assertThat(run(request(method))).as(method).isEqualTo(new Outcome(200, true));
@@ -97,7 +97,7 @@ class TransferTicketCsrfTest {
     }
 
     @Test
-    @DisplayName("I0129-09: the repository holds nothing: the expected token is the valid ticket of the request, nothing is saved, and a token that is made for a request without a ticket is random and never equal")
+    @DisplayName("the repository holds nothing: the expected token is the valid ticket of the request, nothing is saved, and a token that is made for a request without a ticket is random and never equal")
     void theRepositoryIsStateless() {
         CsrfToken loaded = repository.loadToken(request("POST", "ticket-1"));
         assertThat(loaded.getToken()).isEqualTo("ticket-1");

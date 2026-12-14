@@ -73,6 +73,7 @@ class BoundedTransportMissedChangeTest {
     private final ServerResponse.Context sseContext = () -> List.of(new JacksonJsonHttpMessageConverter(rawMapper));
 
     private BoundedStreamableServerTransportProvider transport;
+    private String lastIssuedSessionId;
 
     @AfterEach
     void tearDown() {
@@ -280,13 +281,18 @@ class BoundedTransportMissedChangeTest {
         request.addHeader("Accept", MediaType.APPLICATION_JSON_VALUE + ", " + MediaType.TEXT_EVENT_STREAM_VALUE);
         request.setContentType(MediaType.APPLICATION_JSON_VALUE);
         request.setContent(body.getBytes(StandardCharsets.UTF_8));
-        assertThat(dispatch(request).statusCode()).isEqualTo(HttpStatus.OK);
+        ServerResponse initResp = dispatch(request);
+        assertThat(initResp.statusCode()).isEqualTo(HttpStatus.OK);
+        lastIssuedSessionId = initResp.headers().getFirst(HttpHeaders.MCP_SESSION_ID);
     }
 
     private void openListening(McpStreamableServerSession session) throws Exception {
         MockHttpServletRequest get = new MockHttpServletRequest(HttpMethod.GET.name(), "/mcp");
         get.addHeader("Accept", MediaType.TEXT_EVENT_STREAM_VALUE);
-        get.addHeader(HttpHeaders.MCP_SESSION_ID, session.getId());
+        String headerId = lastIssuedSessionId != null && lastIssuedSessionId.startsWith(session.getId())
+                ? lastIssuedSessionId
+                : session.getId();
+        get.addHeader(HttpHeaders.MCP_SESSION_ID, headerId);
         get.setAsyncSupported(true);
         dispatch(get).writeTo(get, new MockHttpServletResponse(), sseContext);
     }

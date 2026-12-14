@@ -75,17 +75,18 @@ public class TasksController {
         return "task";
     }
 
-    /** The owner moves the task to another state (S-0008); a refusal shows the page again with the reason. */
+    /** The owner moves the task to another state; a refusal shows the page again with the reason. */
     @PostMapping("/tasks/status")
     String taskStatus(@RequestParam("id") String id, @RequestParam(required = false) Long version,
             @RequestParam(required = false) String to, @RequestParam(required = false) String reason,
             @RequestParam(required = false) String operationKey,
-            @RequestParam(required = false) String verificationWaivedReason, OwnerIdentity owner, HttpServletRequest request,
+            @RequestParam(required = false) String verificationWaivedReason,
+            @RequestParam(required = false) String testsWaivedReason, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
-        details.changeTaskStatus(owner, new StatusForm(HistoryEntity.TASK, id, version, to, reason, operationKey,
-                verificationWaivedReason),
-                pages.failure(request, "task"));
-        flash.addFlashAttribute("flashKey", "status.changed");
+        FlashKeys.afterOwnerStatusChange(flash, details.changeTaskStatus(owner,
+                new StatusForm(HistoryEntity.TASK, id, version, to, reason, operationKey, verificationWaivedReason,
+                        testsWaivedReason),
+                pages.failure(request, "task")));
         flash.addAttribute("id", id);
         return "redirect:/tasks/detail";
     }
@@ -117,7 +118,7 @@ public class TasksController {
         return "criterion";
     }
 
-    /** The owner moves the release gate to another state (S-0008); a refusal shows the page again with the reason. */
+    /** The owner moves the release gate to another state; a refusal shows the page again with the reason. */
     @PostMapping("/criteria/status")
     String criterionStatus(@RequestParam("id") String id, @RequestParam(required = false) Long version,
             @RequestParam(required = false) String to, @RequestParam(required = false) String reason,

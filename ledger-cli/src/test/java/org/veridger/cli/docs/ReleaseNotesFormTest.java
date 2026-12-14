@@ -18,7 +18,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * I0138-01 .. I0138-11, RNC-01 .. RNC-03: every release note of {@code docs/release-notes/} (from the first release to the one that is being
+ * every release note of {@code docs/release-notes/} (from the first release to the one that is being
  * prepared) follows the one form of docs/RELEASE_NOTES_FORMAT.md and keeps the rules of what a public note does not tell.
  * The notes are read as text; nothing is run.
  */
@@ -41,7 +41,7 @@ class ReleaseNotesFormTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("I0138-01: the format states the rule of what a public note does not tell (ids, rules of the build, suppressions, the way of an attack), the advisory identifiers, the schema line and the comparison link, in its own language")
+    @DisplayName("the format states the rule of what a public note does not tell (ids, rules of the build, suppressions, the way of an attack), the advisory identifiers, the schema line and the comparison link, in its own language")
     void theFormatStatesTheDisclosureRule(Language language) {
         String part = Markdown.of(Repository.read("docs/RELEASE_NOTES_FORMAT.md")).part(language.partHeading()).text();
 
@@ -51,7 +51,7 @@ class ReleaseNotesFormTest {
 
     @ParameterizedTest
     @MethodSource("org.veridger.cli.docs.ReleaseNotes#versionCases")
-    @DisplayName("I0138-02: the note starts with the title of its version and the date of the release in ISO form; a line Schema-Version: V<n> is the second line of the note, as the update page reads the first one")
+    @DisplayName("the note starts with the title of its version and the date of the release in ISO form; a line Schema-Version: V<n> is the second line of the note, as the update page reads the first one")
     void theTitleAndTheSchemaLine(String version) {
         Markdown note = ReleaseNotes.note(version);
 
@@ -70,7 +70,7 @@ class ReleaseNotesFormTest {
 
     @ParameterizedTest
     @MethodSource("org.veridger.cli.docs.ReleaseNotes#versionCases")
-    @DisplayName("I0138-03: each part (English and Korean) has a summary paragraph and sections of the format in their order with Highlights first and Compatibility & Full Changelog last, and both parts have the same sections")
+    @DisplayName("each part (English and Korean) has a summary paragraph and sections of the format in their order with Highlights first and Compatibility & Full Changelog last, and both parts have the same sections")
     void bothPartsFollowTheForm(String version) {
         Markdown note = ReleaseNotes.note(version);
         for (Language language : Language.values()) {
@@ -84,7 +84,7 @@ class ReleaseNotesFormTest {
 
     @ParameterizedTest
     @MethodSource("org.veridger.cli.docs.ReleaseNotes#versionCases")
-    @DisplayName("I0138-04: the English and the Korean part of the note name the same code (the same code spans and the same code blocks)")
+    @DisplayName("the English and the Korean part of the note name the same code (the same code spans and the same code blocks)")
     void bothPartsNameTheSameCode(String version) {
         Markdown note = ReleaseNotes.note(version);
 
@@ -93,7 +93,7 @@ class ReleaseNotesFormTest {
     }
 
     @Test
-    @DisplayName("I0138-05: the dates of the notes do not go back from one version to the next")
+    @DisplayName("the dates of the notes do not go back from one version to the next")
     void theDatesDoNotGoBack() {
         LocalDate before = LocalDate.MIN;
         for (String version : ReleaseNotes.versions()) {
@@ -106,7 +106,7 @@ class ReleaseNotesFormTest {
 
     @ParameterizedTest
     @MethodSource("versionLanguageCases")
-    @DisplayName("I0138-06: the last section of each part names the comparison with the tag of the version before it (the first release names the list of its commits)")
+    @DisplayName("the last section of each part names the comparison with the tag of the version before it (the first release names the list of its commits)")
     void theComparisonNamesThePreviousTag(String version, Language language) {
         List<String> versions = ReleaseNotes.versions();
         int index = versions.indexOf(version);
@@ -119,7 +119,7 @@ class ReleaseNotesFormTest {
 
     @ParameterizedTest
     @MethodSource("org.veridger.cli.docs.ReleaseNotes#versionCases")
-    @DisplayName("I0138-07: no note names an internal id (an id of the ledger, a test case id, an audit mark), a raw severity, a rule of SonarQube, java:S<number> or @SuppressWarnings")
+    @DisplayName("no note names an internal id (an id of the ledger, a test case id, an audit mark), a raw severity, a rule of SonarQube, java:S<number> or @SuppressWarnings")
     void noNoteNamesAnInternalId(String version) {
         String text = ReleaseNotes.note(version).text();
 
@@ -127,7 +127,7 @@ class ReleaseNotesFormTest {
     }
 
     @Test
-    @DisplayName("I0138-08: the check finds ids, marks and rule names, and does not find a notation of the product (SHA-256, UTF-8, V28, <CODE>-D-0001, a header, a licence)")
+    @DisplayName("the check finds ids, marks and rule names, and does not find a notation of the product (SHA-256, UTF-8, V28, <CODE>-D-0001, a header, a licence)")
     void theCheckFindsWhatItSaysAndNothingElse() {
         List<String> kept = List.of("SHA-256", "UTF-8", "AES-256", "TLS-1.3", "V28", "`V27` and `V28`", "<CODE>-D-0001", "<CODE>-S-0001", "<CODE>-T-0001", "<CODE>-D-00002", "S-1-5-18", "S-1-5-19", "S-1-5-32-544",
                 "<PROJECT_CODE>-T-NNNN", "AGPL-3.0-or-later", "X-Veridger-Download", "E2E", "SHA256SUMS", "OpenSSH 8.0", "ISO-8601",
@@ -145,7 +145,7 @@ class ReleaseNotesFormTest {
 
     @ParameterizedTest
     @MethodSource("org.veridger.cli.docs.ReleaseNotes#versionCases")
-    @DisplayName("I0138-09: the Korean part links the Korean document when the document has one, and the English part never links a Korean one")
+    @DisplayName("the Korean part links the Korean document when the document has one, and the English part never links a Korean one")
     void theLinksFollowTheLanguage(String version) {
         Markdown note = ReleaseNotes.note(version);
         for (String link : note.part(Language.KO.partHeading()).links()) {
@@ -174,7 +174,7 @@ class ReleaseNotesFormTest {
 
     @ParameterizedTest
     @MethodSource("org.veridger.cli.docs.ReleaseNotes#versionCases")
-    @DisplayName("I0138-10: every line of a note has its backticks in pairs")
+    @DisplayName("every line of a note has its backticks in pairs")
     void theBackticksAreInPairs(String version) {
         List<String> odd = new ArrayList<>();
         for (String line : ReleaseNotes.note(version).prose()) {
@@ -188,7 +188,7 @@ class ReleaseNotesFormTest {
 
     @ParameterizedTest
     @MethodSource("org.veridger.cli.docs.ReleaseNotes#versionCases")
-    @DisplayName("I0138-11: no section of a note is a sentence that says there is nothing to report; a section without content is left out")
+    @DisplayName("no section of a note is a sentence that says there is nothing to report; a section without content is left out")
     void noSectionSaysThereIsNothing(String version) {
         Markdown note = ReleaseNotes.note(version);
         for (Language language : Language.values()) {

@@ -444,7 +444,7 @@ public final class UpdateService implements DisposableBean {
     }
 
     private static void cleanupTempDir(Path dir) {
-        if (dir == null || !Files.exists(dir)) {
+        if (dir == null || !Files.exists(dir, LinkOption.NOFOLLOW_LINKS)) {
             return;
         }
         for (String name : SERVER_JARS) {

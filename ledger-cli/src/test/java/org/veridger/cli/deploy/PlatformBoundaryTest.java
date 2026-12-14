@@ -157,7 +157,7 @@ class PlatformBoundaryTest {
     }
 
     @Test
-    @DisplayName("DPL-08 (changed by R9-D0095-A) the executable jars of the programs that reach a Windows native boundary (the command line tool, the MCP server, the admin web, the migration tool, and the light hook client) carry the manifest attribute Enable-Native-Access: ALL-UNNAMED, the resident hook jar does not, and no installer gives --enable-native-access on a command line")
+    @DisplayName("DPL-08 (changed by) the executable jars of the programs that reach a Windows native boundary (the command line tool, the MCP server, the admin web, the migration tool, and the light hook client) carry the manifest attribute Enable-Native-Access: ALL-UNNAMED, the resident hook jar does not, and no installer gives --enable-native-access on a command line")
     void dpl08_theJarsThatCallTheOperatingSystemAllowItInTheirManifest() throws IOException {
         Path root = Path.of(Objects.requireNonNull(System.getProperty("ledger.docs.root"),
                 "ledger.docs.root is set by the test task of ledger-cli"));

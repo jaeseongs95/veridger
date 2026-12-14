@@ -21,7 +21,7 @@ import org.veridger.admin.security.LoginAttempts;
 import org.springframework.util.unit.DataSize;
 
 /**
- * LGN-010 (defect D-0013): the global budget of credential checks on a ticker the test moves: the checks inside the budget
+ * LGN-010: the global budget of credential checks on a ticker the test moves: the checks inside the budget
  * are not delayed, those beyond it get the delay, the window is counted by the difference of the ticker (also when it is
  * negative or wraps around), a success gives its count back, and concurrent checks cannot overshoot the budget. There is no
  * client and nothing is ever refused.

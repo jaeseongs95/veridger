@@ -3,19 +3,25 @@
 package org.veridger.application.admin;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.LinkRepository;
+import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.VersionedCode;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
+import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.model.CodeAttributes;
 import org.veridger.domain.model.CommonCode;
+import org.veridger.domain.rule.CodeAttributeSlot;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
@@ -24,12 +30,13 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Tokens;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The extensible code lists. A code is added or updated (names, descriptions, order, state); it is never deleted
+ * The extensible code lists. A code is added or updated (names, descriptions, order, state, attributes); it is never deleted
  * or renamed, because rows keep pointing at it, and there is no method that could. A change bumps the code
  * revision in the same transaction so other processes notice; setting a code to what it already is changes
  * nothing and does not bump. A code is created in one place only (read first; the insert at the same moment as another call
@@ -46,15 +53,31 @@ public class CommonCodeService {
     /**
      * A code to set; the English texts fall back to the Korean ones, the state to ACTIVE. The direction ({@code GIVEN} or
      * {@code CANONICAL}, see {@link CodeDirection}) is only for a code of the group RELATION_KIND; without one a new code is
-     * CANONICAL and an existing code keeps its direction.
+     * CANONICAL and an existing code keeps its direction. {@code attributes} are the values of {@code atrb01} ..
+     * {@code atrb10} in slot order (fewer than ten leave the rest out): {@code null} keeps the slot of an existing code, a blank
+     * value clears it; without the list every slot is kept. The slots that the group declares are checked by their format.
      */
     public record CodeCommand(String group, String code, String nameKo, String nameEn, String descriptionKo,
-            String descriptionEn, Integer sortOrder, String state, String direction) {
+            String descriptionEn, Integer sortOrder, String state, String direction, List<String> attributes) {
+
+        public CodeCommand {
+            if (attributes != null && attributes.size() > CodeAttributeSlot.SLOTS) {
+                throw ValidationException.invalid("attributes", ValidationReason.MUST_HOLD_ITEMS, "0",
+                        Integer.toString(CodeAttributeSlot.SLOTS));
+            }
+            attributes = attributes == null ? null : java.util.Collections.unmodifiableList(new java.util.ArrayList<>(attributes));
+        }
+
+        /** A command that does not name attributes. */
+        public CodeCommand(String group, String code, String nameKo, String nameEn, String descriptionKo,
+                String descriptionEn, Integer sortOrder, String state, String direction) {
+            this(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, direction, null);
+        }
 
         /** A command that does not name a direction. */
         public CodeCommand(String group, String code, String nameKo, String nameEn, String descriptionKo,
                 String descriptionEn, Integer sortOrder, String state) {
-            this(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, null);
+            this(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, null, null);
         }
     }
 
@@ -66,13 +89,21 @@ public class CommonCodeService {
     private final CodeRevisionRepository revision;
     private final OwnerAuditWriter audit;
     private final LinkRepository links;
+    private final ProjectAttrRepository projectAttrs;
 
     public CommonCodeService(CommonCodeRepository codes, CodeRevisionRepository revision, OwnerAuditWriter audit,
             LinkRepository links) {
+        this(codes, revision, audit, links, null);
+    }
+
+    @Autowired
+    public CommonCodeService(CommonCodeRepository codes, CodeRevisionRepository revision, OwnerAuditWriter audit,
+            LinkRepository links, ProjectAttrRepository projectAttrs) {
         this.codes = codes;
         this.revision = revision;
         this.audit = audit;
         this.links = links;
+        this.projectAttrs = projectAttrs;
     }
 
     /**
@@ -87,7 +118,7 @@ public class CommonCodeService {
      *         another action created the code at the same moment
      */
     public CodeResult set(CodeCommand command, OwnerIdentity actor) {
-        return set(command, true, actor);
+        return set(command, true, true, actor);
     }
 
     /**
@@ -95,6 +126,15 @@ public class CommonCodeService {
      * inside the transaction before reactivating an {@code INACTIVE} code to {@code ACTIVE}.
      */
     public CodeResult set(CodeCommand command, boolean confirmReactivation, OwnerIdentity actor) {
+        return set(command, confirmReactivation, true, actor);
+    }
+
+    /**
+     * Same as {@link #set(CodeCommand, boolean, OwnerIdentity)}, also requiring explicit confirmation ({@code confirmImpact})
+     * inside the transaction whenever a declared operational attribute slot of an existing code is changed.
+     */
+    public CodeResult set(CodeCommand command, boolean confirmReactivation, boolean confirmImpact,
+            OwnerIdentity actor) {
         CodeGroup group = Tokens.parse("group", command.group(), CodeGroup.values());
         CodeValue code = CodeValue.of(command.code());
         CodeState state = stateOf(command);
@@ -104,7 +144,7 @@ public class CommonCodeService {
                             && state == CodeState.ACTIVE) {
                         throw ValidationException.invalid("confirm_reactivation", ValidationReason.REQUIRED);
                     }
-                    return change(existing, command, state, actor);
+                    return change(existing, command, state, confirmImpact, actor);
                 })
                 .orElseGet(() -> create(command, group, code, state, actor));
     }
@@ -158,9 +198,16 @@ public class CommonCodeService {
      */
     private CodeResult create(CodeCommand command, CodeGroup group, CodeValue code, CodeState state,
             OwnerIdentity actor) {
+        if (group.closed()) {
+            throw ValidationException.invalid("code", ValidationReason.CLOSED_CODE_GROUP, group.name());
+        }
+        if (group == CodeGroup.RELATION_KIND && "issue_rule".equals(code.value())) {
+            throw ValidationException.invalid("code", ValidationReason.RESERVED_LINK_TOKEN, "issue_rule");
+        }
         int sort = command.sortOrder() != null ? command.sortOrder() : DEFAULT_SORT_ORDER;
         CommonCode created = new CommonCode(group, code, command.nameKo(), command.nameEn(), command.descriptionKo(),
-                command.descriptionEn(), sort, state, directionOf(command, CodeDirection.CANONICAL), AuthorId.OWNER);
+                command.descriptionEn(), sort, state, directionOf(command, CodeDirection.CANONICAL), AuthorId.OWNER,
+                attributesOf(command, CodeAttributes.NONE).checkedFor(group));
         try {
             codes.insert(created);
         } catch (DuplicateKeyException duplicate) {
@@ -168,22 +215,39 @@ public class CommonCodeService {
                     List.of("common code " + group.name() + "/" + code.value()), duplicate);
         }
         revision.bump();
-        audit.record(actor, OwnerAction.CODE_SET, group.name() + "/" + code.value(), "added state=" + state.name());
+        audit.record(actor, OwnerAction.CODE_SET, group.name() + "/" + code.value(),
+                "added state=" + state.name() + attributeDetail(created.attributes().changedFrom(CodeAttributes.NONE)));
         return new CodeResult(created, revision.current());
     }
 
     /** Changes the code that exists, if that changes anything, by an update that is conditional on the version read. */
-    private CodeResult change(VersionedCode row, CodeCommand command, CodeState state, OwnerIdentity actor) {
+    private CodeResult change(VersionedCode row, CodeCommand command, CodeState state, boolean confirmImpact,
+            OwnerIdentity actor) {
         CommonCode current = row.code();
+        if (current.group().closed() && state != CodeState.ACTIVE) {
+            throw ValidationException.invalid("state", ValidationReason.CLOSED_CODE_GROUP, current.group().name());
+        }
         int sort = command.sortOrder() != null ? command.sortOrder() : current.sortOrder();
         CommonCode wanted = new CommonCode(current.group(), current.code(), command.nameKo(), command.nameEn(),
                 command.descriptionKo(), command.descriptionEn(), sort, state,
-                directionOf(command, current.direction()), current.createdBy());
+                directionOf(command, current.direction()), current.createdBy(),
+                checkedAttributes(command, current));
         if (Objects.equals(wanted, current)) {
             // the code is what the owner asked for already: nothing to write, no revision, no audit row
             return new CodeResult(wanted, revision.current());
         }
         requireDirectionNotInUse(current, wanted);
+        boolean operationalChanged = operationalAttributeChanged(current, wanted);
+        long affected = 0L;
+        if (operationalChanged) {
+            affected = affectedProjects(current.group(), current.code());
+            if (!confirmImpact) {
+                throw new ValidationException(ValidationCode.VALIDATION_FAILED, List.of("confirm_impact"),
+                        List.of(new ValidationIssue("confirm_impact", ValidationReason.REQUIRED,
+                                List.of(Long.toString(affected)), List.of())),
+                        Map.of("affectedProjects", List.of(Long.toString(affected))));
+            }
+        }
         String subject = current.group().name() + "/" + current.code().value();
         if (!codes.update(wanted, row.version())) {
             // another action changed the code after it was read: not overwritten, the owner decides again
@@ -193,8 +257,55 @@ public class CommonCodeService {
                     List.of("common_code", subject, Long.toString(row.version()), Long.toString(now)));
         }
         revision.bump();
-        audit.record(actor, OwnerAction.CODE_SET, subject, "changed state=" + state.name());
+        String impactDetail = operationalChanged ? " affected_projects=" + affected : "";
+        audit.record(actor, OwnerAction.CODE_SET, subject,
+                "changed state=" + state.name() + attributeDetail(wanted.attributes().changedFrom(current.attributes()))
+                        + impactDetail);
         return new CodeResult(wanted, revision.current());
+    }
+
+    private static boolean operationalAttributeChanged(CommonCode current, CommonCode wanted) {
+        for (CodeAttributeSlot slot : current.group().attributeSlots()) {
+            if (!Objects.equals(current.attributes().get(slot.slot()), wanted.attributes().get(slot.slot()))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private long affectedProjects(CodeGroup group, CodeValue code) {
+        return projectAttrs == null ? 0L : projectAttrs.countProjectsUsingCode(group, code);
+    }
+
+    /**
+     * The attributes of the command over {@code current}: a slot the command leaves out or gives as {@code null} keeps its value.
+     */
+    private static CodeAttributes attributesOf(CodeCommand command, CodeAttributes current) {
+        if (command.attributes() == null) {
+            return current;
+        }
+        CodeAttributes next = current;
+        for (int i = 0; i < command.attributes().size(); i++) {
+            String value = command.attributes().get(i);
+            if (value != null) {
+                next = next.with(i + 1, value);
+            }
+        }
+        return next;
+    }
+
+    /**
+     * The attributes that a change stores: when the command changes any, the slots that the group declares are checked; a code
+     * whose attributes stay is never checked again (a slot declared later never breaks a change of the names).
+     */
+    private static CodeAttributes checkedAttributes(CodeCommand command, CommonCode current) {
+        CodeAttributes next = attributesOf(command, current.attributes());
+        return Objects.equals(next, current.attributes()) ? next : next.checkedFor(current.group());
+    }
+
+    /** The slots that changed, for the audit row: empty when none did. */
+    private static String attributeDetail(List<String> changed) {
+        return changed.isEmpty() ? "" : " attributes=" + String.join(",", changed);
     }
 
     /** A code is never deleted: one that was there a moment ago and is gone is a broken database, not a business case. */

@@ -119,7 +119,7 @@ public final class LegacyFixtures {
 
     /**
      * Adds the task {@code OLD-T-UNKNOWN} that has no history and empty {@code purpose} and {@code success_condition}
-     * (MIG-023; the 1.x columns allowed {@code ''}, the import stores NULL, REH3-IMP-01).
+     * (MIG-023; the 1.x columns allowed {@code ''}, the import stores NULL).
      */
     public static LegacyLedger withEmptyPurpose(LegacyLedger ledger) {
         return ledger.insert("task", "id", "OLD-T-UNKNOWN", "project_id", "old", "title", "No history", "purpose", "",
@@ -240,7 +240,7 @@ public final class LegacyFixtures {
     public static final String REAL_CI_REF_533 = "https://ci.example/" + "r".repeat(533 - "https://ci.example/".length());
 
     /**
-     * Adds what the third rehearsal found in the 1.x ledger (REH3-IMP-01): the project {@code ags}; tasks whose ids have lower-case
+     * Adds what the third rehearsal found in the 1.x ledger: the project {@code ags}; tasks whose ids have lower-case
      * letters and the characters {@code # / . : _ -}, one of 120 characters; two tasks with {@code ''} in {@code purpose} and
      * {@code success_condition}; a defect with {@code ''} in {@code behavior}; a condition with a code of 79 characters and a
      * condition whose id is lower case and whose text is {@code ''}; a fix with a CI reference of 533 characters; and

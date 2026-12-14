@@ -18,6 +18,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -27,12 +28,13 @@ import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.InstallerSandbox;
 
 /**
- * R9-D0095 (e): {@code deploy/install.cmd --java <path-to-java.exe>}, a Java other than the first one of the PATH, which the
+ * (e): {@code deploy/install.cmd --java <path-to-java.exe>}, a Java other than the first one of the PATH, which the
  * installer runs and with which it registers the services. The lines of the script that handle the option are cut out of the real
  * file and run by cmd.exe in a harness that stops right after them (nothing of the installation runs: no jar, no service, no
  * download), so the test needs the cmd.exe of Windows and is skipped elsewhere; the order of the steps is read as text everywhere.
  * The root of the repository is passed in by the Gradle test task of this module.
  */
+@Tag("script")
 class InstallCmdJavaOptionTest {
 
     private static final String OPTION_START = "set \"JAVA_ARG=\"";
@@ -93,8 +95,7 @@ class InstallCmdJavaOptionTest {
     }
 
     private static void requireWindows(Path tmp) {
-        var views = tmp.getFileSystem().supportedFileAttributeViews();
-        Assumptions.assumeTrue(views.contains("acl") && !views.contains("posix"), "needs the cmd.exe of Windows");
+        Assumptions.assumeTrue(org.veridger.testing.HostShells.hasCmdAndPowerShell(), "needs the cmd.exe of Windows");
         Assumptions.assumeTrue(tmp.toString().matches("[A-Za-z]:[\\\\/][A-Za-z0-9._+ -]+(?:[\\\\/][A-Za-z0-9._+ -]+)*[\\\\/]?"),
                 "the temporary directory has a character that the installer refuses, so a path below it is no valid example");
     }
@@ -130,7 +131,7 @@ class InstallCmdJavaOptionTest {
         script.add("echo JAVA_ARG=[%JAVA_ARG%] NEXT=[%~1]");
         script.add("exit /b 0");
         script.addAll(routine(code, ROUTINE));
-        // the form and the file are what these cases are about; which accounts may change the file has the cases I0298-05
+        // the form and the file are what these cases are about; which accounts may change the file has the cases
         script.add(TRUST);
         script.add("exit /b 0");
         return cmd(tmp, script, Map.of("VI_TEST_JAVA", value), commandLine);
@@ -148,7 +149,7 @@ class InstallCmdJavaOptionTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("validPaths")
-    @DisplayName("R9-D0095 e / D0095E-06: an existing java.exe is taken (a path with parentheses or letters outside ASCII too), written with / for the installer, and the options after it keep their place")
+    @DisplayName("an existing java.exe is taken (a path with parentheses or letters outside ASCII too), written with / for the installer, and the options after it keep their place")
     void anExistingJavaIsTaken(String name, String[] directories, @TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path java = file(tmp, directories);
@@ -164,13 +165,13 @@ class InstallCmdJavaOptionTest {
                 Arguments.of("a space in a name", new String[] { "jdk 25", "bin", "java.exe" }),
                 Arguments.of("a hyphen and a dot", new String[] { "jdk-25.0.2", "bin", "java.exe" }),
                 Arguments.of("a name with + and _", new String[] { "jdk_25+36", "bin", "java.exe" }),
-                Arguments.of("D0095E-06 parentheses (Program Files (x86))", new String[] { "Program Files (x86)", "jdk", "bin", "java.exe" }),
-                Arguments.of("D0095E-06 letters outside ASCII (a folder of Korean letters)", new String[] { "\ud55c\uae00 \ud3f4\ub354", "jdk", "bin", "java.exe" }),
-                Arguments.of("D0095E-06 accents and parentheses together", new String[] { "caf\u00e9 (2)", "j\u00fcrgen", "bin", "java.exe" }));
+                Arguments.of("parentheses (Program Files (x86))", new String[] { "Program Files (x86)", "jdk", "bin", "java.exe" }),
+                Arguments.of("letters outside ASCII (a folder of Korean letters)", new String[] { "\ud55c\uae00 \ud3f4\ub354", "jdk", "bin", "java.exe" }),
+                Arguments.of("accents and parentheses together", new String[] { "caf\u00e9 (2)", "j\u00fcrgen", "bin", "java.exe" }));
     }
 
     @Test
-    @DisplayName("D0095E-10 the name java.exe is taken in any case, and a path in forward slashes is as good as one in backslashes")
+    @DisplayName("the name java.exe is taken in any case, and a path in forward slashes is as good as one in backslashes")
     void theCaseOfTheNameAndTheKindOfSlashDoNotMatter(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path java = file(tmp, "jdk", "bin", "java.exe");
@@ -184,7 +185,7 @@ class InstallCmdJavaOptionTest {
     }
 
     @Test
-    @DisplayName("D0095E-11 without --java nothing changes: JAVA_ARG is empty and the first argument is still the first argument")
+    @DisplayName("without --java nothing changes: JAVA_ARG is empty and the first argument is still the first argument")
     void withoutTheOptionTheArgumentsAreUntouched(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
 
@@ -196,7 +197,7 @@ class InstallCmdJavaOptionTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("missingValues")
-    @DisplayName("D0095E-12 --java without a path (nothing after it, or an empty text) is refused with exit 1 and says so")
+    @DisplayName("--java without a path (nothing after it, or an empty text) is refused with exit 1 and says so")
     void aMissingPathIsRefused(String name, String commandLine, @TempDir Path tmp) throws Exception {
         requireWindows(tmp);
 
@@ -213,7 +214,7 @@ class InstallCmdJavaOptionTest {
     /** A path that is no existing java.exe file: the answer is that it is not an existing file. */
     @ParameterizedTest(name = "{0}")
     @MethodSource("missingFiles")
-    @DisplayName("D0095E-13 a java.exe that does not exist, and a directory with that name, are refused with exit 1 and the message about the file")
+    @DisplayName("a java.exe that does not exist, and a directory with that name, are refused with exit 1 and the message about the file")
     void aPathThatIsNoFileIsRefused(String name, boolean directory, @TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path java = tmp.resolve("nojdk").resolve("bin").resolve("java.exe");
@@ -238,7 +239,7 @@ class InstallCmdJavaOptionTest {
      */
     @ParameterizedTest(name = "{0}")
     @MethodSource("refusedForms")
-    @DisplayName("R9-D0095 e / D0095E-07: a path with an apostrophe, ! ; = , & ^ %, a dot segment, another file name, a relative path or a share is refused by its form with exit 1, and a hidden command is not run")
+    @DisplayName("a path with an apostrophe, ! ; = , & ^ %, a dot segment, another file name, a relative path or a share is refused by its form with exit 1, and a hidden command is not run")
     void aRefusedFormIsRefused(String name, String[] names, @TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         String given;
@@ -274,7 +275,7 @@ class InstallCmdJavaOptionTest {
                 Arguments.of("a share", new String[0]));
     }
 
-    // ---- cmd.exe: the answers of the installer defaults (D0095E-08) ----
+    // ---- cmd.exe: the answers of the installer defaults ----
 
     /** A copy of cmd.exe named java.exe, in the directory of the names. {@code ask} runs it with the options of the test. */
     private static Path fakeJava(Path tmp, String... names) throws IOException {
@@ -316,7 +317,7 @@ class InstallCmdJavaOptionTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("askJavas")
-    @DisplayName("D0095E-08 the routine that asks the installer defaults runs a java whose path has parentheses or letters outside ASCII, takes its answer from a file in the folder of the copies of the release files (a path with parentheses too), and leaves no file behind")
+    @DisplayName("the routine that asks the installer defaults runs a java whose path has parentheses or letters outside ASCII, takes its answer from a file in the folder of the copies of the release files (a path with parentheses too), and leaves no file behind")
     void theAnswerComesThroughAFile(String name, String[] names, @TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path java = fakeJava(tmp, names);
@@ -329,7 +330,7 @@ class InstallCmdJavaOptionTest {
     }
 
     @Test
-    @DisplayName("D0095E-08 a java that fails, and an answer with a character that the value does not have, stop the installer with exit 1 and a message (and leave no file behind)")
+    @DisplayName("a java that fails, and an answer with a character that the value does not have, stop the installer with exit 1 and a message (and leave no file behind)")
     void aFailureAndABadAnswerStopTheInstaller(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path java = fakeJava(tmp, "Program Files (x86)", "jdk", "bin", "java.exe");
@@ -349,7 +350,7 @@ class InstallCmdJavaOptionTest {
     // ---- the java of an installation that runs with administrator rights ----
 
     @Test
-    @DisplayName("I0298-03 install.cmd checks the form of --java and then the accounts that may change it before it looks for --download or --stdin, never searches the PATH for a java, stops without --java before any jar runs, and runs the java of the option for every step")
+    @DisplayName("install.cmd checks the form of --java and then the accounts that may change it before it looks for --download or --stdin, never searches the PATH for a java, stops without --java before any jar runs, and runs the java of the option for every step")
     void theJavaIsTheOptionAndNeverOneOfThePath() throws IOException {
         List<String> code = code();
         int form = index(code, "call :check_java_arg");
@@ -401,7 +402,7 @@ class InstallCmdJavaOptionTest {
     }
 
     @Test
-    @DisplayName("I0298-04 JAVA is the path of the option even when another java.exe is first on the PATH; without the option the script stops with exit 1 and names --java, whatever java.exe the PATH holds, and a JAVA of the environment is never taken")
+    @DisplayName("JAVA is the path of the option even when another java.exe is first on the PATH; without the option the script stops with exit 1 and names --java, whatever java.exe the PATH holds, and a JAVA of the environment is never taken")
     void withoutTheOptionNoJavaIsTakenFromThePath(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path onPath = file(tmp, "path dir", "java.exe");
@@ -476,7 +477,7 @@ class InstallCmdJavaOptionTest {
     }
 
     @Test
-    @DisplayName("I0298-05 a java.exe is accepted only when no account other than SYSTEM, Administrators and TrustedInstaller owns or may change it, its folder, the folder above it or replace a folder further up, and none of them is a link or junction: a file of Windows passes, a file of the user (Modify, owner) and a file reached through a junction are refused with exit 1 and a message that names no path")
+    @DisplayName("a java.exe is accepted only when no account other than SYSTEM, Administrators and TrustedInstaller owns or may change it, its folder, the folder above it or replace a folder further up, and none of them is a link or junction: a file of Windows passes, a file of the user (Modify, owner) and a file reached through a junction are refused with exit 1 and a message that names no path")
     void onlyAFileThatOnlyAdministratorsCanChangeIsTaken(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         String system = Path.of(System.getenv("SystemRoot"), "System32", "cmd.exe").toString();

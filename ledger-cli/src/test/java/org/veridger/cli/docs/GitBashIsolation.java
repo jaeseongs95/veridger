@@ -14,7 +14,7 @@ import java.util.stream.Collectors;
 import org.veridger.testing.ChildEnvironment;
 
 /**
- * The environment in which a run of the hook installer finds no Git Bash of this machine (I-0136). Claude Code ignores a
+ * The environment in which a run of the hook installer finds no Git Bash of this machine. Claude Code ignores a
  * {@code CLAUDE_CODE_GIT_BASH_PATH} that names no {@code bash.exe}, and the installer does the same and looks for Git Bash itself: in
  * the folder of the {@code git.exe} on the PATH and in the usual folders under {@code ProgramFiles} (a 64-bit child takes it from
  * {@code ProgramW6432}), {@code ProgramFiles(x86)} and {@code LOCALAPPDATA\Programs}. A test that needs "no Git Bash" cannot name a missing file any more: it takes these places away.

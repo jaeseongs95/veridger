@@ -4,9 +4,11 @@ package org.veridger.application.read;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.value.ProjectId;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -47,18 +49,23 @@ public class GetWithDetailsService {
      *         more than {@link #MAX_DETAIL_IDS} ids are given, before anything is read
      */
     public Detailed get(List<String> ids, Boolean includeDetails) {
+        return get(ids, includeDetails, null);
+    }
+
+    public Detailed get(List<String> ids, Boolean includeDetails, Set<ProjectId> allowedProjects) {
         boolean withDetails = Boolean.TRUE.equals(includeDetails);
         if (withDetails && ids != null && ids.size() > MAX_DETAIL_IDS) {
             throw ValidationException.invalid("ids", ValidationReason.MUST_HOLD_ITEMS, "1",
                     Integer.toString(MAX_DETAIL_IDS));
         }
-        GetService.Result result = get.get(ids);
+        GetService.Result result = get.get(ids, allowedProjects);
         if (!withDetails) {
             return new Detailed(result, null, null);
         }
         List<AdrReadService.AdrDetail> adrDetails = result.items().stream()
-                .filter(item -> Objects.equals(HistoryEntity.ADR.token(), item.entity())).map(item -> adrs.detail(item.id()))
+                .filter(item -> Objects.equals(HistoryEntity.ADR.token(), item.entity()))
+                .map(item -> adrs.detail(item.id(), allowedProjects))
                 .toList();
-        return new Detailed(result, detail.details(result.items()), adrDetails);
+        return new Detailed(result, detail.details(result.items(), allowedProjects), adrDetails);
     }
 }

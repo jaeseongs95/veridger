@@ -22,7 +22,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
  * CLI-012: no command prints or logs a secret. The database password and the bearer token are in the secret store, the password
- * inside a JDBC URL is a setting of the operator's file (I0131-01, I0131-09: a secret is never an option of the command line, so
+ * inside a JDBC URL is a setting of the operator's file (a secret is never an option of the command line, so
  * none of the three is an option any more), the commands run in the ways that print the most (refusals, the debug
  * log of Spring Boot), and the captured standard streams, the logs and what the commands printed are searched for them.
  */

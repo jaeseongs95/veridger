@@ -158,7 +158,7 @@ class CorrectTest {
     }
 
     @Test
-    @DisplayName("REM-002 (D-0051): correcting a cross-project link, relation, criterion link, merge or chained correction requires grants on both projects")
+    @DisplayName("REM-002: correcting a cross-project link, relation, criterion link, merge or chained correction requires grants on both projects")
     void rem002_crossProjectEndpointsRequireBothGrants(Scenario s) {
         String p2 = s.otherProject();
         String p1Only = s.actorWith("issue", "spec", "task");

@@ -6,12 +6,19 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
 import org.veridger.application.admin.MilestoneService.ItemForm;
 import org.veridger.application.admin.MilestoneService.Readiness;
+import org.veridger.application.tests.TestStandings;
+import org.veridger.application.workrule.WorkRuleReadService;
+import org.veridger.database.repository.TestPlanRepository;
+import org.veridger.database.repository.TestRunRepository;
+import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneStatus;
@@ -30,13 +37,42 @@ public class MilestoneScreens {
             HistoryEntity.SPEC, HistoryEntity.ISSUE, HistoryEntity.TASK, HistoryEntity.CRITERION);
 
     private static final int PAGE_SIZE = 25;
+    private static final int UNMET_PREVIEW_LIMIT = 10;
+
+    /** One unmet test case shown in the milestone workspace test summary card. */
+    public record UnmetCaseView(String caseId, String key, String displayName, String standing) {
+    }
+
+    /** Test summary for a milestone workspace, bounded to O(1) summary row plus up to 10 unmet preview rows. */
+    public record MilestoneTestsView(boolean enabled, boolean gateEnabled, boolean hasPlan, String headRevId,
+            int members, int met, int failed, int notRun, int waived, int unmet, int heldCount,
+            List<UnmetCaseView> unmetPreview, boolean hasMoreUnmet) {
+    }
 
     private final ChoiceLists choices;
     private final MilestoneService milestones;
+    private final ProjectAttributeService attributes;
+    private final TestPlanRepository testPlans;
+    private final TestRunRepository testRuns;
+    private final TestStandings testStandings;
+    private final WorkRuleReadService workRules;
 
-    public MilestoneScreens(ChoiceLists choices, MilestoneService milestones) {
+    public MilestoneScreens(ChoiceLists choices, MilestoneService milestones, ProjectAttributeService attributes,
+            TestPlanRepository testPlans, TestRunRepository testRuns, TestStandings testStandings) {
+        this(choices, milestones, attributes, testPlans, testRuns, testStandings, null);
+    }
+
+    @Autowired
+    public MilestoneScreens(ChoiceLists choices, MilestoneService milestones, ProjectAttributeService attributes,
+            TestPlanRepository testPlans, TestRunRepository testRuns, TestStandings testStandings,
+            WorkRuleReadService workRules) {
         this.choices = choices;
         this.milestones = milestones;
+        this.attributes = attributes;
+        this.testPlans = testPlans;
+        this.testRuns = testRuns;
+        this.testStandings = testStandings;
+        this.workRules = workRules;
     }
 
     @Transactional(readOnly = true)
@@ -148,6 +184,8 @@ public class MilestoneScreens {
         model.put("projectName", choices.projectName(project));
         model.put("workspace", result);
         model.put("readiness", summary);
+        model.put("milestoneTests", milestoneTests(project, milestoneId));
+        model.put("beforeReleaseRules", workRules == null ? List.of() : workRules.beforeReleaseChecklist(project));
         model.put("kind", kind.token());
         model.put("kinds", KINDS);
         model.put("after", after);
@@ -184,6 +222,33 @@ public class MilestoneScreens {
             return "ALL";
         }
         return Tokens.parseName("status", upper, MilestoneStatus.values()).name();
+    }
+
+    private MilestoneTestsView milestoneTests(String project, String milestoneId) {
+        ProjectAttributes attrs = attributes.of(project);
+        if (attrs == null || !attrs.testsEnabled()) {
+            return new MilestoneTestsView(false, false, false, null, 0, 0, 0, 0, 0, 0, 0, List.of(), false);
+        }
+        Optional<TestPlanRepository.Head> head = testPlans.head(project, milestoneId);
+        int heldCount = testPlans.pendingHeldCount(project, milestoneId);
+        String headRevId = head.isPresent() ? head.orElseThrow().headRevId() : null;
+        if (headRevId == null) {
+            return new MilestoneTestsView(true, attrs.testGate(), false, null, 0, 0, 0, 0, 0, 0, heldCount, List.of(),
+                    false);
+        }
+        Optional<TestRunRepository.Summary> summary = testRuns.summary(project, milestoneId);
+        int members = summary.map(TestRunRepository.Summary::members).orElse(0);
+        int met = summary.map(TestRunRepository.Summary::pass).orElse(0);
+        int failed = summary.map(TestRunRepository.Summary::fail).orElse(0);
+        int notRun = summary.map(TestRunRepository.Summary::notRun).orElse(0);
+        int waived = summary.map(TestRunRepository.Summary::waived).orElse(0);
+        int unmet = Math.max(0, members - met - waived);
+        List<TestStandings.UnmetCase> found = testStandings.unmetPreview(project, milestoneId, UNMET_PREVIEW_LIMIT + 1);
+        boolean more = found.size() > UNMET_PREVIEW_LIMIT;
+        List<UnmetCaseView> preview = (more ? found.subList(0, UNMET_PREVIEW_LIMIT) : found).stream()
+                .map(c -> new UnmetCaseView(c.caseId(), c.key(), c.displayName(), c.standing().name())).toList();
+        return new MilestoneTestsView(true, attrs.testGate(), true, headRevId, members, met, failed, notRun, waived,
+                unmet, heldCount, preview, more);
     }
 
     private static Readiness findReadiness(List<Readiness> entries, String milestoneId) {

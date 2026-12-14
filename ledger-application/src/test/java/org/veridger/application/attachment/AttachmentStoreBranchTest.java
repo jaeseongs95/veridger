@@ -130,6 +130,15 @@ class AttachmentStoreBranchTest {
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_BUSY));
 
+        // openExistingReadWrite throwing NoSuchFileException -> ARTIFACT_CORRUPTED with NoSuchFileException cause preserved
+        StorageKey missingKey = fixture.storageKeys().next();
+        when(mockFiles.openExistingReadWrite(fixture.fileOf(missingKey))).thenThrow(new NoSuchFileException("reaped"));
+        assertThatThrownBy(() -> mockedStore.append(missingKey, fixture.keyId(), 10L, 1L, chunk, chunkSha))
+                .isInstanceOfSatisfying(InfrastructureException.class, e -> {
+                    assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_CORRUPTED);
+                    assertThat(e.getCause()).isInstanceOf(NoSuchFileException.class);
+                });
+
         // IOException from openReadWrite on append -> ARTIFACT_STORAGE_IO_ERROR
         when(mockFiles.openReadWrite(any())).thenThrow(new IOException("disk write error"));
         assertThatThrownBy(() -> mockedStore.append(key, fixture.keyId(), 0L, 0L, chunk, chunkSha))
@@ -392,8 +401,18 @@ class AttachmentStoreBranchTest {
 
         doThrow(new UserPrincipalNotFoundException("nobody")).when(lookup).lookupPrincipalByName(anyString());
         assertThatThrownBy(() -> pf.attributesFor(aclPath, false))
-                .isInstanceOfSatisfying(InfrastructureException.class,
-                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
+                .isInstanceOfSatisfying(InfrastructureException.class, e -> {
+                    assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE);
+                    assertThat(e.getCause()).isInstanceOf(UserPrincipalNotFoundException.class);
+                });
+
+        // requireDirectory on missing path preserves NoSuchFileException cause
+        Path missingDir = temp.resolve("does-not-exist-dir");
+        assertThatThrownBy(() -> pf.requireDirectory(missingDir))
+                .isInstanceOfSatisfying(InfrastructureException.class, e -> {
+                    assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE);
+                    assertThat(e.getCause()).isInstanceOf(NoSuchFileException.class);
+                });
 
         doThrow(new IOException("lookup io error")).when(lookup).lookupPrincipalByName(anyString());
         assertThatThrownBy(() -> pf.attributesFor(aclPath, false))
@@ -407,8 +426,10 @@ class AttachmentStoreBranchTest {
                     .doThrow(new UserPrincipalNotFoundException("service"))
                     .when(lookup).lookupPrincipalByName(anyString());
             assertThatThrownBy(() -> pf.attributesFor(aclPath, true))
-                    .isInstanceOfSatisfying(InfrastructureException.class,
-                            e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
+                    .isInstanceOfSatisfying(InfrastructureException.class, e -> {
+                        assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE);
+                        assertThat(e.getCause()).isInstanceOf(UserPrincipalNotFoundException.class);
+                    });
 
             doReturn(processPrincipal)
                     .doThrow(new IOException("service lookup error"))

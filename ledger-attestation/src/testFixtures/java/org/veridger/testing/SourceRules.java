@@ -23,8 +23,11 @@ public final class SourceRules {
     private static final Pattern UTILITY_NAME = Pattern.compile(".*(Util|Utils|Helper|Manager)\\.java");
 
     private static final List<String> OS_TOKENS = List.of("os.name", "os.arch", "separatorChar", "File.separator",
-            "pathSeparator", "EnabledOnOs", "DisabledOnOs", "EnabledIf(\"os", "condition.OS", "SystemUtils.IS_OS",
-            "/proc/");
+            "EnabledOnOs", "DisabledOnOs", "EnabledIf(\"os", "condition.OS", "SystemUtils.IS_OS", "/proc/");
+    private static final Pattern OS_HELPER_CALL = Pattern
+            .compile("\\b(?:isWindows|isLinux|isMac|isMacOs|isPosix|isUnix|windowsPaths)\\s*\\(");
+    private static final Pattern PATH_SEPARATOR_SNIFF = Pattern.compile(
+            "(?:pathSeparator(?:Char)?\\s*(?:==|!=|\\.equals)|[\"';:]\\s*(?:==|!=|\\.equals\\s*\\()\\s*(?:java\\.io\\.)?File\\.pathSeparator)");
 
     private SourceRules() {
     }
@@ -81,12 +84,23 @@ public final class SourceRules {
     public static List<String> operatingSystemDetection(Path... roots) {
         List<String> problems = new ArrayList<>();
         for (Path root : roots) {
+            if (!Files.exists(root)) {
+                continue;
+            }
             for (Path file : javaFiles(root)) {
                 String text = read(file);
                 for (String token : OS_TOKENS) {
                     if (text.contains(token)) {
                         problems.add(file + ": operating system detection '" + token + "'");
                     }
+                }
+                var helper = OS_HELPER_CALL.matcher(text);
+                if (helper.find()) {
+                    problems.add(file + ": OS-named helper '" + helper.group().strip() + "'");
+                }
+                var pathSep = PATH_SEPARATOR_SNIFF.matcher(text);
+                if (pathSep.find()) {
+                    problems.add(file + ": pathSeparator OS sniffing '" + pathSep.group().strip() + "'");
                 }
             }
         }

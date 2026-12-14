@@ -53,7 +53,7 @@ import org.veridger.testing.TestOwners;
 
 /**
  * VER: the completion of an issue (RESOLVED) or a task (COMPLETED) in a project that requires verification records needs a
- * passing latest standing record or a waiver reason, the same on every completion path (S-0023): the transition tool, a
+ * passing latest standing record or a waiver reason, the same on every completion path: the transition tool, a
  * deliverable recorded with {@code mark_done}, both inside a batch, and the owner at the admin console.
  */
 @LedgerServiceTest
@@ -62,7 +62,7 @@ class VerificationRuleTest {
     private static final OwnerIdentity PERSON = OwnerIdentity.of("passkey:owner");
     private static final String WAIVER = "The check needs the production printer, which is not reachable from here.";
 
-    /** The completion paths of S-0023 acceptance 2. */
+    /** The completion paths of acceptance 2. */
     enum Path {
         TRANSITION, DELIVERABLE, BATCH_TRANSITION, BATCH_DELIVERABLE, CONSOLE
     }
@@ -713,7 +713,7 @@ class VerificationRuleTest {
         assertThat(repo(s).retraction(record.id()).orElseThrow().historyId()).isEqualTo(correction);
     }
 
-    // ---- domain-neutral examples (S-0023 acceptance 4) ----
+    // ---- domain-neutral examples (acceptance 4) ----
 
     static Stream<Arguments> domains() {
         return Stream.of(

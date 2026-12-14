@@ -78,7 +78,7 @@ class SchemaMigratorBoundaryTest {
     }
 
     @Test
-    @DisplayName("I0177-04: a data check that refuses the file inside its attempt reaches the caller as SCHEMA_DATA_CONFLICT and records no attempt; a data check that fails with a database error is a failed attempt")
+    @DisplayName("a data check that refuses the file inside its attempt reaches the caller as SCHEMA_DATA_CONFLICT and records no attempt; a data check that fails with a database error is a failed attempt")
     void aDataCheckRefusalRecordsNoAttemptAndADataCheckErrorIsAFailedAttempt(@TempDir Path dir) throws IOException {
         writeV1(dir);
         Sha256 digest = Sha256.ofText(V1_SQL);

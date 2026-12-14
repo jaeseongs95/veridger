@@ -29,7 +29,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
- * REH2-MIG-01 and REH2-MIG-06: the order the README prescribes, on the real wiring over the test PostgreSQL. The installer of
+ * the order the README prescribes, on the real wiring over the test PostgreSQL. The installer of
  * 2.0 runs {@code migrate} and {@code setup} (the 14 seed codes are added through the code service, which writes
  * {@code owner_audit} rows {@code CODE_SET}; the driver registration leaves a {@code DRIVER_REGISTERED} row), and then the owner
  * runs {@code import-1x}. The import has to accept what the installer made, and still refuse ledger data, a session key and an
@@ -109,7 +109,7 @@ class ImportAfterSetupTest {
     }
 
     @Test
-    @DisplayName("REH2-MIG-01 what setup leaves (14 seed codes with their CODE_SET rows and a DRIVER_REGISTERED row), then import-1x: exit 0, every table has the rows of the 1.x table, owner_audit has the 14 CODE_SET rows and one IMPORT row, and --verify-only afterwards exits 0 and writes nothing")
+    @DisplayName("what setup leaves (14 seed codes with their CODE_SET rows and a DRIVER_REGISTERED row), then import-1x: exit 0, every table has the rows of the 1.x table, owner_audit has the 14 CODE_SET rows and one IMPORT row, and --verify-only afterwards exits 0 and writes nothing")
     void importsAfterSetup(Tool tool) {
         prepared();
         assertThat(seedSize()).isEqualTo(14);
@@ -144,7 +144,7 @@ class ImportAfterSetupTest {
     }
 
     @Test
-    @DisplayName("REH2-MIG-06 after setup and import a second import is IMPORT_TARGET_NOT_EMPTY (exit 1) naming owner_audit and project; after setup a row of project is IMPORT_TARGET_NOT_EMPTY naming project and not owner_audit; nothing is added either time")
+    @DisplayName("after setup and import a second import is IMPORT_TARGET_NOT_EMPTY (exit 1) naming owner_audit and project; after setup a row of project is IMPORT_TARGET_NOT_EMPTY naming project and not owner_audit; nothing is added either time")
     void stillRefusesDataAndASecondRun(Tool tool, CapturedOutput captured) {
         prepared();
         assertThat(run(tool, new RecordingOutput(), "import-1x").exitCode()).isZero();

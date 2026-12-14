@@ -241,8 +241,8 @@ class BatchTest {
     }
 
     @Test
-    @DisplayName("R6-F1: deferred batch case/history flush resolves positive surrogate IDs, preserves unlink before_data, and replays identically")
-    void r6F1_deferredFlushResolvesIdsAndReplaysIdentically(Scenario s) {
+    @DisplayName("deferred batch case/history flush resolves positive surrogate IDs, preserves unlink before_data, and replays identically")
+    void deferredFlushResolvesIdsAndReplaysIdentically(Scenario s) {
         SaveResult issue = s.newIssue("batch-flush");
         SaveResult spec = s.newSpec("batch-spec");
         String batchId = Scenario.uuid();

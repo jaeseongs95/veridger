@@ -24,7 +24,7 @@ import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.Scenario;
 
 /**
- * OPK-010 (decision D14, D-0012), at the wire: a token that is signed for the operation key A and sent with the key B is
+ * OPK-010 (decision D14), at the wire: a token that is signed for the operation key A and sent with the key B is
  * ATTESTATION_BINDING_MISMATCH on {@code operationKey} and writes nothing; the save with the key A and the same token is
  * written once, and sending it again is the stored answer.
  */

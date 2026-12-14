@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.veridger.application.oauth.OAuthKeyBootstrapService;
@@ -14,6 +15,7 @@ import org.veridger.application.oauth.OAuthKeyStore.JwkKey;
 import org.veridger.application.oauth.OAuthUriPolicy;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthGrantType;
+import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.rule.OAuthResponseType;
 
 /**
@@ -70,17 +72,23 @@ public class OAuthDiscoveryController {
 
     @GetMapping(path = {"/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/**"},
             produces = MediaType.APPLICATION_JSON_VALUE)
-    public ProtectedResourceMetadata protectedResourceMetadata() {
-        return new ProtectedResourceMetadata(
+    public ResponseEntity<ProtectedResourceMetadata> protectedResourceMetadata() {
+        if (policy.effectiveState() == OAuthOperationalState.OFF) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(new ProtectedResourceMetadata(
                 policy.resourceUri(),
                 List.of(policy.issuer()),
                 BEARER_METHODS,
-                OAuthUriPolicy.SUPPORTED_SCOPES);
+                OAuthUriPolicy.SUPPORTED_SCOPES));
     }
 
     @GetMapping(path = "/.well-known/oauth-authorization-server", produces = MediaType.APPLICATION_JSON_VALUE)
-    public AuthorizationServerMetadata authorizationServerMetadata() {
-        return new AuthorizationServerMetadata(
+    public ResponseEntity<AuthorizationServerMetadata> authorizationServerMetadata() {
+        if (policy.effectiveState() == OAuthOperationalState.OFF) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(new AuthorizationServerMetadata(
                 policy.issuer(),
                 policy.authorizationEndpoint(),
                 policy.tokenEndpoint(),
@@ -92,11 +100,15 @@ public class OAuthDiscoveryController {
                 GRANT_TYPES,
                 CLIENT_AUTH_METHODS,
                 CLIENT_AUTH_METHODS,
-                CODE_CHALLENGE_METHODS);
+                CODE_CHALLENGE_METHODS));
     }
 
     @GetMapping(path = "/.well-known/jwks.json", produces = MediaType.APPLICATION_JSON_VALUE)
-    public JwksDocument jwks() {
-        return new JwksDocument(keyStore.toJwks(bootstrap.listVerifyingKeys(policy.tokenPolicy().accessTokenTtl())));
+    public ResponseEntity<JwksDocument> jwks() {
+        if (policy.effectiveState() == OAuthOperationalState.OFF) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(new JwksDocument(
+                keyStore.toJwks(bootstrap.listVerifyingKeys(policy.existingTokenRetentionWindow()))));
     }
 }

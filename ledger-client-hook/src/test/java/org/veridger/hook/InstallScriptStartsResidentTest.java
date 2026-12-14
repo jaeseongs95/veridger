@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -17,10 +16,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.veridger.hookclient.ResidentAddress;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.HostShells;
 import org.veridger.testing.InstallerSandbox;
 
 /**
- * I-0122: the installation and the update start the resident program, which is a server that runs until it is stopped. The two
+ * the installation and the update start the resident program, which is a server that runs until it is stopped. The two
  * installers of {@code deploy/} run for real here, with the built jars, in a home folder of the test (the home folder of the
  * Java processes is a wrapper of the test that puts {@code -Duser.home} in front, {@code HOME}/{@code USERPROFILE}, the data
  * folder and the key folder are the test's own): the real home folder, the real settings of the hosts and the real program
@@ -38,26 +38,27 @@ class InstallScriptStartsResidentTest {
     private static final Path DEPLOY = Path.of(System.getProperty("ledger.deploy.dir"));
 
     @Test
-    @DisplayName("INS-054 (I-0122) the installer (install-hook.cmd on Windows, install-hook.sh elsewhere) leaves the resident program running: stop, then start, then the smoke tests; an update (second run) replaces the program the same way")
+    @DisplayName("INS-054 the installer (install-hook.cmd on Windows, install-hook.sh elsewhere) leaves the resident program running: stop, then start, then the smoke tests; an update (second run) replaces the program the same way")
     void theInstallerLeavesTheResidentProgramRunning(TestWorkspace workspace) throws Exception {
-        FileSystem fs = workspace.root().getFileSystem();
-        boolean windows = fs.supportedFileAttributeViews().contains("acl") && !fs.supportedFileAttributeViews().contains("posix");
+        boolean cmdAndPowerShell = HostShells.hasCmdAndPowerShell();
+        Assumptions.assumeTrue(cmdAndPowerShell || HostShells.hasPosixShell(),
+                "needs either cmd.exe + PowerShell or /bin/sh");
         Path home = Files.createDirectories(workspace.home());
         Path log = workspace.root().resolve("java-calls.log");
         Path jars = HookJar.JAR.getParent();
-        Path wrapper = windows ? windowsWrapper(workspace, log) : posixWrapper(workspace, log);
+        Path wrapper = cmdAndPowerShell ? windowsWrapper(workspace, log) : posixWrapper(workspace, log);
         InstallerSandbox sandbox = InstallerSandbox.in(workspace.root());
-        List<String> command = windows
+        List<String> command = cmdAndPowerShell
                 ? List.of("cmd.exe", "/d", "/c", windowsRunner(workspace, jars, wrapper, sandbox).toString())
                 : List.of("sh", DEPLOY.resolve("install-hook.sh").toString(), "--hosts=codex", "--jars=" + jars,
                         "--java=" + wrapper, "--no-autostart");
-        if (!windows) {
+        if (!cmdAndPowerShell) {
             Assumptions.assumeTrue(runs(List.of("sh", "-c", "command -v python3 >/dev/null 2>&1 && command -v base64 >/dev/null 2>&1")),
                     "needs a POSIX sh with python3 and base64");
         }
 
         assertThat(Residents.running(home)).as("nothing runs before the installation").isEmpty();
-        String first = install(workspace, sandbox, command, windows);
+        String first = install(workspace, sandbox, command, cmdAndPowerShell);
         ResidentAddress installed = Residents.running(home).getFirst();
         assertThat(Residents.running(home)).as("the installation left one resident program running: %s", first).hasSize(1);
         assertThat(Residents.startsOf(home)).as("one start in all: the installer started it, the smoke test found it").isEqualTo(1);
@@ -66,12 +67,12 @@ class InstallScriptStartsResidentTest {
         assertThat(calls.indexOf("start")).as("start comes after stop").isGreaterThan(calls.indexOf("stop"));
         assertThat(calls.indexOf("codex")).as("the smoke test comes after start").isGreaterThan(calls.indexOf("start"));
 
-        String second = install(workspace, sandbox, command, windows);
+        String second = install(workspace, sandbox, command, cmdAndPowerShell);
         List<ResidentAddress> after = Residents.running(home);
         assertThat(after).as("the update left one resident program running: %s", second).hasSize(1);
         assertThat(after.getFirst().pid()).as("a new program: the old one was stopped").isNotEqualTo(installed.pid());
         assertThat(Residents.isLive(installed)).as("the program of the first installation has ended").isFalse();
-        if (windows) {
+        if (cmdAndPowerShell) {
             assertThat(sandbox.calls()).as("--no-autostart asked the schtasks of the test (and only it) for the task, once per run")
                     .containsExactly("/Query /TN \"Veridger Hook Resident\"", "/Query /TN \"Veridger Hook Resident\"");
         }

@@ -47,7 +47,7 @@ class AttestationWireTest {
 
     private static Args argsOf(McpSession session, WriteCase write, Seed seed, String operationKey) {
         Args call = write.call(session, seed);
-        if (!WHOAMI.equals(write.tool())) {
+        if (write.hasOperationKey()) {
             call = call.with("operationKey", operationKey);
         }
         return call;
@@ -59,7 +59,7 @@ class AttestationWireTest {
     }
 
     private static String operationKeyFor(WriteCase write) {
-        return WHOAMI.equals(write.tool()) ? "" : UUID.randomUUID().toString();
+        return write.hasOperationKey() ? UUID.randomUUID().toString() : "";
     }
 
     private static ToolError refused(McpSession session, WriteCase write, Args call, String code, String... mustNotShow) {

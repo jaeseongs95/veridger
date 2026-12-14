@@ -12,6 +12,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
+import org.veridger.application.ci.CiAuthService;
+import org.veridger.application.ci.CiCaller;
+import org.veridger.application.workrule.WorkRuleAckGate;
+import org.veridger.application.workrule.WorkRuleHeadCache;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
@@ -50,11 +54,16 @@ public class WriteGate {
 
     private final McpCallerResolver callerResolver;
     private final GrantStateRepository grants;
+    private final CiAuthService ciAuth;
+    private final WorkRuleAckGate workRuleAckGate;
     private final Clock clock;
 
-    public WriteGate(McpCallerResolver callerResolver, GrantStateRepository grants, Clock clock) {
+    public WriteGate(McpCallerResolver callerResolver, GrantStateRepository grants, CiAuthService ciAuth,
+            WorkRuleAckGate workRuleAckGate, Clock clock) {
         this.callerResolver = callerResolver;
         this.grants = grants;
+        this.ciAuth = ciAuth;
+        this.workRuleAckGate = workRuleAckGate;
         this.clock = clock;
     }
 
@@ -119,7 +128,7 @@ public class WriteGate {
         try {
             return callerResolver.verifyForWrite(actor, ToolCall.current(), operationKey);
         } catch (TrustException unproven) {
-            throw new TrustException(TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN, List.of());
+            throw new TrustException(TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN, List.of(), Map.of(), unproven);
         }
     }
 
@@ -135,8 +144,8 @@ public class WriteGate {
     }
 
     /**
-     * The gate of a call that touches no project (the upload tools of the attachments): caller identity is checked like
-     * for every write, and the author needs at least one live grant.
+     * The gate of a call that touches no project (attachment read status/file lookups): caller identity is checked like
+     * for every call, and the author needs at least one live grant.
      */
     public GateSession openWithAnyGrant(String actor, Channel channel) {
         AuthorId author = callerResolver.verifyForWrite(actor, ToolCall.current(), "");
@@ -144,9 +153,56 @@ public class WriteGate {
         return new GateSession(author, channel);
     }
 
+    /**
+     * The gate of an attachment upload mutation ({@code artifact_begin}, {@code artifact_chunk}, {@code artifact_finish}):
+     * caller identity is verified and the author must hold at least one live write grant (a {@link Scope#READ}-only
+     * session is refused so read-only callers cannot consume staging storage or quota).
+     */
+    public GateSession openWithAnyWriteGrant(String actor, Channel channel) {
+        AuthorId author = callerResolver.verifyForWrite(actor, ToolCall.current(), "");
+        requireAnyLiveWriteGrant(author);
+        return new GateSession(author, channel);
+    }
+
     public List<String> liveProjects(AuthorId author) {
         return grants.findLive(author, clock.instant()).stream().map(SessionGrant::projectId)
                 .map(ProjectId::value).distinct().toList();
+    }
+
+    /** Distinct project IDs on which {@code author} currently holds a live {@link Scope#READ} grant. */
+    public List<String> liveReadProjects(AuthorId author) {
+        return grants.liveReadProjectIds(author, clock.instant()).stream().map(ProjectId::value).toList();
+    }
+
+    /** Verifies that {@code author} holds at least one live write grant (excluding {@link Scope#READ}). */
+    public void requireAnyLiveWriteGrant(AuthorId author) {
+        boolean hasWrite = grants.findLive(author, clock.instant()).stream()
+                .anyMatch(grant -> grant.scope().isWriteScope());
+        if (!hasWrite) {
+            throw new TrustException(TrustCode.SESSION_NOT_GRANTED, List.of(author.value(), "write", "any"),
+                    Map.of("author", List.of(author.value())));
+        }
+    }
+
+    /** Verifies that {@code author} holds at least one live grant on {@code project}. */
+    public void requireAnyLiveOnProject(AuthorId author, ProjectId project) {
+        if (grants.findLive(author, project, clock.instant()).isEmpty()) {
+            throw new TrustException(TrustCode.SESSION_NOT_GRANTED,
+                    List.of(author.value(), "any", project.value()),
+                    Map.of("author", List.of(author.value()), "project", List.of(project.value())));
+        }
+    }
+
+    /** Stamps the canonically first live grant of {@code author} on {@code project} (used by {@code ledger_rules_ack}). */
+    public void authorizeAnyOnProject(AuthorId author, ProjectId project) {
+        List<SessionGrant> live = grants.findLive(author, project, clock.instant());
+        if (live.isEmpty()) {
+            throw new TrustException(TrustCode.SESSION_NOT_GRANTED,
+                    List.of(author.value(), "any", project.value()),
+                    Map.of("author", List.of(author.value()), "project", List.of(project.value())));
+        }
+        Scope chosen = live.stream().map(SessionGrant::scope).sorted(LockOrder.SCOPE).findFirst().orElseThrow();
+        authorize(author, new Target(project, chosen));
     }
 
     /** Verifies that {@code author} still holds at least one live grant (used by unsigned capability upload paths). */
@@ -214,6 +270,25 @@ public class WriteGate {
     /** Checks and stamps the exact permission used by a single-target write. */
     public void authorize(AuthorId author, Target target) {
         authorizeAll(author, List.of(target));
+    }
+
+    /** Re-verifies a CI credential against the database for every requested {@code (project, scope)} target. */
+    public void authorizeCi(CiCaller caller, Collection<Target> targets) {
+        for (Target target : targets) {
+            caller.requireAccess(target.project().value(), target.scope());
+            ciAuth.requireLive(caller.authorId(), caller.credentialId(), target.project().value(),
+                    caller.milestoneId(), target.scope());
+        }
+    }
+
+    /** Enforces lockless work-rule acknowledgement across every distinct project in {@code targets}. */
+    public void requireWorkRulesAcknowledged(AuthorId author, Channel channel, boolean console,
+            Collection<Target> targets, WorkRuleHeadCache cache) {
+        if (console || channel == Channel.ADMIN || targets == null || targets.isEmpty()) {
+            return;
+        }
+        List<ProjectId> projectIds = targets.stream().map(Target::project).distinct().toList();
+        workRuleAckGate.requireAcknowledged(author, channel, console, projectIds, cache);
     }
 
     private Optional<Target> liveGrantTarget(AuthorId author, Target requested) {

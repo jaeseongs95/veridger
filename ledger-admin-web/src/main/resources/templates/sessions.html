@@ -36,7 +36,7 @@
     <form method="post" th:action="@{/sessions/policy}" class="form-inline" id="session-policy-form">
       <div class="form-field">
         <label for="session-ttl-value" th:text="#{sessions.policy.value}">Duration</label>
-        <input id="session-ttl-value" name="ttlValue" type="number" min="1" max="43200" step="1" required
+        <input id="session-ttl-value" name="ttlValue" type="number" inputmode="numeric" min="1" max="43200" step="1" required
                th:value="${policyForm.ttlValue()}"
                th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('ttlValue')} ? 'true'"
                th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('ttlValue')} ? 'session-ttl-hint session-ttl-error' : 'session-ttl-hint'">
@@ -69,31 +69,35 @@
        th:text="#{sessions.active.count(${activeSessions.size()})}">0 active session(s)</p>
     <div th:if="${!#lists.isEmpty(activeSessions)}" class="table-wrap" role="region" tabindex="0"
          th:attr="aria-label=#{sessions.active.title}">
-      <table>
+      <table class="adaptive-table" role="table">
         <caption class="sr-only" th:text="#{sessions.active.title}">Active sessions</caption>
-        <thead>
-          <tr>
-            <th scope="col" th:text="#{sessions.active.id}">Session</th>
-            <th scope="col" th:text="#{sessions.active.method}">Sign-in method</th>
-            <th scope="col" th:text="#{sessions.active.client}">Client</th>
-            <th scope="col" th:text="#{sessions.active.created}">Signed in</th>
-            <th scope="col" th:text="#{sessions.active.lastSeen}">Last seen</th>
-            <th scope="col" th:text="#{sessions.active.expires}">Expires at</th>
-            <th scope="col" th:text="#{common.actions}">Actions</th>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{sessions.active.id}">Session</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{sessions.active.method}">Sign-in method</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{sessions.active.client}">Client</th>
+            <th scope="col" role="columnheader" class="col-p3" th:text="#{sessions.active.created}">Signed in</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{sessions.active.lastSeen}">Last seen</th>
+            <th scope="col" role="columnheader" class="col-p3" th:text="#{sessions.active.expires}">Expires at</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{common.actions}">Actions</th>
           </tr>
         </thead>
-        <tbody>
-          <tr th:each="s : ${activeSessions}">
-            <td class="cell-nowrap">
-              <code th:text="${s.shortId()}">00000000</code>
-              <span th:if="${s.current()}" class="badge badge-ACTIVE" th:text="#{sessions.active.currentBadge}">Current</span>
+        <tbody role="rowgroup">
+          <tr th:each="s : ${activeSessions}" role="row">
+            <td class="cell-nowrap col-p1" role="cell">
+              <span class="cell-label" th:text="#{sessions.active.id}">Session</span>
+              <span>
+                <code th:text="${s.shortId()}">00000000</code>
+                <span th:if="${s.current()}" class="badge badge-ACTIVE" th:text="#{sessions.active.currentBadge}">Current</span>
+              </span>
             </td>
-            <td th:text="#{${'sessions.method.' + s.signInMethod()}}">Passkey</td>
-            <td th:text="${s.clientFamily()}">Chrome / Windows</td>
-            <td class="num"><th:block th:replace="~{fragments :: time(${s.createdAt()})}"></th:block></td>
-            <td class="num"><th:block th:replace="~{fragments :: time(${s.lastSeenAt()})}"></th:block></td>
-            <td class="num"><th:block th:replace="~{fragments :: time(${s.effectiveExpiresAt()})}"></th:block></td>
-            <td class="cell-actions">
+            <td class="col-p1" role="cell"><span class="cell-label" th:text="#{sessions.active.method}">Sign-in method</span><span th:text="#{${'sessions.method.' + s.signInMethod()}}">Passkey</span></td>
+            <td class="col-p2" role="cell"><span class="cell-label" th:text="#{sessions.active.client}">Client</span><span th:text="${s.clientFamily()}">Chrome / Windows</span></td>
+            <td class="num col-p3" role="cell"><span class="cell-label" th:text="#{sessions.active.created}">Signed in</span><th:block th:replace="~{fragments :: time(${s.createdAt()})}"></th:block></td>
+            <td class="num col-p2" role="cell"><span class="cell-label" th:text="#{sessions.active.lastSeen}">Last seen</span><th:block th:replace="~{fragments :: time(${s.lastSeenAt()})}"></th:block></td>
+            <td class="num col-p3" role="cell"><span class="cell-label" th:text="#{sessions.active.expires}">Expires at</span><th:block th:replace="~{fragments :: time(${s.effectiveExpiresAt()})}"></th:block></td>
+            <td class="cell-actions col-p1" role="cell">
+              <span class="cell-label" th:text="#{common.actions}">Actions</span>
               <form method="post" th:action="@{/sessions/revoke}" class="form-inline">
                 <input type="hidden" name="familyId" th:value="${s.familyId()}">
                 <button type="submit" class="secondary btn-sm" th:text="#{sessions.active.revoke}">Revoke</button>

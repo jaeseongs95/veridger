@@ -117,8 +117,11 @@ public class EntityLookupRepository {
         return out;
     }
 
-    /** Exact case-sensitive lookup of tasks with owner actor id, used by detail views without N+1 queries. */
-    public record TaskSummaryRow(String id, String state, String ownerActorId) {
+    /** Exact case-sensitive lookup of tasks with owner actor id and project id, used by detail views without N+1 queries. */
+    public record TaskSummaryRow(String id, String state, String ownerActorId, String projectId) {
+        public TaskSummaryRow(String id, String state, String ownerActorId) {
+            this(id, state, ownerActorId, null);
+        }
     }
 
     /** Batched display metadata for hydrating attention rows on the admin overview without N+1 queries. */
@@ -126,8 +129,11 @@ public class EntityLookupRepository {
             Instant updatedAt) {
     }
 
-    /** Batched display metadata (title and current state) for hydrating verification targets without N+1 queries. */
-    public record TargetSummaryRow(HistoryEntity entity, String id, String title, String state) {
+    /** Batched display metadata (title, current state, and project id) for hydrating verification targets without N+1 queries. */
+    public record TargetSummaryRow(HistoryEntity entity, String id, String title, String state, String projectId) {
+        public TargetSummaryRow(HistoryEntity entity, String id, String title, String state) {
+            this(entity, id, title, state, null);
+        }
     }
 
     public List<TargetSummaryRow> targetSummaries(Collection<String> issueIds, Collection<String> specIds,
@@ -136,10 +142,10 @@ public class EntityLookupRepository {
         if (issueIds != null && !issueIds.isEmpty()) {
             Set<String> asked = new HashSet<>(issueIds);
             for (List<String> chunk : chunks(issueIds)) {
-                jdbc.sql("SELECT id, title, status FROM issue WHERE id IN (:ids)")
+                jdbc.sql("SELECT id, title, status, project_id FROM issue WHERE id IN (:ids)")
                         .param("ids", chunk)
                         .query((rs, n) -> new TargetSummaryRow(HistoryEntity.ISSUE, rs.getString("id"),
-                                rs.getString("title"), rs.getString("status")))
+                                rs.getString("title"), rs.getString("status"), rs.getString("project_id")))
                         .list().stream()
                         .filter(row -> asked.contains(row.id()))
                         .forEach(out::add);
@@ -148,10 +154,10 @@ public class EntityLookupRepository {
         if (specIds != null && !specIds.isEmpty()) {
             Set<String> asked = new HashSet<>(specIds);
             for (List<String> chunk : chunks(specIds)) {
-                jdbc.sql("SELECT id, title, status FROM spec WHERE id IN (:ids)")
+                jdbc.sql("SELECT id, title, status, project_id FROM spec WHERE id IN (:ids)")
                         .param("ids", chunk)
                         .query((rs, n) -> new TargetSummaryRow(HistoryEntity.SPEC, rs.getString("id"),
-                                rs.getString("title"), rs.getString("status")))
+                                rs.getString("title"), rs.getString("status"), rs.getString("project_id")))
                         .list().stream()
                         .filter(row -> asked.contains(row.id()))
                         .forEach(out::add);
@@ -160,10 +166,10 @@ public class EntityLookupRepository {
         if (taskIds != null && !taskIds.isEmpty()) {
             Set<String> asked = new HashSet<>(taskIds);
             for (List<String> chunk : chunks(taskIds)) {
-                jdbc.sql("SELECT id, title, state FROM task WHERE id IN (:ids)")
+                jdbc.sql("SELECT id, title, state, project_id FROM task WHERE id IN (:ids)")
                         .param("ids", chunk)
                         .query((rs, n) -> new TargetSummaryRow(HistoryEntity.TASK, rs.getString("id"),
-                                rs.getString("title"), rs.getString("state")))
+                                rs.getString("title"), rs.getString("state"), rs.getString("project_id")))
                         .list().stream()
                         .filter(row -> asked.contains(row.id()))
                         .forEach(out::add);
@@ -253,10 +259,10 @@ public class EntityLookupRepository {
         Set<String> asked = new HashSet<>(ids);
         List<TaskSummaryRow> out = new ArrayList<>();
         for (List<String> chunk : chunks(ids)) {
-            jdbc.sql("SELECT id, state, owner_actor_id FROM task WHERE id IN (:ids) ORDER BY id")
+            jdbc.sql("SELECT id, state, owner_actor_id, project_id FROM task WHERE id IN (:ids) ORDER BY id")
                     .param("ids", chunk)
                     .query((rs, n) -> new TaskSummaryRow(rs.getString("id"), rs.getString("state"),
-                            rs.getString("owner_actor_id")))
+                            rs.getString("owner_actor_id"), rs.getString("project_id")))
                     .list()
                     .stream()
                     .filter(row -> asked.contains(row.id()))

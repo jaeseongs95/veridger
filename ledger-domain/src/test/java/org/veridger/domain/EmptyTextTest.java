@@ -24,7 +24,7 @@ import org.veridger.domain.value.TaskId;
 import org.veridger.domain.value.TextRule;
 
 /**
- * REH3-TXT-01 .. 04 at the domain level: {@code purpose}, {@code success_condition}, {@code symptom},
+ * .. 04 at the domain level: {@code purpose}, {@code success_condition}, {@code symptom},
  * {@code root_cause}, {@code summary}, {@code acceptance_criteria}, and {@code criterion_text} may be empty (stored
  * as SQL NULL); check references and codes leave room for imported values.
  */
@@ -33,7 +33,7 @@ class EmptyTextTest {
     private static final Instant NOW = Instant.parse("2026-11-12T00:00:00Z");
 
     @Test
-    void reh3Txt01_aTaskMayHaveEmptyPurposeAndSuccessCondition() {
+    void aTaskMayHaveEmptyPurposeAndSuccessCondition() {
         TaskFields fields = TaskFields.of(Patch.set("p1"), Patch.set("title"), Patch.set(""), Patch.set("   "),
                 Patch.absent(), Patch.absent(), Patch.absent());
 
@@ -49,7 +49,7 @@ class EmptyTextTest {
     }
 
     @Test
-    void reh3Txt02_theFieldHasToBeGiven() {
+    void theFieldHasToBeGiven() {
         // null is not empty: the column has no default
         Expect.invalid(() -> TaskFields.of(Patch.set("p1"), Patch.set("title"), Patch.set(null), Patch.set("s"),
                 Patch.absent(), Patch.absent(), Patch.absent()));
@@ -70,7 +70,7 @@ class EmptyTextTest {
     }
 
     @Test
-    void reh3Txt04_anIssueSpecAndCriterionMayHaveEmptyText() {
+    void anIssueSpecAndCriterionMayHaveEmptyText() {
         IssueFields issue = IssueFields.of(Patch.set("p1"), Patch.set("t"), Patch.set("PROCESS"), Patch.set("P2"),
                 Patch.set(""), Patch.set(" "), Patch.absent());
         Issue row = Issue.open(IssueId.of("AGS-I-0001"), issue, NOW);
@@ -90,7 +90,7 @@ class EmptyTextTest {
     }
 
     @Test
-    void reh3Len02_theOriginReferenceHoldsALongImportedValue() {
+    void theOriginReferenceHoldsALongImportedValue() {
         assertThat(TextRule.ORIGIN_REF.max()).isEqualTo(20000);
         assertThat(TextRule.ORIGIN_REF.optional("o".repeat(9408))).hasSize(9408);
         assertThat(TextRule.ORIGIN_REF.optional("o".repeat(20000))).hasSize(20000);
@@ -98,7 +98,7 @@ class EmptyTextTest {
     }
 
     @Test
-    void reh3Len01_theLimitsLeaveRoomForImportedValues() {
+    void theLimitsLeaveRoomForImportedValues() {
         assertThat(TextRule.CRITERION_CODE.max()).isEqualTo(200);
         assertThat(TextRule.CHECK_REF.max()).isEqualTo(2000);
         assertThat(TextRule.CRITERION_CODE.required("c".repeat(200))).hasSize(200);

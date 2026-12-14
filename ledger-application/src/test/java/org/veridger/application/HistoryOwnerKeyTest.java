@@ -33,7 +33,7 @@ import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.HistoryEntity;
 
 /**
- * T-0013 (13b): the history row stores the id of the entity it belongs to ({@code history.owner_key}), written from the command
+ * (13b): the history row stores the id of the entity it belongs to ({@code history.owner_key}), written from the command
  * and never read from the key, and the filter by project or version reads that id for the rows that store it and the key for the
  * rows that do not (the rows of a database before migration V28, imported rows). The result of the filter is the same whichever
  * rows store the owner.
@@ -91,7 +91,7 @@ class HistoryOwnerKeyTest {
     }
 
     @Test
-    @DisplayName("T0013B-04: a case, a link and a deliverable row store the entity of the command as owner (also an id that holds | or @), a row of an entity itself stores none")
+    @DisplayName("a case, a link and a deliverable row store the entity of the command as owner (also an id that holds | or @), a row of an entity itself stores none")
     void aRowStoresTheOwnerOfItsCommand(Scenario s) {
         String issue = save(s, "issue", null, s.issueFields("i"), s.projectId());
         String spec = save(s, "spec", s.code() + "-sp|1@x", s.specFields("s"), s.projectId());
@@ -133,7 +133,7 @@ class HistoryOwnerKeyTest {
     }
 
     @Test
-    @DisplayName("T0013B-05: the rows of a batch (a case that is written when the batch flushes, a link) store their owner too")
+    @DisplayName("the rows of a batch (a case that is written when the batch flushes, a link) store their owner too")
     void theRowsOfABatchStoreTheirOwner(Scenario s) {
         String issue = save(s, "issue", null, s.issueFields("i"), s.projectId());
         String spec = save(s, "spec", s.code() + "-sb", s.specFields("s"), s.projectId());
@@ -150,7 +150,7 @@ class HistoryOwnerKeyTest {
     }
 
     @Test
-    @DisplayName("T0013B-06: the row that corrects a case, a link or a deliverable row has the owner of the row it corrects")
+    @DisplayName("the row that corrects a case, a link or a deliverable row has the owner of the row it corrects")
     void aCorrectionKeepsTheOwnerOfTheRowItCorrects(Scenario s) {
         String issue = save(s, "issue", null, s.issueFields("i"), s.projectId());
         String spec = save(s, "spec", s.code() + "-sc", s.specFields("s"), s.projectId());
@@ -192,7 +192,7 @@ class HistoryOwnerKeyTest {
     }
 
     @Test
-    @DisplayName("T0013B-07: the filter by project and by milestone returns the same rows when every row stores its owner, when half of them do, and when none does (the rule of the key); ids of the other project that continue an id of this one keep their rows")
+    @DisplayName("the filter by project and by milestone returns the same rows when every row stores its owner, when half of them do, and when none does (the rule of the key); ids of the other project that continue an id of this one keep their rows")
     void theFilterIsTheSameWhicheverRowsStoreTheirOwner(Scenario s) {
         String other = otherProject(s);
         String scopes = "milestone_create";
@@ -264,7 +264,7 @@ class HistoryOwnerKeyTest {
     }
 
     @Test
-    @DisplayName("T0060-01: pageMeta resolves owning projects and milestones across all 11 entity types, long deliverable keys, and legacy null owner_key rows")
+    @DisplayName("pageMeta resolves owning projects and milestones across all 11 entity types, long deliverable keys, and legacy null owner_key rows")
     void pageMetaResolvesProjectsAndVersionsAcrossAllEntitiesAndLegacyFallback(Scenario s) {
         String other = otherProject(s);
         String actor = s.actorWith("milestone_create", "issue_update", "spec_update", "task_update");

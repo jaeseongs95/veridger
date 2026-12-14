@@ -94,7 +94,7 @@ public class AttachmentsUploadCommand implements Command {
         try {
             raw = Files.readString(list);
         } catch (IOException failure) {
-            throw invalid(list, "could not read the UTF-8 file list");
+            throw invalid(list, "could not read the UTF-8 file list", failure);
         }
         if (raw.startsWith("\uFEFF")) {
             raw = raw.substring(1);
@@ -138,6 +138,10 @@ public class AttachmentsUploadCommand implements Command {
 
     private static UsageException invalid(Path path, String reason) {
         return new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, path.toString(), reason);
+    }
+
+    private static UsageException invalid(Path path, String reason, Throwable cause) {
+        return new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, cause, path.toString(), reason);
     }
 
     private static void rejectOptions(ApplicationArguments args, String... incompatible) {

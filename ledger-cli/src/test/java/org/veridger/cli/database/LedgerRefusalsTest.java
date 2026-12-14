@@ -81,7 +81,7 @@ class LedgerRefusalsTest {
     }
 
     @Test
-    @DisplayName("VRF-051 & R6-F2: every conflict code is named by the translation; ID_COUNTER_CHANGED and CONCURRENT_MODIFICATION are LEDGER_REFUSED with their code")
+    @DisplayName("VRF-051 & every conflict code is named by the translation; ID_COUNTER_CHANGED and CONCURRENT_MODIFICATION are LEDGER_REFUSED with their code")
     void everyConflictCodeIsTranslated() {
         for (Context context : Context.values()) {
             assertRefusedAs(new ConflictException(ConflictCode.ID_COUNTER_CHANGED, List.of("E2E")), context,

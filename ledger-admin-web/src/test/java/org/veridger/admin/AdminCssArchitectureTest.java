@@ -1,0 +1,535 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.admin;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Static architecture checks for the six-layer admin stylesheet, design tokens, light/dark WCAG 2.2 AA contrast ratios,
+ * responsive breakpoint allow-list, single JS breakpoint boundary, and template-to-CSS class coverage.
+ */
+class AdminCssArchitectureTest {
+
+    private static final Path RESOURCES = Path.of("src", "main", "resources");
+    private static final Path CSS_DIR = RESOURCES.resolve(Path.of("static", "css"));
+    private static final Path JS_DIR = RESOURCES.resolve(Path.of("static", "js"));
+    private static final Path TEMPLATES_DIR = RESOURCES.resolve("templates");
+
+    private static final List<String> LAYER_FILES = List.of(
+            "tokens.css", "base.css", "layout.css", "components.css", "pages.css", "utilities.css");
+    private static final Set<String> ALLOWED_WIDTH_MEDIA = Set.of(
+            "(min-width: 37.5rem)", "(min-width: 52.5rem)", "(min-width: 75rem)", "(min-width: 100rem)");
+    private static final Set<Integer> ALLOWED_FONT_WEIGHTS = Set.of(400, 500, 600, 700);
+
+    private static final Pattern CSS_COMMENT = Pattern.compile("/\\*(?s:.*?)\\*/");
+    private static final Pattern WIDTH_CLAUSE = Pattern.compile("\\((?:min|max)?-?width\\s*:[^)]+\\)");
+    private static final Pattern MATCH_MEDIA = Pattern.compile("matchMedia\\s*\\(\\s*[\"']([^\"']+)[\"']\\s*\\)");
+    private static final Pattern RGBA = Pattern.compile(
+            "rgba?\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)(?:\\s*,\\s*([0-9.]+))?\\s*\\)");
+    private static final Pattern FONT_SIZE_PX = Pattern.compile("font-size\\s*:\\s*([0-9.]+)px");
+    private static final Pattern FONT_SIZE_REM = Pattern.compile("font-size\\s*:\\s*([0-9.]+)rem");
+    private static final Pattern FONT_WEIGHT_NUM = Pattern.compile("font-weight\\s*:\\s*(\\d{3})\\b");
+    private static final Pattern CSS_CLASS_DECL = Pattern.compile("\\.([a-zA-Z_][a-zA-Z0-9_-]*)");
+    private static final Pattern HTML_CLASS_ATTR = Pattern.compile("(?<![:\\-])\\bclass=\"([^\"]+)\"");
+    private static final Pattern TH_CLASS_EXPR = Pattern.compile("th:class(?:append)?=\"([^\"]+)\"");
+    private static final Pattern TH_COMPARISON = Pattern.compile("[!=]=\\s*'[^']*'");
+    private static final Pattern TH_DYNAMIC_SUFFIX = Pattern.compile(
+            "'([^']*?)(?:badge|status)-'\\s*\\+.*$");
+    private static final Pattern SINGLE_QUOTED = Pattern.compile("'([^']*)'");
+    private static final Pattern JS_CLASS_NAME = Pattern.compile("\\bclassName\\s*=\\s*\"([^\"]+)\"");
+    private static final Pattern JS_CLASS_LIST = Pattern.compile(
+            "classList\\.(?:add|remove|toggle|contains)\\(([^)]+)\\)");
+    private static final Pattern JS_SELECTOR = Pattern.compile(
+            "(?:querySelector(?:All)?|closest|matches)\\(\\s*\"([^\"]+)\"\\s*\\)");
+    private static final Pattern JS_STRING = Pattern.compile("\"([^\"]+)\"");
+
+    @Test
+    @DisplayName("the admin stylesheet is split into the six ordered @layer files and admin.css no longer exists")
+    void sixLayerStylesheetsExistInOrder() throws IOException {
+        assertThat(CSS_DIR.resolve("admin.css")).doesNotExist();
+        List<String> actualCssFiles;
+        try (Stream<Path> files = Files.list(CSS_DIR)) {
+            actualCssFiles = files.filter(Files::isRegularFile)
+                    .map(path -> path.getFileName().toString())
+                    .sorted()
+                    .toList();
+        }
+        assertThat(actualCssFiles).containsExactlyInAnyOrderElementsOf(LAYER_FILES);
+
+        String tokens = stripComments(read(CSS_DIR.resolve("tokens.css")));
+        assertThat(tokens).contains("@layer tokens, base, layout, components, pages, utilities;");
+
+        for (String name : LAYER_FILES) {
+            String layer = name.substring(0, name.length() - ".css".length());
+            String css = stripComments(read(CSS_DIR.resolve(name)));
+            assertThat(css).as(name).contains("@layer " + layer + " {");
+        }
+    }
+
+    @Test
+    @DisplayName("fragments.html loads theme-init.js synchronously before the six CSS files in exact layer order")
+    void fragmentsLoadsThemeInitAndSixCssFilesInOrder() throws IOException {
+        String head = read(TEMPLATES_DIR.resolve("fragments.html"));
+        assertThat(head).contains("viewport-fit=cover");
+
+        int themeInit = head.indexOf("<script th:src=\"@{/js/theme-init.js}\"></script>");
+        assertThat(themeInit).as("synchronous theme-init.js without defer").isGreaterThanOrEqualTo(0);
+
+        int previous = themeInit;
+        for (String file : LAYER_FILES) {
+            String link = "th:href=\"@{/css/" + file + "}\"";
+            int index = head.indexOf(link);
+            assertThat(index).as(link + " in fragments.html").isGreaterThan(previous);
+            previous = index;
+        }
+        assertThat(head).doesNotContain("/css/admin.css");
+    }
+
+    @Test
+    @DisplayName("sidebar organizes existing routes into five groups including /codes and bottom nav exposes five compact tabs")
+    void navigationGroupsAndBottomTabsPreserveRoutes() throws IOException {
+        String fragments = read(TEMPLATES_DIR.resolve("fragments.html"));
+        for (String groupKey : List.of("nav.group.work", "nav.group.quality", "nav.group.records",
+                "nav.group.management", "nav.group.system")) {
+            assertThat(fragments).as("sidebar group " + groupKey).contains("#{" + groupKey + "}");
+        }
+        for (String route : List.of("@{/}", "@{/issues}", "@{/specs}", "@{/tasks}", "@{/milestones}",
+                "@{/criteria}", "@{/verifications}", "@{/deliverables}", "@{/adrs}", "@{/history}",
+                "@{/projects}", "@{/codes}", "@{/grants}", "@{/oauth}",
+                "@{/attachments}", "@{/driver}", "@{/passkeys}", "@{/sessions}", "@{/updates}")) {
+            assertThat(fragments).as("sidebar route " + route).contains(route);
+        }
+        int bottomNavStart = fragments.indexOf("id=\"bottom-nav\"");
+        assertThat(bottomNavStart).as("compact bottom-nav").isGreaterThan(0);
+        int bottomNavEnd = fragments.indexOf("</nav>", bottomNavStart);
+        String bottomNav = fragments.substring(bottomNavStart, bottomNavEnd);
+        assertThat(bottomNav).contains("@{/}").contains("@{/issues}").contains("@{/tasks}")
+                .contains("@{/verifications}").contains("id=\"bottom-nav-menu\"");
+    }
+
+    @Test
+    @DisplayName("width @media queries use only the four mobile-first min-width breakpoints and pages.css has none")
+    void widthMediaQueriesFollowAllowListAndPagesHasNone() throws IOException {
+        List<String> violations = new ArrayList<>();
+        for (String name : LAYER_FILES) {
+            String css = stripComments(read(CSS_DIR.resolve(name)));
+            for (String rawPrelude : extractMediaPreludes(css)) {
+                String prelude = rawPrelude.replaceAll("\\s+", " ");
+                Matcher widthClause = WIDTH_CLAUSE.matcher(prelude);
+                while (widthClause.find()) {
+                    String clause = widthClause.group().replaceAll("\\s+", " ");
+                    if ("pages.css".equals(name)) {
+                        violations.add(name + ": width @media forbidden (" + prelude + ")");
+                    } else if (!ALLOWED_WIDTH_MEDIA.contains(clause)) {
+                        violations.add(name + ": disallowed width @media (" + clause + ")");
+                    }
+                }
+            }
+        }
+        assertThat(violations).isEmpty();
+    }
+
+    @Test
+    @DisplayName("JavaScript has exactly one width matchMedia boundary: (min-width: 75rem) in admin-shell.js")
+    void jsUsesSingleWidthMatchMediaBoundary() throws IOException {
+        List<String> widthQueries = new ArrayList<>();
+        try (Stream<Path> files = Files.list(JS_DIR)) {
+            for (Path file : files.filter(path -> path.toString().endsWith(".js")).sorted().toList()) {
+                String js = read(file);
+                Matcher matcher = MATCH_MEDIA.matcher(js);
+                while (matcher.find()) {
+                    String query = matcher.group(1).strip();
+                    if (query.contains("width")) {
+                        widthQueries.add(file.getFileName() + ":" + query);
+                    }
+                }
+            }
+        }
+        assertThat(widthQueries).containsExactly("admin-shell.js:(min-width: 75rem)");
+    }
+
+    @Test
+    @DisplayName("tokens.css defines dark theme tokens once under :root[data-theme=\"dark\"] without media duplication")
+    void darkTokensDefinedOnce() throws IOException {
+        String tokens = stripComments(read(CSS_DIR.resolve("tokens.css")));
+        assertThat(tokens).doesNotContain("prefers-color-scheme");
+
+        int first = tokens.indexOf(":root[data-theme=\"dark\"]");
+        assertThat(first).isGreaterThan(0);
+        int second = tokens.indexOf(":root[data-theme=\"dark\"]", first + 1);
+        assertThat(second).as("single dark token block").isEqualTo(-1);
+    }
+
+    @Test
+    @DisplayName("all light and dark design token pairs satisfy WCAG 2.2 AA contrast (>= 4.5:1 text, >= 3.0:1 UI)")
+    void lightAndDarkTokenContrastMeetsWcagAa() throws IOException {
+        String tokens = stripComments(read(CSS_DIR.resolve("tokens.css")));
+        Map<String, String> light = parseBlockTokens(tokens, ":root {");
+        Map<String, String> dark = new LinkedHashMap<>(light);
+        dark.putAll(parseBlockTokens(tokens, ":root[data-theme=\"dark\"] {"));
+
+        List<String> failures = new ArrayList<>();
+        verifyThemeContrast("light", light, failures);
+        verifyThemeContrast("dark", dark, failures);
+        assertThat(failures).isEmpty();
+    }
+
+    @Test
+    @DisplayName("CSS obeys typography, viewport-unit, and non-matrix table min-width invariants")
+    void cssTypographyViewportAndTableInvariants() throws IOException {
+        String base = stripComments(read(CSS_DIR.resolve("base.css")));
+        assertThat(base).containsPattern("html\\s*\\{[^}]*font-size\\s*:\\s*100%");
+
+        List<String> failures = new ArrayList<>();
+        for (String name : LAYER_FILES) {
+            String css = stripComments(read(CSS_DIR.resolve(name)));
+            if (css.contains("100vw")) {
+                failures.add(name + ": uses 100vw");
+            }
+            Matcher px = FONT_SIZE_PX.matcher(css);
+            while (px.find()) {
+                double value = Double.parseDouble(px.group(1));
+                if (value < 12.0) {
+                    failures.add(name + ": font-size below 12px (" + value + "px)");
+                }
+            }
+            Matcher rem = FONT_SIZE_REM.matcher(css);
+            while (rem.find()) {
+                double value = Double.parseDouble(rem.group(1));
+                if (value < 0.75) {
+                    failures.add(name + ": font-size below 0.75rem (" + value + "rem)");
+                }
+            }
+            Matcher weight = FONT_WEIGHT_NUM.matcher(css);
+            while (weight.find()) {
+                int value = Integer.parseInt(weight.group(1));
+                if (!ALLOWED_FONT_WEIGHTS.contains(value)) {
+                    failures.add(name + ": disallowed font-weight " + value);
+                }
+            }
+        }
+
+        // Only matrix tables (.grant-matrix / .table-wrap--matrix) may declare a min-width on tables.
+        String components = stripComments(read(CSS_DIR.resolve("components.css")));
+        assertThat(components).doesNotContainPattern("table\\.adaptive-table\\s*\\{[^}]*min-width");
+        assertThat(components).doesNotContainPattern("\\.table-wrap\\s*>\\s*table\\s*\\{[^}]*min-width");
+        assertThat(failures).isEmpty();
+    }
+
+    @Test
+    @DisplayName("every CSS class used by templates or scripts is defined, and no defined CSS class is unused")
+    void templateAndScriptClassesMatchStylesheets() throws IOException {
+        Set<String> defined = new TreeSet<>();
+        for (String name : LAYER_FILES) {
+            String css = stripComments(read(CSS_DIR.resolve(name)));
+            String withoutValues = css.replaceAll(":[^;{}]+;", ";");
+            Matcher decl = CSS_CLASS_DECL.matcher(withoutValues);
+            while (decl.find()) {
+                String cls = decl.group(1);
+                if (!"5rem".equals(cls) && !cls.matches("\\d.*")) {
+                    defined.add(cls);
+                }
+            }
+        }
+
+        Set<String> used = new TreeSet<>();
+        try (Stream<Path> templates = Files.list(TEMPLATES_DIR)) {
+            for (Path file : templates.filter(path -> path.toString().endsWith(".html")).toList()) {
+                String html = read(file);
+                Matcher staticClasses = HTML_CLASS_ATTR.matcher(html);
+                while (staticClasses.find()) {
+                    addTokens(used, staticClasses.group(1));
+                }
+                Matcher dynamicClasses = TH_CLASS_EXPR.matcher(html);
+                while (dynamicClasses.find()) {
+                    String expr = TH_COMPARISON.matcher(dynamicClasses.group(1)).replaceAll("");
+                    expr = TH_DYNAMIC_SUFFIX.matcher(expr).replaceAll("'$1'");
+                    Matcher quoted = SINGLE_QUOTED.matcher(expr);
+                    while (quoted.find()) {
+                        addTokens(used, quoted.group(1));
+                    }
+                }
+            }
+        }
+        try (Stream<Path> scripts = Files.list(JS_DIR)) {
+            for (Path file : scripts.filter(path -> path.toString().endsWith(".js")).toList()) {
+                String js = read(file);
+                Matcher className = JS_CLASS_NAME.matcher(js);
+                while (className.find()) {
+                    addTokens(used, className.group(1));
+                }
+                Matcher classList = JS_CLASS_LIST.matcher(js);
+                while (classList.find()) {
+                    Matcher quoted = JS_STRING.matcher(classList.group(1));
+                    while (quoted.find()) {
+                        addTokens(used, quoted.group(1));
+                    }
+                }
+                Matcher selector = JS_SELECTOR.matcher(js);
+                while (selector.find()) {
+                    Matcher cls = CSS_CLASS_DECL.matcher(selector.group(1));
+                    while (cls.find()) {
+                        used.add(cls.group(1));
+                    }
+                }
+            }
+        }
+        Set<String> undefined = new TreeSet<>(used);
+        undefined.removeAll(defined);
+
+        Set<String> unused = new TreeSet<>();
+        for (String cls : defined) {
+            if (!used.contains(cls) && !cls.startsWith("badge-") && !cls.startsWith("status-")) {
+                unused.add(cls);
+            }
+        }
+
+        assertThat(undefined).as("classes used in templates/JS without CSS definition").isEmpty();
+        assertThat(unused).as("CSS classes unused by templates/JS").isEmpty();
+    }
+
+    private static void verifyThemeContrast(String theme, Map<String, String> tokens, List<String> failures) {
+        Rgb surface = parseRgb(tokens.get("--bg-surface"), new Rgb(255, 255, 255));
+        Rgb canvas = parseRgb(tokens.get("--bg-canvas"), surface);
+        Rgb subtle = parseRgb(tokens.get("--bg-surface-subtle"), surface);
+
+        Map<String, Rgb> resolved = new HashMap<>();
+        for (Map.Entry<String, String> entry : tokens.entrySet()) {
+            String value = entry.getValue().strip();
+            if (value.startsWith("#") || value.startsWith("rgb")) {
+                resolved.put(entry.getKey(), parseRgb(value, surface));
+            }
+        }
+
+        List<String[]> textPairs = List.of(
+                new String[]{"--text-primary", "--bg-canvas"},
+                new String[]{"--text-primary", "--bg-surface"},
+                new String[]{"--text-primary", "--bg-surface-subtle"},
+                new String[]{"--text-secondary", "--bg-canvas"},
+                new String[]{"--text-secondary", "--bg-surface"},
+                new String[]{"--text-secondary", "--bg-surface-subtle"},
+                new String[]{"--text-muted", "--bg-canvas"},
+                new String[]{"--text-muted", "--bg-surface"},
+                new String[]{"--text-muted", "--bg-surface-subtle"},
+                new String[]{"--accent", "--bg-canvas"},
+                new String[]{"--accent", "--bg-surface"},
+                new String[]{"--accent", "--bg-surface-subtle"},
+                new String[]{"--accent", "--accent-soft"},
+                new String[]{"--accent-hover", "--bg-canvas"},
+                new String[]{"--accent-hover", "--bg-surface"},
+                new String[]{"--accent-text", "--accent"},
+                new String[]{"--accent-text", "--accent-hover"},
+                new String[]{"--danger-solid-text", "--danger-solid"},
+                new String[]{"--danger-solid-text", "--danger-solid-hover"},
+                new String[]{"--success-text", "--success-bg"},
+                new String[]{"--warning-text", "--warning-bg"},
+                new String[]{"--danger-text", "--danger-bg"},
+                new String[]{"--info-text", "--info-bg"},
+                new String[]{"--neutral-text", "--neutral-bg"},
+                new String[]{"--sidebar-text", "--bg-sidebar"},
+                new String[]{"--sidebar-muted", "--bg-sidebar"},
+                new String[]{"--sidebar-text", "--sidebar-active"},
+                new String[]{"--workspace-text", "--workspace-surface"},
+                new String[]{"--workspace-muted", "--workspace-surface"});
+
+        for (String[] pair : textPairs) {
+            Rgb fg = resolved.get(pair[0]);
+            Rgb bg = resolved.get(pair[1]);
+            assertThat(fg).as(theme + " missing token " + pair[0]).isNotNull();
+            assertThat(bg).as(theme + " missing token " + pair[1]).isNotNull();
+            double ratio = contrastRatio(fg, bg);
+            if (ratio < 4.5) {
+                failures.add(String.format(Locale.ROOT, "%s text contrast %s on %s = %.2f (< 4.5)",
+                        theme, pair[0], pair[1], ratio));
+            }
+        }
+
+        List<String[]> uiPairs = List.of(
+                new String[]{"--border-control", "--bg-surface"},
+                new String[]{"--border-control", "--bg-canvas"},
+                new String[]{"--focus-ring", "--bg-surface"},
+                new String[]{"--focus-ring", "--bg-canvas"},
+                new String[]{"--success-border", "--bg-surface"},
+                new String[]{"--warning-border", "--bg-surface"},
+                new String[]{"--danger-border", "--bg-surface"},
+                new String[]{"--info-border", "--bg-surface"},
+                new String[]{"--neutral-border", "--bg-surface"});
+
+        for (String[] pair : uiPairs) {
+            Rgb fg = resolved.get(pair[0]);
+            Rgb bg = "--bg-canvas".equals(pair[1]) ? canvas : ("--bg-surface-subtle".equals(pair[1]) ? subtle : surface);
+            assertThat(fg).as(theme + " missing token " + pair[0]).isNotNull();
+            double ratio = contrastRatio(fg, bg);
+            if (ratio < 3.0) {
+                failures.add(String.format(Locale.ROOT, "%s UI contrast %s on %s = %.2f (< 3.0)",
+                        theme, pair[0], pair[1], ratio));
+            }
+        }
+    }
+
+    private static Map<String, String> parseBlockTokens(String css, String header) {
+        int start = css.indexOf(header);
+        assertThat(start).as("block " + header).isGreaterThanOrEqualTo(0);
+        int open = css.indexOf('{', start);
+        int depth = 0;
+        int end = -1;
+        for (int i = open; i < css.length(); i++) {
+            char c = css.charAt(i);
+            if (c == '{') {
+                depth++;
+            } else if (c == '}') {
+                depth--;
+                if (depth == 0) {
+                    end = i;
+                    break;
+                }
+            }
+        }
+        assertThat(end).as("closing brace of " + header).isGreaterThan(open);
+        String body = css.substring(open + 1, end);
+        Map<String, String> map = new LinkedHashMap<>();
+        int pos = 0;
+        while (pos < body.length()) {
+            int semi = body.indexOf(';', pos);
+            if (semi < 0) {
+                break;
+            }
+            String declaration = body.substring(pos, semi);
+            pos = semi + 1;
+            int colon = declaration.indexOf(':');
+            if (colon < 0) {
+                continue;
+            }
+            String name = declaration.substring(0, colon).strip();
+            String value = declaration.substring(colon + 1).strip();
+            if (isCustomPropertyName(name) && !value.isEmpty()) {
+                map.put(name, value);
+            }
+        }
+        return map;
+    }
+
+    private static List<String> extractMediaPreludes(String css) {
+        List<String> preludes = new ArrayList<>();
+        int pos = 0;
+        while (pos < css.length()) {
+            int at = css.indexOf("@media", pos);
+            if (at < 0) {
+                break;
+            }
+            int afterAt = at + "@media".length();
+            if (afterAt >= css.length() || !Character.isWhitespace(css.charAt(afterAt))) {
+                pos = afterAt;
+                continue;
+            }
+            int openBrace = css.indexOf('{', afterAt);
+            if (openBrace < 0) {
+                break;
+            }
+            String prelude = css.substring(afterAt, openBrace).strip();
+            if (!prelude.isEmpty()) {
+                preludes.add(prelude);
+            }
+            pos = openBrace + 1;
+        }
+        return preludes;
+    }
+
+    private static boolean isCustomPropertyName(String name) {
+        if (name.length() < 3 || !name.startsWith("--")) {
+            return false;
+        }
+        for (int i = 2; i < name.length(); i++) {
+            char c = name.charAt(i);
+            boolean allowed = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-';
+            if (!allowed) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static Rgb parseRgb(String raw, Rgb backdrop) {
+        String value = raw.strip();
+        if (value.startsWith("#")) {
+            String hex = value.substring(1);
+            if (hex.length() == 3) {
+                int r = Integer.parseInt(hex.substring(0, 1) + hex.substring(0, 1), 16);
+                int g = Integer.parseInt(hex.substring(1, 2) + hex.substring(1, 2), 16);
+                int b = Integer.parseInt(hex.substring(2, 3) + hex.substring(2, 3), 16);
+                return new Rgb(r, g, b);
+            }
+            if (hex.length() == 6) {
+                return new Rgb(
+                        Integer.parseInt(hex.substring(0, 2), 16),
+                        Integer.parseInt(hex.substring(2, 4), 16),
+                        Integer.parseInt(hex.substring(4, 6), 16));
+            }
+            throw new IllegalArgumentException("unsupported hex color: " + value);
+        }
+        Matcher m = RGBA.matcher(value);
+        if (m.matches()) {
+            int r = Integer.parseInt(m.group(1));
+            int g = Integer.parseInt(m.group(2));
+            int b = Integer.parseInt(m.group(3));
+            double alpha = m.group(4) == null ? 1.0 : Double.parseDouble(m.group(4));
+            return new Rgb(
+                    r * alpha + backdrop.r() * (1.0 - alpha),
+                    g * alpha + backdrop.g() * (1.0 - alpha),
+                    b * alpha + backdrop.b() * (1.0 - alpha));
+        }
+        throw new IllegalArgumentException("unsupported color value: " + value);
+    }
+
+    private static double contrastRatio(Rgb a, Rgb b) {
+        double l1 = relativeLuminance(a);
+        double l2 = relativeLuminance(b);
+        return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    }
+
+    private static double relativeLuminance(Rgb color) {
+        return 0.2126 * linear(color.r()) + 0.7152 * linear(color.g()) + 0.0722 * linear(color.b());
+    }
+
+    private static double linear(double channel255) {
+        double c = channel255 / 255.0;
+        return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    }
+
+    private static void addTokens(Set<String> out, String value) {
+        for (String token : value.trim().split("\\s+")) {
+            if (!token.isEmpty() && !token.endsWith("-") && token.matches("[a-zA-Z_][a-zA-Z0-9_-]*")) {
+                out.add(token);
+            }
+        }
+    }
+
+    private static String stripComments(String css) {
+        return CSS_COMMENT.matcher(css).replaceAll("");
+    }
+
+    private static String read(Path path) throws IOException {
+        return Files.readString(path, StandardCharsets.UTF_8);
+    }
+
+    private record Rgb(double r, double g, double b) {
+    }
+}

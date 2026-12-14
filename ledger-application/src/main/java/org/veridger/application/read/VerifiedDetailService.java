@@ -2,7 +2,9 @@
 
 package org.veridger.application.read;
 
+import java.util.Set;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.value.ProjectId;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,17 +37,29 @@ public class VerifiedDetailService {
     }
 
     public Issue issue(String rawId) {
-        DetailService.IssueDetail detail = details.issue(rawId);
+        return issue(rawId, null);
+    }
+
+    public Issue issue(String rawId, Set<ProjectId> allowedProjects) {
+        DetailService.IssueDetail detail = details.issue(rawId, allowedProjects);
         return new Issue(detail, verifications.forTarget(HistoryEntity.ISSUE, detail.id(), detail.projectId(), RECENT));
     }
 
     public Spec spec(String rawId) {
-        DetailService.SpecDetail detail = details.spec(rawId);
+        return spec(rawId, null);
+    }
+
+    public Spec spec(String rawId, Set<ProjectId> allowedProjects) {
+        DetailService.SpecDetail detail = details.spec(rawId, allowedProjects);
         return new Spec(detail, verifications.forTarget(HistoryEntity.SPEC, detail.id(), detail.projectId(), RECENT));
     }
 
     public Task task(String rawId) {
-        DetailService.TaskDetail detail = details.task(rawId);
+        return task(rawId, null);
+    }
+
+    public Task task(String rawId, Set<ProjectId> allowedProjects) {
+        DetailService.TaskDetail detail = details.task(rawId, allowedProjects);
         return new Task(detail, verifications.forTarget(HistoryEntity.TASK, detail.id(), detail.projectId(), RECENT));
     }
 }

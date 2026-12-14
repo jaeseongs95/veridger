@@ -37,7 +37,7 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.testing.database.LockWaits;
 
 /**
- * The pruning of the admin session records in batches that commit one by one (I-0174), on PostgreSQL: a run deletes every
+ * The pruning of the admin session records in batches that commit one by one, on PostgreSQL: a run deletes every
  * prunable family in several bounded transactions, each batch is committed before the next one starts (its locks end there),
  * a failure of a later batch keeps the earlier ones, a run stops at its batch limit, and live or recent sessions are kept.
  *
@@ -62,7 +62,7 @@ class AdminSessionPruneTest {
     }
 
     @Test
-    @DisplayName("I0174-01: with more prunable families than one batch holds (7 families with 2 tokens each, batches of 3) one run deletes all of them in 3 batches (3 + 3 + 1) and is not capped; the live session, a family revoked inside the retention and a family expired inside it are kept, and the live one still verifies")
+    @DisplayName("with more prunable families than one batch holds (7 families with 2 tokens each, batches of 3) one run deletes all of them in 3 batches (3 + 3 + 1) and is not capped; the live session, a family revoked inside the retention and a family expired inside it are kept, and the live one still verifies")
     void aRunDeletesEveryPrunableFamilyInSeveralBatchesAndKeepsTheRest(Scenario scenario) {
         AdminSessionPruner pruner = scenario.bean(AdminSessionPruner.class);
         AdminSessionService service = scenario.bean(AdminSessionService.class);
@@ -86,7 +86,7 @@ class AdminSessionPruneTest {
     }
 
     @Test
-    @DisplayName("I0174-02: each batch commits before the next one starts: while the third batch (batches of 2 over 5 families) waits for a row that another transaction holds, the first four families are already gone for every other connection and only the fifth is left; the run then ends with all 5 deleted in 3 batches")
+    @DisplayName("each batch commits before the next one starts: while the third batch (batches of 2 over 5 families) waits for a row that another transaction holds, the first four families are already gone for every other connection and only the fifth is left; the run then ends with all 5 deleted in 3 batches")
     void eachBatchCommitsBeforeTheNextOneStarts(Scenario scenario)
             throws InterruptedException, ExecutionException, TimeoutException {
         AdminSessionPruner pruner = scenario.bean(AdminSessionPruner.class);
@@ -110,7 +110,7 @@ class AdminSessionPruneTest {
     }
 
     @Test
-    @DisplayName("I0174-03: a failure of the second batch (a token row that another transaction adds to one of its families makes its delete fail) rolls back only that batch: the run fails, the two families of the first batch stay deleted, the two of the second batch and their tokens stay; the next run deletes them")
+    @DisplayName("a failure of the second batch (a token row that another transaction adds to one of its families makes its delete fail) rolls back only that batch: the run fails, the two families of the first batch stay deleted, the two of the second batch and their tokens stay; the next run deletes them")
     void aFailedBatchKeepsTheBatchesBeforeIt(Scenario scenario) throws InterruptedException, ExecutionException,
             TimeoutException {
         AdminSessionPruner pruner = scenario.bean(AdminSessionPruner.class);
@@ -143,7 +143,7 @@ class AdminSessionPruneTest {
     }
 
     @Test
-    @DisplayName("I0174-04: a run stops at its batch limit: 5 prunable families, batches of 2 and a limit of 2 batches delete 4 and report the run as capped; the next run deletes the fifth and is not capped")
+    @DisplayName("a run stops at its batch limit: 5 prunable families, batches of 2 and a limit of 2 batches delete 4 and report the run as capped; the next run deletes the fifth and is not capped")
     void aRunStopsAtItsBatchLimit(Scenario scenario) {
         AdminSessionPruner pruner = scenario.bean(AdminSessionPruner.class);
         Instant now = scenario.bean(TestClock.class).instant();
@@ -158,7 +158,7 @@ class AdminSessionPruneTest {
     }
 
     @Test
-    @DisplayName("I0174-05: a run refuses a missing retention, a retention under one day, a batch size or a batch limit under 1, and a batch refuses a missing cutoff or a batch size under 1, before anything is deleted; the product run uses the product bounds (500 families a batch, 20 batches a run)")
+    @DisplayName("a run refuses a missing retention, a retention under one day, a batch size or a batch limit under 1, and a batch refuses a missing cutoff or a batch size under 1, before anything is deleted; the product run uses the product bounds (500 families a batch, 20 batches a run)")
     void theBoundsAreChecked(Scenario scenario) {
         AdminSessionPruner pruner = scenario.bean(AdminSessionPruner.class);
         AdminSessionService service = scenario.bean(AdminSessionService.class);

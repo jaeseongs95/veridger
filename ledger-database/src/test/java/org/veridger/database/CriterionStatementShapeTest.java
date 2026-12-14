@@ -20,7 +20,7 @@ import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.MaxRows;
 
 /**
- * The criterion list statements that the 12.0.0 change sends (T-0012). The measurements that justify them are
+ * The criterion list statements that the 12.0.0 change sends. The measurements that justify them are
  * in the evidence of the tasks; a test of the text keeps a later edit from dropping the part that makes them fast.
  */
 @LedgerDataJdbcTest
@@ -49,7 +49,7 @@ class CriterionStatementShapeTest {
     }
 
     @Test
-    @DisplayName("T0012-04: a criterion list without a date condition reads the dates per row of the page; a date "
+    @DisplayName("a criterion list without a date condition reads the dates per row of the page; a date "
             + "range or order joins the grouped history; a date-ordered page after a position keeps the null rows")
     void criterionListReadsDatesPerRowOnlyWithoutDateCondition() {
         spy.clear();

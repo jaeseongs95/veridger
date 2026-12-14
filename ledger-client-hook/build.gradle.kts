@@ -6,8 +6,8 @@ import org.springframework.boot.gradle.tasks.aot.ProcessAot
 // The hook is a Spring Boot application without a web server: bootJar builds the executable jar, and Spring Boot AOT (processAot)
 // pre-computes bean definitions at build time to skip runtime ASM scanning and condition probing.
 plugins {
-    // Spring Boot Gradle plugin: bootJar builds the one executable jar (java -jar ledger-client-hook.jar); the version is the catalog Boot version.
-    id("org.springframework.boot") version libs.versions.springBoot.get()
+    // Spring Boot Gradle plugin: bootJar builds the one executable jar (java -jar ledger-client-hook.jar); version managed at the root.
+    id("org.springframework.boot")
 }
 
 val residentJarName = "ledger-hook-resident.jar"
@@ -54,6 +54,7 @@ dependencies {
     // the server are two programs that each define those, so one set of files keeps them equal. Test classpath only.
     // The hook uses nothing of the domain module, not even in its tests (the hook jar is built from the runtime classpath).
     testImplementation(testFixtures(project(":ledger-attestation")))
+    testImplementation(testFixtures(project(":ledger-files")))
 }
 
 val javaToolchains = extensions.getByType<JavaToolchainService>()
@@ -162,6 +163,7 @@ tasks.assemble { dependsOn(stageClientPlugins) }
 
 // The tests that start the real jars as processes.
 tasks.test {
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
     dependsOn(tasks.bootJar, stageClientPlugins)
     // The tests start real Java processes (four at once): keep this module single-forked even when
     // -Pledger.test.forks>1 is passed, so that its test classes do not compete with each other for the processor.

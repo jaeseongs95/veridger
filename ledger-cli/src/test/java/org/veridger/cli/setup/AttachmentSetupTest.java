@@ -156,10 +156,17 @@ class AttachmentSetupTest {
         assertThat(made.exitCode()).isZero();
         String keyId = keyFiles().getFirst();
         String settings = Files.readString(local());
-        assertThat(settings).startsWith(owners + "\n");
-        PropertySource<?> loaded = yaml(settings).getFirst();
-        assertThat(loaded.getProperty("ledger.admin.lockout.global-delay")).isEqualTo("5s");
-        assertThat(loaded.getProperty(SETTING)).isEqualTo(keyId);
+        assertThat(settings).startsWith(owners + "\n---\n");
+        List<PropertySource<?>> loaded = yaml(settings);
+        assertThat(loaded).hasSize(2);
+        assertThat(loaded.getFirst().getProperty("ledger.admin.lockout.global-delay")).isEqualTo("5s");
+        assertThat(loaded.getLast().getProperty(SETTING)).isEqualTo(keyId);
+
+        RecordingOutput second = new RecordingOutput();
+        Outcome again = runWithTheAttachments(cli, second);
+        assertThat(again.exitCode()).isZero();
+        assertThat(second.info()).contains("The attachment key " + keyId + " is active and its key file is there");
+        assertThat(keyFiles()).containsExactly(keyId);
     }
 
     @Test

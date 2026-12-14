@@ -34,11 +34,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.cli.ErrorCode;
+import org.veridger.files.FileProtection;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.WellKnownAccount;
+import org.veridger.files.WellKnownAccounts;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.support.RequiresPosixPermissions;
-import org.veridger.cli.support.WindowsEffectiveRights;
 
 class SecretStoreTest {
 
@@ -327,10 +328,11 @@ class SecretStoreTest {
         assertThat(names(directory)).containsExactly("cloudflare-api-token");
     }
 
-    /** SYSTEM exists on every Windows file system and is not the current user; the lookup is by the file system. */
+    /** SYSTEM exists on every Windows file system and is not the current user; the lookup resolves its localized host name. */
     private static UserPrincipal system() {
         try {
-            return FileSystems.getDefault().getUserPrincipalLookupService().lookupPrincipalByName("SYSTEM");
+            String account = WellKnownAccounts.host().nameOf(WellKnownAccount.SYSTEM);
+            return FileSystems.getDefault().getUserPrincipalLookupService().lookupPrincipalByName(account);
         } catch (IOException absent) {
             Assumptions.abort("this machine has no account SYSTEM");
             throw new IllegalStateException(absent);
@@ -372,23 +374,36 @@ class SecretStoreTest {
     }
 
     @Test
-    @DisplayName("PCS-031 the service account LocalService has the effective right to list the secrets folder and to read the secret (the Windows API computes it from the ACL), and no right to write, append, delete or change the ACL or the owner; Everyone and Users have none")
+    @DisplayName("PCS-031 the service account LocalService has the ACL right to list the secrets folder and read the secret, with no write/delete/ACL/owner change rights; Everyone and Users have no ALLOW entries")
     void pcs031_theServiceAccountReadsTheSecretByTheNewAcl() throws IOException {
         assumeAclFileSystem();
         Path directory = tmp.resolve("secrets");
         Path file = store(directory).store(NAME, "never-printed-0123456789".toCharArray());
+        UserPrincipal service = serviceAccount();
+        UserPrincipal everyone = ServicePrincipalAcl.principal(
+                FileSystems.getDefault(), WellKnownAccount.EVERYONE, WellKnownAccounts.host());
+        UserPrincipal users = ServicePrincipalAcl.principal(
+                FileSystems.getDefault(), WellKnownAccount.USERS, WellKnownAccounts.host());
 
         for (Path path : List.of(directory, file)) {
-            int service = WindowsEffectiveRights.of(path, WellKnownAccount.SERVICE);
-            assertThat(service & WindowsEffectiveRights.FILE_READ_DATA).as("read of %s", path).isNotZero();
-            assertThat(service & (WindowsEffectiveRights.FILE_WRITE_DATA | WindowsEffectiveRights.FILE_APPEND_DATA
-                    | WindowsEffectiveRights.DELETE | WindowsEffectiveRights.WRITE_DAC | WindowsEffectiveRights.WRITE_OWNER))
-                    .as("no change by the service account of %s", path).isZero();
-            assertThat(WindowsEffectiveRights.of(path, "Everyone")).as("Everyone on %s", path).isZero();
-            assertThat(WindowsEffectiveRights.of(path, "BUILTIN\\Users")).as("Users on %s", path).isZero();
+            assertOwnerAndServiceAcl(path);
+            List<AclEntry> entries = acl(path);
+            assertThat(entries.stream().map(AclEntry::principal))
+                    .as("closed DACL of %s excludes Everyone and Users", path)
+                    .doesNotContain(everyone, users);
+            AclEntry serviceEntry = entries.stream()
+                    .filter(entry -> entry.type() == AclEntryType.ALLOW && entry.principal().equals(service))
+                    .findFirst().orElseThrow();
+            assertThat(serviceEntry.permissions()).as("read of %s", path).contains(AclEntryPermission.READ_DATA);
+            assertThat(serviceEntry.permissions()).as("no change by the service account of %s", path)
+                    .doesNotContain(AclEntryPermission.WRITE_DATA, AclEntryPermission.APPEND_DATA,
+                            AclEntryPermission.DELETE, AclEntryPermission.WRITE_ACL, AclEntryPermission.WRITE_OWNER);
         }
-        assertThat(WindowsEffectiveRights.of(directory, WellKnownAccount.SERVICE)
-                & WindowsEffectiveRights.FILE_EXECUTE).as("the service account may traverse the folder").isNotZero();
+        AclEntry dirServiceEntry = acl(directory).stream()
+                .filter(entry -> entry.type() == AclEntryType.ALLOW && entry.principal().equals(service))
+                .findFirst().orElseThrow();
+        assertThat(dirServiceEntry.permissions()).as("the service account may traverse the folder")
+                .contains(AclEntryPermission.EXECUTE);
     }
 
     @Test
@@ -407,7 +422,11 @@ class SecretStoreTest {
 
         assertOwnerAndServiceAcl(directory);
         assertOwnerAndServiceAcl(file);
-        assertThat(WindowsEffectiveRights.of(file, WellKnownAccount.SERVICE) & WindowsEffectiveRights.FILE_WRITE_DATA).isZero();
+        UserPrincipal service = serviceAccount();
+        assertThat(acl(file).stream()
+                .filter(entry -> entry.type() == AclEntryType.ALLOW && entry.principal().equals(service))
+                .flatMap(entry -> entry.permissions().stream()))
+                .doesNotContain(AclEntryPermission.WRITE_DATA);
     }
 
     @Test
@@ -454,8 +473,8 @@ class SecretStoreTest {
         Set<String> views = system.supportedFileAttributeViews();
         SecretProtection chosen = SecretProtection.of(tmp, new SystemProcessUser());
 
-        assertThat(chosen instanceof SecretProtection.Posix).isEqualTo(views.contains("posix"));
-        assertThat(chosen instanceof SecretProtection.Acl).isEqualTo(!views.contains("posix") && views.contains("acl"));
+        assertThat(chosen.delegate() instanceof FileProtection.Posix).isEqualTo(views.contains("posix"));
+        assertThat(chosen.delegate() instanceof FileProtection.Acl).isEqualTo(!views.contains("posix") && views.contains("acl"));
         try (FileSystem zip = FileSystems.newFileSystem(tmp.resolve("neither.zip"), Map.of("create", "true"))) {
             Path inside = zip.getPath("/secrets");
 

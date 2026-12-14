@@ -15,7 +15,7 @@ import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaProperties;
 
-/** I-0108: the installed schema version comes from the bundled schema files, wherever they are configured to be. */
+/** the installed schema version comes from the bundled schema files, wherever they are configured to be. */
 class BundledSchemaVersionTest {
 
     @EnableConfigurationProperties(SchemaProperties.class)

@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
+import java.util.regex.Pattern;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
@@ -39,6 +39,9 @@ import org.springframework.stereotype.Component;
 public class AttachmentPanels {
 
     private static final Logger LOG = LoggerFactory.getLogger(AttachmentPanels.class);
+
+    private static final Pattern UUID_PATTERN = Pattern
+            .compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
 
     /** The text shown on a page is at most this many bytes of the file (the size of one chunk of the upload tools). */
     static final int TEXT_BYTES = AttachmentProperties.CHUNK_BYTES;
@@ -213,13 +216,9 @@ public class AttachmentPanels {
      * @throws LookupException ARTIFACT_NOT_FOUND when the id is no attachment, when the file index is missing, or when attachments are not configured
      */
     public Download download(String attachmentId, int seq) {
-        if (stores.getIfAvailable() == null || seq < 0) {
-            throw notFound(attachmentId);
-        }
-        try {
-            UUID.fromString(attachmentId);
-        } catch (IllegalArgumentException notAnId) {
-            throw notFound(attachmentId);
+        if (stores.getIfAvailable() == null || seq < 0 || attachmentId == null
+                || !UUID_PATTERN.matcher(attachmentId).matches()) {
+            throw notFound(attachmentId == null ? "" : attachmentId);
         }
         read.find(attachmentId).orElseThrow(() -> notFound(attachmentId));
         AttachmentFile file = read.fileAt(attachmentId, seq).orElseThrow(() -> notFound(attachmentId));

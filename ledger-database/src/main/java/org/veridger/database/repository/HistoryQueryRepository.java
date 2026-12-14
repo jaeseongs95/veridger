@@ -5,6 +5,8 @@ package org.veridger.database.repository;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -13,6 +15,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import org.veridger.database.time.UtcTime;
@@ -38,15 +41,29 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class HistoryQueryRepository {
 
-    /** Optional criteria, all combined with AND; null (or an empty id list) means no limit. */
+    /**
+     * Optional criteria, all combined with AND; null (or an empty id list) means no limit. When {@code allowedProjects} is
+     * non-null, results are restricted to projects in that set (empty returns no rows).
+     */
     public record Filter(List<Long> ids, Long idFrom, Long idTo, HistoryEntity entity, String entityId,
-            ProjectId project, HistoryOp op, String author, Instant atFrom, Instant atTo) {
+            ProjectId project, HistoryOp op, String author, Instant atFrom, Instant atTo,
+            Set<ProjectId> allowedProjects) {
 
         public static final Filter NONE = new Filter(List.of(), null, null, null, null, null, null, null, null,
-                null);
+                null, null);
+
+        public Filter(List<Long> ids, Long idFrom, Long idTo, HistoryEntity entity, String entityId,
+                ProjectId project, HistoryOp op, String author, Instant atFrom, Instant atTo) {
+            this(ids, idFrom, idTo, entity, entityId, project, op, author, atFrom, atTo, null);
+        }
 
         public Filter {
             ids = ids == null ? List.of() : List.copyOf(ids);
+            if (allowedProjects != null) {
+                TreeSet<ProjectId> sorted = new TreeSet<>(Comparator.comparing(ProjectId::value));
+                sorted.addAll(allowedProjects);
+                allowedProjects = Collections.unmodifiableSortedSet(sorted);
+            }
         }
     }
 
@@ -169,6 +186,11 @@ public class HistoryQueryRepository {
     /** A verification record never moves: the project of its row is the project it was written for. */
     private static final String VERIFICATION_DIRECT = "h.entity_id IN (SELECT v.id FROM verification v "
             + "WHERE v.project_id = :project)";
+    /**
+     * A row about the test cases of a project (a case, a revision of a plan, a run, the selectors of an issue or a task) is
+     * always written with the project of its record, and those records never move.
+     */
+    private static final String TEST_IN_PROJECT = "h.project_id = :project";
     private static final String ISSUE_CHILD = ownedByStoredOwner("issue",
             issueOfInProject(beforeFirstSeparator("h.entity_id")));
     private static final String SPEC_CHILD = ownedByStoredOwner("spec",
@@ -201,14 +223,15 @@ public class HistoryQueryRepository {
             + "OR (h.entity = 'SPEC' AND " + SPEC_DIRECT + ") "
             + "OR (h.entity = 'TASK' AND " + TASK_DIRECT + ") "
             + "OR (h.entity = 'CRITERION' AND " + CRITERION_DIRECT + ") "
-            + "OR (h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', 'ISSUE_SPEC') AND " + ISSUE_CHILD + ") "
+            + "OR (h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', 'ISSUE_SPEC', 'ISSUE_RULE_LINK') AND " + ISSUE_CHILD + ") "
             + "OR (h.entity = 'SPEC_TASK' AND " + SPEC_CHILD + ") "
             + "OR (h.entity = 'DELIVERABLE' AND " + DELIVERABLE_IN_PROJECT + ") "
             + "OR (h.entity = 'CRITERION_LINK' AND " + CRITERION_CHILD + ") "
             + "OR (h.entity = 'MILESTONE' AND " + MILESTONE_DIRECT + ") "
             + "OR (h.entity = 'ADR' AND " + ADR_DIRECT + ") "
             + "OR (h.entity = 'ADR_LINK' AND " + ADR_CHILD + ") "
-            + "OR (h.entity = 'VERIFICATION' AND " + VERIFICATION_DIRECT + "))";
+            + "OR (h.entity = 'VERIFICATION' AND " + VERIFICATION_DIRECT + ") "
+            + "OR (h.entity IN ('TEST_CASE', 'TEST_PLAN', 'TEST_RUN', 'TEST_SCOPE', 'RULE', 'RULE_PROPOSAL', 'RULE_ACK') AND " + TEST_IN_PROJECT + "))";
 
     /**
      * The first history row that carries the attachment and is about an entity of one of the projects (a row of a spec or
@@ -256,7 +279,7 @@ public class HistoryQueryRepository {
                             )
                         )
                       END
-                      ELSE CASE WHEN h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', 'ISSUE_SPEC') THEN (
+                      ELSE CASE WHEN h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', 'ISSUE_SPEC', 'ISSUE_RULE_LINK') THEN (
                         SELECT p.project_id FROM issue p WHERE p.id = COALESCE(h.owner_key, %s)
                       ) END
                     END)
@@ -293,6 +316,21 @@ public class HistoryQueryRepository {
             }
         }
         return false;
+    }
+
+    /**
+     * Whether {@code attachmentId} is linked to any ledger record ({@code history} or {@code verification_evidence}),
+     * regardless of project. Linked attachments must always pass project-scoped {@code Scope.READ} authorization and
+     * never fall back to uploader-only access.
+     */
+    public boolean attachmentIsLinked(String attachmentId) {
+        if (!jdbc.sql(sqlBuilder.applyLimit("SELECT 1 FROM history WHERE attachment_id = :attachmentId ORDER BY id", "1"))
+                .param("attachmentId", attachmentId).query(Integer.class).list().isEmpty()) {
+            return true;
+        }
+        return !jdbc.sql(sqlBuilder.applyLimit(
+                "SELECT 1 FROM verification_evidence WHERE attachment_id = :attachmentId ORDER BY verification_id", "1"))
+                .param("attachmentId", attachmentId).query(Integer.class).list().isEmpty();
     }
 
     public record DeliverableAttachmentOrigin(String changes, String beforeData) {}
@@ -529,8 +567,24 @@ public class HistoryQueryRepository {
             + "AND ref.item_kind = 'adr')))";
 
     /**
+     * The rows of the test cases of the milestone: a revision of its plan, a run published for it, a case waiver asked for it
+     * (written with the waiver as its owner), and a change of the test scope of one of its issues or tasks (written with the
+     * issue or task as its owner).
+     */
+    private static final String IN_TEST_MILESTONE = "(h.project_id = :project AND ("
+            + "(h.entity = 'TEST_PLAN' AND h.entity_id IN (SELECT tr.id FROM test_plan_rev tr "
+            + "WHERE tr.project_id = :project AND tr.milestone_id = :milestoneId)) "
+            + "OR (h.entity = 'TEST_RUN' AND h.entity_id IN (SELECT tu.id FROM test_run tu "
+            + "WHERE tu.project_id = :project AND tu.milestone_id = :milestoneId)) "
+            + "OR (h.entity = 'TEST_CASE' AND h.owner_key IN (SELECT tw.id FROM test_case_waiver tw "
+            + "WHERE tw.project_id = :project AND tw.milestone_id = :milestoneId)) "
+            + "OR (h.entity = 'TEST_SCOPE' AND h.owner_key IN (SELECT ref.item_id FROM milestone_item ref "
+            + "WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId AND ref.item_kind IN ('issue', 'task')))))";
+
+    /**
      * The history row belongs to an item or criterion of milestone {@code :milestoneId} of project {@code :project}, is a row
-     * of that milestone itself (its creation, rename, description or move), or is a row of one of its decision records.
+     * of that milestone itself (its creation, rename, description or move), is a row of one of its decision records, or is a
+     * row of its test cases.
      */
     static final String IN_MILESTONE = "("
             + inMilestone("'issue'", "'ISSUE'", MILESTONE_ISSUE_ARMS, ISSUE_ROWS, null) + " OR "
@@ -538,7 +592,8 @@ public class HistoryQueryRepository {
             + inMilestone("'task'", "'TASK'", MILESTONE_TASK_ARMS, TASK_ROWS, "task") + " OR "
             + inCriterionMilestone() + " OR "
             + "(h.entity = 'MILESTONE' AND h.project_id = :project AND h.entity_id = :milestoneId) OR "
-            + IN_ADR_MILESTONE
+            + IN_ADR_MILESTONE + " OR "
+            + IN_TEST_MILESTONE
             + ")";
 
     /** Compile-time constant statement resolving milestones for unkeyed history rows backed by {@code milestone_item}. */
@@ -862,13 +917,14 @@ public class HistoryQueryRepository {
         return switch (row.entity()) {
             case ISSUE, SPEC, TASK, CRITERION, ADR -> new OwnerTarget(row.entity(), row.entityId());
             case ADR_LINK -> row.ownerKey() == null ? null : new OwnerTarget(HistoryEntity.ADR, row.ownerKey());
-            case ISSUE_CASE, ISSUE_TASK, ISSUE_RELATION, ISSUE_SPEC -> issueTarget(
+            case ISSUE_CASE, ISSUE_TASK, ISSUE_RELATION, ISSUE_SPEC, ISSUE_RULE_LINK -> issueTarget(
                     row.ownerKey() != null ? row.ownerKey() : beforeFirstSeparatorText(row.entityId()));
             case SPEC_TASK -> row.ownerKey() == null ? null : new OwnerTarget(HistoryEntity.SPEC, row.ownerKey());
             case CRITERION_LINK ->
                 row.ownerKey() == null ? null : new OwnerTarget(HistoryEntity.CRITERION, row.ownerKey());
             case DELIVERABLE -> resolveDeliverableTarget(row);
-            case MILESTONE, VERIFICATION -> null;
+            case MILESTONE, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                    RULE, RULE_PROPOSAL, RULE_ACK -> null;
         };
     }
 
@@ -929,7 +985,7 @@ public class HistoryQueryRepository {
             case SPEC -> SPEC_DIRECT;
             case TASK -> TASK_DIRECT;
             case CRITERION -> CRITERION_DIRECT;
-            case ISSUE_CASE, ISSUE_TASK, ISSUE_RELATION, ISSUE_SPEC -> ISSUE_CHILD;
+            case ISSUE_CASE, ISSUE_TASK, ISSUE_RELATION, ISSUE_SPEC, ISSUE_RULE_LINK -> ISSUE_CHILD;
             case SPEC_TASK -> SPEC_CHILD;
             case DELIVERABLE -> DELIVERABLE_IN_PROJECT;
             case CRITERION_LINK -> CRITERION_CHILD;
@@ -937,7 +993,22 @@ public class HistoryQueryRepository {
             case ADR -> ADR_DIRECT;
             case ADR_LINK -> ADR_CHILD;
             case VERIFICATION -> VERIFICATION_DIRECT;
+            case TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, RULE, RULE_PROPOSAL, RULE_ACK -> TEST_IN_PROJECT;
         };
+    }
+
+    private static String inProjectsFor(HistoryEntity entity) {
+        return inProjectFor(entity).replace("= :project", "IN (:allowedProjects)");
+    }
+
+    private static int countOccurrences(String text, String token) {
+        int count = 0;
+        int from = 0;
+        while ((from = text.indexOf(token, from)) >= 0) {
+            count++;
+            from += token.length();
+        }
+        return count;
     }
 
     private final JdbcClient jdbc;
@@ -978,6 +1049,9 @@ public class HistoryQueryRepository {
         if (milestoneId != null && filter.project() == null) {
             throw new IllegalArgumentException("milestone filter requires a project");
         }
+        if (isEmptyScope(filter)) {
+            return new KeysetPage<>(List.of(), false);
+        }
         StringBuilder sql = new StringBuilder("SELECT h.id, h.occurred_at ");
         appendMatching(sql, filter, dates, milestoneId);
         if (dates.sort() != null) {
@@ -991,24 +1065,71 @@ public class HistoryQueryRepository {
             }
             sql.append(" ORDER BY h.id");
         }
-        JdbcClient.StatementSpec spec = bindMatching(jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count"))
-                .param("row_count", maxRows.value() + 1), filter, dates, milestoneId);
+        String limitedSql = sqlBuilder.applyLimit(sql.toString(), ":row_count");
+        int limit = maxRows.value() + 1;
+        if (filter.project() == null && filter.allowedProjects() != null) {
+            List<String> allowedIds = filter.allowedProjects().stream().map(ProjectId::value).sorted().toList();
+            int occurrences = Math.max(1, countOccurrences(limitedSql, ":allowedProjects"));
+            List<List<String>> chunks = InLists.chunks(allowedIds, occurrences);
+            if (chunks.size() == 1) {
+                return KeysetPage.of(fetchPositions(limitedSql, limit, filter, dates, after, milestoneId, chunks.getFirst()),
+                        maxRows.value());
+            }
+            List<Position> merged = new ArrayList<>();
+            for (List<String> chunk : chunks) {
+                merged.addAll(fetchPositions(limitedSql, limit, filter, dates, after, milestoneId, chunk));
+            }
+            merged.sort(positionOrder(dates));
+            return KeysetPage.of(merged.size() > limit ? merged.subList(0, limit) : merged, maxRows.value());
+        }
+        return KeysetPage.of(fetchPositions(limitedSql, limit, filter, dates, after, milestoneId, null), maxRows.value());
+    }
+
+    private List<Position> fetchPositions(String limitedSql, int limit, Filter filter, DateQuery dates, Position after,
+            String milestoneId, List<String> allowedChunk) {
+        JdbcClient.StatementSpec spec = bindMatching(jdbc.sql(limitedSql).param("row_count", limit),
+                filter, dates, milestoneId, allowedChunk);
         if (after != null) {
             spec = dates.sort() == null ? spec.param("after", after.id())
                     : dates.bindSeek(spec, after.at(), after.id());
         }
-        return KeysetPage.of(spec.query((rs, n) -> new Position(rs.getLong("id"),
-                UtcTime.read(rs, "occurred_at"))).list(), maxRows.value());
+        return spec.query((rs, n) -> new Position(rs.getLong("id"), UtcTime.read(rs, "occurred_at"))).list();
+    }
+
+    private static Comparator<Position> positionOrder(DateQuery dates) {
+        if (dates.sort() == null) {
+            return Comparator.comparingLong(Position::id);
+        }
+        Comparator<Position> byTime = Comparator.comparing(Position::at).thenComparingLong(Position::id);
+        return dates.ascending() ? byTime : byTime.reversed();
     }
 
     public long count(Filter filter, DateQuery dates, String milestoneId) {
         if (milestoneId != null && filter.project() == null) {
             throw new IllegalArgumentException("milestone filter requires a project");
         }
+        if (isEmptyScope(filter)) {
+            return 0L;
+        }
         StringBuilder sql = new StringBuilder("SELECT COUNT(*) ");
         appendMatching(sql, filter, dates, milestoneId);
-        return bindMatching(jdbc.sql(sql.toString()), filter, dates, milestoneId)
-                .query(Long.class).single();
+        String countSql = sql.toString();
+        if (filter.project() == null && filter.allowedProjects() != null) {
+            List<String> allowedIds = filter.allowedProjects().stream().map(ProjectId::value).sorted().toList();
+            int occurrences = Math.max(1, countOccurrences(countSql, ":allowedProjects"));
+            long total = 0L;
+            for (List<String> chunk : InLists.chunks(allowedIds, occurrences)) {
+                total += bindMatching(jdbc.sql(countSql), filter, dates, milestoneId, chunk).query(Long.class).single();
+            }
+            return total;
+        }
+        return bindMatching(jdbc.sql(countSql), filter, dates, milestoneId, null).query(Long.class).single();
+    }
+
+    private static boolean isEmptyScope(Filter filter) {
+        return filter.allowedProjects() != null
+                && (filter.allowedProjects().isEmpty()
+                        || (filter.project() != null && !filter.allowedProjects().contains(filter.project())));
     }
 
     /** Whether any row in {@code history} still has {@code project_id IS NULL} (pre-V30 or unresolved pre-existing rows). */
@@ -1043,6 +1164,13 @@ public class HistoryQueryRepository {
                 sql.append(" AND (h.project_id = :project OR (h.project_id IS NULL AND ")
                         .append(inProjectFor(filter.entity())).append("))");
             }
+        } else if (filter.allowedProjects() != null) {
+            if (!hasUnkeyedProjectRows()) {
+                sql.append(" AND h.project_id IN (:allowedProjects)");
+            } else {
+                sql.append(" AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND ")
+                        .append(inProjectsFor(filter.entity())).append("))");
+            }
         }
         if (filter.op() != null) {
             sql.append(" AND h.op = :op");
@@ -1060,7 +1188,7 @@ public class HistoryQueryRepository {
     }
 
     private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec spec, Filter filter, DateQuery dates,
-            String milestoneId) {
+            String milestoneId, List<String> allowedChunk) {
         if (!filter.ids().isEmpty()) {
             spec = spec.param("ids", filter.ids());
         }
@@ -1078,6 +1206,8 @@ public class HistoryQueryRepository {
         }
         if (filter.project() != null) {
             spec = spec.param("project", filter.project().value());
+        } else if (allowedChunk != null) {
+            spec = spec.param("allowedProjects", allowedChunk);
         }
         spec = MilestoneRepository.bindItemFilter(spec, milestoneId);
         if (filter.op() != null) {

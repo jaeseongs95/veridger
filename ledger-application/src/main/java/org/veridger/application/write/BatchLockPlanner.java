@@ -188,6 +188,9 @@ class BatchLockPlanner {
                 discoverMilestoneItems(project, m, issueIds, specIds, taskIds);
             });
             case BatchOpInput.RecordVerification v -> discoverVerification(v, projectIds, issueIds, specIds, taskIds);
+            // a test scope or waiver writes under the row of its project, as the operation pins it
+            case BatchOpInput.TestScope t -> projectId(t.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
+            case BatchOpInput.TestWaiver w -> projectId(w.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
         }
     }
 
@@ -271,7 +274,8 @@ class BatchLockPlanner {
             case CRITERION -> addCriterionWithOptionalProject(s.id(), criterionIds, projectIds, discoveredCriteria,
                     true);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK, VERIFICATION -> {
+                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
             }
         }
     }
@@ -293,7 +297,8 @@ class BatchLockPlanner {
             case CRITERION -> addCriterionWithOptionalProject(t.id(), criterionIds, projectIds, discoveredCriteria,
                     true);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK, VERIFICATION -> {
+                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
             }
         }
     }
@@ -350,6 +355,7 @@ class BatchLockPlanner {
                 addIssueIfPresent(l.a(), issueIds);
                 addIssueIfPresent(l.b(), issueIds);
             }
+            case ISSUE_RULE -> addIssueIfPresent(l.a(), issueIds);
         }
     }
 
@@ -412,6 +418,10 @@ class BatchLockPlanner {
                         .ifPresent(p -> targets.addAll(MilestoneLinks.from(m).targets(p, m)));
                 case BatchOpInput.RecordVerification v -> projectId(v.projectId())
                         .ifPresent(p -> targets.add(new Target(p, Scope.VERIFICATION_REC)));
+                case BatchOpInput.TestScope t -> projectId(t.projectId())
+                        .ifPresent(p -> targets.add(new Target(p, Scope.TEST_SCOPE)));
+                case BatchOpInput.TestWaiver w -> projectId(w.projectId())
+                        .ifPresent(p -> targets.add(new Target(p, Scope.TEST_SCOPE)));
             }
         }
         return targets;
@@ -438,7 +448,8 @@ class BatchLockPlanner {
                         case TASK -> taskProjects.put(s.id(), p);
                         case CRITERION -> criterionProjects.put(s.id(), p);
                         case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK,
-                                ISSUE_CASE, MILESTONE, VERIFICATION -> {
+                                ISSUE_CASE, MILESTONE, ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN,
+                                TEST_SCOPE, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
                         }
                     }
                 }
@@ -454,7 +465,8 @@ class BatchLockPlanner {
             case TASK -> resolveTaskProject(s.id(), taskProjects);
             case CRITERION -> resolveCriterionProject(s.id(), criterionProjects);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK, VERIFICATION ->
+                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
                 Optional.empty();
         };
         current.ifPresent(p -> targets.add(new Target(p, scope)));
@@ -466,7 +478,8 @@ class BatchLockPlanner {
                 case TASK -> taskProjects.put(s.id(), dest);
                 case CRITERION -> criterionProjects.put(s.id(), dest);
                 case ISSUE, DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK,
-                        ISSUE_CASE, MILESTONE, VERIFICATION -> {
+                        ISSUE_CASE, MILESTONE, ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN,
+                        TEST_SCOPE, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
                 }
             }
         }
@@ -486,7 +499,8 @@ class BatchLockPlanner {
             case TASK -> resolveTaskProject(t.id(), taskProjects);
             case CRITERION -> resolveCriterionProject(t.id(), criterionProjects);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK, VERIFICATION ->
+                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
                 Optional.empty();
         };
         // Batches always run on Channel.AUTHOR (Scope.VERIFY is rejected by VERIFY_NEEDS_REVIEWER_LOGIN)
@@ -550,6 +564,8 @@ class BatchLockPlanner {
                 resolveIssueProject(l.a(), issueProjects).ifPresent(p -> targets.add(new Target(p, Scope.ISSUE_UPDATE)));
                 resolveIssueProject(l.b(), issueProjects).ifPresent(p -> targets.add(new Target(p, Scope.ISSUE_UPDATE)));
             }
+            case ISSUE_RULE -> resolveIssueProject(l.a(), issueProjects)
+                    .ifPresent(p -> targets.add(new Target(p, Scope.ISSUE_UPDATE)));
         }
     }
 
@@ -625,7 +641,7 @@ class BatchLockPlanner {
     }
 
     // An id that an earlier operation of the batch already found is not read again: the discovery is read-only and runs before any
-    // operation, so the row cannot change between the two reads (T-0023).
+    // operation, so the row cannot change between the two reads.
     private void addIssueIfPresent(String raw, TreeSet<IssueId> ids) {
         if (raw != null && !raw.isBlank()) {
             IssueId.parse(raw).filter(id -> !ids.contains(id)).flatMap(rows::findIssue).ifPresent(row -> ids.add(row.id()));

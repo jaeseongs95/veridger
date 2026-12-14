@@ -50,8 +50,8 @@ configuration tree (Spring Boot makes every file below a tree a property of the 
 | `ledger.mcp.oauth.key-directory` | MCP server | required when OAuth is on: the folder of the `Ed25519` signing key files (`<key-id>.ed25519`). It is made readable by the service account only when the server starts (a link or a folder that others can read is refused with `OAUTH_KEY_STORAGE_UNSAFE`), and a key is made in it when it holds none. Keep it outside `ledger.attachments.directory` and outside the secret directory, and back it up with the database |
 | `ledger.mcp.oauth.dcr-enabled` | MCP server | whether anyone who reaches the MCP server may register a client through `POST /oauth/register` (dynamic client registration, RFC 7591), default false: off, the path answers `404` and the metadata names no `registration_endpoint`; the owner registers clients on the `/oauth` page or with `ledger-cli oauth-client-add` |
 | `ledger.mcp.oauth.dcr-max-clients` | MCP server | the most dynamically registered clients that may be live (not revoked) at once, from 1 to 10000, default 100; a registration over it is answered `503` with `temporarily_unavailable`. Clients the owner registered do not count |
-| `ledger.mcp.oauth.access-token-ttl` | MCP server | how long an access token is accepted, default 15m; positive. It is also how long a retired signing key still verifies the tokens it signed |
-| `ledger.mcp.oauth.refresh-token-ttl` | MCP server | how long an approved connection (a token family) lasts from the owner's approval, default 30d; longer than `ledger.mcp.oauth.access-token-ttl`. Refreshing does not extend it: after it the client asks for consent again. A connection without a refresh token (no `offline_access`) lasts only as long as its access token |
+| `ledger.mcp.oauth.access-token-ttl` | MCP server | how long an access token is accepted, default 15m; positive. A retired signing key still verifies the tokens it signed for 24h or this property, whichever is longer, whether or not the owner sets a database policy override. When the owner sets token lifetimes on the admin web `/oauth` page (`oauth_token_policy`, 1m–24h), the MCP server refreshes that database override within 5 seconds without restarting; retired signing keys and existing refresh-less connections keep an upper-bound retention window (at least 24h or this property, whichever is longer) so lowering the TTL never invalidates already-issued tokens |
+| `ledger.mcp.oauth.refresh-token-ttl` | MCP server | how long an approved connection (a token family) lasts from the owner's approval, default 30d; longer than `ledger.mcp.oauth.access-token-ttl`. Refreshing does not extend it: after it the client asks for consent again. A connection without a refresh token (no `offline_access`) lasts only as long as its access token. When the owner sets token lifetimes on the admin web `/oauth` page (`oauth_token_policy`, 5m–365d), the MCP server refreshes that database override within 5 seconds for newly issued or refreshed tokens without restarting |
 | `ledger.mcp.oauth.prune-interval` | MCP server | how often expired and revoked authorization codes and token families (and unused dynamically registered clients) are cleaned up, default 15m; positive. Each run, the first at the start, also ends a connection that holds no unused refresh token when its last access token expires |
 | `ledger.mcp.oauth.prune-retention` | MCP server | how long expired or revoked codes and token families are kept before the cleanup deletes them, and how old an unused dynamically registered client must be before it is deleted, default 7d; at least 15m |
 | `ledger.admin.token` | admin web | the admin token, at least 16 characters (secret): the bearer of the read-only JSON endpoints under `/api`; with `ledger.admin.sign-in=token` it is also the password of the login page |
@@ -164,8 +164,8 @@ cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-
   downloads or installs Java, the JDBC driver or WinSW. It downloads the release files only when `--jars` is omitted, and then
   it runs nothing of them before the signature of `SHA256SUMS` and every SHA-256 digest have been verified (see Verifying a
   release). Running it again with newer jars is the upgrade: files and services are replaced, the schema and the grants are applied
-  again, and secrets, tokens and data are kept. A new major version upgrades only from the last release of the previous one (15.x from
-  14.2.2: run its `migrate` once first, also on a current schema), and `migrate` refuses an older database before it changes anything; see the
+  again, and secrets, tokens and data are kept. A new major version upgrades only from the last release of the previous one (16.x from
+  15.0.4: run its `migrate` once first, also on a current schema), and `migrate` refuses an older database before it changes anything; see the
   [upgrade path](compatibility.md#upgrade-path). A run that stopped half way is repaired the same way: run it again with the same
   options (the commands that store secrets do not need the database). The settings directory is `ledger.secrets.home` of the tool; the
   services read the same sources through `spring.config.import`.
@@ -300,9 +300,10 @@ request logging; credential throttling uses `ledger.admin.lockout.global-delay` 
 HTTP) need a timeout of the proxy that is long enough. The certificate, its renewal and the firewall are the operator's too.
 
 The MCP server also serves the file transfers of the attachment commands, `GET /attachments/download`, `GET /attachments/upload-chunk` and
-`POST /attachments/upload-chunk` (a `multipart/form-data` chunk of at most about 272 KiB). Their credential is a short-lived signed ticket in the
+`POST /attachments/upload-chunk`, and of the test result files of `tests-upload`, `GET /tests/ingest-chunk` and `POST /tests/ingest-chunk`
+(a `multipart/form-data` chunk of at most about 272 KiB). Their credential is a short-lived signed ticket in the
 header `X-Veridger-Download` or `X-Veridger-Upload`, not the bearer token, so the proxy, tunnel or access gateway in front of the server
-has to pass exactly these two paths to the MCP server **without asking the client for a user sign-in** and with the headers unchanged,
+has to pass exactly these five paths to the MCP server **without asking the client for a user sign-in** and with the headers unchanged,
 while the other paths may stay behind whatever authentication the operator wants; with OAuth turned on, the paths of the next paragraph are
 exceptions too. The server refuses a request without a valid ticket with `403`.
 See [attachments](mcp.md).
@@ -314,7 +315,9 @@ unchanged: `/mcp`, `/.well-known/oauth-protected-resource` and the paths below i
 server checks the bearer token or OAuth access token of every request to `/mcp` itself and answers a request without one with `401`.
 The scheme and host name of these paths are those of `ledger.mcp.oauth.public-url`. On the admin web, `/oauth/authorize` and the consent
 pages are opened only by the owner's browser, so they may stay behind the operator's sign-in like the rest of the admin web; the admin
-web asks the owner to sign in as well. The steps are in [Connect a remote MCP client](remote-mcp-clients.md).
+web asks the owner to sign in as well. The steps are in [Connect a remote MCP client](remote-mcp-clients.md). When projects use CI
+upload tokens or OIDC exchange, the proxy also passes `/api/ci/*` without asking for a user sign-in, with the `Authorization` header
+unchanged (the MCP server checks the CI bearer credential or OIDC JWT on every request and rejects CI credentials on `/mcp` and `/oauth/*`).
 
 ### Windows: a personal PC or a server
 

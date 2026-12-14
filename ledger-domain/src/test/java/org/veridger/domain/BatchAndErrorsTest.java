@@ -44,7 +44,7 @@ class BatchAndErrorsTest {
     @Test
     void dom025_batchOperationKindsCarryTheOldKeySets() {
         assertThat(Tokens.allowed(BatchOpKind.values())).containsExactly("save", "transition", "record_deliverable",
-                "record_case", "link", "correct", "milestone", "record_verification");
+                "record_case", "link", "correct", "milestone", "record_verification", "test_scope", "test_waiver");
         // The verification record op of a batch takes the arguments of ledger_record_verification, and both completion
         // operations take the waiver reason of a completion without a passing record
         assertThat(BatchOpKind.RECORD_VERIFICATION.requiredKeys()).containsExactlyInAnyOrder("project_id", "targets",
@@ -154,7 +154,10 @@ class BatchAndErrorsTest {
         // 15.0.0: SCHEMA_NOT_USABLE (the start check finds the configured schema refused to the account) is one more: 102
         // 15.0.0: CLIENT_VERSION_UNSUPPORTED (a client hook of another major version than the server) is one more: 103
         // 15.0.0: SCHEMA_UPGRADE_PATH (migrate refuses a database below the last release of the previous major) is one more: 104
-        assertThat(codes).hasSize(104);
+        // 15.1.0: CI credentials (CI_CREDENTIAL_INVALID, CI_SCOPE_FORBIDDEN, CI_OIDC_REJECTED, CI_OIDC_RATE_LIMITED) and
+        // OAuth admin hardening (OAUTH_CONSENT_CHANGED, OAUTH_KEY_ROTATE_LIMIT) are six more: 112
+        // 15.4.0: RULES_NOT_ACKNOWLEDGED, RULES_UNCHECKED, NO_CHANGE, RULES_REV_MISMATCH, RULES_LIMIT, REAUTH_REQUIRED, REAUTH_INVALID are seven more: 119
+        assertThat(codes).hasSize(119);
         assertThat(codes.stream().map(ErrorCode::token)).doesNotHaveDuplicates();
         assertThat(codes.stream().map(ErrorCode::token)).contains("AUTHOR_ID_FORMAT", "SESSION_NOT_GRANTED",
                 "HOST_ATTESTATION_REQUIRED", "VERSION_CONFLICT", "SAME_SESSION", "MERGED_ISSUE", "VERIFIED_ENTITY",

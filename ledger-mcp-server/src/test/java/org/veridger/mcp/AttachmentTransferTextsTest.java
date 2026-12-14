@@ -16,7 +16,7 @@ import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
 import org.springframework.core.io.ClassPathResource;
 
 /**
- * I0134-13: the texts that tell a client how to send a file after the transfer address and the owner's switch of
+ * the texts that tell a client how to send a file after the transfer address and the owner's switch of
  * {@code artifact_chunk}: the descriptions of the tools and of their inputs, the instructions of the server and the refusal
  * {@code ARTIFACT_MCP_CHUNK_DISABLED} say that the CLI uses the {@code transferUrl} of the data object (and {@code --url} only when it is
  * null), that {@code artifact_chunk} is off unless the owner allows it, and give the three steps of the CLI. The test reads the message
@@ -34,7 +34,7 @@ class AttachmentTransferTextsTest {
     }
 
     @Test
-    @DisplayName("I0134-13: the English texts say that artifact_chunk is refused unless the owner allows it, that the CLI takes the transferUrl of the data object, and that artifact_finish and artifact_status resume with the CLI")
+    @DisplayName("the English texts say that artifact_chunk is refused unless the owner allows it, that the CLI takes the transferUrl of the data object, and that artifact_finish and artifact_status resume with the CLI")
     void englishTexts() throws IOException {
         ResourceBundle english = messages("/messages/mcp.properties");
 
@@ -55,7 +55,7 @@ class AttachmentTransferTextsTest {
     }
 
     @Test
-    @DisplayName("I0134-13: the Korean texts say the same")
+    @DisplayName("the Korean texts say the same")
     void koreanTexts() throws IOException {
         ResourceBundle korean = messages("/messages/mcp_ko.properties");
 
@@ -72,7 +72,7 @@ class AttachmentTransferTextsTest {
     }
 
     @Test
-    @DisplayName("I0134-13: the instructions of the server tell the transferUrl and that artifact_chunk is refused unless the owner allows it; the refusal names the three steps and the switch, in English and Korean")
+    @DisplayName("the instructions of the server tell the transferUrl and that artifact_chunk is refused unless the owner allows it; the refusal names the three steps and the switch, in English and Korean")
     void instructionsAndTheRefusal() throws IOException {
         YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
         yaml.setResources(new ClassPathResource("application.yml"));

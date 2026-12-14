@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -29,6 +30,8 @@ import org.veridger.application.oauth.OAuthAdminService.UpdateManualClientComman
 import org.veridger.application.oauth.OAuthScreens.ConsoleQuery;
 import org.veridger.application.oauth.OAuthScreens.EditManualClientInput;
 import org.veridger.application.oauth.OAuthScreens.ManualClientInput;
+import org.veridger.application.oauth.OAuthScreens.TokenPolicyInput;
+import org.veridger.application.oauth.OAuthTokenPolicyService.StoredTokenPolicy;
 import org.veridger.database.repository.CreatedKey;
 import org.veridger.database.repository.OAuthClientRepository;
 import org.veridger.database.repository.OAuthTokenRepository;
@@ -54,7 +57,8 @@ class OAuthConsoleScreenTest {
 
     private final OAuthAdminService admin = mock(OAuthAdminService.class);
     private final PageSessions sessions = mock(PageSessions.class);
-    private final OAuthScreens screens = new OAuthScreens(null, admin, null, sessions,
+    private final OAuthTokenPolicyService tokenPolicyService = mockPolicyService();
+    private final OAuthScreens screens = new OAuthScreens(null, admin, tokenPolicyService, null, sessions,
             Clock.fixed(NOW, ZoneOffset.UTC));
 
     /** The console's side of {@link FailurePage}: keeps the page the service registered. */
@@ -267,6 +271,43 @@ class OAuthConsoleScreenTest {
         assertThat(family.read().attributes()).containsKey("families");
     }
 
+
+    @Test
+    @DisplayName("updateTokenPolicy and resetTokenPolicy normalize null form fields, preserve tokenPolicyForm on FailurePage, and delegate to OAuthTokenPolicyService")
+    void tokenPolicyUpdateAndResetPreserveFailurePage() {
+        stubEmptyPage();
+
+        Registered nullFormFailure = new Registered();
+        StoredTokenPolicy updated = new StoredTokenPolicy(Duration.ofHours(2), Duration.ofDays(14), OWNER.value(), NOW);
+        when(tokenPolicyService.updatePolicy("", "", OWNER)).thenReturn(updated);
+
+        assertThat(screens.updateTokenPolicy(null, RESOURCE, ConsoleQuery.NONE, OWNER, nullFormFailure))
+                .isEqualTo(updated);
+        assertThat(nullFormFailure.read().attributes().get("tokenPolicyForm"))
+                .isEqualTo(new TokenPolicyInput("", ""));
+
+        Registered nullFieldsFailure = new Registered();
+        assertThat(screens.updateTokenPolicy(new TokenPolicyInput(null, null), RESOURCE, ConsoleQuery.NONE, OWNER,
+                nullFieldsFailure)).isEqualTo(updated);
+        assertThat(nullFieldsFailure.read().attributes().get("tokenPolicyForm"))
+                .isEqualTo(new TokenPolicyInput("", ""));
+
+        Registered typedFailure = new Registered();
+        when(tokenPolicyService.updatePolicy("2h", "14d", OWNER)).thenReturn(updated);
+        assertThat(screens.updateTokenPolicy(new TokenPolicyInput("2h", "14d"), RESOURCE, ConsoleQuery.NONE, OWNER,
+                typedFailure)).isEqualTo(updated);
+        assertThat(typedFailure.read().attributes().get("tokenPolicyForm"))
+                .isEqualTo(new TokenPolicyInput("2h", "14d"));
+
+        Registered resetFailure = new Registered();
+        StoredTokenPolicy cleared = new StoredTokenPolicy(null, null, OWNER.value(), NOW);
+        when(tokenPolicyService.resetPolicy(OWNER)).thenReturn(cleared);
+        assertThat(screens.resetTokenPolicy(RESOURCE, ConsoleQuery.NONE, OWNER, resetFailure))
+                .isEqualTo(cleared);
+        assertThat(resetFailure.read().attributes()).containsKey("clients");
+        verify(tokenPolicyService).resetPolicy(OWNER);
+    }
+
     private void stubEmptyPage() {
         when(admin.clientPage(true, null, ConsoleQuery.DEFAULT_LIMIT)).thenReturn(new ConsolePage<>(List.of(), null, 0, 0));
         when(admin.familyPage(true, null, ConsoleQuery.DEFAULT_LIMIT)).thenReturn(new ConsolePage<>(List.of(), null, 0, 0));
@@ -284,5 +325,11 @@ class OAuthConsoleScreenTest {
     private static OAuthTokenFamily family(String id, String clientId) {
         return new OAuthTokenFamily(id, clientId, AuthorId.of("oauth:" + id), RESOURCE, "mcp:tools", "passkey:owner",
                 NOW.minusSeconds(600), NOW.minusSeconds(600), NOW.plusSeconds(3600), null, null, null);
+    }
+
+    private static OAuthTokenPolicyService mockPolicyService() {
+        OAuthTokenPolicyService svc = mock(OAuthTokenPolicyService.class);
+        when(svc.currentStoredPolicy()).thenReturn(new OAuthTokenPolicyService.StoredTokenPolicy(null, null, null, null));
+        return svc;
     }
 }

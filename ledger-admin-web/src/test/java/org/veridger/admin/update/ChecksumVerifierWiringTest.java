@@ -13,13 +13,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
-/** D-0026: the {@link ChecksumVerifier} of the application context trusts the pinned release key and no other key. */
+/** the {@link ChecksumVerifier} of the application context trusts the pinned release key and no other key. */
 class ChecksumVerifierWiringTest {
 
     private static final KeyPair OTHER_KEY = TestSshSignatures.newKey();
 
     @Test
-    @DisplayName("UPD-SIG-02 (D-0026): another ReleaseSignatureVerifier bean in the context does not replace the pinned release key")
+    @DisplayName("UPD-SIG-02: another ReleaseSignatureVerifier bean in the context does not replace the pinned release key")
     void contextVerifierUsesPinnedKeyEvenWithAnotherVerifierBean() {
         byte[] manifest = "# veridger-release v1.0.0\n".getBytes(StandardCharsets.UTF_8);
         byte[] signedByOtherKey = TestSshSignatures.sign(OTHER_KEY, manifest);

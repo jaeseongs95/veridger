@@ -41,14 +41,18 @@ final class BatchDigest {
                     .text("to", t.to()).text("reason", t.reason()).text("evidence_uri", t.evidenceUri())
                     .text("evidence_sha256", t.evidenceSha256()).text("merged_into", t.mergedInto())
                     .text("attachment_id", t.attachmentId())
-                    .text("verification_waived_reason", t.verificationWaivedReason());
+                    .text("verification_waived_reason", t.verificationWaivedReason())
+                    .text("tests_waived_reason", t.testsWaivedReason())
+                    .text("rules_waived_reason", t.rulesWaivedReason());
             case BatchOpInput.RecordDeliverable d -> CanonicalPayload.Fields.empty().text("op", "record_deliverable")
                     .text("target_entity", d.targetEntity()).text("target_id", d.targetId()).text("kind", d.kind())
                     .text("deliverable_ref", d.deliverableRef()).text("reason", d.reason())
                     .text("location", d.location()).text("summary", d.summary()).text("check_ref", d.checkRef())
                     .text("check_result", d.checkResult()).text("checked_at", d.checkedAt())
                     .text("mark_done", text(d.markDone())).text("attachment_id", d.attachmentId())
-                    .text("verification_waived_reason", d.verificationWaivedReason());
+                    .text("verification_waived_reason", d.verificationWaivedReason())
+                    .text("tests_waived_reason", d.testsWaivedReason())
+                    .text("rules_waived_reason", d.rulesWaivedReason());
             case BatchOpInput.RecordCase c -> CanonicalPayload.Fields.empty().text("op", "record_case")
                     .text("issue_id", c.issueId()).text("observation", c.observation()).text("reason", c.reason())
                     .text("evidence", c.evidence()).text("source_quote", c.sourceQuote())
@@ -60,6 +64,16 @@ final class BatchDigest {
                     .text("attachment_id", c.attachmentId());
             case BatchOpInput.Milestone m -> milestonePayload(m);
             case BatchOpInput.RecordVerification v -> verificationPayload(v);
+            case BatchOpInput.TestScope t -> CanonicalPayload.Fields.empty().text("op", "test_scope")
+                    .text("project_id", t.projectId()).text("entity", t.entity()).text("id", t.id())
+                    .text("action", t.action()).text("milestone_id", t.milestoneId()).text("milestone", t.milestone())
+                    .text("mode", t.mode()).text("kind", t.kind()).text("pattern", t.pattern())
+                    .text("selector_no", text(t.selectorNo())).text("reason", t.reason());
+            case BatchOpInput.TestWaiver w -> CanonicalPayload.Fields.empty().text("op", "test_waiver")
+                    .text("project_id", w.projectId()).text("action", w.action()).text("milestone_id", w.milestoneId())
+                    .text("milestone", w.milestone()).text("case_id", w.caseId()).text("key", w.key())
+                    .text("kind", w.kind()).text("waiver_id", w.waiverId())
+                    .text("expected_version", text(w.expectedVersion())).text("reason", w.reason());
         };
     }
 
@@ -71,7 +85,8 @@ final class BatchDigest {
         CanonicalPayload.Items items = v.items() == null ? null : new CanonicalPayload.Items(v.items().stream()
                 .<CanonicalPayload>map(i -> i == null ? new CanonicalPayload.Items(List.of())
                         : CanonicalPayload.Fields.empty().text("what", i.what()).text("how", i.how())
-                                .text("expected", i.expected()).text("actual", i.actual()).text("outcome", i.outcome()))
+                                .text("expected", i.expected()).text("actual", i.actual()).text("outcome", i.outcome())
+                                .text("rule_id", i.ruleId()))
                 .toList());
         return CanonicalPayload.Fields.empty().text("op", "record_verification").text("project_id", v.projectId())
                 .with("targets", targets).text("method_summary", v.methodSummary()).with("items", items)

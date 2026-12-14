@@ -19,6 +19,7 @@ import org.veridger.cli.CliMessages;
 import org.veridger.cli.CliOutput;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
+import org.veridger.cli.TemporaryFile;
 import org.veridger.cli.database.CliLedger;
 import org.veridger.cli.secret.SecretsProperties;
 import org.veridger.files.PrivateTemp;
@@ -86,6 +87,23 @@ public class AttachmentKeySetup {
     }
 
     /**
+     * Formats {@code local.yaml} content with {@code ledger.attachments.active-key-id} appended as its own YAML
+     * document whenever {@code existingContent} is non-blank, so existing blank/null keys, flow mappings, or
+     * document-end markers ({@code ...}) remain valid for Spring Boot's {@code YamlPropertySourceLoader}.
+     */
+    public static String formatLocalYamlWithActiveKey(String existingContent, String keyId) {
+        String line = SETTING + ": '" + keyId + "'\n";
+        if (existingContent == null) {
+            return "# The settings of the owner: setup and the installer never replace this file.\n"
+                    + "# Added by setup: the key new uploads of the attachments are written with.\n" + line;
+        }
+        String separator = existingContent.isEmpty() || existingContent.endsWith("\n") ? "" : "\n";
+        String docPrefix = existingContent.isBlank() ? "" : "---\n";
+        return existingContent + separator + docPrefix
+                + "# Added by setup: the key new uploads of the attachments are written with.\n" + line;
+    }
+
+    /**
      * Adds the setting to {@code local.yaml} atomically via a private temporary file and rename, after checking that
      * the settings directory, its ancestors, and any existing target file are plain paths within {@link #MAX_SETTINGS_BYTES}.
      */
@@ -97,8 +115,7 @@ public class AttachmentKeySetup {
         }
         requirePlainDirectoryWithAncestors(parent);
 
-        String line = SETTING + ": '" + keyId + "'\n";
-        String content;
+        String existingContent = null;
         BasicFileAttributes existing = readAttributesIfPresent(normalized);
         if (existing != null) {
             if (existing.isSymbolicLink() || existing.isOther() || !existing.isRegularFile()) {
@@ -107,17 +124,12 @@ public class AttachmentKeySetup {
             if (existing.size() > MAX_SETTINGS_BYTES) {
                 throw new IOException("Refused oversized local settings file");
             }
-            String current = readBoundedUtf8(normalized);
-            String separator = current.isEmpty() || current.endsWith("\n") ? "" : "\n";
-            content = current + separator
-                    + "# Added by setup: the key new uploads of the attachments are written with.\n" + line;
-        } else {
-            content = "# The settings of the owner: setup and the installer never replace this file.\n"
-                    + "# Added by setup: the key new uploads of the attachments are written with.\n" + line;
+            existingContent = readBoundedUtf8(normalized);
         }
+        String content = formatLocalYamlWithActiveKey(existingContent, keyId);
 
-        Path temporary = PrivateTemp.file(parent, ".local-yaml-", ".tmp");
-        try {
+        try (TemporaryFile temp = new TemporaryFile(PrivateTemp.file(parent, ".local-yaml-", ".tmp"))) {
+            Path temporary = temp.path();
             byte[] encoded = content.getBytes(StandardCharsets.UTF_8);
             try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
                 ByteBuffer buffer = ByteBuffer.wrap(encoded);
@@ -127,8 +139,7 @@ public class AttachmentKeySetup {
                 channel.force(true);
             }
             Files.move(temporary, normalized, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } finally {
-            Files.deleteIfExists(temporary);
+            temp.moved();
         }
     }
 

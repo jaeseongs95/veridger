@@ -66,7 +66,7 @@ public class McpSecurityConfiguration {
     }
 
     @Bean
-    @Order(3)
+    @Order(4)
     SecurityFilterChain mcpSecurity(HttpSecurity http, McpBearerAuthenticationProvider bearerTokens,
             OAuthBearerEntryPoint bearerEntryPoint, TransportOriginAuthorization origin,
             LedgerMcpProperties properties, McpServerStreamableHttpProperties streamableProperties) throws Exception {

@@ -23,6 +23,8 @@ public final class OAuthUriPolicy {
     public static final String SCOPE_MCP_TOOLS = "mcp:tools";
     public static final String SCOPE_OFFLINE_ACCESS = "offline_access";
     public static final List<String> SUPPORTED_SCOPES = List.of(SCOPE_MCP_TOOLS, SCOPE_OFFLINE_ACCESS);
+    public static final int DCR_CLIENT_NAME_MAX = 64;
+    public static final int MAX_DCR_REDIRECT_HOSTS = 32;
     private static final Set<String> ALLOWED_SCOPE_SET = Set.copyOf(SUPPORTED_SCOPES);
     private static final Set<String> LOOPBACK_HOSTS = Set.of("127.0.0.1", "[::1]", "::1", "localhost");
     private static final Set<String> LOOPBACK_IP_LITERALS = Set.of("127.0.0.1", "[::1]");
@@ -279,6 +281,139 @@ public final class OAuthUriPolicy {
             distinct.add(checked);
         }
         return List.copyOf(distinct);
+    }
+
+    /** Whether {@code raw} is a valid concrete redirect URI whose host is loopback ({@code 127.0.0.1}, {@code [::1]}, or {@code localhost}). */
+    public static boolean isLoopbackRedirectUri(String raw) {
+        if (validateRedirectUri(raw).isEmpty()) {
+            return false;
+        }
+        URI parsed = URI.create(raw.strip());
+        String host = parsed.getHost().toLowerCase(Locale.ROOT);
+        return LOOPBACK_HOSTS.contains(host);
+    }
+
+    /**
+     * Whether {@code raw} is allowed as a redirect URI for a dynamically registered (DCR) client under the owner's
+     * exact https host allowlist. Loopback redirects ({@code 127.0.0.1}, {@code [::1]}, {@code localhost}) are always
+     * allowed; non-loopback {@code https} redirects are allowed only when their lowercased host is an exact entry in
+     * {@code allowedHttpsHosts}. When {@code allowedHttpsHosts} is empty, only loopback redirects are allowed.
+     */
+    public static boolean isAllowedDcrRedirectUri(String raw, List<String> allowedHttpsHosts) {
+        if (validateRedirectUri(raw).isEmpty()) {
+            return false;
+        }
+        URI parsed = URI.create(raw.strip());
+        String host = parsed.getHost().toLowerCase(Locale.ROOT);
+        if (LOOPBACK_HOSTS.contains(host)) {
+            return true;
+        }
+        return allowedHttpsHosts != null && allowedHttpsHosts.contains(host);
+    }
+
+    /**
+     * Validates an exact https hostname for the DCR redirect host allowlist (no scheme, port, path, wildcard, or
+     * whitespace) and returns its canonical lowercase form.
+     */
+    public static Optional<String> validateRedirectHost(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return Optional.empty();
+        }
+        String trimmed = raw.strip().toLowerCase(Locale.ROOT);
+        if (!isValidRedirectHost(trimmed)) {
+            return Optional.empty();
+        }
+        return Optional.of(trimmed);
+    }
+
+    private static boolean isValidRedirectHost(String host) {
+        if (host.length() > 253) {
+            return false;
+        }
+        for (String label : DOT.split(host, -1)) {
+            if (!isValidHostLabel(label)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isValidHostLabel(String label) {
+        int len = label.length();
+        if (len < 1 || len > 63) {
+            return false;
+        }
+        if (!isAsciiLowerAlnum(label.charAt(0)) || !isAsciiLowerAlnum(label.charAt(len - 1))) {
+            return false;
+        }
+        for (int i = 1; i < len - 1; i++) {
+            char c = label.charAt(i);
+            if (!isAsciiLowerAlnum(c) && c != '-') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isAsciiLowerAlnum(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+    }
+
+    /** Validates and deduplicates 0 to {@value #MAX_DCR_REDIRECT_HOSTS} exact DCR redirect hostnames. */
+    public static List<String> requireValidDcrRedirectHosts(List<String> hosts) {
+        if (hosts == null || hosts.isEmpty()) {
+            return List.of();
+        }
+        Set<String> normalized = new LinkedHashSet<>();
+        for (String raw : hosts) {
+            if (raw == null || raw.isBlank()) {
+                continue;
+            }
+            String valid = validateRedirectHost(raw)
+                    .orElseThrow(() -> ValidationException.invalid("dcr_redirect_hosts",
+                            ValidationReason.OAUTH_REDIRECT_HOST_INVALID));
+            normalized.add(valid);
+        }
+        if (normalized.size() > MAX_DCR_REDIRECT_HOSTS) {
+            throw ValidationException.invalid("dcr_redirect_hosts", ValidationReason.MUST_HOLD_ITEMS,
+                    "0", Integer.toString(MAX_DCR_REDIRECT_HOSTS));
+        }
+        return List.copyOf(normalized);
+    }
+
+    /** Extracts the lowercased host of a valid redirect URI for prominent consent-screen display, or empty if invalid. */
+    public static String extractRedirectHost(String redirectUri) {
+        if (redirectUri == null || redirectUri.isBlank()) {
+            return "";
+        }
+        try {
+            URI parsed = new URI(redirectUri.strip());
+            return parsed.getHost() == null ? "" : parsed.getHost().toLowerCase(Locale.ROOT);
+        } catch (URISyntaxException invalid) {
+            return "";
+        }
+    }
+
+    /**
+     * Validates a DCR {@code client_name}: blank/null is permitted (replaced by default name), otherwise the trimmed
+     * name must be 1..{@value #DCR_CLIENT_NAME_MAX} characters and contain no Unicode control ({@code Cc}), format /
+     * bidirectional ({@code Cf}), surrogate ({@code Cs}), or line/paragraph separator ({@code Zl}/{@code Zp}) code points.
+     */
+    public static boolean isValidDcrClientName(String raw) {
+        if (raw == null) {
+            return true;
+        }
+        for (int i = 0; i < raw.length(); ) {
+            int cp = raw.codePointAt(i);
+            int type = Character.getType(cp);
+            if (type == Character.CONTROL || type == Character.FORMAT || type == Character.SURROGATE
+                    || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR) {
+                return false;
+            }
+            i += Character.charCount(cp);
+        }
+        String trimmed = raw.strip();
+        return trimmed.length() <= DCR_CLIENT_NAME_MAX;
     }
 
     /**

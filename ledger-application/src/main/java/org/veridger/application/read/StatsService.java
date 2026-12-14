@@ -15,10 +15,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.StatsQueryRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CommonCode;
+import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.IssueStatus;
@@ -59,10 +61,26 @@ public class StatsService {
             long criteriaMet, long criteriaNotMet, long criteriaAwaitingVerification) {
     }
 
+    /** The key of {@link Stats#projectsByKind()} that counts the projects without a main kind. */
+    public static final String UNSPECIFIED_KIND = "unspecified";
+
+    /**
+     * The counts; {@code projectsByKind} is given only for the whole ledger (no project named): the projects by their main kind,
+     * each project once, and under {@link #UNSPECIFIED_KIND} the projects without a main kind.
+     */
     public record Stats(long issues, long specs, long tasks, long criteria,
             Map<String, Long> issuesByStatus, Map<String, Long> issuesBySeverity,
             Map<String, Long> specsByStatus, Map<String, Long> tasksByState,
-            Map<String, Long> criteriaByState, List<DayCount> createdPerDay, ReadinessSummary readiness) {
+            Map<String, Long> criteriaByState, List<DayCount> createdPerDay, ReadinessSummary readiness,
+            Map<String, Long> projectsByKind) {
+
+        public Stats(long issues, long specs, long tasks, long criteria,
+                Map<String, Long> issuesByStatus, Map<String, Long> issuesBySeverity,
+                Map<String, Long> specsByStatus, Map<String, Long> tasksByState,
+                Map<String, Long> criteriaByState, List<DayCount> createdPerDay, ReadinessSummary readiness) {
+            this(issues, specs, tasks, criteria, issuesByStatus, issuesBySeverity, specsByStatus, tasksByState,
+                    criteriaByState, createdPerDay, readiness, null);
+        }
 
         public Stats(long issues, long specs, long tasks, long criteria,
                 Map<String, Long> issuesByStatus, Map<String, Long> issuesBySeverity,
@@ -76,19 +94,30 @@ public class StatsService {
     private final StatsQueryRepository queries;
     private final CommonCodeRepository codes;
     private final MilestoneRepository milestones;
+    private final ProjectAttrRepository attributes;
 
     public StatsService(StatsQueryRepository queries, CommonCodeRepository codes) {
-        this(queries, codes, null);
+        this(queries, codes, null, null);
+    }
+
+    public StatsService(StatsQueryRepository queries, CommonCodeRepository codes, MilestoneRepository milestones) {
+        this(queries, codes, milestones, null);
     }
 
     @Autowired
-    public StatsService(StatsQueryRepository queries, CommonCodeRepository codes, MilestoneRepository milestones) {
+    public StatsService(StatsQueryRepository queries, CommonCodeRepository codes, MilestoneRepository milestones,
+            ProjectAttrRepository attributes) {
         this.queries = queries;
         this.codes = codes;
         this.milestones = milestones;
+        this.attributes = attributes;
     }
 
     public Stats stats(StatsQuery q) {
+        return stats(q, null);
+    }
+
+    public Stats stats(StatsQuery q, Set<ProjectId> allowedProjects) {
         ProjectId project = q.project() == null ? null : ProjectId.of(q.project());
         boolean narrowed = MilestoneFilters.named(q.milestoneId(), q.milestone());
         if (narrowed && project == null) {
@@ -116,18 +145,25 @@ public class StatsService {
                 }
             }
         }
-        StatsQueryRepository.IssueBreakdown issues = milestoneId == null ? queries.issueBreakdown(project)
-                : queries.issueBreakdown(project, milestoneId);
+        StatsQueryRepository.IssueBreakdown issues = allowedProjects == null
+                ? (milestoneId == null ? queries.issueBreakdown(project) : queries.issueBreakdown(project, milestoneId))
+                : queries.issueBreakdown(project, milestoneId, allowedProjects);
         Map<String, Long> issuesByStatus = fillEnum(IssueStatus.values(), issues.byStatus());
         Map<String, Long> issuesBySeverity = fillSeverities(issues.bySeverity());
         Map<String, Long> specsByStatus = fillEnum(SpecStatus.values(),
-                milestoneId == null ? queries.specsByStatus(project) : queries.specsByStatus(project, milestoneId));
+                allowedProjects == null
+                        ? (milestoneId == null ? queries.specsByStatus(project) : queries.specsByStatus(project, milestoneId))
+                        : queries.specsByStatus(project, milestoneId, allowedProjects));
         Map<String, Long> tasksByState = fillEnum(TaskState.values(),
-                milestoneId == null ? queries.tasksByState(project) : queries.tasksByState(project, milestoneId));
+                allowedProjects == null
+                        ? (milestoneId == null ? queries.tasksByState(project) : queries.tasksByState(project, milestoneId))
+                        : queries.tasksByState(project, milestoneId, allowedProjects));
         Map<String, Long> criteriaByState = fillEnum(CriterionState.values(),
-                milestoneId == null ? queries.criteriaByState(project) : queries.criteriaByState(project, milestoneId));
+                allowedProjects == null
+                        ? (milestoneId == null ? queries.criteriaByState(project) : queries.criteriaByState(project, milestoneId))
+                        : queries.criteriaByState(project, milestoneId, allowedProjects));
 
-        List<DayCount> perDay = withDays ? buildDayCounts(project, milestoneId) : List.of();
+        List<DayCount> perDay = withDays ? buildDayCounts(project, milestoneId, allowedProjects) : List.of();
         return new Stats(
                 sum(issuesByStatus),
                 sum(specsByStatus),
@@ -139,7 +175,29 @@ public class StatsService {
                 tasksByState,
                 criteriaByState,
                 perDay,
-                readiness);
+                readiness,
+                project == null ? projectsByKind(allowedProjects) : null);
+    }
+
+    /** The projects by their main kind, the active kinds in their order first (0 when none), then {@link #UNSPECIFIED_KIND}. */
+    private Map<String, Long> projectsByKind(Set<ProjectId> allowedProjects) {
+        if (attributes == null) {
+            return null;
+        }
+        Map<String, Long> counted = allowedProjects == null
+                ? attributes.countByMainCode(ProjectAttrDef.KIND)
+                : attributes.countByMainCode(ProjectAttrDef.KIND, allowedProjects);
+        Map<String, Long> byKind = new LinkedHashMap<>();
+        for (CommonCode code : codes.catalog(CodeGroup.PROJECT_KIND).entries()) {
+            byKind.put(code.code().value(), 0L);
+        }
+        counted.forEach((code, n) -> {
+            if (code != null) {
+                byKind.put(code, n);
+            }
+        });
+        byKind.put(UNSPECIFIED_KIND, counted.getOrDefault(null, 0L));
+        return byKind;
     }
 
     /** Lightweight single-table issue count for a project (or the whole ledger when blank/null). */
@@ -167,13 +225,16 @@ public class StatsService {
     }
 
 
-    private List<DayCount> buildDayCounts(ProjectId project, String milestoneId) {
-        Map<LocalDate, Long> issues = milestoneId == null ? queries.issuesCreatedPerDay(project)
-                : queries.issuesCreatedPerDay(project, milestoneId);
-        Map<LocalDate, Long> specs = milestoneId == null ? queries.specsCreatedPerDay(project)
-                : queries.specsCreatedPerDay(project, milestoneId);
-        Map<LocalDate, Long> tasks = milestoneId == null ? queries.tasksCreatedPerDay(project)
-                : queries.tasksCreatedPerDay(project, milestoneId);
+    private List<DayCount> buildDayCounts(ProjectId project, String milestoneId, Set<ProjectId> allowedProjects) {
+        Map<LocalDate, Long> issues = allowedProjects == null
+                ? (milestoneId == null ? queries.issuesCreatedPerDay(project) : queries.issuesCreatedPerDay(project, milestoneId))
+                : queries.issuesCreatedPerDay(project, milestoneId, allowedProjects);
+        Map<LocalDate, Long> specs = allowedProjects == null
+                ? (milestoneId == null ? queries.specsCreatedPerDay(project) : queries.specsCreatedPerDay(project, milestoneId))
+                : queries.specsCreatedPerDay(project, milestoneId, allowedProjects);
+        Map<LocalDate, Long> tasks = allowedProjects == null
+                ? (milestoneId == null ? queries.tasksCreatedPerDay(project) : queries.tasksCreatedPerDay(project, milestoneId))
+                : queries.tasksCreatedPerDay(project, milestoneId, allowedProjects);
         Set<LocalDate> allDays = new TreeSet<>();
         allDays.addAll(issues.keySet());
         allDays.addAll(specs.keySet());

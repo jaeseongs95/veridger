@@ -15,8 +15,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.core.io.ClassPathResource;
 
 /**
- * I0135-16: the guides and the messages say, in both languages, that the address of {@code mcp-check} and of the OAuth sign-in
- * is {@code https}, and plain {@code http} for a loopback host only (I-0135: a token never goes to a remote host in the clear).
+ * the guides and the messages say, in both languages, that the address of {@code mcp-check} and of the OAuth sign-in
+ * is {@code https}, and plain {@code http} for a loopback host only (a token never goes to a remote host in the clear).
  */
 class RemoteAddressDocsTest {
 
@@ -30,7 +30,7 @@ class RemoteAddressDocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("I0135-16: the usage text, the refusal text, the sign-in texts and the guides name https and the loopback hosts in both languages")
+    @DisplayName("the usage text, the refusal text, the sign-in texts and the guides name https and the loopback hosts in both languages")
     void theTextsTellTheAddressRule(Language language) throws IOException {
         String suffix = language == Language.KO ? ".ko.md" : ".md";
         Properties bundle = load(language == Language.KO ? "messages_ko.properties" : "messages.properties");

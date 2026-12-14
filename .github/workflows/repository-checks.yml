@@ -19,12 +19,9 @@ concurrency:
   # Preserve the verification record of each run on main and release branches.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') }}
 
-# A pull request from a hotfix/* branch skips the ubuntu and windows jobs: they report as skipped, which satisfies the required
-# checks of main, so an urgent fix reaches main without waiting for the full run. Runs on main, release branches and every other
-# pull request are not affected (github.head_ref is empty outside pull requests; && binds tighter than ||).
 jobs:
   ubuntu:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft && !startsWith(github.head_ref, 'hotfix/')
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: check (ubuntu-latest, JDK 25, PostgreSQL 18)
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -77,9 +74,9 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
-          # Only trusted pushes save the Gradle dependency cache: runs on main, whose entries every run can restore, and
-          # pushes of release branches, whose entries the later runs of that branch restore. Pull requests only read it.
-          cache-read-only: ${{ github.ref != 'refs/heads/main' && !(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')) }}
+          # Only runs on main save the Gradle dependency cache, which every branch and pull request restores.
+          # Pull requests and manual workflow_dispatch runs on other branches only read it.
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
       - name: Provision test PostgreSQL roles and database
         env:
@@ -115,7 +112,7 @@ jobs:
             spotlessCheck check jacocoTestReport
 
       - name: Upload JaCoCo execution data (Ubuntu)
-        if: inputs.coverage-artifacts || (github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && startsWith(github.head_ref, 'release/'))
+        if: inputs.coverage-artifacts || (github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/')))
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: jacoco-exec-ubuntu
@@ -124,7 +121,7 @@ jobs:
           if-no-files-found: error
 
   windows:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft && !startsWith(github.head_ref, 'hotfix/')
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: check (windows-latest, JDK 25, PostgreSQL 18)
     runs-on: windows-latest
     timeout-minutes: 90
@@ -147,9 +144,9 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
-          # Only trusted pushes save the Gradle dependency cache: runs on main, whose entries every run can restore, and
-          # pushes of release branches, whose entries the later runs of that branch restore. Pull requests only read it.
-          cache-read-only: ${{ github.ref != 'refs/heads/main' && !(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')) }}
+          # Only runs on main save the Gradle dependency cache, which every branch and pull request restores.
+          # Pull requests and manual workflow_dispatch runs on other branches only read it.
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
       - name: Disable Windows Defender real-time scanning for CI runner
         shell: pwsh
@@ -262,7 +259,7 @@ jobs:
         run: |
           .\gradlew.bat --no-daemon --no-configuration-cache --no-parallel --max-workers=1 checkLicense
 
-      - name: Run Spotless, Third-Party Notices, and Full Check
+      - name: Run Spotless, Third-Party Notices, and Core/Server Checks (Phase 1)
         shell: pwsh
         run: |
           $testTmp = "$env:RUNNER_TEMP\ledger-tmp"
@@ -272,16 +269,58 @@ jobs:
           $ownerPwFile = ("$env:RUNNER_TEMP\owner.pw" -replace '\\', '/')
           $appPwFile = ("$env:RUNNER_TEMP\app.pw" -replace '\\', '/')
           $testTmpSlash = ($testTmp -replace '\\', '/')
+          Get-CimInstance Win32_OperatingSystem | ForEach-Object {
+            Write-Host ("Before Phase 1: RAM free={0:N2}GB/{1:N2}GB VirtualFree={2:N2}GB" -f ($_.FreePhysicalMemory / 1MB), ($_.TotalVisibleMemorySize / 1MB), ($_.FreeVirtualMemory / 1MB))
+          }
+          Get-PSDrive C,D -ErrorAction SilentlyContinue | ForEach-Object {
+            Write-Host ("Drive {0}: free={1:N2}GB used={2:N2}GB" -f $_.Name, ($_.Free / 1GB), ($_.Used / 1GB))
+          }
           .\gradlew.bat --no-daemon --parallel --max-workers=2 `
             "-Pledger.test.forks=2" `
             "-Pledger.test.maxHeapSize=1g" `
             "-Pledger.test.jdbc-password-file=$ownerPwFile" `
             "-Pledger.test.app-password-file=$appPwFile" `
             "-Djava.io.tmpdir=$testTmpSlash" `
-            spotlessCheck check
+            spotlessCheck `
+            :ledger-domain:check :ledger-attestation:check :ledger-files:check :ledger-seed:check `
+            :ledger-hook-client:check :ledger-test-adapter:check :ledger-arch-checks:check `
+            :ledger-database:check :ledger-application:check :ledger-mcp-server:check `
+            :ledger-admin-web:check :ledger-migrate-1x:check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run Client Hook, CLI, and Packaged System Checks (Phase 2)
+        shell: pwsh
+        run: |
+          $testTmp = "$env:RUNNER_TEMP\ledger-tmp"
+          New-Item -ItemType Directory -Force -Path $testTmp | Out-Null
+          $env:TEMP = $testTmp
+          $env:TMP = $testTmp
+          $ownerPwFile = ("$env:RUNNER_TEMP\owner.pw" -replace '\\', '/')
+          $appPwFile = ("$env:RUNNER_TEMP\app.pw" -replace '\\', '/')
+          $testTmpSlash = ($testTmp -replace '\\', '/')
+          Get-CimInstance Win32_OperatingSystem | ForEach-Object {
+            Write-Host ("Before Phase 2: RAM free={0:N2}GB/{1:N2}GB VirtualFree={2:N2}GB" -f ($_.FreePhysicalMemory / 1MB), ($_.TotalVisibleMemorySize / 1MB), ($_.FreeVirtualMemory / 1MB))
+          }
+          Get-PSDrive C,D -ErrorAction SilentlyContinue | ForEach-Object {
+            Write-Host ("Drive {0}: free={1:N2}GB used={2:N2}GB" -f $_.Name, ($_.Free / 1GB), ($_.Used / 1GB))
+          }
+          .\gradlew.bat --no-daemon --parallel --max-workers=2 `
+            "-Pledger.test.forks=2" `
+            "-Pledger.test.maxHeapSize=1g" `
+            "-Pledger.test.jdbc-password-file=$ownerPwFile" `
+            "-Pledger.test.app-password-file=$appPwFile" `
+            "-Djava.io.tmpdir=$testTmpSlash" `
+            :ledger-client-hook:check :ledger-cli:check :ledger-system-test:check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-CimInstance Win32_OperatingSystem | ForEach-Object {
+            Write-Host ("After Phase 2: RAM free={0:N2}GB/{1:N2}GB VirtualFree={2:N2}GB" -f ($_.FreePhysicalMemory / 1MB), ($_.TotalVisibleMemorySize / 1MB), ($_.FreeVirtualMemory / 1MB))
+          }
+          Get-PSDrive C,D -ErrorAction SilentlyContinue | ForEach-Object {
+            Write-Host ("Drive {0}: free={1:N2}GB used={2:N2}GB" -f $_.Name, ($_.Free / 1GB), ($_.Used / 1GB))
+          }
 
       - name: Upload JaCoCo execution data (Windows)
-        if: inputs.coverage-artifacts || (github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && startsWith(github.head_ref, 'release/'))
+        if: inputs.coverage-artifacts || (github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/')))
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: jacoco-exec-windows
@@ -292,7 +331,7 @@ jobs:
   sonar:
     name: sonarqube (dual-OS aggregated coverage)
     needs: [ubuntu, windows]
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && startsWith(github.head_ref, 'release/')
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -319,7 +358,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' && !(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')) }}
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
       - name: Set up Python
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0

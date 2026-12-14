@@ -3,20 +3,16 @@
 package org.veridger.cli.deploy;
 
 import java.nio.file.FileSystem;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
-import org.veridger.files.FileKind;
 
 /**
- * What the host decides for the tool that works for an installation: where the installation is when no option says it. The
- * installer of each platform puts the settings of an instance in a place of its own ({@code /etc/<name>} on Linux,
- * {@code C:/ProgramData/<name>/etc} on Windows: {@link DeployLayout}), and a command given as the README gives it
- * ({@code java -jar ledger-cli.jar <command>}) must find them there without an option. The properties of the tool
- * ({@code application.properties}) are written once, with the instance name in them, and take the part of the path that differs by
- * host from the two properties of {@link #settingsPlaceholders}, which {@link HostDefaultsEnvironmentPostProcessor} supplies at the
- * lowest precedence (an option or a setting always wins).
- *
- * <p>The host is told by the file system, the way every other choice of a platform is (ARC-033: never by the name of the operating
- * system): a file system with ACLs and no POSIX permissions is a Windows one; any other is a Linux one, as it was before.
+ * Resolves the default host settings directory placeholders ({@code /etc/<name>} on POSIX hosts,
+ * {@code C:/ProgramData/<name>/etc} on Windows hosts) supplied at lowest precedence by
+ * {@link HostDefaultsEnvironmentPostProcessor}. Selects the layout directly from host layout evidence (the
+ * {@code ProgramData} environment property or an existing {@code C:/ProgramData} directory when {@code /etc} is absent),
+ * never from OS name sniffing or file-system ACL heuristics.
  */
 public final class HostDefaults {
 
@@ -31,16 +27,27 @@ public final class HostDefaults {
     private HostDefaults() {
     }
 
-    /** The properties of the host of {@code fileSystem}, which together with the instance name are its settings directory. */
-    public static Map<String, Object> settingsPlaceholders(FileSystem fileSystem) {
-        return settingsPlaceholders(FileKind.of(fileSystem));
+    /**
+     * Resolves the host settings placeholders from {@code programData} (supplied by Spring's environment) and the layout
+     * directories present on {@code fileSystem}.
+     */
+    public static Map<String, Object> settingsPlaceholders(FileSystem fileSystem, String programData) {
+        boolean hasProgramDataEnv = programData != null && !programData.isBlank();
+        boolean windowsLayout = hasProgramDataEnv || hasWindowsProgramDataRoot(fileSystem);
+        return settingsPlaceholders(windowsLayout);
     }
 
-    /** The properties of a kind of host: {@code /etc/} and nothing for POSIX, {@code C:/ProgramData/} and {@code /etc} for ACLs. */
-    static Map<String, Object> settingsPlaceholders(FileKind kind) {
-        DeployLayout layout = kind == FileKind.ACL ? DeployLayout.windows(NAME) : DeployLayout.linux(NAME);
+    /** Returns the settings placeholders for Windows ({@code true}) or Linux ({@code false}) installer layouts. */
+    static Map<String, Object> settingsPlaceholders(boolean windowsLayout) {
+        DeployLayout layout = windowsLayout ? DeployLayout.windows(NAME) : DeployLayout.linux(NAME);
         String etc = layout.etc();
         int name = etc.indexOf(NAME);
         return Map.of(SETTINGS_PREFIX, etc.substring(0, name), SETTINGS_SUFFIX, etc.substring(name + NAME.length()));
+    }
+
+    private static boolean hasWindowsProgramDataRoot(FileSystem fileSystem) {
+        Path windowsRoot = fileSystem.getPath(DeployLayout.WINDOWS_HOME_ROOT);
+        Path posixEtc = fileSystem.getPath("/etc");
+        return Files.isDirectory(windowsRoot) && !Files.isDirectory(posixEtc);
     }
 }

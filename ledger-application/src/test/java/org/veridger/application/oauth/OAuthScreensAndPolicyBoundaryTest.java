@@ -1,0 +1,302 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application.oauth;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.veridger.application.admin.ChoiceLists;
+import org.veridger.application.admin.FailurePage;
+import org.veridger.application.admin.PageModel;
+import org.veridger.application.admin.PageSessions;
+import org.veridger.application.admin.StepUpState;
+import org.veridger.application.ci.CiTokenService;
+import org.veridger.application.ci.OidcTrustService;
+import org.veridger.application.json.LedgerJson;
+import org.veridger.application.oauth.OAuthAdminService.AuditPage;
+import org.veridger.application.oauth.OAuthAdminService.ConsolePage;
+import org.veridger.application.oauth.OAuthConsentService.AuthorizeQuery;
+import org.veridger.application.oauth.OAuthScreens.ConsentSubmission;
+import org.veridger.application.oauth.OAuthScreens.ConsoleQuery;
+import org.veridger.application.oauth.OAuthScreens.SettingInput;
+import org.veridger.application.oauth.OAuthSettingService.EffectiveSetting;
+import org.veridger.application.oauth.OAuthSettingService.YamlCeiling;
+import org.veridger.application.oauth.OAuthTokenPolicyService.StoredTokenPolicy;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.model.OAuthSetting;
+import org.veridger.domain.model.OidcTrustPolicy;
+import org.veridger.domain.model.OwnerAuditEntry;
+import org.veridger.domain.rule.OAuthOperationalState;
+import org.veridger.domain.rule.OidcTrustState;
+import org.veridger.domain.rule.OwnerAction;
+import org.veridger.domain.value.OwnerIdentity;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Security and validation boundary tests for {@link OAuthUriPolicy} and {@link OAuthScreens}:
+ * recursion-free hostname validation, loopback/DCR allowlist policy, Unicode control/format/surrogate client_name
+ * rejection, console query filters, refreshed window parsing, actor method labels, setting/key/CI state parsing,
+ * and step-up enforcement.
+ */
+class OAuthScreensAndPolicyBoundaryTest {
+
+    private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
+    private static final Clock FIXED_CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
+    private static final LedgerJson JSON = new LedgerJson(JsonMapper.builder().build());
+    private static final OwnerIdentity ACTOR = OwnerIdentity.of("passkey:owner");
+    private static final StepUpState VERIFIED = StepUpState.verified(StepUpState.METHOD_PASSKEY, NOW);
+    private static final YamlCeiling CEILING = new YamlCeiling(true, true, 100, Duration.ofDays(7));
+
+    @Test
+    @DisplayName("OAuthUriPolicy enforces recursion-free hostname validation, loopback/DCR rules, host extraction, and client_name hygiene")
+    void oauthUriPolicyBoundaries() {
+        // isLoopbackRedirectUri
+        assertThat(OAuthUriPolicy.isLoopbackRedirectUri("not-a-uri")).isFalse();
+        assertThat(OAuthUriPolicy.isLoopbackRedirectUri("http://evil.example/cb")).isFalse();
+        assertThat(OAuthUriPolicy.isLoopbackRedirectUri("https://app.example/cb")).isFalse();
+        assertThat(OAuthUriPolicy.isLoopbackRedirectUri("http://127.0.0.1:8080/cb")).isTrue();
+        assertThat(OAuthUriPolicy.isLoopbackRedirectUri("http://localhost:9000/cb")).isTrue();
+        assertThat(OAuthUriPolicy.isLoopbackRedirectUri("http://[::1]:9000/cb")).isTrue();
+
+        // isAllowedDcrRedirectUri with null vs empty vs matching vs non-matching allowlist
+        assertThat(OAuthUriPolicy.isAllowedDcrRedirectUri("https://app.example/cb", null)).isFalse();
+        assertThat(OAuthUriPolicy.isAllowedDcrRedirectUri("https://app.example/cb", List.of())).isFalse();
+        assertThat(OAuthUriPolicy.isAllowedDcrRedirectUri("https://app.example/cb", List.of("app.example"))).isTrue();
+        assertThat(OAuthUriPolicy.isAllowedDcrRedirectUri("http://127.0.0.1:4321/cb", null)).isTrue();
+
+        // validateRedirectHost (linear label validation replacing recursive regex)
+        assertThat(OAuthUriPolicy.validateRedirectHost(null)).isEmpty();
+        assertThat(OAuthUriPolicy.validateRedirectHost("   ")).isEmpty();
+        assertThat(OAuthUriPolicy.validateRedirectHost("App-1.Example.COM")).contains("app-1.example.com");
+        assertThat(OAuthUriPolicy.validateRedirectHost("a.b")).contains("a.b");
+        assertThat(OAuthUriPolicy.validateRedirectHost("0.9")).contains("0.9");
+        assertThat(OAuthUriPolicy.validateRedirectHost("a".repeat(63) + ".com")).isPresent();
+        assertThat(OAuthUriPolicy.validateRedirectHost("a".repeat(64) + ".com")).isEmpty();
+        assertThat(OAuthUriPolicy.validateRedirectHost("a.".repeat(126) + "a")).isPresent(); // 253 chars
+        assertThat(OAuthUriPolicy.validateRedirectHost("a.".repeat(127) + "a")).isEmpty(); // 255 chars > 253
+        assertThat(OAuthUriPolicy.validateRedirectHost("a.".repeat(5000))).isEmpty(); // large input without stack overflow
+        assertThat(OAuthUriPolicy.validateRedirectHost(".example.com")).isEmpty();
+        assertThat(OAuthUriPolicy.validateRedirectHost("example.com.")).isEmpty();
+        assertThat(OAuthUriPolicy.validateRedirectHost("example..com")).isEmpty();
+        assertThat(OAuthUriPolicy.validateRedirectHost("-bad.example.com")).isEmpty();
+        assertThat(OAuthUriPolicy.validateRedirectHost("bad-.example.com")).isEmpty();
+        assertThat(OAuthUriPolicy.validateRedirectHost("bad_host.example.com")).isEmpty();
+        assertThat(OAuthUriPolicy.validateRedirectHost("*.example.com")).isEmpty();
+        assertThat(OAuthUriPolicy.validateRedirectHost("app.example:443")).isEmpty();
+
+        // requireValidDcrRedirectHosts: null, empty, null/blank entries skipped, dedup, >32 rejected
+        assertThat(OAuthUriPolicy.requireValidDcrRedirectHosts(null)).isEmpty();
+        assertThat(OAuthUriPolicy.requireValidDcrRedirectHosts(List.of())).isEmpty();
+        List<String> withBlanks = new ArrayList<>();
+        withBlanks.add(null);
+        withBlanks.add("   ");
+        withBlanks.add("App.Example.com");
+        withBlanks.add("app.example.com");
+        assertThat(OAuthUriPolicy.requireValidDcrRedirectHosts(withBlanks)).containsExactly("app.example.com");
+
+        List<String> tooManyHosts = new ArrayList<>();
+        for (int i = 0; i <= OAuthUriPolicy.MAX_DCR_REDIRECT_HOSTS; i++) {
+            tooManyHosts.add("h" + i + ".example.com");
+        }
+        assertThatThrownBy(() -> OAuthUriPolicy.requireValidDcrRedirectHosts(tooManyHosts))
+                .isInstanceOf(ValidationException.class);
+
+        // extractRedirectHost: null, blank, no host, malformed URI, valid URI
+        assertThat(OAuthUriPolicy.extractRedirectHost(null)).isEmpty();
+        assertThat(OAuthUriPolicy.extractRedirectHost("   ")).isEmpty();
+        assertThat(OAuthUriPolicy.extractRedirectHost("urn:no-host")).isEmpty();
+        assertThat(OAuthUriPolicy.extractRedirectHost("https://[::bad")).isEmpty();
+        assertThat(OAuthUriPolicy.extractRedirectHost("https://Client.Example.COM/cb")).isEqualTo("client.example.com");
+
+        // isValidDcrClientName: all forbidden Unicode categories (CONTROL, FORMAT, SURROGATE, LINE_SEPARATOR, PARAGRAPH_SEPARATOR)
+        assertThat(OAuthUriPolicy.isValidDcrClientName(null)).isTrue();
+        assertThat(OAuthUriPolicy.isValidDcrClientName("My MCP Client")).isTrue();
+        assertThat(OAuthUriPolicy.isValidDcrClientName("bad\u0007ctrl")).isFalse();
+        assertThat(OAuthUriPolicy.isValidDcrClientName("bad\u202Ebidi")).isFalse();
+        assertThat(OAuthUriPolicy.isValidDcrClientName("bad\uD800surrogate")).isFalse();
+        assertThat(OAuthUriPolicy.isValidDcrClientName("bad\u2028linesep")).isFalse();
+        assertThat(OAuthUriPolicy.isValidDcrClientName("bad\u2029parasep")).isFalse();
+        assertThat(OAuthUriPolicy.isValidDcrClientName("a".repeat(OAuthUriPolicy.DCR_CLIENT_NAME_MAX + 1))).isFalse();
+    }
+
+    @Test
+    @DisplayName("OAuthScreens covers ConsoleQuery filters, 6-arg constructors, audit method labels, refreshed windows, and setting/key/CI input validation")
+    void oauthScreensBoundaries() {
+        // 6-arg ConsentSubmission backward-compatible constructor
+        AuthorizeQuery authQ = new AuthorizeQuery("oc_1", "http://127.0.0.1:8080/cb", "code", "st", "c".repeat(43),
+                "S256", "https://mcp.example/mcp", "mcp:tools", "https://mcp.example/mcp");
+        ConsentSubmission sub = new ConsentSubmission(authQ, "oauth:abc", List.of(), "", "approve", "direct");
+        assertThat(sub.consentId()).isNull();
+
+        // ConsoleQuery.hasConnectionFilters across every field combination
+        assertThat(new ConsoleQuery(false, null, false, null, 50, null, "  ", "  ", "  ", "  ", null)
+                .hasConnectionFilters()).isFalse();
+        assertThat(new ConsoleQuery(false, null, false, null, 50, null, "oc_1", null, null, null, null)
+                .hasConnectionFilters()).isTrue();
+        assertThat(new ConsoleQuery(false, null, false, null, 50, null, null, "oauth:a", null, null, null)
+                .hasConnectionFilters()).isTrue();
+        assertThat(new ConsoleQuery(false, null, false, null, 50, null, null, null, "DEMO", null, null)
+                .hasConnectionFilters()).isTrue();
+        assertThat(new ConsoleQuery(false, null, false, null, 50, null, null, null, null, "24h", null)
+                .hasConnectionFilters()).isTrue();
+
+        OAuthConsentService consentService = mock(OAuthConsentService.class);
+        OAuthAdminService adminService = mock(OAuthAdminService.class);
+        OAuthTokenPolicyService tokenPolicyService = mock(OAuthTokenPolicyService.class);
+        ChoiceLists choices = mock(ChoiceLists.class);
+        PageSessions pageSessions = mock(PageSessions.class);
+        OAuthSettingService settingService = mock(OAuthSettingService.class);
+        OAuthKeyAdminService keyAdminService = mock(OAuthKeyAdminService.class);
+        OAuthKeyBootstrapService keyBootstrapService = mock(OAuthKeyBootstrapService.class);
+        OAuthKeyStore keyStore = mock(OAuthKeyStore.class);
+        CiTokenService ciTokenService = mock(CiTokenService.class);
+        OidcTrustService oidcTrustService = mock(OidcTrustService.class);
+
+        when(adminService.clientPage(anyBoolean(), any(), anyInt())).thenReturn(new ConsolePage<>(List.of(), null, 0, 0));
+        when(adminService.familyPage(anyBoolean(), any(), anyInt())).thenReturn(new ConsolePage<>(List.of(), null, 0, 0));
+        when(adminService.familyPageFiltered(any(), any(), anyInt())).thenReturn(new ConsolePage<>(List.of(), null, 0, 0));
+        when(adminService.clientsOf(any())).thenReturn(Map.of());
+        when(adminService.liveFamilyCounts(any())).thenReturn(Map.of());
+        when(pageSessions.of(any())).thenReturn(List.of());
+        when(tokenPolicyService.currentStoredPolicy()).thenReturn(new StoredTokenPolicy(null, null, null, null));
+        when(choices.project(null)).thenReturn(new ChoiceLists.ProjectChoice(List.of(), null));
+
+        // 6-arg constructor (optional services null) with ceiling=null and ceiling.enabled()=false
+        OAuthScreens minimal = new OAuthScreens(consentService, adminService, tokenPolicyService, choices, pageSessions,
+                FIXED_CLOCK);
+        when(adminService.auditPage(any(), anyInt())).thenReturn(new AuditPage(List.of(
+                new OwnerAuditEntry(1L, NOW, null, OwnerAction.OAUTH_SETTING_SET, "s", "d"),
+                new OwnerAuditEntry(2L, NOW, "passkey:owner", OwnerAction.OAUTH_SETTING_SET, "s", "d"),
+                new OwnerAuditEntry(3L, NOW, "oidc:sub", OwnerAction.OAUTH_SETTING_SET, "s", "d"),
+                new OwnerAuditEntry(4L, NOW, "token:t1", OwnerAction.OAUTH_SETTING_SET, "s", "d"),
+                new OwnerAuditEntry(5L, NOW, "cli:host", OwnerAction.OAUTH_SETTING_SET, "s", "d"),
+                new OwnerAuditEntry(6L, NOW, "dcr:anonymous", OwnerAction.OAUTH_CLIENT_ADDED, "s", "d"),
+                new OwnerAuditEntry(7L, NOW, "custom:actor", OwnerAction.OAUTH_SETTING_SET, "s", "d")), null));
+
+        PageModel offModel = minimal.consolePage("https://mcp.example/mcp", ConsoleQuery.NONE,
+                new YamlCeiling(false, false, 10, Duration.ofDays(1)));
+        assertThat(offModel.attributes().get("jwksPreviewJson")).isEqualTo("{\"keys\":[]}");
+        assertThat(offModel.attributes().get("auditActorMethods")).isEqualTo(Map.of(
+                1L, "unknown", 2L, "PASSKEY", 3L, "OIDC", 4L, "TOKEN", 5L, "CLI", 6L, "DCR", 7L, "OTHER"));
+
+        // Null ceiling falls back to FALLBACK_CEILING; filtered queries with cursor & every refreshed window (24h, 7d, 30d, invalid, blank)
+        String encodedCursor = CreatedCursor.encode(new CreatedPosition(NOW, "fam_1"));
+        minimal.consolePage("https://mcp.example/mcp",
+                new ConsoleQuery(false, null, false, encodedCursor, 50, null, null, null, null, null, null), null);
+        for (String window : List.of("24h", "7d", "30d", "invalid", "   ")) {
+            minimal.consolePage("https://mcp.example/mcp",
+                    new ConsoleQuery(false, null, false, encodedCursor, 50, null, "oc_1", "  ", null, window, null),
+                    CEILING);
+        }
+
+        // Full constructor with storedSetting non-null fields (dcrEnabledFlag=1 and 0, dcrMaxClients, pruneRetentionSec)
+        OAuthScreens full = new OAuthScreens(consentService, adminService, tokenPolicyService, choices, pageSessions,
+                FIXED_CLOCK, settingService, keyAdminService, keyBootstrapService, keyStore, ciTokenService,
+                oidcTrustService, JSON);
+        OAuthSetting storedOn = new OAuthSetting(OAuthOperationalState.ON, 1, 25, 3600, List.of("app.example"),
+                ACTOR.value(), NOW);
+        when(settingService.readStored()).thenReturn(storedOn);
+        when(settingService.resolveEffective(any())).thenReturn(
+                new EffectiveSetting(OAuthOperationalState.ON, true, 25, Duration.ofSeconds(3600),
+                        List.of("app.example"), ACTOR.value(), NOW));
+        when(keyAdminService.listAllKeys()).thenReturn(List.of());
+        when(keyAdminService.listPendingRequests()).thenReturn(List.of());
+        when(keyAdminService.listRecentRequests(10)).thenReturn(List.of());
+        when(keyBootstrapService.listVerifyingKeys(any())).thenReturn(List.of());
+        when(keyStore.toJwks(any())).thenReturn(List.of());
+        when(ciTokenService.listAll(200)).thenReturn(List.of());
+        when(oidcTrustService.listAll(200)).thenReturn(List.of());
+
+        PageModel fullOn = full.consolePage("https://mcp.example/mcp", ConsoleQuery.NONE, CEILING);
+        SettingInput renderedOn = (SettingInput) fullOn.attributes().get("settingForm");
+        assertThat(renderedOn.dcrEnabled()).isEqualTo("true");
+        assertThat(renderedOn.dcrMaxClients()).isEqualTo("25");
+        assertThat(renderedOn.pruneRetention()).isEqualTo("1h");
+
+        OAuthSetting storedOff = new OAuthSetting(OAuthOperationalState.PAUSED, 0, null, null, List.of(), null, null);
+        when(settingService.readStored()).thenReturn(storedOff);
+        PageModel fullOff = full.consolePage("https://mcp.example/mcp", ConsoleQuery.NONE, CEILING);
+        assertThat(((SettingInput) fullOff.attributes().get("settingForm")).dcrEnabled()).isEqualTo("false");
+
+        // updateSetting validation: null form + failure callback, blank/invalid opState, all boolean tokens, invalid int, splitLines
+        AtomicReference<Supplier<PageModel>> lastRecovery = new AtomicReference<>();
+        FailurePage<PageModel> captureFailure = lastRecovery::set;
+        when(settingService.update(any(), eq(CEILING), eq(ACTOR))).thenReturn(storedOn);
+
+        full.updateSetting(null, CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure);
+        assertThat(lastRecovery.get().get().attributes()).containsKey("settingForm");
+
+        for (SettingInput bad : List.of(
+                new SettingInput(null, "", "", "", ""),
+                new SettingInput("  ", "", "", "", ""),
+                new SettingInput("BOGUS", "", "", "", ""),
+                new SettingInput("ON", "maybe", "", "", ""))) {
+            assertThatThrownBy(() -> full.updateSetting(bad, CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE,
+                    ACTOR, VERIFIED, captureFailure)).isInstanceOf(ValidationException.class);
+        }
+        assertThatThrownBy(() -> full.updateSetting(new SettingInput("ON", "true", "not-int", "", ""), CEILING,
+                "https://mcp.example/mcp", ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure))
+                .isInstanceOf(ValidationException.class)
+                .hasCauseInstanceOf(NumberFormatException.class);
+        for (String boolToken : List.of("true", "1", "on", "false", "0", "off")) {
+            full.updateSetting(new SettingInput("ON", boolToken, "10", "1h", "a.example\n , \nb.example"),
+                    CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure);
+        }
+
+        // retireKey validation: null/blank keyId & mismatched confirmKeyId
+        assertThatThrownBy(() -> full.retireKey(null, "k1", CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE,
+                ACTOR, captureFailure)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> full.retireKey("  ", "k1", CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE,
+                ACTOR, captureFailure)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> full.retireKey("k1", "k2", CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE,
+                ACTOR, captureFailure)).isInstanceOf(ValidationException.class);
+
+        // setCiTrustState validation: missing policy, blank/unknown state, blank/valid/invalid version
+        OidcTrustPolicy pol = new OidcTrustPolicy("tp_1", "DEMO", "Main", "https://idp.example", "aud",
+                "repo:acme/*", List.of(), 0, 0, null, null, OidcTrustState.ACTIVE, 4L, ACTOR.value(), NOW, ACTOR.value(), NOW);
+        when(oidcTrustService.findById("tp_1")).thenReturn(Optional.of(pol));
+        when(oidcTrustService.setState("tp_1", OidcTrustState.PAUSED, 4L, ACTOR)).thenReturn(pol);
+
+        full.setCiTrustState("tp_1", "paused", "  ", CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE, ACTOR,
+                VERIFIED, captureFailure);
+        verify(oidcTrustService).setState("tp_1", OidcTrustState.PAUSED, 4L, ACTOR);
+
+        assertThatThrownBy(() -> full.setCiTrustState("tp_1", null, "4", CEILING, "https://mcp.example/mcp",
+                ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> full.setCiTrustState("tp_1", "  ", "4", CEILING, "https://mcp.example/mcp",
+                ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> full.setCiTrustState("tp_1", "BOGUS", "4", CEILING, "https://mcp.example/mcp",
+                ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> full.setCiTrustState("tp_1", "PAUSED", "bad-ver", CEILING, "https://mcp.example/mcp",
+                ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure))
+                .isInstanceOf(ValidationException.class)
+                .hasCauseInstanceOf(NumberFormatException.class);
+
+        // OAuthTokenPolicyService.parseDuration preserves NumberFormatException and ArithmeticException causes
+        assertThatThrownBy(() -> OAuthTokenPolicyService.parseDuration("ttl", "999999999999999999999999s"))
+                .isInstanceOf(ValidationException.class)
+                .hasCauseInstanceOf(NumberFormatException.class);
+        assertThatThrownBy(() -> OAuthTokenPolicyService.parseDuration("ttl", "9223372036854775807d"))
+                .isInstanceOf(ValidationException.class)
+                .hasCauseInstanceOf(ArithmeticException.class);
+    }
+}

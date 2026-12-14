@@ -5,7 +5,7 @@ package org.veridger.mcp.tool.read;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
-import org.veridger.application.read.VerifiedDetailService;
+import org.veridger.application.read.McpDetailReadService;
 import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.ToolAdapter;
 
@@ -13,10 +13,10 @@ import org.veridger.mcp.tool.ToolAdapter;
 @Component
 public class LedgerIssueTool implements ToolAdapter {
 
-    private final VerifiedDetailService detail;
+    private final McpDetailReadService reads;
 
-    public LedgerIssueTool(VerifiedDetailService detail) {
-        this.detail = detail;
+    public LedgerIssueTool(McpDetailReadService reads) {
+        this.reads = reads;
     }
 
     @Override
@@ -25,7 +25,9 @@ public class LedgerIssueTool implements ToolAdapter {
     }
 
     @McpTool(name = "ledger_issue", description = "tool.ledger_issue", generateOutputSchema = true)
-    public ReadOutputs.Issue issue(@McpToolParam(description = "param.issue_id", required = true) String id) {
-        return ReadOutputs.issue(detail.issue(id));
+    public ReadOutputs.Issue issue(
+            @McpToolParam(description = "param.issue_id", required = true) String id,
+            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+        return ReadOutputs.issue(reads.issue(_hostAttestation, id));
     }
 }

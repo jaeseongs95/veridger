@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.FileSystem;
@@ -17,7 +18,6 @@ import java.nio.file.attribute.GroupPrincipal;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
 import java.time.Clock;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -25,6 +25,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -41,6 +43,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.cli.support.PostgresDriverJar;
 import org.veridger.cli.support.RequiresOwnerOnlyStorage;
 import org.veridger.cli.support.RequiresPosixPermissions;
+import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.cli.secret.SystemProcessUser;
@@ -175,7 +178,7 @@ class HostDatabaseUpdateTest {
     }
 
     @Test
-    @DisplayName("R9-D0091 R9-D0092 the owner password, the settings and the pinned driver are stored where no other account reaches them, and no temporary file of the replacement stays (the permissions are those of ledger-files)")
+    @DisplayName("the owner password, the settings and the pinned driver are stored where no other account reaches them, and no temporary file of the replacement stays (the permissions are those of ledger-files)")
     void storesTheOwnerPasswordWhereNoOtherAccountReachesIt() throws IOException {
         writeSettings(settings.resolve(SETTINGS), URL, APP, "");
         Path dump = dumpProgram("exit 0", "exit /b 0");
@@ -302,13 +305,12 @@ class HostDatabaseUpdateTest {
             List<String> historyBefore = jdbc.sql("SELECT version || '/' || outcome FROM schema_history ORDER BY version, attempt")
                     .query(String.class).list();
             assertThat(run("migrate", installed, candidate, backup)).isOne();
-            assertThat(backup.resolve("migration.log")).content().contains("V15").contains("14.2.2");
+            assertThat(backup.resolve("migration.log")).content().contains("V15").contains("15.0.4");
             assertThat(jdbc.sql("SELECT version || '/' || outcome FROM schema_history ORDER BY version, attempt")
                     .query(String.class).list()).isEqualTo(historyBefore);
 
-            // the step through 14.2.2 (its files up to V35 and the mark its migrate leaves), then the candidate of this major version
-            stepTo(schema, 35);
-            TestSchemaServices.markAs1422(schema.dataSource(), Instant.now());
+            // the step through 15.0.4 (its files up to V41), then the candidate of this major version
+            stepTo(schema, 41);
             int result = run("migrate", installed, candidate, backup);
             assertThat(result).as("candidate migration exit code (see the migration log)").isZero();
             assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")
@@ -394,7 +396,7 @@ class HostDatabaseUpdateTest {
         assertThat(Files.readAllBytes(createdKeys.getFirst())).isEqualTo(keyBytes);
         assertThat(Files.readString(settings.resolve(LOCAL))).isEqualTo(firstLocal);
 
-        // Existing local.yaml without trailing newline preserves prior settings when appending active-key-id
+        // Existing local.yaml without trailing newline preserves prior settings when appending active-key-id in a new document
         Path secondEtc = Files.createDirectory(temp.resolve("settings-append"));
         Path secondKeyDir = Files.createDirectory(secondEtc.resolve("attachment-keys"));
         writeAttachmentSettings(secondEtc.resolve(SETTINGS), attDir, secondKeyDir);
@@ -402,13 +404,14 @@ class HostDatabaseUpdateTest {
         Files.writeString(secondEtc.resolve(LOCAL), existingOwner);
         assertThat(runWithAccounts(accounts, "init-attachment-key", secondEtc, "veridger")).isZero();
         String merged = Files.readString(secondEtc.resolve(LOCAL));
-        assertThat(merged).startsWith(existingOwner + "\n");
+        assertThat(merged).startsWith(existingOwner + "\n---\n# Added by setup:");
         var mergedYaml = new YamlPropertySourceLoader().load("local", new FileSystemResource(secondEtc.resolve(LOCAL)));
+        assertThat(mergedYaml).hasSize(2);
         assertThat(mergedYaml.getFirst().getProperty("ledger.admin.sign-in")).isEqualTo("token");
-        assertThat(mergedYaml.getFirst().getProperty("ledger.attachments.active-key-id").toString())
+        assertThat(mergedYaml.getLast().getProperty("ledger.attachments.active-key-id").toString())
                 .matches("key-[0-9a-f]{16}");
 
-        // Existing empty local.yaml and trailing-newline local.yaml both append without spurious blank lines
+        // Existing empty local.yaml appends without leading separator; non-blank local.yaml always starts a new YAML document
         Path emptyLocalEtc = Files.createDirectory(temp.resolve("settings-empty-local"));
         Path emptyLocalKeys = Files.createDirectory(emptyLocalEtc.resolve("attachment-keys"));
         writeAttachmentSettings(emptyLocalEtc.resolve(SETTINGS), attDir, emptyLocalKeys);
@@ -421,8 +424,15 @@ class HostDatabaseUpdateTest {
         writeAttachmentSettings(trailingNewlineEtc.resolve(SETTINGS), attDir, trailingNewlineKeys);
         Files.writeString(trailingNewlineEtc.resolve(LOCAL), "ledger.attachments.active-key-id: '   '\n");
         assertThat(runWithAccounts(accounts, "init-attachment-key", trailingNewlineEtc, "veridger")).isZero();
-        assertThat(Files.readString(trailingNewlineEtc.resolve(LOCAL)))
-                .startsWith("ledger.attachments.active-key-id: '   '\n# Added by setup:");
+        String afterBlankKey = Files.readString(trailingNewlineEtc.resolve(LOCAL));
+        assertThat(afterBlankKey).startsWith("ledger.attachments.active-key-id: '   '\n---\n# Added by setup:");
+        var parsedBlankKey = new YamlPropertySourceLoader().load("local",
+                new FileSystemResource(trailingNewlineEtc.resolve(LOCAL)));
+        assertThat(parsedBlankKey).hasSize(2);
+        assertThat(parsedBlankKey.getLast().getProperty("ledger.attachments.active-key-id").toString())
+                .matches("key-[0-9a-f]{16}");
+        assertThat(runWithAccounts(accounts, "init-attachment-key", trailingNewlineEtc, "veridger")).isZero();
+        assertThat(Files.readString(trailingNewlineEtc.resolve(LOCAL))).isEqualTo(afterBlankKey);
 
         // Nested active-key-id already present in local.yaml does not create another key
         Path nestedEtc = Files.createDirectory(temp.resolve("settings-nested"));
@@ -622,6 +632,75 @@ class HostDatabaseUpdateTest {
         assertThat(output.getErr()).contains("differ from the effective database settings");
         assertThat(provision(dump, OWNER, URL, "overridden_app", UUID.randomUUID().toString())).isZero();
         assertThat(privateDirectory.resolve("settings.properties")).content().contains("appAccount=overridden_app");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "ledger.attachments.active-key-id: '   '\n",
+        "ledger.admin.sign-in: token\n---\nledger.mcp.oauth.enabled: false\n",
+        "# --- comment header\nledger.admin.sign-in: token\n...\n",
+        "{ledger.admin.sign-in: token}\n"
+    })
+    @DisplayName("init-attachment-key appends active-key-id as a separate YAML document so re-parsing, idempotent re-runs, and host-update plan all succeed")
+    void initAttachmentKeyAppendsValidSeparateDocumentAcrossYamlForms(String existingLocal, CapturedOutput output)
+            throws IOException {
+        Path attDir = Files.createDirectory(temp.resolve("yaml-forms-att"));
+        Path keyDir = Files.createDirectory(settings.resolve("attachment-keys"));
+        Files.writeString(settings.resolve(SETTINGS), """
+                ledger.jdbc.url: '%s'
+                ledger.jdbc.username: '%s'
+                ledger.schema.name: ''
+                ledger.attachments.directory: '%s'
+                ledger.attachments.key-directory: '%s'
+                """.formatted(URL, APP, attDir.toString().replace('\\', '/'), keyDir.toString().replace('\\', '/')));
+        Files.writeString(settings.resolve(LOCAL), existingLocal);
+
+        Path dump = dumpProgram("exit 0", "exit /b 0");
+        assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isZero();
+        Files.createFile(installed.resolve(MARKER));
+        writeFakeAppJar(installed.resolve(DeployLayout.CLI_JAR), List.of("db/V1__init.sql"), "GRANT SELECT;");
+        Path candidate = Files.createDirectory(temp.resolve("yaml-forms-candidate"));
+        for (String jar : List.of(DeployLayout.CLI_JAR, DeployLayout.MCP_JAR, DeployLayout.ADMIN_JAR)) {
+            writeFakeAppJar(candidate.resolve(jar), List.of("db/V1__init.sql", "db/V2__next.sql"), "GRANT SELECT;");
+        }
+
+        HostAccounts accounts = serviceAccountsMatching(settings, "veridger");
+        assertThat(runWithAccounts(accounts, "init-attachment-key", settings, "veridger")).isZero();
+        String written = Files.readString(settings.resolve(LOCAL));
+        assertThat(written).contains("\n---\n# Added by setup:");
+
+        var docs = new YamlPropertySourceLoader().load("local", new FileSystemResource(settings.resolve(LOCAL)));
+        assertThat(docs).isNotEmpty();
+        assertThat(docs.getLast().getProperty("ledger.attachments.active-key-id").toString())
+                .matches("key-[0-9a-f]{16}");
+
+        // Second init-attachment-key call is idempotent and does not fail YAML parsing or rewrite the file
+        assertThat(runWithAccounts(accounts, "init-attachment-key", settings, "veridger")).isZero();
+        assertThat(Files.readString(settings.resolve(LOCAL))).isEqualTo(written);
+
+        // host-update plan loads local.yaml cleanly and reports MIGRATE
+        assertThat(run("plan", installed, candidate, settings)).isZero();
+        assertThat(output.getOut()).contains("MIGRATE");
+        assertThat(output.getErr()).isEmpty();
+    }
+
+    private static void writeFakeAppJar(Path target, List<String> migrations, String grantsSql) throws IOException {
+        ByteArrayOutputStream dbJarBytes = new ByteArrayOutputStream();
+        try (ZipOutputStream dbJar = new ZipOutputStream(dbJarBytes)) {
+            for (String migration : migrations) {
+                dbJar.putNextEntry(new ZipEntry(migration));
+                dbJar.write(("SELECT 1; -- " + migration + "\n").getBytes(UTF_8));
+                dbJar.closeEntry();
+            }
+            dbJar.putNextEntry(new ZipEntry(GrantApplier.TEMPLATE));
+            dbJar.write(grantsSql.getBytes(UTF_8));
+            dbJar.closeEntry();
+        }
+        try (ZipOutputStream appJar = new ZipOutputStream(Files.newOutputStream(target))) {
+            appJar.putNextEntry(new ZipEntry("BOOT-INF/lib/ledger-database-15.0.4.jar"));
+            appJar.write(dbJarBytes.toByteArray());
+            appJar.closeEntry();
+        }
     }
 
     @Test

@@ -31,7 +31,7 @@ import org.veridger.domain.error.LedgerException;
 import org.springframework.test.context.TestPropertySource;
 
 /**
- * T0014 (V27): the two counters of the upload quota gate ({@code staging_bytes}, {@code kept_bytes}) follow the rows they count in the
+ * (V27): the two counters of the upload quota gate ({@code staging_bytes}, {@code kept_bytes}) follow the rows they count in the
  * transaction that changes the rows, and the attachment check finds and corrects a difference. The context has its own settings, so
  * every row of it comes from these tests and the counters must equal the sums at the end of each test.
  */
@@ -67,8 +67,8 @@ class AttachmentQuotaCountersTest {
     }
 
     @Test
-    @DisplayName("T0014-01: begin reserves the declared bytes of every file of the bundle, finish moves them to the kept bytes once, a second finish changes nothing")
-    void t001401_beginReservesAndFinishMoves(Scenario s) {
+    @DisplayName("begin reserves the declared bytes of every file of the bundle, finish moves them to the kept bytes once, a second finish changes nothing")
+    void beginReservesAndFinishMoves(Scenario s) {
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         QuotaCounters before = counters(s);
@@ -96,8 +96,8 @@ class AttachmentQuotaCountersTest {
     }
 
     @Test
-    @DisplayName("T0014-02: a replayed begin does not reserve again, a refused begin (budget) changes no counter")
-    void t001402_replayAndRefusalChangeNothing(Scenario s) {
+    @DisplayName("a replayed begin does not reserve again, a refused begin (budget) changes no counter")
+    void replayAndRefusalChangeNothing(Scenario s) {
         drain(s);
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
@@ -124,8 +124,8 @@ class AttachmentQuotaCountersTest {
     }
 
     @Test
-    @DisplayName("T0014-03: the reaper releases the reserved bytes of an expired upload and leaves the kept bytes alone")
-    void t001403_expiredUploadReleasesItsBytes(Scenario s) {
+    @DisplayName("the reaper releases the reserved bytes of an expired upload and leaves the kept bytes alone")
+    void expiredUploadReleasesItsBytes(Scenario s) {
         LedgerAppContext ctx = s.ctx();
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
@@ -150,8 +150,8 @@ class AttachmentQuotaCountersTest {
     }
 
     @Test
-    @DisplayName("T0014-04: concurrent begins (1, 8 and 32 at a time) never exceed the staging budget and the counter equals the sum afterwards")
-    void t001404_concurrentBeginsKeepTheBudget(Scenario s) {
+    @DisplayName("concurrent begins (1, 8 and 32 at a time) never exceed the staging budget and the counter equals the sum afterwards")
+    void concurrentBeginsKeepTheBudget(Scenario s) {
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         for (int concurrency : new int[] {1, 8, 32}) {
             drain(s);
@@ -180,8 +180,8 @@ class AttachmentQuotaCountersTest {
     }
 
     @Test
-    @DisplayName("T0014-05: finishes and begins at the same time keep both counters equal to the sums")
-    void t001405_finishesAndBeginsTogether(Scenario s) {
+    @DisplayName("finishes and begins at the same time keep both counters equal to the sums")
+    void finishesAndBeginsTogether(Scenario s) {
         drain(s);
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         String actor = s.actorWith("issue");
@@ -208,8 +208,8 @@ class AttachmentQuotaCountersTest {
     }
 
     @Test
-    @DisplayName("T0014-06: the attachment check reports a counter that differs from its sum and corrects it only when it moves files")
-    void t001406_theCheckFindsAndCorrectsADrift(Scenario s) {
+    @DisplayName("the attachment check reports a counter that differs from its sum and corrects it only when it moves files")
+    void theCheckFindsAndCorrectsADrift(Scenario s) {
         LedgerAppContext ctx = s.ctx();
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         String actor = s.actorWith("issue");

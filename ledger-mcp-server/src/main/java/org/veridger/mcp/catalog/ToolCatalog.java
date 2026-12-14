@@ -31,17 +31,21 @@ import org.veridger.attestation.ArgumentsDigest;
 import org.veridger.domain.context.CallerScope;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.ToolContract;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.workrule.WorkRuleFormat;
 import org.veridger.mcp.error.ToolResults;
 import org.veridger.mcp.oauth.OAuthCallerAuthentication;
 import org.veridger.mcp.reflection.CodeSlot;
 import org.veridger.mcp.reflection.ToolBinding;
 import org.veridger.mcp.reflection.ToolBindings;
 import org.veridger.mcp.tool.ToolAdapter;
+import org.veridger.mcp.tool.WorkRuleNoticeEnricher;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -74,7 +78,8 @@ public class ToolCatalog implements SmartInitializingSingleton {
 
     private static final Set<String> READ_ONLY_TOOLS = Stream.concat(
             ToolContract.READ.stream(),
-            Stream.of("ledger_whoami", "artifact_status", "artifact_read", "artifact_download_chunk"))
+            Stream.of("ledger_whoami", "ledger_rule_drafts", "artifact_status", "artifact_read",
+                    "artifact_download_chunk"))
             .collect(Collectors.toUnmodifiableSet());
 
     private final McpSyncServer server;
@@ -85,6 +90,7 @@ public class ToolCatalog implements SmartInitializingSingleton {
     private final MessageSourceAccessor messages;
     private final DescriptionVersions versions;
     private final JsonMapper mapper;
+    private final WorkRuleNoticeEnricher noticeEnricher;
 
     /** The tool definitions as Spring AI makes them from the annotations, and how to call each tool, by tool name. */
     private final Map<String, Tool> base = new LinkedHashMap<>();
@@ -96,7 +102,7 @@ public class ToolCatalog implements SmartInitializingSingleton {
 
     public ToolCatalog(@Lazy McpSyncServer server, List<ToolAdapter> adapters, ToolBindings bindings,
             CommonCodeService codes, ToolResults results, MessageSourceAccessor modelMessages,
-            DescriptionVersions versions, JsonMapper mapper) {
+            DescriptionVersions versions, JsonMapper mapper, WorkRuleNoticeEnricher noticeEnricher) {
         this.server = server;
         this.adapters = adapters;
         this.bindings = bindings;
@@ -105,6 +111,7 @@ public class ToolCatalog implements SmartInitializingSingleton {
         this.messages = modelMessages;
         this.versions = versions;
         this.mapper = mapper;
+        this.noticeEnricher = noticeEnricher;
     }
 
     @Override
@@ -225,10 +232,17 @@ public class ToolCatalog implements SmartInitializingSingleton {
 
     private CallToolResult invokeTool(CallToolRequest request, SchemaDocument output, ToolBinding binding) {
         return results.run(() -> {
-            ResultOptions options = ResultOptions.parse(request.arguments(), output);
-            Object value = binding.call(request.arguments(), Set.of(ResultOptions.FIELD_SELECTION_ARGUMENT,
+            Map<String, Object> args = request.arguments();
+            if ("ledger_rules".equals(binding.name()) && args != null
+                    && Objects.equals(WorkRuleFormat.MARKDOWN.token(), args.get("format"))
+                    && args.get(ResultOptions.FIELD_SELECTION_ARGUMENT) != null) {
+                throw ValidationException.invalid("format", ValidationReason.WORK_RULES_MARKDOWN_CONFLICT);
+            }
+            ResultOptions options = ResultOptions.parse(args, output);
+            Object value = binding.call(args, Set.of(ResultOptions.FIELD_SELECTION_ARGUMENT,
                     ResultOptions.STRUCTURED_ONLY));
-            return new ToolResults.Success(options.fields().project(value, mapper), options.structuredOnly());
+            Object enriched = noticeEnricher.enrich(value, args);
+            return new ToolResults.Success(options.fields().project(enriched, mapper), options.structuredOnly());
         });
     }
 

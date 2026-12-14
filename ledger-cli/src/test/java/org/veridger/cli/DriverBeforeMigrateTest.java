@@ -31,7 +31,7 @@ import org.veridger.testing.OwnerOnlyFiles;
 import org.veridger.testing.database.TestDatabaseSettings;
 
 /**
- * REH3-DRV-01 .. 04: {@code driver-register} on a run of the installer that was interrupted (the registration file is there, the
+ * .. 04: {@code driver-register} on a run of the installer that was interrupted (the registration file is there, the
  * ledger schema is not migrated or was dropped). The command used to fail with DATABASE_FAILED because it wrote its audit row
  * through the ledger schema ({@code relation "id_counter" does not exist}). Now the registration file is replaced, the command
  * says that the audit row is still to come, and {@code migrate} and {@code setup} record it.
@@ -99,7 +99,7 @@ class DriverBeforeMigrateTest {
     }
 
     @Test
-    @DisplayName("REH3-DRV-01 driver-register again on a database whose schema is not migrated (dropped): exit 0, the file is replaced, the output says that migrate or setup records the audit row; no error is swallowed")
+    @DisplayName("driver-register again on a database whose schema is not migrated (dropped): exit 0, the file is replaced, the output says that migrate or setup records the audit row; no error is swallowed")
     void drv01_registersBeforeTheSchemaExists(Cli cli) {
         registeredOnce(cli);
         var firstTime = registered().registeredAt();
@@ -114,7 +114,7 @@ class DriverBeforeMigrateTest {
     }
 
     @Test
-    @DisplayName("REH3-DRV-02 setup after it (and migrate in another run) records one DRIVER_REGISTERED row for the registration (actor cli:<user>, the class, jar, digest and registered_at), a second run adds none")
+    @DisplayName("setup after it (and migrate in another run) records one DRIVER_REGISTERED row for the registration (actor cli:<user>, the class, jar, digest and registered_at), a second run adds none")
     void drv02_setupAndMigrateRecordThePendingRegistration(Cli cli) {
         registeredOnce(cli);
         registerAgain(cli, new RecordingOutput());
@@ -136,7 +136,7 @@ class DriverBeforeMigrateTest {
     }
 
     @Test
-    @DisplayName("REH3-DRV-02 migrate alone records the pending registration too")
+    @DisplayName("migrate alone records the pending registration too")
     void drv02_migrateRecordsIt(Cli cli) {
         registeredOnce(cli);
         registerAgain(cli, new RecordingOutput());
@@ -148,7 +148,7 @@ class DriverBeforeMigrateTest {
     }
 
     @Test
-    @DisplayName("REH3-DRV-03 a registration whose audit row was written at once (a migrated schema) is not recorded a second time by setup")
+    @DisplayName("a registration whose audit row was written at once (a migrated schema) is not recorded a second time by setup")
     void drv03_noSecondRow(Cli cli) {
         assertThat(run(cli, "migrate").exitCode()).isZero();
         registeredOnce(cli);
@@ -164,7 +164,7 @@ class DriverBeforeMigrateTest {
     }
 
     @Test
-    @DisplayName("REH3-DRV-04 a database that cannot be reached is no deferral: DATABASE_FAILED (exit 1), the registration file as it was")
+    @DisplayName("a database that cannot be reached is no deferral: DATABASE_FAILED (exit 1), the registration file as it was")
     void drv04_unreachableIsAFailure(Cli cli) throws Exception {
         registeredOnce(cli);
         byte[] written = Files.readAllBytes(file);

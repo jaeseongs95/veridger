@@ -32,6 +32,7 @@ import org.springframework.util.unit.DataSize;
 import org.veridger.admin.LedgerAdminApplication;
 import org.veridger.admin.support.AdminTestInfrastructure;
 import org.veridger.admin.support.AdminTestSettings;
+import org.veridger.admin.support.DevToolsBrowser;
 import org.veridger.admin.support.StandInMcpServer;
 import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentProperties;
@@ -63,6 +64,8 @@ class ReadmeScreenshots {
     private static final String DIRECTORY_PROPERTY = "ledger.screenshots.directory";
     private static final int WIDTH = 1440;
     private static final int HEIGHT = 900;
+    private static final int COMPACT_WIDTH = 390;
+    private static final int COMPACT_HEIGHT = 844;
     private static final String TOKEN = token();
     private static final Path WORK = temporaryFolder();
     private static final StandInMcpServer MCP = StandInMcpServer.start();
@@ -109,6 +112,12 @@ class ReadmeScreenshots {
             browser.capture(directory.resolve("issue-detail.png"), HEIGHT);
             browser.open(base + "/criteria?project=" + DemoLedger.PROJECT);
             browser.capture(directory.resolve("release-criteria.png"), HEIGHT);
+
+            browser.setViewport(COMPACT_WIDTH, COMPACT_HEIGHT, true);
+            browser.open(base + "/?project=" + DemoLedger.PROJECT);
+            browser.capture(directory.resolve("project-overview-mobile.png"), COMPACT_HEIGHT);
+            browser.open(base + "/issues/" + URLEncoder.encode(loaded.issue(), StandardCharsets.UTF_8));
+            browser.capture(directory.resolve("issue-detail-mobile.png"), COMPACT_HEIGHT);
         }
     }
 

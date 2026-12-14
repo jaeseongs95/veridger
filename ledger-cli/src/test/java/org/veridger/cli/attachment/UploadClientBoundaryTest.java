@@ -100,6 +100,7 @@ class UploadClientBoundaryTest {
                     .isInstanceOfSatisfying(UsageException.class, failure -> {
                         assertThat(failure.code()).isEqualTo(ErrorCode.ATTACHMENTS_FILE_INVALID);
                         assertThat(failure.arguments()).containsExactly(file.toString(), "NoSuchFileException");
+                        assertThat(failure.getCause()).isInstanceOf(IOException.class);
                     });
         }
     }
@@ -186,8 +187,10 @@ class UploadClientBoundaryTest {
         try (TransferTestServer server = TransferTestServer.start(
                 request -> Reply.truncated("{\"state\":\"STAGING\"".getBytes(StandardCharsets.UTF_8)))) {
             assertThatThrownBy(() -> uploadClient().send(file, uploadId, TICKET, server.url()))
-                    .isInstanceOfSatisfying(FailureException.class,
-                            failure -> assertThat(failure.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED));
+                    .isInstanceOfSatisfying(FailureException.class, failure -> {
+                        assertThat(failure.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
+                        assertThat(failure.getCause()).isNotNull();
+                    });
         }
     }
 
@@ -240,8 +243,37 @@ class UploadClientBoundaryTest {
             assertThat(caught.get()).isNotNull();
             assertThat(caught.get().code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
             assertThat(caught.get().arguments()).contains("interrupted");
+            assertThat(caught.get().getCause()).isInstanceOf(InterruptedException.class);
             assertThat(interrupted.get()).isTrue();
             assertThat(server.requests().stream().filter(req -> "POST".equals(req.method()))).hasSize(1);
+        }
+    }
+
+    @Test
+    @DisplayName("exhausting busy retries preserves the 409 FailureException cause on ATTACHMENTS_TRANSFER_BUSY")
+    void exhaustingBusyRetriesPreservesRefusalCause() throws Exception {
+        byte[] content = "busy-retries".getBytes(StandardCharsets.UTF_8);
+        Path file = Files.write(tmp.resolve("busy-exhausted.bin"), content);
+        String attachmentId = UUID.randomUUID().toString();
+        String uploadId = UUID.randomUUID().toString();
+        String sha = Sha256.ofBytes(content).hex();
+
+        try (TransferTestServer server = TransferTestServer.start(request -> {
+            if ("GET".equals(request.method())) {
+                return Reply.json(200, statusJson(attachmentId, 0, "busy-exhausted.bin", "STAGING",
+                        content.length, sha, 0, 0));
+            }
+            return Reply.json(409, "{\"code\":\"ARTIFACT_BUSY\"}");
+        })) {
+            Staging staging = new Staging(attachmentId, List.of(new StagedFile(0, uploadId, TICKET)), null);
+            UploadClient client = new UploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
+                    JsonMapper.builder().build(), wait -> { });
+            assertThatThrownBy(() -> client.sendBundle(List.of(file), staging, server.url()))
+                    .isInstanceOfSatisfying(FailureException.class, failure -> {
+                        assertThat(failure.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_BUSY);
+                        assertThat(failure.getCause()).isInstanceOfSatisfying(FailureException.class,
+                                cause -> assertThat(cause.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_REFUSED));
+                    });
         }
     }
 }

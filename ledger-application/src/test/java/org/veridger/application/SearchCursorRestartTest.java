@@ -21,7 +21,7 @@ import org.veridger.database.repository.SearchQueryRepository.Kind;
 import org.veridger.domain.value.PageCursor;
 
 /**
- * R9-D0078: the cursor of a search page is read by the server that is started after the one that made it. The digest of the
+ * the cursor of a search page is read by the server that is started after the one that made it. The digest of the
  * filters in the cursor came from the text of the filter, and the text of a {@code Set.copyOf} lists the elements in an
  * order that is chosen again by every start of the JVM, so a restart made a good cursor {@code CURSOR_OTHER_FILTERS}. No
  * thread of one JVM can show that, so the cursor is made by a second JVM (this class is its main) and read by this one.
@@ -40,7 +40,7 @@ class SearchCursorRestartTest {
     }
 
     @Test
-    @DisplayName("R9-D0078: a search cursor made by another start of the JVM is read for the same filters")
+    @DisplayName("a search cursor made by another start of the JVM is read for the same filters")
     void aCursorOfAnotherJvmIsReadForTheSameFilters(@TempDir Path dir) throws Exception {
         Path arguments = dir.resolve("jvm.args");
         // The launcher reads argument files using the native encoding, including Windows checkout paths.

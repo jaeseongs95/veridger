@@ -7,13 +7,11 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.io.IOException;
 import java.lang.reflect.Proxy;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.stream.Stream;
@@ -26,6 +24,7 @@ import org.veridger.database.fake.FakeDriverA;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.OwnerOnlyFiles;
 
 /** Boundary tests for {@link DriverRegistrar} pre-I/O path validation and symlink/junction checks. */
@@ -150,16 +149,7 @@ class DriverRegistrarTest {
         createDriverJar(outside.resolve("escape.jar"));
 
         Path linkDir = allowed.resolve("linked");
-        boolean isWindowsAcl = FileSystems.getDefault().supportedFileAttributeViews().contains("acl")
-                && !FileSystems.getDefault().supportedFileAttributeViews().contains("posix");
-        if (isWindowsAcl) {
-            Process proc = new ProcessBuilder("cmd.exe", "/c", "mklink", "/J", linkDir.toString(), outside.toString())
-                    .redirectErrorStream(true).start();
-            assertThat(proc.waitFor(10, TimeUnit.SECONDS)).isTrue();
-            assertThat(proc.exitValue()).isZero();
-        } else {
-            Files.createSymbolicLink(linkDir, outside);
-        }
+        DirectoryLinks.createDirectoryLink(linkDir, outside);
 
         DriverRegistrar registrar = new DriverRegistrar(new DriverLoader(), JDBC_URL, allowed);
         InfrastructureException ex = catchThrowableOfType(InfrastructureException.class,
@@ -192,16 +182,7 @@ class DriverRegistrarTest {
         Path jar = createDriverJar(realAllowed.resolve("driver.jar"));
 
         Path linkedAllowed = dir.resolve("linked-allowed");
-        boolean isWindowsAcl = FileSystems.getDefault().supportedFileAttributeViews().contains("acl")
-                && !FileSystems.getDefault().supportedFileAttributeViews().contains("posix");
-        if (isWindowsAcl) {
-            Process proc = new ProcessBuilder("cmd.exe", "/c", "mklink", "/J", linkedAllowed.toString(),
-                    realAllowed.toString()).redirectErrorStream(true).start();
-            assertThat(proc.waitFor(10, TimeUnit.SECONDS)).isTrue();
-            assertThat(proc.exitValue()).isZero();
-        } else {
-            Files.createSymbolicLink(linkedAllowed, realAllowed);
-        }
+        DirectoryLinks.createDirectoryLink(linkedAllowed, realAllowed);
 
         DriverRegistrar registrar = new DriverRegistrar(new DriverLoader(), JDBC_URL, linkedAllowed);
         DriverRegistration registration = registrar.check(linkedAllowed.resolve("driver.jar").toString(),

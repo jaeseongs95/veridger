@@ -379,6 +379,17 @@ class OAuthAccessTokenProviderBoundaryTest {
             assertMetadataFailure(provider("scheme-mismatch", Clock.systemUTC(),
                     OAuthAccessTokenProviderBoundaryTest::completeCallback), schemeMismatch.endpoint("/mcp"));
         }
+
+        try (StubServer nullAuthServer = new StubServer(); StubServer malformedJson = new StubServer()) {
+            nullAuthServer.override("/.well-known/oauth-protected-resource/mcp", 200,
+                    "{\"resource\":\"" + nullAuthServer.origin() + "\",\"authorization_servers\":[null]}");
+            malformedJson.override("/.well-known/oauth-protected-resource/mcp", 200, "{broken-json");
+
+            assertMetadataFailure(provider("null-auth-entry", Clock.systemUTC(),
+                    OAuthAccessTokenProviderBoundaryTest::completeCallback), nullAuthServer.endpoint("/mcp"));
+            assertMetadataFailure(provider("malformed-meta-json", Clock.systemUTC(),
+                    OAuthAccessTokenProviderBoundaryTest::completeCallback), malformedJson.endpoint("/mcp"));
+        }
     }
 
     @Test

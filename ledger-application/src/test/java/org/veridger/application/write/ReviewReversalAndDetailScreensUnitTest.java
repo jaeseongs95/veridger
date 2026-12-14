@@ -165,7 +165,8 @@ class ReviewReversalAndDetailScreensUnitTest {
         Rows rows = mock(Rows.class);
         DeliverableRepository deliverables = mock(DeliverableRepository.class);
         ReviewReversals reversals = mock(ReviewReversals.class);
-        ConsoleTransitionService console = new ConsoleTransitionService(op, rows, deliverables, reversals);
+        ConsoleTransitionService console = new ConsoleTransitionService(op, rows, deliverables, reversals,
+                mock(WorkRuleCheckGate.class), mock(org.veridger.application.admin.OwnerAuditWriter.class));
 
         when(reversals.standingReturn(eq(HistoryEntity.ISSUE), eq("PRJ-I-0001"), eq(IssueStatus.OPEN)))
                 .thenReturn(Optional.of("RESOLVED"));
@@ -199,7 +200,14 @@ class ReviewReversalAndDetailScreensUnitTest {
         PageSessions pageSessions = mock(PageSessions.class);
         AttachmentPanels attachmentPanels = mock(AttachmentPanels.class);
         DetailScreens screens = new DetailScreens(details, milestones, itemStatus, pageSessions, attachmentPanels,
-                mock(org.veridger.application.read.VerificationReadService.class));
+                mock(org.veridger.application.read.VerificationReadService.class),
+                mock(org.veridger.application.admin.ProjectAttributeService.class),
+                mock(org.veridger.database.repository.TestScopeRepository.class),
+                mock(org.veridger.database.repository.TestPlanRepository.class),
+                mock(org.veridger.application.tests.TestStandings.class),
+                mock(org.veridger.database.repository.TestCompletionWaiverRepository.class),
+                mock(org.veridger.application.write.TestGate.class),
+                mock(org.veridger.database.repository.MilestoneRepository.class));
 
         when(pageSessions.of(any())).thenReturn(List.of());
         when(milestones.list("p1", true)).thenReturn(List.of());

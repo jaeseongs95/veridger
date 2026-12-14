@@ -44,7 +44,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.web.util.UriUtils;
 
 /**
- * T0022-01 .. T0022-08 (PG_LEDGER_MCP-T-0022): the grants list reads and shows the sessions one keyset page at a time, with the
+ * the grants list reads and shows the sessions one keyset page at a time, with the
  * search, the host and the project and permission filters as request parameters, and the counts of the whole list from
  * aggregates. The tests give their sessions a host of their own, so that the page they ask for does not depend on what other
  * tests left in the shared database. No test compares a time.
@@ -130,8 +130,8 @@ class GrantsPagingTest {
     }
 
     @Test
-    @DisplayName("T0022-01: the grants list pages forward and back by author, a page holds the limit, and the last page has no next link")
-    void t0022_01_pagesForwardAndBack() throws Exception {
+    @DisplayName("the grants list pages forward and back by author, a page holds the limit, and the last page has no next link")
+    void pagesForwardAndBack() throws Exception {
         Seeded project = seeds.project();
         String host = newHost();
         List<String> authors = IntStream.rangeClosed(1, 5).mapToObj(i -> host + ":s" + i).toList();
@@ -161,8 +161,8 @@ class GrantsPagingTest {
     }
 
     @Test
-    @DisplayName("T0022-02: a page that holds exactly the limit has no next link, a cursor past the end and an unmatched search give an empty page, limit is kept within 1 and 100")
-    void t0022_02_boundariesAndEmptyPages() throws Exception {
+    @DisplayName("a page that holds exactly the limit has no next link, a cursor past the end and an unmatched search give an empty page, limit is kept within 1 and 100")
+    void boundariesAndEmptyPages() throws Exception {
         Seeded project = seeds.project();
         String host = newHost();
         String one = host + ":one";
@@ -200,8 +200,8 @@ class GrantsPagingTest {
     }
 
     @Test
-    @DisplayName("T0022-03: the search matches the session ID or the alias in any case and takes % and _ literally, the host filter takes the exact host")
-    void t0022_03_searchAndHost() throws Exception {
+    @DisplayName("the search matches the session ID or the alias in any case and takes % and _ literally, the host filter takes the exact host")
+    void searchAndHost() throws Exception {
         Seeded project = seeds.project();
         String host = newHost();
         String other = host + "x";
@@ -223,8 +223,8 @@ class GrantsPagingTest {
     }
 
     @Test
-    @DisplayName("T0022-04: the project name and permission filters keep the sessions that hold a live grant that fits both, a bundle grant holds the permissions it covers, a revoked grant holds none")
-    void t0022_04_projectAndPermissionFilters() throws Exception {
+    @DisplayName("the project name and permission filters keep the sessions that hold a live grant that fits both, a bundle grant holds the permissions it covers, a revoked grant holds none")
+    void projectAndPermissionFilters() throws Exception {
         Seeded first = seeds.project();
         Seeded second = seeds.project();
         String host = newHost();
@@ -278,8 +278,8 @@ class GrantsPagingTest {
     }
 
     @Test
-    @DisplayName("T0022-05: a deleted session is not listed, a session of two generations is listed once, and the counts are those of the whole list, not of the page")
-    void t0022_05_generationsAndCountsOfTheWholeList() throws Exception {
+    @DisplayName("a deleted session is not listed, a session of two generations is listed once, and the counts are those of the whole list, not of the page")
+    void generationsAndCountsOfTheWholeList() throws Exception {
         Seeded project = seeds.project();
         String host = newHost();
         String kept = host + ":kept";
@@ -309,8 +309,8 @@ class GrantsPagingTest {
     }
 
     @Test
-    @DisplayName("T0022-06: the summary counts the listed sessions that hold a live grant and those that hold none, over the whole list; each count links to the list of that status")
-    void t0022_06_summaryCountsSessionsWithAndWithoutLiveGrants() throws Exception {
+    @DisplayName("the summary counts the listed sessions that hold a live grant and those that hold none, over the whole list; each count links to the list of that status")
+    void summaryCountsSessionsWithAndWithoutLiveGrants() throws Exception {
         Seeded project = seeds.project();
         String host = newHost();
         SessionListFilter granted = SessionListFilter.ALL.withStatus(SessionListStatus.GRANTED);
@@ -334,8 +334,8 @@ class GrantsPagingTest {
     }
 
     @Test
-    @DisplayName("T0022-07: more sessions than a page: the default page holds 50, the limit 100 holds them all, a form that is shown again names its session even when the page does not list it")
-    void t0022_07_defaultPageAndFormRecovery() throws Exception {
+    @DisplayName("more sessions than a page: the default page holds 50, the limit 100 holds them all, a form that is shown again names its session even when the page does not list it")
+    void defaultPageAndFormRecovery() throws Exception {
         String host = newHost();
         List<String> authors = IntStream.rangeClosed(1, 55).mapToObj(i -> host + ":p" + String.format("%03d", i))
                 .toList();
@@ -361,8 +361,8 @@ class GrantsPagingTest {
     }
 
     @Test
-    @DisplayName("T0022-08: the list needs the owner's sign-in; a grant still needs the CSRF token and its page goes back to the list")
-    void t0022_08_signInAndCsrf() throws Exception {
+    @DisplayName("the list needs the owner's sign-in; a grant still needs the CSRF token and its page goes back to the list")
+    void signInAndCsrf() throws Exception {
         Seeded project = seeds.project();
         String author = newHost() + ":guarded";
         Browser anonymous = new Browser(mvc);

@@ -253,19 +253,7 @@ class SeedBundlePackagedTest {
         }
     }
 
-    private static void createLinkOrJunction(Path link, Path target) throws IOException, InterruptedException {
-        try {
-            Files.createSymbolicLink(link, target);
-            return;
-        } catch (IOException | UnsupportedOperationException denied) {
-            if (FileKind.of(link.getFileSystem()) != FileKind.ACL) {
-                throw denied;
-            }
-        }
-        Process process = new ProcessBuilder("cmd.exe", "/c", "mklink", "/J", link.toString(), target.toString())
-                .redirectErrorStream(true)
-                .start();
-        int exit = process.waitFor();
-        assertThat(exit).as("mklink /J must succeed on ACL file system").isZero();
+    private static void createLinkOrJunction(Path link, Path target) throws IOException {
+        org.veridger.testing.DirectoryLinks.createDirectoryLink(link, target);
     }
 }

@@ -30,7 +30,7 @@ import org.veridger.cli.support.RecordingOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
- * REH4-OPT-01 (the command {@code render-deploy --root} for one public name, the exit code and the files) and SEC-011 (what the
+ * (the command {@code render-deploy --root} for one public name, the exit code and the files) and SEC-011 (what the
  * rendered unit and settings files may hold). The renderer itself is {@code DeployRendererTest} and {@code SingleHostTest}.
  */
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class, EnglishMessages.class })
@@ -68,7 +68,7 @@ class RenderDeployRowsTest {
     }
 
     @Test
-    @DisplayName("REH4-OPT-01: render-deploy --root with --mcp-host=mcp.example.org and no --admin-host exits 0: mcp.yaml allows the loopback names and the name, admin.yaml the loopback names only, the units are those of a run without the option, and no site is written (an option of a site is refused)")
+    @DisplayName("render-deploy --root with --mcp-host=mcp.example.org and no --admin-host exits 0: mcp.yaml allows the loopback names and the name, admin.yaml the loopback names only, the units are those of a run without the option, and no site is written (an option of a site is refused)")
     void reh4Opt01_oneNameWithoutAnAdminName(Cli cli) throws IOException {
         Path plain = tmp.resolve("plain");
         Path named = tmp.resolve("named");

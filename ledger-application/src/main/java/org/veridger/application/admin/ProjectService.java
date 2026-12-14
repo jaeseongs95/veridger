@@ -6,6 +6,9 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import java.util.Objects;
+import org.veridger.application.gate.ProjectPinner;
+import org.veridger.application.workrule.WorkRuleEnforcementPolicy;
+import org.veridger.application.workrule.WorkRuleSetService;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.ConflictCode;
@@ -13,6 +16,7 @@ import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.model.Project;
+import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.OwnerIdentity;
@@ -33,23 +37,44 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 public class ProjectService {
 
-    /** A project to add: id, code (the prefix of its issue, spec, and task ids) and title. */
+    /**
+     * A project to add: id, code (the prefix of its issue, spec, and task ids), title and the values of its attributes (an
+     * attribute that is not given has its default).
+     */
     public record ProjectCommand(@NotNull(message = "{reason.REQUIRED}") String id,
-            @NotNull(message = "{reason.REQUIRED}") String code, String title, String displayName) {
+            @NotNull(message = "{reason.REQUIRED}") String code, String title, String displayName,
+            List<ProjectAttrInput> attributes) {
+
+        public ProjectCommand {
+            attributes = attributes == null ? List.of() : List.copyOf(attributes);
+        }
+
+        public ProjectCommand(String id, String code, String title, String displayName) {
+            this(id, code, title, displayName, null);
+        }
 
         public ProjectCommand(String id, String code, String title) {
-            this(id, code, title, null);
+            this(id, code, title, null, null);
         }
     }
 
     public record RenameCommand(String id, String displayName, @NotNull(message = "{reason.REQUIRED}") Long version) {
     }
 
+    /** A change of a project; {@code attributes} names only the attributes to replace (the others stay). */
     public record EditCommand(String id, String displayName, String title, Boolean active,
-            @NotNull(message = "{reason.REQUIRED}") Long version) {
+            @NotNull(message = "{reason.REQUIRED}") Long version, List<ProjectAttrInput> attributes) {
+
+        public EditCommand {
+            attributes = attributes == null ? List.of() : List.copyOf(attributes);
+        }
+
+        public EditCommand(String id, String displayName, String title, Boolean active, Long version) {
+            this(id, displayName, title, active, version, null);
+        }
 
         public EditCommand(String id, String displayName, String title, Long version) {
-            this(id, displayName, title, null, version);
+            this(id, displayName, title, null, version, null);
         }
     }
 
@@ -58,13 +83,23 @@ public class ProjectService {
     }
 
     private final ProjectRepository projects;
+    private final ProjectPinner pinner;
     private final OwnerAuditWriter audit;
     private final VerificationRepository verifications;
+    private final ProjectAttributeService attributes;
+    private final WorkRuleEnforcementPolicy rulesPolicy;
+    private final WorkRuleSetService workRuleSets;
 
-    public ProjectService(ProjectRepository projects, OwnerAuditWriter audit, VerificationRepository verifications) {
+    public ProjectService(ProjectRepository projects, ProjectPinner pinner, OwnerAuditWriter audit,
+            VerificationRepository verifications, ProjectAttributeService attributes,
+            WorkRuleEnforcementPolicy rulesPolicy, WorkRuleSetService workRuleSets) {
         this.projects = projects;
+        this.pinner = pinner;
         this.audit = audit;
         this.verifications = verifications;
+        this.attributes = attributes;
+        this.rulesPolicy = rulesPolicy;
+        this.workRuleSets = workRuleSets;
     }
 
     /**
@@ -75,8 +110,9 @@ public class ProjectService {
      */
     public void setVerificationRequired(String projectId, boolean required, OwnerIdentity actor) {
         ProjectId id = ProjectId.of(projectId);
-        if (!projects.existsById(id)) {
-            throw new LookupException(LookupCode.NOT_FOUND, List.of("project", id.value()));
+        pinner.pin(id);
+        if (!required) {
+            rulesPolicy.requireVerificationDisableAllowedAfterProjectLock(id);
         }
         if (verifications.verifyRequired(id.value()) == required) {
             return;
@@ -104,6 +140,7 @@ public class ProjectService {
         if (projects.existsById(id) || projects.findByCode(code).isPresent()) {
             throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("project " + id.value()));
         }
+        ProjectAttributeService.ValuesPlan plan = attributes.plan(id.value(), command.attributes(), true);
         Project added;
         try {
             added = ScopedValue.where(org.veridger.domain.context.ActorScope.CURRENT, AuthorId.OWNER)
@@ -111,7 +148,11 @@ public class ProjectService {
         } catch (DuplicateKeyException e) {
             throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("project " + id.value()), e);
         }
-        audit.record(actor, OwnerAction.PROJECT_ADDED, id.value(), "code=" + code.value());
+        attributes.write(plan);
+        workRuleSets.initializeProjectWorkRules(id, code);
+        String detail = "code=" + code.value()
+                + (plan.details().isEmpty() ? "" : ", " + String.join(", ", plan.details()));
+        audit.record(actor, OwnerAction.PROJECT_ADDED, id.value(), detail);
         return added;
     }
 
@@ -121,7 +162,8 @@ public class ProjectService {
         Project current = projects.findById(id)
                 .filter(project -> Objects.equals(project.id(), id))
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("project", id.value())));
-        update(current, name, current.title(), current.isActive(), command.version(), actor, OwnerAction.PROJECT_RENAMED);
+        update(current, name, current.title(), current.isActive(), command.version(), actor, OwnerAction.PROJECT_RENAMED,
+                null);
     }
 
     public void edit(@Valid EditCommand command, OwnerIdentity actor) {
@@ -131,7 +173,8 @@ public class ProjectService {
         Project current = projects.findById(id)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("project", id.value())));
         boolean nextActive = command.active() == null ? current.isActive() : command.active();
-        update(current, name, title, nextActive, command.version(), actor, OwnerAction.PROJECT_EDITED);
+        ProjectAttributeService.ValuesPlan plan = attributes.plan(id.value(), command.attributes(), false);
+        update(current, name, title, nextActive, command.version(), actor, OwnerAction.PROJECT_EDITED, plan);
     }
 
     public void setActive(@Valid ActiveCommand command, OwnerIdentity actor) {
@@ -149,17 +192,29 @@ public class ProjectService {
     }
 
     private void update(Project current, String name, String title, boolean active, long version, OwnerIdentity actor,
-            OwnerAction action) {
+            OwnerAction action, ProjectAttributeService.ValuesPlan plan) {
         ProjectId id = current.id();
-        if (Objects.equals(name, current.displayName()) && Objects.equals(title, current.title())
-                && active == current.isActive()) {
+        boolean fields = !Objects.equals(name, current.displayName()) || !Objects.equals(title, current.title())
+                || active != current.isActive();
+        boolean values = plan != null && plan.changes();
+        if (!fields && !values) {
             return;
         }
-        if (!projects.edit(id, name, title, active ? 1 : 0, version)) {
+        boolean written = fields ? projects.edit(id, name, title, active ? 1 : 0, version) : projects.touch(id, version);
+        if (!written) {
             throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
         }
+        if (values) {
+            attributes.plannedRulesEnforce(plan)
+                    .ifPresent(enforce -> rulesPolicy.requireConsistentAfterProjectLock(id, enforce));
+            attributes.write(plan);
+            attributes.refreshStandingsIfAffected(plan);
+        }
         String detail = action == OwnerAction.PROJECT_RENAMED ? name
-                : "name=" + name + ", description=" + title + ", active=" + active;
+                : fields && values ? "name=" + name + ", description=" + title + ", active=" + active + ", "
+                        + String.join(", ", plan.details())
+                : fields ? "name=" + name + ", description=" + title + ", active=" + active
+                : String.join(", ", plan.details());
         audit.record(actor, action, id.value(), detail);
     }
 

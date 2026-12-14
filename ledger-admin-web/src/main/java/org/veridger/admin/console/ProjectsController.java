@@ -47,7 +47,7 @@ public class ProjectsController {
     @PostMapping("/projects")
     String add(@ModelAttribute ProjectCommand command, OwnerIdentity actor, HttpServletRequest request,
             RedirectAttributes flash) {
-        screens.add(command, actor, pages.failure(request, "projects", ADD_INPUTS));
+        screens.add(command, request.getParameterMap(), actor, pages.failure(request, "projects", ADD_INPUTS));
         flash.addFlashAttribute("flashKey", "flash.projectAdded");
         return "redirect:/projects";
     }
@@ -63,12 +63,12 @@ public class ProjectsController {
     @PostMapping("/projects/edit")
     String edit(@ModelAttribute EditCommand command, OwnerIdentity actor, HttpServletRequest request,
             RedirectAttributes flash) {
-        screens.edit(command, actor, pages.failure(request, "projects", EDIT_INPUTS));
+        screens.edit(command, request.getParameterMap(), actor, pages.failure(request, "projects", EDIT_INPUTS));
         flash.addFlashAttribute("flashKey", "flash.projectEdited");
         return "redirect:/projects";
     }
 
-    /** Turns on or off the rule that completions of the project need a passing verification record (S-0023). */
+    /** Turns on or off the rule that completions of the project need a passing verification record. */
     @PostMapping("/projects/verification")
     String setVerificationRequired(@RequestParam("id") String id, @RequestParam("required") boolean required,
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {

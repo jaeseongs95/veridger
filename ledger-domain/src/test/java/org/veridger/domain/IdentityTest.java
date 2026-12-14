@@ -207,9 +207,9 @@ class IdentityTest {
         Expect.failsWith(ValidationCode.REASON_INVALID, () -> Reason.of(null));
     }
 
-    @DisplayName("DOM-036 / REH3-ID-01: reh3 id01 free text ids are kept")
+    @DisplayName("DOM-036: free text ids are kept")
     @Test
-    void dom036_reh3Id01_freeTextIdsAreKept() {
+    void dom036_freeTextIdsAreKept() {
         for (String ok : List.of("E2E-I-0001", "E2E-T-1", "E2E-T|PIPE", "OLD-PIPE-C|A", "OLD-C-1", "E2E-t-1", "Abc",
                 "AGS:A01", "AGS:A07-a", "USER_BACKLOG:revision58:task:ledger-storage-reliability-design",
                 "AGS:criterion:milestone-check-01",
@@ -239,9 +239,9 @@ class IdentityTest {
         assertThat(lower.issues().getFirst().reason().name()).isEqualTo("ISSUE_ID_FORMAT");
     }
 
-    @DisplayName("REH3-ID-02: reh3 id02 equality of ids is exact")
+    @DisplayName("equality of ids is exact")
     @Test
-    void reh3Id02_equalityOfIdsIsExact() {
+    void equalityOfIdsIsExact() {
         assertThat(TaskId.of("AGS:A07-a")).isNotEqualTo(TaskId.of("AGS:A07-A")).isEqualTo(TaskId.of("AGS:A07-a"));
         assertThat(SpecId.of("ags:s1")).isNotEqualTo(SpecId.of("AGS:S1"));
         assertThat(CriterionId.of("ags:c1")).isNotEqualTo(CriterionId.of("AGS:C1"));

@@ -22,7 +22,7 @@ import org.veridger.migrate1x.support.ToolExtension.Outcome;
 import org.veridger.migrate1x.support.ToolExtension.Tool;
 
 /**
- * I0131-07 (ARC-035; defect PG_LEDGER_MCP-I-0131): the migration tool runs on the runner of {@code ledger-cli}, so a secret given
+ * (ARC-035; defect): the migration tool runs on the runner of {@code ledger-cli}, so a secret given
  * as an option of its command line is refused before the command runs, as it is in {@code ledger-cli}: the password of the 1.x
  * source ({@code ledger.import.source.password}) in the first place, and the other secrets of the product too.
  */
@@ -40,7 +40,7 @@ class SecretOnCommandLineTest {
     }
 
     @Test
-    @DisplayName("I0131-07 import-1x with --ledger.import.source.password=<value> (also in another spelling) or another secret as an option is refused before the command runs: exit 2 SECRET_ON_COMMAND_LINE naming the secret, nothing is printed and the value is in no output or exception")
+    @DisplayName("import-1x with --ledger.import.source.password=<value> (also in another spelling) or another secret as an option is refused before the command runs: exit 2 SECRET_ON_COMMAND_LINE naming the secret, nothing is printed and the value is in no output or exception")
     void aSecretOptionIsRefusedByTheMigrationTool(Tool tool, CapturedOutput captured) {
         for (String[] line : List.of(
                 new String[] { "ledger.import.source.password", "ledger.import.source.password" },
@@ -63,7 +63,7 @@ class SecretOnCommandLineTest {
     }
 
     @Test
-    @DisplayName("I0131-07 a setting that is no secret still passes the runner of the tool: import-1x with --ledger.secrets.instance goes on to its own refusal (DRIVER_NOT_CONFIGURED: no registered driver), not to SECRET_ON_COMMAND_LINE")
+    @DisplayName("a setting that is no secret still passes the runner of the tool: import-1x with --ledger.secrets.instance goes on to its own refusal (DRIVER_NOT_CONFIGURED: no registered driver), not to SECRET_ON_COMMAND_LINE")
     void aPlainSettingStillPasses(Tool tool) {
         Outcome result = run(tool, new RecordingOutput(), "import-1x", "--ledger.secrets.instance=other");
 
@@ -71,7 +71,7 @@ class SecretOnCommandLineTest {
     }
 
     @Test
-    @DisplayName("I0131-12 import-1x with a JDBC URL that holds a password as the value of an option (?password=, &PASSWORD=, ;password=, user:password@; the option may have any name) is refused before the command runs: exit 2 SECRET_ON_COMMAND_LINE naming the option, nothing printed, the password in no output or exception; a URL without a password passes the runner")
+    @DisplayName("import-1x with a JDBC URL that holds a password as the value of an option (?password=, &PASSWORD=, ;password=, user:password@; the option may have any name) is refused before the command runs: exit 2 SECRET_ON_COMMAND_LINE naming the option, nothing printed, the password in no output or exception; a URL without a password passes the runner")
     void aUrlWithAPasswordIsRefusedByTheMigrationTool(Tool tool, CapturedOutput captured) {
         String urlPassword = "Url-Password-0123-unique";
         for (String[] line : List.of(

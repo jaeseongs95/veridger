@@ -269,8 +269,9 @@ class OAuthKeyStoreFaultTest {
     }
 
     private static void grantReadToEveryone(Path path) throws IOException {
-        UserPrincipal everyone = FileSystems.getDefault().getUserPrincipalLookupService()
-                .lookupPrincipalByName("Everyone");
+        UserPrincipal everyone = org.veridger.files.ServicePrincipalAcl.principal(
+                FileSystems.getDefault(), org.veridger.files.WellKnownAccount.EVERYONE,
+                org.veridger.files.WellKnownAccounts.host());
         AclFileAttributeView view = Files.getFileAttributeView(path, AclFileAttributeView.class);
         List<AclEntry> widened = new ArrayList<>(view.getAcl());
         widened.add(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(everyone)
@@ -279,29 +280,7 @@ class OAuthKeyStoreFaultTest {
     }
 
     private static void createDirectoryLink(Path link, Path target) throws IOException {
-        try {
-            Files.createSymbolicLink(link, target);
-        } catch (IOException | UnsupportedOperationException | SecurityException unavailable) {
-            if (!ACL_HOST) {
-                throw unavailable;
-            }
-            Process process = new ProcessBuilder("cmd.exe", "/c", "mklink", "/J", link.toString(), target.toString())
-                    .redirectErrorStream(true).start();
-            try {
-                String output;
-                try (var reader = process.inputReader(StandardCharsets.UTF_8)) {
-                    output = reader.lines().collect(Collectors.joining("\n"));
-                }
-                int exit = process.waitFor();
-                if (exit != 0) {
-                    throw new IOException("mklink /J failed (" + exit + "): " + output, unavailable);
-                }
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                process.destroyForcibly();
-                throw new IOException("Interrupted while creating directory junction", interrupted);
-            }
-        }
+        org.veridger.testing.DirectoryLinks.createDirectoryLink(link, target);
     }
 
     @Test
@@ -325,7 +304,15 @@ class OAuthKeyStoreFaultTest {
             FaultFileSystem lookups = new FaultFileSystem(FileSystems.getDefault()).lookups(each.lookup());
             OAuthKeyStore store = new OAuthKeyStore();
             if (ACL_HOST) {
-                refused(() -> store.prepareOnDisk(lookups.wrap(keys)), each.code(), each.argument());
+                assertThatThrownBy(() -> store.prepareOnDisk(lookups.wrap(keys)))
+                        .isInstanceOfSatisfying(InfrastructureException.class, ex -> {
+                            assertThat(ex.code()).isEqualTo(each.code());
+                            assertThat(ex.args()).containsExactly(each.argument());
+                            assertThat(ex.getCause()).isNotNull();
+                            if (each.code() == InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE) {
+                                assertThat(ex.getCause()).isInstanceOf(UserPrincipalNotFoundException.class);
+                            }
+                        });
                 assertThat(lookups.calls()).as(each.directory()).hasSize(1).allMatch(call -> call.startsWith("LOOKUP "));
                 nothingSigns(store);
             } else {

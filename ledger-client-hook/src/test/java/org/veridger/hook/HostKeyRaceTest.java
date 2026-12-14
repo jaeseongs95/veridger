@@ -21,7 +21,7 @@ import org.veridger.hook.keys.HostKeyException;
 import org.veridger.hook.keys.HostKeyStore;
 
 /**
- * R9-D0096-U: the resident program answers several calls at once in one process, and the first calls for a
+ * the resident program answers several calls at once in one process, and the first calls for a
  * server arrive together (a host runs tool calls in parallel). The store creates the key file with CREATE_NEW and writes it;
  * a call that read the file between those two steps used to find an empty file and the call was denied
  * ({@code HOST_KEY_UNAVAILABLE}): the ceiling that {@code KeyFileWriter} names, which was tolerable when every call was a
@@ -34,7 +34,7 @@ class HostKeyRaceTest {
     private static final int ROUNDS = 150;
 
     @Test
-    @DisplayName("R9-D0096-U first calls for one server at the same moment in one process all get the same key, in 150 rounds of 12 calls (none is refused because it read the file of a call that was still writing it)")
+    @DisplayName("first calls for one server at the same moment in one process all get the same key, in 150 rounds of 12 calls (none is refused because it read the file of a call that was still writing it)")
     void concurrentFirstCallsAllGetTheKey(TestWorkspace workspace) throws Exception {
         try (ExecutorService pool = Executors.newFixedThreadPool(THREADS)) {
             for (int round = 0; round < ROUNDS; round++) {

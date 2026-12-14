@@ -156,6 +156,28 @@ class BoundedTransportErrorBodyTest {
         assertJsonRpcError(send(postRequest(INITIALIZE, null)), HttpStatus.BAD_REQUEST,
                 McpSchema.ErrorCodes.INVALID_PARAMS, "Failed to initialize session");
     }
+    @Test
+    @DisplayName("ERR-BODY-06 requests received after shutdown starts return 503 with a JSON-RPC error body")
+    void requestsDuringShutdownReturnJsonRpcServiceUnavailable() throws Exception {
+        transport = new BoundedStreamableServerTransportProvider(mcpMapper, "/mcp", false, null,
+                Duration.ofSeconds(30), 2L, clock);
+        transport.closeGracefully().block();
+
+        assertJsonRpcError(send(postRequest(INITIALIZE, null)), HttpStatus.SERVICE_UNAVAILABLE,
+                McpSchema.ErrorCodes.INTERNAL_ERROR, "Server is shutting down");
+
+        MockHttpServletRequest getReq = new MockHttpServletRequest(HttpMethod.GET.name(), "/mcp");
+        getReq.addHeader("Accept", MediaType.TEXT_EVENT_STREAM_VALUE);
+        getReq.addHeader(HttpHeaders.MCP_SESSION_ID, "any-session");
+        assertJsonRpcError(send(getReq), HttpStatus.SERVICE_UNAVAILABLE,
+                McpSchema.ErrorCodes.INTERNAL_ERROR, "Server is shutting down");
+
+        MockHttpServletRequest delReq = new MockHttpServletRequest(HttpMethod.DELETE.name(), "/mcp");
+        delReq.addHeader(HttpHeaders.MCP_SESSION_ID, "any-session");
+        assertJsonRpcError(send(delReq), HttpStatus.SERVICE_UNAVAILABLE,
+                McpSchema.ErrorCodes.INTERNAL_ERROR, "Server is shutting down");
+    }
+
     /** The answer of the transport: its status and its content type, and the body as the servlet writes it. */
     private record Answer(HttpStatus status, MediaType contentType, String body) {
     }

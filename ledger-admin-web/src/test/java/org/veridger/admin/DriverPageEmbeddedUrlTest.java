@@ -44,7 +44,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * W7-ADM-01 (the URL half; the class half is DRV-015 in {@code DriverPageTest}): the driver form takes its checks from the one
+ * (the URL half; the class half is DRV-015 in {@code DriverPageTest}): the driver form takes its checks from the one
  * {@code DriverRegistrar}, so a registration of the PostgreSQL jar and class is refused as well while the setting
  * {@code ledger.jdbc.url} is the URL of the embedded database H2 (the registrar of this context is made with such a URL, the rest
  * is the console of the admin tests).
@@ -122,7 +122,7 @@ class DriverPageEmbeddedUrlTest {
     }
 
     @Test
-    @DisplayName("W7-ADM-01: the driver form refuses the PostgreSQL jar and class while the JDBC URL is an H2 URL: 400 DRIVER_INVALID with the reason that the ledger database is a DBMS the operator installs, no registration file, no audit row")
+    @DisplayName("the driver form refuses the PostgreSQL jar and class while the JDBC URL is an H2 URL: 400 DRIVER_INVALID with the reason that the ledger database is a DBMS the operator installs, no registration file, no audit row")
     void anH2UrlIsRefusedAtTheForm() throws Exception {
         Browser owner = Browser.signedIn(mvc);
         Optional<String> before = registrationText();

@@ -26,6 +26,7 @@ import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.ReadCase;
 import org.veridger.mcp.support.Scenario;
+import org.veridger.mcp.support.SchemaView;
 import org.veridger.mcp.support.Seed;
 import org.veridger.mcp.support.WriteCase;
 import org.veridger.mcp.tool.WriteOutputs;
@@ -166,7 +167,7 @@ class WriteCallTest {
 
     static Stream<BadOp> badOps() {
         List<String> ops = List.of("save", "transition", "record_deliverable", "record_case", "link", "correct",
-                "milestone", "record_verification");
+                "milestone", "record_verification", "test_scope", "test_waiver");
         return Stream.of(
                 new BadOp("unknown op", Map.of("op", "drop"), "unknown value drop", ops),
                 new BadOp("no op", Map.of("entity", "issue"), "is required", List.of()));
@@ -539,7 +540,7 @@ class WriteCallTest {
 
         assertThat(verifiedIssue).usingRecursiveComparison().ignoringFields("historyId")
                 .isEqualTo(new WriteOutputs.Transitioned(WriteStatus.COMMITTED, "issue", seed.resolved(),
-                        "RESOLVED", "VERIFIED", 3, 0, Scenario.REVIEWER, "ledger_reviewer"));
+                        "RESOLVED", "VERIFIED", 3, 0, Scenario.REVIEWER, "ledger_reviewer", null));
 
         session.ok("ledger_record_deliverable",
                 Ledger.withAttachment(session, Calls.RecordDeliverable.ofSpec(seed.spec(), "spec-rev-verify", Scenario.AUTHOR), seed.authorAttachment()),
@@ -549,7 +550,7 @@ class WriteCallTest {
                 WriteOutputs.Transitioned.class);
         assertThat(verifiedSpec).usingRecursiveComparison().ignoringFields("historyId")
                 .isEqualTo(new WriteOutputs.Transitioned(WriteStatus.COMMITTED, "spec", seed.spec(),
-                        "COMPLETED", "VERIFIED", 3, 0, Scenario.REVIEWER, "ledger_reviewer"));
+                        "COMPLETED", "VERIFIED", 3, 0, Scenario.REVIEWER, "ledger_reviewer", null));
     }
 
     @Test
@@ -589,15 +590,18 @@ class WriteCallTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.ReadCase#all")
-    @DisplayName("MCW-024: a read tool needs no _hostAttestation and does not declare it")
-    void readToolsDoNotTakeTheAttestation(ReadCase read, McpSession session, Scenario scenario) {
+    @DisplayName("MCW-024: every read tool declares _hostAttestation, refuses unattested calls with HOST_ATTESTATION_REQUIRED, and succeeds with a valid attested read grant")
+    void readToolsRequireAttestation(ReadCase read, McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
-        Args call = Args.from(session.mapper(), read.call(seed)).with("_hostAttestation", Scenario.AUTHOR);
+        assertThat(SchemaView.of(session.mapper(), session.tool(read.tool()).inputSchema()).properties())
+                .containsKey("_hostAttestation");
 
-        ToolError error = session.failed(read.tool(), call);
+        var unsignedResult = session.callUnsigned(read.tool(), read.call(seed));
+        assertThat(unsignedResult.isError()).as("%s unsigned must fail", read.tool()).isTrue();
+        assertThat(session.error(unsignedResult).code()).isEqualTo("HOST_ATTESTATION_REQUIRED");
 
-        assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(error.issues()).containsExactly(
-                new ToolError.Issue("_hostAttestation", UNKNOWN_ARGUMENT, List.of()));
+        Args attested = Args.from(session.mapper(), read.call(seed)).with("_hostAttestation", Scenario.AUTHOR);
+        var okResult = session.call(read.tool(), attested);
+        assertThat(okResult.isError()).as("%s attested must succeed: %s", read.tool(), okResult.content()).isFalse();
     }
 }

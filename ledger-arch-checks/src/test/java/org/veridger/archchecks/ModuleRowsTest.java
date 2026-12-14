@@ -116,7 +116,7 @@ class ModuleRowsTest {
     @DisplayName("ARC-021: every @McpTool method is a method of a ToolAdapter bean that calls the application, and no adapter reaches a repository, the database module or JDBC")
     void arc021_theAdaptersCallTheApplicationAndNothingBelowIt() {
         List<JavaMethod> tools = toolMethods();
-        assertThat(tools).as("the 40 tools of the server").hasSize(40);
+        assertThat(tools).as("the 49 tools of the server").hasSize(49);
         for (JavaMethod tool : tools) {
             assertThat(tool.getOwner().isAssignableTo(ToolAdapter.class)).as("%s is in a ToolAdapter", tool.getFullName())
                     .isTrue();
@@ -172,7 +172,7 @@ class ModuleRowsTest {
         assertThat(found).as("the rule is not vacuous").isGreaterThanOrEqualTo(5);
         assertThat(CodeGroup.values()).containsAll(used);
         assertThat(used).containsExactlyInAnyOrder(CodeGroup.ISSUE_CATEGORY, CodeGroup.ISSUE_SEVERITY,
-                CodeGroup.DELIVERABLE_KIND, CodeGroup.RELATION_KIND);
+                CodeGroup.DELIVERABLE_KIND, CodeGroup.RELATION_KIND, CodeGroup.WORK_RULE_KIND);
     }
 
     // ---- ARC-028: the build ----

@@ -47,8 +47,8 @@
 | `ledger.mcp.oauth.key-directory` | MCP 서버 | OAuth를 켜면 필수입니다. `Ed25519` 서명 키 파일(`<key-id>.ed25519`)을 두는 폴더입니다. 서버가 시작할 때 서비스 계정만 읽을 수 있게 만들고(링크나 다른 계정이 읽을 수 있는 폴더는 `OAUTH_KEY_STORAGE_UNSAFE`로 거부), 키가 하나도 없으면 새 키를 만듭니다. `ledger.attachments.directory`와 비밀 디렉터리 밖에 두고 데이터베이스와 함께 백업합니다 |
 | `ledger.mcp.oauth.dcr-enabled` | MCP 서버 | MCP 서버에 닿는 누구나 `POST /oauth/register`(동적 클라이언트 등록, RFC 7591)로 클라이언트를 등록할 수 있는지 여부, 기본 false. 꺼져 있으면 이 경로는 `404`로 답하고 메타데이터에 `registration_endpoint`가 없습니다. 소유자는 `/oauth` 화면이나 `ledger-cli oauth-client-add`로 클라이언트를 등록합니다 |
 | `ledger.mcp.oauth.dcr-max-clients` | MCP 서버 | 동시에 살아 있을(해지되지 않은) 수 있는 동적 등록 클라이언트의 최대 수, 1부터 10000까지, 기본 100. 넘는 등록은 `503`과 `temporarily_unavailable`로 답합니다. 소유자가 등록한 클라이언트는 세지 않습니다 |
-| `ledger.mcp.oauth.access-token-ttl` | MCP 서버 | 액세스 토큰을 받아들이는 시간, 기본 15m, 양수. 은퇴한 서명 키가 자신이 서명한 토큰을 계속 검증하는 시간이기도 합니다 |
-| `ledger.mcp.oauth.refresh-token-ttl` | MCP 서버 | 승인한 연결(토큰 계열)이 소유자 승인 시점부터 유지되는 시간, 기본 30d, `ledger.mcp.oauth.access-token-ttl`보다 길어야 합니다. 갱신해도 늘어나지 않으며, 지나면 클라이언트가 다시 동의를 요청합니다. 리프레시 토큰이 없는 연결(`offline_access` 없음)은 액세스 토큰이 유효한 동안만 유지됩니다 |
+| `ledger.mcp.oauth.access-token-ttl` | MCP 서버 | 액세스 토큰을 받아들이는 시간, 기본 15m, 양수. 은퇴한 서명 키는 데이터베이스 정책 덮어쓰기 여부와 관계없이 24h와 이 설정 중 더 긴 시간 동안 자신이 서명한 토큰을 계속 검증합니다. 소유자가 관리 웹 `/oauth` 화면에서 토큰 유효 시간을 저장하면(`oauth_token_policy`, 1m–24h) MCP 서버가 재시작 없이 최대 5초 이내에 새 설정을 읽어 우선 적용하며, 은퇴한 서명 키와 기존 무-리프레시 연결은 상한 보존 창(24h와 이 설정 중 더 긴 값)을 유지해 TTL을 줄여도 이미 발급된 토큰이 소급 무효화되지 않습니다 |
+| `ledger.mcp.oauth.refresh-token-ttl` | MCP 서버 | 승인한 연결(토큰 계열)이 소유자 승인 시점부터 유지되는 시간, 기본 30d, `ledger.mcp.oauth.access-token-ttl`보다 길어야 합니다. 갱신해도 늘어나지 않으며, 지나면 클라이언트가 다시 동의를 요청합니다. 리프레시 토큰이 없는 연결(`offline_access` 없음)은 액세스 토큰이 유효한 동안만 유지됩니다. 소유자가 관리 웹 `/oauth` 화면에서 토큰 유효 시간을 저장하면(`oauth_token_policy`, 5m–365d) MCP 서버가 재시작 없이 최대 5초 이내에 새 설정을 읽어 새로 발급되거나 갱신되는 토큰부터 이 설정보다 우선 적용합니다 |
 | `ledger.mcp.oauth.prune-interval` | MCP 서버 | 만료되거나 해지된 인가 코드와 토큰 계열(그리고 쓰이지 않는 동적 등록 클라이언트)을 정리하는 주기, 기본 15m, 양수. 매 실행(첫 실행은 시작 시)마다, 쓰지 않은 리프레시 토큰이 없는 연결을 마지막 액세스 토큰이 만료될 때 끝냅니다 |
 | `ledger.mcp.oauth.prune-retention` | MCP 서버 | 만료되거나 해지된 코드와 토큰 계열을 정리 전까지 보관하는 기간이자, 쓰이지 않는 동적 등록 클라이언트를 삭제하기 전에 지나야 하는 기간, 기본 7d, 15m 이상 |
 | `ledger.admin.token` | 관리 웹 | 관리 토큰, 16자 이상(비밀): `/api` 아래 읽기 전용 JSON 엔드포인트의 bearer입니다. `ledger.admin.sign-in=token`이면 로그인 페이지의 비밀번호이기도 합니다 |
@@ -145,7 +145,7 @@ cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-
   스크립트에 남는 것은 운영체제 사용자 생성(`useradd`), 그 사용자로 명령 시작(`runuser`), 서비스 관리자(`systemctl`, WinSW, `sc.exe`)입니다.
   Java 25 확인은 JVM이 합니다. jar는 Java 25용으로 컴파일되어 다른 런타임은 읽지 못합니다. 설치기는 Java, JDBC 드라이버, WinSW를
   내려받거나 설치하지 않습니다. `--jars`를 생략할 때만 릴리스 파일을 내려받으며, 그때에도 `SHA256SUMS`의 서명과 모든 SHA-256
-  해시를 검증하기 전에는 내려받은 파일을 실행하지 않습니다(릴리스 검증 참조). 더 새로운 jar로 다시 실행하면 업그레이드입니다. 파일과 서비스는 교체되고, 스키마와 권한은 다시 적용되며, 비밀·토큰·데이터는 유지됩니다. 새 주 버전은 직전 주 버전의 마지막 릴리스에서만 업그레이드하며(15.x는 14.2.2에서: 스키마가 최신이어도 먼저 그 `migrate`를 한 번 실행), `migrate`는 더 오래된 데이터베이스를 아무것도 바꾸기 전에 거부합니다. [업그레이드 경로](compatibility.ko.md#업그레이드-경로)를 참조합니다. 중간에 멈춘 실행도 같은 방법으로 고칩니다. 같은 옵션으로 다시 실행하면 됩니다(비밀을 저장하는 명령은
+  해시를 검증하기 전에는 내려받은 파일을 실행하지 않습니다(릴리스 검증 참조). 더 새로운 jar로 다시 실행하면 업그레이드입니다. 파일과 서비스는 교체되고, 스키마와 권한은 다시 적용되며, 비밀·토큰·데이터는 유지됩니다. 새 주 버전은 직전 주 버전의 마지막 릴리스에서만 업그레이드하며(16.x는 15.0.4에서: 스키마가 최신이어도 먼저 그 `migrate`를 한 번 실행), `migrate`는 더 오래된 데이터베이스를 아무것도 바꾸기 전에 거부합니다. [업그레이드 경로](compatibility.ko.md#업그레이드-경로)를 참조합니다. 중간에 멈춘 실행도 같은 방법으로 고칩니다. 같은 옵션으로 다시 실행하면 됩니다(비밀을 저장하는 명령은
   데이터베이스를 쓰지 않습니다).
   설정 디렉터리는 도구의 `ledger.secrets.home`이며, 서비스는 같은 출처를 `spring.config.import`로 읽습니다.
 
@@ -264,9 +264,10 @@ JDBC 드라이버는 사용자의 것입니다. Veridger의 서명이 이를 보
 신뢰하므로, 프록시는 이 두 헤더를 자신이 받은 연결의 주소와 스킴으로 덮어써야 합니다(리다이렉트와 WebAuthn 출처 확인 및 요청 기록에 쓰이며, 자격 증명 속도 제한은 `ledger.admin.lockout.global-delay`를 쓰므로 클라이언트 주소별로 잠그지 않습니다). 오래 유지되는 MCP 연결(Streamable HTTP)에는 충분히 긴 프록시 타임아웃이
 필요합니다. 인증서, 그 갱신, 방화벽도 운영자의 몫입니다.
 
-MCP 서버는 첨부 명령의 파일 전송 경로인 `GET /attachments/download`, `GET /attachments/upload-chunk`, `POST /attachments/upload-chunk`(최대 약 272 KiB의
+MCP 서버는 첨부 명령의 파일 전송 경로인 `GET /attachments/download`, `GET /attachments/upload-chunk`, `POST /attachments/upload-chunk`와
+`tests-upload`의 테스트 결과 파일 전송 경로인 `GET /tests/ingest-chunk`, `POST /tests/ingest-chunk`(최대 약 272 KiB의
 `multipart/form-data` 청크)도 제공합니다. 이 경로의 자격은 베어러 토큰이 아니라 헤더 `X-Veridger-Download` 또는 `X-Veridger-Upload`에 담긴 단기 서명 티켓입니다.
-따라서 프록시, 터널, 서버 앞의 접근 게이트웨이는 바로 이 두 경로를 **클라이언트에게 사용자 로그인을 요구하지 않고**, 헤더를 바꾸지 않은 채
+따라서 프록시, 터널, 서버 앞의 접근 게이트웨이는 바로 이 다섯 경로를 **클라이언트에게 사용자 로그인을 요구하지 않고**, 헤더를 바꾸지 않은 채
 MCP 서버로 전달해야 합니다. 그 밖의 경로는 운영자가 원하는 인증 뒤에 둘 수 있으며, OAuth를 켜면 다음 문단의 경로도 예외입니다. 서버는 유효한 티켓이 없는 요청을 `403`으로 거부합니다.
 자세한 내용은 [첨부](mcp.ko.md)를 참조하세요.
 
@@ -276,7 +277,9 @@ OAuth를 켜면(`ledger.mcp.oauth.enabled`) 원격 MCP 클라이언트가 스스
 `/oauth/revoke`, 그리고 `ledger.mcp.oauth.dcr-enabled`가 켜져 있으면 `/oauth/register`입니다. MCP 서버는 `/mcp`로 오는 모든 요청의 베어러 토큰이나
 OAuth 액세스 토큰을 직접 검사하고, 토큰이 없는 요청에는 `401`로 답합니다. 이 경로들의 스킴과 호스트 이름은 `ledger.mcp.oauth.public-url`의 것입니다.
 관리 웹의 `/oauth/authorize`와 동의 화면은 소유자의 브라우저만 열므로 관리 웹의 다른 경로처럼 운영자의 로그인 뒤에 두어도 됩니다. 관리 웹도
-소유자에게 로그인을 요구합니다. 절차는 [원격 MCP 클라이언트 연결](remote-mcp-clients.ko.md)에 있습니다.
+소유자에게 로그인을 요구합니다. 절차는 [원격 MCP 클라이언트 연결](remote-mcp-clients.ko.md)에 있습니다. 프로젝트에서 CI 업로드 토큰이나 OIDC 교환을 쓸 때는
+프록시가 `/api/ci/*`도 사용자 로그인을 요구하지 않고 `Authorization` 헤더를 바꾸지 않은 채 MCP 서버로 전달해야 합니다(MCP 서버가 요청마다 CI 베어러 자격 증명이나
+OIDC JWT를 검사하며 `/mcp`와 `/oauth/*`에서는 CI 자격을 거부합니다).
 
 ### Windows: 개인 PC 또는 서버
 

@@ -40,7 +40,7 @@ public record AttachmentTransferProperties(String url, @DefaultValue("false") bo
         try {
             uri = URI.create(text.strip());
         } catch (IllegalArgumentException notAUri) {
-            throw invalid();
+            throw invalid(notAUri);
         }
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
         String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
@@ -55,7 +55,13 @@ public record AttachmentTransferProperties(String url, @DefaultValue("false") bo
     }
 
     private static IllegalArgumentException invalid() {
-        return new IllegalArgumentException("ledger.attachments.transfer.url is not an https address of the server (or an http address of "
-                + "this machine) without user information, path, query or fragment");
+        return invalid(null);
+    }
+
+    private static IllegalArgumentException invalid(Throwable cause) {
+        return new IllegalArgumentException(
+                "ledger.attachments.transfer.url is not an https address of the server (or an http address of "
+                        + "this machine) without user information, path, query or fragment",
+                cause);
     }
 }

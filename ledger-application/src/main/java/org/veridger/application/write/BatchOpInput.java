@@ -23,7 +23,9 @@ import org.veridger.domain.rule.HistoryEntity;
     @JsonSubTypes.Type(value = BatchOpInput.Link.class, name = "link"),
     @JsonSubTypes.Type(value = BatchOpInput.Correct.class, name = "correct"),
     @JsonSubTypes.Type(value = BatchOpInput.Milestone.class, name = "milestone"),
-    @JsonSubTypes.Type(value = BatchOpInput.RecordVerification.class, name = "record_verification")
+    @JsonSubTypes.Type(value = BatchOpInput.RecordVerification.class, name = "record_verification"),
+    @JsonSubTypes.Type(value = BatchOpInput.TestScope.class, name = "test_scope"),
+    @JsonSubTypes.Type(value = BatchOpInput.TestWaiver.class, name = "test_waiver")
 })
 public sealed interface BatchOpInput {
 
@@ -45,7 +47,21 @@ public sealed interface BatchOpInput {
     record Transition(@NotNull(message = REQUIRED) String entity, @NotNull(message = REQUIRED) String id,
             @NotNull(message = REQUIRED) Long expectedVersion, @NotNull(message = REQUIRED) String to,
             @NotNull(message = REQUIRED) String reason, String evidenceUri, String evidenceSha256, String mergedInto,
-            String attachmentId, String verificationWaivedReason) implements BatchOpInput {
+            String attachmentId, String verificationWaivedReason, String testsWaivedReason,
+            String rulesWaivedReason) implements BatchOpInput {
+
+        public Transition(String entity, String id, Long expectedVersion, String to, String reason, String evidenceUri,
+                String evidenceSha256, String mergedInto, String attachmentId, String verificationWaivedReason,
+                String testsWaivedReason) {
+            this(entity, id, expectedVersion, to, reason, evidenceUri, evidenceSha256, mergedInto, attachmentId,
+                    verificationWaivedReason, testsWaivedReason, null);
+        }
+
+        public Transition(String entity, String id, Long expectedVersion, String to, String reason, String evidenceUri,
+                String evidenceSha256, String mergedInto, String attachmentId, String verificationWaivedReason) {
+            this(entity, id, expectedVersion, to, reason, evidenceUri, evidenceSha256, mergedInto, attachmentId,
+                    verificationWaivedReason, null, null);
+        }
 
         public Transition(String entity, String id, Long expectedVersion, String to, String reason, String evidenceUri,
                 String evidenceSha256, String mergedInto, String attachmentId) {
@@ -57,7 +73,22 @@ public sealed interface BatchOpInput {
             @NotNull(message = REQUIRED) String targetId, @NotNull(message = REQUIRED) String kind,
             @NotNull(message = REQUIRED) String deliverableRef, @NotNull(message = REQUIRED) String reason,
             String location, @NotNull(message = REQUIRED) String summary, String checkRef, String checkResult,
-            String checkedAt, Boolean markDone, String attachmentId, String verificationWaivedReason) implements BatchOpInput {
+            String checkedAt, Boolean markDone, String attachmentId, String verificationWaivedReason,
+            String testsWaivedReason, String rulesWaivedReason) implements BatchOpInput {
+
+        public RecordDeliverable(String targetEntity, String targetId, String kind, String deliverableRef, String reason,
+                String location, String summary, String checkRef, String checkResult, String checkedAt, Boolean markDone,
+                String attachmentId, String verificationWaivedReason, String testsWaivedReason) {
+            this(targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef, checkResult,
+                    checkedAt, markDone, attachmentId, verificationWaivedReason, testsWaivedReason, null);
+        }
+
+        public RecordDeliverable(String targetEntity, String targetId, String kind, String deliverableRef, String reason,
+                String location, String summary, String checkRef, String checkResult, String checkedAt, Boolean markDone,
+                String attachmentId, String verificationWaivedReason) {
+            this(targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef, checkResult,
+                    checkedAt, markDone, attachmentId, verificationWaivedReason, null, null);
+        }
 
         public RecordDeliverable(String targetEntity, String targetId, String kind, String deliverableRef, String reason,
                 String location, String summary, String checkRef, String checkResult, String checkedAt, Boolean markDone,
@@ -106,6 +137,19 @@ public sealed interface BatchOpInput {
             @NotNull(message = REQUIRED) List<RecordVerificationCommand.ItemInput> items,
             @NotNull(message = REQUIRED) String result, @NotNull(message = REQUIRED) String reason, String performedAt,
             String environment, List<String> attachmentIds) implements BatchOpInput {
+    }
+
+    /** A selector added to or taken from the test scope of an issue or a task ({@link TestScopeCommand}). */
+    record TestScope(@NotNull(message = REQUIRED) String projectId, @NotNull(message = REQUIRED) String entity,
+            @NotNull(message = REQUIRED) String id, @NotNull(message = REQUIRED) String action, String milestoneId,
+            String milestone, String mode, String kind, String pattern, Integer selectorNo, String reason)
+            implements BatchOpInput {
+    }
+
+    /** A waiver of a test case asked or taken back ({@link TestWaiverCommand}). */
+    record TestWaiver(@NotNull(message = REQUIRED) String projectId, @NotNull(message = REQUIRED) String action,
+            String milestoneId, String milestone, String caseId, String key, String kind, String waiverId,
+            Long expectedVersion, String reason) implements BatchOpInput {
     }
 
     record MilestoneItems(List<String> issue, List<String> spec, List<String> task) {

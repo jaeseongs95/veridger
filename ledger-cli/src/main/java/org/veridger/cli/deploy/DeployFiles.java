@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.function.BiConsumer;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
+import org.veridger.cli.TemporaryFile;
 import org.veridger.cli.UsageException;
 import org.veridger.files.FileModes;
 import org.springframework.stereotype.Component;
@@ -210,17 +211,16 @@ public final class DeployFiles {
     private void replace(Path target, Content content) throws IOException {
         Path directory = target.toAbsolutePath().getParent();
         Files.createDirectories(directory);
-        Path temporary = Files.createTempFile(directory, "..render-", ".tmp",
-                FileModes.creation(directory.getFileSystem(), FileModes.WORLD_READABLE));
-        try {
+        try (TemporaryFile temp = new TemporaryFile(Files.createTempFile(directory, "..render-", ".tmp",
+                FileModes.creation(directory, FileModes.WORLD_READABLE)))) {
+            Path temporary = temp.path();
             try (OutputStream out = Files.newOutputStream(temporary)) {
                 content.writeTo(out);
             }
             // POSIX createTempFile masks its creation mode with the caller's umask; apply the exact mode before rename.
             FileModes.apply(temporary, FileModes.WORLD_READABLE);
             Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } finally {
-            Files.deleteIfExists(temporary);
+            temp.moved();
         }
     }
 }

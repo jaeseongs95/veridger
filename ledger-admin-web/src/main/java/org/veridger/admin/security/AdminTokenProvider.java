@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import org.veridger.admin.app.LedgerAdminProperties;
+import org.veridger.application.ci.CiAuthService;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.value.Sha256;
 import org.springframework.security.authentication.AuthenticationProvider;
@@ -74,7 +75,11 @@ public final class AdminTokenProvider implements AuthenticationProvider {
     @Override
     public Authentication authenticate(Authentication authentication) {
         slowDown(attempts.admit());
-        byte[] presented = digest(presentedToken(authentication));
+        String raw = presentedToken(authentication);
+        if (CiAuthService.looksLikeCiToken(raw)) {
+            throw new AdminAuthenticationException(AdminCode.UNAUTHORIZED);
+        }
+        byte[] presented = digest(raw);
         if (MessageDigest.isEqual(agent, presented)) {
             throw new AdminAuthenticationException(AdminCode.AGENT_TOKEN_FORBIDDEN);
         }
@@ -87,6 +92,27 @@ public final class AdminTokenProvider implements AuthenticationProvider {
         String authority = authentication instanceof BearerTokenAuthenticationToken ? API_READ_AUTHORITY : OWNER_AUTHORITY;
         return UsernamePasswordAuthenticationToken.authenticated("owner", null,
                 List.of(new SimpleGrantedAuthority(authority)));
+    }
+
+    /**
+     * Verifies a re-entered owner admin token for high-impact re-authentication (e.g., global work-rule changes),
+     * applying the same constant-time digest comparison and attempt budget as login. Refuses the agent token and
+     * never logs the presented value.
+     */
+    public boolean verifyOwnerToken(String rawToken) {
+        slowDown(attempts.admit());
+        if (rawToken == null || rawToken.isBlank()) {
+            return false;
+        }
+        byte[] presented = digest(rawToken);
+        if (MessageDigest.isEqual(agent, presented)) {
+            return false;
+        }
+        if (!MessageDigest.isEqual(expected, presented)) {
+            return false;
+        }
+        attempts.succeeded();
+        return true;
     }
 
     /**

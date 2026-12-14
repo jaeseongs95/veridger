@@ -54,7 +54,7 @@ import org.veridger.mcp.tool.AttachmentOutputs;
 import org.veridger.mcp.tool.ReadOutputs;
 
 /**
- * I-0128: what the descriptions say is what the server does. The tests read the message bundles (the English one is the text
+ * what the descriptions say is what the server does. The tests read the message bundles (the English one is the text
  * that reaches the model, the Korean one says the same) and the code constants that the descriptions quote, so they need no
  * database: a rule that a description states changes with the code or fails here.
  */
@@ -309,7 +309,7 @@ class ToolDescriptionsTest {
     }
 
     @Test
-    @DisplayName("I0185-01: param attention_kind names exactly the list tools that take it and sends the criterion kinds to ledger_attention, since ledger_criteria has no attention argument")
+    @DisplayName("param attention_kind names exactly the list tools that take it and sends the criterion kinds to ledger_attention, since ledger_criteria has no attention argument")
     void attentionKindNamesOnlyTheToolsThatTakeIt() {
         Set<String> taking = toolMethods().entrySet().stream()
                 .filter(tool -> Arrays.stream(tool.getValue().getParameters())
@@ -392,9 +392,9 @@ class ToolDescriptionsTest {
     @Test
     @DisplayName("MCR-014: ledger_projects matches a display_name as a case-insensitive substring; ledger_criteria, ledger_search and ledger_stats leave out archived milestones; ledger_attention covers all four entity kinds")
     void listAndStatsTexts() {
-        assertThat(en("tool.ledger_projects")).contains("case-insensitive substring of display_name", "list all projects",
+        assertThat(en("tool.ledger_projects")).contains("case-insensitive substring of display_name", "list all readable projects",
                 "open/total item counts");
-        assertThat(ko("tool.ledger_projects")).contains("포함된 문구", "전체를 나열", "미완료·전체 항목 건수");
+        assertThat(ko("tool.ledger_projects")).contains("포함된 문구", "읽기 허용된 전체 나열", "미완료·전체 항목 건수");
         assertThat(en("tool.ledger_criteria")).contains("archived milestones");
         assertThat(en("tool.ledger_stats")).contains("archived milestones", "by state", "by severity", "per-UTC-day",
                 "open/total item counts");
@@ -418,8 +418,8 @@ class ToolDescriptionsTest {
     @DisplayName("MCR-014: ledger_codes names the fields of a code row (the JSON names of CodeRow); the filters name the limits of the code: 32 characters of a priority, the Z of a time")
     void codeAndFilterTexts() {
         Set<String> fields = matches("[a-z]+_[a-z]+", en("tool.ledger_codes").replace("include_inactive", ""));
-        assertThat(fields).isEqualTo(Set.of("name_ko", "name_en", "description_ko", "description_en"));
-        assertThat(jsonNames(ReadOutputs.CodeRow.class)).containsAll(fields).contains("direction");
+        assertThat(fields).isEqualTo(Set.of("name_ko", "name_en", "description_ko", "description_en", "attribute_labels"));
+        assertThat(jsonNames(ReadOutputs.CodeRow.class)).containsAll(fields).contains("direction", "attributes");
         assertThat(en("tool.ledger_codes")).contains("direction");
         assertThat(en("param.priority_filter")).contains(Integer.toString(TextRule.PRIORITY.max()));
         assertThat(ko("param.priority_filter")).contains(Integer.toString(TextRule.PRIORITY.max()));
@@ -434,8 +434,8 @@ class ToolDescriptionsTest {
     }
 
     @Test
-    @DisplayName("MCR-014: param project is required for the four list tools and the decision record list only, and the text of the "
-            + "shared parameter says exactly that for the four (the decision record list has a text of its own)")
+    @DisplayName("MCR-014: param project is required for the four list tools, the decision record list, the test case read and the work rules read only, "
+            + "and the text of the shared parameter says exactly that for the four (the other three have texts of their own)")
     void projectIsRequiredForTheListToolsOnly() {
         Set<String> required = new TreeSet<>();
         toolMethods().forEach((tool, method) -> {
@@ -447,8 +447,10 @@ class ToolDescriptionsTest {
             }
         });
         assertThat(required).containsExactlyInAnyOrder("ledger_issues", "ledger_specs", "ledger_tasks", "ledger_criteria",
-                "ledger_adrs");
+                "ledger_adrs", "ledger_tests", "ledger_rules");
         required.remove("ledger_adrs");
+        required.remove("ledger_tests");
+        required.remove("ledger_rules");
         for (String tool : required) {
             assertThat(en("param.project")).contains(tool);
             assertThat(ko("param.project")).contains(tool);
@@ -633,7 +635,7 @@ class ToolDescriptionsTest {
     }
 
     @Test
-    @DisplayName("MCC-029: the header counts of the bundles are the tools of the server: 40 in all, 15 write, 6 attachment, 19 read tools, and each section holds exactly those tools")
+    @DisplayName("MCC-029: the header counts of the bundles are the tools of the server: 49 in all, 22 write, 6 attachment, 21 read tools, and each section holds exactly those tools")
     void headerAndSectionCountsAreTheToolCounts() throws IOException {
         List<String> lines = new ArrayList<>();
         try (InputStream stream = ToolDescriptionsTest.class.getResourceAsStream("/messages/mcp.properties")) {
@@ -641,7 +643,7 @@ class ToolDescriptionsTest {
         }
         Matcher header = Pattern.compile("descriptions of all (\\d+) tools").matcher(lines.get(0));
         assertThat(header.find()).isTrue();
-        assertThat(Integer.parseInt(header.group(1))).isEqualTo(ToolNames.all().size()).isEqualTo(40);
+        assertThat(Integer.parseInt(header.group(1))).isEqualTo(ToolNames.all().size()).isEqualTo(49);
 
         Map<String, List<String>> sections = Map.of("write tools", ToolNames.WRITE, "attachment tools",
                 Stream.concat(ToolNames.ATTACHMENT.stream(), ToolContract.DOWNLOAD.stream()).toList(), "read tools",

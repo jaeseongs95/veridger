@@ -24,6 +24,7 @@ import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.testing.HostShells;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testing.ChildEnvironment;
 
@@ -110,7 +111,7 @@ class HostUpdaterPreflightTest {
     @Test
     @DisplayName("veridger-updater.cmd propagates host-update preflight detail into status.properties, sanitizes/truncates it, and keeps full stderr")
     void windowsUpdaterPropagatesAndSanitizesPreflightFailure(@TempDir Path tmp) throws Exception {
-        Assumptions.assumeTrue(isWindows(), "needs Windows PowerShell and a file system with ACLs");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows PowerShell and cmd.exe");
 
         String script = Repository.read(CMD_UPDATER).replace("\r\n", "\n");
         String pinnedBlock = extractBlock(script, PINNED_BEGIN, PINNED_END);
@@ -337,11 +338,6 @@ class HostUpdaterPreflightTest {
             }
         }
         return null;
-    }
-
-    private static boolean isWindows() {
-        java.nio.file.FileSystem files = java.nio.file.FileSystems.getDefault();
-        return files.supportedFileAttributeViews().contains("acl") && !files.supportedFileAttributeViews().contains("posix");
     }
 
     private static String slash(Path path) {

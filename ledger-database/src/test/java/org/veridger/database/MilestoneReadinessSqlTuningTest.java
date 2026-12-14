@@ -32,7 +32,7 @@ class MilestoneReadinessSqlTuningTest {
     }
 
     @Test
-    @DisplayName("T0021-01: every kind is counted per milestone, gate progress reflects MET/NOT_MET/COMPLETED, and includeInactive toggles CLOSED/ARCHIVED")
+    @DisplayName("every kind is counted per milestone, gate progress reflects MET/NOT_MET/COMPLETED, and includeInactive toggles CLOSED/ARCHIVED")
     void readinessCountsEachKindPerMilestone() {
         Project project = seed.project();
         Project other = seed.project();

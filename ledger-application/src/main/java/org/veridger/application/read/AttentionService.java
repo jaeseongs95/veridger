@@ -88,6 +88,10 @@ public class AttentionService {
     }
 
     public Page<Item> attention(AttentionQuery q) {
+        return attention(q, null);
+    }
+
+    public Page<Item> attention(AttentionQuery q, Set<ProjectId> allowedProjects) {
         ProjectId project = q.project() == null ? null : ProjectId.of(q.project());
         boolean narrowed = MilestoneFilters.named(q.milestoneId(), q.milestone());
         if (narrowed && project == null) {
@@ -96,22 +100,28 @@ public class AttentionService {
         }
         AttentionKind kind = q.kind() == null ? null : Tokens.parseName("kind", q.kind(), AttentionKind.values());
         MaxRows maxRows = cursors.maxRows(q.maxRows());
-        Object criteria = List.of(String.valueOf(project), String.valueOf(kind),
+        Object baseCriteria = List.of(String.valueOf(project), String.valueOf(kind),
                 narrowed ? MilestoneFilters.cursorKey(q.milestoneId(), q.milestone()) : "null");
+        Object criteria = allowedProjects == null ? baseCriteria
+                : List.of(baseCriteria, allowedProjects.stream().map(ProjectId::value).sorted().toList());
         var decoded = cursors.decode(q.cursor(), PageCursor.Kind.ATTENTION, criteria)
                 .map(position -> new AttentionQueryRepository.Position(
                         Tokens.parseName("cursor", position.sortKey(), AttentionKind.values()), position.id()));
         String milestoneId = milestones == null ? null
                 : MilestoneFilters.resolve(milestones, project, q.milestoneId(), q.milestone());
-        var page = decoded.map(after -> attention.page(project, kind, milestoneId, maxRows, after))
-                .orElseGet(() -> attention.page(project, kind, milestoneId, maxRows, null));
+        var page = decoded.map(after -> attention.page(project, kind, milestoneId, maxRows, after, allowedProjects))
+                .orElseGet(() -> attention.page(project, kind, milestoneId, maxRows, null, allowedProjects));
         return cursors.page(page, PageCursor.Kind.ATTENTION, criteria,
                 i -> new Item(i.kind().name(), i.kind().entity().token(), i.id(), i.projectId()),
                 i -> i.kind().name(), AttentionQueryRepository.Item::id);
     }
 
     public Page<HydratedItem> attentionWithContext(AttentionQuery query) {
-        Page<Item> page = attention(query);
+        return attentionWithContext(query, null);
+    }
+
+    public Page<HydratedItem> attentionWithContext(AttentionQuery query, Set<ProjectId> allowedProjects) {
+        Page<Item> page = attention(query, allowedProjects);
         return new Page<>(hydrate(page.items()), page.truncated(), page.nextCursor());
     }
 
@@ -121,10 +131,15 @@ public class AttentionService {
      * also when it is {@code null}.
      */
     public Page<HydratedItem> attentionPage(AttentionQuery query, Boolean includeContext) {
+        return attentionPage(query, includeContext, null);
+    }
+
+    public Page<HydratedItem> attentionPage(AttentionQuery query, Boolean includeContext,
+            Set<ProjectId> allowedProjects) {
         if (Boolean.TRUE.equals(includeContext)) {
-            return attentionWithContext(query);
+            return attentionWithContext(query, allowedProjects);
         }
-        Page<Item> page = attention(query);
+        Page<Item> page = attention(query, allowedProjects);
         return new Page<>(page.items().stream().map(AttentionService::bare).toList(), page.truncated(),
                 page.nextCursor());
     }

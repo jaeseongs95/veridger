@@ -450,7 +450,11 @@ class AdminServicesBranchTest {
         // MilestoneScreens.changeStatus recovery tab normalization (null, blank, ALL, CLOSED, invalid) & no-op result
         ChoiceLists choiceLists = mock(ChoiceLists.class);
         when(choiceLists.project("p1")).thenReturn(new ChoiceLists.ProjectChoice(List.of(), "p1"));
-        MilestoneScreens msScreens = new MilestoneScreens(choiceLists, service);
+        MilestoneScreens msScreens = new MilestoneScreens(choiceLists, service,
+                mock(ProjectAttributeService.class),
+                mock(org.veridger.database.repository.TestPlanRepository.class),
+                mock(org.veridger.database.repository.TestRunRepository.class),
+                mock(org.veridger.application.tests.TestStandings.class));
         java.util.List<String> recoveredTabs = new java.util.ArrayList<>();
         FailurePage<PageModel> captureTab = supplier -> recoveredTabs.add((String) supplier.get().attributes().get("statusTab"));
         assertThat(msScreens.changeStatus("p1", "mid-1", "ACTIVE", false, null, OWNER, captureTab).unchangedCount())
@@ -567,8 +571,14 @@ class AdminServicesBranchTest {
 
         ProjectRepository projects = mock(ProjectRepository.class);
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
-        ProjectService service = new ProjectService(projects, audit,
-                mock(org.veridger.database.repository.VerificationRepository.class));
+        ProjectAttributeService attributeService = mock(ProjectAttributeService.class);
+        when(attributeService.plan(any(), any(), org.mockito.ArgumentMatchers.anyBoolean()))
+                .thenReturn(new ProjectAttributeService.ValuesPlan("p1", java.util.Map.of(), java.util.List.of()));
+        ProjectService service = new ProjectService(projects,
+                mock(org.veridger.application.gate.ProjectPinner.class), audit,
+                mock(org.veridger.database.repository.VerificationRepository.class), attributeService,
+                mock(org.veridger.application.workrule.WorkRuleEnforcementPolicy.class),
+                mock(org.veridger.application.workrule.WorkRuleSetService.class));
 
         // add translates DuplicateKeyException from concurrent insert into ConflictCode.DUPLICATE_KEY
         when(projects.existsById(PROJECT)).thenReturn(false);

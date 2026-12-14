@@ -4,6 +4,7 @@ package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -18,15 +19,18 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.DirectoryLinks;
+import org.veridger.testing.HostShells;
 import org.veridger.testing.InstallerSandbox;
 
 /**
- * D-0026 / T-0039: the install and update scripts pin the version of the release they belong to, verify the SSH signature
+ * / the install and update scripts pin the version of the release they belong to, verify the SSH signature
  * of {@code SHA256SUMS} before they use a hash of it, and read the release that the signed file names in its first line
  * ({@code # veridger-release vX.Y.Z}). The test makes its own keys and signatures with {@code ssh-keygen} (a test is skipped
  * where there is none), and it never replaces the pinned key through the environment or an option, because the scripts have
@@ -34,6 +38,7 @@ import org.veridger.testing.InstallerSandbox;
  * on its own. None of the tests runs a script with the profile of the user: every run has a HOME of its own, and the
  * programs that would write into it (python3) are shell functions of the copy.
  */
+@Tag("script")
 class ReleaseSignatureScriptsTest {
 
     private static final String PINNED_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr"
@@ -66,7 +71,7 @@ class ReleaseSignatureScriptsTest {
     }
 
     @Test
-    @DisplayName("REL-01 (D-0026) the four installers default to the release they belong to, the version of the root build, and not to latest, in their first valid assignment and in every usage text: a release branch that changes the version and not the scripts fails here")
+    @DisplayName("REL-01 the four installers default to the release they belong to, the version of the root build, and not to latest, in their first valid assignment and in every usage text: a release branch that changes the version and not the scripts fails here")
     void rel01_installersPinTheVersionOfTheRelease() {
         String tag = tag();
         assertThat(first("deploy/install.sh", "(?m)^VERSION=(\\S*)$")).isEqualTo(tag);
@@ -229,7 +234,7 @@ class ReleaseSignatureScriptsTest {
         Path shim = Files.createDirectories(tmp.resolve("shim"));
         Files.writeString(shim.resolve("ssh-keygen"), "#!/bin/sh\nexit 0\n");
         shim.resolve("ssh-keygen").toFile().setExecutable(true);
-        assertThat(shell(tools, harness, tmp, Map.of("PATH", shim + (isWindows() ? ";" : ":") + System.getenv("PATH")), "sig", sums, forged))
+        assertThat(shell(tools, harness, tmp, Map.of("PATH", shim + File.pathSeparator + System.getenv("PATH")), "sig", sums, forged))
                 .startsWith("1 FAIL:the signature of SHA256SUMS is not valid");
 
         // no ssh-keygen at the fixed places: the root scripts stop; the hook installer of a user falls back to the PATH
@@ -468,7 +473,7 @@ class ReleaseSignatureScriptsTest {
     }
 
     @Test
-    @DisplayName("REL-05 (D-0026) install.sh downloads the signature first and installs nothing when it is missing, forged, of another key or namespace, of another release, names none, or when SHA256SUMS changed; a signed release goes on to the hash check, which refuses a changed jar")
+    @DisplayName("REL-05 install.sh downloads the signature first and installs nothing when it is missing, forged, of another key or namespace, of another release, names none, or when SHA256SUMS changed; a signed release goes on to the hash check, which refuses a changed jar")
     void rel05_installShAgainstAFakeRelease(@TempDir Path tmp) throws Exception {
         Tools tools = Tools.require();
         Keys keys = Keys.make(tools, tmp);
@@ -516,7 +521,7 @@ class ReleaseSignatureScriptsTest {
     }
 
     @Test
-    @DisplayName("REL-13 (D-0026) the version that install.sh asks for is on the URL, and the signed SHA256SUMS has to name it: the default is the release of the script, --version=vX asks for vX, --version=latest takes the latest download URL and any named release; a release that names another version or none is refused")
+    @DisplayName("REL-13 the version that install.sh asks for is on the URL, and the signed SHA256SUMS has to name it: the default is the release of the script, --version=vX asks for vX, --version=latest takes the latest download URL and any named release; a release that names another version or none is refused")
     void rel13_requestedVersionAndTheNamedRelease(@TempDir Path tmp) throws Exception {
         Tools tools = Tools.require();
         Keys keys = Keys.make(tools, tmp);
@@ -564,7 +569,7 @@ class ReleaseSignatureScriptsTest {
     }
 
     @Test
-    @DisplayName("REL-06 (D-0026) install-hook.sh from a release installs only a signed release of the version it asked for, and from --jars verifies SHA256SUMS, its signature and its release when they are there, and takes jars of your own as before")
+    @DisplayName("REL-06 install-hook.sh from a release installs only a signed release of the version it asked for, and from --jars verifies SHA256SUMS, its signature and its release when they are there, and takes jars of your own as before")
     void rel06_installHookShDownloadAndLocalJars(@TempDir Path tmp) throws Exception {
         Tools tools = Tools.require();
         Keys keys = Keys.make(tools, tmp);
@@ -685,9 +690,9 @@ class ReleaseSignatureScriptsTest {
     }
 
     @Test
-    @DisplayName("REL-14 (D-0026) veridger-updater.sh, run on a root of its own with a fake release, copies and installs nothing and reports FAILED when SHA256SUMS.sig is missing, forged, of another key or namespace, of another release than the requested one, or names none; a good signature goes on to the schema plan")
+    @DisplayName("REL-14 veridger-updater.sh, run on a root of its own with a fake release, copies and installs nothing and reports FAILED when SHA256SUMS.sig is missing, forged, of another key or namespace, of another release than the requested one, or names none; a good signature goes on to the schema plan")
     void rel14_updaterAgainstAFakeRelease(@TempDir Path tmp) throws Exception {
-        Assumptions.assumeTrue(!isWindows(), "the updater uses O_NOFOLLOW directory operations of a POSIX host");
+        Assumptions.assumeTrue(HostShells.hasPosixShell(), "the updater uses O_NOFOLLOW directory operations of a POSIX host");
         Assumptions.assumeTrue(onPath("python3") != null, "the updater needs python3 for those operations");
         Tools tools = Tools.require();
         Keys keys = Keys.make(tools, tmp);
@@ -747,7 +752,7 @@ class ReleaseSignatureScriptsTest {
     @ValueSource(strings = { "deploy/install.cmd", "deploy/install-hook.cmd", "deploy/veridger-updater.cmd" })
     @DisplayName("REL-07 Test-ReleaseSignature and Test-ReleaseVersion of each Windows script (Windows PowerShell with the OpenSSH client) accept the signature of the pinned key and the expected release and refuse no signature, a forged one, the key or namespace of another, a changed manifest, another release, none, and a host without ssh-keygen.exe in System32\\OpenSSH, whatever the PATH has; SystemRoot of the caller does not choose the ssh-keygen")
     void rel07_powerShellFunctionMatrix(String script, @TempDir Path tmp) throws Exception {
-        Assumptions.assumeTrue(isWindows(), "needs Windows PowerShell and the OpenSSH client of Windows");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows PowerShell and the OpenSSH client of Windows");
         Tools tools = Tools.requireKeygen();
         Keys keys = Keys.make(tools, tmp);
         Path sums = tmp.resolve("SHA256SUMS");
@@ -837,9 +842,9 @@ class ReleaseSignatureScriptsTest {
     }
 
     @Test
-    @DisplayName("REL-08 (D-0026) install-hook.cmd from --jars verifies SHA256SUMS, its signature and its release when they are there (run by cmd.exe), refuses a changed jar, a forged signature and a SHA256SUMS that names no release, and installs jars of your own as before")
+    @DisplayName("REL-08 install-hook.cmd from --jars verifies SHA256SUMS, its signature and its release when they are there (run by cmd.exe), refuses a changed jar, a forged signature and a SHA256SUMS that names no release, and installs jars of your own as before")
     void rel08_installHookCmdLocalJars(@TempDir Path tmp) throws Exception {
-        Assumptions.assumeTrue(isWindows(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
         Tools tools = Tools.requireKeygen();
         Keys keys = Keys.make(tools, tmp);
         Path script = cmdCopyWithKey("deploy/install-hook.cmd", tmp.resolve("install-hook.cmd"), keys.aPublic, "");
@@ -881,9 +886,9 @@ class ReleaseSignatureScriptsTest {
     }
 
     @Test
-    @DisplayName("REL-09 (D-0026) install.cmd refuses a jars directory whose SHA256SUMS has no signature, or a signature of another key than the pinned one, before it starts anything (run by cmd.exe)")
+    @DisplayName("REL-09 install.cmd refuses a jars directory whose SHA256SUMS has no signature, or a signature of another key than the pinned one, before it starts anything (run by cmd.exe)")
     void rel09_installCmdRefusesUnsignedDirectory(@TempDir Path tmp) throws Exception {
-        Assumptions.assumeTrue(isWindows(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
         Tools tools = Tools.requireKeygen();
         Keys keys = Keys.make(tools, tmp);
         Path script = Path.of(System.getProperty("ledger.docs.root")).resolve("deploy/install.cmd");
@@ -906,9 +911,9 @@ class ReleaseSignatureScriptsTest {
     }
 
     @Test
-    @DisplayName("REL-15 (D-0026) install.cmd --download, run by cmd.exe with a fake release behind Invoke-HttpsDownload, asks for the version of the script, requests no jar when the signature is missing, forged, of another key, of another release or names none, and downloads the updater that the signed SHA256SUMS lists")
+    @DisplayName("REL-15 install.cmd --download, run by cmd.exe with a fake release behind Invoke-HttpsDownload, asks for the version of the script, requests no jar when the signature is missing, forged, of another key, of another release or names none, and downloads the updater that the signed SHA256SUMS lists")
     void rel15_installCmdDownloadPath(@TempDir Path tmp) throws Exception {
-        Assumptions.assumeTrue(isWindows(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
         Tools tools = Tools.requireKeygen();
         Keys keys = Keys.make(tools, tmp);
         // the copy: the download function reads the directory FAKE_RELEASE and records the URLs
@@ -954,9 +959,9 @@ class ReleaseSignatureScriptsTest {
     }
 
     @Test
-    @DisplayName("I0298-09 install.cmd checks the copies of a signed release again in the folder it copied them to (Windows PowerShell with the OpenSSH client, without administrator rights): a release whose files match passes with its host updater, a jar that is not the one of SHA256SUMS, a signature that is missing or of another key, and a host updater beside the script that the release does not list are refused, and nothing is left of a refused copy")
-    void i0298_09_theCopiesOfASignedReleaseAreCheckedAgain(@TempDir Path tmp) throws Exception {
-        Assumptions.assumeTrue(isWindows(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
+    @DisplayName("install.cmd checks the copies of a signed release again in the folder it copied them to (Windows PowerShell with the OpenSSH client, without administrator rights): a release whose files match passes with its host updater, a jar that is not the one of SHA256SUMS, a signature that is missing or of another key, and a host updater beside the script that the release does not list are refused, and nothing is left of a refused copy")
+    void theCopiesOfASignedReleaseAreCheckedAgain(@TempDir Path tmp) throws Exception {
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
         Tools tools = Tools.requireKeygen();
         Keys keys = Keys.make(tools, tmp);
         Path script = cmdCopyWithKey("deploy/install.cmd", tmp.resolve("install.cmd"), keys.aPublic, "");
@@ -1007,7 +1012,7 @@ class ReleaseSignatureScriptsTest {
                         && !line.strip().startsWith("#"))
                 .collect(java.util.stream.Collectors.joining("\n"));
         assertThat(nonCommentCode).doesNotContain("GetTempFileName", "GetTempPath", "%TEMP%", "%TMP%", "$env:TEMP", "$env:TMP");
-        Assumptions.assumeTrue(isWindows(), "needs Windows PowerShell and the OpenSSH client of Windows");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows PowerShell and the OpenSSH client of Windows");
         Tools tools = Tools.requireKeygen();
         Keys keys = Keys.make(tools, tmp);
         Path script = cmdCopyWithKey("deploy/install.cmd", tmp.resolve("install.cmd"), keys.aPublic, "");
@@ -1082,10 +1087,7 @@ class ReleaseSignatureScriptsTest {
                 + extractFunction(source, "New-VerifyWorkFolder") + "\r\n";
         Path danglingTarget = tmp.resolve("missing-junction-target");
         Path danglingLink = tmp.resolve("dangling-verify-link");
-        Process mkDangling = new ProcessBuilder("cmd.exe", "/d", "/c", "mklink", "/J", danglingLink.toString(), danglingTarget.toString())
-                .redirectErrorStream(true).start();
-        assertThat(mkDangling.waitFor(30, TimeUnit.SECONDS)).isTrue();
-        assertThat(mkDangling.exitValue()).isZero();
+        DirectoryLinks.createDirectoryLink(danglingLink, danglingTarget);
         try {
             Path probe = Files.writeString(tmp.resolve("install-acl-probe.ps1"),
                     helperBlock
@@ -1125,14 +1127,14 @@ class ReleaseSignatureScriptsTest {
             assertThat(probeOut).contains("LIVE_PROTECTED=True;LIVE_OWNER=" + expectedLiveOwner + ";LIVE_SIDS=" + expectedLiveSids);
             assertThat(probeOut).contains("DANGLING_ERR=").contains("exists already").doesNotContain("DANGLING=UNEXPECTED_PASS");
         } finally {
-            new ProcessBuilder("cmd.exe", "/d", "/c", "rmdir", danglingLink.toString()).start().waitFor(30, TimeUnit.SECONDS);
+            Files.deleteIfExists(danglingLink);
         }
     }
 
     @Test
     @DisplayName("INS-057 install.cmd refuses unsigned downgrade TOCTOU when SHA256SUMS and SHA256SUMS.sig are removed from --jars between :verify_local and :stage")
     void ins057_installCmdRefusesSignedToUnsignedDowngradeBetweenVerifyAndStage(@TempDir Path tmp) throws Exception {
-        Assumptions.assumeTrue(isWindows(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
         Tools tools = Tools.requireKeygen();
         Keys keys = Keys.make(tools, tmp);
         Path script = cmdCopyWithKey("deploy/install.cmd", tmp.resolve("install.cmd"), keys.aPublic, "");
@@ -1206,7 +1208,7 @@ class ReleaseSignatureScriptsTest {
     void installHookCmdNeverUsesTempAndUsesIsolatedAclWorkFolder(@TempDir Path tmp) throws Exception {
         String source = Repository.read("deploy/install-hook.cmd");
         assertThat(source).doesNotContain("GetTempFileName").doesNotContain("$env:TEMP").doesNotContain("$env:TMP");
-        Assumptions.assumeTrue(isWindows(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
 
         Tools tools = Tools.requireKeygen();
         Keys keys = Keys.make(tools, tmp);
@@ -1250,10 +1252,7 @@ class ReleaseSignatureScriptsTest {
                 + extractFunction(source, "New-HookWorkFolder") + "\r\n";
         Path danglingParentTarget = tmp.resolve("missing-localappdata-target");
         Path danglingParent = tmp.resolve("dangling-localappdata");
-        Process mkDanglingParent = new ProcessBuilder("cmd.exe", "/d", "/c", "mklink", "/J",
-                danglingParent.toString(), danglingParentTarget.toString()).redirectErrorStream(true).start();
-        assertThat(mkDanglingParent.waitFor(30, TimeUnit.SECONDS)).isTrue();
-        assertThat(mkDanglingParent.exitValue()).isZero();
+        DirectoryLinks.createDirectoryLink(danglingParent, danglingParentTarget);
         try {
             Path probe = Files.writeString(tmp.resolve("acl-probe.ps1"),
                     "$env:LOCALAPPDATA = '" + local.toString().replace("'", "''") + "'\r\n"
@@ -1300,30 +1299,31 @@ class ReleaseSignatureScriptsTest {
                         .doesNotContain("DANGLING_PARENT=UNEXPECTED_PASS");
             }
         } finally {
-            new ProcessBuilder("cmd.exe", "/d", "/c", "rmdir", danglingParent.toString()).start().waitFor(30, TimeUnit.SECONDS);
+            Files.deleteIfExists(danglingParent);
         }
 
         // Verify a directory junction on --jars is rejected by Test-PlainItem
         Path targetDir = Files.createDirectories(tmp.resolve("junction-target"));
         Path junction = tmp.resolve("jars-junction");
-        Process mklink = new ProcessBuilder("cmd.exe", "/d", "/c", "mklink", "/J", junction.toString(), targetDir.toString())
-                .redirectErrorStream(true).start();
-        assertThat(mklink.waitFor(30, TimeUnit.SECONDS)).isTrue();
-        assertThat(mklink.exitValue()).isZero();
-        Path runnerJunc = Files.writeString(tmp.resolve("run-junc.cmd"), "@echo off\r\nchcp 65001>nul\r\ncall \""
-                + sandbox.hookInstaller(script)
-                + "\" --hosts=claude --jars=\"" + junction + "\" --java=\"" + fakeJava + "\"\r\n", StandardCharsets.UTF_8);
-        ProcessBuilder juncBuilder = new ProcessBuilder("cmd.exe", "/d", "/c", runnerJunc.toString()).redirectErrorStream(true);
-        ChildEnvironment.put(juncBuilder.environment(), "USERPROFILE", home.toString());
-        ChildEnvironment.put(juncBuilder.environment(), "HOME", home.toString());
-        ChildEnvironment.put(juncBuilder.environment(), "LOCALAPPDATA", local.toString());
-        ChildEnvironment.remove(juncBuilder.environment(), "PSModulePath");
-        sandbox.apply(juncBuilder);
-        Process juncProc = juncBuilder.start();
-        String juncOut = juncProc.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n"));
-        assertThat(juncProc.waitFor(120, TimeUnit.SECONDS)).as(juncOut).isTrue();
-        assertThat(juncProc.exitValue()).as(juncOut).isNotZero();
-        assertThat(juncOut).contains("is a link or junction");
+        DirectoryLinks.createDirectoryLink(junction, targetDir);
+        try {
+            Path runnerJunc = Files.writeString(tmp.resolve("run-junc.cmd"), "@echo off\r\nchcp 65001>nul\r\ncall \""
+                    + sandbox.hookInstaller(script)
+                    + "\" --hosts=claude --jars=\"" + junction + "\" --java=\"" + fakeJava + "\"\r\n", StandardCharsets.UTF_8);
+            ProcessBuilder juncBuilder = new ProcessBuilder("cmd.exe", "/d", "/c", runnerJunc.toString()).redirectErrorStream(true);
+            ChildEnvironment.put(juncBuilder.environment(), "USERPROFILE", home.toString());
+            ChildEnvironment.put(juncBuilder.environment(), "HOME", home.toString());
+            ChildEnvironment.put(juncBuilder.environment(), "LOCALAPPDATA", local.toString());
+            ChildEnvironment.remove(juncBuilder.environment(), "PSModulePath");
+            sandbox.apply(juncBuilder);
+            Process juncProc = juncBuilder.start();
+            String juncOut = juncProc.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n"));
+            assertThat(juncProc.waitFor(120, TimeUnit.SECONDS)).as(juncOut).isTrue();
+            assertThat(juncProc.exitValue()).as(juncOut).isNotZero();
+            assertThat(juncOut).contains("is a link or junction");
+        } finally {
+            Files.deleteIfExists(junction);
+        }
     }
 
     private static String extractFunction(String source, String functionName) {
@@ -1381,11 +1381,6 @@ class ReleaseSignatureScriptsTest {
         String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n"));
         assertThat(process.waitFor(180, TimeUnit.SECONDS)).as(out).isTrue();
         return out;
-    }
-
-    private static boolean isWindows() {
-        java.nio.file.FileSystem files = java.nio.file.FileSystems.getDefault();
-        return files.supportedFileAttributeViews().contains("acl") && !files.supportedFileAttributeViews().contains("posix");
     }
 
     private static String powershell(Path harness, String mode, Path first, Object second) throws Exception {
@@ -1482,7 +1477,7 @@ class ReleaseSignatureScriptsTest {
         if (path == null) {
             return null;
         }
-        for (String directory : path.split(isWindows() ? ";" : ":")) {
+        for (String directory : path.split(Pattern.quote(File.pathSeparator))) {
             for (String suffix : List.of("", ".exe")) {
                 Path candidate = Path.of(directory.isBlank() ? "." : directory).resolve(name + suffix);
                 if (Files.isRegularFile(candidate)) {

@@ -10,14 +10,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** R9-D0096-F (state folder): one resident program per key folder, found from the home folder and the key folder text. */
+/** (state folder): one resident program per key folder, found from the home folder and the key folder text. */
 class StateFolderTest {
 
     @TempDir
     Path home;
 
     @Test
-    @DisplayName("R9-D0096-F the state folder is under <home>/.veridger/resident, named by 16 hex digits of the key folder text; the same text gives the same folder, another text another one, no variable the same as an empty one")
+    @DisplayName("the state folder is under <home>/.veridger/resident, named by 16 hex digits of the key folder text; the same text gives the same folder, another text another one, no variable the same as an empty one")
     void oneFolderPerKeyFolder() {
         StateFolder first = StateFolder.locate(home.toString(), "D:\\keys\\a");
         assertThat(first.directory().getParent()).isEqualTo(home.resolve(".veridger").resolve("resident"));
@@ -30,7 +30,7 @@ class StateFolderTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-F the files of the state folder are fixed names inside it")
+    @DisplayName("the files of the state folder are fixed names inside it")
     void namesInsideTheFolder() {
         StateFolder state = StateFolder.locate(home.toString(), null);
         assertThat(state.addressFile().getParent()).isEqualTo(state.directory());
@@ -41,7 +41,7 @@ class StateFolderTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-F a missing, blank or relative home folder is refused with a message (no folder is guessed relative to the working directory)")
+    @DisplayName("a missing, blank or relative home folder is refused with a message (no folder is guessed relative to the working directory)")
     void refusesAnUnusableHome() {
         assertThatThrownBy(() -> StateFolder.locate(null, null)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> StateFolder.locate(" ", null)).isInstanceOf(IllegalArgumentException.class);

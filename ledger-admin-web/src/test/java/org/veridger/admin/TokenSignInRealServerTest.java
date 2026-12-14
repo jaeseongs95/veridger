@@ -59,7 +59,7 @@ class TokenSignInRealServerTest {
     }
 
     @Test
-    @DisplayName("ADM-081 (D-0060): a body that declares no length (sent in chunks) is read as it is: the token form signs in with it, and one above the limit is 413 PAYLOAD_TOO_LARGE before the sign-in reads it")
+    @DisplayName("ADM-081: a body that declares no length (sent in chunks) is read as it is: the token form signs in with it, and one above the limit is 413 PAYLOAD_TOO_LARGE before the sign-in reads it")
     void adm081_chunkedBodies() {
         RealHttp http = new RealHttp(port);
         Reply page = http.get("/login");

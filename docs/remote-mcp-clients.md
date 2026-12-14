@@ -150,8 +150,8 @@ token until you approve it. The cleanup deletes a dynamically registered client 
      asking you again until the connection expires or is revoked.
 3. Check the **Session author ID**. It is the identity of the connection in the ledger, `oauth:` followed by a name; the page
    suggests one. Use one author per client so that each one keeps its own history and grants.
-4. Optionally choose project permissions. Each project is a closed group; open it to choose what this connection may change there.
-   Without any permission the connection can still read every project with the read tools.
+4. Optionally choose project permissions. Each project is a closed group; open it to choose what this connection may read (`read`) or change there.
+   Without any project permission the connection can only call `ledger_whoami`.
 5. Press **Approve connection**, or **Deny**. The browser returns to the client.
 
 **Check:** the client calls `ledger_whoami`, and the answer names the session author you chose and its grants. The connection is
@@ -159,11 +159,11 @@ listed under **Connections (token families)** on `/oauth` and by `ledger-cli oau
 
 ## 6. Change what a connection may do
 
-The connection acts as its `oauth:` session author. Its writes need a live grant of that author, exactly like the writes of a hook
+The connection acts as its `oauth:` session author. Its reads (`read` scope, including MCP resources and prompts) and writes need live grants of that author, exactly like a hook
 session, and the independent review rules hold for it too. Grant or revoke project permissions on **Session grants** (`/grants`)
 at any time; the change applies to the next call.
 
-An OAuth client does not send `_hostAttestation`: the server already knows its author from the access token, so a write is bound to
+An OAuth client does not send `_hostAttestation`: the server already knows its author from the access token, so reads and writes are bound to
 that author and its grants. A `_hostAttestation` value sent by an OAuth client is checked as a host attestation and refused, and the
 `oauth:` authors belong to OAuth connections only: a host attestation that names one is refused with `AUTHOR_ID_FORMAT`.
 
@@ -183,6 +183,17 @@ A client renews its access token with its refresh token, and each refresh token 
 again, or two processes of a client refresh with the same token at the same moment, the server ends the whole connection, and the
 client has to ask for your consent again. This is deliberate: a refresh token that is used twice may have been copied.
 
+## Changing token lifetimes from `/oauth`
+
+By default, the MCP server issues access tokens for `15m` and refresh-backed connections for `30d` (or the values set in `local.yaml` under `ledger.mcp.oauth.access-token-ttl` and `ledger.mcp.oauth.refresh-token-ttl`).
+
+The owner can override both values directly on the **OAuth clients** (`/oauth`) page under **Token lifetimes**:
+
+- **Allowed ranges**: access token TTL `1m`–`24h`, refresh token TTL `5m`–`365d`, and refresh token TTL must be strictly longer than access token TTL. Duration strings use units `s`, `m`, `h`, or `d` (for example `15m`, `6h`, `30d`).
+- **Precedence**: a saved database policy (`oauth_token_policy`) overrides `local.yaml`. Clicking **Reset to server config** clears the database override and restores `local.yaml` / built-in defaults.
+- **When changes take effect**: the MCP server caches the database policy for up to 5 seconds, so changes take effect within 5 seconds for newly issued or refreshed tokens without restarting the MCP server. Existing tokens, retired signing-key verification windows (retained for at least the 24h upper bound or the configured `access-token-ttl`), and existing connections keep their already-issued expiration.
+- **Audit**: every update or reset is recorded in `owner_audit` as `OAUTH_TTL_SET` with the previous and new lifetimes and the owner identity.
+
 ## 8. Replace the signing key
 
 Do this when the key file may have been exposed, or on your own schedule.
@@ -197,7 +208,7 @@ Do this when the key file may have been exposed, or on your own schedule.
    ledger-cli oauth-key-retire <key-id>
    ```
 
-   The old key verifies its tokens for one more `ledger.mcp.oauth.access-token-ttl`, then leaves the key set and never signs
+   The old key verifies its tokens for 24h or `ledger.mcp.oauth.access-token-ttl`, whichever is longer, then leaves the key set and never signs
    again. The retirement is recorded in the owner audit trail as `OAUTH_KEY_RETIRED`. The key that signs is refused
    (`OAUTH_KEY_ACTIVE`).
 
@@ -233,6 +244,6 @@ The attachment commands of `ledger-cli` run on a PC with the client hook. A remo
 | The client has no refresh token and asks for consent every `15m` | It did not ask for `offline_access`. |
 | `/mcp` answers `403` with `insufficient_scope` | The token does not carry `mcp:tools`. |
 | `/mcp` answers `401` after the connection worked | The access token expired and the client did not renew it, or the connection or the client was revoked, or the connection reached `ledger.mcp.oauth.refresh-token-ttl`. Connect again. |
-| A write returns `SESSION_NOT_GRANTED` | The session author has no live grant for that project and permission. Grant it on **Session grants**. |
-| A write of an OAuth client returns `HOST_ATTESTATION_REQUIRED` or an attestation error such as `ATTESTATION_MALFORMED` | The client connected with `ledger.mcp.token` instead of OAuth, or it sent `_hostAttestation`. Connect through OAuth and leave `_hostAttestation` out. |
+| A read or write returns `SESSION_NOT_GRANTED` | The session author has no live grant (`read` or the required write/review scope) for that project. Grant it on **Session grants**. |
+| A read or write of an OAuth client returns `HOST_ATTESTATION_REQUIRED` or an attestation error such as `ATTESTATION_MALFORMED` | The client connected with `ledger.mcp.token` instead of OAuth, or it sent `_hostAttestation`. Connect through OAuth and leave `_hostAttestation` out. |
 | `ledger-cli` answers `NO_LIVE_OAUTH_CLIENT`, `NO_LIVE_OAUTH_GRANT` or `OAUTH_KEY_ACTIVE` | The client or connection does not exist or is revoked already, or the key still signs. Check `oauth-client-list` and `oauth-grant-list`; replace the key before you retire it. |

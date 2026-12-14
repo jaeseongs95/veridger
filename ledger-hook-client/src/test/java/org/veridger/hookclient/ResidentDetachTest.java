@@ -20,7 +20,7 @@ import org.veridger.files.ProcessAccount;
 import org.veridger.testing.ChildEnvironment;
 
 /**
- * I-0124 on POSIX hosts: the resident program is started in a session of its own, so that a terminal that is closed (it hangs up
+ * on POSIX hosts: the resident program is started in a session of its own, so that a terminal that is closed (it hangs up
  * the session that the installer ran in) does not end it. The programs here are shell scripts; the session and the process group
  * of a process are read with {@code ps -o sid= -o pgid=}, so the tests run where {@code ps} knows the session (Linux) and are
  * skipped elsewhere. The program that the launcher starts in the first test never becomes ready (it is no resident program): the
@@ -59,7 +59,7 @@ class ResidentDetachTest {
     }
 
     @Test
-    @DisplayName("HCL-I0124-01 the resident program is started in a session and a process group of its own, not those of the client")
+    @DisplayName("the resident program is started in a session and a process group of its own, not those of the client")
     void theProgramIsStartedInASessionOfItsOwn(@TempDir Path dir) throws Exception {
         List<String> client = requirePs();
         Path home = Files.createDirectories(dir.resolve("home"));
@@ -105,7 +105,7 @@ class ResidentDetachTest {
     }
 
     @Test
-    @DisplayName("HCL-I0124-02 on a host with neither setsid nor perl the program ignores SIGHUP, which a closed terminal sends (the one thing that remains)")
+    @DisplayName("on a host with neither setsid nor perl the program ignores SIGHUP, which a closed terminal sends (the one thing that remains)")
     void withoutSetsidTheProgramIgnoresHangup(@TempDir Path dir) throws Exception {
         requirePs();
         Path pidFile = dir.resolve("pid.txt");
@@ -124,7 +124,7 @@ class ResidentDetachTest {
     }
 
     @Test
-    @DisplayName("HCL-I0124-03 on a host without the setsid command the program still leads a session of its own, through the setsid of Perl")
+    @DisplayName("on a host without the setsid command the program still leads a session of its own, through the setsid of Perl")
     void withoutTheSetsidCommandPerlMakesTheSession(@TempDir Path dir) throws Exception {
         List<String> client = requirePs();
         Path perl = Path.of("/usr/bin/perl");

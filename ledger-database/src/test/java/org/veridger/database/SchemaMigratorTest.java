@@ -206,7 +206,7 @@ class SchemaMigratorTest {
     }
 
     @Test
-    @DisplayName("I0230-05: a V33 database with a token, an OpenID Connect and a passkey session family and a revoked one migrates to V34: every family keeps its row and has no credential binding, the revoked one keeps its reason, and the new reason SIGN_IN_CHANGED is accepted while an unknown reason is still refused; a full token digest fits, and the policy keeps its lifetime with no salt yet")
+    @DisplayName("a V33 database with a token, an OpenID Connect and a passkey session family and a revoked one migrates to V34: every family keeps its row and has no credential binding, the revoked one keeps its reason, and the new reason SIGN_IN_CHANGED is accepted while an unknown reason is still refused; a full token digest fits, and the policy keeps its lifetime with no salt yet")
     void v33AdminSessionFamiliesMigrateWithoutABindingInV34() throws IOException {
         var shipped = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
         Map<String, String> baseline = new LinkedHashMap<>();
@@ -367,22 +367,27 @@ class SchemaMigratorTest {
                   (80, 'codex:closed', 'upgrade', 'ISSUE_CREATE', 'user:owner', :at, :at, 'revoked:80'),
                   (81, 'codex:active', 'upgrade', 'ISSUE_CREATE', 'user:owner', :at, NULL, 'codex:active|upgrade|issue_create')
                 """).param("at", java.time.LocalDateTime.of(2026, 11, 1, 0, 0)).update();
-        // the way an installation with a project came here: 14.2.2 (V35 and its mark) first, then this major version
+        // the way an installation with a project came here: 14.2.2 (V35) -> 15.0.4 (V41) -> 16.0.0
         for (var file : shipped) {
             if (file.version() > 22 && file.version() <= 35) {
                 Files.writeString(dir.resolve(file.fileName()), file.text());
             }
         }
         assertThat(migrator(dir).migrate()).containsExactly(23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35);
-        // ... and the mark that the migrate of 14.2.2 leaves at V35
         TestSchemaServices.markAs1422(pool, Instant.parse("2026-12-07T09:00:00Z"));
         for (var file : shipped) {
-            if (file.version() > 35) {
+            if (file.version() > 35 && file.version() <= 41) {
+                Files.writeString(dir.resolve(file.fileName()), file.text());
+            }
+        }
+        assertThat(migrator(dir).migrate()).containsExactly(36, 37, 38, 39, 40, 41);
+        for (var file : shipped) {
+            if (file.version() > 41) {
                 Files.writeString(dir.resolve(file.fileName()), file.text());
             }
         }
         assertThat(migrator(dir).migrate()).containsExactlyElementsOf(
-                shipped.stream().map(MigrationFile::version).filter(v -> v > 35).toList());
+                shipped.stream().map(MigrationFile::version).filter(v -> v > 41).toList());
         assertThat(jdbc.sql("SELECT author_id, session_no, alias, use_yn, del_yn FROM ledger_session ORDER BY author_id")
                 .query().listOfRows()).satisfiesExactly(
                         row -> assertThat(row).containsEntry("author_id", "codex:active").containsEntry("use_yn", "Y")
@@ -391,8 +396,9 @@ class SchemaMigratorTest {
                                 .containsEntry("alias", "Named colleague"),
                         row -> assertThat(row).containsEntry("author_id", "codex:closed").containsEntry("use_yn", "N")
                                 .containsEntry("del_yn", "N").containsEntry("alias", "Archived colleague"));
+        // 2 original grants (80 closed, 81 active) + 1 V53 backfilled READ grant for codex:active, all in session 1
         assertThat(jdbc.sql("SELECT session_no FROM session_grant ORDER BY id").query(Long.class).list())
-                .containsExactly(1L, 1L);
+                .containsExactly(1L, 1L, 1L);
         assertThat(tableExists("session_alias")).isFalse();
     }
 
@@ -418,9 +424,9 @@ class SchemaMigratorTest {
                 .containsEntry("display_name", "OLD").containsEntry("next_issue_no", 7L).containsEntry("version", 2L);
     }
 
-    /** T0014-08 (V27): the counters of the upload quota gate start at the sums of the rows of an existing database. */
+    /** (V27): the counters of the upload quota gate start at the sums of the rows of an existing database. */
     @Test
-    @DisplayName("T0014-08: V27 starts the counters of the upload quota gate at the sums of the kept files and of the open uploads")
+    @DisplayName("V27 starts the counters of the upload quota gate at the sums of the kept files and of the open uploads")
     void v27BackfillsTheQuotaCountersFromTheRowsOfAnExistingDatabase() throws IOException {
         var shipped = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
         Map<String, String> throughV26 = new LinkedHashMap<>();
@@ -457,13 +463,13 @@ class SchemaMigratorTest {
     }
 
     /**
-     * T0013B-01 (V28): a database that has history rows when the column owner_key arrives. The rows whose owner is certain get it
+     * (V28): a database that has history rows when the column owner_key arrives. The rows whose owner is certain get it
      * (the issue before the first |; the one spec or criterion id that is followed by | and an existing task, issue or spec; the one
      * target that has a deliverable of the key, also when the key was shortened to the column), the rows that two readings fit or
      * that name no existing entity stay NULL, and the rows of an entity itself have none.
      */
     @Test
-    @DisplayName("T0013B-01: V28 stores the owner of the history rows of an existing database whose owner is certain and leaves the others NULL")
+    @DisplayName("V28 stores the owner of the history rows of an existing database whose owner is certain and leaves the others NULL")
     void v28BackfillsTheOwnerOfTheHistoryRowsWhoseOwnerIsCertain() throws IOException {
         var shipped = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
         Map<String, String> beforeV28 = new LinkedHashMap<>();
@@ -1115,7 +1121,7 @@ class SchemaMigratorTest {
         assertThat(tableExists("issue")).isTrue();
         assertThat(tableExists("spec")).isTrue();
         assertThat(JdbcClient.create(pool).sql("SELECT COUNT(*) FROM common_code").query(Integer.class).single())
-                .isEqualTo(18);
+                .isEqualTo(35);
     }
 
     @Test

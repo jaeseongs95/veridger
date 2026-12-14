@@ -56,6 +56,10 @@ public class OAuthKeyStore {
     public record LoadedKey(String keyId, String publicKey) {
     }
 
+    /** Result of preparing disk keys, optionally naming a newly generated key requested for rotation. */
+    public record PreparedKeys(List<LoadedKey> keys, String newlyGeneratedKeyId) {
+    }
+
     /** Active signing key material held in memory for EdDSA JWT issuance. */
     public record SigningMaterial(String keyId, PrivateKey privateKey, PublicKey publicKey, String publicKeyX509) {
     }
@@ -82,22 +86,34 @@ public class OAuthKeyStore {
      * again, and when every key file is retired a new key is generated. The retired files stay on disk.
      */
     public List<LoadedKey> prepareOnDisk(Path keyDirectory, Set<String> retiredKeyIds) {
+        return prepareOnDisk(keyDirectory, retiredKeyIds, false).keys();
+    }
+
+    /**
+     * As {@link #prepareOnDisk(Path, Set)}, additionally generating a brand-new Ed25519 key pair on disk when
+     * {@code generateFreshActive} is {@code true} (used at MCP startup to fulfill a queued owner rotation request).
+     */
+    public PreparedKeys prepareOnDisk(Path keyDirectory, Set<String> retiredKeyIds, boolean generateFreshActive) {
         Objects.requireNonNull(keyDirectory, "keyDirectory");
         Objects.requireNonNull(retiredKeyIds, "retiredKeyIds");
         ensurePrivateDirectory(keyDirectory);
         Map<String, SigningMaterial> loaded = loadExistingKeys(keyDirectory);
         loaded.keySet().removeAll(retiredKeyIds);
-        if (loaded.isEmpty()) {
+        String newlyGenerated = null;
+        if (generateFreshActive || loaded.isEmpty()) {
             SigningMaterial generated = generateAndWriteKey(keyDirectory);
             loaded.put(generated.keyId(), generated);
+            if (generateFreshActive) {
+                newlyGenerated = generated.keyId();
+            }
         }
-        String firstKeyId = loaded.keySet().iterator().next();
+        String firstKeyId = newlyGenerated != null ? newlyGenerated : loaded.keySet().iterator().next();
         snapshot.set(new Snapshot(firstKeyId, Map.copyOf(loaded)));
         List<LoadedKey> result = new ArrayList<>(loaded.size());
         for (SigningMaterial material : loaded.values()) {
             result.add(new LoadedKey(material.keyId(), material.publicKeyX509()));
         }
-        return List.copyOf(result);
+        return new PreparedKeys(List.copyOf(result), newlyGenerated);
     }
 
     /** Selects which loaded key id is used for signing newly minted access tokens. */
@@ -320,7 +336,7 @@ public class OAuthKeyStore {
         try {
             return ServicePrincipalAcl.principal(fileSystem);
         } catch (UserPrincipalNotFoundException unknown) {
-            throw unsafe("the service account is not known to the file system");
+            throw unsafe("the service account is not known to the file system", unknown);
         } catch (IOException failure) {
             throw new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
                     List.of(failure.getClass().getSimpleName()), failure);
@@ -331,7 +347,7 @@ public class OAuthKeyStore {
         try {
             return ProcessAccount.principal(fileSystem);
         } catch (UserPrincipalNotFoundException unknown) {
-            throw unsafe("the account of this process is not known to the file system");
+            throw unsafe("the account of this process is not known to the file system", unknown);
         } catch (IOException failure) {
             throw new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
                     List.of(failure.getClass().getSimpleName()), failure);
@@ -340,5 +356,9 @@ public class OAuthKeyStore {
 
     private static InfrastructureException unsafe(String detail) {
         return new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE, List.of(detail));
+    }
+
+    private static InfrastructureException unsafe(String detail, Throwable cause) {
+        return new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE, List.of(detail), cause);
     }
 }

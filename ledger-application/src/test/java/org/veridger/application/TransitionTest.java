@@ -387,7 +387,7 @@ class TransitionTest {
     }
 
     @Test
-    @DisplayName("SVC-TRN-16 / R3-F6: MET back to UNKNOWN needs the verify scope and evidence")
+    @DisplayName("SVC-TRN-16 / MET back to UNKNOWN needs the verify scope and evidence")
     void trn16_backToUnknownNeedsEvidence(Scenario s) {
         SaveResult c = s.newCriterion("1", "r", "c");
         review(s, Scenario.REVIEWER, "criterion", c.id(), 1, "MET", Scenario.EVIDENCE);

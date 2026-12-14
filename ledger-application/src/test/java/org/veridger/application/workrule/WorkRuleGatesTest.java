@@ -1,0 +1,329 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application.workrule;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.List;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.veridger.application.admin.CommonCodeService;
+import org.veridger.application.admin.GrantService;
+import org.veridger.application.admin.GrantService.GrantCommand;
+import org.veridger.application.admin.ProjectAttributeService;
+import org.veridger.application.admin.ProjectService;
+import org.veridger.application.support.Fields;
+import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.Scenario;
+import org.veridger.application.workrule.WorkRuleModels.DraftInput;
+import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
+import org.veridger.application.workrule.WorkRuleModels.PublishResult;
+import org.veridger.application.workrule.WorkRuleModels.RuleNotice;
+import org.veridger.application.write.BatchOpInput;
+import org.veridger.application.write.BatchResult;
+import org.veridger.application.write.BatchService;
+import org.veridger.application.write.ConsoleTransitionService;
+import org.veridger.application.write.LinkCommand;
+import org.veridger.application.write.LinkService;
+import org.veridger.application.write.RecordDeliverableCommand;
+import org.veridger.application.write.RecordDeliverableService;
+import org.veridger.application.write.RecordVerificationCommand;
+import org.veridger.application.write.RecordVerificationCommand.ItemInput;
+import org.veridger.application.write.RecordVerificationCommand.TargetInput;
+import org.veridger.application.write.RecordVerificationService;
+import org.veridger.application.write.RulesAckCommand;
+import org.veridger.application.write.SaveCommand;
+import org.veridger.application.write.SaveService;
+import org.veridger.application.write.TransitionCommand;
+import org.veridger.application.write.TransitionService;
+import org.veridger.application.write.WorkRuleWriteService;
+import org.veridger.application.write.WriteResult.RecordVerificationResult;
+import org.veridger.application.write.WriteResult.RulesAckResult;
+import org.veridger.application.write.WriteResult.SaveResult;
+import org.veridger.database.repository.OwnerAuditRepository;
+import org.veridger.database.repository.WorkRuleReadRepository;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.TransitionCode;
+import org.veridger.domain.error.TransitionException;
+import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.model.ProjectAttrDef;
+import org.veridger.domain.model.ProjectAttrInput;
+import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.rule.DeliverableTarget;
+import org.veridger.domain.rule.OwnerAction;
+import org.veridger.domain.workrule.WorkRuleDraftAction;
+import org.veridger.domain.workrule.WorkRuleText;
+import org.veridger.testing.TestOwners;
+
+/**
+ * End-to-end PostgreSQL tests for ACK and CHECK enforcement gates, waivers, {@code rules_notice}, same-batch
+ * verification, {@code issue_rule} links, closed {@code RULES_ENFORCEMENT}, {@code verification_required} guard,
+ * and owner console non-blocking override audit.
+ */
+@LedgerServiceTest
+class WorkRuleGatesTest {
+
+    private static void setEnforce(Scenario s, String mode) {
+        s.bean(ProjectAttributeService.class).set(s.projectId(),
+                List.of(ProjectAttrInput.single(ProjectAttrDef.RULES_ENFORCE, mode)),
+                null, TestOwners.OWNER);
+    }
+
+    private static DraftItemView addAndPublishRule(Scenario s, String level, List<String> phases, String title,
+            String body, String overrides) {
+        DraftItemView draft = s.bean(WorkRuleDraftService.class).saveDraftAsOwner(s.code(),
+                new DraftInput(null, WorkRuleDraftAction.ADD, level, phases, "ALL", "PROCESS",
+                        null, null, overrides, 10, title, body),
+                TestOwners.OWNER);
+        s.bean(WorkRulePublishService.class).publishAsOwner(s.code(), "publish rule for gate test", null,
+                TestOwners.OWNER);
+        return draft;
+    }
+
+    @Test
+    @DisplayName("ACK gate blocks unacked writes, exempts rev-0/ack, replays pre-publish writes with fresh rules_notice")
+    void ackGateReplayAndDynamicRulesNotice(Scenario s) {
+        SaveService saves = s.bean(SaveService.class);
+        WorkRuleWriteService ruleWrites = s.bean(WorkRuleWriteService.class);
+        WorkRuleNoticeService notices = s.bean(WorkRuleNoticeService.class);
+        WorkRuleReadService read = s.bean(WorkRuleReadService.class);
+
+        // Enable ACK when rev is 0 -> writes still allowed, no rules_notice
+        setEnforce(s, "ACK");
+        String preKey = Scenario.uuid();
+        SaveResult prePub = saves.save(Scenario.AUTHOR,
+                new SaveCommand(preKey, "task", null, null, Fields.of(s.taskFields("Pre-publish task")), Scenario.REASON));
+        assertThat(notices.forWrite(prePub, List.of())).isEmpty();
+
+        // Publish rule 1 -> rev 1
+        addAndPublishRule(s, "MUST", List.of("GENERAL"), "Always log", "Log all decisions", null);
+        var snap = read.readRules(s.projectId(), null, null, false, null, "json", null, null);
+        assertThat(snap.rulesRev()).isEqualTo(1L);
+
+        // New write by AUTHOR is blocked with RULES_NOT_ACKNOWLEDGED including min_hook_version=16.0.0
+        assertThatThrownBy(() -> saves.save(Scenario.AUTHOR,
+                new SaveCommand(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Blocked task")), Scenario.REASON)))
+                .isInstanceOfSatisfying(TransitionException.class, e -> {
+                    assertThat(e.code()).isEqualTo(TransitionCode.RULES_NOT_ACKNOWLEDGED);
+                    assertThat(e.details().get("current_rev")).containsExactly("1");
+                    assertThat(e.details().get("rules_sha256")).containsExactly(snap.rulesSha256());
+                    assertThat(e.details().get("min_hook_version")).containsExactly(WorkRuleText.MIN_HOOK_VERSION);
+                });
+
+        // Replaying pre-publish operationKey succeeds WITHOUT re-checking ACK, and rules_notice is computed fresh!
+        SaveResult replayed = saves.save(Scenario.AUTHOR,
+                new SaveCommand(preKey, "task", null, null, Fields.of(s.taskFields("Pre-publish task")), Scenario.REASON));
+        assertThat(replayed.id()).isEqualTo(prePub.id());
+        List<RuleNotice> freshNotice = notices.forWrite(replayed, List.of());
+        assertThat(freshNotice).singleElement().satisfies(n -> {
+            assertThat(n.projectId()).isEqualTo(s.projectId());
+            assertThat(n.rev()).isEqualTo(1L);
+            assertThat(n.ackedRev()).isNull();
+        });
+
+        // Wrong rev or sha in ledger_rules_ack -> RULES_REV_MISMATCH
+        assertThatThrownBy(() -> ruleWrites.ack(Scenario.AUTHOR,
+                new RulesAckCommand(Scenario.uuid(), s.projectId(), 0L, null)))
+                .isInstanceOfSatisfying(ConflictException.class,
+                        e -> assertThat(e.code()).isEqualTo(ConflictCode.RULES_REV_MISMATCH));
+        assertThatThrownBy(() -> ruleWrites.ack(Scenario.AUTHOR,
+                new RulesAckCommand(Scenario.uuid(), s.projectId(), 1L, "0".repeat(64))))
+                .isInstanceOfSatisfying(ConflictException.class,
+                        e -> assertThat(e.code()).isEqualTo(ConflictCode.RULES_REV_MISMATCH));
+
+        // Ack rev 1 -> succeeds; second ack with DIFFERENT operationKey is idempotent (newlyRecorded=false, no error)
+        RulesAckResult ack1 = ruleWrites.ack(Scenario.AUTHOR,
+                new RulesAckCommand(Scenario.uuid(), s.projectId(), 1L, snap.rulesSha256()));
+        assertThat(ack1.ackedRev()).isEqualTo(1L);
+        assertThat(ack1.newlyRecorded()).isTrue();
+        RulesAckResult ack2 = ruleWrites.ack(Scenario.AUTHOR,
+                new RulesAckCommand(Scenario.uuid(), s.projectId(), 1L, snap.rulesSha256()));
+        assertThat(ack2.ackedRev()).isEqualTo(1L);
+        assertThat(ack2.newlyRecorded()).isFalse();
+
+        // After ack, write succeeds and rules_notice is empty
+        SaveResult afterAck = saves.save(Scenario.AUTHOR,
+                new SaveCommand(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("After ack task")), Scenario.REASON));
+        assertThat(notices.forWrite(afterAck, List.of())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("CHECK gate enforces MUST+BEFORE_COMPLETE via VER rule_id/ver_no, same-batch VER, waivers, NA actual, issue_rule link, and owner override")
+    void checkGateVerificationWaiverAndConsoleOverride(Scenario s) {
+        WorkRuleWriteService ruleWrites = s.bean(WorkRuleWriteService.class);
+        WorkRuleReadService read = s.bean(WorkRuleReadService.class);
+        SaveService saves = s.bean(SaveService.class);
+        TransitionService transitions = s.bean(TransitionService.class);
+        RecordVerificationService verifications = s.bean(RecordVerificationService.class);
+        RecordDeliverableService deliverables = s.bean(RecordDeliverableService.class);
+        BatchService batch = s.bean(BatchService.class);
+        LinkService links = s.bean(LinkService.class);
+
+        // CHECK requires verification_required=Y
+        assertThatThrownBy(() -> setEnforce(s, "CHECK"))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
+        s.requireVerification();
+        setEnforce(s, "CHECK");
+
+        // Disabling verification_required while rules_enforce=CHECK is refused
+        assertThatThrownBy(() -> s.bean(ProjectService.class)
+                .setVerificationRequired(s.projectId(), false, TestOwners.OWNER))
+                .isInstanceOf(ValidationException.class);
+
+        // Publish 1 MUST+BEFORE_COMPLETE rule and 1 SHOULD+BEFORE_COMPLETE rule
+        DraftItemView mustRule = addAndPublishRule(s, "MUST", List.of("BEFORE_COMPLETE"),
+                "Check tests", "Verify full suite", null);
+        addAndPublishRule(s, "SHOULD", List.of("BEFORE_COMPLETE"),
+                "Advisory check", "Advisory only", null);
+        var snap = read.readRules(s.projectId(), null, null, false, null, "json", null, null);
+        ruleWrites.ack(Scenario.AUTHOR, new RulesAckCommand(Scenario.uuid(), s.projectId(),
+                snap.rulesRev(), snap.rulesSha256()));
+        ruleWrites.ack(Scenario.REVIEWER, new RulesAckCommand(Scenario.uuid(), s.projectId(),
+                snap.rulesRev(), snap.rulesSha256()));
+
+        // Create a task and move to ACTIVE
+        SaveResult task = saves.save(Scenario.AUTHOR,
+                new SaveCommand(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Checked task")), Scenario.REASON));
+        transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task", task.id(),
+                1L, "ACTIVE", Scenario.REASON, null, null, null, null));
+
+        // Recording a PASS VER WITHOUT rule_id satisfies VERIFICATION_REQUIRED but fails CHECK (RULES_UNCHECKED)
+        verifications.recordVerification(Scenario.REVIEWER, new RecordVerificationCommand(Scenario.uuid(), s.projectId(),
+                List.of(new TargetInput("task", task.id())), "checked general",
+                List.of(new ItemInput("general check", "ran", "pass", "passed", "PASS", null)),
+                "PASS", Scenario.REASON, null, null, List.of()));
+
+        assertThatThrownBy(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task",
+                task.id(), 2L, "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
+                s.archivedAttachment(Scenario.AUTHOR))))
+                .isInstanceOfSatisfying(TransitionException.class, e -> {
+                    assertThat(e.code()).isEqualTo(TransitionCode.RULES_UNCHECKED);
+                    assertThat(e.details().get("missing_rules")).containsExactly(mustRule.ruleId() + "@v1");
+                });
+
+        // NA item with rule_id requires actual; NA without rule_id does not
+        assertThatThrownBy(() -> verifications.recordVerification(Scenario.REVIEWER, new RecordVerificationCommand(Scenario.uuid(),
+                s.projectId(), List.of(new TargetInput("task", task.id())), "na without actual",
+                List.of(new ItemInput("rule check", "na", "na", null, "NA", mustRule.ruleId())),
+                "PASS", Scenario.REASON, null, null, List.of())))
+                .isInstanceOf(ValidationException.class);
+
+        // Record PASS VER checking mustRule at ver_no 1
+        RecordVerificationResult ver = verifications.recordVerification(Scenario.REVIEWER, new RecordVerificationCommand(Scenario.uuid(),
+                s.projectId(), List.of(new TargetInput("task", task.id())), "checked must rule",
+                List.of(new ItemInput("check rule", "verified", "ok", "ok", "PASS", mustRule.ruleId())),
+                "PASS", Scenario.REASON, null, null, List.of()));
+        assertThat(ver.id()).isNotBlank();
+
+        // Now completing task succeeds!
+        transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task", task.id(),
+                2L, "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
+                s.archivedAttachment(Scenario.AUTHOR)));
+
+        // Update mustRule -> ver_no 2; old VER ver_no 1 is stale for a new task, but same-batch VER + transition passes!
+        s.bean(WorkRuleDraftService.class).saveDraftAsOwner(s.code(),
+                new DraftInput(mustRule.ruleId(), WorkRuleDraftAction.CHANGE, "MUST", List.of("BEFORE_COMPLETE"),
+                        "ALL", "PROCESS", null, null, null, 10, "Check tests v2", "Verify full suite v2"),
+                TestOwners.OWNER);
+        PublishResult rev3 = s.bean(WorkRulePublishService.class).publishAsOwner(s.code(), "bump must rule", null,
+                TestOwners.OWNER);
+        assertThat(rev3.setRevNo()).isEqualTo(3L);
+        var snap3 = read.readRules(s.projectId(), null, null, false, null, "json", null, null);
+        ruleWrites.ack(Scenario.AUTHOR, new RulesAckCommand(Scenario.uuid(), s.projectId(),
+                snap3.rulesRev(), snap3.rulesSha256()));
+        ruleWrites.ack(Scenario.REVIEWER, new RulesAckCommand(Scenario.uuid(), s.projectId(),
+                snap3.rulesRev(), snap3.rulesSha256()));
+
+        // Grant REVIEWER task scope too so it can run same-batch VER + transition in one batch
+        s.bean(GrantService.class).grant(new GrantCommand(Scenario.REVIEWER, s.projectId(), List.of("task"), null,
+                null), TestOwners.OWNER);
+        SaveResult task2 = saves.save(Scenario.AUTHOR,
+                new SaveCommand(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Same-batch task")), Scenario.REASON));
+        transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task", task2.id(),
+                1L, "ACTIVE", Scenario.REASON, null, null, null, null));
+
+        BatchResult sameBatch = batch.batch(Scenario.REVIEWER, Scenario.uuid(), List.of(
+                new BatchOpInput.RecordVerification(s.projectId(),
+                        List.of(new TargetInput("task", task2.id())), "batch ver",
+                        List.of(new ItemInput("rule v2", "ran", "ok", "ok", "PASS", mustRule.ruleId())),
+                        "PASS", Scenario.REASON, null, null, List.of()),
+                new BatchOpInput.Transition("task", task2.id(), 2L, "COMPLETED", Scenario.REASON,
+                        Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.REVIEWER), null, null, null)));
+        assertThat(sameBatch.results()).hasSize(2);
+
+        // Waiver path: rules_waived_reason allows completion and records immutable work_rule_waiver
+        SaveResult issue = saves.save(Scenario.AUTHOR,
+                new SaveCommand(Scenario.uuid(), "issue", null, null, Fields.of(s.issueFields("Waived issue")), Scenario.REASON));
+        verifications.recordVerification(Scenario.REVIEWER, new RecordVerificationCommand(Scenario.uuid(), s.projectId(),
+                List.of(new TargetInput("issue", issue.id())), "general ver",
+                List.of(new ItemInput("general", "ran", "ok", "ok", "PASS", null)),
+                "PASS", Scenario.REASON, null, null, List.of()));
+        // Deliverable with mark_done=true without waiver -> RULES_UNCHECKED
+        String authorAtt = s.archivedAttachment(Scenario.AUTHOR);
+        assertThatThrownBy(() -> deliverables.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(),
+                "issue", issue.id(), "code_change", Scenario.ref('a'), Scenario.REASON, "repo", "summary",
+                null, null, null, true, authorAtt, null, null, null)))
+                .isInstanceOfSatisfying(TransitionException.class,
+                        e -> assertThat(e.code()).isEqualTo(TransitionCode.RULES_UNCHECKED));
+
+        String waiverKey = Scenario.uuid();
+        deliverables.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(waiverKey,
+                "issue", issue.id(), "code_change", Scenario.ref('a'), Scenario.REASON, "repo", "summary",
+                null, null, null, true, authorAtt, null, null, "Emergency hotfix waived by release lead"));
+        assertThat(s.bean(WorkRuleReadRepository.class).waiversOfTarget(DeliverableTarget.ISSUE, issue.id()))
+                .singleElement()
+                .satisfies(w -> {
+                    assertThat(w.targetId()).isEqualTo(issue.id());
+                    assertThat(w.reason()).isEqualTo("Emergency hotfix waived by release lead");
+                    assertThat(w.missingRules()).contains(mustRule.ruleId());
+                });
+
+        // Replaying same operationKey with DIFFERENT rules_waived_reason -> OPERATION_CONFLICT
+        assertThatThrownBy(() -> deliverables.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(waiverKey,
+                "issue", issue.id(), "code_change", Scenario.ref('a'), Scenario.REASON, "repo", "summary",
+                null, null, null, true, authorAtt, null, null, "Different waiver reason text")))
+                .isInstanceOfSatisfying(ConflictException.class,
+                        e -> assertThat(e.code()).isEqualTo(ConflictCode.OPERATION_CONFLICT));
+
+        // issue_rule link add/remove works for effective rule, rejects unknown rule
+        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_rule", issue.id(), mustRule.ruleId(),
+                Scenario.REASON, false));
+        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_rule", issue.id(), mustRule.ruleId(),
+                Scenario.REASON, true));
+        assertThatThrownBy(() -> links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_rule",
+                issue.id(), s.code() + "-R-9999", Scenario.REASON, false)))
+                .isInstanceOf(ValidationException.class);
+
+        // Owner console transition is non-blocking and logs RULE_GATE_OVERRIDE
+        SaveResult ownerTask = saves.save(Scenario.AUTHOR,
+                new SaveCommand(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Owner override task")),
+                        Scenario.REASON));
+        transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task", ownerTask.id(),
+                1L, "ACTIVE", Scenario.REASON, null, null, null, null));
+        s.bean(ConsoleTransitionService.class).change(TestOwners.OWNER, Scenario.uuid(), "task", ownerTask.id(), 2L,
+                "COMPLETED", "Owner completes via admin console", "Owner waives verification");
+        assertThat(s.bean(OwnerAuditRepository.class).findByActorOrderById(TestOwners.OWNER.value()))
+                .anyMatch(a -> a.operation() == OwnerAction.RULE_GATE_OVERRIDE
+                        && a.subject().contains(ownerTask.id()));
+
+        // Closed RULES_ENFORCEMENT group and reserved RELATION_KIND/issue_rule rejected
+        CommonCodeService codes = s.bean(CommonCodeService.class);
+        assertThatThrownBy(() -> codes.set(new CommonCodeService.CodeCommand(CodeGroup.RULES_ENFORCEMENT.name(),
+                "STRICT", "엄격", "Strict", null, null, 40, CodeState.ACTIVE.name()),
+                TestOwners.OWNER))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> codes.set(new CommonCodeService.CodeCommand(CodeGroup.RULES_ENFORCEMENT.name(),
+                "NONE", "끄기", "None", null, null, 10, CodeState.INACTIVE.name()),
+                TestOwners.OWNER))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> codes.set(new CommonCodeService.CodeCommand(CodeGroup.RELATION_KIND.name(),
+                "issue_rule", "규칙", "Rule", null, null, 99, CodeState.ACTIVE.name()),
+                TestOwners.OWNER))
+                .isInstanceOf(ValidationException.class);
+    }
+}

@@ -25,7 +25,7 @@ import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.value.Sha256;
 
 /**
- * I0230-04, ASB-KDF-01, ASB-KDF-02: the binding of a persistent session family to the configured sign-in and the digest of
+ *, ASB-KDF-01, ASB-KDF-02: the binding of a persistent session family to the configured sign-in and the digest of
  * its credential, without a database: what each setting gives, that the digest is one-way, slow to derive and salted per
  * installation, that it changes exactly when the credential does, and that it is derived once.
  */
@@ -53,7 +53,7 @@ class SessionSignInTest {
     }
 
     @Test
-    @DisplayName("I0230-04: a passkey sign-in has no digest; a token sign-in has a digest that holds neither the token nor its plain SHA-256 and changes with the token; an OpenID Connect sign-in has a digest that ignores the case and the surrounding blanks of the address and changes with the address or the issuer; a missing credential gives no digest; a family of another sign-in gets no digest")
+    @DisplayName("a passkey sign-in has no digest; a token sign-in has a digest that holds neither the token nor its plain SHA-256 and changes with the token; an OpenID Connect sign-in has a digest that ignores the case and the surrounding blanks of the address and changes with the address or the issuer; a missing credential gives no digest; a family of another sign-in gets no digest")
     void bindingFollowsTheConfiguredCredential() {
         SessionSignIn passkey = new SessionSignIn(properties(SignInMethod.PASSKEY, ISSUER, EMAIL), NO_SALT);
         assertThat(passkey.configured()).isEqualTo(new SignInBinding(AdminSignInMethod.PASSKEY, null));

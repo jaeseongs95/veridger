@@ -142,7 +142,13 @@
       if (busyLabel) { button.textContent = busyLabel; }
     }
     try {
-      await task();
+      const done = await task();
+      if (done === "reset" && button) {
+        button.dataset.busy = "false";
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+        if (originalText !== null) { button.textContent = originalText; }
+      }
     } catch (failure) {
       console.error(failure);
       show(friendlyMessage(failure));
@@ -155,11 +161,45 @@
     }
   }
 
+  async function reauthPasskey(button) {
+    const options = await post("/reauth/passkey/options");
+    const credential = await navigator.credentials.get({
+      publicKey: {
+        ...options,
+        challenge: b64.decode(options.challenge),
+        allowCredentials: descriptors(options.allowCredentials)
+      }
+    });
+    const response = credential.response;
+    const result = await post("/reauth/passkey/verify", {
+      id: credential.id,
+      rawId: b64.encode(credential.rawId),
+      response: {
+        authenticatorData: b64.encode(response.authenticatorData),
+        clientDataJSON: b64.encode(response.clientDataJSON),
+        signature: b64.encode(response.signature),
+        userHandle: response.userHandle ? b64.encode(response.userHandle) : undefined
+      },
+      credType: credential.type,
+      authenticatorAttachment: credential.authenticatorAttachment
+    });
+    if (!(result && result.verified)) { throw new Error(); }
+    const statusId = button ? button.dataset.reauthStatus : null;
+    const target = statusId ? document.getElementById(statusId) : null;
+    if (target) {
+      target.textContent = target.dataset.confirmedText || "Confirmed";
+      return "reset";
+    }
+    window.location.reload();
+    return null;
+  }
+
   function initializePasskeys() {
     const status = passkeyStatus();
     const signInButton = document.getElementById("passkey-signin");
     const registerButton = document.getElementById("passkey-register");
-    const needsPasskey = Boolean(signInButton || registerButton);
+    const reauthButtons = document.querySelectorAll("[data-reauth-passkey]");
+    const needsPasskey = Boolean(signInButton || registerButton || reauthButtons.length > 0);
 
     if (!window.PublicKeyCredential) {
       if (needsPasskey) {
@@ -179,6 +219,11 @@
         return register(labelInput ? labelInput.value : "");
       }, busyText));
     }
+    reauthButtons.forEach((button) => {
+      if (button.dataset.reauthBound === "true") { return; }
+      button.dataset.reauthBound = "true";
+      button.addEventListener("click", () => withBusy(button, () => reauthPasskey(button), busyText));
+    });
   }
 
   initializePasskeys();

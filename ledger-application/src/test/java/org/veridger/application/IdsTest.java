@@ -85,7 +85,7 @@ class IdsTest {
 
     @Test
     @DisplayName("SVC-IDS-14: moving an issued-form task or spec to another project is PROJECT_MOVE_FORBIDDEN")
-    void d0049_issuedFormTaskAndSpecCannotMoveAcrossProjects(Scenario s) {
+    void issuedFormTaskAndSpecCannotMoveAcrossProjects(Scenario s) {
         String other = s.otherProject();
         s.grant(Scenario.AUTHOR, other, "spec", "task");
         SaveResult issuedTask = s.newTask("issued task");

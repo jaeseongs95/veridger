@@ -8,12 +8,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.files.FileKind;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -21,7 +19,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.ConfigurableEnvironment;
 
 /**
- * R9-D0089: the installation that the command line tool works for is found where the installer of the host puts it, without an
+ * the installation that the command line tool works for is found where the installer of the host puts it, without an
  * option. The tool reads its settings below {@code ledger.secrets.home}; its default was the Linux directory {@code /etc/<name>} on
  * every host, so on Windows (where {@code deploy/install.cmd} puts the installation below {@code C:/ProgramData/<name>}) a command
  * given as the README gives it, {@code java -jar ledger-cli.jar project-add ...}, read no settings and no secret.
@@ -34,10 +32,12 @@ class HostDefaultsTest {
     static class Empty {
     }
 
-    /** The layout of the installer of the host this test runs on: decided here by the attribute views, the way the product decides. */
+    /** The layout of the installer of the host this test runs on, selected from ProgramData / host layout roots. */
     private static DeployLayout installerLayout() {
-        boolean posix = FileSystems.getDefault().supportedFileAttributeViews().contains("posix");
-        return posix ? DeployLayout.linux(INSTANCE) : DeployLayout.windows(INSTANCE, "C:/ProgramData/" + INSTANCE);
+        String programData = System.getenv("ProgramData");
+        boolean windowsLayout = (programData != null && !programData.isBlank())
+                || (Files.isDirectory(Path.of(DeployLayout.WINDOWS_HOME_ROOT)) && !Files.isDirectory(Path.of("/etc")));
+        return windowsLayout ? DeployLayout.windows(INSTANCE, "C:/ProgramData/" + INSTANCE) : DeployLayout.linux(INSTANCE);
     }
 
     private static ConfigurableEnvironment environment(String... arguments) {
@@ -48,7 +48,7 @@ class HostDefaultsTest {
     }
 
     @Test
-    @DisplayName("R9-D0089 without an option the settings directory of the tool is the one of the installer of this host: /etc/<name> on Linux, C:/ProgramData/<name>/etc on Windows; the secret directory, the driver registration and the driver directory follow it")
+    @DisplayName("without an option the settings directory of the tool is the one of the installer of this host: /etc/<name> on Linux, C:/ProgramData/<name>/etc on Windows; the secret directory, the driver registration and the driver directory follow it")
     void theDefaultHomeIsThatOfTheHost() {
         String etc = installerLayout().etc();
 
@@ -64,23 +64,26 @@ class HostDefaultsTest {
     }
 
     @Test
-    @DisplayName("R9-D0089 both kinds of host, on any host: a POSIX file system gives /etc/<name> and an ACL one C:/ProgramData/<name>/etc, the very paths of DeployLayout (where the installers put the installation)")
+    @DisplayName("both kinds of host, on any host: a Linux layout gives /etc/<name> and a Windows layout gives C:/ProgramData/<name>/etc, the very paths of DeployLayout (where the installers put the installation)")
     void bothKindsOfHostFollowTheLayoutOfTheInstaller() {
-        for (FileKind kind : List.of(FileKind.POSIX, FileKind.ACL, FileKind.OTHER)) {
-            Map<String, Object> placeholders = HostDefaults.settingsPlaceholders(kind);
+        for (boolean windowsLayout : new boolean[] { false, true }) {
+            Map<String, Object> placeholders = HostDefaults.settingsPlaceholders(windowsLayout);
             String home = placeholders.get(HostDefaults.SETTINGS_PREFIX) + "name" + placeholders.get(HostDefaults.SETTINGS_SUFFIX);
 
-            assertThat(home).as(kind.name()).isEqualTo(kind == FileKind.ACL ? DeployLayout.windows("name").etc()
-                    : DeployLayout.linux("name").etc());
+            assertThat(home).as(windowsLayout ? "windows" : "linux")
+                    .isEqualTo(windowsLayout ? DeployLayout.windows("name").etc() : DeployLayout.linux("name").etc());
         }
-        assertThat(HostDefaults.settingsPlaceholders(FileKind.POSIX)).containsEntry(HostDefaults.SETTINGS_PREFIX, "/etc/")
+        assertThat(HostDefaults.settingsPlaceholders(false)).containsEntry(HostDefaults.SETTINGS_PREFIX, "/etc/")
                 .containsEntry(HostDefaults.SETTINGS_SUFFIX, "");
-        assertThat(HostDefaults.settingsPlaceholders(FileKind.ACL)).containsEntry(HostDefaults.SETTINGS_PREFIX, "C:/ProgramData/")
+        assertThat(HostDefaults.settingsPlaceholders(true)).containsEntry(HostDefaults.SETTINGS_PREFIX, "C:/ProgramData/")
+                .containsEntry(HostDefaults.SETTINGS_SUFFIX, "/etc");
+        assertThat(HostDefaults.settingsPlaceholders(FileSystems.getDefault(), "C:\\ProgramData"))
+                .containsEntry(HostDefaults.SETTINGS_PREFIX, "C:/ProgramData/")
                 .containsEntry(HostDefaults.SETTINGS_SUFFIX, "/etc");
     }
 
     @Test
-    @DisplayName("R9-D0089 install.cmd puts the home of an instance where DeployLayout says (C:/ProgramData/<name>), so the tool finds it without an option")
+    @DisplayName("install.cmd puts the home of an instance where DeployLayout says (C:/ProgramData/<name>), so the tool finds it without an option")
     void theInstallerOfWindowsUsesTheHomeRootOfTheLayout() throws java.io.IOException {
         Path root = Path.of(Objects.requireNonNull(System.getProperty("ledger.docs.root"), "set by the test task of ledger-cli"));
         String installer = Files.readString(root.resolve("deploy/install.cmd"), StandardCharsets.UTF_8);
@@ -90,7 +93,7 @@ class HostDefaultsTest {
     }
 
     @Test
-    @DisplayName("R9-D0089 a settings directory given on the command line wins over the default of the host")
+    @DisplayName("a settings directory given on the command line wins over the default of the host")
     void anOptionWins() {
         ConfigurableEnvironment environment = environment("--ledger.secrets.instance=" + INSTANCE,
                 "--ledger.secrets.home=/given/place");

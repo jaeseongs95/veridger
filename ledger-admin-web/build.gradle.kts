@@ -1,6 +1,6 @@
 plugins {
-    // Spring Boot Gradle plugin: bootJar builds the one executable jar (java -jar ledger-admin-web.jar); the version is the catalog Boot version.
-    id("org.springframework.boot") version libs.versions.springBoot.get()
+    // Spring Boot Gradle plugin: bootJar builds the one executable jar (java -jar ledger-admin-web.jar); version managed at the root.
+    id("org.springframework.boot")
 }
 
 dependencies {
@@ -30,6 +30,7 @@ dependencies {
     // The shared architecture and source rules live in the attestation test fixtures; TestOwners and OwnerOnlyFiles
     // (they need a domain class) stay in the domain test fixtures.
     testImplementation(testFixtures(project(":ledger-attestation")))
+    testImplementation(testFixtures(project(":ledger-files")))
     testImplementation(testFixtures(project(":ledger-domain")))
     // The tests play the client hook of an author: they make an Ed25519 key pair and sign as the hook does (JDK only).
     testImplementation(project(":ledger-attestation"))

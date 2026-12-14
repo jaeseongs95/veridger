@@ -65,7 +65,7 @@ import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.testing.TestOwners;
 
 /**
- * I0133-01 .. I0133-07: the screen services of the console (ARC-021): what a page is made of and the page that a refusal shows
+ * the screen services of the console (ARC-021): what a page is made of and the page that a refusal shows
  * again are the decision of one service method that the handler calls once.
  */
 @LedgerServiceTest
@@ -95,8 +95,8 @@ class ConsoleScreensTest {
     private static final DateRange NO_DATES = DateRange.NONE;
 
     @Test
-    @DisplayName("I0133-01: the choice is the project asked for, else the first (a blank is none); the version filter lists the versions and says whether the selected one is among them; the codes are the active ones, all codes the retired too")
-    void i0133_01_choices(Scenario s) {
+    @DisplayName("the choice is the project asked for, else the first (a blank is none); the version filter lists the versions and says whether the selected one is among them; the codes are the active ones, all codes the retired too")
+    void choices(Scenario s) {
         ChoiceLists choices = s.bean(ChoiceLists.class);
         s.bean(MilestoneService.class).add(s.projectId(), "1.0.0", "first");
         s.bean(CommonCodeService.class).set(new CodeCommand("ISSUE_CATEGORY", "RETIRED_X", "폐기", "Retired", null, null,
@@ -123,8 +123,8 @@ class ConsoleScreensTest {
     }
 
     @Test
-    @DisplayName("I0133-02: the codes page has every code and the closed sets of the form; saving registers the page of a refusal (with the form as typed) before it saves, saves a valid code and refuses an unknown group")
-    void i0133_02_codes(Scenario s) {
+    @DisplayName("the codes page has every code and the closed sets of the form; saving registers the page of a refusal (with the form as typed) before it saves, saves a valid code and refuses an unknown group")
+    void codes(Scenario s) {
         CodeScreens screens = s.bean(CodeScreens.class);
         Registered<PageModel> saved = new Registered<>();
         Registered<PageModel> refused = new Registered<>();
@@ -151,8 +151,8 @@ class ConsoleScreensTest {
     }
 
     @Test
-    @DisplayName("I0133-03: the projects page lists the projects; a refusal of an add, a rename or an edit registers the list with its form as typed, and the rename form has the title the project has")
-    void i0133_03_projects(Scenario s) {
+    @DisplayName("the projects page lists the projects; a refusal of an add, a rename or an edit registers the list with its form as typed, and the rename form has the title the project has")
+    void projects(Scenario s) {
         ProjectScreens screens = s.bean(ProjectScreens.class);
         ProjectView project = s.bean(ChoiceLists.class).projects().stream()
                 .filter(candidate -> Objects.equals(candidate.id(), s.projectId())).findFirst().orElseThrow();
@@ -166,7 +166,8 @@ class ConsoleScreensTest {
         PageModel page = screens.page();
 
         assertThat(page.attributes()).containsOnlyKeys("projects", "activeProjectCount", "inactiveProjectCount",
-                "verificationOff");
+                "verificationOff", "attributeFields", "attributeHeaders", "projectAttributes", "projectAttrJson",
+                "projectUnackedCounts", "minWorkRuleHookVersion");
         // the scenario project does not require verification records; the page names it among those whose rule is off
         assertThat(page.attributes().get("verificationOff")).asInstanceOf(
                 org.assertj.core.api.InstanceOfAssertFactories.collection(String.class)).contains(s.projectId());
@@ -252,8 +253,8 @@ class ConsoleScreensTest {
     }
 
     @Test
-    @DisplayName("I0133-04: the milestones page is the choice and the milestones of the project; adding registers the page with the form first; the workspace has the kinds, the project name and a fresh operation key, the issue tab also the codes; a refused attach names the item")
-    void i0133_04_milestones(Scenario s) {
+    @DisplayName("the milestones page is the choice and the milestones of the project; adding registers the page with the form first; the workspace has the kinds, the project name and a fresh operation key, the issue tab also the codes; a refused attach names the item")
+    void milestones(Scenario s) {
         MilestoneScreens screens = s.bean(MilestoneScreens.class);
         Registered<PageModel> added = new Registered<>();
         Registered<PageModel> refusedAdd = new Registered<>();
@@ -297,8 +298,8 @@ class ConsoleScreensTest {
     }
 
     @Test
-    @DisplayName("I0133-05: the list screens answer the rows of the project asked for with the lists of the filters, the milestones of the rows, the roll-ups and link counts of the criteria and the sessions of the history; without a project there are no rows")
-    void i0133_05_lists(Scenario s) {
+    @DisplayName("the list screens answer the rows of the project asked for with the lists of the filters, the milestones of the rows, the roll-ups and link counts of the criteria and the sessions of the history; without a project there are no rows")
+    void lists(Scenario s) {
         ListScreens screens = s.bean(ListScreens.class);
         s.bean(MilestoneService.class).add(s.projectId(), "1.0.0", "first");
         SaveResult issue = s.newIssue("listed issue");
@@ -399,8 +400,8 @@ class ConsoleScreensTest {
     }
 
     @Test
-    @DisplayName("I0133-05: without a selected project (no project in the ledger) each list screen answers no page and no milestone list, and does not read the rows")
-    void i0133_05_noProject() {
+    @DisplayName("without a selected project (no project in the ledger) each list screen answers no page and no milestone list, and does not read the rows")
+    void noProject() {
         ChoiceLists none = new ChoiceLists(null, null) {
             @Override
             public ProjectChoice project(String requested) {
@@ -426,8 +427,8 @@ class ConsoleScreensTest {
     }
 
     @Test
-    @DisplayName("I0133-06: a detail page has the record, its milestones, the choices of its state and a fresh operation key; a move registers the page first (with the form and the key as sent), moves the record, and a refusal leaves it")
-    void i0133_06_details(Scenario s) {
+    @DisplayName("a detail page has the record, its milestones, the choices of its state and a fresh operation key; a move registers the page first (with the form and the key as sent), moves the record, and a refusal leaves it")
+    void details(Scenario s) {
         DetailScreens screens = s.bean(DetailScreens.class);
         SaveResult issue = s.newIssue("detailed issue");
         SaveResult spec = s.newSpec("detailed spec");
@@ -480,8 +481,8 @@ class ConsoleScreensTest {
     }
 
     @Test
-    @DisplayName("I0133-07: the access page lists the sessions with their live grants and the counts of the list, narrowed by the text, the host and the scopes; each change registers the page the owner was on (the same narrowing) with the session of the form named; sync, revoke and delete change the access, and a deletion needs the name of the session typed again")
-    void i0133_07_grants(Scenario s) {
+    @DisplayName("the access page lists the sessions with their live grants and the counts of the list, narrowed by the text, the host and the scopes; each change registers the page the owner was on (the same narrowing) with the session of the form named; sync, revoke and delete change the access, and a deletion needs the name of the session typed again")
+    void grants(Scenario s) {
         GrantScreens screens = s.bean(GrantScreens.class);
         // a host that no other test uses: the sessions of the shared database do not decide the page that is asked for
         String host = "scr07";

@@ -9,7 +9,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.migrate1x.secret.OneXEnvironment;
 
-/** REH4-HOST-03: which host names of a 1.x environment file the options would drop. */
+/** which host names of a 1.x environment file the options would drop. */
 class Hosts1xTest {
 
     private static List<String> dropped(String environment, String key) {
@@ -21,7 +21,7 @@ class Hosts1xTest {
     }
 
     @Test
-    @DisplayName("REH4-HOST-03 a public name is dropped unless an option has it; names are compared in lower case and once, in the order of the file; the loopback names need no option")
+    @DisplayName("a public name is dropped unless an option has it; names are compared in lower case and once, in the order of the file; the loopback names need no option")
     void thePublicNamesAreTheOnesOfTheFile() {
         String key = Hosts1x.MCP_KEY;
 
@@ -37,7 +37,7 @@ class Hosts1xTest {
     }
 
     @Test
-    @DisplayName("REH4-HOST-03 the value is read as the 1.x service read it: quotes, CRLF line ends, the last of two lines; an empty value and an absent key give nothing")
+    @DisplayName("the value is read as the 1.x service read it: quotes, CRLF line ends, the last of two lines; an empty value and an absent key give nothing")
     void theFileIsReadAsTheServiceReadIt() {
         String key = Hosts1x.MCP_KEY;
 
@@ -51,14 +51,14 @@ class Hosts1xTest {
     }
 
     @Test
-    @DisplayName("REH4-HOST-03 a name with a port or a wildcard is not a plain host name and is named too, so that it is never lost without a word")
+    @DisplayName("a name with a port or a wildcard is not a plain host name and is named too, so that it is never lost without a word")
     void aNameThatIsNotPlainIsNamed() {
         assertThat(dropped("DBHUB_ALLOWED_HOSTS=host.example.org:8765,*.example.org,localhost\n", Hosts1x.MCP_KEY))
                 .containsExactly("host.example.org:8765", "*.example.org");
     }
 
     @Test
-    @DisplayName("REH4-HOST-04 the admin web has its own key of the 1.1.0 environment")
+    @DisplayName("the admin web has its own key of the 1.1.0 environment")
     void theAdminKeyIsItsOwn() {
         String text = "DBHUB_ALLOWED_HOSTS=mcp.example.org\nPGLEDGER_ADMIN_ALLOWED_HOSTS=admin.example.org,127.0.0.1\n";
 

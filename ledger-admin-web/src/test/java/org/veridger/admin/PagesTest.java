@@ -45,7 +45,7 @@ class PagesTest {
     }
 
     @Test
-    @DisplayName("REH3-ADM-01 a task whose id has the characters / # ? : and an id of 109 characters (free-text ids) are opened from the task list, and the history filter takes the long id")
+    @DisplayName("a task whose id has the characters / # ? : and an id of 109 characters (free-text ids) are opened from the task list, and the history filter takes the long id")
     void reh3Adm01_freeTextIds() throws Exception {
         Seeded project = seeds.project();
         String odd = "AGS#9/x.y:z_1?a=b";
@@ -259,6 +259,11 @@ class PagesTest {
     }
 
     private static String css() throws IOException {
-        return Files.readString(Path.of("src", "main", "resources", "static", "css", "admin.css"));
+        Path dir = Path.of("src", "main", "resources", "static", "css");
+        StringBuilder all = new StringBuilder();
+        for (String name : List.of("tokens.css", "base.css", "layout.css", "components.css", "pages.css", "utilities.css")) {
+            all.append(Files.readString(dir.resolve(name))).append('\n');
+        }
+        return all.toString();
     }
 }

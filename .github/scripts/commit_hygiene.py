@@ -168,13 +168,19 @@ def check_git_range(
     every other finding is reported.
     """
     accepted_by_commit = PUBLISHED_EXCEPTIONS if published_exceptions is None else published_exceptions
-    rev_args = ["rev-list", rev_range]
+    log_args = ["log", "-z", "--format=%H%n%B", rev_range]
     if exclude_ancestors and _commit_exists(exclude_ancestors, cwd=cwd):
-        rev_args.append(f"^{exclude_ancestors}")
-    shas = [line.strip() for line in _git_output(rev_args, cwd=cwd).splitlines() if line.strip()]
+        log_args.append(f"^{exclude_ancestors}")
+    log_args.append("--")
+    raw = _git_output(log_args, cwd=cwd)
     violations: list[tuple[str, list[Finding]]] = []
-    for sha in shas:
-        msg = _git_output(["log", "-1", "--format=%B", sha], cwd=cwd)
+    for record in raw.split("\0"):
+        if not record:
+            continue
+        sha_raw, sep, msg = record.partition("\n")
+        sha = sha_raw.strip()
+        if not sep or not sha:
+            continue
         accepted = accepted_by_commit.get(sha, frozenset())
         findings = [f for f in check_message(msg, strip_comments=False) if (f.category, f.token) not in accepted]
         if findings:
@@ -186,7 +192,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Check public Git commit messages for hygiene compliance.")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--message-file", help="Path to a commit message file (comments ignored).")
-    group.add_argument("--range", help="Git revision range to inspect with git rev-list.")
+    group.add_argument("--range", help="Git revision range to inspect with git log.")
     parser.add_argument(
         "--exclude-ancestors",
         default=None,

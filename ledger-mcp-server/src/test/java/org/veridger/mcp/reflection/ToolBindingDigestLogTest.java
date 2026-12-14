@@ -20,7 +20,7 @@ import org.springframework.ai.mcp.annotation.McpToolParam;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * W7-TB-01: {@code ToolBinding.argumentsDigest} does not swallow the failure of the digest. Arguments that are no JSON have no
+ * {@code ToolBinding.argumentsDigest} does not swallow the failure of the digest. Arguments that are no JSON have no
  * digest (the call goes on, the gate refuses it for the missing digest), and the reason is kept at debug level with the
  * exception as its cause, for whoever looks at why the attestation did not match.
  */
@@ -62,7 +62,7 @@ class ToolBindingDigestLogTest {
     }
 
     @Test
-    @DisplayName("W7-TB-01 arguments that are no JSON: the call goes on and exactly one debug event names the tool and carries the IllegalArgumentException as its cause")
+    @DisplayName("arguments that are no JSON: the call goes on and exactly one debug event names the tool and carries the IllegalArgumentException as its cause")
     void aFailedDigestIsLoggedAtDebug() {
         Object answer = binding().call(Map.of("_hostAttestation", "ala3.x", "extra", Double.NaN));
 
@@ -75,7 +75,7 @@ class ToolBindingDigestLogTest {
     }
 
     @Test
-    @DisplayName("W7-TB-01 arguments that are JSON, and a call without attestation: no event")
+    @DisplayName("arguments that are JSON, and a call without attestation: no event")
     void nothingIsLoggedWhenThereIsNothingToSay() {
         binding().call(Map.of("_hostAttestation", "ala3.x", "extra", Map.of("key", "value")));
         binding().call(Map.of("extra", Double.NaN));

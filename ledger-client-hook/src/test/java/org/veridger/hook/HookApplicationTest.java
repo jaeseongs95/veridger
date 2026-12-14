@@ -65,7 +65,7 @@ class HookApplicationTest {
     }
 
     @Test
-    @DisplayName("R4-F2 Main bootstrap preserves DefaultApplicationArguments LSP, SpringApplication.exit, and zero internal bean-name surgery")
+    @DisplayName("Main bootstrap preserves DefaultApplicationArguments LSP, SpringApplication.exit, and zero internal bean-name surgery")
     void mainBootstrapFollowsStandardSpringContract() throws Exception {
         ApplicationArguments parsed = new DefaultApplicationArguments("--debug", "claude");
         assertThat(parsed.containsOption("debug")).isTrue();

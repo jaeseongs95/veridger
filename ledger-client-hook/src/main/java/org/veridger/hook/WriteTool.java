@@ -8,15 +8,16 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
- * The twenty tools of the server that carry the host attestation (the external contract): fifteen ledger tools
- * named {@code ledger_<operation>} and the five snake_case attachment tools named {@code artifact_<operation>}. Read
- * tools ({@code ledger_get}, {@code ledger_history}, {@code ledger_search}, {@code ledger_issues}, ...) are
- * deliberately absent.
+ * The forty-eight tools of the server that carry the host attestation (the external contract): twenty-two ledger write/signed
+ * tools, five snake_case attachment tools named {@code artifact_<operation>}, and twenty-one ledger read tools. Only
+ * {@code artifact_download_chunk} (authorized by the short-lived {@code downloadTicket} issued by {@code artifact_read})
+ * is deliberately absent.
  *
- * <p>The fourteen mutating ledger write tools carry the {@code operationKey} of the call in the claim. {@code ledger_whoami}
- * and the five attachment tools do not: their claim's operation key is empty (the begin is made idempotent by its own
- * {@code operationKey}, which the digest of the arguments covers, and chunk and finish are bound to the upload by
- * {@code uploadId} / {@code attachmentId}, taking no {@code operationKey}).
+ * <p>The twenty mutating ledger write tools carry the {@code operationKey} of the call in the claim. {@code ledger_whoami},
+ * {@code ledger_rule_drafts}, the five attachment tools, and the twenty-one read tools do not: their claim's operation
+ * key is empty (the begin is made idempotent by its own {@code operationKey}, which the digest of the arguments covers,
+ * chunk and finish are bound to the upload by {@code uploadId} / {@code attachmentId}, and read tools take no
+ * {@code operationKey}).
  */
 public enum WriteTool {
     ISSUE_SAVE("ledger_issue_save", true),
@@ -34,11 +35,39 @@ public enum WriteTool {
     REVIEW_CORRECT("ledger_review_correct", true),
     WHOAMI("ledger_whoami", false),
     ADR_SAVE("ledger_adr_save", true),
+    TEST_SYNC("ledger_test_sync", true),
+    TEST_RESULTS("ledger_test_results", true),
+    RULE_PROPOSE("ledger_rule_propose", true),
+    RULES_ACK("ledger_rules_ack", true),
+    RULE_DRAFTS("ledger_rule_drafts", false),
+    RULE_DECIDE("ledger_rule_decide", true),
+    RULES_PUBLISH("ledger_rules_publish", true),
     ARTIFACT_BEGIN("artifact_begin", false),
     ARTIFACT_CHUNK("artifact_chunk", false),
     ARTIFACT_FINISH("artifact_finish", false),
     ARTIFACT_STATUS("artifact_status", false),
-    ARTIFACT_READ("artifact_read", false);
+    ARTIFACT_READ("artifact_read", false),
+    GET("ledger_get", false),
+    ISSUE("ledger_issue", false),
+    SPEC("ledger_spec", false),
+    TASK("ledger_task", false),
+    CRITERION("ledger_criterion", false),
+    HISTORY("ledger_history", false),
+    SEARCH("ledger_search", false),
+    ISSUES("ledger_issues", false),
+    SPECS("ledger_specs", false),
+    TASKS("ledger_tasks", false),
+    CRITERIA("ledger_criteria", false),
+    ATTENTION("ledger_attention", false),
+    STATS("ledger_stats", false),
+    PROJECTS("ledger_projects", false),
+    CODES("ledger_codes", false),
+    ADR("ledger_adr", false),
+    ADRS("ledger_adrs", false),
+    VERIFICATIONS("ledger_verifications", false),
+    VERIFICATION("ledger_verification", false),
+    TESTS("ledger_tests", false),
+    RULES("ledger_rules", false);
 
     private final String canonicalName;
     private final boolean carriesOperationKey;

@@ -62,7 +62,7 @@ class VerificationToolsTest {
                 .containsExactly(null, new RecordVerificationCommand.TargetInput("task", "WEB-T-0001"));
         assertThat(VerificationItem.inputs(null)).isNull();
         assertThat(VerificationItem.inputs(Arrays.asList(null, new VerificationItem("the layout", "printed", "fits",
-                "fits", "PASS")))).containsExactly(null,
+                "fits", "PASS", null)))).containsExactly(null,
                         new RecordVerificationCommand.ItemInput("the layout", "printed", "fits", "fits", "PASS"));
     }
 

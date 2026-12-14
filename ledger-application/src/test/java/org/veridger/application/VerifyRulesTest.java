@@ -41,7 +41,7 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CriterionId;
 
 /**
- * VRF-002 .. VRF-050, VRF-052, F6, D-0023: verified items (issue, spec, task, criterion) refuse edits, deliverables,
+ * VRF-002 .. VRF-050, VRF-052, F6: verified items (issue, spec, task, criterion) refuse edits, deliverables,
  * cases, and merges until reopened by a reviewer, and independent verification blocks every contributor/amender/owner.
  */
 @LedgerServiceTest
@@ -260,7 +260,7 @@ class VerifyRulesTest {
 
     @Test
     @DisplayName("VRF-052: spec and task deliverable amenders and owners cannot self-verify")
-    void d0029_specAndTaskDeliverableAmendersCannotVerify(Scenario s) {
+    void specAndTaskDeliverableAmendersCannotVerify(Scenario s) {
         String owner = s.actorWith("spec", "task", "verify");
         String recorder = s.actorWith("deliverable", "verify");
         String amender = s.actorWith("deliverable", "verify");
@@ -460,7 +460,7 @@ class VerifyRulesTest {
     }
 
     @Test
-    @DisplayName("REM-004 (D-0023 / BLOCKING-L1): a VERIFIED issue refuses incoming MERGED targets and record_case until a reviewer reopens it")
+    @DisplayName("REM-004: a VERIFIED issue refuses incoming MERGED targets and record_case until a reviewer reopens it")
     void rem004_verifiedIssueRefusesMergeTargetAndRecordCase(Scenario s) {
         SaveResult target = s.resolvedIssue("verified-target");
         String reviewer = s.actorWith("verify");
@@ -551,7 +551,7 @@ class VerifyRulesTest {
     }
 
     @Test
-    @DisplayName("R2-BLOCKING-1: HistoryOp.EDIT authors on issue/spec/task and OPEN->RESOLVED transition authors on issue cannot self-verify")
+    @DisplayName("HistoryOp.EDIT authors on issue/spec/task and OPEN->RESOLVED transition authors on issue cannot self-verify")
     void r2Blocking1_editAuthorsAndIssueResolveReporterCannotSelfVerify(Scenario s) {
         String issueEditor = s.actorWith("issue", "verify");
         String issueResolver = s.actorWith("issue", "verify");
@@ -560,7 +560,7 @@ class VerifyRulesTest {
         String recorder = s.actorWith("deliverable", "issue", "spec", "task");
         String independent = s.actorWith("verify");
 
-        SaveResult issue = s.newIssue("r2-b1-issue");
+        SaveResult issue = s.newIssue("verify-issue");
         s.bean(SaveService.class).save(issueEditor, s.edit("issue", issue.id(), 1, Map.of("title", "edited issue")));
         s.bean(RecordDeliverableService.class).recordDeliverable(recorder,
                 s.withEvidence(recorder, deliverable("issue", issue.id(), Scenario.ref('a'), null, null, false)));
@@ -574,7 +574,7 @@ class VerifyRulesTest {
                 TransitionCode.SAME_SESSION);
         assertThat(review(s, independent, "issue", issue.id(), resolvedVersion, "VERIFIED").to()).isEqualTo("VERIFIED");
 
-        SaveResult spec = s.newSpec("r2-b1-spec");
+        SaveResult spec = s.newSpec("verify-spec");
         s.bean(SaveService.class).save(specEditor,
                 s.edit("spec", spec.id(), 1, Map.of("acceptance_criteria", "tampered criteria")));
         s.bean(TransitionService.class).transition(recorder,
@@ -582,7 +582,7 @@ class VerifyRulesTest {
         Expect.failure(() -> review(s, specEditor, "spec", spec.id(), 3, "VERIFIED"), TransitionCode.SAME_SESSION);
         assertThat(review(s, independent, "spec", spec.id(), 3, "VERIFIED").to()).isEqualTo("VERIFIED");
 
-        SaveResult task = s.newTask("r2-b1-task");
+        SaveResult task = s.newTask("verify-task");
         s.bean(SaveService.class).save(taskEditor,
                 s.edit("task", task.id(), 1, Map.of("success_condition", "tampered condition")));
         s.bean(TransitionService.class).transition(recorder,
@@ -592,15 +592,15 @@ class VerifyRulesTest {
     }
 
     @Test
-    @DisplayName("R3-F2: merging an issue into a target in another project requires issue grant on the target project")
-    void r3F2_mergeAuthorizesTargetProjectUnderLock(Scenario s) {
+    @DisplayName("merging an issue into a target in another project requires issue grant on the target project")
+    void mergeAuthorizesTargetProjectUnderLock(Scenario s) {
         String p2 = s.otherProject();
         String p2Author = s.actorWith("issue");
         s.grant(p2Author, p2, "issue");
         String p1Only = s.actorWith("issue");
 
-        SaveResult source = s.newIssue("r3-f2-src");
-        var p2Fields = s.issueFields("r3-f2-target");
+        SaveResult source = s.newIssue("merge-src");
+        var p2Fields = s.issueFields("merge-target");
         p2Fields.put("project_id", p2);
         SaveResult target = s.bean(SaveService.class).save(p2Author, s.create("issue", null, p2Fields));
 
@@ -616,8 +616,8 @@ class VerifyRulesTest {
     }
 
     @Test
-    @DisplayName("R3-F3: spec parent must stay in the same project, be acyclic, and block orphaning project moves")
-    void r3F3_specParentSameProjectAcyclicAndProjectMoveGuard(Scenario s) {
+    @DisplayName("spec parent must stay in the same project, be acyclic, and block orphaning project moves")
+    void specParentSameProjectAcyclicAndProjectMoveGuard(Scenario s) {
         String p2 = s.otherProject();
         String actor = s.actorWith("spec");
         s.grant(actor, p2, "spec");

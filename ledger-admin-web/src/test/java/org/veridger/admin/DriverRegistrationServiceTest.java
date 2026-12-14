@@ -36,7 +36,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.setup.DriverRegistrationService;
-import org.veridger.admin.support.TestDirectoryLinks;
+import org.veridger.testing.DirectoryLinks;
 import org.veridger.admin.support.TestDriverJar;
 import org.veridger.application.admin.DriverAuditService;
 import org.veridger.application.admin.OwnerAuditWriter;
@@ -328,7 +328,7 @@ class DriverRegistrationServiceTest {
         Path outsideDir = realDirectory(directory, "outside");
         Path outside = driverJarIn(outsideDir, "postgresql.jar");
         Path linkedSubdir = drivers.resolve("linked-outside");
-        TestDirectoryLinks.create(linkedSubdir, outsideDir);
+        DirectoryLinks.createDirectoryLink(linkedSubdir, outsideDir);
         try {
             Path escapedThroughDirLink = linkedSubdir.resolve("postgresql.jar");
             withService(file, drivers, TestDriverJar.url(), service -> assertRefused(

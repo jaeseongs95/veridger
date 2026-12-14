@@ -5,17 +5,17 @@
 ## Concepts
 
 - **Author identity is signed by the host hook, not claimed by the model.** Every MCP request authenticates over HTTP with the
-  configured `Bearer` token `ledger.mcp.token`, and every write call and `ledger_whoami` carries the reserved key `_hostAttestation`,
+  configured `Bearer` token `ledger.mcp.token`, and every read, write, attachment (except ticket-authorized `artifact_download_chunk`), and `ledger_whoami` call carries the reserved key `_hostAttestation`,
   a token that the client host hook signs with the host key of its PC and that models must omit. The token names the author
   `<vendor>:<session-id>` and is bound to the tool, the `operationKey` and the arguments of the call. For example, the author is `claude:1f2e3d4c`
   or `codex:9a8b7c6d`; the owner of the ledger is `user:owner`. A tool has no `author_id` argument. The server accepts a signature
   only from a host key that the owner registered with `host-key-register`; a plain `<vendor>:<session-id>` is refused (`ATTESTATION_UNSIGNED`).
   A remote client that cannot run the hook connects through OAuth instead, when the operator turns it on: the owner approves the
   connection in the admin web and names its author `oauth:<name>`, the access token proves that author on every request, and the
-  client sends no `_hostAttestation`. Its writes are bound to that author and its grants like any other session; a host attestation
+  client sends no `_hostAttestation`. Its reads and writes are bound to that author and its grants like any other session; a host attestation
   cannot name an `oauth:` author. See [remote MCP clients](remote-mcp-clients.md).
-- **Writes need a live grant.** The owner grants an author a scope on a project with `ledger-cli grant` (or on the grants page of
-  the admin web). Creation and editing are separate scopes, for example `issue_create` and `issue_update`. Specifications, tasks,
+- **Reads and writes need a live grant.** The owner grants an author a scope on a project with `ledger-cli grant` (or on the grants page of
+  the admin web). Reading a project and its records requires the `read` scope on that project; only `ledger_whoami` is callable without a project grant, and write or review scopes do not grant read access on their own. Broad read queries omit unauthorized projects, direct lookups hide unauthorized IDs as `NOT_FOUND` or `not_found`, and cross-project links to unauthorized projects are omitted. Creation and editing are separate scopes, for example `issue_create` and `issue_update`. Specifications, tasks,
   release criteria, deliverables and milestones have corresponding scopes. Author-side state changes and relationships require
   the owning record's update scope. Independent review requires `verify`. Moves, links and issue merges across projects require
   the matching grant on both projects. A milestone belongs to one project: moving a specification or task to another project
@@ -50,6 +50,7 @@
   to another project. Proposing needs `adr_create`; deciding, superseding, linking and correcting a row of their history need
   `adr_update`, and the owner may also decide in the admin console. A record is not a verification record: one says what was decided,
   the other how work was checked. See [architecture decision records](mcp.md#architecture-decision-records).
+- **Project work rules are immutable revisions.** Project-local, shared, and all-project rule sets share the code namespace with project codes; publishing creates an immutable numbered revision (`rules_rev`) with canonical SHA-256 digests (`rules_sha256`), delivered through `ledger_rules`. Each project sets `rules_enforce` to `NONE`, `ACK` (author writes require `ledger_rules_ack` on the current revision, else `RULES_NOT_ACKNOWLEDGED`), or `CHECK` (coupled to `verification_required`, additionally requiring passing verification check items for applicable `BEFORE_COMPLETE` rules or `rules_waived_reason`, else `RULES_UNCHECKED`). Because enforcement reads the project rule head locklessly under MVCC `READ COMMITTED`, concurrent writes racing a publish on the same project can commit against the prior revision, while publishes on disjoint projects do not block each other. Agents with `rule_propose` submit proposals only; a session granted `rule_publish` can review proposals and publish only the project's own rule set through `ledger_reviewer`, with session-level `SAME_SESSION` self-approval checks (two separate sessions of one person are not blocked, owner-authored or owner-edited drafts can be published by a delegated session, owner-only overrides remain owner-only, and revoking `rule_publish` keeps prior immutable revisions). See [work rules](mcp.md#work-rules).
 - **History is append-only.** Every write adds a history row: when, author, channel, operation, state change and reason. The
   application has no path that updates or deletes a history row, and the grant template of the database module (`migrate` applies it to
   the application account) gives that account no `UPDATE` or `DELETE` on it. A mistake is marked with a `CORRECT` row. An operation

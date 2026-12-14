@@ -24,7 +24,7 @@ import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.InstallerSandbox;
 
 /**
- * I0134-11 and I0134-12: the installers of the client hook ({@code deploy/install-hook.sh} on Linux and macOS,
+ * the installers of the client hook ({@code deploy/install-hook.sh} on Linux and macOS,
  * {@code deploy/install-hook.cmd} on Windows) put the {@code ledger-cli} command on the PC, because the files of an attachment travel
  * with {@code ledger-cli attachments-upload} and {@code attachments-download} and a client PC had no such command. The jars are fakes
  * ({@link FakeHookJar}, {@link FakeCliJar}) run by the real Java of the tests, in a home folder and a command folder of the test: the
@@ -54,14 +54,13 @@ class InstallHookCliCommandTest {
     }
 
     private static void requirePosix(Path tmp) {
-        Assumptions.assumeTrue(tmp.getFileSystem().supportedFileAttributeViews().contains("posix"), "needs a POSIX host");
+        Assumptions.assumeTrue(org.veridger.testing.HostShells.hasPosixShell(), "needs a POSIX shell");
         Assumptions.assumeTrue(runs(List.of("sh", "-c", "command -v python3 >/dev/null 2>&1 && command -v base64 >/dev/null 2>&1")),
                 "needs a POSIX sh with python3 and base64");
     }
 
     private static void requireWindows(Path tmp) {
-        var views = tmp.getFileSystem().supportedFileAttributeViews();
-        Assumptions.assumeTrue(views.contains("acl") && !views.contains("posix"), "needs Windows cmd.exe and PowerShell");
+        Assumptions.assumeTrue(org.veridger.testing.HostShells.hasCmdAndPowerShell(), "needs Windows cmd.exe and PowerShell");
     }
 
     /** A directory of release files of your own: the fake hook jars and, when asked, the fake jar of the command. */
@@ -106,8 +105,8 @@ class InstallHookCliCommandTest {
     }
 
     @Test
-    @DisplayName("I0134-11: install-hook.sh puts ledger-cli.jar in the folder of its version and a ledger-cli command in the command folder (from a path with a space, an apostrophe and a dollar sign) that runs the jar with the Java of the installation and passes every argument on; an update writes it again, a file of another origin is kept as .backup, and a directory of your own jars without ledger-cli.jar installs no command")
-    void i0134_11_installShWritesTheCommand(@TempDir Path tmp) throws Exception {
+    @DisplayName("install-hook.sh puts ledger-cli.jar in the folder of its version and a ledger-cli command in the command folder (from a path with a space, an apostrophe and a dollar sign) that runs the jar with the Java of the installation and passes every argument on; an update writes it again, a file of another origin is kept as .backup, and a directory of your own jars without ledger-cli.jar installs no command")
+    void installShWritesTheCommand(@TempDir Path tmp) throws Exception {
         requirePosix(tmp);
         Path base = Files.createDirectories(tmp.resolve("o'dd $dir (2)"));
         Path bin = base.resolve("bin");
@@ -147,8 +146,8 @@ class InstallHookCliCommandTest {
     }
 
     @Test
-    @DisplayName("I0134-11: without --cli-bin the command goes to .local/bin of the home folder, and a command folder that is not on the PATH is a warning that names it, not a failure")
-    void i0134_11_theDefaultCommandFolder(@TempDir Path tmp) throws Exception {
+    @DisplayName("without --cli-bin the command goes to .local/bin of the home folder, and a command folder that is not on the PATH is a warning that names it, not a failure")
+    void theDefaultCommandFolder(@TempDir Path tmp) throws Exception {
         requirePosix(tmp);
         Path base = Files.createDirectories(tmp.resolve("base"));
         Path jars = jars(tmp, "jars", true);
@@ -197,8 +196,8 @@ class InstallHookCliCommandTest {
     }
 
     @Test
-    @DisplayName("I0134-12: install-hook.cmd puts ledger-cli.jar in Programs\\veridger-cli of its version and a ledger-cli.cmd in the command folder (by default Microsoft\\WindowsApps of the user, so no PATH is edited) that runs the jar with the Java of the installation, passes every argument on and the exit code back; an update writes it again, a file of another origin is kept as .backup, and a directory of your own jars without ledger-cli.jar installs no command")
-    void i0134_12_installCmdWritesTheCommand(@TempDir Path tmp) throws Exception {
+    @DisplayName("install-hook.cmd puts ledger-cli.jar in Programs\\veridger-cli of its version and a ledger-cli.cmd in the command folder (by default Microsoft\\WindowsApps of the user, so no PATH is edited) that runs the jar with the Java of the installation, passes every argument on and the exit code back; an update writes it again, a file of another origin is kept as .backup, and a directory of your own jars without ledger-cli.jar installs no command")
+    void installCmdWritesTheCommand(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path home = Files.createDirectories(tmp.resolve("home dir"));
         Path local = Files.createDirectories(tmp.resolve("local app"));

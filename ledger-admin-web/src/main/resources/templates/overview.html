@@ -228,31 +228,34 @@
         Showing the first 25 items.
       </p>
       <div class="table-wrap results-table" role="region" tabindex="0" th:attr="aria-label=#{overview.attention}">
-        <table class="attention-table">
+        <table class="attention-table adaptive-table" role="table">
           <caption class="sr-only" th:text="#{overview.attention}">Needs attention</caption>
-          <thead>
-            <tr>
-              <th scope="col" th:text="#{col.kind}">Kind</th>
-              <th scope="col" th:text="#{col.entity}">Entity</th>
-              <th scope="col" th:text="#{col.id}">ID</th>
-              <th scope="col" th:text="#{col.title}">Title</th>
-              <th scope="col" th:text="#{common.owner}">Owner</th>
-              <th scope="col" th:text="#{col.updated}">Updated</th>
-              <th th:if="${overview.project() == null}" scope="col" th:text="#{col.project}">Project</th>
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader" class="col-p1" th:text="#{col.kind}">Kind</th>
+              <th scope="col" role="columnheader" class="col-p2" th:text="#{col.entity}">Entity</th>
+              <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
+              <th scope="col" role="columnheader" class="col-p1" th:text="#{col.title}">Title</th>
+              <th scope="col" role="columnheader" class="col-p2" th:text="#{common.owner}">Owner</th>
+              <th scope="col" role="columnheader" class="col-p3" th:text="#{col.updated}">Updated</th>
+              <th th:if="${overview.project() == null}" scope="col" role="columnheader" class="col-p3" th:text="#{col.project}">Project</th>
             </tr>
           </thead>
-          <tbody>
-            <tr th:each="item : ${console.attentionItems()}">
-              <td th:text="#{'attention.' + ${item.kind()}}">kind</td>
-              <td class="cell-nowrap"><span class="badge" th:text="${@labels.entity(item.entity())}">Issue</span></td>
-              <td class="cell-id"><a th:with="page=${@links.itemPage(item.entity())}" th:href="@{${page}(id=${item.id()})}" th:text="${item.id()}">ID</a></td>
-              <td class="cell-title"><th:block th:replace="~{fragments :: textPreview(${item.title()}, 96)}"></th:block></td>
-              <td class="cell-owner" th:text="${item.owner() != null} ? ${@sessionNames.label(item.owner())} : #{common.noneValue}">owner</td>
-              <td class="cell-time">
-                <th:block th:if="${item.updatedAt() != null}"><time th:replace="~{fragments :: time(${item.updatedAt()})}">t</time></th:block>
-                <span th:if="${item.updatedAt() == null}" class="muted" th:text="#{common.noneValue}">—</span>
+          <tbody role="rowgroup">
+            <tr th:each="item : ${console.attentionItems()}" role="row">
+              <td class="col-p1" role="cell"><span class="cell-label" th:text="#{col.kind}">Kind</span><span th:text="#{'attention.' + ${item.kind()}}">kind</span></td>
+              <td class="cell-nowrap col-p2" role="cell"><span class="cell-label" th:text="#{col.entity}">Entity</span><span class="badge" th:text="${@labels.entity(item.entity())}">Issue</span></td>
+              <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><a th:with="page=${@links.itemPage(item.entity())}" th:href="@{${page}(id=${item.id()})}" th:text="${item.id()}">ID</a></td>
+              <td class="cell-title col-p1" role="cell"><span class="cell-label" th:text="#{col.title}">Title</span><th:block th:replace="~{fragments :: textPreview(${item.title()}, 96)}"></th:block></td>
+              <td class="cell-owner col-p2" role="cell"><span class="cell-label" th:text="#{common.owner}">Owner</span><span th:text="${item.owner() != null} ? ${@sessionNames.label(item.owner())} : #{common.noneValue}">owner</span></td>
+              <td class="cell-time col-p3" role="cell">
+                <span class="cell-label" th:text="#{col.updated}">Updated</span>
+                <span>
+                  <th:block th:if="${item.updatedAt() != null}"><time th:replace="~{fragments :: time(${item.updatedAt()})}">t</time></th:block>
+                  <span th:if="${item.updatedAt() == null}" class="muted" th:text="#{common.noneValue}">—</span>
+                </span>
               </td>
-              <td th:if="${overview.project() == null}" th:text="${projectNames.getOrDefault(item.projectId(), item.projectId())}">p1</td>
+              <td th:if="${overview.project() == null}" class="col-p3" role="cell"><span class="cell-label" th:text="#{col.project}">Project</span><span th:text="${projectNames.getOrDefault(item.projectId(), item.projectId())}">p1</span></td>
             </tr>
           </tbody>
         </table>

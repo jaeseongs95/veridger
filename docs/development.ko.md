@@ -76,11 +76,12 @@ README의 관리자 화면 이미지(`docs/screenshots/*.png`)는 Gradle 태스�
 그다음 가상의 데모 프로젝트 "Harbor Response Drill"을 제품의 서비스로 기록합니다. 소유자가 프로젝트, 분류, 권한, 마일스톤 두 개를 추가하고,
 훅과 같은 방식으로 호출에 서명하는 에이전트 세션 두 개가 이슈, 명세, 작업, 출시 기준, 검증 기록, 산출물, 결정 기록을 씁니다. 상태 규칙, 권한,
 독립 검토 규칙은 평소와 같이 적용됩니다. 이어서 헤드리스 Chrome 또는 Edge(스크립트 시험이 쓰는 브라우저)가 이번 실행에서 만든 관리자 토큰으로
-로그인 화면에서 로그인한 뒤 `project-overview.png`, `issue-detail.png`, `release-criteria.png`를 저장합니다. 이미지는 너비 1440픽셀, 높이는
+로그인 화면에서 로그인한 뒤 `project-overview.png`, `issue-detail.png`, `release-criteria.png`(너비 1440픽셀)와
+`project-overview-mobile.png`, `issue-detail-mobile.png`(너비 390픽셀, 모바일 터치 에뮬레이션)를 저장합니다. 이미지는 높이가
 화면 전체이며, 밝은 색 구성, 영어, UTC로 찍습니다. 실행하는 동안 응용 프로그램의 시계가 멈춰 있으므로 같은 기계에서 다시 실행하면 같은 이미지가
 나옵니다. 글꼴은 운영체제의 글꼴을 쓰므로 다른 기계에서는 글자 모양이 조금 다를 수 있습니다.
 
-태스크는 세 파일을 덮어씁니다. `check`에는 들어 있지 않고, `check`는 컴파일만 합니다. 데모 데이터는 `DemoLedger.java`, 찍는 화면은
+태스크는 다섯 파일을 덮어씁니다. `check`에는 들어 있지 않고, `check`는 컴파일만 합니다. 데모 데이터는 `DemoLedger.java`, 찍는 화면은
 `ReadmeScreenshots.java`에 있으며 둘 다 `ledger-admin-web/src/screenshots` 아래에 있습니다. 커밋하기 전에 모든 이미지를 직접 열어 보고,
 토큰, 경로, 전자우편 주소, 실명이 보이지 않는지 확인합니다. `README.md`와 `README.ko.md`의 각 이미지 대체 텍스트와 설명은 `ledger-cli`의 문서 시험
 (`MilestoneTermsDocsTest`)이 확인합니다.
@@ -88,7 +89,8 @@ README의 관리자 화면 이미지(`docs/screenshots/*.png`)는 Gradle 태스�
 ## 구성
 
 - `ledger-domain`, `ledger-attestation`, `ledger-files`, `ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`,
-  `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-hook`, `ledger-migrate-1x`: 위의 모듈이며 각각 `src/main`과 `src/test`를 가집니다. `ledger-system-test`와 `ledger-arch-checks`는 `src/test`만 가집니다.
+  `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-hook`, `ledger-migrate-1x`, `ledger-test-adapter`: 위의 모듈이며 각각 `src/main`과 `src/test`를 가집니다. `ledger-system-test`와 `ledger-arch-checks`는 `src/test`만 가집니다.
+- `adapters/`: Gradle(`adapters/gradle`), Maven(`adapters/maven`), Jest·Vitest(`adapters/js`), pytest(`adapters/pytest`)용 파일 전용 테스트 클라이언트 어댑터 래퍼와 플러그인입니다.
 - `clients/claude`, `clients/codex`, `clients/antigravity`: 클라이언트별 플러그인의 매니페스트와 README이며, 빌드가 훅의 두 jar와 함께
   `ledger-client-hook/build/client-plugins`에 모읍니다.
 - `docs/`: 가이드, 릴리스 노트 형식, 릴리스 노트.
@@ -102,11 +104,11 @@ README의 관리자 화면 이미지(`docs/screenshots/*.png`)는 Gradle 태스�
 GitHub Environment `release`(배포 브랜치는 `main`)의 비밀 `RELEASE_SIGNING_SSH_KEY`로만 존재합니다. 설치기, 호스트 업데이터, 관리 웹의 업데이트 확인은 각자 내장한 공개키로
 `SHA256SUMS`의 서명을 검증합니다(설치 안내의 릴리스 검증 참조).
 
-`release/**`에서 `main`으로 가는 릴리스 후보 풀 리퀘스트는 `.github/workflows/repository-checks.yml` 한 번의 실행으로 검증합니다
+`release/**` 또는 `hotfix/**`에서 `main`으로 가는 릴리스·핫픽스 풀 리퀘스트는 `.github/workflows/repository-checks.yml` 한 번의 실행으로 검증합니다
 (`.github/workflows/release-candidate-verification.yml`은 PR 전에 필요할 때 수동 `workflow_dispatch`로만 실행하며 `push` 중복 실행을 하지 않습니다). 이 워크플로는
 저장소의 Ubuntu·Windows 검사를 실행하고, 커밋을 SonarQube로 분석해 Quality Gate를 기다린 다음, 처리가 끝난 분석을
 `.github/scripts/sonar_quality_criteria.py`로 저장소의 품질 기준과 대조합니다. 기준은 전체·신규 코드 커버리지 각 95.0% 이상,
-전체·신규 중복 줄 각 1.0% 미만, 그리고 전체 코드와 신규 코드 모두에서 미해결 보안·신뢰성·유지관리성 이슈 0건, 그리고 검토 대기(`TO_REVIEW`) 보안 핫스팟 0건입니다. 이 지표는 서버가
+전체·신규 중복 줄 각 1.0% 미만, 그리고 전체 코드와 신규 코드 모두에서 미해결 보안·신뢰성·유지관리성 이슈 0건, 검토 대기(`TO_REVIEW`) 보안 핫스팟 0건, 분석 경고 `0`건입니다. 이 지표는 서버가
 숨기지 않은 것만 세므로, 서버에서 숨긴 것이 있어도 실패합니다. 손으로 수용(accepted)이나 오탐(false positive)으로 처리한 이슈,
 검토 완료로 표시한 보안 핫스팟, 프로젝트에 저장되었거나 상속된 분석 범위·이슈 제외 설정(`sonar.exclusions`,
 `sonar.inclusions`, 시험·전역·커버리지·중복 제외, `sonar.issue.ignore.*`, `sonar.issue.enforce.multicriteria`)이 그것입니다.
@@ -119,8 +121,8 @@ GitHub Environment `release`(배포 브랜치는 `main`)의 비밀 `RELEASE_SIGN
 `sonar.token-file`이 가리키는 파일을 `--token-file`로 주면 그 파일에서 읽으며, 출력하지 않습니다. Gradle 속성과
 마찬가지로 파일의 첫 줄에서 토큰을 읽습니다.
 
-워크플로의 Gradle 의존성 캐시는 두 경우에만 저장합니다. 모든 브랜치와 풀 리퀘스트의 실행이 복원하는 `main`의 모든 실행(푸시 또는
-수동 실행)과, 그 브랜치의 이후 실행이 복원하는 `release/**` 브랜치의 푸시입니다. 풀 리퀘스트를 포함한 그 밖의 실행은 읽기만 합니다. 릴리스를 병합하면
+워크플로의 Gradle 의존성 캐시는 모든 브랜치와 풀 리퀘스트의 실행이 복원하는 `main`의 실행(푸시 또는 수동 실행)에서만 저장합니다.
+풀 리퀘스트를 포함한 그 밖의 실행은 읽기만 합니다. 릴리스를 병합하면
 `.github/workflows/main-checks.yml`이 `main`에서 저장소 검사를 실행하므로, 모든 실행이 복원하는 캐시가 최신 릴리스의 의존성을
 담습니다.
 

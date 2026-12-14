@@ -16,7 +16,7 @@ import org.veridger.mcp.tool.BatchOp;
 import org.veridger.mcp.tool.SaveFields;
 
 /**
- * I-0132: what the tools hand the application is made by the wire types, not by a branch of the tool (ARC-021): the
+ * what the tools hand the application is made by the wire types, not by a branch of the tool (ARC-021): the
  * operations of {@code ledger_batch} and the files of {@code artifact_begin}.
  */
 class ToolInputsTest {
@@ -27,7 +27,7 @@ class ToolInputsTest {
     }
 
     @Test
-    @DisplayName("I0132-10: the operations of a batch are each converted with the default reason where they have none, the reason "
+    @DisplayName("the operations of a batch are each converted with the default reason where they have none, the reason "
             + "they have is kept, a missing entry and a missing fields object stay missing, an empty list is empty")
     void batchInputs() {
         SaveFields fields = titled("t");
@@ -49,7 +49,7 @@ class ToolInputsTest {
     }
 
     @Test
-    @DisplayName("I0132-11: the files of artifact_begin are each converted, a missing list and a missing entry stay missing, "
+    @DisplayName("the files of artifact_begin are each converted, a missing list and a missing entry stay missing, "
             + "an empty list is empty, the operation key and the purpose are passed as given")
     void beginCommand() {
         BeginFileInput file = new BeginFileInput("a.txt", "text/plain", 5L, "ab".repeat(32));

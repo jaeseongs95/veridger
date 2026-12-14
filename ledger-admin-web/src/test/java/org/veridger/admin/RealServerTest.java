@@ -211,7 +211,7 @@ class RealServerTest {
 
     static Stream<String> hostilePaths() {
         return Stream.of("/..%2f..%2fetc/x", "//etc/x", "/.%2e/x", "/css/..%2f..%2fapplication.yml", "/css/%2e%2e/x",
-                "/css/admin.css%00");
+                "/css/base.css%00");
     }
 
     @ParameterizedTest

@@ -8,12 +8,15 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
@@ -65,7 +68,7 @@ class DocsTest {
      * verification records); a published note is never rewritten.
      */
     private static final Set<String> READ_TOOLS_AFTER_2_0_0 = Set.of("ledger_adr", "ledger_adrs", "ledger_verifications",
-            "ledger_verification");
+            "ledger_verification", "ledger_tests", "ledger_rules");
     private static final List<String> NOTE_TERMS = List.of("pgla2",
             "execute_sql_reader", "search_objects_reader", "rows[0].result",
             "notifications/tools/list_changed", "key-register", "import-1x", "migrate", "secret-set",
@@ -360,7 +363,7 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("PCS-023 (replaces REH4-DOC-01) the README option table shows --mcp-host and --admin-host as one host name each, no comma list")
+    @DisplayName("PCS-023 (replaces) the README option table shows --mcp-host and --admin-host as one host name each, no comma list")
     void readmeShowsOneHostNameForEachService(Language language) {
         assertThat(language.guide().codeSpans()).anyMatch(span -> "--mcp-host=<host>".equals(span))
                 .anyMatch(span -> "--admin-host=<host>".equals(span))
@@ -478,7 +481,7 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("W7-DOC-01 the License section of the README and each part of the 2.0.0 note say that the admin web links to the source code through ledger.source.url, which a modified version points at its own source")
+    @DisplayName("the License section of the README and each part of the 2.0.0 note say that the admin web links to the source code through ledger.source.url, which a modified version points at its own source")
     void licenseNamesTheSourceLink(Language language) {
         String heading = language == Language.EN ? "License" : "라이선스";
 
@@ -593,7 +596,7 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("REH2-DOC-01 (changed by M1X) the guide of the README and each part of the 2.0.0 note say that the import runs once on the schema that migrate and setup made (the state after the installer), and that the rollback copies the kept unit back (the backup stays); none says the schema is freshly migrated")
+    @DisplayName("(changed by M1X) the guide of the README and each part of the 2.0.0 note say that the import runs once on the schema that migrate and setup made (the state after the installer), and that the rollback copies the kept unit back (the backup stays); none says the schema is freshly migrated")
     void theGuideSaysWhatTheImportAndTheRollbackLeave(Language language) {
         boolean english = language == Language.EN;
 
@@ -606,7 +609,7 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("REH3-DOC-01 (changed by M1X) the guide of the README and each part of the 2.0.0 note say that the ids of 1.x are kept (1 to 120 characters, any case), that ids that differ only in case are refused, that an empty text of 1.x reads as an empty string, and which columns are longer (code 200, ci_ref 2000)")
+    @DisplayName("(changed by M1X) the guide of the README and each part of the 2.0.0 note say that the ids of 1.x are kept (1 to 120 characters, any case), that ids that differ only in case are refused, that an empty text of 1.x reads as an empty string, and which columns are longer (code 200, ci_ref 2000)")
     void theGuideSaysWhatHappensToIdsAndTexts(Language language) {
         boolean english = language == Language.EN;
 
@@ -625,7 +628,7 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("W7-SEC-01 (changed by M1X and PSEC, LGN-015) the guide of each README says that the admin token of 1.x is not imported, whatever the 1.x installation is (import-secrets-1x keeps the one of the installer)")
+    @DisplayName("(changed by M1X and PSEC, LGN-015) the guide of each README says that the admin token of 1.x is not imported, whatever the 1.x installation is (import-secrets-1x keeps the one of the installer)")
     void theAdminTokenOfOneXIsNotImported(Language language) {
         assertThat(upgradeGuide(language)).contains("`PGLEDGER_ADMIN_TOKEN`").contains("`ledger.admin.token`")
                 .contains(language == Language.EN ? "is not imported" : "가져오지 않습니다");
@@ -651,7 +654,7 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("W7-INS-03 both READMEs list --java=<path> among the options of install.sh and say that the Java runtime is at a path every account can execute, not under /home; so does each part of the 2.0.0 note")
+    @DisplayName("both READMEs list --java=<path> among the options of install.sh and say that the Java runtime is at a path every account can execute, not under /home; so does each part of the 2.0.0 note")
     void javaRuntimeIsAtAPathEveryAccountCanExecute(Language language) {
         String installation = language.guide().part(language == Language.EN ? "Installation" : "설치").text();
 
@@ -1052,8 +1055,8 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("R9-D0095-F the README of each language says that the line of --stdin is UTF-8 and how Windows PowerShell 5.1 pipes text ($OutputEncoding: ASCII unless changed; UTF-8 without a byte order mark)")
-    void r9d0095_theReadmeSaysHowAStdinSecretIsEncoded(Language language) {
+    @DisplayName("the README of each language says that the line of --stdin is UTF-8 and how Windows PowerShell 5.1 pipes text ($OutputEncoding: ASCII unless changed; UTF-8 without a byte order mark)")
+    void theReadmeSaysHowAStdinSecretIsEncoded(Language language) {
         String readme = language.guide().text();
 
         assertThat(readme).contains("$OutputEncoding", "UTF8Encoding]::new($false)", "INVALID_ENCODING");
@@ -1061,8 +1064,8 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("R9-D0089 the README of each language names the settings directory of each host as the default of ledger.secrets.home (/etc/<name> on Linux, C:/ProgramData/<name>/etc on Windows)")
-    void r9d0089_theReadmeNamesTheDefaultOfEachHost(Language language) {
+    @DisplayName("the README of each language names the settings directory of each host as the default of ledger.secrets.home (/etc/<name> on Linux, C:/ProgramData/<name>/etc on Windows)")
+    void theReadmeNamesTheDefaultOfEachHost(Language language) {
         String readme = language.guide().text();
 
         assertThat(readme).contains("`/etc/veridger`", "`C:/ProgramData/veridger/etc`");
@@ -1071,8 +1074,8 @@ class DocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("R9-D0090 the README of each language says that the programs set their own JVM to UTC, so a command needs no -Duser.timezone")
-    void r9d0090_theReadmeSaysTheProgramsPinUtc(Language language) {
+    @DisplayName("the README of each language says that the programs set their own JVM to UTC, so a command needs no -Duser.timezone")
+    void theReadmeSaysTheProgramsPinUtc(Language language) {
         String readme = language.guide().text();
 
         assertThat(readme).contains("-Duser.timezone=UTC");
@@ -1086,11 +1089,11 @@ class DocsTest {
 
         // the supported release line is the one of the coming major version (docs/compatibility.md, support)
         assertThat(en).contains("[한국어](SECURITY.ko.md)")
-                .contains("`15.0.x`").contains("docs/compatibility.md")
+                .contains("`16.0.x`").contains("docs/compatibility.md")
                 .containsIgnoringCase("do not report security vulnerabilities through public GitHub issues")
                 .contains("https://github.com/jaeseongs95/veridger/security/advisories/new");
         assertThat(ko).contains("[English](SECURITY.md)")
-                .contains("`15.0.x`").contains("docs/compatibility.ko.md")
+                .contains("`16.0.x`").contains("docs/compatibility.ko.md")
                 .contains("공개 GitHub Issue")
                 .contains("https://github.com/jaeseongs95/veridger/security/advisories/new");
 
@@ -1127,5 +1130,66 @@ class DocsTest {
         String licenseHeadingKo = Language.KO.readme().part("라이선스").text();
         assertThat(licenseHeadingEn).contains("](CONTRIBUTING.md)").contains("](ADDITIONAL-TERMS.md#commercial-licensing)");
         assertThat(licenseHeadingKo).contains("](CONTRIBUTING.ko.md)").contains("](ADDITIONAL-TERMS.ko.md#상용-라이선스)");
+    }
+
+    @Test
+    @DisplayName("Every internal Markdown #anchor link across root docs and docs/**/*.md resolves to a GitHub-slugified heading in its target file")
+    void internalMarkdownAnchorsResolve() {
+        List<Path> markdownFiles = new ArrayList<>();
+        for (String rootDoc : List.of("README.md", "README.ko.md", "SECURITY.md", "SECURITY.ko.md",
+                "CONTRIBUTING.md", "CONTRIBUTING.ko.md", "ADDITIONAL-TERMS.md", "ADDITIONAL-TERMS.ko.md")) {
+            if (Repository.exists(rootDoc)) {
+                markdownFiles.add(Repository.resolve(rootDoc).toAbsolutePath().normalize());
+            }
+        }
+        for (Path doc : Repository.files("docs", ".md")) {
+            markdownFiles.add(doc.toAbsolutePath().normalize());
+        }
+        assertThat(markdownFiles).hasSizeGreaterThan(60);
+
+        Map<Path, Set<String>> slugsByFile = new HashMap<>();
+        List<String> broken = new ArrayList<>();
+        Path repoRoot = Repository.resolve("").toAbsolutePath().normalize();
+
+        for (Path source : markdownFiles) {
+            Markdown md = Markdown.of(Repository.read(source));
+            for (String link : md.linksOutsideCodeSpans()) {
+                if (link.startsWith("http://") || link.startsWith("https://") || link.startsWith("mailto:")) {
+                    continue;
+                }
+                int hash = link.indexOf('#');
+                if (hash < 0) {
+                    continue;
+                }
+                String targetPart = link.substring(0, hash);
+                String rawFragment = link.substring(hash + 1);
+                String fragment = URLDecoder.decode(rawFragment.replace("+", "%2B"), StandardCharsets.UTF_8)
+                        .toLowerCase(Locale.ROOT);
+                Path target = targetPart.isEmpty()
+                        ? source
+                        : source.resolveSibling(targetPart).toAbsolutePath().normalize();
+                if (!java.nio.file.Files.isRegularFile(target)) {
+                    broken.add(repoRoot.relativize(source) + ": missing anchor target for " + link);
+                    continue;
+                }
+                Set<String> slugs = slugsByFile.computeIfAbsent(target,
+                        p -> Markdown.of(Repository.read(p)).headingSlugs());
+                if (!slugs.contains(fragment)) {
+                    broken.add(repoRoot.relativize(source) + ": broken anchor " + link);
+                }
+            }
+        }
+        assertThat(broken).as("broken internal Markdown #anchor links").isEmpty();
+
+        // Negative control verifying Korean/English slugification and duplicate heading suffixes.
+        Markdown sample = Markdown.of("""
+                # Upgrading & Breaking Changes
+                #### Windows 설치기의 알려진 한계
+                ### Security
+                ### Security
+                """);
+        assertThat(sample.headingSlugs())
+                .contains("upgrading--breaking-changes", "windows-설치기의-알려진-한계", "security", "security-1")
+                .doesNotContain("windows-설치기의-알려진-제한");
     }
 }

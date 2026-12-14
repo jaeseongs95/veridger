@@ -25,7 +25,7 @@ import org.veridger.domain.error.TrustCode;
 import org.veridger.testing.TestOwners;
 
 /**
- * R9-D0056: a replay of a write that was answered returns the stored response when only the world has changed (its
+ * a replay of a write that was answered returns the stored response when only the world has changed (its
  * state, its version), and is refused when the author lost the grant that the answered call needed. The scope a
  * transition needs depends on the state (a verification needs {@code verify} and the reviewer channel); the scope of a
  * replay is the one of the call that was answered, not the one of the state the entity has now.
@@ -55,7 +55,7 @@ class ReplayAfterChangeTest {
     }
 
     @Test
-    @DisplayName("R9-D0056-a: the author channel replays the stored answer of a transition although the task has entered VERIFIED")
+    @DisplayName("-a: the author channel replays the stored answer of a transition although the task has entered VERIFIED")
     void replayOnTheAuthorChannelAfterTheTaskWasVerified(Scenario s) {
         Verified v = startedThenVerified(s, Scenario.AUTHOR, false);
         long rows = historyRows(s, v.taskId());
@@ -64,7 +64,7 @@ class ReplayAfterChangeTest {
     }
 
     @Test
-    @DisplayName("R9-D0056-b: an author with the task scope only replays the stored answer on the reviewer channel after the task was verified")
+    @DisplayName("-b: an author with the task scope only replays the stored answer on the reviewer channel after the task was verified")
     void replayWithoutTheVerifyScopeAfterTheTaskWasVerified(Scenario s) {
         String actor = s.actorWith("task");
         Verified v = startedThenVerified(s, actor, true);
@@ -74,7 +74,7 @@ class ReplayAfterChangeTest {
     }
 
     @Test
-    @DisplayName("R9-D0056-c: a replay is refused when the grant of the answered call was revoked, and the scope it names is the one of the answered call")
+    @DisplayName("-c: a replay is refused when the grant of the answered call was revoked, and the scope it names is the one of the answered call")
     void replayIsRefusedWhenTheAnsweredGrantWasRevoked(Scenario s) {
         String actor = s.actorWith("task");
         Verified v = startedThenVerified(s, actor, true);
@@ -86,7 +86,7 @@ class ReplayAfterChangeTest {
     }
 
     @Test
-    @DisplayName("R9-D0056-d: a replay of a batch answers every operation from its receipt after the task was verified")
+    @DisplayName("-d: a replay of a batch answers every operation from its receipt after the task was verified")
     void replayOfABatchAfterTheTaskWasVerified(Scenario s) {
         SaveResult task = s.newTask("t");
         String batchKey = Scenario.uuid();

@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.cli.project;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import org.veridger.cli.ErrorCode;
+import org.veridger.cli.UsageException;
+import org.veridger.domain.model.ProjectAttrInput;
+
+/**
+ * The values of project attributes on the command line: {@code <name>=<value>[,<value>...]}. The first value of an attribute
+ * that keeps one main value is its main value; {@code <name>=} with nothing after it clears the attribute, so its default is in
+ * effect again. The ledger checks the names and the values; a text without {@code =} is refused here.
+ */
+final class AttributeArguments {
+
+    private AttributeArguments() {
+    }
+
+    static List<ProjectAttrInput> parse(List<String> texts) {
+        List<ProjectAttrInput> inputs = new ArrayList<>();
+        if (texts == null) {
+            return inputs;
+        }
+        for (String text : texts) {
+            int at = text == null ? -1 : text.indexOf('=');
+            if (at <= 0) {
+                throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
+            }
+            String name = text.substring(0, at).strip();
+            List<String> values = Arrays.stream(text.substring(at + 1).split(",")).map(String::strip)
+                    .filter(value -> !value.isEmpty()).toList();
+            inputs.add(new ProjectAttrInput(name, values, null));
+        }
+        return inputs;
+    }
+}

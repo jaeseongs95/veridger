@@ -122,7 +122,13 @@ class UpdateFeatureTest {
                         currentVersion, updateDir.resolve(".schema-updates")));
     }
 
+    private static final RestClient SHARED_REST_CLIENT = buildTestRestClient();
+
     private static RestClient testRestClient() {
+        return SHARED_REST_CLIENT;
+    }
+
+    private static RestClient buildTestRestClient() {
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
                 java.net.http.HttpClient.newBuilder()
                         .version(java.net.http.HttpClient.Version.HTTP_1_1)
@@ -312,7 +318,7 @@ class UpdateFeatureTest {
     }
 
     @Test
-    @DisplayName("UPD-SIG-01 (D-0026): a release without the signature, with a signature that is missing, forged, of another key, "
+    @DisplayName("UPD-SIG-01: a release without the signature, with a signature that is missing, forged, of another key, "
             + "of other contents or of the test key under the pinned release key stages nothing, and no jar is downloaded")
     void upd07_unsignedOrForgedReleaseStagesNothing(@TempDir Path tempDir) throws Exception {
         String sums = "# veridger-release v4.1.1\n" + sha256Hex("cli".getBytes(StandardCharsets.UTF_8)) + "  ledger-cli.jar\n"

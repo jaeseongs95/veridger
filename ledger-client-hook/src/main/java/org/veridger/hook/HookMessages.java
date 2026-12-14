@@ -13,7 +13,7 @@ import org.springframework.context.NoSuchMessageException;
  *
  * <p>It exists because the context makes a {@code DelegatingMessageSource} when no {@code messageSource} bean is
  * defined, and that class (through {@code MessageSourceSupport}) enumerates every locale of the JDK when it is first
- * used. That costs about 0.8 s of processor time on a cold JVM, more than a quarter of one start of the hook (D-0096);
+ * used. That costs about 0.8 s of processor time on a cold JVM, more than a quarter of one start of the hook;
  * this class has no such state.
  */
 final class HookMessages implements MessageSource {

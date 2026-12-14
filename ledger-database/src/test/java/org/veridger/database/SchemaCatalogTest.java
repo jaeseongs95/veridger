@@ -51,9 +51,16 @@ class SchemaCatalogTest {
             "upload_staging", "upload_quota_gate", "attachment", "attachment_file", "attachment_storage", "attachment_location",
             "milestone", "milestone_item",
             "admin_session_policy", "admin_session_family", "admin_session_token",
-            "oauth_signing_key", "oauth_client", "oauth_auth_code", "oauth_token_family", "oauth_refresh_token",
+            "oauth_signing_key", "oauth_client", "oauth_auth_code", "oauth_token_family", "oauth_refresh_token", "oauth_token_policy",
+            "oauth_setting", "oauth_key_request", "oauth_pending_consent",
             "verification", "verification_target", "verification_item", "verification_evidence", "verification_retraction",
-            "verification_waiver", "criterion_version_link");
+            "verification_waiver", "criterion_version_link", "project_attr_def", "project_attr",
+            "test_case", "test_plan_rev", "test_plan_decision", "test_plan_head", "test_plan_member", "test_plan_diff", "test_case_alias", "test_selector", "test_scope_member", "test_run", "test_run_shard", "test_result", "test_case_state", "test_ms_summary", "test_case_waiver", "test_ingest", "test_ingest_file", "test_completion_waiver",
+            "test_ci_token", "test_oidc_trust", "test_oidc_jti", "test_ci_exchange",
+            "work_rule_lock", "code_namespace", "work_rule_set", "work_rule_set_project", "work_rule",
+            "work_rule_ver", "work_rule_ver_phase", "work_rule_rev", "work_rule_rev_item",
+            "project_rules_head", "project_rules_rev", "project_rules_rev_set", "work_rule_proposal",
+            "work_rule_draft", "work_rule_ack", "work_rule_waiver", "issue_rule_link");
 
     /** The timestamp columns of the schema, exactly as the catalogue lists them (SCH-018). */
     static final Set<String> TIMESTAMP_COLUMNS = Set.of("issue.created_at", "issue.updated_at", "spec.created_at",
@@ -65,6 +72,7 @@ class SchemaCatalogTest {
             "session_token.issued_at", "session_token.expires_at", "session_token.revoked_at",
             "session_token.last_used_at", "host_key.registered_at", "host_key.revoked_at", "owner_audit.occurred_at", "history.occurred_at",
             "request_receipt.created_at", "schema_history.applied_at", "owner_passkey.registered_at",
+            "project_attr_def.created_at", "project_attr.created_at",
             "owner_passkey_counter.updated_at", "owner_passkey_revocation.revoked_at", "owner_passkey_code.issued_at",
             "owner_passkey_code.expires_at", "owner_passkey_code.used_at", "upload_staging.expires_at",
             "upload_staging.created_at", "upload_staging.updated_at", "attachment.created_at",
@@ -78,9 +86,19 @@ class SchemaCatalogTest {
             "oauth_auth_code.issued_at", "oauth_auth_code.handoff_expires_at", "oauth_auth_code.handed_off_at",
             "oauth_auth_code.expires_at", "oauth_auth_code.consumed_at",
             "oauth_token_family.created_at", "oauth_token_family.refreshed_at", "oauth_token_family.expires_at",
-            "oauth_token_family.revoked_at", "oauth_refresh_token.issued_at", "oauth_refresh_token.rotated_at",
+            "oauth_token_family.revoked_at", "oauth_refresh_token.issued_at", "oauth_refresh_token.rotated_at", "oauth_token_policy.updated_at",
+            "oauth_setting.updated_at", "oauth_key_request.requested_at", "oauth_key_request.fulfilled_at",
+            "oauth_pending_consent.created_at", "oauth_pending_consent.expires_at", "oauth_pending_consent.consumed_at",
             "verification.performed_at", "verification.recorded_at", "verification_retraction.retracted_at",
-            "verification_waiver.waived_at", "criterion_version_link.restored_at");
+            "verification_waiver.waived_at", "criterion_version_link.restored_at",
+            "test_case.created_at", "test_plan_rev.created_at", "test_plan_decision.decided_at", "test_selector.created_at", "test_run.created_at", "test_run.published_at", "test_run_shard.created_at", "test_case_state.result_at", "test_case_waiver.requested_at", "test_case_waiver.decided_at", "test_ingest.created_at", "test_ingest.purge_after", "test_ingest_file.created_at", "test_completion_waiver.waived_at",
+            "test_ci_token.created_at", "test_ci_token.expires_at", "test_ci_token.last_used_at", "test_ci_token.revoked_at",
+            "test_oidc_trust.created_at", "test_oidc_trust.updated_at",
+            "test_oidc_jti.expires_at", "test_oidc_jti.created_at",
+            "test_ci_exchange.created_at", "test_ci_exchange.expires_at", "test_ci_exchange.revoked_at",
+            "work_rule_ver.created_at", "work_rule_rev.published_at", "project_rules_rev.created_at",
+            "work_rule_proposal.proposed_at", "work_rule_proposal.decided_at", "work_rule_ack.acked_at",
+            "work_rule_waiver.waived_at");
 
     private LedgerTestContext ctx;
     private JdbcClient jdbc;
@@ -342,7 +360,10 @@ class SchemaCatalogTest {
         assertThat(jdbc.sql("SELECT COUNT(*) FROM common_code WHERE code_group = 'ISSUE_CATEGORY'")
                 .query(Integer.class).single()).isZero();
         assertThat(jdbc.sql("SELECT DISTINCT code_group FROM common_code").query(String.class).list())
-                .containsExactlyInAnyOrder("ISSUE_SEVERITY", "DELIVERABLE_KIND", "RELATION_KIND");
+                .containsExactlyInAnyOrder("ISSUE_SEVERITY", "DELIVERABLE_KIND", "RELATION_KIND", "PROJECT_KIND",
+                        "WORK_RULE_KIND", "RULES_ENFORCEMENT");
+        assertThat(jdbc.sql("SELECT code FROM common_code WHERE code_group = 'PROJECT_KIND' AND atrb01 = 'Y'")
+                .query(String.class).list()).containsExactly("software");
     }
 
     /** SCH-035: V4 adds the direction to every code; only caused_by and blocks of the seed are GIVEN. */
@@ -567,7 +588,7 @@ class SchemaCatalogTest {
     }
 
     @Test
-    void r4F1_specParentCompositeFkRefusesCrossProjectParent() {
+    void specParentCompositeFkRefusesCrossProjectParent() {
         Seed seed = new Seed(ctx);
         Project p1 = seed.project();
         Project p2 = seed.project();

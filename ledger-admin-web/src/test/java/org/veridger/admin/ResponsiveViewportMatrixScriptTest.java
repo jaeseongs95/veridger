@@ -1,0 +1,980 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.admin;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.MessageDigest;
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilters;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.web.util.UriComponentsBuilder;
+import org.veridger.admin.support.AdminTestInfrastructure;
+import org.veridger.admin.support.AdminTestSettings;
+import org.veridger.admin.support.DevToolsBrowser;
+import org.veridger.admin.support.Seeds;
+import org.veridger.admin.support.Seeds.Seeded;
+import org.veridger.application.admin.GrantService;
+import org.veridger.application.admin.GrantService.GrantCommand;
+import org.veridger.application.admin.ProjectAttributeService;
+import org.veridger.application.admin.ProjectAttributeService.DefinitionCommand;
+import org.veridger.application.ci.CiTokenService;
+import org.veridger.application.ci.CiTokenService.IssueCommand;
+import org.veridger.application.ci.OidcTrustService;
+import org.veridger.application.ci.OidcTrustService.SavePolicyCommand;
+import org.veridger.application.oauth.OAuthAdminService;
+import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
+import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
+import org.veridger.application.workrule.WorkRuleDraftService;
+import org.veridger.application.workrule.WorkRuleModels.DraftInput;
+import org.veridger.application.workrule.WorkRuleModels.RuleSetView;
+import org.veridger.application.workrule.WorkRuleModels.RulesSnapshot;
+import org.veridger.application.workrule.WorkRulePublishService;
+import org.veridger.application.workrule.WorkRuleReadService;
+import org.veridger.application.workrule.WorkRuleSetService;
+import org.veridger.application.write.AdrSaveCommand;
+import org.veridger.application.write.AdrService;
+import org.veridger.application.write.LinkCommand;
+import org.veridger.application.write.LinkService;
+import org.veridger.application.write.RecordDeliverableCommand;
+import org.veridger.application.write.RecordDeliverableService;
+import org.veridger.application.write.RecordVerificationCommand;
+import org.veridger.application.write.RecordVerificationCommand.ItemInput;
+import org.veridger.application.write.RecordVerificationCommand.TargetInput;
+import org.veridger.application.write.RecordVerificationService;
+import org.veridger.application.write.RuleProposeCommand;
+import org.veridger.application.write.RulesAckCommand;
+import org.veridger.application.write.TestResultsCommand;
+import org.veridger.application.write.TestResultsCommand.ResultInput;
+import org.veridger.application.write.TestSyncCommand;
+import org.veridger.application.write.TestSyncCommand.CaseInput;
+import org.veridger.application.write.TestSyncService;
+import org.veridger.application.write.WorkRuleWriteService;
+import org.veridger.application.write.WriteResult.TestSyncResult;
+import org.veridger.domain.model.OidcClaimRule;
+import org.veridger.domain.model.ProjectAttrInput;
+import org.veridger.domain.rule.OidcClaimMatch;
+import org.veridger.domain.rule.OidcTrustState;
+import org.veridger.domain.workrule.WorkRuleDraftAction;
+import org.veridger.testing.TestOwners;
+import org.veridger.testing.database.TestDatabaseScanFilter;
+import org.veridger.testing.database.TestDriverRegistration;
+import org.veridger.testing.database.TestSchemaInitializer;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * Automated real-browser verification across all nine responsive viewports (Compact 360/390/412, Medium 768/820,
+ * Expanded 1024, Large 1280/1440, XL 1920) and every admin screen: horizontal overflow, non-matrix table scroll,
+ * coarse-pointer 44px touch targets, 16px form inputs, first-fold detail visibility, drawer/bottom-nav transitions,
+ * full-screen compact dialogs, top-layer toasts, dirty-close & IME guards, 200% text zoom, focus non-obscuration,
+ * and dark-theme first paint.
+ */
+@ContextConfiguration(initializers = {TestSchemaInitializer.class, TestDriverRegistration.class})
+@SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY,
+            AdminTestSettings.INSECURE_COOKIE, AdminTestSettings.NO_GLOBAL_CAP, AdminTestSettings.QUIET_BANNER,
+            AdminTestSettings.QUIET_LOG, AdminTestSettings.NO_JMX, "ledger.admin.sign-in=token",
+            "ledger.admin.oauth.enabled=true", "ledger.admin.update.enabled=false"})
+@TypeExcludeFilters(TestDatabaseScanFilter.class)
+@Import({AdminTestInfrastructure.class, Seeds.class})
+class ResponsiveViewportMatrixScriptTest {
+
+    private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";
+    private static final String CALLBACK_URI = "http://127.0.0.1:54321/oauth/callback";
+
+    private record Viewport(String name, int width, int height, boolean mobile) {
+    }
+
+    private static final List<Viewport> VIEWPORTS = List.of(
+            new Viewport("360x780", 360, 780, true),
+            new Viewport("390x844", 390, 844, true),
+            new Viewport("412x915", 412, 915, true),
+            new Viewport("768x1024", 768, 1024, false),
+            new Viewport("820x1180", 820, 1180, false),
+            new Viewport("1024x768", 1024, 768, false),
+            new Viewport("1280x800", 1280, 800, false),
+            new Viewport("1440x900", 1440, 900, false),
+            new Viewport("1920x1080", 1920, 1080, false));
+
+    private static final String AUDIT_SCRIPT = """
+            ((mobile, isDetail, isOverview) => {
+              const problems = [];
+              const vw = window.innerWidth;
+              const vh = window.innerHeight;
+              const docOverflow = document.documentElement.scrollWidth - vw;
+              if (docOverflow > 1) {
+                let culprit = "";
+                let maxRight = vw;
+                for (const el of document.querySelectorAll("body *")) {
+                  const style = getComputedStyle(el);
+                  if (style.display === "none" || style.visibility === "hidden") continue;
+                  const r = el.getBoundingClientRect();
+                  if (r.width === 0 || r.height === 0) continue;
+                  if (r.right > maxRight + 1) {
+                    maxRight = r.right;
+                    culprit = el.tagName.toLowerCase() + (el.id ? "#" + el.id : "")
+                        + (el.className && typeof el.className === "string"
+                            ? "." + el.className.trim().split(/\\s+/).join(".") : "");
+                  }
+                }
+                problems.push("doc-overflow: scrollWidth=" + document.documentElement.scrollWidth
+                    + " > innerWidth=" + vw + (culprit ? " culprit=" + culprit + " right=" + Math.round(maxRight) : ""));
+              }
+
+              // Non-matrix .table-wrap must never scroll horizontally and must use adaptive-table (or session-table)
+              for (const wrap of document.querySelectorAll(".table-wrap:not(.table-wrap--matrix)")) {
+                const style = getComputedStyle(wrap);
+                if (style.display === "none" || style.visibility === "hidden") continue;
+                const tbl = wrap.querySelector(":scope > table");
+                if (tbl && !tbl.classList.contains("adaptive-table") && !tbl.classList.contains("session-table")) {
+                  problems.push("non-adaptive-table: " + (tbl.className || "(no class)"));
+                }
+                if (wrap.clientWidth > 0 && wrap.scrollWidth > wrap.clientWidth + 1) {
+                  const cols = [...wrap.querySelectorAll("thead th")]
+                    .filter((th) => getComputedStyle(th).display !== "none")
+                    .map((th) => th.textContent.trim() + "=" + Math.round(th.getBoundingClientRect().width));
+                  problems.push("table-wrap-scroll: scrollWidth=" + wrap.scrollWidth + " > clientWidth=" + wrap.clientWidth
+                      + " cols=[" + cols.join(", ") + "]");
+                }
+              }
+
+              // All visible text/select/textarea controls must have computed font-size >= 16px
+              for (const field of document.querySelectorAll("input, select, textarea")) {
+                if (field.type === "hidden" || field.type === "checkbox" || field.type === "radio") continue;
+                const style = getComputedStyle(field);
+                if (style.display === "none" || style.visibility === "hidden") continue;
+                const rect = field.getBoundingClientRect();
+                if (rect.width === 0 || rect.height === 0) continue;
+                const fs = parseFloat(style.fontSize);
+                if (fs < 15.9) {
+                  problems.push("input-font-small: " + field.tagName + "#" + (field.id || field.name) + " fontSize=" + fs);
+                }
+              }
+
+              // Coarse pointer touch targets >= 44px
+              if (mobile) {
+                if (!window.matchMedia("(pointer: coarse)").matches) {
+                  problems.push("coarse-emulation-inactive");
+                }
+                const controls = document.querySelectorAll(
+                    "button, .btn, summary, .nav-list a, .bottom-nav-item, .filter-chip, .rollup-chip, "
+                    + "input:not([type=hidden]):not([type=checkbox]):not([type=radio]), select, textarea");
+                for (const el of controls) {
+                  if (el.closest(".sr-only, [hidden], dialog:not([open]), .sidebar[data-open='false']")) continue;
+                  const closedDetails = el.closest("details:not([open])");
+                  if (closedDetails && !(el.tagName === "SUMMARY" && el.parentElement === closedDetails)) continue;
+                  const style = getComputedStyle(el);
+                  if (style.display === "none" || style.visibility === "hidden") continue;
+                  const rect = el.getBoundingClientRect();
+                  if (rect.width === 0 || rect.height === 0) continue;
+                  if (rect.height < 43.5 || rect.width < 43.5) {
+                    const desc = el.tagName.toLowerCase() + (el.id ? "#" + el.id : "")
+                        + (el.className && typeof el.className === "string"
+                            ? "." + el.className.trim().split(/\\s+/).slice(0, 2).join(".") : "");
+                    problems.push("touch-target-small: " + desc + " " + Math.round(rect.width) + "x" + Math.round(rect.height));
+                  }
+                }
+              }
+
+              // Compact 390x844 checks: first-fold h1, detail status button, adaptive table ARIA + cell labels
+              if (vw === 390 && vh === 844) {
+                const h1 = document.querySelector("main h1");
+                if (h1) {
+                  const r = h1.getBoundingClientRect();
+                  if (r.bottom > vh) {
+                    problems.push("h1-below-fold: bottom=" + Math.round(r.bottom));
+                  }
+                }
+                if (isDetail) {
+                  const badge = document.querySelector(".page-header .badge");
+                  const statusBtn = document.getElementById("status-open-sheet");
+                  if (!badge || badge.getBoundingClientRect().bottom > vh) {
+                    problems.push("detail-badge-below-fold");
+                  }
+                  if (statusBtn && statusBtn.getBoundingClientRect().bottom > vh) {
+                    problems.push("status-btn-below-fold: bottom=" + Math.round(statusBtn.getBoundingClientRect().bottom));
+                  }
+                }
+                for (const tbl of document.querySelectorAll(".table-wrap:not(.table-wrap--matrix) > table.adaptive-table")) {
+                  if (tbl.getAttribute("role") !== "table") {
+                    problems.push("adaptive-table-missing-role");
+                  }
+                  const firstRow = tbl.querySelector("tbody tr");
+                  if (firstRow && firstRow.getAttribute("role") !== "row") {
+                    problems.push("adaptive-row-missing-role");
+                  }
+                  if (firstRow) {
+                    for (const td of firstRow.querySelectorAll("td")) {
+                      const tdStyle = getComputedStyle(td);
+                      if (tdStyle.display === "none") continue;
+                      if (td.getAttribute("role") !== "cell") {
+                        problems.push("adaptive-cell-missing-role");
+                        break;
+                      }
+                      const lbl = td.querySelector(".cell-label");
+                      if (lbl && getComputedStyle(lbl).display === "none") {
+                        problems.push("adaptive-cell-label-hidden");
+                        break;
+                      }
+                    }
+                  }
+                }
+              }
+
+              // Overview must have no nested vertical scroll regions
+              if (isOverview) {
+                for (const sel of [".version-readiness-grid", ".rollup-grid"]) {
+                  const el = document.querySelector(sel);
+                  if (el) {
+                    const oy = getComputedStyle(el).overflowY;
+                    if (oy === "auto" || oy === "scroll") {
+                      problems.push("nested-scroll: " + sel + " overflowY=" + oy);
+                    }
+                  }
+                }
+              }
+
+              if (problems.length > 0) {
+                const main = document.querySelector("main");
+                problems.push("diag: innerW=" + vw + " bodyW=" + Math.round(document.body.getBoundingClientRect().width)
+                    + " bodyPadL=" + getComputedStyle(document.body).paddingLeft
+                    + " mainW=" + (main ? Math.round(main.getBoundingClientRect().width) : -1)
+                    + " m75=" + window.matchMedia("(min-width: 75rem)").matches
+                    + " ctrlH=" + getComputedStyle(document.documentElement).getPropertyValue("--control-h").trim());
+              }
+              return problems;
+            })(%s, %s, %s)""";
+
+    @LocalServerPort
+    private int port;
+
+    @Autowired
+    private Seeds seeds;
+
+    @Autowired
+    private AdrService adrs;
+
+    @Autowired
+    private RecordDeliverableService deliverables;
+
+    @Autowired
+    private RecordVerificationService verifications;
+
+    @Autowired
+    private OAuthAdminService oauthAdmin;
+
+    @Autowired
+    private GrantService grants;
+
+    @Autowired
+    private ProjectAttributeService attributes;
+
+    @Autowired
+    private TestSyncService testSync;
+
+    @Autowired
+    private CiTokenService ciTokens;
+
+    @Autowired
+    private OidcTrustService oidcTrusts;
+
+    @Autowired
+    private WorkRuleReadService workRulesRead;
+
+    @Autowired
+    private WorkRuleDraftService workRuleDrafts;
+
+    @Autowired
+    private WorkRulePublishService workRulePublish;
+
+    @Autowired
+    private WorkRuleSetService workRuleSets;
+
+    @Autowired
+    private WorkRuleWriteService workRuleWrites;
+
+    @Autowired
+    private LinkService links;
+
+    @Autowired
+    private JdbcClient jdbc;
+
+    @Autowired
+    private Clock clock;
+
+    @Test
+    @DisplayName("all admin screens pass the nine-viewport responsive, accessibility, zoom, and interaction checks")
+    void allScreensPassNineViewportMatrixAndInteractions(@TempDir Path work) throws Exception {
+        SeededData data = seedAllScreens();
+        String base = "http://127.0.0.1:" + port;
+
+        try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1440, 900)) {
+            // 1. Check /login across all 9 viewports BEFORE signing in
+            List<String> failures = new ArrayList<>();
+            auditPageAcrossViewports(browser, base, "/login", false, false, failures);
+
+            // Sign in as owner
+            browser.setViewport(1440, 900, false);
+            browser.open(base + "/login");
+            browser.submit("""
+                    (() => {
+                      const field = document.getElementById("token");
+                      field.value = %s;
+                      field.form.requestSubmit();
+                      return true;
+                    })()""".formatted(quoted(AdminTestSettings.TOKEN)));
+            assertThat(browser.evaluate("location.pathname").asString()).as("signed in").isNotEqualTo("/login");
+
+            // 2. Audit every authenticated screen across all 9 viewports
+            Map<String, String> screens = new LinkedHashMap<>();
+            screens.put("overview", "/?project=" + data.project().project());
+            screens.put("issues", "/issues?project=" + data.project().project());
+            screens.put("issue-detail", "/issues/" + encode(data.issueId()));
+            screens.put("specs", "/specs?project=" + data.project().project());
+            screens.put("spec-detail", "/specs/detail?id=" + encode(data.specId()));
+            screens.put("tasks", "/tasks?project=" + data.project().project());
+            screens.put("task-detail", "/tasks/detail?id=" + encode(data.taskId()));
+            screens.put("milestones", "/milestones?project=" + data.project().project());
+            screens.put("milestone-workspace", "/milestones/workspace?milestoneId="
+                    + encode(data.milestoneId()) + "&project=" + encode(data.project().project()));
+            screens.put("criteria", "/criteria?project=" + data.project().project());
+            screens.put("criterion-detail", "/criteria/detail?id=" + encode(data.criterionId()));
+            screens.put("deliverables", "/deliverables?project=" + data.project().project());
+            screens.put("deliverable-detail", "/deliverables/" + data.deliverableId());
+            screens.put("verifications", "/verifications?project=" + data.project().project());
+            screens.put("verification-detail", "/verifications/" + encode(data.verificationId()));
+            screens.put("adrs", "/adrs?project=" + data.project().project());
+            screens.put("adr-detail", "/adrs/" + encode(data.adrId()));
+            screens.put("history", "/history?project=" + data.project().project());
+            screens.put("projects", "/projects");
+            screens.put("project-attributes", "/project-attributes?project=" + data.project().project());
+            screens.put("project-ci", "/projects/" + encode(data.project().project()) + "/ci");
+            screens.put("codes", "/codes");
+            screens.put("grants", "/grants");
+            screens.put("grants-detail", "/grants?author=" + encode(Seeds.AUTHOR));
+            screens.put("oauth", "/oauth");
+            screens.put("oauth-keys", "/oauth?tab=keys");
+            screens.put("oauth-ci", "/oauth?tab=ci");
+            screens.put("oauth-audit", "/oauth?tab=audit");
+            screens.put("oauth-consent", data.consentPath());
+            screens.put("tests", "/tests?project=" + data.project().project());
+            screens.put("tests-plans", "/tests/plans?project=" + data.project().project()
+                    + "&milestoneId=" + encode(data.milestoneId()));
+            screens.put("tests-revision", "/tests/revisions/" + encode(data.heldTestRevId()));
+            screens.put("tests-runs", "/tests/runs?project=" + data.project().project());
+            screens.put("project-rules", "/projects/" + encode(data.project().project()) + "/rules?tab=rules");
+            screens.put("project-rules-publish", "/projects/" + encode(data.project().project()) + "/rules?tab=publish");
+            screens.put("project-rules-revisions", "/projects/" + encode(data.project().project()) + "/rules?tab=revisions");
+            screens.put("project-rules-proposals", "/projects/" + encode(data.project().project()) + "/rules?tab=proposals");
+            screens.put("project-rules-acks", "/projects/" + encode(data.project().project()) + "/rules?tab=acknowledgements");
+            screens.put("project-rules-violations", "/projects/" + encode(data.project().project()) + "/rules?tab=violations");
+            screens.put("rule-sets", "/rule-sets");
+            screens.put("rule-set-revisions", "/rule-sets/" + encode(data.sharedRuleSetCode()) + "?tab=revisions");
+            screens.put("attachments", "/attachments");
+            screens.put("driver", "/driver");
+            screens.put("passkeys", "/passkeys");
+            screens.put("sessions", "/sessions");
+            screens.put("updates", "/updates");
+            screens.put("error", "/no-such-admin-page");
+
+            for (Map.Entry<String, String> screen : screens.entrySet()) {
+                boolean isDetail = screen.getKey().endsWith("-detail")
+                        && !"deliverable-detail".equals(screen.getKey())
+                        && !"verification-detail".equals(screen.getKey())
+                        && !"grants-detail".equals(screen.getKey());
+                boolean isOverview = "overview".equals(screen.getKey());
+                auditPageAcrossViewports(browser, base, screen.getValue(), isDetail, isOverview, failures);
+            }
+            assertThat(failures).as("9-viewport matrix layout/touch/input audit").isEmpty();
+
+            // 2b. Verify live DOM invariants on /oauth (Step-Up), /projects (EN attributes), and /codes (impact confirm)
+            verifyLiveDomControlsOnOAuthProjectsAndCodes(browser, base);
+
+            // 3. Drawer boundary (1199px drawer vs 1200px fixed rail) + inert + scroll-lock + focus restore + IME Escape
+            verifyDrawerBoundary(browser, base, data.project().project());
+
+            // 4. Compact bottom tab bar (5 tabs >= 44px, aria-current, hidden when input focused, Menu opens drawer)
+            verifyCompactBottomNav(browser, base, data.project().project());
+
+            // 5. Compact full-screen/bottom-sheet dialog, top-layer toast, dirty-close confirmation, IME guards
+            verifyCompactDialogAndGuards(browser, base, data.issueId());
+
+            // 6. Compact filter sheet + URL preservation + removable active filter chips + IME search Enter guard
+            verifyCompactFilterSheetAndChips(browser, base, data.project().project());
+
+            // 7. 200% text zoom (root font-size 32px) at 1280x800 and 390x844
+            verify200PercentZoom(browser, base, data);
+
+            // 8. WCAG 2.4.11 focus not obscured by sticky topbar or bottom tab bar
+            verifyFocusNotObscured(browser, base, data.issueId());
+
+            // 9. Dark theme first-paint without white flash (localStorage and system prefers-color-scheme)
+            verifyDarkThemeFirstPaint(browser, base, data.project().project());
+
+            // 10. History 10-column table stays free of horizontal scroll at 1280x800 even under wider Linux font metrics
+            verifyHistoryWideFontFitsAt1280(browser, base, data.project().project());
+        }
+    }
+
+    private void verifyHistoryWideFontFitsAt1280(DevToolsBrowser browser, String base, String project) {
+        browser.setViewport(1280, 800, false);
+        browser.open(base + "/history?project=" + project);
+        JsonNode result = browser.evaluate("""
+                (() => {
+                  const root = document.documentElement;
+                  const prev = root.style.getPropertyValue("--font-sans");
+                  root.style.setProperty("--font-sans", '"DejaVu Sans", "Liberation Sans", Verdana, sans-serif');
+                  void document.body.offsetWidth;
+                  const wrap = document.querySelector(".table-wrap");
+                  const cols = [...wrap.querySelectorAll("thead th")]
+                    .filter((th) => getComputedStyle(th).display !== "none")
+                    .map((th) => th.textContent.trim() + "=" + Math.round(th.getBoundingClientRect().width));
+                  const metrics = {
+                    clientWidth: wrap.clientWidth,
+                    scrollWidth: wrap.scrollWidth,
+                    cols
+                  };
+                  if (prev) {
+                    root.style.setProperty("--font-sans", prev);
+                  } else {
+                    root.style.removeProperty("--font-sans");
+                  }
+                  return metrics;
+                })()""");
+        int clientWidth = result.path("clientWidth").asInt();
+        int scrollWidth = result.path("scrollWidth").asInt();
+        assertThat(scrollWidth)
+                .as("/history @ 1280x800 with wide Linux font metrics must not scroll horizontally (cols=%s)",
+                        result.path("cols"))
+                .isLessThanOrEqualTo(clientWidth + 1);
+    }
+
+    private void auditPageAcrossViewports(DevToolsBrowser browser, String base, String path, boolean isDetail,
+            boolean isOverview, List<String> failures) {
+        Viewport first = VIEWPORTS.getFirst();
+        browser.setViewport(first.width(), first.height(), first.mobile());
+        browser.open(base + path);
+        for (Viewport vp : VIEWPORTS) {
+            browser.setViewport(vp.width(), vp.height(), vp.mobile());
+            JsonNode problems = browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), isDetail, isOverview));
+            for (JsonNode problem : problems) {
+                failures.add(path + " @ " + vp.name() + ": " + problem.asString());
+            }
+        }
+    }
+
+    private void verifyDrawerBoundary(DevToolsBrowser browser, String base, String project) {
+        browser.setViewport(1199, 800, false);
+        browser.open(base + "/?project=" + project);
+        JsonNode at1199 = browser.evaluate("""
+                (() => {
+                  const toggle = document.getElementById("sidebar-open");
+                  const sidebar = document.getElementById("sidebar");
+                  const main = document.getElementById("main");
+                  const toggleVisible = getComputedStyle(toggle).display !== "none";
+                  toggle.focus();
+                  toggle.click();
+                  const opened = sidebar.dataset.open === "true";
+                  const mainInert = Boolean(main.inert);
+                  const locked = document.documentElement.classList.contains("has-scroll-lock");
+                  // IME Escape must be ignored
+                  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true }));
+                  const stillOpenAfterIme = sidebar.dataset.open === "true";
+                  // Normal Escape closes and restores focus to toggle
+                  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+                  const closed = sidebar.dataset.open === "false";
+                  const focusRestored = document.activeElement === toggle;
+                  const unlocked = !document.documentElement.classList.contains("has-scroll-lock");
+                  return { toggleVisible, opened, mainInert, locked, stillOpenAfterIme, closed, focusRestored, unlocked };
+                })()""");
+        assertThat(at1199.path("toggleVisible").asBoolean()).as("1199px menu toggle visible").isTrue();
+        assertThat(at1199.path("opened").asBoolean()).as("1199px drawer opens").isTrue();
+        assertThat(at1199.path("mainInert").asBoolean()).as("1199px drawer sets main inert").isTrue();
+        assertThat(at1199.path("locked").asBoolean()).as("1199px drawer locks background scroll").isTrue();
+        assertThat(at1199.path("stillOpenAfterIme").asBoolean()).as("IME Escape ignored").isTrue();
+        assertThat(at1199.path("closed").asBoolean()).as("Escape closes drawer").isTrue();
+        assertThat(at1199.path("focusRestored").asBoolean()).as("focus restored to toggle").isTrue();
+        assertThat(at1199.path("unlocked").asBoolean()).as("scroll lock cleared").isTrue();
+
+        browser.setViewport(1200, 800, false);
+        JsonNode at1200 = browser.evaluate("""
+                (() => {
+                  const toggle = document.getElementById("sidebar-open");
+                  const sidebar = document.getElementById("sidebar");
+                  return {
+                    toggleHidden: getComputedStyle(toggle).display === "none",
+                    sidebarVisible: getComputedStyle(sidebar).visibility === "visible",
+                    sidebarWidth: Math.round(sidebar.getBoundingClientRect().width)
+                  };
+                })()""");
+        assertThat(at1200.path("toggleHidden").asBoolean()).as("1200px menu toggle hidden").isTrue();
+        assertThat(at1200.path("sidebarVisible").asBoolean()).as("1200px fixed sidebar visible").isTrue();
+        assertThat(at1200.path("sidebarWidth").asInt()).as("1200px fixed sidebar width").isEqualTo(248);
+    }
+
+    private void verifyCompactBottomNav(DevToolsBrowser browser, String base, String project) {
+        browser.setViewport(390, 844, true);
+        browser.open(base + "/issues?project=" + project);
+        JsonNode result = browser.evaluate("""
+                (() => {
+                  const nav = document.getElementById("bottom-nav");
+                  const items = [...nav.querySelectorAll(".bottom-nav-item")];
+                  const minH = Math.min(...items.map((el) => el.getBoundingClientRect().height));
+                  const minW = Math.min(...items.map((el) => el.getBoundingClientRect().width));
+                  const issuesTab = nav.querySelector('a[href="/issues"]');
+                  const currentOk = issuesTab && issuesTab.getAttribute("aria-current") === "page";
+                  const search = document.querySelector(".filter-compact-primary input, form.list-filters input[type='search'], form.list-filters input[type='text']");
+                  search.focus();
+                  const hiddenOnInput = getComputedStyle(nav).display === "none";
+                  search.blur();
+                  const shownAfterBlur = getComputedStyle(nav).display !== "none";
+                  document.getElementById("bottom-nav-menu").click();
+                  const drawerOpened = document.getElementById("sidebar").dataset.open === "true";
+                  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+                  return { count: items.length, minH, minW, currentOk, hiddenOnInput, shownAfterBlur, drawerOpened };
+                })()""");
+        assertThat(result.path("count").asInt()).as("5 compact bottom tabs").isEqualTo(5);
+        assertThat(result.path("minH").asDouble()).as("bottom tab height >= 44px").isGreaterThanOrEqualTo(44.0);
+        assertThat(result.path("minW").asDouble()).as("bottom tab width >= 44px").isGreaterThanOrEqualTo(44.0);
+        assertThat(result.path("currentOk").asBoolean()).as("active tab aria-current=page").isTrue();
+        assertThat(result.path("hiddenOnInput").asBoolean()).as("bottom tab bar hides on input focus").isTrue();
+        assertThat(result.path("shownAfterBlur").asBoolean()).as("bottom tab bar reappears on blur").isTrue();
+        assertThat(result.path("drawerOpened").asBoolean()).as("Menu tab opens drawer").isTrue();
+    }
+
+    private void verifyCompactDialogAndGuards(DevToolsBrowser browser, String base, String issueId) {
+        browser.setViewport(390, 844, true);
+        browser.open(base + "/issues/" + encode(issueId));
+        JsonNode result = browser.evaluate("""
+                (() => {
+                  const openBtn = document.getElementById("status-open-sheet");
+                  const dialog = document.getElementById("modal-status-change");
+                  openBtn.click();
+                  const rect = dialog.getBoundingClientRect();
+                  const locked = document.documentElement.classList.contains("has-scroll-lock");
+                  const submit = dialog.querySelector('button[type="submit"]');
+                  const cancel = dialog.querySelector('[data-modal-close]:not(.modal-close)');
+                  const submitRect = submit.getBoundingClientRect();
+                  const cancelRect = cancel.getBoundingClientRect();
+                  const buttonsInView = submitRect.bottom <= window.innerHeight + 1
+                      && cancelRect.bottom <= window.innerHeight + 1
+                      && submitRect.top >= 0 && cancelRect.top >= 0;
+
+                  // Trigger toast while modal is open and check top-layer popover visibility
+                  const toast = document.getElementById("ui-toast");
+                  if (toast && typeof toast.showPopover === "function") {
+                    toast.textContent = "Saved";
+                    if (toast.matches(":popover-open")) {
+                      toast.hidePopover();
+                    }
+                    toast.showPopover();
+                  }
+                  const toastVisible = toast ? toast.matches(":popover-open") : false;
+                  if (toast && typeof toast.hidePopover === "function" && toast.matches(":popover-open")) {
+                    toast.hidePopover();
+                  }
+
+                  // Make form dirty and verify accidental dismiss asks confirmation, while explicit Cancel closes
+                  const reason = dialog.querySelector('textarea[name="reason"]');
+                  reason.value = "Draft status transition reason";
+                  reason.dispatchEvent(new Event("input", { bubbles: true }));
+                  // IME Escape must not close or show dirty prompt
+                  reason.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true }));
+                  const openAfterIme = dialog.open;
+                  // Header close button on dirty form shows inline confirmation
+                  const headerClose = dialog.querySelector(".modal-close");
+                  headerClose.click();
+                  const dirtyBannerVisible = Boolean(dialog.querySelector(".modal-dirty-confirm")) && dialog.open;
+                  // Keep editing dismisses banner and stays open
+                  dialog.querySelector(".modal-dirty-actions button.secondary").click();
+                  const keptOpen = dialog.open && !dialog.querySelector(".modal-dirty-confirm");
+                  // Explicit footer cancel closes immediately
+                  cancel.click();
+                  const closedByCancel = !dialog.open;
+                  const unlocked = !document.documentElement.classList.contains("has-scroll-lock");
+
+                  return {
+                    dialogWidth: Math.round(rect.width),
+                    viewportWidth: window.innerWidth,
+                    locked,
+                    buttonsInView,
+                    toastVisible,
+                    openAfterIme,
+                    dirtyBannerVisible,
+                    keptOpen,
+                    closedByCancel,
+                    unlocked
+                  };
+                })()""");
+        assertThat(result.path("dialogWidth").asInt()).as("compact dialog fills viewport width")
+                .isEqualTo(result.path("viewportWidth").asInt());
+        assertThat(result.path("locked").asBoolean()).as("dialog locks background scroll").isTrue();
+        assertThat(result.path("buttonsInView").asBoolean()).as("dialog submit/cancel inside viewport").isTrue();
+        assertThat(result.path("toastVisible").asBoolean()).as("toast renders in top layer above dialog").isTrue();
+        assertThat(result.path("openAfterIme").asBoolean()).as("IME Escape does not close dialog").isTrue();
+        assertThat(result.path("dirtyBannerVisible").asBoolean()).as("dirty close asks confirmation").isTrue();
+        assertThat(result.path("keptOpen").asBoolean()).as("keep editing preserves dialog").isTrue();
+        assertThat(result.path("closedByCancel").asBoolean()).as("explicit cancel closes dialog").isTrue();
+        assertThat(result.path("unlocked").asBoolean()).as("closing dialog releases scroll lock").isTrue();
+    }
+
+    private void verifyCompactFilterSheetAndChips(DevToolsBrowser browser, String base, String project) {
+        browser.setViewport(390, 844, true);
+        browser.open(base + "/issues?project=" + project + "&status=OPEN");
+        JsonNode result = browser.evaluate("""
+                (() => {
+                  const toggle = document.querySelector(".filter-sheet-trigger");
+                  const chips = [...document.querySelectorAll(".filter-chip")];
+                  const search = document.querySelector(".filter-compact-primary input");
+                  let submitted = false;
+                  const form = document.querySelector("form.list-filters");
+                  form.addEventListener("submit", (e) => { submitted = true; e.preventDefault(); }, { once: true });
+                  const imeEv = new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true });
+                  search.dispatchEvent(imeEv);
+                  return {
+                    hasToggle: Boolean(toggle) && getComputedStyle(toggle).display !== "none",
+                    chipCount: chips.length,
+                    imePreventedSubmit: !submitted && imeEv.defaultPrevented
+                  };
+                })()""");
+        assertThat(result.path("hasToggle").asBoolean()).as("compact filter sheet toggle visible").isTrue();
+        assertThat(result.path("chipCount").asInt()).as("active filter chips rendered").isGreaterThanOrEqualTo(1);
+        assertThat(result.path("imePreventedSubmit").asBoolean()).as("IME Enter prevented search submit").isTrue();
+    }
+
+    private void verify200PercentZoom(DevToolsBrowser browser, String base, SeededData data) {
+        List<String> pages = List.of(
+                "/?project=" + data.project().project(),
+                "/issues?project=" + data.project().project(),
+                "/issues/" + encode(data.issueId()),
+                "/projects",
+                "/grants",
+                "/oauth");
+        List<String> failures = new ArrayList<>();
+        for (String path : pages) {
+            browser.open(base + path);
+            for (Viewport vp : List.of(new Viewport("1280x800@200%", 1280, 800, false),
+                    new Viewport("390x844@200%", 390, 844, true))) {
+                browser.setViewport(vp.width(), vp.height(), vp.mobile());
+                browser.evaluate("document.documentElement.style.fontSize = '32px'");
+                browser.settle();
+                int overflow = browser.evaluate("document.documentElement.scrollWidth - window.innerWidth").asInt();
+                if (overflow > 1) {
+                    failures.add(path + " @ " + vp.name() + ": overflow=" + overflow + "px");
+                }
+            }
+            browser.evaluate("document.documentElement.style.fontSize = ''");
+            // Also verify 1280px at 200% browser zoom (640x400 CSS viewport reflow)
+            browser.setViewport(640, 400, false);
+            int reflowOverflow = browser.evaluate("document.documentElement.scrollWidth - window.innerWidth").asInt();
+            if (reflowOverflow > 1) {
+                failures.add(path + " @ 640x400(200% zoom): overflow=" + reflowOverflow + "px");
+            }
+        }
+        assertThat(failures).as("200% text zoom overflow").isEmpty();
+    }
+
+    private void verifyFocusNotObscured(DevToolsBrowser browser, String base, String issueId) {
+        browser.setViewport(390, 844, true);
+        browser.open(base + "/issues/" + encode(issueId));
+        JsonNode result = browser.evaluate("""
+                (() => {
+                  const topbar = document.querySelector(".topbar");
+                  const bottomNav = document.getElementById("bottom-nav");
+                  const rootStyle = getComputedStyle(document.documentElement);
+                  const padTop = parseFloat(rootStyle.scrollPaddingTop) || 0;
+                  const padBottom = parseFloat(rootStyle.scrollPaddingBottom) || 0;
+                  const topbarH = topbar ? topbar.getBoundingClientRect().height : 0;
+                  const bottomH = bottomNav ? bottomNav.getBoundingClientRect().height : 0;
+                  return { padTop, topbarH, padBottom, bottomH };
+                })()""");
+        assertThat(result.path("padTop").asDouble()).as("scroll-padding-top clears topbar")
+                .isGreaterThanOrEqualTo(result.path("topbarH").asDouble());
+        assertThat(result.path("padBottom").asDouble()).as("scroll-padding-bottom clears bottom tab bar")
+                .isGreaterThanOrEqualTo(result.path("bottomH").asDouble());
+    }
+
+    private void verifyDarkThemeFirstPaint(DevToolsBrowser browser, String base, String project) {
+        browser.setViewport(1280, 800, false);
+        browser.open(base + "/?project=" + project);
+        browser.evaluate("localStorage.setItem('veridger.theme', 'dark')");
+        browser.reload();
+        JsonNode stored = browser.evaluate("""
+                (() => ({
+                  theme: document.documentElement.getAttribute("data-theme"),
+                  bg: getComputedStyle(document.body).backgroundColor
+                }))()""");
+        assertThat(stored.path("theme").asString()).as("stored dark theme applied before paint").isEqualTo("dark");
+        assertThat(stored.path("bg").asString()).as("dark canvas background").isEqualTo("rgb(11, 15, 23)");
+
+        browser.evaluate("localStorage.removeItem('veridger.theme')");
+        browser.setColorScheme("dark");
+        browser.reload();
+        JsonNode systemDark = browser.evaluate("document.documentElement.getAttribute('data-theme')");
+        assertThat(systemDark.asString()).as("OS dark color scheme applied synchronously").isEqualTo("dark");
+        browser.setColorScheme("light");
+    }
+
+    private void verifyLiveDomControlsOnOAuthProjectsAndCodes(DevToolsBrowser browser, String base) {
+        browser.setViewport(1280, 800, false);
+        browser.open(base + "/oauth");
+        JsonNode oauthResult = browser.evaluate("""
+                (() => {
+                  const heading = document.getElementById("reauth-heading");
+                  return {
+                    hasHeading: Boolean(heading),
+                    visible: Boolean(heading && heading.getBoundingClientRect().height > 0),
+                    hasTokenForm: Boolean(document.querySelector('form[action="/reauth/token"]'))
+                  };
+                })()""");
+        assertThat(oauthResult.path("hasHeading").asBoolean()).as("default /oauth renders #reauth-heading").isTrue();
+        assertThat(oauthResult.path("visible").asBoolean()).as("default /oauth #reauth-heading is visible").isTrue();
+        assertThat(oauthResult.path("hasTokenForm").asBoolean()).as("default /oauth includes token reauth form").isTrue();
+
+        browser.open(base + "/projects");
+        JsonNode projResult = browser.evaluate("""
+                (() => {
+                  const openBtn = document.querySelector('[data-modal-open="modal-project-add"]');
+                  openBtn.click();
+                  const modal = document.getElementById("modal-project-add");
+                  const text = modal ? modal.textContent : "";
+                  const closeBtn = modal ? modal.querySelector('[data-modal-close]') : null;
+                  if (closeBtn) closeBtn.click();
+                  return {
+                    hasKind: text.includes("Kind"),
+                    hasSoftware: text.includes("Software"),
+                    hasKoreanLeak: text.includes("구분") || text.includes("소프트웨어") || text.includes("테스트 케이스")
+                  };
+                })()""");
+        assertThat(projResult.path("hasKind").asBoolean()).as("English /projects modal renders Kind").isTrue();
+        assertThat(projResult.path("hasSoftware").asBoolean()).as("English /projects modal renders Software").isTrue();
+        assertThat(projResult.path("hasKoreanLeak").asBoolean()).as("English /projects modal has zero Korean attribute leak")
+                .isFalse();
+
+        browser.open(base + "/codes");
+        JsonNode codesResult = browser.evaluate("""
+                (() => {
+                  const btn = document.querySelector('button[data-code-action="edit"][data-group="PROJECT_KIND"][data-code="software"]');
+                  btn.click();
+                  const notice = document.getElementById("code-affected-notice");
+                  const impactField = document.getElementById("impact-confirm-field");
+                  const impactSummary = document.getElementById("impact-confirm-summary");
+                  const confirmBox = document.getElementById("confirmImpact");
+                  const atrb1 = document.getElementById("atrb-1");
+                  const initial = {
+                    noticeVisible: !notice.hidden,
+                    noticeText: notice.textContent.trim(),
+                    impactHidden: impactField.hidden,
+                    confirmRequired: confirmBox.required
+                  };
+                  atrb1.value = "N";
+                  atrb1.dispatchEvent(new Event("input", { bubbles: true }));
+                  const changed = {
+                    impactHidden: impactField.hidden,
+                    confirmRequired: confirmBox.required,
+                    summaryText: impactSummary.textContent.trim()
+                  };
+                  atrb1.value = "Y";
+                  atrb1.dispatchEvent(new Event("input", { bubbles: true }));
+                  const reverted = {
+                    impactHidden: impactField.hidden,
+                    confirmRequired: confirmBox.required
+                  };
+                  document.querySelector('#modal-code-editor [data-modal-close]').click();
+                  return { initial, changed, reverted };
+                })()""");
+        assertThat(codesResult.path("initial").path("noticeVisible").asBoolean())
+                .as("affected projects notice shown on operational code edit").isTrue();
+        assertThat(codesResult.path("initial").path("noticeText").asString()).contains("1");
+        assertThat(codesResult.path("initial").path("impactHidden").asBoolean())
+                .as("impact confirm hidden when operational slot unchanged").isTrue();
+        assertThat(codesResult.path("initial").path("confirmRequired").asBoolean()).isFalse();
+        assertThat(codesResult.path("changed").path("impactHidden").asBoolean())
+                .as("impact confirm shown when atrb01 changed").isFalse();
+        assertThat(codesResult.path("changed").path("confirmRequired").asBoolean()).isTrue();
+        assertThat(codesResult.path("changed").path("summaryText").asString()).contains("1");
+        assertThat(codesResult.path("reverted").path("impactHidden").asBoolean())
+                .as("impact confirm hidden again when atrb01 reverted").isTrue();
+        assertThat(codesResult.path("reverted").path("confirmRequired").asBoolean()).isFalse();
+    }
+
+    private record SeededData(Seeded project, String milestoneId, String issueId, String specId, String taskId,
+            String criterionId, String adrId, long deliverableId, String verificationId, String consentPath,
+            String heldTestRevId, String sharedRuleSetCode) {
+    }
+
+    private SeededData seedAllScreens() throws Exception {
+        Seeded project = seeds.project();
+        attributes.set(project.project(), List.of(
+                new ProjectAttrInput("kind", List.of("software"), null),
+                new ProjectAttrInput("test_cases", List.of("Y"), null),
+                new ProjectAttrInput("test_gate", List.of("Y"), null)), null, TestOwners.OWNER);
+        grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(),
+                List.of("verification_record", "adr_create", "adr_update",
+                        "test_sync", "test_upload", "test_scope", "test_review"),
+                null, null), TestOwners.OWNER);
+        seeds.milestone(project, "1.0.0");
+        String milestoneId = seeds.milestoneId(project, "1.0.0");
+        String issueId = seeds.issue(project, "Responsive viewport layout issue with a long descriptive title");
+        String specId = seeds.spec(project, "Mobile-first responsive design specification");
+        String taskId = seeds.task(project, "Verify adaptive list cards and detail layouts");
+        String criterionId = seeds.criterion(project, "01", "1.0.0", "UI-01");
+        String adrId = adrs.save(Seeds.AUTHOR, new AdrSaveCommand(UUID.randomUUID().toString(), null, null,
+                project.project(), "Adopt mobile-first six-layer CSS architecture",
+                "Monolithic desktop CSS caused mobile horizontal overflow.",
+                "Split into tokens, base, layout, components, pages, utilities layers.",
+                "Keep monolithic CSS; adopt a build step.",
+                "Predictable cascade without build tools.", Seeds.AUTHOR, null, "ACCEPTED", null, null, null,
+                Seeds.REASON)).id();
+        long deliverableId = deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(
+                UUID.randomUUID().toString(), "issue", issueId, "code_change", "a".repeat(40), Seeds.REASON,
+                "https://example.org/commits/1", "Updated responsive stylesheets.", "https://example.org/ci/1",
+                "passed", null, false, seeds.archivedAttachment())).deliverableId();
+        String verificationId = verifications.recordVerification(Seeds.AUTHOR, new RecordVerificationCommand(
+                UUID.randomUUID().toString(), project.project(), List.of(new TargetInput("issue", issueId)),
+                "Checked nine viewports in headless Chromium.",
+                List.of(new ItemInput("No horizontal overflow", "Inspect scrollWidth across 9 viewports",
+                        "scrollWidth <= innerWidth", "0 overflow across all screens", "PASS")),
+                "PASS", Seeds.REASON, null, "Headless Chromium", null)).id();
+        attributes.define(new DefinitionCommand("deploy_env", "배포 환경", "Deploy environment", "TEXT", null,
+                false, false, false, 1, null, null, 20, "ACTIVE", null), TestOwners.OWNER);
+
+        // Seed 15.1.0 Test cases, published plan, HELD revision, and test run
+        testSync.sync(Seeds.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), project.project(), null, "1.0.0",
+                List.of(new CaseInput("suite::responsive_layout_case", "junit", "Responsive layout check",
+                                "src/test/ResponsiveTest.java", List.of("ui", "mobile"), false),
+                        new CaseInput("suite::adaptive_table_case", "junit", "Adaptive table check",
+                                "src/test/TableTest.java", List.of("ui"), false)),
+                List.of(), "rev-initial", Seeds.REASON));
+        TestSyncResult heldRev = testSync.sync(Seeds.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(),
+                project.project(), null, "1.0.0",
+                List.of(new CaseInput("suite::responsive_layout_case", "junit", "Responsive layout check",
+                                "src/test/ResponsiveTest.java", List.of("ui", "mobile"), false),
+                        new CaseInput("suite::adaptive_table_case", "junit", "Adaptive table check",
+                                "src/test/TableTest.java", List.of("ui"), true)),
+                List.of(), "rev-held", Seeds.REASON));
+        testSync.results(Seeds.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(), project.project(), null,
+                "1.0.0", "rk-vp-1", "ubuntu-24.04",
+                List.of(new ResultInput(null, "suite::responsive_layout_case", "PASS", false, 1, 24L, null),
+                        new ResultInput(null, "suite::adaptive_table_case", "FAIL", false, 1, 88L,
+                                "Simulated failure detail message for responsive table wrapping")),
+                Seeds.REASON));
+
+        // Seed 15.1.0 CI upload token + vendor-neutral OIDC trust policy (also populates /oauth?tab=ci and audit)
+        ciTokens.issue(new IssueCommand(project.project(), milestoneId, "Nightly Matrix Runner Token", 30),
+                TestOwners.OWNER);
+        oidcTrusts.create(new SavePolicyCommand(project.project(), "Release Pipeline OIDC Trust",
+                "https://oidc.ci.example.test", "veridger:test-server", "org/app:ref:refs/heads/main",
+                List.of(new OidcClaimRule("branch", OidcClaimMatch.EXACT, "main", 1),
+                        new OidcClaimRule("environment", OidcClaimMatch.GLOB, "prod-*", 0)),
+                true, false, "ref_name", "commit_sha", OidcTrustState.ACTIVE), TestOwners.OWNER);
+
+        // Seed OAuth client, live token family, Ed25519 signing key, and rotation request (populates all /oauth tabs)
+        DcrOutcome registered = oauthAdmin.registerDynamicClient(new DcrRequest("Viewport Test Client",
+                List.of(CALLBACK_URI), List.of("authorization_code", "refresh_token"), List.of("code"), "none"),
+                Integer.MAX_VALUE);
+        assertThat(registered).isInstanceOf(DcrOutcome.Registered.class);
+        String clientId = ((DcrOutcome.Registered) registered).client().client().clientId();
+        jdbc.sql("""
+                INSERT INTO oauth_token_family (
+                    family_id, client_id, author_id, resource_uri, granted_scopes, approved_by,
+                    created_at, refreshed_at, expires_at
+                ) VALUES (
+                    :fid, :cid, 'oauth:vp-matrix', :res, 'mcp:tools offline_access', 'token:owner',
+                    CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '7' DAY
+                )
+                """).param("fid", "fam-vp-" + UUID.randomUUID().toString().substring(0, 8))
+                .param("cid", clientId).param("res", RESOURCE_URI).update();
+        KeyPair pair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        String pubKey = Base64.getEncoder().encodeToString(pair.getPublic().getEncoded());
+        String keyId = "ok_vp_" + UUID.randomUUID().toString().substring(0, 8);
+        jdbc.sql("INSERT INTO oauth_signing_key (key_id, public_key, key_state, created_at) VALUES (:kid, :pub, 'VERIFY_ONLY', :ts)")
+                .param("kid", keyId).param("pub", pubKey).param("ts", Timestamp.from(clock.instant().minusSeconds(60)))
+                .update();
+        jdbc.sql("INSERT INTO oauth_key_request (id, requested_by, requested_at, fulfilled_at, new_key_id, note) VALUES (:id, :by, :ts, NULL, NULL, :note)")
+                .param("id", "okr_vp_" + UUID.randomUUID().toString().substring(0, 8))
+                .param("by", "token:owner").param("ts", Timestamp.from(clock.instant()))
+                .param("note", "Quarterly signing key rotation request for viewport verification").update();
+
+        // Seed 15.4.0 Work rules: published rule, staged draft, ACK, issue violation, decided proposal, shared rule set
+        RuleSetView projectSet = workRulesRead.findProjectSet(project.project());
+        workRuleDrafts.saveDraftAsOwner(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
+                List.of("BEFORE_COMPLETE"), "ALL", "QUALITY", null, null, null, 10,
+                "Enforce responsive adaptive tables on every screen",
+                "Every non-matrix table must adapt cleanly across compact, medium, and desktop viewports."),
+                TestOwners.OWNER);
+        workRulePublish.publishAsOwner(projectSet.setCode(), "Initial viewport matrix rule publish", null,
+                TestOwners.OWNER);
+        workRuleDrafts.saveDraftAsOwner(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
+                List.of("GENERAL"), "AUTHOR", "DOCS", null, null, null, 20,
+                "Keep staged draft publish preview table compact",
+                "Staged draft row ensuring publish preview table renders with real data."), TestOwners.OWNER);
+        RulesSnapshot ruleSnap = workRulesRead.readRules(project.project(), null, null, true, null, "json", "en", null);
+        workRuleWrites.ack(Seeds.AUTHOR, new RulesAckCommand(UUID.randomUUID().toString(), project.project(),
+                ruleSnap.rulesRev(), ruleSnap.rulesSha256()));
+        links.link(Seeds.AUTHOR, new LinkCommand(UUID.randomUUID().toString(), "issue_rule", issueId,
+                projectSet.setCode() + "-R-0001", Seeds.REASON, false));
+        String proposer = "codex:vp-prop-" + UUID.randomUUID().toString().substring(0, 6);
+        grants.grant(new GrantCommand(proposer, project.project(), List.of("rule_propose"), null, null),
+                TestOwners.OWNER);
+        var prop = workRuleWrites.propose(proposer, new RuleProposeCommand(UUID.randomUUID().toString(),
+                project.project(), projectSet.setCode(), "ADD", null, "Decided matrix proposal",
+                "Proposal body text for decided proposals table.", "SHOULD", List.of("GENERAL"), "ALL", "PROCESS",
+                null, null, null, "Seeding decided proposal row"));
+        workRuleDrafts.decideProposalAsOwner(prop.proposalId(), false, "Rejected to populate decided table", 0L,
+                TestOwners.OWNER);
+        String sharedRuleSetCode = "SHVP" + project.code().replaceAll("[^A-Z0-9]", "");
+        workRuleSets.addSharedSet(sharedRuleSetCode, "Shared Viewport Standards", TestOwners.OWNER);
+        workRuleDrafts.saveDraftAsOwner(sharedRuleSetCode, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
+                List.of("GENERAL"), "ALL", "SECURITY", null, null, null, 10,
+                "Shared security rule for responsive matrix",
+                "Shared set rule body verifying /rule-sets and revisions tables."), TestOwners.OWNER);
+        workRulePublish.publishAsOwner(sharedRuleSetCode, "Publish shared viewport standards", null, TestOwners.OWNER);
+        workRuleSets.linkSharedSet(project.project(), sharedRuleSetCode, null, TestOwners.OWNER);
+
+        byte[] digest = MessageDigest.getInstance("SHA-256")
+                .digest("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk".getBytes(StandardCharsets.US_ASCII));
+        String challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
+        String consentPath = UriComponentsBuilder.fromPath("/oauth/authorize/consent")
+                .queryParam("client_id", clientId)
+                .queryParam("redirect_uri", CALLBACK_URI)
+                .queryParam("response_type", "code")
+                .queryParam("state", "vp-state")
+                .queryParam("code_challenge", challenge)
+                .queryParam("code_challenge_method", "S256")
+                .queryParam("resource", RESOURCE_URI)
+                .queryParam("scope", "mcp:tools offline_access")
+                .build().toUriString();
+
+        return new SeededData(project, milestoneId, issueId, specId, taskId, criterionId, adrId, deliverableId,
+                verificationId, consentPath, heldRev.revisionId(), sharedRuleSetCode);
+    }
+
+    private static String encode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
+    }
+
+    private static String quoted(String text) {
+        return "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    }
+}

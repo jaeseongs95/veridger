@@ -48,7 +48,7 @@ public final class PrivateFolder {
      *         change fails
      */
     public static Optional<FileProtection.Exposure> ensure(Path directory, AclEntries acl) throws IOException {
-        return ensure(directory, FileKind.of(directory.getFileSystem()), acl);
+        return ensure(directory, FileKind.of(directory), acl);
     }
 
     /** As {@link #ensure(Path, AclEntries)} for a file system of the given kind (a test makes each kind of the one it runs on). */

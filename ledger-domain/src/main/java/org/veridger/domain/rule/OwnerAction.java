@@ -47,6 +47,8 @@ public enum OwnerAction {
     OAUTH_GRANT_REVOKED,
     /** The owner retired an OAuth signing key that no longer signed ({@code oauth-key-retire}); the subject is its key id. */
     OAUTH_KEY_RETIRED,
+    /** The owner updated or reset the OAuth access/refresh token lifetime policy from the admin console. */
+    OAUTH_TTL_SET,
     /**
      * The server revoked admin session families whose sign-in or credential is no longer the configured one (when it starts,
      * or when such a family is restored); the actor is {@code system}.
@@ -62,5 +64,36 @@ public enum OwnerAction {
      * ({@code criterion-version-links discard}); nothing else changes. The subject and detail are those of
      * {@link #CRIT_LINK_RESTORED}.
      */
-    CRIT_LINK_DISCARDED
+    CRIT_LINK_DISCARDED,
+    /**
+     * The owner added or changed the definition of a project attribute ({@code project_attr_def}); the subject is the attribute
+     * name, the detail what changed. A change of the values of a project is {@link #PROJECT_EDITED}.
+     */
+    PROJECT_ATTR_DEF,
+    /** The owner issued a project-scoped CI upload token; the subject is the token id and project. */
+    CI_TOKEN_ISSUE,
+    /** The owner revoked a CI upload token; the subject is the token id and project. */
+    CI_TOKEN_REVOKE,
+    /** The owner added, changed, paused, or revoked a CI OIDC trust policy; the subject is the policy id and project. */
+    OIDC_TRUST_SET,
+    /** The owner changed the runtime OAuth operational setting row; the subject is {@code oauth-setting}. */
+    OAUTH_SETTING_SET,
+    /** The owner requested a signing key rotation for the next MCP server startup; the subject is the rotation id. */
+    OAUTH_KEY_ROTATE,
+    /** The owner revoked all live OAuth token families at once; fits VARCHAR(20). */
+    OAUTH_GRANT_REV_ALL,
+    /** The owner pruned unused dynamically registered OAuth clients immediately. */
+    OAUTH_DCR_PRUNED,
+    /** The owner cleared pending OAuth consent requests. */
+    OAUTH_CONSENT_CLEAR,
+    /** The owner published a work rule set revision. */
+    RULE_PUBLISH,
+    /** The owner created, renamed, retired, edited drafts of, or reverted a work rule set. */
+    RULE_SET_EDIT,
+    /** The owner linked, unlinked, reordered, or toggled all-projects on a shared work rule set. */
+    RULE_SET_LINK,
+    /** The owner accepted or rejected a work rule proposal. */
+    RULE_PROPOSAL_DECIDE,
+    /** The owner completed an issue or task in a CHECK project while required rules were unchecked. */
+    RULE_GATE_OVERRIDE
 }

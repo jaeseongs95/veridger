@@ -112,26 +112,41 @@ public class AttachmentStore {
     private final SegmentCipher cipher;
     private final Path directory;
     private final boolean installationDefault;
+    /** A folder of the product below the attachment directory ({@link #folder}): made on its first write, so it may not exist yet. */
+    private final boolean productFolder;
 
     @Autowired
     public AttachmentStore(AttachmentProperties properties, PrivateFiles files, AttachmentKeys keys, SegmentCipher cipher) {
-        this(properties, files, keys, cipher, properties.directory(), true);
+        this(properties, files, keys, cipher, properties.directory(), true, false);
     }
 
     private AttachmentStore(AttachmentProperties properties, PrivateFiles files, AttachmentKeys keys, SegmentCipher cipher,
-            Path directory, boolean installationDefault) {
+            Path directory, boolean installationDefault, boolean productFolder) {
         this.properties = properties;
         this.files = files;
         this.keys = keys;
         this.cipher = cipher;
         this.directory = directory;
         this.installationDefault = installationDefault;
+        this.productFolder = productFolder;
     }
 
     /** Rows without a selected directory use the installation directory. */
     public AttachmentStore at(String storageDirectory) {
         return storageDirectory == null ? this
-                : new AttachmentStore(properties, files, keys, cipher, Path.of(storageDirectory), false);
+                : new AttachmentStore(properties, files, keys, cipher, Path.of(storageDirectory), false, false);
+    }
+
+    /**
+     * The product's own folder {@code <attachment directory>/<name>}, made owner-only when it is first written: the store of files
+     * that are no attachments, such as uploaded test results. Its files lie one folder below it, so the check of the attachment
+     * folders, which lists the files of each folder of the attachment directory, never takes them for files without a row.
+     */
+    public AttachmentStore folder(String name) {
+        if (name == null || !name.matches("[a-z][a-z-]{2,30}") || QUARANTINE.equals(name)) {
+            throw new IllegalArgumentException("not a folder of the product: " + name);
+        }
+        return new AttachmentStore(properties, files, keys, cipher, directory.resolve(name), true, true);
     }
 
     private void prepareRoot() {
@@ -153,9 +168,12 @@ public class AttachmentStore {
         return !installationDefault && Objects.equals(directory.getParent(), properties.locationsDirectory());
     }
 
-    /** A place that was chosen and not made yet (no upload has begun in it): it holds nothing and there is nothing to prepare. */
+    /**
+     * A place that was chosen and not made yet (no upload has begun in it), or a folder of the product that nothing has been written
+     * to yet: it holds nothing and there is nothing to prepare.
+     */
     private boolean pending() {
-        return managed() && !Files.exists(directory);
+        return (managed() || productFolder) && !Files.exists(directory);
     }
 
     // ------------------------------------------------------------------------------------------------ start
@@ -266,7 +284,7 @@ public class AttachmentStore {
         try {
             return files.openExistingReadWrite(file);
         } catch (NoSuchFileException missing) {
-            throw new InfrastructureException(InfrastructureCode.ARTIFACT_CORRUPTED, List.of());
+            throw new InfrastructureException(InfrastructureCode.ARTIFACT_CORRUPTED, List.of(), missing);
         }
     }
 

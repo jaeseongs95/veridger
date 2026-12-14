@@ -172,8 +172,7 @@ final class HookJar {
      * Starts the resident program of this home and key folder the way the installation does (the word {@code start}, the
      * product path) for a test whose subject is not the start of the program: the calls of the test then reach a program that
      * runs, so the result does not depend on how long a cold start takes on a loaded machine. Whether a call that finds no
-     * program starts one in time is tested on the clock of the test (HookCallTimingTest of the client module, TEST_CASES
-     * section 87). Fails the test with what {@code start} printed when it does not succeed.
+     * program starts one in time is tested on the clock of the test (HookCallTimingTest of the client module). Fails the test with what {@code start} printed when it does not succeed.
      */
     void prepareResident() throws IOException {
         prepareResident(Map.of());

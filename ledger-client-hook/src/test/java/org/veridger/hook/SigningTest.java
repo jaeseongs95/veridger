@@ -273,12 +273,12 @@ class SigningTest {
     }
 
     static Stream<Arguments> keyedWriteOps() {
-        return Hosts.cross(Hosts.WRITE_OPS.stream().filter(op -> !"whoami".equals(op)).toList());
+        return Hosts.cross(Hosts.WRITE_OPS.stream().filter(Hosts::carriesOperationKey).toList());
     }
 
     @ParameterizedTest
     @MethodSource("keyedWriteOps")
-    @DisplayName("HK-023 OPK-009 each of the fourteen keyed write tools signs the operationKey argument as its claim's key, and an empty key when it has none: nothing is generated")
+    @DisplayName("HK-023 OPK-009 each of the sixteen keyed write tools signs the operationKey argument as its claim's key, and an empty key when it has none: nothing is generated")
     void keyedWriteToolsPreserveOperationKey(HostScenario host, String op, HookFixture fixture) {
         JsonNode without = Json.of("{\"note\":\"x\"}");
         Run noKeyRun = fixture.runClean(host, host.event(host.toolName(op), without));

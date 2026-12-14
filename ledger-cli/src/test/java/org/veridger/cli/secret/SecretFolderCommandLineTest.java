@@ -13,7 +13,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * I0131-08 and I0131-11 (ARC-035; defect PG_LEDGER_MCP-I-0131): {@link SecretFolder#refusedOnCommandLine} is the one place that says which option
+ * and (ARC-035; defect): {@link SecretFolder#refusedOnCommandLine} is the one place that says which option
  * of a command line names a secret. It compares as Spring Boot compares a property name ({@code ConfigurationPropertyName}: case,
  * dashes and every character that is no letter or digit make no difference), so the spellings that Spring Boot binds to a secret are
  * found, and a name that only looks like a secret is not.
@@ -47,7 +47,7 @@ class SecretFolderCommandLineTest {
 
     @ParameterizedTest(name = "[{index}] {0}")
     @MethodSource("named")
-    @DisplayName("I0131-08 each secret of the product, in the spellings that Spring Boot binds to it, any OpenID Connect registration and the JSON of settings are found, and named the way the product names them")
+    @DisplayName("each secret of the product, in the spellings that Spring Boot binds to it, any OpenID Connect registration and the JSON of settings are found, and named the way the product names them")
     void secretsAreFoundInEverySpelling(String option, String name) {
         assertThat(SecretFolder.refusedOnCommandLine(option)).contains(name);
     }
@@ -60,7 +60,7 @@ class SecretFolderCommandLineTest {
         "spring.security.oauth2.client.registration.client-secret", "spring.security.oauth2.client.registration",
         "spring.security.oauth2.client.provider.google.issuer-uri", "spring.security.oauth2.client.registration.google.scope",
         "spring.application", "spring.application.name", "spring.config.import", "debug", "trace", "x", "" })
-    @DisplayName("I0131-08 an option that is no secret of the product (a path, an url, a user name, the client id of a registration, a name that only looks like a secret, the empty name) is not found")
+    @DisplayName("an option that is no secret of the product (a path, an url, a user name, the client id of a registration, a name that only looks like a secret, the empty name) is not found")
     void plainOptionsAreNotFound(String option) {
         assertThat(SecretFolder.refusedOnCommandLine(option)).isEmpty();
     }
@@ -72,7 +72,7 @@ class SecretFolderCommandLineTest {
         "jdbc:h2:mem:x;user=a; PassWord =x", "jdbc:derby:db;user=a;password=x", "jdbc:postgresql://h/db?password=",
         "jdbc:postgresql://u:p@h/db", "jdbc:postgresql://u:p@h", "jdbc:postgresql://u:p@h;x=y", "jdbc:postgresql://u:p@h?ssl=true",
         "jdbc:postgresql://u:p:q@h/db", "jdbc:postgresql://a:b@h1:5432,h2:5432/db", "jdbc:postgresql://u:p@h/db?password=y" })
-    @DisplayName("I0131-11 a JDBC URL with a password is found: a parameter named password (any case, blanks ignored, URL decoded) after ? and & or after ;, or user:password@ before the path")
+    @DisplayName("a JDBC URL with a password is found: a parameter named password (any case, blanks ignored, URL decoded) after ? and & or after ;, or user:password@ before the path")
     void urlsWithAPasswordAreFound(String value) {
         assertThat(SecretFolder.carriesPassword(value)).isTrue();
     }
@@ -84,7 +84,7 @@ class SecretFolderCommandLineTest {
         "jdbc:sqlserver://h;databaseName=x;user=a", "jdbc:postgresql://u@h/db", "jdbc:postgresql://u:@h/db",
         "jdbc:postgresql://h/db?x=u:p@h", "jdbc:postgresql://[::1]:5432/db", "jdbc:h2:mem:x", "https://u:p@h/db?password=x",
         "postgresql://h/db?password=x", "password=x", "x" })
-    @DisplayName("I0131-11 a value that holds no password is not found: a JDBC URL without one (passwordFile, passfile, a similar name, a name without a value, user without a password), a value that is no JDBC URL, an empty value")
+    @DisplayName("a value that holds no password is not found: a JDBC URL without one (passwordFile, passfile, a similar name, a name without a value, user without a password), a value that is no JDBC URL, an empty value")
     void valuesWithoutAPasswordAreNotFound(String value) {
         assertThat(SecretFolder.carriesPassword(value)).isFalse();
     }

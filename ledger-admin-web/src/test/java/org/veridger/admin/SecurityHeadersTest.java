@@ -40,7 +40,7 @@ class SecurityHeadersTest {
     static Stream<Response> classes() {
         return Stream.of(
                 new Response("page", b -> b.get("/login"), false),
-                new Response("static asset", b -> b.get("/css/admin.css"), false),
+                new Response("static asset", b -> b.get("/css/base.css"), false),
                 new Response("health", b -> b.get("/healthz").accept(MediaType.APPLICATION_JSON), false),
                 new Response("redirect", b -> b.get("/"), false),
                 new Response("401", b -> b.get("/api/session").accept(MediaType.APPLICATION_JSON), false),

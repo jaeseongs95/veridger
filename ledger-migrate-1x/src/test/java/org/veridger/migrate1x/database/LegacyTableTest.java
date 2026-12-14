@@ -41,14 +41,17 @@ class LegacyTableTest {
      * {@code LegacyTargetRepository.fillHistoryProjects}), {@code project.next_adr_no} (V37, default 0: 1.x had no
      * decision records, so an imported project numbers its first record 1), and
      * {@code project.verify_required} (V38, default 1: an imported project requires a verification record for a completion,
-     * like every project after the upgrade) and {@code project.next_ver_no} (V38, default 0: 1.x had no verification records).
+     * like every project after the upgrade), {@code project.next_ver_no} (V38, default 0: 1.x had no verification records),
+     * and {@code project.next_tc_no}, {@code next_tp_no} and {@code next_tr_no} (V44, default 0: 1.x had no test cases).
      */
     private static final Map<LegacyTable, List<String>> SCHEMA_ONLY = Map.of(
-            LegacyTable.PROJECT, List.of("active", "next_adr_no", "verify_required", "next_ver_no"),
+            LegacyTable.PROJECT, List.of("active", "next_adr_no", "verify_required", "next_ver_no", "next_tc_no", "next_tp_no",
+                    "next_tr_no"),
             LegacyTable.HISTORY, List.of("attachment_id", "owner_key", "project_id"),
             LegacyTable.DEFECT_FIX, List.of("attachment_id"),
             LegacyTable.SESSION_GRANT, List.of("session_no"),
-            LegacyTable.COMMON_CODE, List.of("direction", "version"));
+            LegacyTable.COMMON_CODE, List.of("direction", "version", "atrb01", "atrb02", "atrb03", "atrb04", "atrb05",
+                    "atrb06", "atrb07", "atrb08", "atrb09", "atrb10"));
 
     private static List<String> names(List<LegacyColumn> columns) {
         return columns.stream().map(LegacyColumn::name).toList();
@@ -72,7 +75,7 @@ class LegacyTableTest {
             assertThat(table.sourceKey()).as(table.name() + " source key").isSubsetOf(names(table.sourceColumns()));
         }
         Map<String, ColumnRule> task = target.columnRules(LegacyTable.TASK);
-        // REH3: purpose, success_condition, behavior, root_cause and condition_text allowed '' in 1.x, so they are nullable; the
+        // purpose, success_condition, behavior, root_cause and condition_text allowed '' in 1.x, so they are nullable; the
         // columns that identify a row stay NOT NULL, and so does the key of the id
         assertThat(task.get("purpose").nullable()).isTrue();
         assertThat(task.get("success_condition").nullable()).isTrue();
@@ -86,7 +89,7 @@ class LegacyTableTest {
         assertThat(target.columnRules(LegacyTable.DEFECT_FIX).get("check_ref").maxChars()).isEqualTo(2000);
         assertThat(task.get("owner_actor_id").nullable()).isTrue();
         assertThat(task.get("title").maxChars()).isEqualTo(300);
-        // REH3-LEN-02: origin_ref is a long text (text without a limit in 1.x; 9408 characters in production)
+        // origin_ref is a long text (text without a limit in 1.x; 9408 characters in production)
         assertThat(task.get("origin_ref").maxChars()).isIn(0, Integer.MAX_VALUE);
         // a long text column has no limit the import checks: the metadata of PostgreSQL states it as the largest int
         assertThat(target.columnRules(LegacyTable.HISTORY).get("changes").maxChars()).isIn(0, Integer.MAX_VALUE);

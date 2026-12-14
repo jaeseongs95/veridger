@@ -15,6 +15,7 @@ import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.database.CliLedger;
 import org.veridger.cli.database.DatabaseBeans;
+import org.veridger.domain.rule.CodeAttributeSlot;
 import org.veridger.domain.rule.CodeState;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
@@ -39,6 +40,10 @@ public class CodeSetCommand implements Command {
     static final String INACTIVE = "inactive";
     static final String DIRECTION = "direction";
 
+    /** The options of the attribute columns: {@code --atrb01} .. {@code --atrb10}. */
+    static final List<String> ATTRIBUTES = java.util.stream.IntStream.rangeClosed(1, CodeAttributeSlot.SLOTS)
+            .mapToObj(CodeAttributeSlot::column).toList();
+
     private final ObjectProvider<CliLedger> ledger;
     private final CliOutput output;
     private final CliMessages messages;
@@ -56,7 +61,9 @@ public class CodeSetCommand implements Command {
 
     @Override
     public Set<String> options() {
-        return Set.of(NAME_EN, DESCRIPTION_EN, SORT, INACTIVE, DIRECTION);
+        Set<String> options = new java.util.HashSet<>(Set.of(NAME_EN, DESCRIPTION_EN, SORT, INACTIVE, DIRECTION));
+        options.addAll(ATTRIBUTES);
+        return Set.copyOf(options);
     }
 
     @Override
@@ -79,10 +86,32 @@ public class CodeSetCommand implements Command {
         String direction = CliOptions.valueOrNull(arguments, DIRECTION);
         CliLedger target = DatabaseBeans.require(ledger);
         CodeCommand command = new CodeCommand(operands.get(0), operands.get(1), operands.get(2), nameEn, descriptionKo,
-                descriptionEn, sort, state.name(), direction);
+                descriptionEn, sort, state.name(), direction, attributes(arguments));
         CodeResult result = target.call(() -> target.codes().set(command, target.actor()));
         output.info(messages.get("code-set.set", result.code().group().name(), result.code().code().value(),
                 result.code().state().name(), String.valueOf(result.code().sortOrder()),
                 String.valueOf(result.revision())));
+    }
+
+    /**
+     * The attribute columns the command names, in the order of the columns: an absent option is null (the code keeps the
+     * value), {@code --atrbNN=} with nothing after it is blank (the column is cleared). Null when no column is named.
+     */
+    private static List<String> attributes(ApplicationArguments arguments) {
+        List<String> values = new java.util.ArrayList<>();
+        boolean named = false;
+        for (String option : ATTRIBUTES) {
+            List<String> given = arguments.getOptionValues(option);
+            if (given == null) {
+                values.add(null);
+                continue;
+            }
+            if (given.size() > 1) {
+                throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
+            }
+            named = true;
+            values.add(given.isEmpty() ? "" : given.getFirst());
+        }
+        return named ? values : null;
     }
 }

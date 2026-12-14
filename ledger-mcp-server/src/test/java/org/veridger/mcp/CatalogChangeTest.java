@@ -132,7 +132,7 @@ class CatalogChangeTest {
         try (McpSession fourth = McpSession.open(context)) {
             assertThat(issueSaveField(fourth, "category").allowed()).contains("FOR_THREE");
         }
-        assertThat(announced).hasSize(3).allSatisfy(tools -> assertThat(tools).hasSize(40));
+        assertThat(announced).hasSize(3).allSatisfy(tools -> assertThat(tools).hasSize(49));
     }
 
     @Test
@@ -180,13 +180,13 @@ class CatalogChangeTest {
         List<Outcome<List<Integer>>> outcomes = Parallel.all(List.of(listing, changing));
 
         assertThat(outcomes).allMatch(Outcome::succeeded);
-        assertThat(outcomes.get(0).value()).hasSize(200).containsOnly(40);
-        assertThat(outcomes.get(1).value()).hasSize(12).containsOnly(40);
+        assertThat(outcomes.get(0).value()).hasSize(200).containsOnly(49);
+        assertThat(outcomes.get(1).value()).hasSize(12).containsOnly(49);
     }
 
     @Test
     @DisplayName("MCC-012: codes with quotes, a newline, a backslash and a template marker are listed verbatim, the inactive severity is omitted")
-    void specialCharactersArePreserved(McpSession session, ApplicationContext context) {
+    void specialCharactersArePreserved(McpSession session, Scenario scenario, ApplicationContext context) {
         codes(context).set(CodeChanges.withTexts(CodeChanges.CATEGORY, "QUOTED", "따옴표 \"quoted\"",
                 "say \"hi\"\nline\\two", "line one\nline two", "back\\slash"), TestOwners.OWNER);
         codes(context).set(CodeChanges.withTexts(CodeChanges.CATEGORY, "TEMPLATE", "@CODES:ISSUE_CATEGORY@",

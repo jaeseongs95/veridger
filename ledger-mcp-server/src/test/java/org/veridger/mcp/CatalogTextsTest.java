@@ -60,9 +60,9 @@ class CatalogTextsTest {
     }
 
     @Test
-    @DisplayName("1.5/MCW-017 texts: the tools of the server are 40 and each has a clear domain-neutral description")
+    @DisplayName("1.5/MCW-017 texts: the tools of the server are 49 and each has a clear domain-neutral description")
     void everyToolHasADescription(McpSession session) {
-        assertThat(session.tools()).extracting(Tool::name).hasSize(40)
+        assertThat(session.tools()).extracting(Tool::name).hasSize(49)
                 .containsExactlyInAnyOrderElementsOf(ToolNames.all());
         assertThat(session.tools()).allSatisfy(tool -> assertThat(tool.description()).isNotBlank());
     }
@@ -107,6 +107,15 @@ class CatalogTextsTest {
         assertThat(used.stream().filter(key -> key.startsWith("field.")).count()).isPositive();
         assertThat(used.stream().filter(key -> !english.containsKey(key)).toList()).isEmpty();
         assertThat(used.stream().filter(key -> !korean.containsKey(key)).toList()).isEmpty();
+        for (String key : List.of(
+                org.veridger.mcp.catalog.WorkRuleMcpFeatures.RESOURCE_DESC_KEY,
+                org.veridger.mcp.catalog.WorkRuleMcpFeatures.PROMPT_DESC_KEY,
+                org.veridger.mcp.catalog.WorkRuleMcpFeatures.PROMPT_ARG_PROJECT_KEY)) {
+            assertThat(english.containsKey(key)).as("EN key %s", key).isTrue();
+            assertThat(korean.containsKey(key)).as("KO key %s", key).isTrue();
+            assertThat(english.getString(key)).isNotBlank();
+            assertThat(korean.getString(key)).isNotBlank();
+        }
     }
 
     @Test

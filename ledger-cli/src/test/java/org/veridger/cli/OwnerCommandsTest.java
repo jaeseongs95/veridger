@@ -270,6 +270,56 @@ class OwnerCommandsTest {
         assertThat(database.rows(CODES)).isEmpty();
     }
 
+    private static final String ATTRS = "SELECT attr_name AS attr, COALESCE(val_code, val_text) AS val, main_flag FROM project_attr "
+            + "WHERE project_id = ? ORDER BY attr_name, main_flag DESC, val_key";
+
+    @Test
+    @DisplayName("CLI-PAT-01 project-add --attr stores the attributes of the new project (the first kind is main); project-attr-set replaces each named attribute, keeps the others, clears one given as name= and says when nothing changed; an unknown attribute is refused and a text without = is a usage error")
+    void setsTheAttributesOfAProject(Cli cli) {
+        assertThat(run(cli, "project-add", "e2e", "E2E", "End-to-end test project", "--attr=kind=data,software",
+                "--attr=test_cases=Y").exitCode()).isZero();
+        assertThat(database.rows(ATTRS, "e2e")).extracting(row -> row.get("attr") + ":" + row.get("val") + ":" + row.get("main_flag"))
+                .containsExactly("kind:data:1", "kind:software:0", "test_cases:Y:0");
+
+        RecordingOutput output = new RecordingOutput();
+        assertThat(run(cli, output, "project-attr-set", "e2e", "kind=research", "test_gate=N").exitCode()).isZero();
+        assertThat(output.info()).contains("Set the attributes of the project e2e.");
+        assertThat(database.rows(ATTRS, "e2e")).extracting(row -> row.get("attr") + ":" + row.get("val"))
+                .containsExactly("kind:research", "test_cases:Y", "test_gate:N");
+        assertThat(database.rows(AUDIT)).extracting(row -> row.get("operation") + " " + row.get("detail"))
+                .anySatisfy(line -> assertThat(line).startsWith("PROJECT_EDITED").contains("test_gate=N"));
+
+        RecordingOutput same = new RecordingOutput();
+        assertThat(run(cli, same, "project-attr-set", "e2e", "test_gate=N").exitCode()).isZero();
+        assertThat(same.info()).contains("nothing changed");
+        assertThat(run(cli, "project-attr-set", "e2e", "test_gate=").exitCode()).isZero();
+        assertThat(database.rows(ATTRS, "e2e")).extracting(row -> row.get("attr")).doesNotContain("test_gate");
+
+        Outcome unknown = run(cli, "project-attr-set", "e2e", "no_such=1");
+        assertThat(unknown.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
+        assertThat(detailOfFirstRefusal(unknown)).startsWith("VALIDATION_FAILED");
+        assertThat(run(cli, "project-attr-set", "e2e", "test_gate").exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(run(cli, "project-attr-set", "e2e").exitCode()).isEqualTo(ExitStatus.USAGE.code());
+    }
+
+    @Test
+    @DisplayName("CLI-PAT-02 code-set --atrbNN sets an attribute column of a code, an absent option keeps it and --atrbNN= clears it; a value the group's slot does not accept (atrb01 of PROJECT_KIND is Y or N) is refused")
+    void setsTheAttributesOfACode(Cli cli) {
+        String query = "SELECT atrb01, atrb02 FROM common_code WHERE code_group = 'PROJECT_KIND' AND code = 'kind_cli'";
+        assertThat(run(cli, "code-set", "PROJECT_KIND", "kind_cli", "ko-name", "--atrb01=Y", "--atrb02=note").exitCode())
+                .isZero();
+        assertThat(database.rows(query).getFirst()).containsEntry("atrb01", "Y").containsEntry("atrb02", "note");
+        assertThat(run(cli, "code-set", "PROJECT_KIND", "kind_cli", "new-ko-name", "--atrb02=").exitCode()).isZero();
+        Map<String, Object> row = database.rows(query).getFirst();
+        assertThat(row.get("atrb01")).isEqualTo("Y");
+        assertThat(row.get("atrb02")).isNull();
+
+        Outcome maybe = run(cli, "code-set", "PROJECT_KIND", "kind_cli", "n", "--atrb01=maybe");
+        assertThat(maybe.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
+        assertThat(detailOfFirstRefusal(maybe)).startsWith("VALIDATION_FAILED");
+        assertThat(database.rows(query).getFirst().get("atrb01")).isEqualTo("Y");
+    }
+
     // CLI-008 / CLI-016 -----------------------------------------------------------------------------------------
 
     @Test
@@ -301,6 +351,39 @@ class OwnerCommandsTest {
         assertThat(audit.get("operation")).isEqualTo("GRANT_ISSUED");
         assertThat(audit.get("subject")).isEqualTo(AUTHOR + "|e2e");
         assertThat(audit.get("detail").toString()).contains("scopes=issue,spec,task,deliverable,verify");
+    }
+
+    @Test
+    @DisplayName("grant supports the read scope alone and alongside write scopes, lists it in grants, and revokes it cleanly")
+    void issuesListsAndRevokesReadScopeGrant(Cli cli) {
+        addProject(cli);
+        RecordingOutput issuedOutput = new RecordingOutput();
+
+        Outcome issued = run(cli, issuedOutput, "grant", AUTHOR, "e2e", "read", "--note=read-only",
+                "--expires=2099-01-01T10:00:00+09:00");
+
+        assertThat(issued.exitCode()).isZero();
+        assertThat(issued.failure()).isNull();
+        assertThat(issuedOutput.info()).contains(AUTHOR).contains("e2e").contains("read");
+        List<Map<String, Object>> grants = database.rows(GRANTS);
+        assertThat(grants).hasSize(1);
+        assertThat(grants.getFirst().get("grant_scope")).isEqualTo("READ");
+        assertThat(grants.getFirst().get("revoked_at")).isNull();
+        assertThat(grants.getFirst().get("note")).isEqualTo("read-only");
+        assertThat(database.rows(AUDIT).getLast().get("detail").toString()).contains("scopes=read");
+
+        RecordingOutput listed = new RecordingOutput();
+        assertThat(run(cli, listed, "grants", AUTHOR).exitCode()).isZero();
+        assertThat(listed.info()).isEqualTo(AUTHOR + " e2e read expires 2099-01-01T01:00:00Z read-only");
+
+        assertThat(run(cli, "grant", AUTHOR, "e2e", "read", "issue").exitCode()).isZero();
+        RecordingOutput revoked = new RecordingOutput();
+        assertThat(run(cli, revoked, "revoke", AUTHOR, "e2e", "read").exitCode()).isZero();
+        assertThat(revoked.info()).isEqualTo("Revoked 1 live grant(s) of " + AUTHOR + ".");
+
+        RecordingOutput remaining = new RecordingOutput();
+        assertThat(run(cli, remaining, "grants", AUTHOR).exitCode()).isZero();
+        assertThat(remaining.info()).isEqualTo(AUTHOR + " e2e issue expires never ");
     }
 
     @Test

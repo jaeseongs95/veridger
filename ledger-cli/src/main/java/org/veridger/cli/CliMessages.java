@@ -12,7 +12,7 @@ public class CliMessages {
 
     private final MessageSource messageSource;
 
-    CliMessages(MessageSource messageSource) {
+    public CliMessages(MessageSource messageSource) {
         this.messageSource = messageSource;
     }
 

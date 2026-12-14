@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Predicate;
+import org.veridger.application.admin.OwnerAuditWriter;
+import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
 import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.domain.error.LookupCode;
@@ -18,11 +20,13 @@ import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.LifecycleState;
+import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
 import org.veridger.domain.value.Tokens;
@@ -31,7 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The state change of an issue, specification, task, or milestone criterion that the signed-in owner makes at the admin
- * console (S-0008). It goes through the same transition operation, the same rules of the states and the same
+ * console. It goes through the same transition operation, the same rules of the states and the same
  * transaction as the {@code ledger_review} of an agent; it differs in three things the owner decided. The owner holds
  * no grant and is no session of the work, so the independent-session rule does not apply to the owner at the console
  * and a verification is allowed (the exception of the console; an agent session keeps the rule). The owner needs no
@@ -64,19 +68,40 @@ public class ConsoleTransitionService {
     private final Rows rows;
     private final DeliverableRepository deliverables;
     private final ReviewReversals reversals;
+    private final WorkRuleCheckGate workRuleCheckGate;
+    private final OwnerAuditWriter audit;
 
     public ConsoleTransitionService(TransitionOperation operation, Rows rows, DeliverableRepository deliverables,
-            ReviewReversals reversals) {
+            ReviewReversals reversals, WorkRuleCheckGate workRuleCheckGate, OwnerAuditWriter audit) {
         this.operation = operation;
         this.rows = rows;
         this.deliverables = deliverables;
         this.reversals = reversals;
+        this.workRuleCheckGate = workRuleCheckGate;
+        this.audit = audit;
+    }
+
+    /** Returns the non-blocking work-rule CHECK warning status for an issue or task in the admin console. */
+    @Transactional(readOnly = true)
+    public RuleCheckStatus rulesCheckStatus(String entity, String id) {
+        HistoryEntity kind = Tokens.parse("entity", entity, STATEFUL);
+        if (kind == HistoryEntity.ISSUE) {
+            ProjectId project = IssueId.parse(id).flatMap(rows::findIssue)
+                    .orElseThrow(() -> notFound(kind, id)).projectId();
+            return workRuleCheckGate.status(kind, id, project);
+        }
+        if (kind == HistoryEntity.TASK) {
+            ProjectId project = TaskId.parse(id).flatMap(rows::findTask)
+                    .orElseThrow(() -> notFound(kind, id)).projectId();
+            return workRuleCheckGate.status(kind, id, project);
+        }
+        return new RuleCheckStatus(false, 0L, List.of());
     }
 
     /**
      * The states the record can be moved to from where it is: every state of the entity but the one it is in, except
      * that {@code VERIFIED} is offered only from the reported state ({@code RESOLVED}, {@code COMPLETED}) or from the
-     * working state that a standing return of a reviewer left (S-0007), {@code RESOLVED} only when a deliverable is
+     * working state that a standing return of a reviewer left, {@code RESOLVED} only when a deliverable is
      * recorded, {@code MERGED} never (a merge needs the issue it goes into, which the console does not ask for) and a
      * task never goes back to {@code UNKNOWN}. A verified record can always be opened again, so that the worker may write
      * and report it again. The rest of the rules is checked when the move is made.
@@ -182,6 +207,15 @@ public class ConsoleTransitionService {
      */
     public TransitionResult change(OwnerIdentity owner, String operationKey, String entity, String id, Long version,
             String to, String reason, String verificationWaivedReason) {
+        return change(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason, null);
+    }
+
+    /**
+     * As {@link #change(OwnerIdentity, String, String, String, Long, String, String, String)}, with the waiver reason of a
+     * completion whose test scope is not met in a project whose test gate is on ({@link TestGate}).
+     */
+    public TransitionResult change(OwnerIdentity owner, String operationKey, String entity, String id, Long version,
+            String to, String reason, String verificationWaivedReason, String testsWaivedReason) {
         Objects.requireNonNull(owner);
         if (to == null || to.isBlank()) {
             throw ValidationException.invalid("to", ValidationReason.REQUIRED);
@@ -189,8 +223,38 @@ public class ConsoleTransitionService {
         if (reason == null || reason.isBlank()) {
             throw ValidationException.invalid("reason", ValidationReason.REQUIRED);
         }
-        return operation.runAsConsole(new TransitionCommand(operationKey, entity, id, version, to, reason,
-                EVIDENCE_PREFIX + owner.value(), null, null, null, verificationWaivedReason));
+        RuleCheckStatus ruleWarning = checkWarningBeforeConsoleCompletion(entity, id, to);
+        TransitionResult result = operation.runAsConsole(new TransitionCommand(operationKey, entity, id, version, to,
+                reason, EVIDENCE_PREFIX + owner.value(), null, null, null, verificationWaivedReason, testsWaivedReason,
+                null));
+        if (ruleWarning != null && ruleWarning.hasMissing()) {
+            String missing = ruleWarning.missing().stream()
+                    .map(m -> m.ruleId() + "@v" + m.verNo())
+                    .reduce((a, b) -> a + "," + b).orElse("");
+            audit.record(owner, OwnerAction.RULE_GATE_OVERRIDE, id,
+                    "entity=" + entity + ", to=" + to + ", rules_rev=" + ruleWarning.rulesRev() + ", missing="
+                            + missing);
+        }
+        return result;
+    }
+
+    private RuleCheckStatus checkWarningBeforeConsoleCompletion(String entity, String id, String to) {
+        Optional<HistoryEntity> kindOpt = Tokens.find(entity, STATEFUL);
+        if (kindOpt.isEmpty()) {
+            return null;
+        }
+        HistoryEntity kind = kindOpt.orElseThrow();
+        if (kind == HistoryEntity.ISSUE && Objects.equals(IssueStatus.RESOLVED.name(), to)) {
+            return IssueId.parse(id).flatMap(rows::findIssue)
+                    .map(row -> workRuleCheckGate.status(kind, id, row.projectId()))
+                    .orElse(new RuleCheckStatus(false, 0L, List.of()));
+        }
+        if (kind == HistoryEntity.TASK && Objects.equals(TaskState.COMPLETED.name(), to)) {
+            return TaskId.parse(id).flatMap(rows::findTask)
+                    .map(row -> workRuleCheckGate.status(kind, id, row.projectId()))
+                    .orElse(new RuleCheckStatus(false, 0L, List.of()));
+        }
+        return null;
     }
 
     private static LookupException notFound(HistoryEntity kind, String id) {

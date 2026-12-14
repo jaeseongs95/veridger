@@ -6,6 +6,9 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
+import java.util.Objects;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -21,6 +24,8 @@ import org.veridger.application.oauth.OAuthTokenService.RevokeOutcome;
 import org.veridger.application.oauth.OAuthTokenService.RevokeRequest;
 import org.veridger.application.oauth.OAuthTokenService.TokenOutcome;
 import org.veridger.application.oauth.OAuthTokenService.TokenRequest;
+import org.veridger.domain.rule.OAuthGrantType;
+import org.veridger.domain.rule.OAuthOperationalState;
 
 /**
  * OAuth 2.1 token exchange ({@code POST /oauth/token}) and RFC 7009 revocation ({@code POST /oauth/revoke}) endpoints.
@@ -28,6 +33,8 @@ import org.veridger.application.oauth.OAuthTokenService.TokenRequest;
 @RestController
 @ConditionalOnOAuth
 public class OAuthTokenController {
+
+    private static final Logger LOG = LoggerFactory.getLogger(OAuthTokenController.class);
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record TokenResponseBody(
@@ -57,7 +64,17 @@ public class OAuthTokenController {
     }
 
     ResponseEntity<TokenResponseBody> token(MultiValueMap<String, String> form, String authorizationHeader) {
+        OAuthOperationalState state = policy.effectiveState();
+        if (state == OAuthOperationalState.OFF) {
+            return ResponseEntity.notFound().build();
+        }
         rejectDuplicateParameters(form);
+        if (state == OAuthOperationalState.PAUSED
+                && Objects.equals(OAuthGrantType.AUTHORIZATION_CODE.wireValue(), form.getFirst("grant_type"))) {
+            LOG.info("oauth token rejected: grant_type={} error=temporarily_unavailable reason=oauth_paused",
+                    OAuthGrantType.AUTHORIZATION_CODE.wireValue());
+            throw new OAuthProtocolException(OAuthErrorCode.TEMPORARILY_UNAVAILABLE);
+        }
         ClientCredentials credentials = new ClientCredentials(authorizationHeader, form.getFirst("client_id"),
                 form.getFirst("client_secret"));
         TokenOutcome outcome = tokens.exchange(new TokenRequest(
@@ -74,6 +91,8 @@ public class OAuthTokenController {
             case TokenOutcome.Rejected rejected -> {
                 OAuthErrorCode errorCode = OAuthErrorCode.fromProtocolError(rejected.error());
                 boolean challenge = hasBasicHeader(authorizationHeader) && errorCode == OAuthErrorCode.INVALID_CLIENT;
+                LOG.info("oauth token rejected: grant_type={} error={} challenge={}",
+                        knownGrantType(form.getFirst("grant_type")), errorCode.wireValue(), challenge);
                 throw new OAuthProtocolException(errorCode, challenge);
             }
             case TokenOutcome.Issued issued -> ResponseEntity.ok()
@@ -99,6 +118,9 @@ public class OAuthTokenController {
     }
 
     ResponseEntity<Void> revoke(MultiValueMap<String, String> form, String authorizationHeader) {
+        if (policy.effectiveState() == OAuthOperationalState.OFF) {
+            return ResponseEntity.notFound().build();
+        }
         rejectDuplicateParameters(form);
         ClientCredentials credentials = new ClientCredentials(authorizationHeader, form.getFirst("client_id"),
                 form.getFirst("client_secret"));
@@ -111,6 +133,7 @@ public class OAuthTokenController {
             case RevokeOutcome.Rejected rejected -> {
                 OAuthErrorCode errorCode = OAuthErrorCode.fromProtocolError(rejected.error());
                 boolean challenge = hasBasicHeader(authorizationHeader) && errorCode == OAuthErrorCode.INVALID_CLIENT;
+                LOG.info("oauth revoke rejected: error={} challenge={}", errorCode.wireValue(), challenge);
                 throw new OAuthProtocolException(errorCode, challenge);
             }
             case RevokeOutcome.Succeeded ignored -> ResponseEntity.ok()
@@ -122,19 +145,31 @@ public class OAuthTokenController {
 
     private static void rejectQueryString(HttpServletRequest request) {
         if (request != null && request.getQueryString() != null) {
+            LOG.info("oauth endpoint rejected: error=invalid_request reason=query_string_forbidden");
             throw new OAuthProtocolException(OAuthErrorCode.INVALID_REQUEST);
         }
     }
 
     private static void rejectDuplicateParameters(MultiValueMap<String, String> form) {
         if (form == null) {
+            LOG.info("oauth endpoint rejected: error=invalid_request reason=missing_form_body");
             throw new OAuthProtocolException(OAuthErrorCode.INVALID_REQUEST);
         }
         for (List<String> values : form.values()) {
             if (values != null && values.size() > 1) {
+                LOG.info("oauth endpoint rejected: error=invalid_request reason=duplicate_form_parameter");
                 throw new OAuthProtocolException(OAuthErrorCode.INVALID_REQUEST);
             }
         }
+    }
+
+    private static String knownGrantType(String grantType) {
+        if (grantType == null || grantType.isBlank()) {
+            return "missing";
+        }
+        return OAuthGrantType.fromWireValue(grantType)
+                .map(OAuthGrantType::wireValue)
+                .orElse("other");
     }
 
     private static boolean hasBasicHeader(String authorizationHeader) {

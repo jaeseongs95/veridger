@@ -34,7 +34,7 @@ import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.RecordingOutput;
 
 /**
- * I0131-01 .. I0131-05, I0131-09 and I0131-10 (ARC-035, the CLI argument model; defect PG_LEDGER_MCP-I-0131): a secret is never given as an option of the
+ * 05 and (ARC-035, the CLI argument model; defect): a secret is never given as an option of the
  * command line. The runner refuses an option that names a secret of the product, in every spelling that Spring Boot binds to the same
  * name, before any command runs, and the refusal and everything printed hold the name of the secret and never its value. The
  * options with a dot that are no secret ({@code ledger.secrets.home}, a path) still pass. The tests name the new error code by its
@@ -125,7 +125,7 @@ class SecretOnCommandLineTest {
 
     @ParameterizedTest(name = "[{index}] --{0}")
     @MethodSource("secretOptions")
-    @DisplayName("I0131-01 (ARC-035) a secret of the product given as an option (each name, its relaxed spellings, the client secret of any OpenID Connect registration, spring.application.json) is refused before the command runs: exit 2 SECRET_ON_COMMAND_LINE naming the secret, nothing is stored, and the value is in no output, log or exception")
+    @DisplayName("(ARC-035) a secret of the product given as an option (each name, its relaxed spellings, the client secret of any OpenID Connect registration, spring.application.json) is refused before the command runs: exit 2 SECRET_ON_COMMAND_LINE naming the secret, nothing is stored, and the value is in no output, log or exception")
     void aSecretOptionIsRefusedBeforeTheCommandRuns(String option, String name, Cli cli, CapturedOutput captured) {
         RecordingOutput output = new RecordingOutput();
 
@@ -138,7 +138,7 @@ class SecretOnCommandLineTest {
     }
 
     @Test
-    @DisplayName("I0131-02 the refusal comes before the command is looked up and before any command runs: no word, an unknown word, a command that needs no database, one that needs the database and one that stores are refused alike (exit 2)")
+    @DisplayName("the refusal comes before the command is looked up and before any command runs: no word, an unknown word, a command that needs no database, one that needs the database and one that stores are refused alike (exit 2)")
     void theRefusalComesBeforeEveryCommand(Cli cli, CapturedOutput captured) {
         for (String[] line : List.of(new String[] {}, new String[] { "no-such-command" }, new String[] { "mcp-check" },
                 new String[] { "migrate" }, new String[] { "secret-set", "ledger.jdbc.password", "--stdin" })) {
@@ -155,7 +155,7 @@ class SecretOnCommandLineTest {
     }
 
     @Test
-    @DisplayName("I0131-02 the usage text of the report lists the commands without a secret option: mcp-check has --url and --oauth, and no text shows --ledger.mcp.token or --ledger.jdbc.password")
+    @DisplayName("the usage text of the report lists the commands without a secret option: mcp-check has --url and --oauth, and no text shows --ledger.mcp.token or --ledger.jdbc.password")
     void theReportListsTheCommandsWithoutAnArgvSecret(Cli cli, CapturedOutput captured) {
         RecordingOutput output = new RecordingOutput();
 
@@ -167,7 +167,7 @@ class SecretOnCommandLineTest {
     }
 
     @Test
-    @DisplayName("I0131-03 the same command with a setting that is no secret passes the runner: mcp-check with --ledger.secrets.home goes on and ends at MCP_TOKEN_MISSING (exit 1), not at the refusal")
+    @DisplayName("the same command with a setting that is no secret passes the runner: mcp-check with --ledger.secrets.home goes on and ends at MCP_TOKEN_MISSING (exit 1), not at the refusal")
     void aPlainSettingPassesTheRunner(Cli cli) {
         RecordingOutput output = new RecordingOutput();
         String home = tmp.resolve("home").toString().replace('\\', '/');
@@ -180,7 +180,7 @@ class SecretOnCommandLineTest {
 
     @ParameterizedTest(name = "[{index}] --{0}")
     @MethodSource("urlsWithPassword")
-    @DisplayName("I0131-09 (ARC-035) an option of any name whose value is a JDBC URL with a password in it (?password=, &PASSWORD=, ;password=, user:password@) is refused before the command runs: exit 2 SECRET_ON_COMMAND_LINE naming the option, nothing is stored, and the password is in no output, log or exception")
+    @DisplayName("(ARC-035) an option of any name whose value is a JDBC URL with a password in it (?password=, &PASSWORD=, ;password=, user:password@) is refused before the command runs: exit 2 SECRET_ON_COMMAND_LINE naming the option, nothing is stored, and the password is in no output, log or exception")
     void aUrlWithAPasswordIsRefused(String option, String url, Cli cli, CapturedOutput captured) {
         RecordingOutput output = new RecordingOutput();
 
@@ -197,7 +197,7 @@ class SecretOnCommandLineTest {
 
     @ParameterizedTest(name = "[{index}] {0}")
     @MethodSource("urlsWithoutPassword")
-    @DisplayName("I0131-10 a JDBC URL without a password (?user=x&ssl=true, passwordFile=, ;user=, user without a password, a value that is no JDBC URL) passes the runner: mcp-check goes on and ends at MCP_TOKEN_MISSING (exit 1), not at the refusal")
+    @DisplayName("a JDBC URL without a password (?user=x&ssl=true, passwordFile=, ;user=, user without a password, a value that is no JDBC URL) passes the runner: mcp-check goes on and ends at MCP_TOKEN_MISSING (exit 1), not at the refusal")
     void aUrlWithoutAPasswordPasses(String url, Cli cli) {
         Outcome result = run(cli, new RecordingOutput(), "mcp-check", "--ledger.jdbc.url=" + url);
 
@@ -206,7 +206,7 @@ class SecretOnCommandLineTest {
     }
 
     @Test
-    @DisplayName("I0131-04 the refusal says the secret by its name and how to store it, in English and in Korean: secret-set stores it, an option never does")
+    @DisplayName("the refusal says the secret by its name and how to store it, in English and in Korean: secret-set stores it, an option never does")
     void theRefusalTextPointsToTheSecretStore(Cli cli, CapturedOutput captured) {
         Outcome english = run(cli, new RecordingOutput(), "mcp-check", assignment("ledger.mcp.token"));
         assertRefused(english, "ledger.mcp.token");
@@ -233,7 +233,7 @@ class SecretOnCommandLineTest {
     }
 
     @Test
-    @DisplayName("I0131-05 no text of either bundle offers a secret as an option: the usage line of mcp-check and MCP_TOKEN_MISSING name secret-set ledger.mcp.token only, and no value of a bundle spells --ledger.<secret>=")
+    @DisplayName("no text of either bundle offers a secret as an option: the usage line of mcp-check and MCP_TOKEN_MISSING name secret-set ledger.mcp.token only, and no value of a bundle spells --ledger.<secret>=")
     void noTextOffersASecretOnTheCommandLine() throws IOException {
         Pattern argvSecret = Pattern.compile("--(ledger\\.(jdbc\\.password|mcp\\.token|import\\.source\\.password|admin\\.token|"
                 + "admin\\.agent-token)|spring\\.security\\.oauth2\\.client\\.registration\\.\\S*client-secret|spring\\.application\\.json)");

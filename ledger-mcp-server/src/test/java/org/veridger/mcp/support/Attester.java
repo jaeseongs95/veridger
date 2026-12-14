@@ -3,6 +3,7 @@
 package org.veridger.mcp.support;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -31,12 +32,14 @@ public final class Attester {
     private static final String ATTESTATION = "_hostAttestation";
     private static final String OPERATION_KEY = "operationKey";
     private static final String WHOAMI = "ledger_whoami";
-    /** The tools that carry the attestation: the writes, whoami and the five attachment tools (a read tool never gets one). */
-    private static final Set<String> ATTESTED_TOOLS = Stream.concat(ToolContract.WRITE.stream(),
-            ToolContract.ATTACHMENT.stream()).collect(Collectors.toUnmodifiableSet());
-    /** The tools whose attestation is signed with an empty operation key: whoami and the attachment tools. */
-    private static final Set<String> WITHOUT_OPERATION_KEY = Stream.concat(Stream.of(WHOAMI),
-            ToolContract.ATTACHMENT.stream()).collect(Collectors.toUnmodifiableSet());
+    private static final String RULE_DRAFTS = "ledger_rule_drafts";
+    /** The tools that carry the attestation: writes, whoami, rule_drafts, the five attachment tools, and all reads. */
+    private static final Set<String> ATTESTED_TOOLS = Stream.of(ToolContract.WRITE, ToolContract.ATTACHMENT,
+            ToolContract.READ).flatMap(List::stream).collect(Collectors.toUnmodifiableSet());
+    /** The tools whose attestation is signed with an empty operation key: whoami, rule_drafts, attachment, and read tools. */
+    private static final Set<String> WITHOUT_OPERATION_KEY = Stream.of(List.of(WHOAMI, RULE_DRAFTS),
+            ToolContract.ATTACHMENT, ToolContract.READ).flatMap(List::stream).collect(Collectors.toUnmodifiableSet());
+    private static final Set<String> READ_TOOLS = Set.copyOf(ToolContract.READ);
 
     private final KeyRing keys;
     private final JsonMapper mapper;
@@ -68,7 +71,12 @@ public final class Attester {
         }
         Map<String, Object> call = mapper.convertValue(arguments, new TypeReference<LinkedHashMap<String, Object>>() {
         });
-        if (!(call.get(ATTESTATION) instanceof String author) || !AuthorId.matches(author)) {
+        Object presented = call.get(ATTESTATION);
+        if (!call.containsKey(ATTESTATION) && READ_TOOLS.contains(tool)) {
+            presented = Scenario.AUTHOR;
+            call.put(ATTESTATION, presented);
+        }
+        if (!(presented instanceof String author) || !AuthorId.matches(author)) {
             return arguments;
         }
         String operationKey = "";

@@ -14,6 +14,7 @@ import org.veridger.admin.passkey.PasskeyEndpointGate;
 import org.veridger.admin.passkey.OwnerAccounts;
 import org.veridger.admin.passkey.PasskeyLoginGuard;
 import org.veridger.admin.passkey.PasskeyRelyingParty;
+import org.veridger.admin.reauth.OidcReauthSupport;
 import org.veridger.admin.session.AdminSessionContextRepository;
 import org.veridger.admin.session.AdminSessionFilter;
 import org.veridger.admin.session.AdminSessionLogoutHandler;
@@ -37,8 +38,6 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.web.webauthn.authentication.WebAuthnAuthenticationFilter;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
-import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver;
-import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestCustomizers;
 import org.springframework.security.web.DefaultRedirectStrategy;
 import org.springframework.security.web.RedirectStrategy;
 import org.springframework.security.web.SecurityFilterChain;
@@ -78,6 +77,9 @@ public class AdminSecurityConfiguration {
 
     /** How long the sign-in with a one-time code lasts: the time to register a passkey. */
     private static final int ENROLLMENT_SECONDS = 900;
+
+    /** Session attribute recording the UTC {@link java.time.Instant} of the latest explicit owner re-authentication. */
+    public static final String REAUTH_AT_ATTR = "veridger.reauth.at";
 
     /**
      * No inline script or style: the pages load their script and style from the application itself. Nobody may frame the
@@ -119,7 +121,7 @@ public class AdminSecurityConfiguration {
             ObjectProvider<PasskeyLoginGuard> guards, ObjectProvider<PasskeyEndpointGate> gates,
             ObjectProvider<EnrollmentTokenService> codes, AdminSessionContextRepository sessionContextRepository,
             AdminSessionFilter sessionFilter, AdminSessionLogoutHandler sessionLogoutHandler,
-            OAuthUiProperties oauth) throws Exception {
+            OAuthUiProperties oauth, OidcReauthSupport oidcReauth) throws Exception {
         AuthenticationManager bearer = new ProviderManager(tokens);
         boolean console = mode == AdminMode.CONSOLE;
         // off (the default), the OAuth surface does not exist and nothing of it is open; setup mode has no OAuth surface at all
@@ -203,12 +205,11 @@ public class AdminSecurityConfiguration {
         }
         if (console && oidc) {
             ClientRegistrationRepository registrations = oidcRegistrations(clients.getIfAvailable());
-            // PKCE for every client, also a confidential one (Spring Security: OAuth2AuthorizationRequestCustomizers.withPkce)
-            DefaultOAuth2AuthorizationRequestResolver authorizations = new DefaultOAuth2AuthorizationRequestResolver(
-                    registrations, "/oauth2/authorization");
-            authorizations.setAuthorizationRequestCustomizer(OAuth2AuthorizationRequestCustomizers.withPkce());
-            http.oauth2Login(login -> login.loginPage("/login").defaultSuccessUrl("/")
-                    .authorizationEndpoint(endpoint -> endpoint.authorizationRequestResolver(authorizations))
+            // PKCE for every client, also a confidential one (Spring Security: OAuth2AuthorizationRequestCustomizers.withPkce),
+            // plus max_age=0 & prompt=login when triggered via /reauth/oidc step-up re-authentication.
+            http.oauth2Login(login -> login.loginPage("/login").successHandler(oidcReauth.successHandler())
+                    .authorizationEndpoint(endpoint -> endpoint
+                            .authorizationRequestResolver(oidcReauth.authorizationRequestResolver(registrations)))
                     .userInfoEndpoint(user -> user.oidcUserService(owners)).failureHandler(failures));
         }
         return http.build();

@@ -87,11 +87,12 @@ of the product: the owner adds the project, a category, the grants and two miles
 signed as the hook signs them, write the issues, specifications, tasks, release criteria, verification records, deliverables and a
 decision record under the usual rules of states, grants and independent review. A headless Chrome or Edge (the browser of the
 script tests) then signs in on the login page with an admin token made for the run and saves `project-overview.png`,
-`issue-detail.png` and `release-criteria.png`: 1440 pixels wide, as high as the page, light colour scheme, English, UTC. The
+`issue-detail.png` and `release-criteria.png` (1440 pixels wide), plus `project-overview-mobile.png` and
+`issue-detail-mobile.png` (390 pixels wide, mobile touch emulation): as high as the page, light colour scheme, English, UTC. The
 clock of the application stands still during the run, so a second run on the same machine writes the same images; the fonts are
 those of the operating system, so another machine can draw the text slightly differently.
 
-The task replaces the three files. It is not part of `check`, which only compiles it. The demo data is in `DemoLedger.java` and the
+The task replaces the five files. It is not part of `check`, which only compiles it. The demo data is in `DemoLedger.java` and the
 captured pages are in `ReadmeScreenshots.java`, both in `ledger-admin-web/src/screenshots`. Open every image before you commit it:
 it must show no token, path, e-mail address or real name. The alternative text and the caption of each image in `README.md` and
 `README.ko.md` are checked by the documentation tests of `ledger-cli` (`MilestoneTermsDocsTest`).
@@ -99,7 +100,8 @@ it must show no token, path, e-mail address or real name. The alternative text a
 ## Layout
 
 - `ledger-domain`, `ledger-attestation`, `ledger-files`, `ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`,
-  `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-hook`, `ledger-migrate-1x`: the modules above, each with `src/main` and `src/test`; `ledger-system-test` and `ledger-arch-checks` have `src/test` only.
+  `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-hook`, `ledger-migrate-1x`, `ledger-test-adapter`: the modules above, each with `src/main` and `src/test`; `ledger-system-test` and `ledger-arch-checks` have `src/test` only.
+- `adapters/`: file-only test client adapter wrappers and plugins for Gradle (`adapters/gradle`), Maven (`adapters/maven`), Jest and Vitest (`adapters/js`), and pytest (`adapters/pytest`).
 - `clients/claude`, `clients/codex`, `clients/antigravity`: the manifests and README of each client plugin; the build stages them with
   the hook jar into `ledger-client-hook/build/client-plugins`, with both jars of the hook.
 - `docs/`: the guides, the release note format and the release notes.
@@ -114,12 +116,12 @@ that the private signing key exists only as the secret `RELEASE_SIGNING_SSH_KEY`
 the update check of the admin web verify the signature of `SHA256SUMS` with the public key that they pin (see Verifying a release
 in the installation guide).
 
-A release candidate pull request from `release/**` to `main` is verified in a single run of `.github/workflows/repository-checks.yml`
+A release or hotfix pull request from `release/**` or `hotfix/**` to `main` is verified in a single run of `.github/workflows/repository-checks.yml`
 (while `.github/workflows/release-candidate-verification.yml` remains available for manual `workflow_dispatch` runs on `release/**` before opening a pull request, without duplicating runs on `push`). It runs
 the Ubuntu and Windows checks of the repository, analyzes the commit with SonarQube and waits for the Quality Gate, and then
 checks the processed analysis against the quality criteria of the repository with `.github/scripts/sonar_quality_criteria.py`:
-overall and new code coverage of at least 95.0%, overall and new duplicated lines below 1.0%, and no open security, reliability
-or maintainability issue, neither in all the code nor in the new code, and no security hotspot left to review (`TO_REVIEW`). Because those measures count only what the server does not hide, the check
+overall and new code coverage of at least 95.0%, overall and new duplicated lines below 1.0%, no open security, reliability
+or maintainability issue, neither in all the code nor in the new code, no security hotspot left to review (`TO_REVIEW`), and no analysis warnings (`0`). Because those measures count only what the server does not hide, the check
 also fails when anything is hidden on the server: an issue resolved by hand as accepted or false positive, a security hotspot
 marked as reviewed, or an analysis scope or issue exclusion setting that the project stores or inherits (`sonar.exclusions`,
 `sonar.inclusions`, the test, global, coverage and duplication exclusions, and `sonar.issue.ignore.*` or
@@ -133,9 +135,8 @@ machine (`--project veridger --report-task build/sonar/report-task.txt`); it rea
 file that the Gradle property `sonar.token-file` names when that file is given with `--token-file`, and never prints it. Like the
 Gradle property, it takes the token from the first line of the file.
 
-The Gradle dependency cache of the workflows is saved only by every run on `main` (a push or a manual run), whose entries the
-runs of every branch and pull request restore, and by the pushes of a `release/**` branch, whose entries the later runs of that
-branch restore. Every other run, pull requests included, only reads it. When a release is merged, `.github/workflows/main-checks.yml` runs the repository
+The Gradle dependency cache of the workflows is saved only by runs on `main` (a push or a manual run), whose entries the
+runs of every branch and pull request restore. Every other run, pull requests included, only reads it. When a release is merged, `.github/workflows/main-checks.yml` runs the repository
 checks on `main`, so the cache that every run restores holds the dependencies of the latest release.
 
 The README badges are refreshed by the same workflow after the merge, never on the release branch. Its `badges` job reads

@@ -21,6 +21,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.DateTimeException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -33,6 +34,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.converter.FormHttpMessageConverter;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -55,17 +58,20 @@ import org.springframework.security.oauth2.core.http.converter.OAuth2AccessToken
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.CliOutput;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.net.WebAddress;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /** OAuth 2.1 Authorization Code + PKCE login and refresh for the standalone CLI. */
 @Component
 public class OAuthAccessTokenProvider {
 
+    private static final Logger LOG = LoggerFactory.getLogger(OAuthAccessTokenProvider.class);
     private static final Duration HTTP_TIMEOUT = Duration.ofSeconds(20);
     private static final Duration LOGIN_TIMEOUT = Duration.ofMinutes(5);
     private static final Duration EXPIRY_SKEW = Duration.ofSeconds(30);
@@ -147,7 +153,9 @@ public class OAuthAccessTokenProvider {
                 tokenEndpoint = authorization.tokenEndpoint();
             } catch (FailureException failure) {
                 throw failure;
-            } catch (IOException | RuntimeException unusable) {
+            } catch (IOException | JacksonException | IllegalArgumentException unusable) {
+                LOG.warn("OAuth metadata discovery failed; exception chain (class names only): {}",
+                        exceptionChain(unusable));
                 throw metadataFailed();
             }
 
@@ -166,6 +174,8 @@ public class OAuthAccessTokenProvider {
                             return refreshed.accessToken();
                         } catch (OAuth2AuthorizationException rejected) {
                             if (!"invalid_grant".equals(rejected.getError().getErrorCode())) {
+                                LOG.warn("OAuth token refresh was rejected; exception chain (class names only): {}",
+                                        exceptionChain(rejected));
                                 throw failed();
                             }
                             cache.invalidate();
@@ -181,8 +191,14 @@ public class OAuthAccessTokenProvider {
             throw failure;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
+            LOG.warn("OAuth sign-in was interrupted; exception chain (class names only): {}",
+                    exceptionChain(interrupted));
             throw failed();
-        } catch (IOException | ExecutionException | TimeoutException | RuntimeException failure) {
+        } catch (IOException | ExecutionException | TimeoutException | OAuth2AuthorizationException
+                | RestClientException | JacksonException | IllegalArgumentException
+                | SecurityException | UnsupportedOperationException failure) {
+            LOG.warn("OAuth sign-in failed; exception chain (class names only): {}",
+                    exceptionChain(failure));
             throw failed();
         }
     }
@@ -395,7 +411,7 @@ public class OAuthAccessTokenProvider {
         }
         try {
             return Objects.equals(normalizeUri(left), normalizeUri(right));
-        } catch (RuntimeException invalid) {
+        } catch (FailureException | IllegalArgumentException invalid) {
             return false;
         }
     }
@@ -609,6 +625,9 @@ public class OAuthAccessTokenProvider {
      * and every address that a request goes to is checked with it.
      */
     private static String normalizeUri(String value, boolean requireHttps) {
+        if (value == null) {
+            throw metadataFailed();
+        }
         URI uri = URI.create(value).normalize();
         if (!uri.isAbsolute() || uri.getRawUserInfo() != null || uri.getRawFragment() != null
                 || !WebAddress.isAllowed(uri)) {
@@ -662,6 +681,14 @@ public class OAuthAccessTokenProvider {
 
     static InetSocketAddress callbackBindAddress() throws IOException {
         return new InetSocketAddress(InetAddress.getByAddress(IPV4_LOOPBACK), 0);
+    }
+
+    private static String exceptionChain(Throwable failure) {
+        List<String> chain = new ArrayList<>();
+        for (Throwable current = failure; current != null; current = current.getCause()) {
+            chain.add(current.getClass().getSimpleName());
+        }
+        return String.join(" <- ", chain);
     }
 
     private static FailureException failed() {

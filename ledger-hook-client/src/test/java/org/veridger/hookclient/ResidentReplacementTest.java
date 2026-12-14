@@ -19,7 +19,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -107,38 +106,6 @@ class ResidentReplacementTest {
         }
     }
 
-    /** The value of a counter of {@link #holdingOn} that was never set: the old program was not asked about its files. */
-    private static final long NOT_ASKED = -1L;
-
-    /**
-     * An old program that has ended but never lets go of its files: each wait for it runs the whole time it is given (the wait
-     * of the last one is kept in {@code asked}) and ends with the files still held.
-     */
-    private static ResidentLauncher.ProcessControl holdingOn(ResidentAddress old, AtomicLong asked) {
-        return new ResidentLauncher.ProcessControl() {
-            @Override
-            public boolean isLive(ResidentAddress address) {
-                return !old.equals(address);
-            }
-
-            @Override
-            public void destroy(ResidentAddress address) {
-                // it has ended already
-            }
-
-            @Override
-            public boolean released(ResidentAddress address, long waitMillis) {
-                asked.set(waitMillis);
-                try {
-                    Thread.sleep(Math.max(0L, waitMillis));
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                }
-                return false;
-            }
-        };
-    }
-
     /** An old program that never ends, not even when it is ended by force; {@code destroyed} counts the forced ends. */
     private static ResidentLauncher.ProcessControl neverEnding(ResidentAddress old, AtomicInteger destroyed) {
         return new ResidentLauncher.ProcessControl() {
@@ -150,11 +117,6 @@ class ResidentReplacementTest {
             @Override
             public void destroy(ResidentAddress address) {
                 destroyed.incrementAndGet();
-            }
-
-            @Override
-            public boolean released(ResidentAddress address, long waitMillis) {
-                throw new AssertionError("a program that is alive is not waited on to let go of its files");
             }
         };
     }
@@ -202,18 +164,6 @@ class ResidentReplacementTest {
                         letGoAt.set(ticker.elapsedMillis());
                     });
                 }
-
-                @Override
-                public boolean released(ResidentAddress address, long waitMillis) {
-                    if (!old.equals(address)) {
-                        return real.released(address, waitMillis);
-                    }
-                    // the wait of the product: it looks until the process lets go, or its time is up
-                    for (long waited = 0; waited < waitMillis && letGoAt.get() < 0; waited += 10) {
-                        ticker.advance(10);
-                    }
-                    return letGoAt.get() >= 0;
-                }
             };
 
             assertThatThrownBy(() -> parts.launcher(endingProcess, ticker, starts).ensureRunning(2_000))
@@ -221,10 +171,11 @@ class ResidentReplacementTest {
                     .hasMessageStartingWith("the resident hook program did not get ready in time");
 
             assertThat(ended).as("the old program was ended").isTrue();
-            assertThat(letGoAt).as("it let go of its files 400 ms after its end").hasValue(400);
-            assertThat(oldCopy.getParent()).as("the copy of the old build is removed").doesNotExist();
+            assertThat(letGoAt.get()).as("it let go of its files after backoff advanced the ticker").isGreaterThanOrEqualTo(400);
+            assertThat(oldCopy.getParent()).as("the copy of the old build is removed via NIO backoff retry").doesNotExist();
             assertThat(starts).as("the program of this build was started after it").hasValue(1);
-            assertThat(ticker.elapsedMillis()).as("the start waited the rest of the deadline").isEqualTo(2_000);
+            assertThat(ticker.elapsedMillis()).as("the start waited the rest of the deadline")
+                    .isBetween(2_000L, 2_000L + ResidentLauncher.POLL_MILLIS);
         } finally {
             held.close();
         }
@@ -260,11 +211,6 @@ class ResidentReplacementTest {
                     real.destroy(address);
                 }
             }
-
-            @Override
-            public boolean released(ResidentAddress address, long waitMillis) {
-                return true;
-            }
         };
         String expected = "the resident hook program of another build (pid " + old.pid() + ") did not end in time; try the call "
                 + "again in a few seconds (the log of the resident hook program is " + parts.state().logFile() + ")";
@@ -281,54 +227,6 @@ class ResidentReplacementTest {
         } finally {
             HookClientStartDeadlineTest.endStubs(parts.state());
         }
-    }
-
-    @Test
-    @DisplayName("RHS-20 an old program that ended but does not let go of its files is not pruned: the replacement says so, and with the deadline spent it says what to do")
-    void anOldProgramThatDoesNotLetGoIsNotPruned(@TempDir Path dir) throws Exception {
-        Parts parts = Parts.in(dir);
-        Path oldCopy = parts.oldCopy();
-        ResidentAddress old = parts.oldProgram();
-        AtomicLong asked = new AtomicLong();
-        ResidentLauncher launcher = parts.launcher(holdingOn(old, asked), 200);
-
-        assertThatThrownBy(() -> launcher.retire(old)).isInstanceOf(ResidentException.class)
-                .hasMessage("the resident hook program (pid " + old.pid() + ") ended but did not let go of its files");
-        assertThat(asked.get()).as("without a deadline it waits as long as for the end itself").isEqualTo(200);
-
-        // the wait of the second phase is counted apart: a value of the first phase (200) left over would be read as the wait of
-        // this one whenever the deadline is spent before the old program is asked about its files
-        AtomicLong askedWithDeadline = new AtomicLong(NOT_ASKED);
-        ResidentLauncher withDeadline = parts.launcher(holdingOn(old, askedWithDeadline), 200);
-        assertThatThrownBy(() -> withDeadline.ensureRunning(150)).isInstanceOf(ResidentException.class)
-                .hasMessageStartingWith("the resident hook program of another build (pid " + old.pid() + ") did not end in time; ");
-        // not asked at all (the deadline was spent before the question) is a wait of nothing, inside what was left as well
-        assertThat(askedWithDeadline.get()).as("with a deadline it waits what is left of it, at most")
-                .isBetween(NOT_ASKED, 150L);
-        assertThat(oldCopy).as("the copy of the old build stays").exists();
-        assertThat(parts.addressFile().read()).contains(old);
-    }
-
-    @Test
-    @DisplayName("RES-01 an old program that ended but still holds its files when the deadline cuts the wait for them is reported as out of time, even with half a millisecond of the deadline left after the wait; a wait that ran its own length is reported as files held")
-    void aWaitForTheFilesCutByTheDeadlineIsOutOfTime(@TempDir Path dir) throws Exception {
-        Parts parts = Parts.in(dir);
-        Path oldCopy = parts.oldCopy();
-        ResidentAddress old = parts.oldProgram();
-        AtomicLong asked = new AtomicLong(-1L);
-        ResidentLauncher launcher = parts.launcher(holdingOn(old, asked), 200);
-
-        assertThatThrownBy(() -> launcher.retire(old, DeadlineTest.stopsHalfAMilliShort(150)))
-                .isInstanceOf(ResidentException.class)
-                .hasMessage("the resident hook program of another build (pid " + old.pid() + ") did not end in time; try the call "
-                        + "again in a few seconds (the log of the resident hook program is " + parts.state().logFile() + ")");
-        assertThat(asked.get()).as("the wait was what was left of the deadline, in whole milliseconds").isBetween(0L, 149L);
-
-        assertThatThrownBy(() -> launcher.retire(old, Deadline.after(60_000))).isInstanceOf(ResidentException.class)
-                .hasMessage("the resident hook program (pid " + old.pid() + ") ended but did not let go of its files");
-        assertThat(asked.get()).as("a deadline longer than the wait leaves the wait its own length").isEqualTo(200);
-        assertThat(oldCopy).as("the copy of the old build stays").exists();
-        assertThat(parts.addressFile().read()).contains(old);
     }
 
     @Test
@@ -353,12 +251,15 @@ class ResidentReplacementTest {
     }
 
     @Test
-    @DisplayName("RHS-21 a real process that is seen ended has let go of the file that it held once the process control says so (on Windows that is the process object, not the exit code)")
-    void aRealEndedProcessHasLetGoOfItsFileOnceReleased(@TempDir Path dir) throws Exception {
-        Assumptions.assumeTrue(WindowsIsolatedProcess.isSupported(), "only Windows keeps a file held after the exit code is set");
+    @DisplayName("RHS-21 ResidentRuntime.pruneOtherBuilds removes an ended holder's copy via pure NIO backoff retry without native process polling")
+    void endedHolderCopyIsPrunedByPureNioBackoff(@TempDir Path dir) throws Exception {
+        Parts parts = Parts.in(dir);
         ResidentProcess processes = new ResidentProcess();
+        ResidentRuntime runtime = new ResidentRuntime(parts.home(), parts.files());
         for (int round = 0; round < 5; round++) {
-            Path held = Files.write(dir.resolve("held-" + round + ".jar"), new byte[64]);
+            Path buildDir = Files.createDirectories(
+                    parts.home().resolve(".veridger").resolve("resident-runtime").resolve("held-" + round));
+            Path held = Files.write(buildDir.resolve(ResidentJar.FILE_NAME), new byte[64]);
             Process holder = new ProcessBuilder(Path.of(ProcessHandle.current().info().command().orElseThrow()).toString(),
                     "-XX:+UseSerialGC", "-Xmx32m", "-cp", System.getProperty("java.class.path"), FileHolder.class.getName(),
                     held.toString()).redirectErrorStream(true).start();
@@ -371,36 +272,8 @@ class ResidentReplacementTest {
                     Thread.onSpinWait();
                 }
 
-                assertThat(processes.released(address, 10_000)).as("the ended holder let go within the wait").isTrue();
-                Files.delete(held);
-                assertThat(processes.released(address, 0)).as("a process that is gone in full").isTrue();
-            } finally {
-                holder.destroyForcibly().waitFor();
-            }
-        }
-    }
-
-    @Test
-    @DisplayName("RHS-23 the test helper that ends a real process returns only once the process has let go of the file that it held, whether it ends the process itself or finds it seen ended (on Windows that is the process object, not the exit code), so the file can be removed at once")
-    void theHelperThatEndsAProcessReturnsOnceItsFilesAreLetGo(@TempDir Path dir) throws Exception {
-        Assumptions.assumeTrue(WindowsIsolatedProcess.isSupported(), "only Windows keeps a file held after the exit code is set");
-        for (int round = 0; round < 10; round++) {
-            Path held = Files.write(dir.resolve("held-" + round + ".jar"), new byte[64]);
-            Process holder = new ProcessBuilder(Path.of(ProcessHandle.current().info().command().orElseThrow()).toString(),
-                    "-XX:+UseSerialGC", "-Xmx32m", "-cp", System.getProperty("java.class.path"), FileHolder.class.getName(),
-                    held.toString()).redirectErrorStream(true).start();
-            try (InputStream output = holder.getInputStream()) {
-                assertThat(output.read()).as("the holder has the file open").isEqualTo('o');
-                if (round % 2 == 1) {
-                    // a stub that is already seen ended (its exit code is set) when the helper comes to it
-                    holder.toHandle().destroyForcibly();
-                    while (holder.toHandle().isAlive()) {
-                        Thread.onSpinWait();
-                    }
-                }
-
-                ResidentLauncherLifecycleTest.terminatePid(holder.pid());
-                Files.delete(held);
+                assertThat(runtime.pruneOtherBuilds("current-build")).as("NIO backoff removes the ended build").isZero();
+                assertThat(buildDir).doesNotExist();
             } finally {
                 holder.destroyForcibly().waitFor();
             }

@@ -12,7 +12,7 @@ import org.veridger.domain.rule.CodeState;
 import org.veridger.mcp.tool.ReadOutputs;
 
 /**
- * W7-CV-01 (the MCP side): {@code CodeView.state} is the enum {@link CodeState}; the row of {@code ledger_codes} still carries it on the wire
+ * (the MCP side): {@code CodeView.state} is the enum {@link CodeState}; the row of {@code ledger_codes} still carries it on the wire
  * as the texts {@code ACTIVE} and {@code INACTIVE}, as before the enum.
  */
 class CodeRowWireTest {
@@ -23,7 +23,7 @@ class CodeRowWireTest {
     }
 
     @Test
-    @DisplayName("W7-CV-01: the ledger_codes row of an active and of a retired code shows the state as ACTIVE and INACTIVE")
+    @DisplayName("the ledger_codes row of an active and of a retired code shows the state as ACTIVE and INACTIVE")
     void theRowShowsTheStateAsItsToken() {
         ReadOutputs.CodeRow active = ReadOutputs.codeRow(view("LIVE", CodeState.ACTIVE));
         ReadOutputs.CodeRow retired = ReadOutputs.codeRow(view("OLD", CodeState.INACTIVE));

@@ -18,6 +18,8 @@ import org.veridger.application.json.LedgerJson;
 import org.veridger.database.repository.MilestoneEvidenceRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.domain.error.InfrastructureException;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.MilestoneNameOrder;
 import org.veridger.domain.value.ProjectId;
 
@@ -123,9 +125,9 @@ public class MilestoneOrderNumbering {
                 continue;
             }
             String milestoneId;
-            if ("CRITERION".equals(mention.entity())) {
+            if (Objects.equals(HistoryEntity.CRITERION.name(), mention.entity())) {
                 // the creation of a criterion of the milestone, and only when it named the milestone under the name it has now
-                if (!"CREATE".equals(mention.op())) {
+                if (!Objects.equals(HistoryOp.CREATE.name(), mention.op())) {
                     continue;
                 }
                 milestoneId = criterionMilestones.get(mention.entityId());

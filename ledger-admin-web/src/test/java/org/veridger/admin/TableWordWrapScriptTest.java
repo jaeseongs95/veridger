@@ -30,6 +30,7 @@ import org.veridger.admin.support.HeadlessBrowser;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
+import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.write.AdrSaveCommand;
 import org.veridger.application.write.AdrService;
 import org.veridger.application.write.FieldsInput;
@@ -39,13 +40,19 @@ import org.veridger.application.write.RecordVerificationCommand;
 import org.veridger.application.write.RecordVerificationService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
+import org.veridger.application.write.TestResultsCommand;
+import org.veridger.application.write.TestResultsCommand.ResultInput;
+import org.veridger.application.write.TestSyncCommand;
+import org.veridger.application.write.TestSyncCommand.CaseInput;
+import org.veridger.application.write.TestSyncService;
+import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.value.Patch;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * I0186-03 .. I0186-04: the tables of the admin lists in a real browser engine. A word of a heading or of a cell (letters only,
+ * the tables of the admin lists in a real browser engine. A word of a heading or of a cell (letters only,
  * such as "Registered" or "Communications") is wrapped only between words, never cut inside, at the width of a desktop and of a
  * tablet; on a phone the table scrolls inside its frame instead. A token (an id, an address, a hash) may still break, so that a
  * long one never makes a column overflow. The pages are rendered by the application (MockMvc, an owner session), saved with
@@ -55,9 +62,10 @@ import tools.jackson.databind.json.JsonMapper;
 @AdminTest
 class TableWordWrapScriptTest {
 
-    private static final List<String> SCRIPTS = List.of("local-time.js", "passkey.js", "admin-shell.js", "admin-ui.js",
-            "admin-navigation.js");
-    private static final List<String> STYLES = List.of("tokens.css", "admin.css");
+    private static final List<String> SCRIPTS = List.of("theme-init.js", "local-time.js", "passkey.js", "admin-shell.js",
+            "admin-ui.js", "admin-navigation.js");
+    private static final List<String> STYLES = List.of("tokens.css", "base.css", "layout.css", "components.css", "pages.css",
+            "utilities.css");
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"wrap-results\">(.*?)</pre>", Pattern.DOTALL);
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String LONG_TOKEN = "https://example.org/" + "a1b2c3d4e5f6".repeat(12);
@@ -136,6 +144,10 @@ class TableWordWrapScriptTest {
     private RecordDeliverableService deliverables;
     @Autowired
     private AdrService decisions;
+    @Autowired
+    private ProjectAttributeService attributes;
+    @Autowired
+    private TestSyncService testSync;
 
     @TempDir
     private Path work;
@@ -144,7 +156,10 @@ class TableWordWrapScriptTest {
     private Seeded project() {
         Seeded project = seeds.project();
         grants.grant(new GrantService.GrantCommand(Seeds.AUTHOR, project.project(),
-                List.of("verification_record", "adr_create", "adr_update"), null, null), TestOwners.OWNER);
+                List.of("verification_record", "adr_create", "adr_update", "test_sync", "test_upload"), null, null),
+                TestOwners.OWNER);
+        attributes.set(project.project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null,
+                TestOwners.OWNER);
         String issue = seeds.issue(project, "Communications checklist misses the acknowledgment");
         String spec = seeds.spec(project, "Acknowledgment procedure for communications");
         String task = seeds.task(project, "Rehearse the communications handoff");
@@ -173,17 +188,24 @@ class TableWordWrapScriptTest {
         decisions.save(Seeds.AUTHOR, new AdrSaveCommand(UUID.randomUUID().toString(), null, null, project.project(),
                 "Acknowledge every communications handoff", "Context", "Decision", null, null, null, null, null, null,
                 null, List.of(new AdrSaveCommand.LinkInput("spec", spec, null)), Seeds.REASON));
+        testSync.sync(Seeds.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), project.project(), null,
+                "Field drill", List.of(new CaseInput("comm::" + LONG_TOKEN, "junit", "Communications acknowledgment test",
+                        null, null, false)), List.of(), "commit-1", Seeds.REASON));
+        testSync.results(Seeds.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(), project.project(), null,
+                "Field drill", "run-1", "linux", List.of(new ResultInput(null, "comm::" + LONG_TOKEN, "PASS", false, 1,
+                        12L, null)), Seeds.REASON));
         return project;
     }
 
     private static List<String> pages(Seeded project) {
         String p = "?project=" + project.project();
         return List.of("/" + p, "/criteria" + p, "/issues" + p, "/specs" + p, "/tasks" + p, "/adrs" + p,
-                "/verifications" + p, "/history" + p, "/deliverables" + p, "/grants", "/projects");
+                "/verifications" + p, "/tests" + p, "/tests/plans" + p, "/tests/runs" + p, "/history" + p,
+                "/deliverables" + p, "/grants", "/projects");
     }
 
     @Test
-    @DisplayName("I0186-03: at 1440 x 900 and 1024 x 768 no word of a heading or a cell of an admin list table is cut inside, no cell content reaches out of its cell, the tables stay inside the page and at 1440 no list table scrolls sideways")
+    @DisplayName("at 1440 x 900 and 1024 x 768 no word of a heading or a cell of an admin list table is cut inside, no cell content reaches out of its cell, the tables stay inside the page and at 1440 no list table scrolls sideways")
     void wordsAreWholeOnDesktopAndTablet() throws Exception {
         Seeded project = project();
         List<String> failures = new ArrayList<>();
@@ -207,7 +229,7 @@ class TableWordWrapScriptTest {
     }
 
     @Test
-    @DisplayName("I0186-04: at 390 x 844 the tables of the admin lists keep their words whole and scroll inside their frame; the page itself is not wider than the screen")
+    @DisplayName("at 390 x 844 the adaptive tables of the admin lists keep their words whole as stacked row cards without sideways scrolling")
     void tablesScrollOnAPhone() throws Exception {
         Seeded project = project();
         List<String> failures = new ArrayList<>();
@@ -218,6 +240,7 @@ class TableWordWrapScriptTest {
             if (result.get("pageWider").asBoolean() || result.get("framesWider").asInt() > 0) {
                 failures.add(page + ": wider than the screen");
             }
+            texts(result.get("scrolling")).forEach(table -> failures.add(page + ": scrolls sideways on a phone (" + table + ")"));
         }
         assertThat(failures).isEmpty();
     }
@@ -250,9 +273,8 @@ class TableWordWrapScriptTest {
         Path file = dir.resolve("host.html");
         Files.writeString(file, """
                 <!DOCTYPE html>
-                <html><head><meta charset="utf-8"></head><body style="margin:0">
+                <html><head><meta charset="utf-8"><script src="host.js"></script></head><body style="margin:0">
                 <iframe src="page.html" style="display:block;border:0;width:%dpx;height:%dpx"></iframe>
-                <script src="host.js"></script>
                 </body></html>
                 """.formatted(width, height));
         Files.writeString(dir.resolve("host.js"), """
@@ -273,8 +295,8 @@ class TableWordWrapScriptTest {
                 Duration.ofSeconds(120));
         String dom = Files.readString(out, StandardCharsets.UTF_8);
         Matcher matcher = RESULTS.matcher(dom);
-        assertThat(matcher.find()).as("the results of %s (log %s)", uri, Files.readString(err, StandardCharsets.UTF_8))
-                .isTrue();
+        assertThat(matcher.find()).as("the results of %s (dom %s, log %s)", uri, dom,
+                Files.readString(err, StandardCharsets.UTF_8)).isTrue();
         JsonNode results = JSON.readTree(matcher.group(1).replace("&lt;", "<").replace("&gt;", ">")
                 .replace("&quot;", "\"").replace("&amp;", "&"));
         assertThat(results.path("scenarioError").isMissingNode()).as("the scenario of %s ran to its end: %s", uri,

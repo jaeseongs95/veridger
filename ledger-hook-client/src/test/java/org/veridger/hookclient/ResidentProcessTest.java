@@ -67,10 +67,15 @@ class ResidentProcessTest {
     }
 
     @Test
-    @DisplayName("the process status table decides: no table or no pid tells nothing, a missing entry is ended, an unreadable one is not")
+    @DisplayName("the process status table decides: no procfs (self/stat absent) or no pid tells nothing, a missing entry is ended, an unreadable one is not, and non-ASCII comm zombies are detected")
     void theProcessStatusTableDecidesWhetherAProcessEnded(@TempDir Path temp) throws IOException {
         Path table = Files.createDirectory(temp.resolve("table"));
         assertThat(ResidentProcess.isZombieOrDead(temp.resolve("absent"), 1234)).as("no table").isFalse();
+        assertThat(ResidentProcess.isZombieOrDead(table, 1234))
+                .as("a plain directory without self/stat is not a Linux procfs").isFalse();
+
+        Files.createDirectories(table.resolve("self"));
+        Files.writeString(table.resolve("self").resolve("stat"), "1 (self) R 0 1", StandardCharsets.ISO_8859_1);
         assertThat(ResidentProcess.isZombieOrDead(table, 0)).as("no pid").isFalse();
         assertThat(ResidentProcess.isZombieOrDead(table, -1)).isFalse();
 
@@ -80,12 +85,25 @@ class ResidentProcessTest {
         assertThat(ResidentProcess.isZombieOrDead(table, 2345)).as("an entry that cannot be read").isFalse();
 
         Path running = Files.createDirectory(table.resolve("3456"));
-        Files.writeString(running.resolve("stat"), "3456 (java) S 1 3456", StandardCharsets.US_ASCII);
+        Files.writeString(running.resolve("stat"), "3456 (java) S 1 3456", StandardCharsets.UTF_8);
         assertThat(ResidentProcess.isZombieOrDead(table, 3456)).isFalse();
 
         Path zombie = Files.createDirectory(table.resolve("4567"));
-        Files.writeString(zombie.resolve("stat"), "4567 (java) Z 1 4567", StandardCharsets.US_ASCII);
+        Files.writeString(zombie.resolve("stat"), "4567 (java) Z 1 4567", StandardCharsets.UTF_8);
         assertThat(ResidentProcess.isZombieOrDead(table, 4567)).isTrue();
+
+        Path nonAsciiZombie = Files.createDirectory(table.resolve("9999"));
+        Files.writeString(nonAsciiZombie.resolve("stat"), "9999 (한글proc) Z 1 9999", StandardCharsets.UTF_8);
+        assertThat(ResidentProcess.isZombieOrDead(table, 9999)).as("UTF-8 non-ASCII comm zombie").isTrue();
+
+        Path nonAsciiRunning = Files.createDirectory(table.resolve("9998"));
+        Files.writeString(nonAsciiRunning.resolve("stat"), "9998 (한글proc) S 1 9998", StandardCharsets.UTF_8);
+        assertThat(ResidentProcess.isZombieOrDead(table, 9998)).as("UTF-8 non-ASCII comm running").isFalse();
+
+        Path rawBytesZombie = Files.createDirectory(table.resolve("9997"));
+        Files.write(rawBytesZombie.resolve("stat"),
+                new byte[] {'9', '9', '9', '7', ' ', '(', (byte) 0xFF, (byte) 0xFE, ')', ' ', 'X', ' ', '1'});
+        assertThat(ResidentProcess.isZombieOrDead(table, 9997)).as("raw non-UTF-8 comm dead process").isTrue();
     }
 
     private static String java() {

@@ -66,17 +66,18 @@ public class IssuesController {
         return "redirect:/issues/{id}#project-milestones";
     }
 
-    /** The owner moves the issue to another state (S-0008); a refusal shows the page again with the reason of it. */
+    /** The owner moves the issue to another state; a refusal shows the page again with the reason of it. */
     @PostMapping("/issues/{id}/status")
     String status(@PathVariable("id") String id, @RequestParam(required = false) Long version,
             @RequestParam(required = false) String to, @RequestParam(required = false) String reason,
             @RequestParam(required = false) String operationKey,
-            @RequestParam(required = false) String verificationWaivedReason, OwnerIdentity owner, HttpServletRequest request,
+            @RequestParam(required = false) String verificationWaivedReason,
+            @RequestParam(required = false) String testsWaivedReason, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
-        details.changeIssueStatus(owner, new StatusForm(HistoryEntity.ISSUE, id, version, to, reason, operationKey,
-                verificationWaivedReason),
-                pages.failure(request, "issue"));
-        flash.addFlashAttribute("flashKey", "status.changed");
+        FlashKeys.afterOwnerStatusChange(flash, details.changeIssueStatus(owner,
+                new StatusForm(HistoryEntity.ISSUE, id, version, to, reason, operationKey, verificationWaivedReason,
+                        testsWaivedReason),
+                pages.failure(request, "issue")));
         return "redirect:/issues/{id}";
     }
 }

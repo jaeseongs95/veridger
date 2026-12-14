@@ -56,7 +56,8 @@ public class ListPages {
         Map<String, Object> model = common(screen);
         model.put("statuses", IssueStatus.values());
         model.put("attentions", new AttentionKind[] {AttentionKind.OPEN_WITH_DELIVERABLE,
-            AttentionKind.RESOLVED_WITHOUT_DELIVERABLE, AttentionKind.OPEN_NO_OWNER});
+            AttentionKind.RESOLVED_WITHOUT_DELIVERABLE, AttentionKind.OPEN_NO_OWNER, AttentionKind.RESOLVED_TESTS_WAIVED,
+            AttentionKind.RESOLVED_THEN_FAILED});
         model.put("hasFilters", hasAny(filter.status(), filter.severity(), filter.category(), filter.attention(),
                 filter.owner(), filter.taskId(), filter.milestone()) || dates.hasRange());
         model.put("resetHref", links.projectHref("/issues", screen.choice().selected()));
@@ -125,7 +126,8 @@ public class ListPages {
     PageModel tasks(TaskFilter filter, ListDateFilter dates, ListScreen<TaskItem> screen) {
         Map<String, Object> model = common(screen);
         model.put("states", TaskState.values());
-        model.put("attentions", new AttentionKind[] {AttentionKind.TASK_UNKNOWN, AttentionKind.DONE_NOT_VERIFIED});
+        model.put("attentions", new AttentionKind[] {AttentionKind.TASK_UNKNOWN, AttentionKind.DONE_NOT_VERIFIED,
+                AttentionKind.DONE_TESTS_WAIVED, AttentionKind.DONE_THEN_FAILED});
         model.put("hasFilters", hasAny(filter.state(), filter.owner(), filter.attention(), filter.milestone())
                 || dates.hasRange());
         model.put("resetHref", links.projectHref("/tasks", screen.choice().selected()));

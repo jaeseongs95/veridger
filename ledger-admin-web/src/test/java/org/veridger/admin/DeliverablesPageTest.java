@@ -100,7 +100,7 @@ class DeliverablesPageTest {
 
     /** The table row of one deliverable. */
     private static String row(String page, long id) {
-        Matcher row = Pattern.compile("<tr data-deliverable-id=\"" + id + "\".*?</tr>").matcher(page);
+        Matcher row = Pattern.compile("<tr[^>]*data-deliverable-id=\"" + id + "\"[^>]*>.*?</tr>").matcher(page);
         assertThat(row.find()).as("the row of deliverable %d", id).isTrue();
         return row.group();
     }
@@ -149,7 +149,7 @@ class DeliverablesPageTest {
                 "data-attachment-url=\"/attachments/", "/details?preview=false\"", "data-attachment-details",
                 "aria-controls=\"modal-history-attachment\"", Seeds.AUTHOR);
         assertThat(issueRow).as("the kind badge stays on one line").contains(
-                "<td class=\"cell-nowrap\"><span class=\"badge\" title=\"code_change\">Code change</span></td>");
+                "<td class=\"cell-nowrap col-p1\" role=\"cell\"><span class=\"cell-label\">Kind</span><span class=\"badge\" title=\"code_change\">Code change</span></td>");
         assertThat(issueRow).doesNotContain("<script>");
         String specRow = row(list, r.specRow());
         assertThat(specRow).contains(">Spec</span>", "href=\"/specs/detail?id=" + r.spec() + "\"",

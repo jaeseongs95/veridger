@@ -69,7 +69,8 @@ class CriterionProjectPinRaceTest {
                 mock(DeliverableRepository.class), mock(IssueCaseRepository.class), mock(MergeChainRepository.class),
                 mock(MilestoneRepository.class), mock(HistoryRepository.class), mock(HistoryQueryRepository.class),
                 mock(HistoryWriter.class), mock(LedgerJson.class), mock(AttachmentLinks.class),
-                mock(ReviewReversals.class), mock(VerificationGate.class),
+                mock(ReviewReversals.class), mock(VerificationGate.class), mock(TestGate.class),
+                mock(WorkRuleCheckGate.class),
                 Clock.fixed(Instant.parse("2026-12-04T00:00:00Z"), ZoneOffset.UTC));
 
         var prepared = op.prepare(new TransitionCommand(
@@ -97,6 +98,8 @@ class CriterionProjectPinRaceTest {
         LinkOperation op = new LinkOperation(
                 mock(WriteGate.class), mock(ReceiptService.class), rows,
                 mock(CommonCodeRepository.class), mock(LinkRepository.class), mock(MilestoneRepository.class),
+                mock(org.veridger.database.repository.WorkRuleReadRepository.class),
+                mock(org.veridger.application.workrule.WorkRuleAckGate.class),
                 mock(HistoryRepository.class), mock(HistoryWriter.class));
 
         var specPrepared = op.prepare(new LinkCommand(

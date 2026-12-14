@@ -37,7 +37,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
 /**
- * LGN-004 and LGN-013 (defect D-0013): the three ways of presenting a credential, the admin token (bearer and form), the
+ * LGN-004 and LGN-013: the three ways of presenting a credential, the admin token (bearer and form), the
  * one-time code ({@code EnrollmentTokenService}) and the passkey sign-in ({@code PasskeyLoginGuard}), draw on the one global
  * budget and give a success back, through their real paths. The budget is two checks per window and the delay is recorded,
  * not slept ({@link RecordingLoginDelay}), so a check that does not ask the budget, or does not give a success back, changes
@@ -167,7 +167,7 @@ class BudgetPathsTest {
     }
 
     @Test
-    @DisplayName("LGN-016 (D-0061): the passkey sign-in is counted at the path of the framework's own matching: two wrong assertions at /login/%77ebauthn (a letter percent-encoded, which the framework reads as /login/webauthn) use the budget up like the plain path, and a bearer after them is delayed")
+    @DisplayName("LGN-016: the passkey sign-in is counted at the path of the framework's own matching: two wrong assertions at /login/%77ebauthn (a letter percent-encoded, which the framework reads as /login/webauthn) use the budget up like the plain path, and a bearer after them is delayed")
     void lgn013_aPercentEncodedPathIsCounted() throws Exception {
         int start = freshWindow();
         assertThat(signInWith(new SoftwarePasskey(), "/login/%77ebauthn")).isGreaterThanOrEqualTo(400);

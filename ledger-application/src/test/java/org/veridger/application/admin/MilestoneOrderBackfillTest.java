@@ -41,7 +41,7 @@ class MilestoneOrderBackfillTest {
         // SQL, not a service: these rows are what an earlier release wrote; the counter moves past the id as the import does
         s.ctx().jdbc().sql("INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, "
                 + "changes, reason, operation_key, project_id) VALUES (?, ?, 'claude:old', 'ledger_author', 'DECLARED', ?, "
-                + "?, ?, ?, 'seed', ?, ?)")
+                + "?, ?, ?, 'seeded backfill test row', ?, ?)")
                 .param(s.count("SELECT issued_no FROM id_counter WHERE name = 'HISTORY'") + 1).param(java.sql.Timestamp.from(at)).param(entity)
                 .param(entityId).param(op).param(changes).param(Scenario.uuid()).param(project).update();
         s.ctx().jdbc().sql("UPDATE id_counter SET issued_no = issued_no + 1 WHERE name = 'HISTORY'").update();

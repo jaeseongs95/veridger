@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 
 /**
  * The instance that {@code render-deploy} makes in a temporary directory, on the platform of the host the system test runs on:
- * the one place that knows what differs (W7-SYS-03). The platform is chosen by what the file system can do (the POSIX attribute
+ * the one place that knows what differs. The platform is chosen by what the file system can do (the POSIX attribute
  * view: Linux; otherwise Windows), never by the name of the operating system (ARC-033).
  *
  * <ul>
@@ -64,11 +64,6 @@ final class InstalledInstance {
     /** The Linux layout below {@code directory}, whatever the host is: for the test of the layout itself (it renders, nothing more). */
     static InstalledInstance linuxBelow(Path directory) {
         return new InstalledInstance(Platform.LINUX, directory);
-    }
-
-    /** True on the platform whose paths are those of the packaged Linux server. */
-    boolean isLinux() {
-        return platform == Platform.LINUX;
     }
 
     /** The settings directory of the instance on this host (settings, registration, driver jars, the secret directory). */

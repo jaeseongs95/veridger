@@ -19,7 +19,7 @@ import org.veridger.files.FileProtection;
  */
 public final class UsesTheFilesModule {
 
-    public boolean isPosix(FileSystem fileSystem) {
+    public boolean hasPosixPermissions(FileSystem fileSystem) {
         return FileKind.of(fileSystem) == FileKind.POSIX;
     }
 

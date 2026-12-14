@@ -9,7 +9,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * I0134-14: the guides tell, in both languages, how a file reaches the server after the transfer address and the owner's switch of
+ * the guides tell, in both languages, how a file reaches the server after the transfer address and the owner's switch of
  * {@code artifact_chunk}: the {@code transferUrl} of the data object and the settings that make it and that turn the tool on, the
  * refusal of the tool and of an address that the CLI does not accept, and the {@code ledger-cli} command that the installers of the
  * client hook put on the PC.
@@ -18,7 +18,7 @@ class AttachmentTransferDocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("I0134-14: the guides name transferUrl, the two settings (the address and the owner's switch of artifact_chunk), their default, ARTIFACT_MCP_CHUNK_DISABLED, ATTACHMENTS_TRANSFER_URL_INVALID, and the ledger-cli command of the installers of the client hook with --cli-bin")
+    @DisplayName("the guides name transferUrl, the two settings (the address and the owner's switch of artifact_chunk), their default, ARTIFACT_MCP_CHUNK_DISABLED, ATTACHMENTS_TRANSFER_URL_INVALID, and the ledger-cli command of the installers of the client hook with --cli-bin")
     void theGuidesTellTheTransferPath(Language language) {
         var spans = language.guide().codeSpans();
 

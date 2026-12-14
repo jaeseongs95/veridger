@@ -24,7 +24,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * W7-AGPL-01: the admin web offers the source code of the program (AGPL section 13): a footer link on every page, in English
+ * the admin web offers the source code of the program (AGPL section 13): a footer link on every page, in English
  * and in Korean, to the address of {@code ledger.source.url} (the public repository of the project by default); the setting
  * accepts an http or https address and nothing else.
  */
@@ -42,7 +42,7 @@ class SourceLinkTest {
 
     @ParameterizedTest
     @MethodSource("pagesAndWords")
-    @DisplayName("W7-AGPL-01 the login page and the pages of the console (lists, grants, the driver page) have the footer link to the source code, with the default address, in the language of the request")
+    @DisplayName("the login page and the pages of the console (lists, grants, the driver page) have the footer link to the source code, with the default address, in the language of the request")
     void everyPageHasTheLink(String language, String text) throws Exception {
         Browser anonymous = new Browser(mvc);
         Browser owner = Browser.signedIn(mvc);
@@ -61,7 +61,7 @@ class SourceLinkTest {
     }
 
     @Test
-    @DisplayName("W7-AGPL-01 the default of the setting is the public repository of the project")
+    @DisplayName("the default of the setting is the public repository of the project")
     void theDefaultIsTheRepository() {
         assertThat(LedgerSourceProperties.PUBLIC_REPOSITORY).isEqualTo(DEFAULT_URL);
     }
@@ -76,7 +76,7 @@ class SourceLinkTest {
     }
 
     @Test
-    @DisplayName("W7-AGPL-01 another address of the setting is the address of the link; without a setting it is the default")
+    @DisplayName("another address of the setting is the address of the link; without a setting it is the default")
     void theSettingIsTheAddress() {
         runner().withPropertyValues("ledger.source.url=https://example.test/my-fork").run(context -> assertThat(context
                 .getBean(LedgerSourceProperties.class).url()).isEqualTo("https://example.test/my-fork"));
@@ -86,7 +86,7 @@ class SourceLinkTest {
     @ParameterizedTest
     @ValueSource(strings = {"javascript:alert(1)", "ftp://example.test/source", "example.test/source", "http:///source",
         "https://user:secret-pw-0123@example.test/source", " "})
-    @DisplayName("W7-AGPL-01 an address that is no http or https address with a host and no user part stops the start, names the setting and prints no value")
+    @DisplayName("an address that is no http or https address with a host and no user part stops the start, names the setting and prints no value")
     void anUnusableAddressStopsTheStart(String address) {
         runner().withPropertyValues("ledger.source.url=" + address).run(context -> {
             assertThat(context).hasFailed();

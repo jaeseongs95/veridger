@@ -17,8 +17,8 @@ import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 
 /**
- * SPL-001 (defect D-0031): the one place that says which secret belongs in which folder. The names are the properties that the
- * processes read (the table of TEST_CASES section 46.2).
+ * SPL-001: the one place that says which secret belongs in which folder. The names are the properties that the
+ * processes read.
  */
 class SecretFolderTest {
 

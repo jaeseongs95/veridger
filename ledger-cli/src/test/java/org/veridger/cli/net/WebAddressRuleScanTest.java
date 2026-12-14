@@ -18,7 +18,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.testing.CodingScan;
 
-/** I-0135: the rule for an address lives in one class, and the code that connects to or opens an address uses it. */
+/** the rule for an address lives in one class, and the code that connects to or opens an address uses it. */
 class WebAddressRuleScanTest {
 
     private static final Path MAIN_SOURCES = Path.of("src", "main", "java");
@@ -27,7 +27,7 @@ class WebAddressRuleScanTest {
     private static final Pattern OWN_RULE = Pattern.compile("\\bisLoopback\\w*\\s*\\(|\\bisLiteral\\s*\\(");
 
     @Test
-    @DisplayName("I0135-18: no main source but WebAddress decides what a loopback host is, and the transfer, the OAuth sign-in and mcp-check depend on it")
+    @DisplayName("no main source but WebAddress decides what a loopback host is, and the transfer, the OAuth sign-in and mcp-check depend on it")
     void oneClassHoldsTheAddressRule() throws IOException {
         List<String> others = new java.util.ArrayList<>();
         try (Stream<Path> walk = Files.walk(MAIN_SOURCES)) {

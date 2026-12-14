@@ -29,7 +29,7 @@ import org.veridger.migrate1x.tool.MigrationError;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
- * PCS-024 (changed from REH4-HOST-01, 02, 04 to 07): the public host names of a 1.x environment file against the one
+ * PCS-024 (changed from, 02, 04 to 07): the public host names of a 1.x environment file against the one
  * {@code --mcp-host} and the one {@code --admin-host} (the form of the installer of 2.0). The names that the option does not carry are
  * told in the output as names that 2.0 no longer accepts, and no such name refuses the run; an option that is not one host name of
  * the installer's form is refused before anything is stopped. The service manager is a recording double.
@@ -86,7 +86,7 @@ class Hosts1xCommandTest {
     }
 
     @Test
-    @DisplayName("PCS-024 (REH4-HOST-01) a public name of DBHUB_ALLOWED_HOSTS that no --mcp-host carries is told as a name that 2.0 no longer accepts, naming the host and the option, and the run goes on: the calls of the service manager are made, no other value of the file is in the output")
+    @DisplayName("PCS-024 a public name of DBHUB_ALLOWED_HOSTS that no --mcp-host carries is told as a name that 2.0 no longer accepts, naming the host and the option, and the run goes on: the calls of the service manager are made, no other value of the file is in the output")
     void host01_aNameThatIsNotCarriedIsToldAndTheRunGoesOn(Tool tool) throws IOException {
         Path file = environment("DBHUB_ALLOWED_HOSTS=" + PUBLIC_NAME + ",localhost,127.0.0.1");
         Path units = units(false);
@@ -105,7 +105,7 @@ class Hosts1xCommandTest {
     }
 
     @Test
-    @DisplayName("PCS-024 (REH4-HOST-02) the name given with --mcp-host is carried and nothing is told for it; with the other names of the file only those are told")
+    @DisplayName("PCS-024 the name given with --mcp-host is carried and nothing is told for it; with the other names of the file only those are told")
     void host02_theOptionCarriesTheName(Tool tool) throws IOException {
         Path file = environment("DBHUB_ALLOWED_HOSTS=" + PUBLIC_NAME + ",localhost,127.0.0.1");
         RecordingOutput carried = new RecordingOutput();
@@ -126,7 +126,7 @@ class Hosts1xCommandTest {
     }
 
     @Test
-    @DisplayName("PCS-024 (REH4-HOST-04) the admin web: PGLEDGER_ADMIN_ALLOWED_HOSTS of a 1.1.0 file is told with --admin-host as its option; the MCP names come first; a name that is not in the file is accepted")
+    @DisplayName("PCS-024 the admin web: PGLEDGER_ADMIN_ALLOWED_HOSTS of a 1.1.0 file is told with --admin-host as its option; the MCP names come first; a name that is not in the file is accepted")
     void host04_theAdminNames(Tool tool) throws IOException {
         Path file = environment("DBHUB_ALLOWED_HOSTS=mcp.example.org", "PGLEDGER_ADMIN_ALLOWED_HOSTS=admin.example.org,127.0.0.1");
 
@@ -149,7 +149,7 @@ class Hosts1xCommandTest {
     }
 
     @Test
-    @DisplayName("PCS-024 (REH4-HOST-05) a file that is missing, a directory, not UTF-8 or larger than 64 KiB is ENV_FILE_FAILED (exit 1) with the kind of the failure only, before any call and with nothing moved")
+    @DisplayName("PCS-024 a file that is missing, a directory, not UTF-8 or larger than 64 KiB is ENV_FILE_FAILED (exit 1) with the kind of the failure only, before any call and with nothing moved")
     void host05_anUnusableFile(Tool tool) throws IOException {
         Path notUtf8 = tmp.resolve("not-utf8");
         Files.write(notUtf8, new byte[] { 'A', '=', (byte) 0xC3, (byte) 0x28, '\n' });
@@ -172,7 +172,7 @@ class Hosts1xCommandTest {
     }
 
     @Test
-    @DisplayName("PCS-024 (REH4-HOST-06) loopback names only, a file without the key, and no file: nothing is told and the run goes on")
+    @DisplayName("PCS-024 loopback names only, a file without the key, and no file: nothing is told and the run goes on")
     void host06_noPublicNameNeedsNoOption(Tool tool) throws IOException {
         Path loopback = environment("DBHUB_ALLOWED_HOSTS=localhost,127.0.0.1");
         ScriptedServiceControl first = new ScriptedServiceControl();
@@ -192,7 +192,7 @@ class Hosts1xCommandTest {
     }
 
     @Test
-    @DisplayName("PCS-024 (REH4-HOST-07) two public names in the file: one of them as the option carries it, the other is told, in any case; an option without a value, or without --env, is refused as the form of the command line")
+    @DisplayName("PCS-024 two public names in the file: one of them as the option carries it, the other is told, in any case; an option without a value, or without --env, is refused as the form of the command line")
     void host07_severalNames(Tool tool) throws IOException {
         Path file = environment("DBHUB_ALLOWED_HOSTS=A.example.org,b.example.org,localhost");
 

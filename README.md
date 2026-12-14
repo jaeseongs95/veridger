@@ -34,13 +34,21 @@ Review the Go/No-Go criteria of each milestone: the progress of the milestone, t
 
 ![Release criteria with milestone progress and verification states](docs/screenshots/release-criteria.png)
 
+### Mobile layout
+
+The console adapts from a compact phone layout (390 px) with a bottom navigation bar, slide-out drawer, stacked record cards, and full-screen sheets up to wide desktop displays (1440 px and above).
+
+| Project overview (mobile, 390 px) | Issue detail (mobile, 390 px) |
+| --- | --- |
+| ![Project overview in the compact 390 px mobile layout](docs/screenshots/project-overview-mobile.png) | ![Issue detail in the compact 390 px mobile layout](docs/screenshots/issue-detail-mobile.png) |
+
 ## Getting started
 
 1. Download the [latest release](https://github.com/jaeseongs95/veridger/releases/latest). Prepare Java 25, PostgreSQL, and its JDBC driver. Windows also requires WinSW 2.12.0, and the installer runs a Java installed in a folder that only administrators can change (for example under `C:\Program Files`). The CI of this repository verifies PostgreSQL 18; the product checks no minimum version at run time, and an earlier version has not been tested.
 2. Run the installer for your host. See the [Linux instructions](docs/installation.md#linux-server) or [Windows instructions](docs/installation.md#windows-a-personal-pc-or-a-server).
 3. Create a project in the admin console, connect your agent to the `/mcp` endpoint, install its hook, register the host key of the PC with `host-key-register`, and grant the session the permissions it needs. [Client setup](docs/client-hooks.md)
 4. Coming from 1.x? Follow the [migration guide](docs/migration.md). `import-1x` leaves the old 1.x schema in place; once you have accepted 2.0, `retire-1x` removes it. That cannot be undone, so make a `pg_dump` backup of the 1.x database and test its restore first. `import-1x` runs once: to import again, start from a schema that only `migrate` and `setup` have prepared (the migration guide, "Importing again").
-5. Upgrading from 14.x? 15.x upgrades only from 14.2.2: install 14.2.2 and run its `migrate` once first, also when your installation is already on 14.2.2. Clients (the hook and `ledger-cli`) must be of the same major version as the server. See [Compatibility and support](docs/compatibility.md).
+5. Upgrading from 15.x? 16.x upgrades directly from 15.0.2–15.0.4 (schema version `V41`); installations on 15.0.1 or earlier must install 15.0.4 and run its `migrate` once first. Clients (the hook and `ledger-cli`) must be of the same major version as the server. See [Compatibility and support](docs/compatibility.md).
 
 ## Documentation
 

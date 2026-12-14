@@ -49,9 +49,12 @@ class EnumsAndCodesTest {
         assertThat(names(CriterionState.class)).containsExactlyInAnyOrder("UNKNOWN", "PLANNED", "ACTIVE",
                 "COMPLETED", "MET", "NOT_MET");
         assertThat(Scope.assignable()).extracting(Scope::token).containsExactly(
-                "issue_create", "issue_update", "spec_create", "spec_update", "task_create", "task_update",
+                "read", "issue_create", "issue_update", "spec_create", "spec_update", "task_create", "task_update",
                 "criterion_create", "criterion_update", "deliverable_create", "deliverable_update",
-                "milestone_create", "milestone_update", "adr_create", "adr_update", "verification_record", "verify");
+                "milestone_create", "milestone_update", "adr_create", "adr_update", "verification_record", "verify",
+                "test_sync", "test_upload", "test_scope", "test_review", "rule_propose", "rule_publish");
+        assertThat(Scope.READ.isWriteScope()).isFalse();
+        assertThat(Scope.ISSUE_CREATE.isWriteScope()).isTrue();
         assertThat(names(MilestoneStatus.class)).containsExactlyInAnyOrder("ACTIVE", "CLOSED", "ARCHIVED");
         assertThat(MilestoneStatus.ACTIVE.acceptsWork()).isTrue();
         assertThat(MilestoneStatus.CLOSED.acceptsWork()).isFalse();
@@ -61,7 +64,7 @@ class EnumsAndCodesTest {
         assertThat(Tokens.allowed(DeliverableTarget.values())).containsExactly("issue", "spec", "task");
         assertThat(Tokens.allowed(CodeState.values())).containsExactly("ACTIVE", "INACTIVE");
         assertThat(Tokens.allowed(CodeGroup.values())).containsExactly("ISSUE_CATEGORY", "ISSUE_SEVERITY",
-                "DELIVERABLE_KIND", "RELATION_KIND");
+                "DELIVERABLE_KIND", "RELATION_KIND", "PROJECT_KIND", "WORK_RULE_KIND", "RULES_ENFORCEMENT");
         assertThat(Tokens.parse("scope", "verify", Scope.values())).isEqualTo(Scope.VERIFY);
         assertThat(Tokens.parse("check_result", "passed", CheckResult.values())).isEqualTo(CheckResult.PASSED);
     }

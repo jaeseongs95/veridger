@@ -2,8 +2,8 @@ import java.io.StringReader
 import java.util.Properties
 
 plugins {
-    // Spring Boot Gradle plugin: bootJar builds the one executable jar (java -jar ledger-cli.jar); the version is the catalog Boot version.
-    id("org.springframework.boot") version libs.versions.springBoot.get()
+    // Spring Boot Gradle plugin: bootJar builds the one executable jar (java -jar ledger-cli.jar); version managed at the root.
+    id("org.springframework.boot")
 }
 
 dependencies {
@@ -30,11 +30,12 @@ dependencies {
     implementation(project(":ledger-seed"))
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
-    testImplementation(libs.jna)
     // ArchUnit 1.5.1: see gradle/libs.versions.toml
     testImplementation(libs.archunit)
     // The shared architecture and source rules (ARC-033: no operating system detection) live in the attestation test fixtures.
     testImplementation(testFixtures(project(":ledger-attestation")))
+    // Shared test fixtures for directory links, host shell probes, and broad-access helpers.
+    testImplementation(testFixtures(project(":ledger-files")))
     // OwnerOnlyFiles (owner-only file rights) needs a domain class, so it stays in the domain test fixtures.
     testImplementation(testFixtures(project(":ledger-domain")))
     // The test database support (the PostgreSQL of the test PC: settings, pools, schema per test, PostgreSQL driver).
@@ -105,7 +106,23 @@ run {
 // text. The root of the repository is passed in, never guessed, and the files are inputs, so a change of a document or of
 // the code a document mirrors runs the tests again.
 val hostUpdateCliJar = tasks.bootJar.flatMap { it.archiveFile }
+// The tests that run the shipped installer scripts in child processes (cmd.exe, Windows PowerShell, sh) are tagged
+// "script" and run in a test task of their own. They open no test database, so that task does not hold the test database
+// (databaseFreeTestTasks in the root build): on Windows they start Windows PowerShell hundreds of times and take most of
+// the module's test time, and in the database task that time held back the tests of every other database module.
+val scriptTestTag = "script"
 tasks.test {
+    useJUnitPlatform { excludeTags(scriptTestTag) }
+}
+val scriptTestTask = tasks.register<Test>("scriptTest") {
+    description = "Runs the tests that run the shipped installer scripts in child processes; they open no test database."
+    group = "verification"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform { includeTags(scriptTestTag) }
+}
+tasks.named("check") { dependsOn(scriptTestTask) }
+tasks.withType<Test>().matching { it.name == "test" || it.name == "scriptTest" }.configureEach {
     inputs.file(hostUpdateCliJar).withPropertyName("hostUpdateCliJar")
     systemProperty("ledger.test.cli-jar", hostUpdateCliJar.get().asFile.absolutePath)
     // Tests of effective Windows service account rights and well-known account SIDs call the Windows API via JNA, which

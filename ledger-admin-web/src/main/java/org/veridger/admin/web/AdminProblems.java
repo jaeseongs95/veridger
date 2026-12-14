@@ -23,6 +23,7 @@ import org.veridger.domain.error.TrustException;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
 import org.springframework.context.MessageSource;
 import org.springframework.context.MessageSourceResolvable;
 import org.springframework.context.support.DefaultMessageSourceResolvable;
@@ -53,7 +54,7 @@ public class AdminProblems {
     }
 
     public ProblemDetail problem(LedgerException failure, Locale locale) {
-        HttpStatus status = status(failure.code());
+        HttpStatus status = status(failure);
         ProblemDetail problem = switch (failure) {
             case ValidationException invalid -> validation(invalid, locale);
             case TrustException trust -> plain(trust, trust.args(), locale);
@@ -84,6 +85,15 @@ public class AdminProblems {
         return ids.generateId().toString();
     }
 
+    /** The status of a failure, mapping OAuth PAUSED refusals to 503 Service Unavailable. */
+    static HttpStatus status(LedgerException failure) {
+        if (failure instanceof ValidationException invalid && !invalid.issues().isEmpty()
+                && invalid.issues().getFirst().reason() == ValidationReason.OAUTH_PAUSED) {
+            return HttpStatus.SERVICE_UNAVAILABLE;
+        }
+        return status(failure.code());
+    }
+
     /** The status of a code, by a complete switch over the code enums. */
     static HttpStatus status(ErrorCode code) {
         return switch (code) {
@@ -95,7 +105,7 @@ public class AdminProblems {
             case AdminCode admin -> switch (admin) {
                 case AGENT_TOKEN_FORBIDDEN, UNAUTHORIZED -> HttpStatus.UNAUTHORIZED;
                 case DNS_REBINDING_BLOCKED, CSRF_REJECTED, PASSKEY_APPROVAL_REQUIRED, PASSKEY_APPROVAL_INVALID,
-                    PASSKEY_NONE_REGISTERED, PASSKEY_CODE_INVALID -> HttpStatus.FORBIDDEN;
+                    PASSKEY_NONE_REGISTERED, PASSKEY_CODE_INVALID, REAUTH_REQUIRED, REAUTH_INVALID -> HttpStatus.FORBIDDEN;
                 case PASSKEY_HOST_MISMATCH, PASSKEY_HTTPS_REQUIRED -> HttpStatus.BAD_REQUEST;
                 case PASSKEY_ASSERTION_INVALID -> HttpStatus.UNAUTHORIZED;
                 case PASSKEY_LAST_KEY, PASSKEY_ALREADY_REGISTERED -> HttpStatus.CONFLICT;

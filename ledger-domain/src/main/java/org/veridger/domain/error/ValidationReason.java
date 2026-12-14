@@ -127,7 +127,105 @@ public enum ValidationReason {
     /** {0} = the value that is listed twice. */
     LISTED_TWICE,
     /** A time that lies after the time the server records it. */
-    MUST_NOT_BE_IN_FUTURE;
+    MUST_NOT_BE_IN_FUTURE,
+    /** A duration string that is not a positive integer with unit s, m, h, or d (e.g. 15m, 6h, 30d). */
+    MUST_BE_DURATION,
+    /** {0} = the field or value this value must strictly exceed. */
+    MUST_EXCEED,
+    /** Not a calendar date {@code YYYY-MM-DD}. */
+    NOT_A_DATE,
+    /** A system attribute that the program reads: its definition cannot be removed or change its form. */
+    SYSTEM_ATTRIBUTE,
+    /** {0} = the form of the id, such as {@code <PROJECT_CODE>-TC-<number>}. */
+    TEST_ID_FORMAT,
+    /** {0} = the most bytes of UTF-8 of a normalized test case key. */
+    TEST_KEY_TOO_LONG,
+    /** {0} = the code point of a control or bidirectional character that a test case key or selector holds. */
+    TEST_KEY_CONTROL,
+    /** A test case key or selector names an id of the ledger. */
+    TEST_KEY_LEDGER_ID,
+    /** {0} = the milestone: the issue or task is not in it, so its test scope cannot be taken from its plan. */
+    TEST_SCOPE_MILESTONE,
+    /** {0} = the head revision of the plan: the revision is not waiting for a reviewer. */
+    TEST_PLAN_NOT_HELD,
+    /** {0} = the case: it is not a member of the head revision of the plan of the milestone. */
+    TEST_CASE_NOT_IN_PLAN,
+    /** {0} = the state of the waiver: only a requested waiver can be decided or withdrawn. */
+    TEST_WAIVER_NOT_REQUESTED,
+    /** The milestone has no published plan of test cases yet. */
+    TEST_PLAN_MISSING,
+    /** {0} = the run: the run key was used by that run with other results. */
+    TEST_RUN_KEY_REUSED,
+    /** {0} = the key: two cases of one manifest have the same key after normalization. */
+    TEST_KEY_TWICE,
+    /**
+     * {0} = the cases not met yet that the change takes from the scope, {1} = the cases of the scope before it, {2} = the cases
+     * left after it: a selector change would empty the test scope of an open issue or task or take cases from it that are not met.
+     */
+    TEST_SCOPE_REDUCED,
+    /** {0} = the waiver: a waiver of the case is already asked or approved for the milestone. */
+    TEST_WAIVER_STANDING,
+    /** {0} = the head revision of the plan now: the held revision was made from another head and can no longer be published. */
+    TEST_PLAN_STALE,
+    /** {0} = the head revision of the plan now: the waiver was asked on another revision of the plan and cannot be approved. */
+    TEST_WAIVER_STALE,
+    /**
+     * {0} = what is wrong with an uploaded test file (a problem of the reader, such as {@code DOCTYPE}), {1} = its line (0 when no
+     * line applies): the file was refused and nothing of it was published. Nothing of its content is named.
+     */
+    TEST_FILE_INVALID,
+    /** {0} = the head revision of the plan now: the run began on another revision, so its results can no longer be published. */
+    TEST_RUN_STALE,
+    /** Uploaded test files are kept with the attachments, and attachments are not enabled on this server. */
+    TEST_INGEST_OFF,
+    /** {0} = the state of the uploaded file or its run: it cannot take this step in that state. */
+    TEST_INGEST_STATE,
+    /** The redirect URI host of a dynamically registered client is not allowed by the redirect host allowlist. */
+    OAUTH_DCR_HOST_NOT_ALLOWED,
+    /** OAuth authorization and new registrations are currently paused by the owner. */
+    OAUTH_PAUSED,
+    /** The requested database setting is looser than the server configuration ceiling. */
+    OAUTH_SETTING_ABOVE_CONFIG,
+    /** An allowed redirect host must be an exact https hostname without wildcard, scheme, port, or path. */
+    OAUTH_REDIRECT_HOST_INVALID,
+    /** An OIDC issuer must be an absolute https URL without query or fragment. */
+    CI_OIDC_ISSUER_HTTPS,
+    /** A wildcard-only subject pattern requires at least one other claim rule. */
+    CI_OIDC_POLICY_TOO_BROAD,
+    /** Enabling test_sync requires at least one exact-match protected claim condition. */
+    CI_OIDC_SYNC_REQUIRES_PROTECTED,
+    /** An OIDC claim rule is invalid (empty claim name, invalid match mode, or invalid value). */
+    CI_OIDC_CLAIM_RULE_INVALID,
+    /** This sensitive owner change requires fresh step-up re-authentication. */
+    REAUTH_REQUIRED,
+    /** Not of the form {@code <SET_CODE>-R-<number of 4 or more digits>}. */
+    WORK_RULE_ID_FORMAT,
+    /** Not of the form {@code <SET_CODE>-P-<number of 4 or more digits>}. */
+    WORK_RULE_PROPOSAL_ID_FORMAT,
+    /** {0} = code group: codes in this closed system group cannot be added or deactivated. */
+    CLOSED_CODE_GROUP,
+    /** {0} = code: this code name is reserved as a structural link token and cannot be used in RELATION_KIND. */
+    RESERVED_LINK_TOKEN,
+    /** Enabling {@code rules_enforce=CHECK} requires {@code verification_required=Y}, and disabling it requires leaving CHECK. */
+    RULES_CHECK_NEEDS_VERIFICATION,
+    /** {0} = rule id: the rule is not applicable to the project. */
+    WORK_RULE_NOT_APPLICABLE,
+    /** {0} = set code: the rule set is not applicable to the project. */
+    WORK_RULE_SET_NOT_APPLICABLE,
+    /** {0} = rule id: the target rule does not belong to the target set. */
+    WORK_RULE_WRONG_SET,
+    /** {0} = rule id: overrides must target an existing published rule in a different set without forming a cycle. */
+    WORK_RULE_OVERRIDE_INVALID,
+    /** {0} = reason: the set operation is disallowed for this set kind or state. */
+    WORK_RULE_SET_CONSTRAINT,
+    /** {0} = proposal id: the proposal is no longer PENDING. */
+    WORK_RULE_PROPOSAL_DECIDED,
+    /** {0} = adr id: the referenced ADR does not exist (or does not belong to the project for a PROJECT set). */
+    WORK_RULE_ADR_INVALID,
+    /** Markdown format cannot be combined with phase, role, since_rev, or fields. */
+    WORK_RULES_MARKDOWN_CONFLICT,
+    /** {0} = rule id: an NA verification item that names a rule requires a non-blank actual reason. */
+    WORK_RULE_NA_REASON_REQUIRED;
 
     private static final String PREFIX = "reason.";
 

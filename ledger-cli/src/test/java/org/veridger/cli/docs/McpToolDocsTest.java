@@ -13,7 +13,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.domain.rule.ToolContract;
 
 /**
- * I-0113, S-0010 and I-0191: the attachment steps of {@code docs/mcp.md} and {@code docs/mcp.ko.md} name the tool that returns the
+ * the attachment steps of {@code docs/mcp.md} and {@code docs/mcp.ko.md} name the tool that returns the
  * file content (not {@code artifact_read}, which answers the plan and the ticket only), and the documents tell the version marker of
  * the tool descriptions, which follows the build, and the SHA-256 fingerprint, the one review gate of the descriptions. The text is
  * read as it is written (a wrapped line is one sentence).
@@ -53,7 +53,7 @@ class McpToolDocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("I0113-01: the download steps name artifact_read for the plan and artifact_download_chunk for the content, and say that artifact_read returns no content")
+    @DisplayName("the download steps name artifact_read for the plan and artifact_download_chunk for the content, and say that artifact_read returns no content")
     void theDownloadStepsNameBothTools(Language language) {
         String download = bullet(language, language == Language.KO ? "원본 다운로드." : "Download an original.");
         String mcpOnly = bullet(language, language == Language.KO ? "MCP 도구로 전송." : "MCP-only transfer.");
@@ -66,7 +66,7 @@ class McpToolDocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("I0113-02: a paragraph that tells to request data, size and totalBytes names artifact_download_chunk, the tool that has them")
+    @DisplayName("a paragraph that tells to request data, size and totalBytes names artifact_download_chunk, the tool that has them")
     void theFieldsOfAPageAreAttributedToTheTool(Language language) {
         List<String> naming = paragraphs(language).stream()
                 .filter(paragraph -> paragraph.contains("\"totalBytes\"") || paragraph.contains("byte-range")
@@ -78,7 +78,7 @@ class McpToolDocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("S0010-08: the reference tells the version marker of the tool descriptions, the stale rule and that the marker comes from the version of the build")
+    @DisplayName("the reference tells the version marker of the tool descriptions, the stale rule and that the marker comes from the version of the build")
     void theVersionMarkerIsDocumented(Language language) {
         String text = String.join("\n", paragraphs(language));
 
@@ -90,7 +90,7 @@ class McpToolDocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("I0191-03: the reference makes the SHA-256 fingerprint the only review gate of the descriptions, says what the marker and the fingerprint do not ensure, and names no per-tool version key")
+    @DisplayName("the reference makes the SHA-256 fingerprint the only review gate of the descriptions, says what the marker and the fingerprint do not ensure, and names no per-tool version key")
     void theFingerprintIsTheOnlyReviewGate(Language language) {
         String document = Repository.read(file(language));
         String text = String.join("\n", paragraphs(language));
@@ -113,7 +113,7 @@ class McpToolDocsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("I0220-05: the reference says that the central processing of the served schema has a fingerprint of its own that fails for every tool, and what it covers")
+    @DisplayName("the reference says that the central processing of the served schema has a fingerprint of its own that fails for every tool, and what it covers")
     void theSchemaProcessingFingerprintIsDocumented(Language language) {
         String document = Repository.read(file(language));
         String text = String.join("\n", paragraphs(language));

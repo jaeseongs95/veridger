@@ -107,7 +107,8 @@ class ReadServicesBranchTest {
         MilestoneRepository milestoneRepo = mock(MilestoneRepository.class);
         Cursors cursors = new Cursors();
         ListService service = new ListService(mock(IssueQueryRepository.class), mock(SpecQueryRepository.class),
-                mock(TaskQueryRepository.class), criterionRepo, cursors, milestoneRepo);
+                mock(TaskQueryRepository.class), criterionRepo, cursors, milestoneRepo,
+                mock(EntityLookupRepository.class));
         when(milestoneRepo.find("p1", "9.9.9")).thenReturn(Optional.empty());
         String foreign = cursors.encode(PageCursor.Kind.SPECS, List.of("p1"), T1.toString(), "PRJ-S-0001");
 
@@ -131,7 +132,8 @@ class ReadServicesBranchTest {
         CriterionQueryRepository criterionRepo = mock(CriterionQueryRepository.class);
         MilestoneRepository milestoneRepo = mock(MilestoneRepository.class);
         ListService service = new ListService(mock(IssueQueryRepository.class), mock(SpecQueryRepository.class),
-                mock(TaskQueryRepository.class), criterionRepo, new Cursors(), milestoneRepo);
+                mock(TaskQueryRepository.class), criterionRepo, new Cursors(), milestoneRepo,
+                mock(EntityLookupRepository.class));
         when(milestoneRepo.find("p1", "old")).thenReturn(
                 Optional.of(new MilestoneRepository.Stored("ms-old", "old", null, MilestoneStatus.ARCHIVED, 1L)));
 
@@ -164,7 +166,8 @@ class ReadServicesBranchTest {
         CriterionQueryRepository criterionRepo = mock(CriterionQueryRepository.class);
         MilestoneRepository milestoneRepo = mock(MilestoneRepository.class);
         Cursors cursors = new Cursors();
-        ListService service = new ListService(issueRepo, specRepo, taskRepo, criterionRepo, cursors, milestoneRepo);
+        ListService service = new ListService(issueRepo, specRepo, taskRepo, criterionRepo, cursors, milestoneRepo,
+                mock(EntityLookupRepository.class));
 
         // Value helpers: MilestoneRollup.metPercent and CriterionLinkCounts
         assertThat(new MilestoneRollup("m0", 0L, 0L, 0L, 0L, 0L, 0L, 0L).metPercent()).isZero();
@@ -547,7 +550,9 @@ class ReadServicesBranchTest {
         org.veridger.database.repository.VerificationRepository verificationRepo =
                 mock(org.veridger.database.repository.VerificationRepository.class);
         when(verificationRepo.projectsWithoutVerification()).thenReturn(java.util.Set.of());
-        CatalogService catalog = new CatalogService(projectRepo, codeRepo, cursors, milestoneRepo, verificationRepo);
+        CatalogService catalog = new CatalogService(projectRepo, codeRepo, cursors, milestoneRepo, verificationRepo,
+                mock(org.veridger.database.repository.ProjectAttrRepository.class),
+                mock(org.veridger.database.repository.WorkRuleReadRepository.class));
 
         // ProjectView 5-arg convenience constructor sets active=true (and, as the 6-arg one, the verification rule on)
         ProjectView defaultActiveView = new ProjectView("p1", "PRJ", "Title", "Display", 3L);
@@ -656,5 +661,65 @@ class ReadServicesBranchTest {
                 null, null, null, 10, histTruncated.nextCursor()), DateRange.NONE, true, null);
         assertThat(histPage2.matchingCount()).isEqualTo(5L);
         verify(historyQueryRepo, org.mockito.Mockito.times(2)).count(emptyFilter, DateQuery.NONE, null);
+    }
+
+    @Test
+    @DisplayName("GetService and ListService fail closed on null-project targets and return matchingCount=0 on disallowed taskId")
+    void getServiceAndListServiceIsolationEdgeBranches() {
+        ProjectId p1 = ProjectId.of("p1");
+        EntityLookupRepository lookup = mock(EntityLookupRepository.class);
+        GetService getService = new GetService(lookup);
+
+        // Found item with null projectId is dropped when allowedProjects != null; issue without mergedInto skips target lookup
+        EntityLookupRepository.Found nullProj = new EntityLookupRepository.Found("NULL-I-1", null, "OPEN", 1L, null);
+        EntityLookupRepository.Found plainIssue = new EntityLookupRepository.Found("P1-I-1", "p1", "OPEN", 1L, null);
+        when(lookup.findAny(List.of("NULL-I-1", "P1-I-1"))).thenReturn(List.of(
+                new EntityLookupRepository.TypedFound(HistoryEntity.ISSUE, nullProj),
+                new EntityLookupRepository.TypedFound(HistoryEntity.ISSUE, plainIssue)));
+        GetService.Result plainRes = getService.get(List.of("NULL-I-1", "P1-I-1"), Set.of(p1));
+        assertThat(plainRes.items()).extracting(GetService.Item::id).containsExactly("P1-I-1");
+        assertThat(plainRes.notFound()).containsExactly("NULL-I-1");
+        verify(lookup, never()).issues(any());
+
+        // Issue merged into a target whose projectId is null is masked fail-closed
+        EntityLookupRepository.Found mergedToNullProj = new EntityLookupRepository.Found(
+                "P1-I-0002", "p1", "MERGED", 1L, "GHOST-I-0009");
+        EntityLookupRepository.Found targetWithNullProj = new EntityLookupRepository.Found(
+                "GHOST-I-0009", null, "OPEN", 1L, null);
+        when(lookup.findAny(List.of("P1-I-0002"))).thenReturn(List.of(
+                new EntityLookupRepository.TypedFound(HistoryEntity.ISSUE, mergedToNullProj)));
+        when(lookup.issues(Set.of("GHOST-I-0009"))).thenReturn(List.of(targetWithNullProj));
+        GetService.Result maskedRes = getService.get(List.of("P1-I-0002"), Set.of(p1));
+        assertThat(maskedRes.items()).singleElement().extracting(GetService.Item::mergedInto).isNull();
+
+        // ListService.issues with countMatches=true and a null-project task returns empty page with matchingCount=0
+        IssueQueryRepository issueRepo = mock(IssueQueryRepository.class);
+        MilestoneRepository milestoneRepo = mock(MilestoneRepository.class);
+        EntityLookupRepository listLookup = mock(EntityLookupRepository.class);
+        ListService listService = new ListService(issueRepo, mock(SpecQueryRepository.class),
+                mock(TaskQueryRepository.class), mock(CriterionQueryRepository.class), new Cursors(), milestoneRepo,
+                listLookup);
+        when(listLookup.tasks(List.of("P2-T-0001"))).thenReturn(
+                List.of(new EntityLookupRepository.Found("P2-T-0001", null, "PLANNED", 1L, null)));
+        Page<IssueItem> emptyCounted = listService.issues(
+                new IssuesQuery("p1", null, null, null, null, null, null, null, "P2-T-0001", null, 10, null),
+                DateRange.NONE, true, Set.of(p1));
+        assertThat(emptyCounted.items()).isEmpty();
+        assertThat(emptyCounted.matchingCount()).isZero();
+        verify(issueRepo, never()).page(any(), any(), any(), any(), any(), any(), any());
+
+        // ListService.issues masks mergedInto when the merged target has null projectId
+        IssueSummary mergedRow = new IssueSummary(org.veridger.domain.value.IssueId.of("P1-I-0003"), "Merged",
+                org.veridger.domain.value.CodeValue.of("BUG"), org.veridger.domain.value.CodeValue.of("MEDIUM"),
+                org.veridger.domain.rule.IssueStatus.MERGED,
+                org.veridger.domain.value.IssueId.of("GHOST-I-0009"), null, 1L, T1, T1);
+        when(issueRepo.page(eq(p1), any(), any(), any(), any(), isNull(), isNull()))
+                .thenReturn(new KeysetPage<>(List.of(mergedRow), false));
+        when(milestoneRepo.namesForItems("p1", HistoryEntity.ISSUE, List.of("P1-I-0003"))).thenReturn(Map.of());
+        when(listLookup.issues(Set.of("GHOST-I-0009"))).thenReturn(List.of(targetWithNullProj));
+        Page<IssueItem> maskedPage = listService.issues(
+                new IssuesQuery("p1", null, null, null, null, null, null, null, null, null, 10, null),
+                DateRange.NONE, false, Set.of(p1));
+        assertThat(maskedPage.items()).singleElement().extracting(IssueItem::mergedInto).isNull();
     }
 }

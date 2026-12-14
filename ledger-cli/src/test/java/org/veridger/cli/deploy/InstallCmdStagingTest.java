@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testing.ChildEnvironment;
@@ -30,6 +31,7 @@ import org.veridger.testing.InstallerSandbox;
  * {@code cmd.exe} of Windows, without administrator rights. The owner the folder gets is the account of the test (the script
  * names Administrators, which a process without those rights cannot give); everything else is the code of the script.
  */
+@Tag("script")
 class InstallCmdStagingTest {
 
     private static final String VERIFY = "if not defined DL_DIR call :verify_local";
@@ -80,8 +82,7 @@ class InstallCmdStagingTest {
     }
 
     private static void requireWindows(Path tmp) {
-        var views = tmp.getFileSystem().supportedFileAttributeViews();
-        Assumptions.assumeTrue(views.contains("acl") && !views.contains("posix"), "needs the cmd.exe of Windows");
+        Assumptions.assumeTrue(org.veridger.testing.HostShells.hasCmdAndPowerShell(), "needs the cmd.exe of Windows");
     }
 
     /** The lines that set up the script: its accounts (the owner of the copies is the one of the test) and its system folder. */
@@ -203,7 +204,7 @@ class InstallCmdStagingTest {
     }
 
     @Test
-    @DisplayName("I0298-06 install.cmd runs the jars from its own copies: a jar of the jars directory replaced after the check (by a process of the user, as the test does) is not the one that runs; the copies are in a new folder below ProgramData whose access list is its own and names only SYSTEM and its owner, and the folder is gone when the script ends")
+    @DisplayName("install.cmd runs the jars from its own copies: a jar of the jars directory replaced after the check (by a process of the user, as the test does) is not the one that runs; the copies are in a new folder below ProgramData whose access list is its own and names only SYSTEM and its owner, and the folder is gone when the script ends")
     void aJarReplacedAfterTheCheckIsNotTheOneThatRuns(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         List<String> code = code();
@@ -266,7 +267,7 @@ class InstallCmdStagingTest {
     }
 
     @Test
-    @DisplayName("I0298-07 the copies go only into a folder the script makes itself: a folder that is there already, a folder below a junction, a jars directory without a jar of the server and a download without SHA256SUMS are refused with exit 1 and the reason, and nothing is left of a refused copy; jars of your own and the host updater beside the script are copied")
+    @DisplayName("the copies go only into a folder the script makes itself: a folder that is there already, a folder below a junction, a jars directory without a jar of the server and a download without SHA256SUMS are refused with exit 1 and the reason, and nothing is left of a refused copy; jars of your own and the host updater beside the script are copied")
     void theFolderOfTheCopiesIsAlwaysANewOne(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path source = jars(tmp.resolve("jars"), CHECKED);
@@ -310,7 +311,7 @@ class InstallCmdStagingTest {
     }
 
     @Test
-    @DisplayName("I0298-08 install.cmd copies and checks the release files after the check of --java and before any jar runs, runs and installs every jar and the host updater from the copies, writes the answers of install-default there, and removes the copies (and a download) whether the installation succeeds or fails")
+    @DisplayName("install.cmd copies and checks the release files after the check of --java and before any jar runs, runs and installs every jar and the host updater from the copies, writes the answers of install-default there, and removes the copies (and a download) whether the installation succeeds or fails")
     void everyJarComesFromTheCopies() throws IOException {
         List<String> code = code();
         int stage = index(code, "call :stage ");
@@ -331,7 +332,7 @@ class InstallCmdStagingTest {
     }
 
     @Test
-    @DisplayName("I0301-01 install.cmd installs WinSW and the JDBC driver from its own copies: a WinSW and a driver replaced after the copy (by a process of the user, as the test does) are not the ones that are installed; the installer says which WinSW executable it took and shows the SHA-256 of the driver")
+    @DisplayName("install.cmd installs WinSW and the JDBC driver from its own copies: a WinSW and a driver replaced after the copy (by a process of the user, as the test does) are not the ones that are installed; the installer says which WinSW executable it took and shows the SHA-256 of the driver")
     void winswAndTheDriverComeFromTheCopies(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         List<String> code = code();
@@ -369,7 +370,7 @@ class InstallCmdStagingTest {
     }
 
     @Test
-    @DisplayName("I0301-02 a WinSW that is not one of the known executables, a missing WinSW or driver, a driver that is a link or junction and a driver whose name has a refused character are refused with exit 1 and the reason, and nothing is left of the copy")
+    @DisplayName("a WinSW that is not one of the known executables, a missing WinSW or driver, a driver that is a link or junction and a driver whose name has a refused character are refused with exit 1 and the reason, and nothing is left of the copy")
     void anUnknownWinswOrAnUnfitDriverIsRefused(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path source = jars(tmp.resolve("jars"), CHECKED);
@@ -398,7 +399,7 @@ class InstallCmdStagingTest {
     }
 
     @Test
-    @DisplayName("I0301-03 install.cmd hands WinSW and the driver to its copy step and gives prepare-host and the schema updates only the copies; it knows the five executables of WinSW 2.12.0, the version the service definitions are written for")
+    @DisplayName("install.cmd hands WinSW and the driver to its copy step and gives prepare-host and the schema updates only the copies; it knows the five executables of WinSW 2.12.0, the version the service definitions are written for")
     void prepareHostGetsTheCopies() throws IOException {
         List<String> code = code();
         List<String> stage = routine(code, ":stage");

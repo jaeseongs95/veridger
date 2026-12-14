@@ -5,6 +5,7 @@ package org.veridger.admin.console;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.List;
+import java.util.Map;
 import org.veridger.admin.web.FormErrors;
 import org.veridger.application.admin.CodeScreens;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
@@ -28,29 +29,52 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
  * The common codes: the list (retired ones included), the form that adds or changes one, and the refusal to delete
  * one. A retired code is made active again only with the explicit confirmation of the form. The form is bound to the
  * closed sets ({@link CodeGroup}, {@link CodeState}, {@link CodeDirection}): a value that is none of them fails the binding, which
- * {@link FormErrors} reports as the failure of invalid input with the allowed values.
+ * {@link FormErrors} reports as the failure of invalid input with the allowed values. The attribute columns come as the ten
+ * values of {@code atrb} in the order of the columns; a form without them (the confirmation that retires or restores a code)
+ * leaves the attributes as they are, and a blank value clears its column.
  */
 @Controller
 public class CodesController {
 
+    private static final Map<String, String> CODE_INPUTS = Map.of("confirm_impact", "confirmImpact");
+
     /**
-     * The form; {@code confirmReactivation} is the checkbox that confirms making a retired code active again. A state that
+     * The form; {@code confirmReactivation} is the checkbox that confirms making a retired code active again, and
+     * {@code confirmImpact} confirms changing a declared operational attribute slot of an existing code. A state that
      * is left empty is ACTIVE. The direction is for a code of the group RELATION_KIND; left empty, a new code is CANONICAL and
      * an existing code keeps the direction it has.
      */
     public record CodeForm(CodeGroup group, String code, String nameKo, String nameEn, String descriptionKo,
             String descriptionEn, Integer sortOrder, CodeState state, CodeDirection direction,
-            String confirmReactivation) {
+            String confirmReactivation, List<String> atrb, String confirmImpact) {
+
+        /** The form of a client that sends no attribute columns: the code keeps the values it has. */
+        public CodeForm(CodeGroup group, String code, String nameKo, String nameEn, String descriptionKo,
+                String descriptionEn, Integer sortOrder, CodeState state, CodeDirection direction,
+                String confirmReactivation) {
+            this(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, direction,
+                    confirmReactivation, null, null);
+        }
+
+        /** The value typed for one attribute column (1 .. 10), or null when the form sent none. */
+        public String attribute(int slot) {
+            return atrb == null || slot > atrb.size() ? null : atrb.get(slot - 1);
+        }
 
         /** The command of the service: it takes the texts of the wire; a value that was left empty stays empty (the service defaults it). */
         CodeCommand command() {
             return new CodeCommand(token(group), code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder,
-                    token(state), token(direction));
+                    token(state), token(direction), atrb);
         }
 
         /** Whether the checkbox that confirms making a retired code active again is ticked. */
         boolean confirmsReactivation() {
             return confirmReactivation != null;
+        }
+
+        /** Whether the checkbox that confirms changing an operational attribute is ticked. */
+        public boolean confirmsImpact() {
+            return confirmImpact != null && !confirmImpact.isBlank();
         }
 
         private static String token(Token value) {
@@ -77,8 +101,8 @@ public class CodesController {
     @PostMapping("/codes")
     String set(@Valid @ModelAttribute CodeForm form, BindingResult errors, OwnerIdentity actor,
             HttpServletRequest request, RedirectAttributes flash) {
-        screens.set(form.command(), form.confirmsReactivation(), actor, form,
-                pages.failureAfter(request, "codes", forms.pending(errors)));
+        screens.set(form.command(), form.confirmsReactivation(), form.confirmsImpact(), actor, form,
+                pages.failureAfter(request, "codes", CODE_INPUTS, forms.pending(errors)));
         flash.addFlashAttribute("flashKey", "flash.codeSaved");
         return "redirect:/codes";
     }

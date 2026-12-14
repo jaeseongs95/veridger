@@ -9,7 +9,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * R9-D0065: the last line of {@code deploy/install.sh} tells the operator how to check the MCP server. It names the service user
+ * the last line of {@code deploy/install.sh} tells the operator how to check the MCP server. It names the service user
  * (the only account that reads the token), the instance and, when the installer was given a port, that port. The script is read as
  * text (it needs root and {@code useradd}; the other rows of the installers are in {@code InstallScriptsTest}).
  */
@@ -21,7 +21,7 @@ class InstallShMcpHintTest {
     }
 
     @Test
-    @DisplayName("R9-D0065: install.sh reads --mcp-port= for its port and still passes the option on to Java, and a run without the option has an empty hint address")
+    @DisplayName("install.sh reads --mcp-port= for its port and still passes the option on to Java, and a run without the option has an empty hint address")
     void theMcpPortOptionIsReadAndPassedOn() {
         List<String> code = code();
 
@@ -34,7 +34,7 @@ class InstallShMcpHintTest {
     }
 
     @Test
-    @DisplayName("R9-D0065: the last line of install.sh is the check as the service user of the instance, runuser -u $SVC -- $JAVA $JVM_OPTS -jar $LIB/ledger-cli.jar --ledger.secrets.instance=$NAME mcp-check, followed by the --url of the given port")
+    @DisplayName("the last line of install.sh is the check as the service user of the instance, runuser -u $SVC -- $JAVA $JVM_OPTS -jar $LIB/ledger-cli.jar --ledger.secrets.instance=$NAME mcp-check, followed by the --url of the given port")
     void theLastLineIsTheCheckAsTheServiceUser() {
         List<String> code = code();
 

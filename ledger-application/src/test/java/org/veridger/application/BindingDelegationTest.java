@@ -15,7 +15,7 @@ import org.veridger.attestation.AttestationClaims;
 import org.veridger.attestation.AttestationClaims.Field;
 
 /**
- * REM-003 (D-0046): the check of the three fields of a call against the claims of an attestation is made in one place,
+ * REM-003: the check of the three fields of a call against the claims of an attestation is made in one place,
  * {@link AttestationClaims#firstMismatch}. {@code SignedAttestationVerifier.verifyBinding} only hands the call on, and each
  * variant of {@link ToolCall} only hands over what it knows.
  */

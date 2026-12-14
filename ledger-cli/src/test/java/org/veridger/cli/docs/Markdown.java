@@ -3,7 +3,11 @@
 package org.veridger.cli.docs;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
@@ -17,6 +21,8 @@ record Markdown(List<String> lines) {
 
     private static final Pattern CODE_SPAN = Pattern.compile("`([^`\\n]+)`");
     private static final Pattern LINK = Pattern.compile("\\]\\(([^)\\s]+)\\)");
+    private static final Pattern INLINE_LINK = Pattern.compile("\\[([^\\]]+)]\\([^)]+\\)");
+    private static final Pattern HTML_TAG = Pattern.compile("</?[^>]+>");
 
     static Markdown of(String text) {
         return new Markdown(text.lines().toList());
@@ -137,6 +143,71 @@ record Markdown(List<String> lines) {
             spans.add(matcher.group(1));
         }
         return spans;
+    }
+
+    /** The targets of the links of the prose (excluding inline code spans). */
+    List<String> linksOutsideCodeSpans() {
+        List<String> links = new ArrayList<>();
+        for (String line : prose()) {
+            String stripped = CODE_SPAN.matcher(line).replaceAll("");
+            Matcher matcher = LINK.matcher(stripped);
+            while (matcher.find()) {
+                links.add(matcher.group(1));
+            }
+        }
+        return links;
+    }
+
+    /** GitHub-style heading anchor slugs across all ATX headings (levels 1-6) outside fenced code blocks. */
+    Set<String> headingSlugs() {
+        Map<String, Integer> counts = new HashMap<>();
+        Set<String> slugs = new LinkedHashSet<>();
+        for (String line : prose()) {
+            String heading = extractAtxHeading(line);
+            if (heading == null) {
+                continue;
+            }
+            String base = githubSlug(heading);
+            int seen = counts.getOrDefault(base, 0);
+            counts.put(base, seen + 1);
+            slugs.add(seen == 0 ? base : base + "-" + seen);
+        }
+        return Set.copyOf(slugs);
+    }
+
+    private static String extractAtxHeading(String line) {
+        int hashes = 0;
+        while (hashes < line.length() && hashes < 6 && line.charAt(hashes) == '#') {
+            hashes++;
+        }
+        if (hashes == 0 || hashes >= line.length() || !Character.isWhitespace(line.charAt(hashes))) {
+            return null;
+        }
+        String body = line.substring(hashes).strip();
+        int end = body.length();
+        while (end > 0 && body.charAt(end - 1) == '#') {
+            end--;
+        }
+        body = body.substring(0, end).strip();
+        return body.isEmpty() ? null : body;
+    }
+
+    /** Computes the GitHub Markdown heading slug for {@code heading}. */
+    static String githubSlug(String heading) {
+        String plain = INLINE_LINK.matcher(heading).replaceAll("$1");
+        plain = HTML_TAG.matcher(plain.replace("`", "")).replaceAll("");
+        String lowered = plain.strip().toLowerCase(Locale.ROOT);
+        StringBuilder slug = new StringBuilder(lowered.length());
+        for (int i = 0; i < lowered.length(); ) {
+            int cp = lowered.codePointAt(i);
+            if (cp == ' ') {
+                slug.append('-');
+            } else if (cp == '-' || cp == '_' || Character.isLetterOrDigit(cp)) {
+                slug.appendCodePoint(cp);
+            }
+            i += Character.charCount(cp);
+        }
+        return slug.toString();
     }
 
     /** The targets of the links of the prose. */

@@ -5,6 +5,7 @@ package org.veridger.hookclient;
 import java.io.IOException;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
@@ -38,11 +39,24 @@ public final class Main {
     }
 
     static ClientEnvironment environment() throws URISyntaxException {
-        // Resolve the OS process account name lazily in ResidentLauncher only when spawning a resident,
+        // Resolve the OS process account name lazily in ClientEnvironment only when spawning a resident,
         // avoiding a native ProcessHandle.info().user() lookup on every warm hook invocation.
         return new ClientEnvironment(System.getProperty("user.home"), null,
-                System.getenv(KEY_DIR_VARIABLE), Path.of(System.getProperty("java.home"), "bin", "java"),
+                System.getenv(KEY_DIR_VARIABLE), currentJava(System.getProperty("java.home")),
                 Path.of(System.getProperty("java.io.tmpdir")),
                 Path.of(Main.class.getProtectionDomain().getCodeSource().getLocation().toURI()));
+    }
+
+    static Path currentJava(String javaHome) {
+        return ProcessHandle.current().info().command()
+                .filter(command -> !command.isBlank())
+                .map(Path::of)
+                .orElseGet(() -> fallbackJava(javaHome));
+    }
+
+    static Path fallbackJava(String javaHome) {
+        Path bin = Path.of(javaHome, "bin");
+        Path standard = bin.resolve("java");
+        return Files.isRegularFile(standard) ? standard : bin.resolve("java.exe");
     }
 }

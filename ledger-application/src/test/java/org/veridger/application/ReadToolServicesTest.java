@@ -30,15 +30,15 @@ import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 
 /**
- * I0132-01 .. I0132-04: the read services that a tool calls once (ARC-021): the choice and the checks that the
+ * the read services that a tool calls once (ARC-021): the choice and the checks that the
  * {@code ledger_get}, {@code ledger_attention} and {@code ledger_projects} tools made themselves are made here.
  */
 @LedgerServiceTest
 class ReadToolServicesTest {
 
     @Test
-    @DisplayName("I0132-01: get with details answers the lookup and the details of what was found; asked without them (false, null) it answers the lookup and no details")
-    void i0132_01_getWithAndWithoutDetails(Scenario s) {
+    @DisplayName("get with details answers the lookup and the details of what was found; asked without them (false, null) it answers the lookup and no details")
+    void getWithAndWithoutDetails(Scenario s) {
         SaveResult issue = s.newIssue("detailed issue");
         SaveResult spec = s.newSpec("detailed spec");
         GetWithDetailsService service = s.bean(GetWithDetailsService.class);
@@ -58,8 +58,8 @@ class ReadToolServicesTest {
     }
 
     @Test
-    @DisplayName("I0132-02: details for more than 10 ids are refused at ids before anything is read; 10 ids with details and any number without are accepted; an empty or missing list is refused as before")
-    void i0132_02_theLimitOfIdsWithDetails(Scenario s) {
+    @DisplayName("details for more than 10 ids are refused at ids before anything is read; 10 ids with details and any number without are accepted; an empty or missing list is refused as before")
+    void theLimitOfIdsWithDetails(Scenario s) {
         SaveResult issue = s.newIssue("one of ten");
         GetWithDetailsService service = s.bean(GetWithDetailsService.class);
         List<String> eleven = IntStream.rangeClosed(101, 111).mapToObj(s::issueId).toList();
@@ -81,8 +81,8 @@ class ReadToolServicesTest {
     }
 
     @Test
-    @DisplayName("I0132-03: an attention page with context has the title, owner and update time of its items; asked without it (false, null) it has the items of the plain page and nothing is looked up")
-    void i0132_03_attentionPageWithAndWithoutContext(Scenario s) {
+    @DisplayName("an attention page with context has the title, owner and update time of its items; asked without it (false, null) it has the items of the plain page and nothing is looked up")
+    void attentionPageWithAndWithoutContext(Scenario s) {
         SaveResult first = s.newIssue("open issue");
         SaveResult second = s.newIssue("another open issue");
         AttentionService service = s.bean(AttentionService.class);
@@ -121,8 +121,8 @@ class ReadToolServicesTest {
     }
 
     @Test
-    @DisplayName("I0132-04: a project listing has the active milestones of each project when asked (a project without one has an empty list) and null milestones when not (false, null); the paging is that of the project list")
-    void i0132_04_projectListingWithAndWithoutMilestones(Scenario s) {
+    @DisplayName("a project listing has the active milestones of each project when asked (a project without one has an empty list) and null milestones when not (false, null); the paging is that of the project list")
+    void projectListingWithAndWithoutMilestones(Scenario s) {
         String creator = s.actorWith("milestone_create");
         s.bean(BatchService.class).batch(creator, Scenario.uuid(), List.of(new BatchOpInput.Milestone(
                 s.projectId(), "1.0.0", Scenario.REASON, true, "First milestone", null, null)));

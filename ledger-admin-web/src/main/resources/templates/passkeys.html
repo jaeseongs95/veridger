@@ -54,26 +54,28 @@
     <p th:if="${#lists.isEmpty(passkeys)}" class="hint" th:text="#{passkeys.none}">None yet.</p>
     <p class="results-count" th:text="#{common.rowCount(${passkeys.size()})}">0 records</p>
     <div th:if="${!#lists.isEmpty(passkeys)}" class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col" th:text="#{passkeys.label}">Label</th>
-            <th scope="col" th:text="#{passkeys.fingerprint}">Fingerprint</th>
-            <th scope="col" th:text="#{passkeys.registeredAt}">Registered</th>
-            <th scope="col" th:if="${!enrolling}" th:text="#{common.actions}">Actions</th>
+      <table class="adaptive-table" role="table">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{passkeys.label}">Label</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{passkeys.fingerprint}">Fingerprint</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{passkeys.registeredAt}">Registered</th>
+            <th scope="col" role="columnheader" class="col-p1" th:if="${!enrolling}" th:text="#{common.actions}">Actions</th>
           </tr>
         </thead>
-        <tbody>
-          <tr th:each="passkey : ${passkeys}">
-            <td th:text="${passkey.label()}">phone</td>
-            <td>
+        <tbody role="rowgroup">
+          <tr th:each="passkey : ${passkeys}" role="row">
+            <td class="col-p1" role="cell"><span class="cell-label" th:text="#{passkeys.label}">Label</span><span th:text="${passkey.label()}">phone</span></td>
+            <td class="col-p1" role="cell">
+              <span class="cell-label" th:text="#{passkeys.fingerprint}">Fingerprint</span>
               <span class="cell-code">
                 <code th:text="${passkey.fingerprint()}">0000-0000-0000-0000</code>
                 <button type="button" class="ghost btn-sm" th:attr="data-copy=${passkey.fingerprint()},aria-label=#{common.copy}" th:text="#{common.copy}">Copy</button>
               </span>
             </td>
-            <td class="num"><th:block th:replace="~{fragments :: time(${passkey.registeredAt()})}"></th:block></td>
-            <td th:if="${!enrolling}" class="cell-actions">
+            <td class="num col-p2" role="cell"><span class="cell-label" th:text="#{passkeys.registeredAt}">Registered</span><th:block th:replace="~{fragments :: time(${passkey.registeredAt()})}"></th:block></td>
+            <td th:if="${!enrolling}" class="cell-actions col-p1" role="cell">
+              <span class="cell-label" th:text="#{common.actions}">Actions</span>
               <form method="post" th:action="@{/passkeys/revoke}" class="form-inline">
                 <input type="hidden" name="credentialId" th:value="${passkey.credentialId()}">
                 <button type="submit" class="secondary btn-sm" th:text="#{passkeys.revoke}">Close</button>

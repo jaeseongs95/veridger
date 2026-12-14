@@ -48,6 +48,12 @@ public enum TextRule {
     PROJECT_NAME(200, true),
     CODE_NAME(200, true),
     CODE_DESCRIPTION(500, false),
+    /** 200: one attribute of a common code ({@code atrb01} .. {@code atrb10}), a value that describes the code itself. */
+    CODE_ATTRIBUTE(200, true),
+    /** 200: the names of a project attribute definition and its default value. */
+    ATTRIBUTE_NAME(200, true),
+    /** 1000: a free text value of a project attribute. */
+    ATTRIBUTE_TEXT(1000, true),
     /** 8000: the four parts of the text of an architecture decision record. */
     CONTEXT(8000, false),
     DECISION(8000, false),
@@ -56,6 +62,8 @@ public enum TextRule {
     METHOD_SUMMARY(10000, false),
     ENVIRONMENT(2000, true),
     VERIFICATION_WAIVED_REASON(2000, true),
+    TESTS_WAIVED_REASON(2000, true),
+    RULES_WAIVED_REASON(1000, true),
     CHECK_WHAT(2000, true),
     CHECK_DETAIL(4000, false);
 

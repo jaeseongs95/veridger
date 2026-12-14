@@ -26,25 +26,25 @@ public final class PrivateTemp {
     public static Path file(Path directory, String prefix, String suffix) throws IOException {
         PathGuards.requirePlainDirectory(directory);
         FileSystem fileSystem = directory.getFileSystem();
-        if (FileKind.of(fileSystem) == FileKind.ACL) {
+        if (FileKind.of(directory) == FileKind.ACL) {
             FileProtection.Acl protection = ownerOnlyAcl(fileSystem);
             Path created = Files.createTempFile(directory, prefix, suffix, protection.fileAttributes());
             return settleOrDelete(created, protection);
         }
-        return Files.createTempFile(directory, prefix, suffix, FileModes.creation(fileSystem, FileModes.PRIVATE));
+        return Files.createTempFile(directory, prefix, suffix, FileModes.creation(directory, FileModes.PRIVATE));
     }
 
     /** A new folder in {@code parent}, private to its owner from its first moment. */
     public static Path directory(Path parent, String prefix) throws IOException {
         PathGuards.requirePlainDirectory(parent);
         FileSystem fileSystem = parent.getFileSystem();
-        if (FileKind.of(fileSystem) == FileKind.ACL) {
+        if (FileKind.of(parent) == FileKind.ACL) {
             FileProtection.Acl protection = ownerOnlyAcl(fileSystem);
             Path created = Files.createTempDirectory(parent, prefix, protection.directoryAttributes());
             return settleOrDelete(created, protection);
         }
         return Files.createTempDirectory(parent, prefix,
-                FileModes.creation(fileSystem, FileModes.PRIVATE_DIRECTORY));
+                FileModes.creation(parent, FileModes.PRIVATE_DIRECTORY));
     }
 
     /** A new folder in the default temporary folder of the default file system, private to its owner from its first moment. */
@@ -61,20 +61,15 @@ public final class PrivateTemp {
     }
 
     static Path verifyDefaultParent(Path created) throws IOException {
-        boolean verified = false;
-        try {
+        try (PendingCleanup cleanup = new PendingCleanup(created)) {
             Path parent = created.getParent();
             if (parent == null) {
                 throw new FileSystemException(created.toString(), null, "temporary directory has no parent");
             }
             PathGuards.requirePlainDirectory(parent);
             PathGuards.requirePlainDirectory(created);
-            verified = true;
+            cleanup.keep();
             return created;
-        } finally {
-            if (!verified) {
-                Files.deleteIfExists(created);
-            }
         }
     }
 
@@ -83,16 +78,31 @@ public final class PrivateTemp {
     }
 
     private static Path settleOrDelete(Path created, FileProtection.Acl protection) throws IOException {
-        boolean settled = false;
-        try {
+        try (PendingCleanup cleanup = new PendingCleanup(created)) {
             if (protection.settle(created, true).isPresent()) {
                 throw new IOException("newly created temporary path is exposed to another account");
             }
-            settled = true;
+            cleanup.keep();
             return created;
-        } finally {
-            if (!settled) {
-                Files.deleteIfExists(created);
+        }
+    }
+
+    private static final class PendingCleanup implements AutoCloseable {
+
+        private Path path;
+
+        private PendingCleanup(Path path) {
+            this.path = path;
+        }
+
+        private void keep() {
+            this.path = null;
+        }
+
+        @Override
+        public void close() throws IOException {
+            if (path != null) {
+                Files.deleteIfExists(path);
             }
         }
     }

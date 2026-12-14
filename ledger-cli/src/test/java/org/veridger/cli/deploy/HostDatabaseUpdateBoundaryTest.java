@@ -34,10 +34,11 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.veridger.cli.support.PostgresDriverJar;
 import org.veridger.cli.support.RequiresOwnerOnlyStorage;
-import org.veridger.cli.support.TestDirectoryLinks;
+import org.veridger.testing.DirectoryLinks;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.files.FileKind;
 import org.veridger.files.FileModes;
+import org.yaml.snakeyaml.error.YAMLException;
 
 /** Boundary, tampered-credential, empty-schema migration, and interrupt tests for {@link HostDatabaseUpdate}. */
 @ExtendWith(OutputCaptureExtension.class)
@@ -178,7 +179,7 @@ class HostDatabaseUpdateBoundaryTest {
     }
 
     @Test
-    @DisplayName("I0145: refuses a symbolic link or NTFS junction at or above the private update directory")
+    @DisplayName("refuses a symbolic link or NTFS junction at or above the private update directory")
     void refusesJunctionOrSymlinkAtPrivateUpdateDirectory(CapturedOutput output) throws IOException {
         writeSettings(settings.resolve("application.yaml"), URL, APP, "");
         Path dump = dumpProgram("exit 0", "exit /b 0");
@@ -446,7 +447,7 @@ class HostDatabaseUpdateBoundaryTest {
     }
 
     @Test
-    @DisplayName("I0145: WindowsAccess.requireTrustedOwner refuses links, junctions, and untrusted owners")
+    @DisplayName("WindowsAccess.requireTrustedOwner refuses links, junctions, and untrusted owners")
     void windowsAccessRequireTrustedOwnerRefusesLinksAndUntrustedOwners() throws IOException {
         WindowsAccess access = new WindowsAccess();
         Path real = Files.createDirectory(temp.resolve("trusted-dir"));
@@ -627,7 +628,7 @@ class HostDatabaseUpdateBoundaryTest {
                 () -> "key-fixed0000000004");
         assertThat(createdNoNl).isEqualTo("key-fixed0000000004");
         assertThat(Files.readString(noNewlineEtc.resolve("local.yaml"), UTF_8))
-                .startsWith("ledger.admin.sign-in: token\n# Added by setup:")
+                .startsWith("ledger.admin.sign-in: token\n---\n# Added by setup:")
                 .contains("ledger.attachments.active-key-id: 'key-fixed0000000004'\n");
     }
 
@@ -805,6 +806,17 @@ class HostDatabaseUpdateBoundaryTest {
         }
     }
 
+    @Test
+    @DisplayName("initAttachmentKey preserves YAMLException cause when local.yaml contains invalid YAML syntax")
+    void initAttachmentKeyPreservesYamlExceptionCause() throws IOException {
+        Files.writeString(settings.resolve("local.yaml"), "ledger:\n  attachments: [unterminated\n");
+        assertThatThrownBy(() -> HostDatabaseUpdate.initAttachmentKey(settings, "veridger", false,
+                null, null, () -> "key-bad000000001"))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("Invalid YAML syntax in local.yaml")
+                .hasCauseInstanceOf(YAMLException.class);
+    }
+
     private static void writeMigrationJar(Path target, String... migrations) throws IOException {
         Map<String, String> contents = new LinkedHashMap<>();
         contents.put(GrantApplier.TEMPLATE, "GRANT SELECT ON v1 TO ${dml_account};");
@@ -827,7 +839,7 @@ class HostDatabaseUpdateBoundaryTest {
     }
 
     private static void createDirectoryLink(Path link, Path target) throws IOException {
-        TestDirectoryLinks.create(link, target);
+        DirectoryLinks.createDirectoryLink(link, target);
     }
 
     private Path dumpProgram(String shell, String batch) throws IOException {

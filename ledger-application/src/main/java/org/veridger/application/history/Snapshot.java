@@ -9,6 +9,7 @@ import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.IssueRelation;
+import org.veridger.domain.model.IssueRuleLink;
 import org.veridger.domain.model.IssueSpecLink;
 import org.veridger.domain.model.IssueTaskLink;
 import org.veridger.domain.model.Spec;
@@ -129,6 +130,13 @@ public sealed interface Snapshot {
                     l.taskId() == null ? null : l.taskId().value(),
                     l.issueId() == null ? null : l.issueId().value(),
                     l.specId() == null ? null : l.specId().value(), l.createdBy().value());
+        }
+    }
+
+    record IssueRuleRow(String issueId, String ruleId, String createdBy) implements Snapshot {
+
+        public static IssueRuleRow of(IssueRuleLink l) {
+            return new IssueRuleRow(l.issueId().value(), l.ruleId().value(), l.createdBy().value());
         }
     }
 }

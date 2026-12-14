@@ -96,34 +96,36 @@
 
     <p th:replace="~{fragments :: listTotals(${page})}"></p>
     <div th:if="${!#lists.isEmpty(page.items())}" class="table-wrap results-table" role="region" tabindex="0" th:attr="aria-label=#{criteria.title}">
-      <table class="criteria-table">
+      <table class="criteria-table adaptive-table" role="table">
         <caption class="sr-only" th:text="#{criteria.title}">Release gates</caption>
-        <thead>
-          <tr>
-            <th scope="col" th:text="#{col.id}">ID</th>
-            <th scope="col" th:text="#{criteria.text}">Criterion</th>
-            <th scope="col" th:text="#{common.state}">State</th>
-            <th scope="col" th:text="#{criteria.milestone}">Milestone</th>
-            <th scope="col" th:text="#{criteria.goal}">Goal</th>
-            <th scope="col" th:text="#{criteria.linkedWork}">Linked work</th>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{criteria.text}">Criterion</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{common.state}">State</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{criteria.milestone}">Milestone</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{criteria.goal}">Goal</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{criteria.linkedWork}">Linked work</th>
             <th th:replace="~{fragments :: dateHeader(#{col.created}, ${createdSort})}">Registered</th>
             <th th:replace="~{fragments :: dateHeader(#{col.updated}, ${updatedSort})}">Last modified</th>
           </tr>
         </thead>
-        <tbody>
-          <tr th:each="c : ${page.items()}" th:with="lc=${linkCounts[c.id()]}">
-            <td class="cell-id"><a class="criterion-id-link" th:href="@{/criteria/detail(id=${c.id()})}"
+        <tbody role="rowgroup">
+          <tr th:each="c : ${page.items()}" th:with="lc=${linkCounts[c.id()]}" role="row">
+            <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><a class="criterion-id-link" th:href="@{/criteria/detail(id=${c.id()})}"
                                    th:title="${c.id()}" th:text="${c.id()}">ID</a></td>
-            <td class="cell-criterion"><th:block th:replace="~{fragments :: textPreview(${c.criterionText()}, 80)}"></th:block></td>
-            <td class="cell-nowrap"><span th:class="'badge badge-' + ${c.state()}" th:text="${@labels.criterionState(c.state())}">Unknown</span></td>
-            <td>
+            <td class="cell-criterion col-p1" role="cell"><span class="cell-label" th:text="#{criteria.text}">Criterion</span><th:block th:replace="~{fragments :: textPreview(${c.criterionText()}, 80)}"></th:block></td>
+            <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span th:class="'badge badge-' + ${c.state()}" th:text="${@labels.criterionState(c.state())}">Unknown</span></td>
+            <td class="col-p2" role="cell">
+              <span class="cell-label" th:text="#{criteria.milestone}">Milestone</span>
               <span th:if="${#strings.isEmpty(c.milestone())}" class="muted" th:text="#{common.noneValue}">—</span>
               <a th:unless="${#strings.isEmpty(c.milestone())}" class="criterion-milestone-link"
                  th:href="@{/criteria(project=${choice.selected()},milestone=${c.milestone()},archived=${filter.showsArchived() ? true : null})}"
                  th:title="${c.milestone()}" th:text="${c.milestone()}">v1.0</a>
             </td>
-            <td><th:block th:replace="~{fragments :: textPreview(${c.goalLabel()}, 48)}"></th:block></td>
-            <td>
+            <td class="col-p2" role="cell"><span class="cell-label" th:text="#{criteria.goal}">Goal</span><th:block th:replace="~{fragments :: textPreview(${c.goalLabel()}, 48)}"></th:block></td>
+            <td class="col-p2" role="cell">
+              <span class="cell-label" th:text="#{criteria.linkedWork}">Linked work</span>
               <span th:if="${lc.total() > 0}" class="link-counts">
                 <span th:if="${lc.issues() > 0}" class="link-count-pill" th:text="#{entity.issue} + ' ' + ${lc.issues()}">Issue 1</span>
                 <span th:if="${lc.specs() > 0}" class="link-count-pill" th:text="#{entity.spec} + ' ' + ${lc.specs()}">Spec 1</span>
@@ -131,8 +133,8 @@
               </span>
               <span th:if="${lc.total() == 0}" class="muted" th:text="#{common.noneValue}">—</span>
             </td>
-            <td th:replace="~{fragments :: dateCell(${c.createdAt()})}">t</td>
-            <td th:replace="~{fragments :: dateCell(${c.updatedAt()})}">t</td>
+            <td th:replace="~{fragments :: dateCellLabeled(${c.createdAt()}, #{col.created})}">t</td>
+            <td th:replace="~{fragments :: dateCellLabeled(${c.updatedAt()}, #{col.updated})}">t</td>
           </tr>
         </tbody>
       </table>

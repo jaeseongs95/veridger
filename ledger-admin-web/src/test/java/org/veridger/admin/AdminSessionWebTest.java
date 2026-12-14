@@ -420,7 +420,7 @@ class AdminSessionWebTest {
     }
 
     @Test
-    @DisplayName("I0173-01: closing a passkey from a session that signed in with a passkey ends that session in the same response: the server session is invalidated, LEDGER_ADMIN_SESSION and LEDGER_ADMIN_AUTH are expired (Max-Age=0) with the attributes of the issued cookie, the browser goes to /login?logout, and neither the old session nor the old cookie opens a page")
+    @DisplayName("closing a passkey from a session that signed in with a passkey ends that session in the same response: the server session is invalidated, LEDGER_ADMIN_SESSION and LEDGER_ADMIN_AUTH are expired (Max-Age=0) with the attributes of the issued cookie, the browser goes to /login?logout, and neither the old session nor the old cookie opens a page")
     void passkeyRevokeFromAPasskeySessionEndsItInTheResponse() throws Exception {
         SoftwarePasskey extra = liveExtraPasskey("i0173-self");
         SignedInState signedIn = signInWithPasskey(CHROME_WIN);
@@ -460,7 +460,7 @@ class AdminSessionWebTest {
     }
 
     @Test
-    @DisplayName("I0173-02: closing a passkey from a session that signed in otherwise (a TOKEN session family) keeps that session: the answer goes back to /passkeys with the flash, expires no cookie, and the session still opens pages, while the passkey sessions are closed")
+    @DisplayName("closing a passkey from a session that signed in otherwise (a TOKEN session family) keeps that session: the answer goes back to /passkeys with the flash, expires no cookie, and the session still opens pages, while the passkey sessions are closed")
     void passkeyRevokeFromAnotherSignInKeepsTheSession() throws Exception {
         SoftwarePasskey extra = liveExtraPasskey("i0173-other");
         SignedInState passkeySession = signInWithPasskey(CHROME_WIN);
@@ -487,7 +487,7 @@ class AdminSessionWebTest {
     }
 
     @Test
-    @DisplayName("I0209-01: lowering the session lifetime below the age of the caller's own session ends that session in the same response: the policy is saved, the server session is invalidated, LEDGER_ADMIN_SESSION and LEDGER_ADMIN_AUTH are expired (Max-Age=0) with the attributes of the issued cookie, the browser goes to /login?logout with no flash, and neither the old session nor the old cookie opens a page")
+    @DisplayName("lowering the session lifetime below the age of the caller's own session ends that session in the same response: the policy is saved, the server session is invalidated, LEDGER_ADMIN_SESSION and LEDGER_ADMIN_AUTH are expired (Max-Age=0) with the attributes of the issued cookie, the browser goes to /login?logout with no flash, and neither the old session nor the old cookie opens a page")
     void loweringThePolicyBelowTheOwnSessionAgeEndsItInTheResponse() throws Exception {
         SignedInState signedIn = signInWithPasskey(CHROME_WIN);
         Browser browser = signedIn.browser();
@@ -524,7 +524,7 @@ class AdminSessionWebTest {
     }
 
     @Test
-    @DisplayName("I0209-02: lowering the session lifetime to a limit the caller's own session is still inside keeps that session: the answer goes back to /sessions with the flash, expires no cookie, and the session still opens /sessions; an older session of another browser is ended")
+    @DisplayName("lowering the session lifetime to a limit the caller's own session is still inside keeps that session: the answer goes back to /sessions with the flash, expires no cookie, and the session still opens /sessions; an older session of another browser is ended")
     void loweringThePolicyAboveTheOwnSessionAgeKeepsIt() throws Exception {
         SignedInState older = signInWithPasskey(FIREFOX_LINUX);
         clock.advance(Duration.ofMinutes(20));
@@ -550,7 +550,7 @@ class AdminSessionWebTest {
     }
 
     @Test
-    @DisplayName("I0227-02: a sign-in restored from LEDGER_ADMIN_AUTH never lands under the id of the server session the request carries: that session loses the attributes it held before and gets a new id, and the sign-in and its session family are under the new id")
+    @DisplayName("a sign-in restored from LEDGER_ADMIN_AUTH never lands under the id of the server session the request carries: that session loses the attributes it held before and gets a new id, and the sign-in and its session family are under the new id")
     void restoreReplacesTheCarriedServerSession() throws Exception {
         SignedInState signedIn = signInWithPasskey(CHROME_WIN);
         MockHttpSession carried = new MockHttpSession();
@@ -572,7 +572,7 @@ class AdminSessionWebTest {
     }
 
     @Test
-    @DisplayName("I0228-03: sessions that a lower lifetime ended stay ended when the lifetime is raised again: the caller that lowered it (ended in that response) and another browser signed in 20 minutes ago are ended for good; after a new session raises the lifetime to 1 day, the other browser's server session is sent to /login, neither cookie restores a session, and both families have ended")
+    @DisplayName("sessions that a lower lifetime ended stay ended when the lifetime is raised again: the caller that lowered it (ended in that response) and another browser signed in 20 minutes ago are ended for good; after a new session raises the lifetime to 1 day, the other browser's server session is sent to /login, neither cookie restores a session, and both families have ended")
     void sessionsEndedByALowerLifetimeStayEndedWhenItIsRaised() throws Exception {
         SignedInState caller = signInWithPasskey(CHROME_WIN);
         SignedInState other = signInWithPasskey(FIREFOX_LINUX);
@@ -612,7 +612,7 @@ class AdminSessionWebTest {
     }
 
     @Test
-    @DisplayName("I0230-02: with the passkey sign-in (the default) a token family bound to the configured admin token and an OpenID Connect family restore nothing from their cookies (sent to /login) and are revoked as SIGN_IN_CHANGED, while the cookie of a passkey sign-in restores")
+    @DisplayName("with the passkey sign-in (the default) a token family bound to the configured admin token and an OpenID Connect family restore nothing from their cookies (sent to /login) and are revoked as SIGN_IN_CHANGED, while the cookie of a passkey sign-in restores")
     void familiesOfAnotherSignInDoNotRestoreUnderThePasskeySignIn() throws Exception {
         String client = ClientFingerprint.classifyUserAgent(CHROME_WIN);
         IssuedSession token = sessionService.createSession(OwnerIdentity.of("token:owner"), "owner",

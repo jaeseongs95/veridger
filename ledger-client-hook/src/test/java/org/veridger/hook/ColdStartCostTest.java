@@ -24,7 +24,7 @@ import org.springframework.context.support.MessageSourceSupport;
 import tools.jackson.databind.JsonNode;
 
 /**
- * R9-D0096: what makes a cold start of the hook cost processor time that no hook code asks for. The hook runs as one
+ * what makes a cold start of the hook cost processor time that no hook code asks for. The hook runs as one
  * short {@code java -jar} per host call, and REM-008 starts four of them at once; a machine with four cores spends the
  * processor time of all four, so the time of four starts is about four times the processor time of one. A default of
  * Spring made one start enumerate every locale of the JDK: on the measuring PC that was about 1.3 s of the 4.0 .. 4.7 s
@@ -42,7 +42,7 @@ class ColdStartCostTest {
             .withUserConfiguration(HookApplication.class);
 
     @Test
-    @DisplayName("R9-D0096 the start of the resident program and its first call (changed by the user decision of 2026-11-22: the program is the resident Spring Boot jar) load neither the message source of Spring that lists the JDK locales nor that listing")
+    @DisplayName("the start of the resident program and its first call (changed by the user decision of 2026-11-22: the program is the resident Spring Boot jar) load neither the message source of Spring that lists the JDK locales nor that listing")
     void aColdStartDoesNotListTheLocalesOfTheJdk(HookJar jar, TestWorkspace workspace) throws Exception {
         CodexHost codex = new CodexHost();
         JsonNode input = Json.tree(Map.of("note", "x"));
@@ -74,7 +74,7 @@ class ColdStartCostTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-B the context of the hook has one message source, the one of the hook, and it is not a MessageSourceSupport")
+    @DisplayName("the context of the hook has one message source, the one of the hook, and it is not a MessageSourceSupport")
     void theContextHasTheMessageSourceOfTheHook() {
         runner.run(context -> {
             assertThat(context).hasNotFailed();
@@ -85,7 +85,7 @@ class ColdStartCostTest {
     }
 
     @Test
-    @DisplayName("R9-D0096-C the message source has no bundle: a default message comes back as it is, any other code is unknown")
+    @DisplayName("the message source has no bundle: a default message comes back as it is, any other code is unknown")
     void theMessageSourceHasNoBundle() {
         HookMessages messages = new HookMessages();
 

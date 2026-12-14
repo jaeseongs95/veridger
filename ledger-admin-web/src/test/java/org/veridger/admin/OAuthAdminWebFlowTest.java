@@ -15,6 +15,8 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -51,6 +53,7 @@ class OAuthAdminWebFlowTest {
 
     private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";
     private static final String CALLBACK_URI = "http://127.0.0.1:54321/oauth/callback";
+    private static final Pattern CONSENT_ID = Pattern.compile("name=\"consentId\"\\s+value=\"([^\"]+)\"");
 
     @Autowired
     private MockMvc mvc;
@@ -196,6 +199,7 @@ class OAuthAdminWebFlowTest {
                 .andReturn().getResponse().getContentAsString();
         assertThat(consentHtml).contains("Remote Web IDE").contains(project.project());
         String csrf = owner.csrfOf(consentUri);
+        String consentId = extractConsentId(consentHtml);
 
         // Missing CSRF is rejected with 403
         owner.perform(owner.form("/oauth/authorize/consent", Form.of(
@@ -205,6 +209,7 @@ class OAuthAdminWebFlowTest {
                         "state", "xyz-state",
                         "codeChallenge", challenge,
                         "codeChallengeMethod", "S256",
+                        "consentId", consentId,
                         "author", author,
                         "decision", "approve"), null))
                 .andExpect(status().isForbidden());
@@ -217,6 +222,9 @@ class OAuthAdminWebFlowTest {
                         "state", "xyz-state",
                         "codeChallenge", challenge,
                         "codeChallengeMethod", "S256",
+                        "resource", RESOURCE_URI,
+                        "scope", "mcp:tools offline_access",
+                        "consentId", consentId,
                         "author", "local:wrong-prefix",
                         "projectScopes", project.project() + ":issue_create",
                         "decision", "approve"), csrf))
@@ -234,6 +242,7 @@ class OAuthAdminWebFlowTest {
                         "codeChallengeMethod", "S256",
                         "resource", RESOURCE_URI,
                         "scope", "mcp:tools offline_access",
+                        "consentId", extractConsentId(recoveredHtml),
                         "author", author,
                         "projectScopes", project.project() + ":issue_create",
                         "projectScopes", project.project() + ":spec_create",
@@ -289,6 +298,16 @@ class OAuthAdminWebFlowTest {
         owner.perform(owner.get(completeLocation)).andExpect(status().isBadRequest());
 
         // Browser page mode (handoffMode=page) routes through /oauth/authorize/ready bridge cleanly
+        String pageConsentUri = UriComponentsBuilder.fromPath("/oauth/authorize/consent")
+                .queryParam("client_id", clientId)
+                .queryParam("redirect_uri", CALLBACK_URI)
+                .queryParam("response_type", "code")
+                .queryParam("state", "page-state")
+                .queryParam("code_challenge", challenge)
+                .queryParam("code_challenge_method", "S256")
+                .build().toUriString();
+        String pageConsentHtml = owner.perform(owner.get(pageConsentUri)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
         MvcResult pageApproved = owner.perform(owner.form("/oauth/authorize/consent", Form.of(
                         "clientId", clientId,
                         "redirectUri", CALLBACK_URI,
@@ -296,6 +315,7 @@ class OAuthAdminWebFlowTest {
                         "state", "page-state",
                         "codeChallenge", challenge,
                         "codeChallengeMethod", "S256",
+                        "consentId", extractConsentId(pageConsentHtml),
                         "author", author,
                         "handoffMode", "page",
                         "decision", "approve"), csrf))
@@ -309,6 +329,16 @@ class OAuthAdminWebFlowTest {
         assertThat(readyHtml).contains("id=\"oauth-complete-link\"").contains("/oauth/complete?handoff=");
 
         // Deny flow returns access_denied to the verified redirect_uri
+        String denyConsentUri = UriComponentsBuilder.fromPath("/oauth/authorize/consent")
+                .queryParam("client_id", clientId)
+                .queryParam("redirect_uri", CALLBACK_URI)
+                .queryParam("response_type", "code")
+                .queryParam("state", "deny-state")
+                .queryParam("code_challenge", challenge)
+                .queryParam("code_challenge_method", "S256")
+                .build().toUriString();
+        String denyConsentHtml = owner.perform(owner.get(denyConsentUri)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
         MvcResult denied = owner.perform(owner.form("/oauth/authorize/consent", Form.of(
                         "clientId", clientId,
                         "redirectUri", CALLBACK_URI,
@@ -316,6 +346,7 @@ class OAuthAdminWebFlowTest {
                         "state", "deny-state",
                         "codeChallenge", challenge,
                         "codeChallengeMethod", "S256",
+                        "consentId", extractConsentId(denyConsentHtml),
                         "decision", "deny"), csrf))
                 .andExpect(status().isSeeOther())
                 .andReturn();
@@ -443,11 +474,11 @@ class OAuthAdminWebFlowTest {
 
         String html = owner.perform(owner.get("/oauth")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(html).contains("<th scope=\"col\" class=\"col-id\">Family ID</th>").contains("<code>" + familyId + "</code>")
+        assertThat(html).contains("<th scope=\"col\" role=\"columnheader\" class=\"col-id col-p1\">Family ID</th>").contains("<code>" + familyId + "</code>")
                 .contains("data-copy=\"" + familyId + "\"");
         String korean = owner.perform(owner.get("/oauth").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(korean).contains("<th scope=\"col\" class=\"col-id\">계열 ID</th>").contains("계열 ID " + familyId + " 복사");
+        assertThat(korean).contains("<th scope=\"col\" role=\"columnheader\" class=\"col-id col-p1\">계열 ID</th>").contains("계열 ID " + familyId + " 복사");
 
         String csrf = owner.csrfOf("/oauth");
         owner.perform(owner.form("/oauth/grants/revoke", Form.of("familyId", familyId), csrf))
@@ -503,6 +534,17 @@ class OAuthAdminWebFlowTest {
         assertThat(invalidEditName)
                 .contains("id=\"oauth-edit-name-error\"")
                 .doesNotContain("id=\"oauth-client-name-error\"");
+
+        // Missing hidden clientId surfaces in the edit modal top alert banner rather than being silently dropped
+        String invalidEditClientId = owner.perform(owner.form("/oauth/clients/edit", Form.of(
+                        "clientId", "",
+                        "clientName", "Gemini Connector v2",
+                        "redirectUrisText", "https://oauth-redirect.googleusercontent.com/r/*"), csrf))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        assertThat(invalidEditClientId)
+                .contains("id=\"modal-edit-client\"")
+                .contains("data-open-on-load=\"true\"")
+                .contains("alert alert-danger");
 
         // Invalid register modal submission stays scoped to register modal without contaminating edit modal
         String invalidRegister = owner.perform(owner.form("/oauth/clients", Form.of(
@@ -575,6 +617,12 @@ class OAuthAdminWebFlowTest {
                 "none"), 100);
         assertThat(outcome).isInstanceOf(DcrOutcome.Registered.class);
         return ((DcrOutcome.Registered) outcome).client().client().clientId();
+    }
+
+    private static String extractConsentId(String html) {
+        Matcher matcher = CONSENT_ID.matcher(html);
+        assertThat(matcher.find()).as("hidden consentId input").isTrue();
+        return matcher.group(1);
     }
 
     private static String pkceS256(String verifier) {

@@ -25,7 +25,7 @@
     </div>
 
     <p id="oauth-read-notice" class="alert alert-info" th:text="#{oauth.consent.readNotice}">
-      Even without any project permission, this session can read every project in the ledger.
+      With no project permissions, this session can only call ledger_whoami. Grant the Read project (read) scope on each project it should inspect.
     </p>
     <p class="alert alert-warning" th:text="#{oauth.consent.verifyWarning}">
       Independent verification rule: do not grant verify alongside write permissions to the same session if this client writes items that require independent review.
@@ -40,6 +40,7 @@
       <input type="hidden" name="codeChallengeMethod" th:value="${consentForm.codeChallengeMethod()}">
       <input type="hidden" name="resource" th:value="${consentForm.resource()}">
       <input type="hidden" name="scope" th:value="${consentForm.scope()}">
+      <input type="hidden" name="consentId" th:value="${consentForm.consentId()}">
       <input type="hidden" name="handoffMode" value="">
 
       <div class="form-field" th:with="authorError=${fieldErrors != null and fieldErrors.containsKey('author')}">
@@ -48,7 +49,7 @@
                th:value="${consentForm.author()}"
                th:aria-invalid="${authorError} ? 'true'"
                th:aria-describedby="${authorError} ? 'oauth-author-hint oauth-author-error' : 'oauth-author-hint'">
-        <p id="oauth-author-hint" class="hint" th:text="#{oauth.consent.authorHint}">Must begin with oauth: (for example oauth:agent-dev). Read tools work immediately; write and review tools follow the project scopes selected below.</p>
+        <p id="oauth-author-hint" class="hint" th:text="#{oauth.consent.authorHint}">Must begin with oauth: (for example oauth:agent-dev). Without project permissions, only ledger_whoami is allowed; read, write, and review tools follow the project scopes selected below.</p>
         <p th:if="${authorError}" id="oauth-author-error" class="field-error"
            th:text="${fieldErrors.get('author')}">Use an ID of the form oauth:name.</p>
       </div>
@@ -61,10 +62,10 @@
         <p id="oauth-note-hint" class="hint" th:text="#{oauth.consent.noteHint}">Recorded in session grants and the owner audit trail.</p>
       </div>
 
-      <p th:if="${#lists.isEmpty(projects)}" class="hint" th:text="#{oauth.consent.projectsNone}">No active projects exist yet. You can approve read-only MCP access now and grant project scopes later from Grants.</p>
+      <p th:if="${#lists.isEmpty(projects)}" class="hint" th:text="#{oauth.consent.projectsNone}">No active projects exist yet. You can approve the connection now (only ledger_whoami will work) and grant project scopes later from Grants.</p>
 
       <th:block th:if="${!#lists.isEmpty(projects)}">
-        <p class="hint" th:text="#{oauth.consent.projectsHint}">Optional: choose what this session may change in each project.</p>
+        <p class="hint" th:text="#{oauth.consent.projectsHint}">Optional: choose what this session may read or change in each project.</p>
         <!-- one group per project, closed unless it holds a kept choice, so that many projects do not push the decision away -->
         <div class="oauth-project-list">
           <fieldset th:each="p : ${projects}" class="scope-fieldset oauth-project"
@@ -80,9 +81,15 @@
                       th:attr="data-count-pattern=#{oauth.consent.projectChosen}"
                       th:text="#{oauth.consent.projectChosen(${chosen}, ${#lists.size(scopes)})}">0 of 13 chosen</span>
               </summary>
+              <div class="preset-row">
+                <button type="button" class="ghost btn-sm" data-scope-preset="all" th:text="#{grants.preset.all}">Select all</button>
+                <button type="button" class="ghost btn-sm" data-scope-preset="standard" th:text="#{grants.preset.standard}">Standard (no verify)</button>
+                <button type="button" class="ghost btn-sm" data-scope-preset="readonly" th:text="#{grants.preset.readonly}">Read-only</button>
+                <button type="button" class="ghost btn-sm" data-scope-preset="none" th:text="#{grants.preset.none}">Clear all</button>
+              </div>
               <div class="scope-chip-grid oauth-scope-grid">
                 <div th:each="s : ${scopes}" class="scope-chip"
-                     th:classappend="${s.token() == 'verify'} ? ' scope-chip-sensitive' : ''">
+                     th:classappend="${s.token() == 'verify' or s.token() == 'test_review' or s.token() == 'rule_publish' or s.token() == 'rule_propose'} ? ' scope-chip-sensitive' : ''">
                   <label class="scope-chip-control">
                     <input type="checkbox" name="projectScopes"
                            th:value="${p.id() + ':' + s.token()}"
@@ -98,6 +105,14 @@
             </details>
           </fieldset>
         </div>
+        <div class="alert alert-warning" role="alert" data-rule-publish-warning hidden>
+          <strong th:text="#{grants.warning.rulePublish.title}">Delegated work-rule publishing (rule_publish)</strong>
+          <p th:text="#{grants.warning.rulePublish.body}">Applies only to this project's own rule set. Self-approval is blocked per session only (not across two sessions of the same person, and owner-authored drafts can be published by a delegated session). Published rules are delivered as instructions to all sessions; grant standalone to a trusted session only.</p>
+        </div>
+        <div class="alert alert-warning" role="alert" data-rule-propose-warning hidden>
+          <strong th:text="#{grants.warning.rulePropose.title}">Work-rule proposals (rule_propose)</strong>
+          <p th:text="#{grants.warning.rulePropose.body}">Proposals enter review as untrusted agent-authored data and do not publish rules directly.</p>
+        </div>
       </th:block>
 
       <!-- the decision stays in view at the bottom of the window while the form is on screen; approve is the first submit
@@ -106,7 +121,7 @@
         <p id="oauth-consent-summary" class="oauth-consent-summary"
            th:text="#{oauth.consent.actionSummary(${client.clientName()}, ${redirectHost})}">Approving lets the client connect as the session author above, with the project permissions you chose; the browser then returns to its host.</p>
         <div class="oauth-consent-buttons">
-          <button type="submit" name="decision" value="approve" id="oauth-approve" aria-describedby="oauth-consent-summary" th:text="#{oauth.consent.approve}">Approve connection</button>
+          <button type="submit" name="decision" value="approve" id="oauth-approve" aria-describedby="oauth-consent-summary" th:text="#{oauth.consent.approveHost(${redirectHost})}">Approve connection</button>
           <button type="submit" name="decision" value="deny" id="oauth-deny" class="secondary" formnovalidate th:text="#{oauth.consent.deny}">Deny</button>
         </div>
       </div>

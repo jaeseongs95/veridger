@@ -23,7 +23,9 @@ import org.veridger.domain.rule.VerificationVerdict;
     @JsonSubTypes.Type(value = BatchOp.Link.class, name = "link"),
     @JsonSubTypes.Type(value = BatchOp.Correct.class, name = "correct"),
     @JsonSubTypes.Type(value = BatchOp.Milestone.class, name = "milestone"),
-    @JsonSubTypes.Type(value = BatchOp.RecordVerification.class, name = "record_verification")
+    @JsonSubTypes.Type(value = BatchOp.RecordVerification.class, name = "record_verification"),
+    @JsonSubTypes.Type(value = BatchOp.TestScope.class, name = "test_scope"),
+    @JsonSubTypes.Type(value = BatchOp.TestWaiver.class, name = "test_waiver")
 })
 public sealed interface BatchOp {
 
@@ -58,12 +60,15 @@ public sealed interface BatchOp {
             @JsonProperty("reason") String reason, @JsonProperty("evidence_uri") String evidenceUri,
             @JsonProperty("evidence_sha256") String evidenceSha256, @JsonProperty("merged_into") String mergedInto,
             @JsonProperty("attachment_id") String attachmentId,
-            @JsonProperty("verification_waived_reason") String verificationWaivedReason) implements BatchOp {
+            @JsonProperty("verification_waived_reason") String verificationWaivedReason,
+            @JsonProperty("tests_waived_reason") String testsWaivedReason,
+            @JsonProperty("rules_waived_reason") String rulesWaivedReason) implements BatchOp {
 
         @Override
         public BatchOpInput toInput(String defaultReason) {
             return new BatchOpInput.Transition(entity, id, expectedVersion, to, reasonOr(defaultReason), evidenceUri,
-                    evidenceSha256, mergedInto, attachmentId, verificationWaivedReason);
+                    evidenceSha256, mergedInto, attachmentId, verificationWaivedReason, testsWaivedReason,
+                    rulesWaivedReason);
         }
     }
 
@@ -74,13 +79,15 @@ public sealed interface BatchOp {
             @JsonProperty("check_ref") String checkRef, @JsonProperty("check_result") String checkResult,
             @JsonProperty("checked_at") String checkedAt, @JsonProperty("mark_done") Boolean markDone,
             @JsonProperty("attachment_id") String attachmentId,
-            @JsonProperty("verification_waived_reason") String verificationWaivedReason) implements BatchOp {
+            @JsonProperty("verification_waived_reason") String verificationWaivedReason,
+            @JsonProperty("tests_waived_reason") String testsWaivedReason,
+            @JsonProperty("rules_waived_reason") String rulesWaivedReason) implements BatchOp {
 
         @Override
         public BatchOpInput toInput(String defaultReason) {
             return new BatchOpInput.RecordDeliverable(targetEntity, targetId, kind, deliverableRef,
                     reasonOr(defaultReason), location, summary, checkRef, checkResult, checkedAt, markDone, attachmentId,
-                    verificationWaivedReason);
+                    verificationWaivedReason, testsWaivedReason, rulesWaivedReason);
         }
     }
 
@@ -99,6 +106,39 @@ public sealed interface BatchOp {
             return new BatchOpInput.RecordVerification(projectId, VerificationTarget.inputs(targets), methodSummary,
                     VerificationItem.inputs(items), result, reasonOr(defaultReason), performedAt, environment,
                     attachmentIds);
+        }
+    }
+
+    /** A selector added to or taken from the test scope of an issue or a task. */
+    record TestScope(@JsonProperty("project_id") String projectId,
+            @JsonProperty("entity") String entity,
+            @JsonProperty("id") String id, @JsonProperty("action") String action,
+            @JsonProperty("milestone_id") String milestoneId, @JsonProperty("milestone") String milestone,
+            @JsonProperty("mode") String mode,
+            @JsonProperty("kind") String kind,
+            @JsonProperty("pattern") String pattern, @JsonProperty("selector_no") Integer selectorNo,
+            @JsonProperty("reason") String reason) implements BatchOp {
+
+        @Override
+        public BatchOpInput toInput(String defaultReason) {
+            return new BatchOpInput.TestScope(projectId, entity, id, action, milestoneId, milestone, mode, kind, pattern,
+                    selectorNo, reasonOr(defaultReason));
+        }
+    }
+
+    /** A waiver of a test case asked for or taken back. */
+    record TestWaiver(@JsonProperty("project_id") String projectId,
+            @JsonProperty("action") String action,
+            @JsonProperty("milestone_id") String milestoneId, @JsonProperty("milestone") String milestone,
+            @JsonProperty("case_id") String caseId, @JsonProperty("key") String key,
+            @JsonProperty("kind") String kind,
+            @JsonProperty("waiver_id") String waiverId, @JsonProperty("expected_version") Long expectedVersion,
+            @JsonProperty("reason") String reason) implements BatchOp {
+
+        @Override
+        public BatchOpInput toInput(String defaultReason) {
+            return new BatchOpInput.TestWaiver(projectId, action, milestoneId, milestone, caseId, key, kind, waiverId,
+                    expectedVersion, reasonOr(defaultReason));
         }
     }
 

@@ -202,6 +202,70 @@ class OAuthCommandsTest {
         }
     }
 
+    @Test
+    @DisplayName("Local OAuth recovery CLI commands: oauth-setting inspects and narrows to PAUSED/OFF while refusing ON; oauth-grant-revoke --all revokes every active family with audit; oauth-key-rotate queues rotation and enforces cooldown")
+    void localOAuthRecoveryCommandsWorkWithoutAdminWeb(Cli cli) {
+        try (TestLedgerDatabase database = TestLedgerDatabase.migrated()) {
+            JdbcClient jdbc = JdbcClient.create(database.dataSource());
+            Cli runner = cli.withDatabase(database.dataSource()).asProcessUser("ops");
+
+            // 1. oauth-setting inspects current state, narrows to PAUSED and OFF, refuses widening to ON
+            RecordingOutput shown = new RecordingOutput();
+            assertThat(runner.run(tmp.resolve("rec1"), null, shown, "oauth-setting").exitCode()).isZero();
+            assertThat(shown.info()).contains("ON");
+
+            RecordingOutput paused = new RecordingOutput();
+            assertThat(runner.run(tmp.resolve("rec2"), null, paused, "oauth-setting", "--state=PAUSED").exitCode()).isZero();
+            assertThat(paused.info()).contains("PAUSED");
+            assertThat(jdbc.sql("SELECT op_state FROM oauth_setting WHERE id = 1")
+                    .query(String.class).single()).isEqualTo("PAUSED");
+
+            RecordingOutput off = new RecordingOutput();
+            assertThat(runner.run(tmp.resolve("rec3"), null, off, "oauth-setting", "--state=OFF").exitCode()).isZero();
+            assertThat(off.info()).contains("OFF");
+            assertThat(jdbc.sql("SELECT op_state FROM oauth_setting WHERE id = 1")
+                    .query(String.class).single()).isEqualTo("OFF");
+            assertThat(audits(jdbc, "OAUTH_SETTING_SET")).isEqualTo(2);
+
+            Outcome widen = runner.run(tmp.resolve("rec4"), null, new RecordingOutput(), "oauth-setting", "--state=ON");
+            assertThat(widen.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
+            assertThat(widen.code()).contains(ErrorCode.LEDGER_REFUSED);
+            assertThat(jdbc.sql("SELECT op_state FROM oauth_setting WHERE id = 1")
+                    .query(String.class).single()).isEqualTo("OFF");
+
+            // 2. oauth-grant-revoke --all --reason=... revokes all active families and writes OAUTH_GRANT_REV_ALL audit
+            String c1 = addClient(runner, jdbc, "rec5", "Bulk One");
+            String c2 = addClient(runner, jdbc, "rec6", "Bulk Two");
+            family(jdbc, "fam-bulk-1", c1, "oauth:bulk-a", "mcp:tools");
+            family(jdbc, "fam-bulk-2", c2, "oauth:bulk-b", "mcp:tools");
+
+            RecordingOutput revokeAllOut = new RecordingOutput();
+            Outcome revokedAll = runner.run(tmp.resolve("rec7"), null, revokeAllOut, "oauth-grant-revoke", "--all",
+                    "--reason=Incident response revoke all");
+            assertThat(revokedAll.exitCode()).isZero();
+            assertThat(revokeAllOut.info()).contains("2");
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM oauth_token_family WHERE revoked_at IS NULL")
+                    .query(Integer.class).single()).isZero();
+            assertThat(audits(jdbc, "OAUTH_GRANT_REV_ALL")).isEqualTo(1);
+
+            // 3. oauth-key-rotate queues one PENDING rotation request and enforces cooldown on immediate repeat
+            RecordingOutput rotateOut = new RecordingOutput();
+            Outcome rotated = runner.run(tmp.resolve("rec8"), null, rotateOut, "oauth-key-rotate",
+                    "--note=Scheduled rotation");
+            assertThat(rotated.exitCode()).isZero();
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM oauth_key_request WHERE fulfilled_at IS NULL")
+                    .query(Integer.class).single()).isEqualTo(1);
+            assertThat(audits(jdbc, "OAUTH_KEY_ROTATE")).isEqualTo(1);
+
+            Outcome rotateCooldown = runner.run(tmp.resolve("rec9"), null, new RecordingOutput(), "oauth-key-rotate",
+                    "--note=Too soon");
+            assertThat(rotateCooldown.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
+            assertThat(rotateCooldown.code()).contains(ErrorCode.LEDGER_REFUSED);
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM oauth_key_request WHERE fulfilled_at IS NULL")
+                    .query(Integer.class).single()).isEqualTo(1);
+        }
+    }
+
     private static String lineOf(RecordingOutput output, String familyId) {
         return output.info().lines().filter(line -> line.contains(familyId)).findFirst()
                 .orElseThrow(() -> new AssertionError("no line for " + familyId + " in " + output.info()));

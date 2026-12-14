@@ -16,6 +16,7 @@ public enum CliCommand implements CommandName {
     CRITERION_VERSION_LINKS("criterion-version-links"),
     PASSKEY_CODE("passkey-code"),
     PROJECT_ADD("project-add"),
+    PROJECT_ATTR_SET("project-attr-set"),
     CODE_SET("code-set"),
     CODES("codes"),
     GRANT("grant"),
@@ -30,6 +31,8 @@ public enum CliCommand implements CommandName {
     OAUTH_CLIENT_REVOKE("oauth-client-revoke"),
     OAUTH_GRANT_REVOKE("oauth-grant-revoke"),
     OAUTH_KEY_RETIRE("oauth-key-retire"),
+    OAUTH_SETTING("oauth-setting"),
+    OAUTH_KEY_ROTATE("oauth-key-rotate"),
     ATTACHMENTS_CHECK("attachments-check"),
     ATTACHMENTS_REKEY("attachments-rekey"),
     ATTACHMENTS_KEY_CREATE("attachments-key-create"),
@@ -37,6 +40,14 @@ public enum CliCommand implements CommandName {
     ATTACHMENTS_SEND("attachments-send"),
     ATTACHMENTS_UPLOAD("attachments-upload"),
     ATTACHMENTS_DOWNLOAD("attachments-download"),
+    TESTS_CONVERT("tests-convert"),
+    TESTS_UPLOAD("tests-upload"),
+    TESTS_STATUS("tests-status"),
+    TESTS_SYNC("tests-sync"),
+    RULES_PUBLISH("rules-publish"),
+    RULES_EXPORT("rules-export"),
+    RULES_IMPORT("rules-import"),
+    RULE_SET("rule-set"),
     MCP_CHECK("mcp-check"),
     RENDER_DEPLOY("render-deploy"),
     PREPARE_HOST("prepare-host"),
@@ -60,7 +71,8 @@ public enum CliCommand implements CommandName {
     public boolean usesDatabase() {
         return switch (this) {
             case SECRET_SET, TOKEN_GENERATE, ATTACHMENTS_PREPARE, ATTACHMENTS_SEND, ATTACHMENTS_UPLOAD,
-                    ATTACHMENTS_DOWNLOAD, MCP_CHECK, RENDER_DEPLOY, PREPARE_HOST, INSTALL_DEFAULT -> false;
+                    ATTACHMENTS_DOWNLOAD, TESTS_CONVERT, TESTS_UPLOAD, TESTS_STATUS, TESTS_SYNC, MCP_CHECK, RENDER_DEPLOY,
+                    PREPARE_HOST, INSTALL_DEFAULT -> false;
             default -> true;
         };
     }

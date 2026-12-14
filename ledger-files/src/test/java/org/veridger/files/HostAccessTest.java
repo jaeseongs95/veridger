@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.testing.DirectoryLinks;
 
 /**
  * The owner, the group, the mode and the ACL of the folders of a host are given, read and put back in

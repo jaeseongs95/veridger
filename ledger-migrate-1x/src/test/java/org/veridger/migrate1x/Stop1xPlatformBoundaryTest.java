@@ -12,7 +12,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * R9-D0093: what belongs to the service manager of the host (the program {@code systemctl}, the directory of the systemd units, the
+ * what belongs to the service manager of the host (the program {@code systemctl}, the directory of the systemd units, the
  * environment file of a Linux instance) is written in the class of the Linux platform ({@code SystemdServices}), which builds the
  * calls from the layout of the installer ({@code DeployLayout}); the command {@code stop-1x} holds the steps of the move and none of
  * these words. The test reads the source of the command (rule ARC-033 keeps the operating system out of the code, and the one place
@@ -30,7 +30,7 @@ class Stop1xPlatformBoundaryTest {
     }
 
     @Test
-    @DisplayName("R9-D0093 Stop1xCommand holds no systemctl call and no Linux path of its own: the calls and the paths are those of SystemdServices, built from DeployLayout")
+    @DisplayName("Stop1xCommand holds no systemctl call and no Linux path of its own: the calls and the paths are those of SystemdServices, built from DeployLayout")
     void theCommandHoldsNoServiceManagerWords() throws IOException {
         String command = code(source("command/Stop1xCommand.java"));
 
@@ -38,7 +38,7 @@ class Stop1xPlatformBoundaryTest {
     }
 
     @Test
-    @DisplayName("R9-D0093 SystemdServices takes the unit directory and the environment file of an instance from DeployLayout, which is where the installer defines them")
+    @DisplayName("SystemdServices takes the unit directory and the environment file of an instance from DeployLayout, which is where the installer defines them")
     void theLinuxPlatformUsesTheLayoutOfTheInstaller() throws IOException {
         String platform = code(source("host/SystemdServices.java"));
 

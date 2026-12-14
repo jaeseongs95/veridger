@@ -3,6 +3,7 @@
 package org.veridger.application.write;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -65,10 +66,82 @@ public sealed interface WriteResult {
     }
 
     /**
+     * A sync of the plan of test cases of a milestone: the revision it made (or the one that the same manifest made before),
+     * whether it is published or held for a reviewer and why, its counts, and the head of the plan after it. When the manifest
+     * comes as a file, that file: a call that stages it answers no revision (its revision, state and counts are empty) and the
+     * file STAGED; the call that reads it answers the revision and the file PARSED.
+     */
+    record TestSyncResult(WriteStatus status, String projectId, String milestoneId, String revisionId, String state,
+            String heldReason, boolean unchanged, int members, int added, int removed, int renamed, int disabled,
+            int newCases, String headRevisionId, Long historyId, String author, String login,
+            TestResultsResult.Upload upload) implements WriteResult {
+
+        /** The same sync with the file of its manifest. */
+        public TestSyncResult withUpload(TestResultsResult.Upload file) {
+            return new TestSyncResult(status, projectId, milestoneId, revisionId, state, heldReason, unchanged, members, added,
+                    removed, renamed, disabled, newCases, headRevisionId, historyId, author, login, file);
+        }
+    }
+
+    /**
+     * A run of test cases: its counts and where the milestone stands after it, its state, and for a run whose results come as a
+     * file, that file.
+     */
+    record TestResultsResult(WriteStatus status, String projectId, String milestoneId, String runId, String runKey,
+            String revisionId, boolean replayed, int pass, int fail, int error, int skip, int flaky, int members, int met,
+            int unmet, Long historyId, String author, String login, String state, Upload upload) implements WriteResult {
+
+        /**
+         * A test file that comes over HTTP, the results of a run or a manifest: its id, size and SHA-256, how many of its bytes are in, and whether it
+         * waits for them ({@code STAGED}), was read ({@code PARSED}) or was refused ({@code FAILED}); while it is staged, when it
+         * is given up if it is not sent and read by then ({@code stagedUntil}, otherwise null).
+         */
+        public record Upload(String ingestId, long size, String sha256, String format, long received, String state,
+                Instant stagedUntil) {
+        }
+    }
+
+    /**
+     * A change of the test scope of an issue or a task: the selector added or taken away, the milestone whose plan it picks from,
+     * and how many cases of the head of that plan the scope holds after it.
+     */
+    record TestScopeResult(WriteStatus status, String projectId, String entity, String id, String milestoneId,
+            String action, int selectorNo, int members, int left, long historyId, String author, String login)
+            implements WriteResult {
+    }
+
+    /** A waiver of a test case asked or taken back: its id, the case, and its state and version after the call. */
+    record TestWaiverResult(WriteStatus status, String projectId, String milestoneId, String waiverId, String caseId,
+            String state, long version, long historyId, String author, String login) implements WriteResult {
+    }
+
+    /**
      * The answer of a milestone operation; {@code sortOrder} is the place of the milestone in its project after the operation
      * (absent in an answer stored before 15.0.0 and replayed).
      */
     record MilestoneResult(String projectId, String milestoneId, String name, boolean created, Long sortOrder,
             int linked, int unlinked, String author, String reason) implements WriteResult {
+    }
+
+    record RuleProposeResult(WriteStatus status, String proposalId, String projectId, String setCode, String action,
+            long historyId, String author, String login) implements WriteResult {
+    }
+
+    record RulesAckResult(WriteStatus status, String projectId, long ackedRev, String rulesSha256,
+            boolean newlyRecorded, Long historyId, String author, String login) implements WriteResult {
+    }
+
+    record RuleDecideResult(WriteStatus status, String proposalId, String projectId, String setCode, String state,
+            long draftRev, long historyId, String author, String login) implements WriteResult {
+    }
+
+    record RulesPublishResult(WriteStatus status, String projectId, String setCode, long setRevNo, String setSha256,
+            long rulesRev, String rulesSha256,
+            List<org.veridger.application.workrule.WorkRuleModels.PublishedRuleVer> newVersions,
+            String author, String login) implements WriteResult {
+
+        public RulesPublishResult {
+            newVersions = newVersions == null ? List.of() : List.copyOf(newVersions);
+        }
     }
 }

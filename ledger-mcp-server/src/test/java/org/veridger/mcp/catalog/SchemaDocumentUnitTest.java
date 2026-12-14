@@ -77,7 +77,7 @@ class SchemaDocumentUnitTest {
     }
 
     @Test
-    @DisplayName("I0129-13 every map of a copy is an object of the document, whatever maps the SDK hands over (immutable ones included): edits reach the nested objects before and after the envelope is made, and the original is never changed")
+    @DisplayName("every map of a copy is an object of the document, whatever maps the SDK hands over (immutable ones included): edits reach the nested objects before and after the envelope is made, and the original is never changed")
     void copiesEveryNestedMapSoThatEditsReachIt() {
         Map<String, Object> raw = Map.of("type", "object",
                 "properties", Map.of("name", Map.of("type", "string", "description", "key.name"),

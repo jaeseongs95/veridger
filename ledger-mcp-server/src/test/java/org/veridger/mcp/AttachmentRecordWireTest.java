@@ -216,8 +216,9 @@ class AttachmentRecordWireTest {
     @Test
     void caseEvidenceIsReadableFromTheIssueByAProjectPeer(McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
-        String reader = scenario.actorWith("evidence-reader", "verify");
-        String outsider = scenario.anotherProject().actorWith("other-project-reader", "verify");
+        String reader = scenario.actorWith("evidence-reader", "read", "verify");
+        String verifyOnly = scenario.actorWith("evidence-verify-only", "verify");
+        String outsider = scenario.anotherProject().actorWith("other-project-reader", "read", "verify");
         String attachment = Ledger.uploadEvidence(session, Scenario.AUTHOR);
         var call = Args.from(session.mapper(), Calls.RecordCase.of(seed.issue(), "observed", Scenario.AUTHOR))
                 .with("evidence", "D:/reports/trace.txt");
@@ -231,6 +232,8 @@ class AttachmentRecordWireTest {
         var contents = session.ok("artifact_read", AttachmentCalls.Read.of(attachment, reader),
                 AttachmentOutputs.Download.class);
         assertThat(contents.fileName()).isEqualTo("evidence.txt");
+        assertThat(session.failed("artifact_read", AttachmentCalls.Read.of(attachment, verifyOnly)).code())
+                .isEqualTo(NOT_FOUND);
         assertThat(session.failed("artifact_read", AttachmentCalls.Read.of(attachment, outsider)).code())
                 .isEqualTo(NOT_FOUND);
         assertThat(session.failed("artifact_status", AttachmentCalls.Status.ofAttachment(attachment, outsider)).code())
@@ -243,8 +246,9 @@ class AttachmentRecordWireTest {
     void deliverableEvidenceUsesTheStoredTarget(DeliverableTarget kind, McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
         Scenario other = scenario.anotherProject();
-        String reader = scenario.actorWith("deliverable-reader", "verify");
-        String outsider = other.actorWith("outside-reader", "verify");
+        String reader = scenario.actorWith("deliverable-reader", "read", "verify");
+        String verifyOnly = scenario.actorWith("deliverable-verify-only", "verify");
+        String outsider = other.actorWith("outside-reader", "read", "verify");
         String targetId = switch (kind) {
             case ISSUE -> seed.issue();
             case SPEC -> seed.spec();
@@ -269,6 +273,8 @@ class AttachmentRecordWireTest {
                     AttachmentOutputs.Download.class).fileName()).isEqualTo("evidence.txt");
             assertThat(session.ok("artifact_status", AttachmentCalls.Status.ofAttachment(id, reader),
                     AttachmentOutputs.Status.class).attachmentId()).isEqualTo(id);
+            assertThat(session.failed("artifact_read", AttachmentCalls.Read.of(id, verifyOnly)).code())
+                    .isEqualTo(NOT_FOUND);
             assertThat(session.failed("artifact_read", AttachmentCalls.Read.of(id, outsider)).code())
                     .isEqualTo(NOT_FOUND);
         }

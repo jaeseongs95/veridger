@@ -53,4 +53,33 @@ final class OAuthOperationsLog {
     static void refreshTokenReused(String clientId, String familyId) {
         LOG.warn("oauth refresh token used again by client {}: token family {} is revoked", clientId, familyId);
     }
+
+    static void dcrCapacityReached(int limit) {
+        LOG.warn("oauth dynamic registration refused: live dynamic client limit {} reached", limit);
+    }
+
+    static void pendingConsentCapacityReached(String clientId, int globalLimit, int perClientLimit) {
+        LOG.warn("oauth pending consent refused for client {}: capacity limit reached (global={} per_client={})",
+                clientId, globalLimit, perClientLimit);
+    }
+
+    static void allFamiliesRevoked(int count, String by) {
+        LOG.info("oauth all live token families revoked (count={}) by {}", count, by);
+    }
+
+    static void dcrPruned(int count, String by) {
+        LOG.info("oauth unused dynamic clients pruned immediately (count={}) by {}", count, by);
+    }
+
+    static void pendingConsentsCleared(int count, String by) {
+        LOG.info("oauth pending consents cleared (count={}) by {}", count, by);
+    }
+
+    static void settingUpdated(String opState, String by) {
+        LOG.info("oauth runtime setting updated (op_state={}) by {}", opState, by);
+    }
+
+    static void keyRotationRequested(String rotationId, String by) {
+        LOG.info("oauth signing key rotation requested ({}) by {}", rotationId, by);
+    }
 }

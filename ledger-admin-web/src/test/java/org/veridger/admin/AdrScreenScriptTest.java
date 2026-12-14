@@ -42,9 +42,10 @@ import tools.jackson.databind.json.JsonMapper;
 @AdminTest
 class AdrScreenScriptTest {
 
-    private static final List<String> SCRIPTS = List.of("local-time.js", "passkey.js", "admin-shell.js", "admin-ui.js",
-            "admin-navigation.js");
-    private static final List<String> STYLES = List.of("tokens.css", "admin.css");
+    private static final List<String> SCRIPTS = List.of("theme-init.js", "local-time.js", "passkey.js", "admin-shell.js",
+            "admin-ui.js", "admin-navigation.js");
+    private static final List<String> STYLES = List.of("tokens.css", "base.css", "layout.css", "components.css", "pages.css",
+            "utilities.css");
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"adr-results\">(.*?)</pre>", Pattern.DOTALL);
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -69,18 +70,21 @@ class AdrScreenScriptTest {
 
     private static final String LIST_SCENARIO = """
             const adr = window.adr;
-            const table = adr.q(".adr-table-wrap");
-            const cards = adr.q(".adr-cards");
+            const wrap = adr.q(".table-wrap");
+            const table = adr.q(".adrs-table");
             const rows = [...document.querySelectorAll(".adrs-table tbody tr")];
             const tabs = adr.tabbable();
             adr.done({
               width: window.innerWidth,
               tableShown: adr.shown(table),
-              cardsShown: adr.shown(cards),
+              tableDisplay: table ? getComputedStyle(table).display : "",
+              tableRole: table ? table.getAttribute("role") : "",
+              cellLabelsVisible: [...document.querySelectorAll(".adrs-table .cell-label")].filter(adr.shown).length,
+              duplicateCards: document.querySelectorAll(".adr-cards").length,
               linksPerRow: rows.map((row) => row.querySelectorAll("a[href]").length),
-              cardLinks: [...document.querySelectorAll(".adr-card")].map((card) => card.querySelectorAll("a[href]").length),
               nestedLinks: document.querySelectorAll("a a").length,
               overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+              tableScroll: wrap ? wrap.scrollWidth > wrap.clientWidth + 1 : false,
               tabOrder: tabs.map((element) => element.getAttribute("href") || element.id || element.tagName)
             });
             """;
@@ -111,15 +115,18 @@ class AdrScreenScriptTest {
 
         assertThat(result.get("width").asInt()).isEqualTo(1280);
         assertThat(result.get("tableShown").asBoolean()).isTrue();
-        assertThat(result.get("cardsShown").asBoolean()).isFalse();
+        assertThat(result.get("tableDisplay").asString()).isEqualTo("table");
+        assertThat(result.get("tableRole").asString()).isEqualTo("table");
+        assertThat(result.get("duplicateCards").asInt()).isZero();
         assertThat(ints(result.get("linksPerRow"))).containsExactly(1, 2);
         assertThat(result.get("nestedLinks").asInt()).isZero();
         assertThat(result.get("overflow").asBoolean()).isFalse();
+        assertThat(result.get("tableScroll").asBoolean()).isFalse();
         assertThat(texts(result.get("tabOrder"))).containsSubsequence("/adrs/" + b, "/adrs/" + a, "/adrs/" + b);
     }
 
     @Test
-    @DisplayName("ADR-35: on a phone the list is a card list (title link and successor link, never nested) instead of the table, and nothing overflows the width")
+    @DisplayName("ADR-35: on a phone the single adaptive table renders as stacked row cards with visible column labels and no horizontal overflow")
     void phoneShowsTheCards() throws Exception {
         Seeded project = seeds.project();
         String a = adr(project, "Old", "ACCEPTED", null);
@@ -127,11 +134,15 @@ class AdrScreenScriptTest {
         JsonNode result = run("/adrs?project=" + project.project() + "&status=all", 390, 844, LIST_SCENARIO);
 
         assertThat(result.get("width").asInt()).isEqualTo(390);
-        assertThat(result.get("tableShown").asBoolean()).isFalse();
-        assertThat(result.get("cardsShown").asBoolean()).isTrue();
-        assertThat(ints(result.get("cardLinks"))).containsExactly(1, 2);
+        assertThat(result.get("tableShown").asBoolean()).isTrue();
+        assertThat(result.get("tableDisplay").asString()).isEqualTo("block");
+        assertThat(result.get("tableRole").asString()).isEqualTo("table");
+        assertThat(result.get("cellLabelsVisible").asInt()).isPositive();
+        assertThat(result.get("duplicateCards").asInt()).isZero();
+        assertThat(ints(result.get("linksPerRow"))).containsExactly(1, 2);
         assertThat(result.get("nestedLinks").asInt()).isZero();
         assertThat(result.get("overflow").asBoolean()).isFalse();
+        assertThat(result.get("tableScroll").asBoolean()).isFalse();
     }
 
     @Test
@@ -202,9 +213,8 @@ class AdrScreenScriptTest {
         Path file = work.resolve("host.html");
         Files.writeString(file, """
                 <!DOCTYPE html>
-                <html><head><meta charset="utf-8"></head><body style="margin:0">
+                <html><head><meta charset="utf-8"><script src="host.js"></script></head><body style="margin:0">
                 <iframe src="page.html" style="display:block;border:0;width:%dpx;height:%dpx"></iframe>
-                <script src="host.js"></script>
                 </body></html>
                 """.formatted(width, height));
         Files.writeString(work.resolve("host.js"), """

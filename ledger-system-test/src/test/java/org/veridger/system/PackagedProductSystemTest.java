@@ -147,7 +147,7 @@ class PackagedProductSystemTest {
 
     @BeforeAll
     void prepare() throws IOException {
-        // the platform of the host (Linux or Windows) decides how the instance is rendered (W7-SYS-03); the test is skipped
+        // the platform of the host (Linux or Windows) decides how the instance is rendered; the test is skipped
         // where the temporary directory cannot hold the Windows layout
         instance = InstalledInstance.on(work);
         etc = instance.etc();
@@ -298,11 +298,11 @@ class PackagedProductSystemTest {
         keys = work.resolve("keys");
 
         JavaProcess.Result granted = cli(true, null, "grant", author, projectId, "issue", "spec", "task",
-                "deliverable", "verify");
+                "deliverable", "verify", "read");
         assertThat(granted.exit()).as(granted.streams()).isZero();
         JavaProcess.Result listed = cli(true, null, "grants", author);
         assertThat(listed.exit()).as(listed.streams()).isZero();
-        assertThat(listed.out()).contains(author, projectId, "issue", "spec", "task", "deliverable", "verify");
+        assertThat(listed.out()).contains(author, projectId, "issue", "spec", "task", "deliverable", "verify", "read");
 
         // the hook of this PC prints the host key for the server name of the host (ledger); the owner compares the fingerprint
         // and registers the key. Every session of this PC is proven by it, the grants decide what a session may do
@@ -409,21 +409,24 @@ class PackagedProductSystemTest {
 
         JsonNode who = call(client, "ledger_whoami", hooked("ledger_whoami", Map.of()));
         assertThat(who.path("author").asString()).isEqualTo(author);
-        assertThat(who.path("grants").toString()).contains("issue", "spec", "task", "deliverable", "verify", projectId);
+        assertThat(who.path("grants").toString()).contains("issue", "spec", "task", "deliverable", "verify", "read", projectId);
 
-        JsonNode specDetail = call(client, "ledger_spec", Map.of("id", specId));
+        JsonNode specDetail = call(client, "ledger_spec", hooked("ledger_spec", Map.of("id", specId)));
         assertThat(specDetail.path("status").asString()).isEqualTo("VERIFIED");
         assertThat(specDetail.path("deliverables")).hasSize(1);
         assertThat(specDetail.path("deliverables").get(0).path("attachment_id").asString()).isEqualTo(cueSheetAttachment);
 
-        JsonNode history = call(client, "ledger_history", Map.of("project", projectId, "include_before", true));
+        assertThat(failureCode("ledger_spec", hookedAs("codex", secondHostId, secondAuthor, "ledger_spec", Map.of("id", specId))))
+                .isEqualTo("SESSION_NOT_GRANTED");
+
+        JsonNode history = call(client, "ledger_history", hooked("ledger_history", Map.of("project", projectId, "include_before", true)));
         List<String> ops = new ArrayList<>();
         history.path("items").forEach(item -> ops.add(item.path("op").asString()));
         assertThat(ops).containsExactly("CREATE", "EDIT", "CREATE", "TRANSITION", "CREATE", "CREATE",
                 "TRANSITION", "TRANSITION");
         assertThat(history.path("items").get(1).path("before_data").path("title").asString()).isEqualTo("first title");
         assertThat(history.path("items").get(7).path("attachment_id").asString()).isEqualTo(reviewAttachment);
-        assertThat(call(client, "ledger_projects", Map.of()).path("items").toString()).contains(projectId);
+        assertThat(call(client, "ledger_projects", hooked("ledger_projects", Map.of())).path("items").toString()).contains(projectId);
     }
 
     @Test
@@ -556,11 +559,11 @@ class PackagedProductSystemTest {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
     }
 
-    // ---- the descriptions of the tools against what the server does (S-0009) -------------------------------------------------
+    // ---- the descriptions of the tools against what the server does -------------------------------------------------
 
     @Test
     @Order(9)
-    @DisplayName("S0009-01: tools/list of the packaged server, in English and in Korean locale, gives the same descriptions of the attachment tools, each starting with the marker of the version of the build, and the Korean bundle quotes the same numbers")
+    @DisplayName("tools/list of the packaged server, in English and in Korean locale, gives the same descriptions of the attachment tools, each starting with the marker of the version of the build, and the Korean bundle quotes the same numbers")
     void descriptionsComeFromToolsList() throws Exception {
         require(client, "SYS-007");
         String build = System.getProperty("ledger.test.project-version");
@@ -595,9 +598,9 @@ class PackagedProductSystemTest {
 
     @Test
     @Order(10)
-    @DisplayName("S0009-02: the limits that the attachment descriptions quote are the limits the server applies: the bytes of a chunk and of a page, the characters of a base64 chunk, the size of a file, the minutes of the upload and of the two tickets, the error codes")
+    @DisplayName("the limits that the attachment descriptions quote are the limits the server applies: the bytes of a chunk and of a page, the characters of a base64 chunk, the size of a file, the minutes of the upload and of the two tickets, the error codes")
     void quotedLimitsAreTheLimitsOfTheServer() throws Exception {
-        require(contract, "S0009-01");
+        require(contract, "tool-description-contract");
         Set<Long> chunkNumbers = ToolDescriptionContract.bigNumbers(contract.tool("artifact_chunk"));
         assertThat(chunkNumbers).as("artifact_chunk quotes the largest chunk in bytes").hasSize(1);
         long limit = chunkNumbers.iterator().next();
@@ -683,9 +686,9 @@ class PackagedProductSystemTest {
 
     @Test
     @Order(11)
-    @DisplayName("S0009-03: the ledger-cli commands and options that the descriptions tell to run exist in the packaged CLI, and the steps in the order of the descriptions (plan, artifact_begin, send, artifact_finish; artifact_read, attachments-download) upload and return the same bytes, with the fields that the descriptions name")
+    @DisplayName("the ledger-cli commands and options that the descriptions tell to run exist in the packaged CLI, and the steps in the order of the descriptions (plan, artifact_begin, send, artifact_finish; artifact_read, attachments-download) upload and return the same bytes, with the fields that the descriptions name")
     void followingTheDescriptionsWorks() throws Exception {
-        require(contract, "S0009-01");
+        require(contract, "tool-description-contract");
         String begin = contract.tool("artifact_begin");
         String read = contract.tool("artifact_read");
         ToolDescriptionContract.CliCall plan = ToolDescriptionContract.cliCall("artifact_begin", begin, "attachments-upload plan");
@@ -933,6 +936,11 @@ class PackagedProductSystemTest {
                 .isEqualTo("ATTESTATION_UNSIGNED");
         assertThat(rows("SELECT id FROM " + schema + ".history")).hasSize(historyRowsAfterWrites);
         assertThat(rows("SELECT operation_key FROM " + schema + ".request_receipt")).hasSize(receiptsAfterWrites);
+
+        CallToolResult unsignedRead = send(client, "ledger_projects", Map.of());
+        assertThat(unsignedRead.isError()).as("an unsigned read must fail, got %s", unsignedRead.content()).isTrue();
+        assertThat(mapper.valueToTree(unsignedRead.structuredContent()).path("error").path("code").asString())
+                .isEqualTo("HOST_ATTESTATION_REQUIRED");
     }
 
     // ---- the deployed server: secrets, restarts, races and logs (E2E-001 .. E2E-013, SEC-009, ADM-025) ----------------------
@@ -1104,7 +1112,7 @@ class PackagedProductSystemTest {
                     assertThat(recordedData.path("history_id").asLong()).as("round %d: the case was recorded before the merge", round)
                             .isLessThan(mergeData.path("history_id").asLong());
                     List<Long> targetCases = new ArrayList<>();
-                    call(client, "ledger_issue", Map.of("id", target)).path("cases")
+                    call(client, "ledger_issue", hooked("ledger_issue", Map.of("id", target))).path("cases")
                             .forEach(item -> targetCases.add(item.path("case_id").asLong()));
                     assertThat(targetCases).as("round %d: the case is visible as a case of the target", round)
                             .contains(recordedData.path("case_id").asLong());

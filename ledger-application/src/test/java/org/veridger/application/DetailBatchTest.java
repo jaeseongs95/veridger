@@ -53,7 +53,7 @@ import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 
 /**
- * T-0015 and T-0024: the details of several ids are read by kind, one statement for each kind of row, and the result is
+ * the details of several ids are read by kind, one statement for each kind of row, and the result is
  * the one that the detail of each id alone gives (input order, repeated ids, the id that is not found, the last change
  * that skips imports, the cases of a merge chain in their order).
  */
@@ -88,7 +88,7 @@ class DetailBatchTest {
     }
 
     @Test
-    @DisplayName("T0015-01: the details of three issues, two specs, two tasks and two criteria in one call give each id its own links, relations, deliverables, cases, versions and children, as the detail of the id alone does")
+    @DisplayName("the details of three issues, two specs, two tasks and two criteria in one call give each id its own links, relations, deliverables, cases, versions and children, as the detail of the id alone does")
     void everyIdGetsItsOwnRows(Scenario s) {
         SaveResult i1 = s.newIssue("one");
         SaveResult i2 = s.newIssue("two");
@@ -223,7 +223,7 @@ class DetailBatchTest {
     }
 
     @Test
-    @DisplayName("T0015-02: a repeated id repeats its detail, no ids of a kind give an empty list, and the first id that is not found is refused whatever kind the other ids are")
+    @DisplayName("a repeated id repeats its detail, no ids of a kind give an empty list, and the first id that is not found is refused whatever kind the other ids are")
     void repeatedAndMissingIds(Scenario s) {
         SaveResult i1 = s.newIssue("one");
         SaveResult i2 = s.newIssue("two");
@@ -263,7 +263,7 @@ class DetailBatchTest {
     }
 
     @Test
-    @DisplayName("T0015-03: the newest five changes of each id are read by the id, and the last change skips the imports (a read of its own only when the newest five are all imports)")
+    @DisplayName("the newest five changes of each id are read by the id, and the last change skips the imports (a read of its own only when the newest five are all imports)")
     void recentChangesOfSeveralIds(Scenario s) {
         SaveResult many = s.newIssue("many");
         long version = 1;
@@ -338,7 +338,7 @@ class DetailBatchTest {
     }
 
     @Test
-    @DisplayName("T0015-04: the statements of the details are one set for each kind plus one history digest for each issue, spec and criterion (4 ids, or 20 ids)")
+    @DisplayName("the statements of the details are one set for each kind plus one history digest for each issue, spec and criterion (4 ids, or 20 ids)")
     void statementsDoNotFollowTheIds(Scenario s) {
         List<List<String>> sets = Stream.of(1, 2, 3, 4, 5).map(n -> featured(s, n)).toList();
         List<String> one = sets.get(0);
@@ -363,7 +363,7 @@ class DetailBatchTest {
     }
 
     @Test
-    @DisplayName("T0015-05: the versions of items of two projects in one call are read for each project, and each item gets the versions that hold it")
+    @DisplayName("the versions of items of two projects in one call are read for each project, and each item gets the versions that hold it")
     void versionsOfTwoProjects(Scenario s) {
         String other = s.otherProject();
         s.grant(Scenario.AUTHOR, other, "issue", "spec", "task");
@@ -409,7 +409,7 @@ class DetailBatchTest {
     }
 
     @Test
-    @DisplayName("T0024-01: the cases of an issue and of the issues merged into it, down a chain of depth three, are in the order of the observed instant, the case id and the issue, and a merged symptom has its own place")
+    @DisplayName("the cases of an issue and of the issues merged into it, down a chain of depth three, are in the order of the observed instant, the case id and the issue, and a merged symptom has its own place")
     void casesOfAMergeChain(Scenario s) {
         List<String> ids = chain(s, "x");
         String a = ids.get(0);
@@ -450,7 +450,7 @@ class DetailBatchTest {
     }
 
     @Test
-    @DisplayName("T0024-02: the number of statements of the cases does not follow the number of issues merged into the issue (one source, or six)")
+    @DisplayName("the number of statements of the cases does not follow the number of issues merged into the issue (one source, or six)")
     void statementsDoNotFollowTheSources(Scenario s) {
         String one = flat(s, "one", 1);
         String six = flat(s, "six", 6);
@@ -463,7 +463,7 @@ class DetailBatchTest {
     }
 
     @Test
-    @DisplayName("T0024-03: the root of a chain and the issue merged into it asked in one call: each has the cases of its own chain, in the order of the detail of the id alone")
+    @DisplayName("the root of a chain and the issue merged into it asked in one call: each has the cases of its own chain, in the order of the detail of the id alone")
     void casesOfChainsAskedTogether(Scenario s) {
         List<String> ids = chain(s, "x");
         String a = ids.get(0);
@@ -490,7 +490,7 @@ class DetailBatchTest {
     }
 
     @Test
-    @DisplayName("T0024-04: the cases of several chains in one call, each chain with its own cases only")
+    @DisplayName("the cases of several chains in one call, each chain with its own cases only")
     void severalChainsInOneCall(Scenario s) {
         List<String> first = chain(s, "p");
         List<String> second = chain(s, "q");
@@ -507,7 +507,7 @@ class DetailBatchTest {
     }
 
     @Test
-    @DisplayName("T0024-05: the merge chains of several roots are read together: three chains of the same depth need the statements of one chain plus one history digest for each added root")
+    @DisplayName("the merge chains of several roots are read together: three chains of the same depth need the statements of one chain plus one history digest for each added root")
     void chainsAreFollowedTogether(Scenario s) {
         List<String> first = chain(s, "r");
         List<String> second = chain(s, "s");

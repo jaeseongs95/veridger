@@ -61,7 +61,8 @@ public class Links {
             case CRITERION -> "/criteria/detail";
             case ADR -> "/adrs/{id}";
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK,
-                    ISSUE_CASE, MILESTONE, ADR_LINK, VERIFICATION ->
+                    ISSUE_CASE, MILESTONE, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
                 throw new IllegalArgumentException("the attention list has no item of the kind " + entity);
         };
     }
@@ -72,15 +73,24 @@ public class Links {
         if (kind == HistoryEntity.VERIFICATION) {
             return UriComponentsBuilder.fromPath("/verifications/{id}").encode().buildAndExpand(id).toUriString();
         }
+        if (kind == HistoryEntity.TEST_CASE) {
+            return UriComponentsBuilder.fromPath("/tests/{id}").encode().buildAndExpand(id).toUriString();
+        }
+        if (kind == HistoryEntity.TEST_PLAN) {
+            return UriComponentsBuilder.fromPath("/tests/revisions/{id}").encode().buildAndExpand(id).toUriString();
+        }
+        if (kind == HistoryEntity.TEST_RUN) {
+            return UriComponentsBuilder.fromPath("/tests/runs/{id}").encode().buildAndExpand(id).toUriString();
+        }
         HistoryEntity owner = switch (kind) {
-            case ISSUE, ISSUE_CASE, ISSUE_TASK, ISSUE_SPEC, ISSUE_RELATION -> HistoryEntity.ISSUE;
+            case ISSUE, ISSUE_CASE, ISSUE_TASK, ISSUE_SPEC, ISSUE_RELATION, ISSUE_RULE_LINK -> HistoryEntity.ISSUE;
             case SPEC, SPEC_TASK -> HistoryEntity.SPEC;
             case TASK -> HistoryEntity.TASK;
             case CRITERION, CRITERION_LINK -> HistoryEntity.CRITERION;
             case ADR, ADR_LINK -> HistoryEntity.ADR;
             case DELIVERABLE -> Tokens.find(id.split(":", 2)[0], HistoryEntity.values()).orElse(kind);
-            case MILESTONE -> kind;
-            case VERIFICATION -> throw new IllegalStateException("handled above");
+            case MILESTONE, TEST_SCOPE, RULE, RULE_PROPOSAL, RULE_ACK -> kind;
+            case VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN -> throw new IllegalStateException("handled above");
         };
         if (!hasItemPage(owner.token())) {
             return null;
@@ -95,10 +105,11 @@ public class Links {
     /** Drilldown URL from an overview attention count to the matching list filtered by that attention kind. */
     public String attentionHref(String project, AttentionKind kind) {
         return switch (kind) {
-            case OPEN_WITH_DELIVERABLE, RESOLVED_WITHOUT_DELIVERABLE, OPEN_NO_OWNER ->
-                filteredHref("/issues", project, "attention", kind.name());
+            case OPEN_WITH_DELIVERABLE, RESOLVED_WITHOUT_DELIVERABLE, OPEN_NO_OWNER, RESOLVED_TESTS_WAIVED,
+                    RESOLVED_THEN_FAILED -> filteredHref("/issues", project, "attention", kind.name());
             case SPEC_COMPLETED_NOT_VERIFIED -> filteredHref("/specs", project, "attention", kind.name());
-            case TASK_UNKNOWN, DONE_NOT_VERIFIED -> filteredHref("/tasks", project, "attention", kind.name());
+            case TASK_UNKNOWN, DONE_NOT_VERIFIED, DONE_TESTS_WAIVED, DONE_THEN_FAILED ->
+                filteredHref("/tasks", project, "attention", kind.name());
             case CRITERION_NOT_MET -> filteredHref("/criteria", project, "state", CriterionState.NOT_MET.name());
             case CRITERION_COMPLETED_NOT_VERIFIED ->
                 filteredHref("/criteria", project, "state", CriterionState.COMPLETED.name());

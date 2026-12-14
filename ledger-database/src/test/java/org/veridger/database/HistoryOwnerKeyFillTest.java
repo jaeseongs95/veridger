@@ -19,7 +19,7 @@ import org.veridger.domain.value.Sha256;
 import org.springframework.core.io.ClassPathResource;
 
 /**
- * T0013B-08 (PG_LEDGER_MCP-T-0013, edition 12.0.0): the fill of {@code history.owner_key} that the import of a 1.x ledger runs is
+ * (, edition 12.0.0): the fill of {@code history.owner_key} that the import of a 1.x ledger runs is
  * the one of the schema file, read from it and not copied.
  */
 class HistoryOwnerKeyFillTest {
@@ -28,7 +28,7 @@ class HistoryOwnerKeyFillTest {
     private static final Pattern UPDATE_LINE = Pattern.compile("(?m)^UPDATE history SET owner_key = ");
 
     @Test
-    @DisplayName("T0013B-08 the statements of the fill are the UPDATE statements of the schema file that adds history.owner_key, each one "
+    @DisplayName("the statements of the fill are the UPDATE statements of the schema file that adds history.owner_key, each one "
             + "a statement that sets the column only on a row that has none, in the order of the file, with no DDL and no comment")
     void theFillIsTheUpdatesOfTheSchemaFile() throws IOException {
         String text = new ClassPathResource(FILE).getContentAsString(StandardCharsets.UTF_8);
@@ -57,7 +57,7 @@ class HistoryOwnerKeyFillTest {
     }
 
     @Test
-    @DisplayName("T0013B-11 fill: only the guarded statements of the file that ends in __history_owner_key.sql are the fill; no such file, "
+    @DisplayName("fill: only the guarded statements of the file that ends in __history_owner_key.sql are the fill; no such file, "
             + "or one without a guarded statement, is a defect of the build and never an empty fill")
     void theFillIsOnlyTheGuardedStatementsOfThatFile() {
         String text = "-- a; comment\nALTER TABLE history ADD COLUMN owner_key VARCHAR(300);\n"

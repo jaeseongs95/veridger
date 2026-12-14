@@ -14,7 +14,7 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.TextRule;
 
 /**
- * R9-D0055: the composite history id of a deliverable, {@code <target>:<id>@<kind>:<ref>}, fits the 300 characters of
+ * the composite history id of a deliverable, {@code <target>:<id>@<kind>:<ref>}, fits the 300 characters of
  * {@code history.entity_id} for every id, kind and reference the tools accept, and a composite that fitted before is
  * not changed.
  */
@@ -25,7 +25,7 @@ class DeliverableHistoryKeyTest {
     }
 
     @Test
-    @DisplayName("R9-D0055: a composite that fits (up to 300 characters) is the composite of every row written before")
+    @DisplayName("a composite that fits (up to 300 characters) is the composite of every row written before")
     void aCompositeThatFitsIsKept() {
         assertThat(HistoryKey.deliverableEntityId("issue", "E2E-I-0001", "code_change", "abc"))
                 .isEqualTo("issue:E2E-I-0001@code_change:abc");
@@ -36,7 +36,7 @@ class DeliverableHistoryKeyTest {
     }
 
     @Test
-    @DisplayName("R9-D0055: a composite of 301 characters keeps the prefix and ends in the SHA-256 of the reference, at 300 characters")
+    @DisplayName("a composite of 301 characters keeps the prefix and ends in the SHA-256 of the reference, at 300 characters")
     void aCompositeThatDoesNotFitIsShortened() {
         String prefix = "task:T1@k:";
         String ref = "r".repeat(HistoryEntry.MAX_ENTITY_ID_LENGTH - prefix.length() + 1);
@@ -48,7 +48,7 @@ class DeliverableHistoryKeyTest {
     }
 
     @Test
-    @DisplayName("R9-D0055: references that differ only after the part that is kept have different keys")
+    @DisplayName("references that differ only after the part that is kept have different keys")
     void referencesThatDifferLateHaveDifferentKeys() {
         String common = "c".repeat(TextRule.DELIVERABLE_REF.max() - 1);
         assertThat(HistoryKey.deliverableEntityId("issue", "I1", "code_change", common + "a"))
@@ -56,7 +56,7 @@ class DeliverableHistoryKeyTest {
     }
 
     @Test
-    @DisplayName("R9-D0055: the longest id, kind and reference give a key of 300 characters, also for characters outside the BMP")
+    @DisplayName("the longest id, kind and reference give a key of 300 characters, also for characters outside the BMP")
     void theLongestInputsFit() {
         String id = "i".repeat(EntityId.MAX_LENGTH);
         String kind = "k".repeat(32);

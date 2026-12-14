@@ -17,7 +17,7 @@ import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.IssueStatus;
 
-/** T-0020: the issue counts by status and by severity from one grouped read equal the two single-dimension counts. */
+/** the issue counts by status and by severity from one grouped read equal the two single-dimension counts. */
 @DatabaseTest
 class StatsBreakdownSqlTuningTest {
 
@@ -36,7 +36,7 @@ class StatsBreakdownSqlTuningTest {
     }
 
     @Test
-    @DisplayName("T0020-01: one grouped read gives both dimensions of one project and of the whole ledger; an empty "
+    @DisplayName("one grouped read gives both dimensions of one project and of the whole ledger; an empty "
             + "project gives empty maps and another project is not counted")
     void oneGroupedReadGivesBothDimensions() {
         Project project = seed.project();

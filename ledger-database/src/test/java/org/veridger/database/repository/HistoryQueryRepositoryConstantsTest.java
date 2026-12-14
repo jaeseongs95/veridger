@@ -19,7 +19,7 @@ import org.veridger.domain.model.HistoryEntry;
 class HistoryQueryRepositoryConstantsTest {
 
     @Test
-    @DisplayName("T0013B-12 the milestone history statements and filter match the fixed template assembly")
+    @DisplayName("the milestone history statements and filter match the fixed template assembly")
     void theTextsAreTheOnesTheMethodsBuilt() {
         assertThat(OldAssembly.MILESTONES).startsWith("SELECT DISTINCT h.id, m.name FROM history h JOIN")
                 .contains("'issue'", "'spec'", "'task'", "'SPEC_TASK'", "'#'");
@@ -34,7 +34,7 @@ class HistoryQueryRepositoryConstantsTest {
     }
 
     @Test
-    @DisplayName("T0013B-13 MILESTONES and CRITERION_MILESTONES hold compile-time ConstantValue in bytecode")
+    @DisplayName("MILESTONES and CRITERION_MILESTONES hold compile-time ConstantValue in bytecode")
     void theStatementIsACompileTimeConstant() throws IOException {
         assertThat(holdsConstantValue(Probe.class, "LITERAL")).as("a field of constants").isTrue();
         assertThat(holdsConstantValue(Probe.class, "CALLED")).as("a field of a method call").isFalse();
@@ -195,7 +195,17 @@ class HistoryQueryRepositoryConstantsTest {
                 + "((h.entity = 'ADR' AND h.entity_id IN (SELECT ref.item_id FROM milestone_item ref "
                 + "WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId AND ref.item_kind = 'adr')) "
                 + "OR (h.entity = 'ADR_LINK' AND h.owner_key IN (SELECT ref.item_id FROM milestone_item ref "
-                + "WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId AND ref.item_kind = 'adr')))"
+                + "WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId AND ref.item_kind = 'adr'))) OR "
+                // the rows of the test cases of the milestone (from 15.1.0)
+                + "(h.project_id = :project AND ("
+                + "(h.entity = 'TEST_PLAN' AND h.entity_id IN (SELECT tr.id FROM test_plan_rev tr "
+                + "WHERE tr.project_id = :project AND tr.milestone_id = :milestoneId)) "
+                + "OR (h.entity = 'TEST_RUN' AND h.entity_id IN (SELECT tu.id FROM test_run tu "
+                + "WHERE tu.project_id = :project AND tu.milestone_id = :milestoneId)) "
+                + "OR (h.entity = 'TEST_CASE' AND h.owner_key IN (SELECT tw.id FROM test_case_waiver tw "
+                + "WHERE tw.project_id = :project AND tw.milestone_id = :milestoneId)) "
+                + "OR (h.entity = 'TEST_SCOPE' AND h.owner_key IN (SELECT ref.item_id FROM milestone_item ref "
+                + "WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId AND ref.item_kind IN ('issue', 'task')))))"
                 + ")";
 
         private static final String MILESTONES = "SELECT DISTINCT h.id, m.name FROM history h "

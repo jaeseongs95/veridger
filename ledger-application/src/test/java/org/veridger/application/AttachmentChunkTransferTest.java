@@ -21,7 +21,7 @@ import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.ValidationCode;
 
 /**
- * I0134-02: the chunk of the MCP tool {@code artifact_chunk} is taken only when the owner has allowed it. The bean of the application
+ * the chunk of the MCP tool {@code artifact_chunk} is taken only when the owner has allowed it. The bean of the application
  * has the default setting, which is off.
  */
 @AttachmentContext
@@ -32,8 +32,8 @@ class AttachmentChunkTransferTest {
     }
 
     @Test
-    @DisplayName("I0134-02: with the setting off (the default) the chunk is refused with ARTIFACT_MCP_CHUNK_DISABLED before any argument is looked at, and the upload holds no byte")
-    void i0134_02_offRefusesAndStoresNothing(Scenario s) {
+    @DisplayName("with the setting off (the default) the chunk is refused with ARTIFACT_MCP_CHUNK_DISABLED before any argument is looked at, and the upload holds no byte")
+    void offRefusesAndStoresNothing(Scenario s) {
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         AttachmentChunkTransfer transfer = s.bean(AttachmentChunkTransfer.class);
@@ -59,8 +59,8 @@ class AttachmentChunkTransferTest {
     }
 
     @Test
-    @DisplayName("I0134-02: with the setting on the chunk is received as the flow receives it, and its checks (a missing sequence) still answer")
-    void i0134_02_onReceivesAsBefore(Scenario s) {
+    @DisplayName("with the setting on the chunk is received as the flow receives it, and its checks (a missing sequence) still answer")
+    void onReceivesAsBefore(Scenario s) {
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         AttachmentChunkTransfer transfer = new AttachmentChunkTransfer(flow, new AttachmentTransferProperties(null, true));

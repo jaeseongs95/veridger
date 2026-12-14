@@ -29,4 +29,9 @@ public interface ProjectRepository extends Repository<Project, ProjectId>, Inser
     @Modifying
     @Query("UPDATE project SET active = :active, version = version + 1 WHERE id = :id AND version = :version")
     boolean setActive(ProjectId id, int active, long version);
+
+    /** Raises the version of a project whose attributes changed, while it still has {@code version}. */
+    @Modifying
+    @Query("UPDATE project SET version = version + 1 WHERE id = :id AND version = :version")
+    boolean touch(ProjectId id, long version);
 }

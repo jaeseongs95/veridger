@@ -16,6 +16,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.HostShells;
 
 /**
  * The environment that a test gives a child process holds one variable of each name, whatever the case in which the shell that
@@ -28,8 +29,8 @@ class ChildEnvironmentTest {
     }
 
     @Test
-    @DisplayName("I0246-01 (I-0246) a variable set by a test replaces every inherited name that differs from it in case only (PROGRAMFILES, programfiles), so one name with the new value is left, and the other variables keep their names and values")
-    void i0246_01_replacesTheNamesOfAnotherCase() {
+    @DisplayName("a variable set by a test replaces every inherited name that differs from it in case only (PROGRAMFILES, programfiles), so one name with the new value is left, and the other variables keep their names and values")
+    void replacesTheNamesOfAnotherCase() {
         Map<String, String> environment = new HashMap<>(Map.of("PROGRAMFILES", "C:/inherited", "programfiles", "C:/lower",
                 "ProgramW6432", "C:/w6432", "TEMP", "C:/temp", "PATH", "C:/bin"));
 
@@ -44,8 +45,8 @@ class ChildEnvironmentTest {
     }
 
     @Test
-    @DisplayName("I0246-02 (I-0246) a variable that the environment does not hold in any case is added, and the variables it holds are left as they were")
-    void i0246_02_addsAMissingVariable() {
+    @DisplayName("a variable that the environment does not hold in any case is added, and the variables it holds are left as they were")
+    void addsAMissingVariable() {
         Map<String, String> environment = new HashMap<>(Map.of("SYSTEMROOT", "C:/Windows", "ProgramFiles(x86)", "C:/x86"));
 
         ChildEnvironment.put(environment, "LOCALAPPDATA", "C:/test-local");
@@ -56,10 +57,9 @@ class ChildEnvironmentTest {
     }
 
     @Test
-    @DisplayName("I0246-03 (I-0246) on Windows a child cmd.exe started with an environment that inherited PROGRAMFILES in capitals and was given ProgramFiles (and ProgramW6432, from which a 64-bit child takes it) by the test sees one ProgramFiles variable, with the value of the test")
-    void i0246_03_theChildSeesOneVariable(@TempDir Path tmp) throws Exception {
-        var views = tmp.getFileSystem().supportedFileAttributeViews();
-        Assumptions.assumeTrue(views.contains("acl") && !views.contains("posix"), "needs the cmd.exe of Windows");
+    @DisplayName("on Windows a child cmd.exe started with an environment that inherited PROGRAMFILES in capitals and was given ProgramFiles (and ProgramW6432, from which a 64-bit child takes it) by the test sees one ProgramFiles variable, with the value of the test")
+    void theChildSeesOneVariable(@TempDir Path tmp) throws Exception {
+        Assumptions.assumeTrue(HostShells.hasCmdExe(), "needs the cmd.exe of Windows");
         ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", "set").redirectErrorStream(true);
         Map<String, String> environment = builder.environment();
         // the environment as Git Bash hands it down: the name in capitals only
@@ -97,8 +97,7 @@ class ChildEnvironmentTest {
     @Test
     @DisplayName("HEI-02 on Windows a child cmd.exe whose environment inherited PSMODULEPATH, classpath and Java_Tool_Options in another case than the test names them sees none of them after the test removed PSModulePath and the JVM option variables")
     void hei02_theChildSeesNoRemovedVariable(@TempDir Path tmp) throws Exception {
-        var views = tmp.getFileSystem().supportedFileAttributeViews();
-        Assumptions.assumeTrue(views.contains("acl") && !views.contains("posix"), "needs the cmd.exe of Windows");
+        Assumptions.assumeTrue(HostShells.hasCmdExe(), "needs the cmd.exe of Windows");
         ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", "set").redirectErrorStream(true);
         Map<String, String> environment = builder.environment();
         // the environment as another shell hands it down: the names in a case of their own

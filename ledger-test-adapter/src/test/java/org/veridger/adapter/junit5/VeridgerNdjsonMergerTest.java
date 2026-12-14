@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.adapter.junit5;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.veridger.application.tests.ingest.TestRecord;
+import org.veridger.application.tests.ingest.TestRecord.CaseLine;
+import org.veridger.application.tests.ingest.TestRecord.ResultLine;
+import org.veridger.domain.rule.TestOutcome;
+
+class VeridgerNdjsonMergerTest {
+
+    @TempDir
+    Path tmp;
+
+    @Test
+    @DisplayName("Merger combines multi-fork manifests deduplicating keys, merging tags, and preserving disabled=true")
+    void mergesManifestShards() throws Exception {
+        Path shard1 = tmp.resolve("m1.ndjson");
+        Path shard2 = tmp.resolve("m2.ndjson");
+        Files.writeString(shard1,
+                "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"veridger-gradle-adapter\"}\n"
+                        + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"org.example.A.t1()\",\"framework\":\"junit5\",\"tags\":[\"fast\"]}\n"
+                        + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"org.example.A.t2()\"}\n",
+                StandardCharsets.UTF_8);
+        Files.writeString(shard2,
+                "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"veridger-gradle-adapter\"}\n"
+                        + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"org.example.A.t1()\",\"framework\":\"junit5\",\"tags\":[\"unit\"]}\n"
+                        + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"org.example.A.t2()\",\"framework\":\"junit5\",\"name\":\"t2()\",\"path\":\"src/test/java/A.java\",\"disabled\":true}\n"
+                        + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"org.example.B.t3()\",\"framework\":\"junit5\"}\n",
+                StandardCharsets.UTF_8);
+        Path out = tmp.resolve("merged-manifest.ndjson");
+
+        int merged = VeridgerNdjsonMerger.run(new String[] {
+                "--mode=manifest",
+                "--out=" + out,
+                "--tool=veridger-gradle-adapter",
+                shard1.toString(),
+                shard2.toString()
+        });
+
+        assertThat(merged).isEqualTo(3);
+        List<TestRecord> parsed = VeridgerTestExecutionListenerTest.parseWithVeridger(out);
+        Map<String, CaseLine> byKey = parsed.stream()
+                .filter(CaseLine.class::isInstance)
+                .map(CaseLine.class::cast)
+                .collect(Collectors.toMap(c -> c.key().value(), Function.identity()));
+        assertThat(byKey.get("org.example.A.t1()").tags()).containsExactly("fast", "unit");
+        assertThat(byKey.get("org.example.A.t2()").disabled()).isTrue();
+        assertThat(byKey).containsKey("org.example.B.t3()");
+    }
+
+    @Test
+    @DisplayName("Merger folds cross-fork retry results into PASS with flaky=true and attempts>=2")
+    void mergesResultShardsWithRetryFolding() throws Exception {
+        Path fork1 = tmp.resolve("r1.ndjson");
+        Path fork2 = tmp.resolve("r2.ndjson");
+        Files.writeString(fork1,
+                "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"veridger-maven-adapter\"}\n"
+                        + "{\"format_version\":1,\"kind\":\"result\",\"key\":\"org.example.A.flaky()\",\"outcome\":\"FAIL\",\"duration_ms\":40,\"message\":\"timed out ACME-I-0005\"}\n"
+                        + "{\"format_version\":1,\"kind\":\"result\",\"key\":\"org.example.A.ok()\",\"outcome\":\"PASS\",\"duration_ms\":10}\n",
+                StandardCharsets.UTF_8);
+        Files.writeString(fork2,
+                "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"veridger-maven-adapter\"}\n"
+                        + "{\"format_version\":1,\"kind\":\"result\",\"key\":\"org.example.A.flaky()\",\"outcome\":\"PASS\",\"duration_ms\":15}\n",
+                StandardCharsets.UTF_8);
+        Path out = tmp.resolve("merged-results.ndjson");
+
+        int merged = VeridgerNdjsonMerger.run(new String[] {
+                "--mode=results",
+                "--out=" + out,
+                "--tool=veridger-maven-adapter",
+                fork1.toString(),
+                fork2.toString()
+        });
+
+        assertThat(merged).isEqualTo(2);
+        List<TestRecord> parsed = VeridgerTestExecutionListenerTest.parseWithVeridger(out);
+        Map<String, ResultLine> byKey = parsed.stream()
+                .filter(ResultLine.class::isInstance)
+                .map(ResultLine.class::cast)
+                .collect(Collectors.toMap(r -> r.key().value(), Function.identity()));
+        assertThat(byKey.get("org.example.A.flaky()")).satisfies(r -> {
+            assertThat(r.outcome()).isEqualTo(TestOutcome.PASS);
+            assertThat(r.flaky()).isTrue();
+            assertThat(r.attempts()).isEqualTo(2);
+            assertThat(r.durationMs()).isEqualTo(55L);
+            assertThat(r.message()).isEqualTo("timed out [id]");
+        });
+        assertThat(byKey.get("org.example.A.ok()").outcome()).isEqualTo(TestOutcome.PASS);
+    }
+
+    @Test
+    @DisplayName("Merger refuses project fields, missing/unknown format_version, duplicate JSON keys, and mismatched record kinds")
+    void refusesInvalidInputs() throws Exception {
+        Path badProject = tmp.resolve("proj.ndjson");
+        Files.writeString(badProject,
+                "{\"format_version\":1,\"kind\":\"header\",\"project_id\":\"P\"}\n", StandardCharsets.UTF_8);
+        assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeManifests(
+                List.of(badProject), tmp.resolve("out1.ndjson").toString(), "t", "16.0.0"))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        Path badVersion = tmp.resolve("ver.ndjson");
+        Files.writeString(badVersion,
+                "{\"format_version\":2,\"kind\":\"header\"}\n", StandardCharsets.UTF_8);
+        assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeManifests(
+                List.of(badVersion), tmp.resolve("out2.ndjson").toString(), "t", "16.0.0"))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        Path dupField = tmp.resolve("dup.ndjson");
+        Files.writeString(dupField,
+                "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"a\",\"tool\":\"b\"}\n", StandardCharsets.UTF_8);
+        assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeManifests(
+                List.of(dupField), tmp.resolve("out3.ndjson").toString(), "t", "16.0.0"))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        Path wrongKind = tmp.resolve("wrong.ndjson");
+        Files.writeString(wrongKind,
+                "{\"format_version\":1,\"kind\":\"header\"}\n"
+                        + "{\"format_version\":1,\"kind\":\"result\",\"key\":\"k\",\"outcome\":\"PASS\"}\n",
+                StandardCharsets.UTF_8);
+        assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeManifests(
+                List.of(wrongKind), tmp.resolve("out4.ndjson").toString(), "t", "16.0.0"))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        assertThatThrownBy(() -> VeridgerNdjsonMerger.run(new String[] { "--mode=invalid", "--out=x", badProject.toString() }))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> VeridgerNdjsonMerger.run(new String[] { "--mode=manifest" }))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> VeridgerNdjsonMerger.run(new String[] { "--mode=manifest", "--out=x" }))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> VeridgerNdjsonMerger.run(new String[] { "--bad-flag=1" }))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeManifests(
+                List.of(tmp.resolve("missing.ndjson")), tmp.resolve("o.ndjson").toString(), "t", "16.0.0"))
+                .isInstanceOf(java.io.IOException.class);
+
+        List<String> invalidInputs = List.of(
+                "",
+                "{\"format_version\":1,\"kind\":\"case\",\"key\":\"k\"}\n",
+                "{\"format_version\":1,\"kind\":\"header\"}\n{\"format_version\":1,\"kind\":\"header\"}\n",
+                "{\"format_version\":1,\"kind\":\"header\"}\n{\"format_version\":1,\"kind\":\"unknown\"}\n",
+                "{\"format_version\":1,\"kind\":\"header\"}\n{\"format_version\":1,\"kind\":\"case\",\"key\":123}\n",
+                "{\"format_version\":1,\"kind\":\"header\"}\n{\"format_version\":1,\"kind\":\"case\",\"key\":\"k\",\"framework\":123}\n",
+                "{\"format_version\":1,\"kind\":\"header\"}\n{\"format_version\":1,\"kind\":\"case\",\"key\":\"k\",\"disabled\":\"yes\"}\n",
+                "{\"format_version\":1,\"kind\":\"header\"}\n{\"format_version\":1,\"kind\":\"case\",\"key\":\"k\",\"tags\":\"not-array\"}\n",
+                "{\"format_version\":1,\"kind\":\"header\"}\n{\"format_version\":1,\"kind\":\"case\",\"key\":\"k\",\"tags\":[123]}\n");
+        int n = 0;
+        for (String content : invalidInputs) {
+            Path f = tmp.resolve("bad-m-" + (n++) + ".ndjson");
+            Files.writeString(f, content, StandardCharsets.UTF_8);
+            assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeManifests(
+                    List.of(f), tmp.resolve("om-" + f.getFileName()).toString(), "t", "16.0.0"))
+                    .as("manifest refusal for %s", content)
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+
+        List<String> invalidResults = List.of(
+                "{\"format_version\":1,\"kind\":\"result\",\"key\":\"k\",\"outcome\":\"PASS\"}\n",
+                "{\"format_version\":1,\"kind\":\"header\"}\n{\"format_version\":1,\"kind\":\"case\",\"key\":\"k\"}\n",
+                "{\"format_version\":1,\"kind\":\"header\"}\n{\"format_version\":1,\"kind\":\"result\",\"key\":\"k\",\"outcome\":\"BOGUS\"}\n",
+                "{\"format_version\":1,\"kind\":\"header\"}\n{\"format_version\":1,\"kind\":\"result\",\"key\":\"k\",\"outcome\":\"FAIL\",\"flaky\":true}\n",
+                "{\"format_version\":1,\"kind\":\"header\"}\n{\"format_version\":1,\"kind\":\"result\",\"key\":\"k\",\"outcome\":\"PASS\",\"flaky\":true,\"attempts\":1}\n",
+                "{\"format_version\":1,\"kind\":\"header\"}\n{\"format_version\":1,\"kind\":\"result\",\"key\":\"k\",\"outcome\":\"PASS\",\"attempts\":101}\n",
+                "{\"format_version\":1,\"kind\":\"header\"}\n{\"format_version\":1,\"kind\":\"result\",\"key\":\"k\",\"outcome\":\"PASS\",\"duration_ms\":-5}\n",
+                "{\"format_version\":1,\"kind\":\"header\"}\n{\"format_version\":1,\"kind\":\"result\",\"key\":\"k\",\"outcome\":\"PASS\",\"duration_ms\":\"10\"}\n");
+        for (String content : invalidResults) {
+            Path f = tmp.resolve("bad-r-" + (n++) + ".ndjson");
+            Files.writeString(f, content, StandardCharsets.UTF_8);
+            assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeResults(
+                    List.of(f), tmp.resolve("or-" + f.getFileName()).toString(), "t", "16.0.0"))
+                    .as("results refusal for %s", content)
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
+    @DisplayName("JSON cursor handles BOM, escapes, empty containers, nested forward-compatible fields, and rejects malformed JSON")
+    void jsonCursorEdgeCasesAndBom() throws Exception {
+        Path rich = tmp.resolve("rich.ndjson");
+        Files.writeString(rich,
+                "\uFEFF{\"format_version\":1,\"kind\":\"header\",\"tool\":\"t\",\"extra\":{},\"arr\":[],\"f\":false,\"n\":null,\"num\":-1.5e+2,\"big\":99999999999999999999999}\n\n"
+                        + "{\"format_version\":1,\"kind\":\"result\",\"key\":\"a\",\"outcome\":\"FAIL\",\"message\":\"q\\\"\\\\\\/\\b\\f\\n\\r\\t\\u00e9\",\"nested\":{\"ok\":true,\"nums\":[1,2]}}\n",
+                StandardCharsets.UTF_8);
+        Path out = tmp.resolve("rich-out.ndjson");
+        VeridgerNdjsonMerger.main(new String[] { "--mode=results", "--out=" + out, "--tool-version=16.0.0", rich.toString() });
+        List<TestRecord> parsed = VeridgerTestExecutionListenerTest.parseWithVeridger(out);
+        assertThat(parsed).hasSize(2);
+
+        List<String> malformed = List.of(
+                "",
+                "{",
+                "{} trailing",
+                "{\"a\":1 \"b\":2}",
+                "{\"a\":\"unterminated}",
+                "{\"a\":\"\\x\"}",
+                "{\"a\":\"\\u12\"}",
+                "{\"a\":\"raw\nctrl\"}",
+                "{\"a\":\"\\",
+                "{\"a\":tru}",
+                "{\"a\":@}",
+                "{\"a\":[1 2]}",
+                "{\"a\":}",
+                "{\"a\":" + "[".repeat(20) + "]".repeat(20) + "}",
+                "{\"a\":" + "{\"x\":".repeat(20) + "1" + "}".repeat(20) + "}");
+        for (String badJson : malformed) {
+            assertThatThrownBy(() -> VeridgerNdjsonMerger.parseJsonObject(badJson, 1L))
+                    .as("malformed JSON: %s", badJson)
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+}

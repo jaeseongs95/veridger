@@ -16,7 +16,7 @@ import org.veridger.cli.FailureException;
 /** The address that is given to the browser is checked once more before it is opened. */
 class OAuthBrowserAddressTest {
 
-    @DisplayName("I0135-04: an https address, and an http address of a loopback host, are given to the browser as they are")
+    @DisplayName("an https address, and an http address of a loopback host, are given to the browser as they are")
     @ParameterizedTest
     @ValueSource(strings = {"https://auth.example.test/authorize?response_type=code&state=abc", "http://127.0.0.1:8080/authorize",
             "http://localhost/authorize?x=1", "http://[::1]:9/authorize"})
@@ -24,7 +24,7 @@ class OAuthBrowserAddressTest {
         assertThat(OAuthAccessTokenProvider.browserAddress(address)).isEqualTo(URI.create(address));
     }
 
-    @DisplayName("I0135-04: a file, a share, a script, ftp, plain http of a remote host and an address without a host are never opened")
+    @DisplayName("a file, a share, a script, ftp, plain http of a remote host and an address without a host are never opened")
     @ParameterizedTest
     @ValueSource(strings = {"file:///C:/Windows/System32/calc.exe", "smb://server/share/x", "javascript:alert(1)",
             "ftp://example.test/authorize", "http://example.test/authorize", "http://10.0.0.5/authorize", "http://0.0.0.0/authorize",
@@ -34,7 +34,7 @@ class OAuthBrowserAddressTest {
                 refused -> assertThat(refused.code()).isEqualTo(ErrorCode.MCP_OAUTH_METADATA_FAILED));
     }
 
-    @DisplayName("I0137-01: when the resource requires https, only https is allowed and plain http loopback addresses are refused")
+    @DisplayName("when the resource requires https, only https is allowed and plain http loopback addresses are refused")
     @ParameterizedTest
     @ValueSource(strings = {"http://127.0.0.1:8080/authorize", "http://localhost/authorize?x=1", "http://[::1]:9/authorize"})
     void loopbackHttpIsRefusedWhenHttpsIsRequired(String address) {

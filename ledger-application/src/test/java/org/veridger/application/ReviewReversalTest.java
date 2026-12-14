@@ -32,7 +32,7 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 
 /**
- * S-0007: a reviewer undoes its own return of reported work, while no worker has changed the record since, without
+ * a reviewer undoes its own return of reported work, while no worker has changed the record since, without
  * the worker reporting the same result again. The same for an issue, a specification and a task; a criterion restores
  * the reported state (it has the verdict NOT_MET to be undone with MET already).
  */
@@ -100,7 +100,7 @@ class ReviewReversalTest {
 
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
-    @DisplayName("SVC-S0007-01: a reviewer verifies at once what its own return sent back, without a new report")
+    @DisplayName("a reviewer verifies at once what its own return sent back, without a new report")
     void verifiesAtOnce(HistoryEntity kind, Scenario s) {
         SaveResult record = reported(s, kind);
         String reviewer = s.actorWith("verify");
@@ -126,7 +126,7 @@ class ReviewReversalTest {
 
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK", "CRITERION"})
-    @DisplayName("SVC-S0007-02: a reviewer restores the reported state, and may verify it afterwards")
+    @DisplayName("a reviewer restores the reported state, and may verify it afterwards")
     void restoresTheReportedState(HistoryEntity kind, Scenario s) {
         SaveResult record = reported(s, kind);
         String reviewer = s.actorWith("verify");
@@ -146,7 +146,7 @@ class ReviewReversalTest {
 
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
-    @DisplayName("SVC-S0007-03: the session that did the work cannot undo the return into a verification")
+    @DisplayName("the session that did the work cannot undo the return into a verification")
     void theWorkerIsNotIndependent(HistoryEntity kind, Scenario s) {
         SaveResult record = reported(s, kind);
         String reviewer = s.actorWith("verify");
@@ -160,7 +160,7 @@ class ReviewReversalTest {
 
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
-    @DisplayName("SVC-S0007-04: the reversal needs evidence like the return and the verification do")
+    @DisplayName("the reversal needs evidence like the return and the verification do")
     void needsEvidence(HistoryEntity kind, Scenario s) {
         SaveResult record = reported(s, kind);
         String reviewer = s.actorWith("verify");
@@ -175,7 +175,7 @@ class ReviewReversalTest {
 
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
-    @DisplayName("SVC-S0007-05: after a change of the worker the return no longer stands and a new report is needed")
+    @DisplayName("after a change of the worker the return no longer stands and a new report is needed")
     void aWorkerChangeEndsTheReversal(HistoryEntity kind, Scenario s) {
         SaveResult record = reported(s, kind);
         String reviewer = s.actorWith("verify");
@@ -191,7 +191,7 @@ class ReviewReversalTest {
     }
 
     @Test
-    @DisplayName("SVC-S0007-06: a deliverable or an observation recorded after the return ends the reversal of an issue")
+    @DisplayName("a deliverable or an observation recorded after the return ends the reversal of an issue")
     void aDeliverableOrACaseEndsTheReversal(Scenario s) {
         SaveResult first = s.resolvedIssue("deliverable");
         String reviewer = s.actorWith("verify");
@@ -214,7 +214,7 @@ class ReviewReversalTest {
 
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
-    @DisplayName("SVC-S0007-07: a record that was never returned stays unreachable for a verification from the working state")
+    @DisplayName("a record that was never returned stays unreachable for a verification from the working state")
     void neverReturnedStaysRefused(HistoryEntity kind, Scenario s) {
         SaveResult record = switch (kind) {
             case ISSUE -> s.newIssue("fresh");
@@ -234,7 +234,7 @@ class ReviewReversalTest {
 
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
-    @DisplayName("SVC-S0007-08: an author-channel session cannot undo the return, the reviewer channel alone can")
+    @DisplayName("an author-channel session cannot undo the return, the reviewer channel alone can")
     void theAuthorChannelCannotVerify(HistoryEntity kind, Scenario s) {
         SaveResult record = reported(s, kind);
         String reviewer = s.actorWith("verify");
@@ -247,7 +247,7 @@ class ReviewReversalTest {
     }
 
     @Test
-    @DisplayName("SVC-S0007-09: a correction of a reviewer keeps the reversal open, a correction of the author closes it")
+    @DisplayName("a correction of a reviewer keeps the reversal open, a correction of the author closes it")
     void corrections(Scenario s) {
         SaveResult record = s.resolvedIssue("corrections");
         String reviewer = s.actorWith("verify");
@@ -270,7 +270,7 @@ class ReviewReversalTest {
     }
 
     @Test
-    @DisplayName("SVC-S0007-10: the row of a reversal is a review decision: only a reviewer corrects it; the replay answers the same")
+    @DisplayName("the row of a reversal is a review decision: only a reviewer corrects it; the replay answers the same")
     void historyAndReplay(Scenario s) {
         SaveResult record = s.resolvedIssue("history");
         String reviewer = s.actorWith("verify");
@@ -288,7 +288,7 @@ class ReviewReversalTest {
     }
 
     @Test
-    @DisplayName("SVC-S0007-11: a second return of the restored record can be undone again; an ordinary reopening is not a return")
+    @DisplayName("a second return of the restored record can be undone again; an ordinary reopening is not a return")
     void aSecondReturn(Scenario s) {
         SaveResult record = s.resolvedIssue("again");
         String reviewer = s.actorWith("verify");

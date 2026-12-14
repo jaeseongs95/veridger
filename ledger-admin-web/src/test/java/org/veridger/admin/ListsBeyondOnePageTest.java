@@ -21,7 +21,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * ADM-078 (D-0063): the lists of the console that are not paged (the projects of the pages and of the filter forms, the
+ * ADM-078: the lists of the console that are not paged (the projects of the pages and of the filter forms, the
  * projects of the overview, the common codes) hold every row, not the first {@link ChoiceLists#ALL}. The test keeps more rows
  * than that, so it has a context (and so a schema) of its own: the default sign-in is named, which is what tells the test
  * context cache to build another one, and the rows do not reach the other test classes.
@@ -69,7 +69,7 @@ class ListsBeyondOnePageTest {
     }
 
     @Test
-    @DisplayName("ADM-078 (D-0063): the project list of the console and the project choice of the filter forms hold every project, also the last one past the first page")
+    @DisplayName("ADM-078: the project list of the console and the project choice of the filter forms hold every project, also the last one past the first page")
     void adm075_projectsAreAllListed() throws Exception {
         fill();
         String last = "ZL" + number(ROWS);
@@ -83,7 +83,7 @@ class ListsBeyondOnePageTest {
     }
 
     @Test
-    @DisplayName("ADM-078 (D-0063): the overview names every project, also the last one past the first page")
+    @DisplayName("ADM-078: the overview names every project, also the last one past the first page")
     void adm075_overviewHasAllProjects() throws Exception {
         fill();
         Browser owner = Browser.signedIn(mvc);
@@ -96,7 +96,7 @@ class ListsBeyondOnePageTest {
     }
 
     @Test
-    @DisplayName("ADM-078 (D-0063): the common code list of the console and the active codes of a group hold every code, also the last one past the first page")
+    @DisplayName("ADM-078: the common code list of the console and the active codes of a group hold every code, also the last one past the first page")
     void adm075_codesAreAllListed() throws Exception {
         fill();
         String last = "K" + number(ROWS);

@@ -11,6 +11,7 @@ dependencies {
     testImplementation(project(":ledger-hook-client"))
     testImplementation(project(":ledger-client-hook"))
     testImplementation(project(":ledger-migrate-1x"))
+    testImplementation(project(":ledger-test-adapter"))
 
     testImplementation(testFixtures(project(":ledger-attestation")))
     testImplementation(libs.archunit)

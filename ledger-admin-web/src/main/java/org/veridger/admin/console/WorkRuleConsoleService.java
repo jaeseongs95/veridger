@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.admin.console;
+
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.stereotype.Service;
+import org.veridger.application.admin.FailurePage;
+import org.veridger.application.admin.PageModel;
+import org.veridger.application.admin.WorkRuleScreens;
+import org.veridger.application.admin.WorkRuleScreens.CreateSetForm;
+import org.veridger.application.admin.WorkRuleScreens.DraftForm;
+import org.veridger.application.admin.WorkRuleScreens.RuleFilter;
+import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
+import org.veridger.application.workrule.WorkRuleModels.PublishResult;
+import org.veridger.application.workrule.WorkRuleModels.RevertResult;
+import org.veridger.application.workrule.WorkRuleModels.RuleSetView;
+import org.veridger.domain.value.OwnerIdentity;
+
+/**
+ * Console screen coordinator for project work rules ({@code /projects/{id}/rules}) and shared rule sets
+ * ({@code /rule-sets}, {@code /rule-sets/{code}}). Combines {@link WorkRuleScreens} with {@link OwnerReauthService}
+ * so global-impact operations enforce per-sign-in-method re-authentication while {@link WorkRulesController} handlers
+ * remain single-call and branchless ({@code ARC-021}).
+ */
+@Service
+public class WorkRuleConsoleService {
+
+    private final WorkRuleScreens screens;
+    private final OwnerReauthService reauth;
+
+    public WorkRuleConsoleService(WorkRuleScreens screens, OwnerReauthService reauth) {
+        this.screens = screens;
+        this.reauth = reauth;
+    }
+
+    public PageModel projectRulesPage(String projectId, String tab, RuleFilter filter, Long fromRev, Long toRev) {
+        return screens.projectRulesPage(projectId, tab, filter, fromRev, toRev);
+    }
+
+    public PageModel sharedSetsPage(HttpServletRequest request) {
+        return withReauthModel(screens.sharedSetsPage(), request, "/rule-sets");
+    }
+
+    public PageModel sharedSetDetailPage(String setCode, String tab, RuleFilter filter, Long fromRev, Long toRev,
+            HttpServletRequest request) {
+        String safeReturn = "/rule-sets/" + setCode + (tab == null || tab.isBlank() ? "" : "?tab=" + tab);
+        return withReauthModel(screens.sharedSetDetailPage(setCode, tab, filter, fromRev, toRev), request, safeReturn);
+    }
+
+    public void saveProjectDraft(String projectId, DraftForm form, OwnerIdentity actor,
+            FailurePage<PageModel> failure) {
+        screens.saveProjectDraft(projectId, form, actor, failure);
+    }
+
+    public void deleteProjectDraft(String projectId, String ruleId, OwnerIdentity actor,
+            FailurePage<PageModel> failure) {
+        screens.deleteProjectDraft(projectId, ruleId, actor, failure);
+    }
+
+    public PublishResult publishProjectSet(String projectId, Long expectedDraftRev, String reason, OwnerIdentity actor,
+            FailurePage<PageModel> failure) {
+        return screens.publishProjectSet(projectId, expectedDraftRev, reason, actor, failure);
+    }
+
+    public RevertResult revertProjectDrafts(String projectId, long revNo, OwnerIdentity actor,
+            FailurePage<PageModel> failure) {
+        return screens.revertProjectDrafts(projectId, revNo, actor, failure);
+    }
+
+    public long decideProjectProposal(String projectId, String proposalId, String decision, String reason,
+            long expectedVersion, OwnerIdentity actor, FailurePage<PageModel> failure) {
+        return screens.decideProjectProposal(projectId, proposalId, decision, reason, expectedVersion, actor, failure);
+    }
+
+    public void linkSetToProject(String projectId, String setCode, Integer sortOrder, OwnerIdentity actor,
+            FailurePage<PageModel> failure) {
+        screens.linkSetToProject(projectId, setCode, sortOrder, actor, failure);
+    }
+
+    public void unlinkSetFromProject(String projectId, String setCode, OwnerIdentity actor,
+            FailurePage<PageModel> failure) {
+        screens.unlinkSetFromProject(projectId, setCode, actor, failure);
+    }
+
+    public void reorderProjectSets(String projectId, String orderedCsv, OwnerIdentity actor,
+            FailurePage<PageModel> failure) {
+        screens.reorderProjectSets(projectId, orderedCsv, actor, failure);
+    }
+
+    public RuleSetView createSharedSet(CreateSetForm form, OwnerIdentity actor, HttpServletRequest request,
+            FailurePage<PageModel> failure) {
+        FailurePage<PageModel> wrapped = wrapReauth(failure, request, "/rule-sets");
+        return screens.createSharedSet(form, actor, wrapped);
+    }
+
+    public void renameSharedSet(String setCode, String name, OwnerIdentity actor, HttpServletRequest request,
+            FailurePage<PageModel> failure) {
+        FailurePage<PageModel> wrapped = wrapReauth(failure, request, "/rule-sets/" + setCode);
+        screens.renameSharedSet(setCode, name, actor, wrapped);
+    }
+
+    public void retireSharedSet(String setCode, OwnerIdentity actor, HttpServletRequest request,
+            FailurePage<PageModel> failure) {
+        FailurePage<PageModel> wrapped = wrapReauth(failure, request, "/rule-sets");
+        screens.retireSharedSet(setCode, actor, wrapped);
+    }
+
+    /** Toggles {@code all_projects} on a shared set after enforcing per-sign-in-method owner re-authentication. */
+    public List<AffectedProjectRev> toggleAllProjects(String setCode, boolean allProjects, String reason,
+            String reauthToken, OwnerIdentity actor, HttpServletRequest request, FailurePage<PageModel> failure) {
+        FailurePage<PageModel> wrapped = wrapReauth(failure, request, "/rule-sets/" + setCode);
+        wrapped.show(() -> screens.sharedSetDetailPage(setCode, "rules", RuleFilter.EMPTY, null, null));
+        reauth.requireAndConsume(request, reauthToken);
+        return screens.toggleAllProjects(setCode, allProjects, reason, actor, wrapped);
+    }
+
+    public void saveSharedDraft(String setCode, DraftForm form, OwnerIdentity actor, HttpServletRequest request,
+            FailurePage<PageModel> failure) {
+        FailurePage<PageModel> wrapped = wrapReauth(failure, request, "/rule-sets/" + setCode);
+        screens.saveSharedDraft(setCode, form, actor, wrapped);
+    }
+
+    public void deleteSharedDraft(String setCode, String ruleId, OwnerIdentity actor, HttpServletRequest request,
+            FailurePage<PageModel> failure) {
+        FailurePage<PageModel> wrapped = wrapReauth(failure, request, "/rule-sets/" + setCode);
+        screens.deleteSharedDraft(setCode, ruleId, actor, wrapped);
+    }
+
+    /**
+     * Publishes a shared rule set; when {@code all_projects} is currently enabled on that set, requires fresh owner
+     * re-authentication first.
+     */
+    public PublishResult publishSharedSet(String setCode, Long expectedDraftRev, String reason, String reauthToken,
+            OwnerIdentity actor, HttpServletRequest request, FailurePage<PageModel> failure) {
+        FailurePage<PageModel> wrapped = wrapReauth(failure, request, "/rule-sets/" + setCode + "?tab=publish");
+        wrapped.show(() -> screens.sharedSetDetailPage(setCode, "publish", RuleFilter.EMPTY, null, null));
+        if (screens.isGlobalSet(setCode)) {
+            reauth.requireAndConsume(request, reauthToken);
+        }
+        return screens.publishSharedSet(setCode, expectedDraftRev, reason, actor, wrapped);
+    }
+
+    public RevertResult revertSharedDrafts(String setCode, long revNo, OwnerIdentity actor, HttpServletRequest request,
+            FailurePage<PageModel> failure) {
+        FailurePage<PageModel> wrapped = wrapReauth(failure, request, "/rule-sets/" + setCode + "?tab=revisions");
+        return screens.revertSharedDrafts(setCode, revNo, actor, wrapped);
+    }
+
+    public long decideSharedProposal(String setCode, String proposalId, String decision, String reason,
+            long expectedVersion, OwnerIdentity actor, HttpServletRequest request, FailurePage<PageModel> failure) {
+        FailurePage<PageModel> wrapped = wrapReauth(failure, request, "/rule-sets/" + setCode + "?tab=proposals");
+        return screens.decideSharedProposal(setCode, proposalId, decision, reason, expectedVersion, actor, wrapped);
+    }
+
+    private FailurePage<PageModel> wrapReauth(FailurePage<PageModel> failure, HttpServletRequest request,
+            String returnTo) {
+        return supplier -> failure.show(() -> withReauthModel(supplier.get(), request, returnTo));
+    }
+
+    private PageModel withReauthModel(PageModel base, HttpServletRequest request, String returnTo) {
+        Map<String, Object> merged = new LinkedHashMap<>(base.attributes());
+        merged.put("reauthMethod", reauth.activeMethod().name());
+        merged.put("reauthFresh", reauth.hasFreshReauth(request));
+        merged.put("reauthReturnTo", returnTo);
+        return new PageModel(merged, base.sessions());
+    }
+}

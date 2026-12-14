@@ -68,7 +68,7 @@ class SecretProtectionBoundaryTest {
             throw new AssertionError("ProcessUser must not be queried on POSIX file systems");
         });
 
-        assertThat(chosen).isInstanceOf(SecretProtection.Posix.class);
+        assertThat(chosen.delegate()).isInstanceOf(FileProtection.Posix.class);
         FileAttribute<?>[] dirAttrs = chosen.directoryAttributes();
         assertThat(dirAttrs).hasSize(1);
         assertThat(dirAttrs[0].name()).isEqualTo("posix:permissions");
@@ -92,7 +92,7 @@ class SecretProtectionBoundaryTest {
         when(provider.readAttributes(target, PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS))
                 .thenReturn(attributes);
 
-        SecretProtection.Posix posix = new SecretProtection.Posix();
+        SecretProtection posix = new SecretProtection(new FileProtection.Posix());
 
         when(attributes.permissions()).thenReturn(Set.of(
                 PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE));
@@ -114,7 +114,7 @@ class SecretProtectionBoundaryTest {
         UserPrincipal service = principal("NT AUTHORITY\\LOCAL SERVICE");
         UserPrincipal stranger = principal("PC\\stranger");
 
-        SecretProtection.Acl aclProtection = new SecretProtection.Acl(owner, service);
+        SecretProtection aclProtection = new SecretProtection(new FileProtection.Acl(owner, service, false));
         FileAttribute<?>[] dirAttrs = aclProtection.directoryAttributes();
         assertThat(dirAttrs).hasSize(1);
         assertThat(dirAttrs[0].name()).isEqualTo("acl:acl");

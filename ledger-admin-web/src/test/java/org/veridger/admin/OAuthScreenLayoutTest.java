@@ -48,6 +48,7 @@ class OAuthScreenLayoutTest {
     private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";
     private static final String CALLBACK_URI = "http://127.0.0.1:54321/oauth/callback";
     private static final Pattern SUBMIT_BUTTON = Pattern.compile("<button type=\"submit\"[^>]*value=\"([a-z]+)\"");
+    private static final Pattern CONSENT_ID = Pattern.compile("name=\"consentId\"\\s+value=\"([^\"]+)\"");
     private static final Pattern PROJECT_GROUP = Pattern.compile(
             "<fieldset class=\"scope-fieldset oauth-project\">\\s*<legend>\\s*<span>([^<]*)</span>\\s*<code>([^<]*)</code>\\s*"
                     + "</legend>\\s*<details class=\"oauth-project-scopes\"( open=\"open\")?>\\s*<summary>(.*?)</summary>",
@@ -133,9 +134,14 @@ class OAuthScreenLayoutTest {
         String clientId = registerDynamic("Kept Board");
         Browser owner = Browser.signedIn(mvc);
         String csrf = owner.csrfOf(consentUri(clientId));
+        String initialHtml = owner.perform(owner.get(consentUri(clientId))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        Matcher consentMatcher = CONSENT_ID.matcher(initialHtml);
+        assertThat(consentMatcher.find()).isTrue();
         MultiValueMap<String, String> fields = Form.of("clientId", clientId, "redirectUri", CALLBACK_URI,
                 "responseType", "code", "state", "st", "codeChallenge", challenge(), "codeChallengeMethod", "S256",
-                "resource", RESOURCE_URI, "scope", "mcp:tools offline_access", "author", "local:refused",
+                "resource", RESOURCE_URI, "scope", "mcp:tools offline_access",
+                "consentId", consentMatcher.group(1), "author", "local:refused",
                 "decision", "approve");
         fields.add("projectScopes", chosen.project() + ":issue_create");
         fields.add("projectScopes", chosen.project() + ":verify");
@@ -176,8 +182,8 @@ class OAuthScreenLayoutTest {
         String html = owner.perform(owner.get("/oauth")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
 
-        assertThat(count(html, "<table class=\"oauth-table oauth-clients-table\">")).isEqualTo(1);
-        assertThat(count(html, "<table class=\"oauth-table oauth-families-table\">")).isEqualTo(1);
+        assertThat(count(html, "<table class=\"oauth-table oauth-clients-table adaptive-table\" role=\"table\">")).isEqualTo(1);
+        assertThat(count(html, "<table class=\"oauth-table oauth-families-table adaptive-table\" role=\"table\">")).isEqualTo(1);
         assertThat(html)
                 .contains("<span class=\"oauth-id\" title=\"" + familyId + "\"><code>" + familyId + "</code></span>")
                 .contains("<span class=\"oauth-id\" title=\"" + clientId + "\"><code>" + clientId + "</code></span>")
@@ -190,7 +196,7 @@ class OAuthScreenLayoutTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(korean).contains("클라이언트 ID " + clientId + " 복사").contains("계열 ID " + familyId + " 복사");
 
-        String css = resource("static/css/admin.css");
+        String css = resource("static/css/pages.css");
         assertThat(rule(css, ".oauth-table")).contains("table-layout: fixed");
         assertThat(rule(css, ".oauth-id")).contains("text-overflow: ellipsis").contains("white-space: nowrap")
                 .contains("overflow: hidden");
@@ -256,7 +262,7 @@ class OAuthScreenLayoutTest {
 
     /** The declarations of the first rule of the style sheet whose selector list is exactly the given selector. */
     private static String rule(String css, String selector) {
-        Matcher matcher = Pattern.compile("(?m)^" + Pattern.quote(selector) + "\\s*\\{([^}]*)\\}").matcher(css);
+        Matcher matcher = Pattern.compile("(?m)^\\s*" + Pattern.quote(selector) + "\\s*\\{([^}]*)\\}").matcher(css);
         assertThat(matcher.find()).as("a rule for %s", selector).isTrue();
         return matcher.group(1);
     }

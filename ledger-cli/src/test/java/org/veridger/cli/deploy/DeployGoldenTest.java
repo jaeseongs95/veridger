@@ -97,7 +97,7 @@ class DeployGoldenTest {
     }
 
     /**
-     * SPL-003 (D-0031): each service imports {@code secrets/common/} and its own folder ({@code secrets/mcp/} or
+     * SPL-003: each service imports {@code secrets/common/} and its own folder ({@code secrets/mcp/} or
      * {@code secrets/admin/}) instead of {@code secrets/}. Putting the single tree back here proves that nothing else in the
      * rendered service definitions or settings changed; {@code ConfigImportTest} and {@code DeployRendererTest} check the split trees.
      */
@@ -129,7 +129,7 @@ class DeployGoldenTest {
      * 4.2.0: {@code Service.arguments} emits {@code -XX:+ExitOnOutOfMemoryError} via {@code JvmPreset.serviceJar} so
      * systemd and WinSW automatically restart the JVM after heap exhaustion instead of leaving a zombie process alive.
      * Stripping that single flag here proves nothing else in the rendered files changed while the assertions below
-     * verify that every rendered service unit carries it. I-0127: {@code -XX:TieredStopAtLevel=1} follows it in
+     * verify that every rendered service unit carries it. {@code -XX:TieredStopAtLevel=1} follows it in
      * {@code JvmPreset.SERVICE_OPTIONS} and is stripped with it for the same reason.
      */
     private static String withoutExitOnOom(String content) {
@@ -181,7 +181,7 @@ class DeployGoldenTest {
             "windows server", "819c9e62752b66bc2029cb0d6a910426ebffdba725d12133ef59ac3dcdf9b5b9");
 
     @Test
-    @DisplayName("SET-008 / REH4-OPT-04 the files rendered for the three targets are byte for byte those of the renderer before the unit SETUP (the defaults moved, the files did not)")
+    @DisplayName("SET-008 / the files rendered for the three targets are byte for byte those of the renderer before the unit SETUP (the defaults moved, the files did not)")
     void set008_theRenderedFilesAreUnchanged() {
         Map<String, String> actual = new LinkedHashMap<>();
         targets().forEach((name, values) -> actual.put(name, digest(DeployTestBeans.render(values))));
@@ -204,7 +204,7 @@ class DeployGoldenTest {
     }
 
     @Test
-    @DisplayName("W7-SP-01 the production wiring (the components found by an ApplicationContextRunner: ServicePlatforms, both platforms, the reader and the renderer, no hand assembly) renders the files of SET-008 byte for byte")
+    @DisplayName("the production wiring (the components found by an ApplicationContextRunner: ServicePlatforms, both platforms, the reader and the renderer, no hand assembly) renders the files of SET-008 byte for byte")
     void w7sp01_theProductionWiringRendersTheSameFiles() {
         new ApplicationContextRunner().withBean(ProcessUser.class, () -> fileSystem -> () -> "tester")
                 .withBean(Validator.class, () -> Validation.buildDefaultValidatorFactory().getValidator())
@@ -236,7 +236,7 @@ class DeployGoldenTest {
     }
 
     @Test
-    @DisplayName("SET-008 / REH4-OPT-04 giving the name and the two ports of the defaults explicitly renders the same files as leaving them out")
+    @DisplayName("SET-008 / giving the name and the two ports of the defaults explicitly renders the same files as leaving them out")
     void set008_explicitDefaultsRenderTheSame() {
         for (Map.Entry<String, Map<String, String>> target : targets().entrySet()) {
             Map<String, String> explicit = new HashMap<>(target.getValue());

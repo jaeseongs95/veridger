@@ -5,12 +5,15 @@ package org.veridger.application.read;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.database.repository.CriterionQueryRepository;
 import org.veridger.database.repository.DateQuery;
+import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.IssueQueryRepository;
 import org.veridger.database.repository.IssueSummary;
 import org.veridger.database.repository.MilestoneRepository;
@@ -206,26 +209,37 @@ public class ListService {
     private final CriterionQueryRepository criteria;
     private final Cursors cursors;
     private final MilestoneRepository milestones;
+    private final EntityLookupRepository entityLookup;
 
     public ListService(IssueQueryRepository issues, SpecQueryRepository specs, TaskQueryRepository tasks,
-            CriterionQueryRepository criteria, Cursors cursors, MilestoneRepository milestones) {
+            CriterionQueryRepository criteria, Cursors cursors, MilestoneRepository milestones,
+            EntityLookupRepository entityLookup) {
         this.issues = issues;
         this.specs = specs;
         this.tasks = tasks;
         this.criteria = criteria;
         this.cursors = cursors;
         this.milestones = milestones;
+        this.entityLookup = entityLookup;
     }
 
     public Page<IssueItem> issues(IssuesQuery q) {
-        return issues(q, DateRange.NONE);
+        return issues(q, DateRange.NONE, false, null);
+    }
+
+    public Page<IssueItem> issues(IssuesQuery q, Set<ProjectId> allowedProjects) {
+        return issues(q, DateRange.NONE, false, allowedProjects);
     }
 
     public Page<IssueItem> issues(IssuesQuery q, DateRange range) {
-        return issues(q, range, false);
+        return issues(q, range, false, null);
     }
 
     public Page<IssueItem> issues(IssuesQuery q, DateRange range, boolean countMatches) {
+        return issues(q, range, countMatches, null);
+    }
+
+    public Page<IssueItem> issues(IssuesQuery q, DateRange range, boolean countMatches, Set<ProjectId> allowedProjects) {
         DateQuery dates = range.query();
         ProjectId project = requireProject(q.project());
         IssueStatus status = q.status() == null ? null : Tokens.parseName("status", q.status(), IssueStatus.values());
@@ -250,12 +264,17 @@ public class ListService {
                 .map(ListService::issuePosition);
         // the cursor is checked first, as in every list; then a milestone the project does not have is NOT_FOUND
         String milestoneId = MilestoneFilters.resolve(milestones, project, q.milestoneId(), q.milestone());
+        if (taskId != null && allowedProjects != null && !isTaskAllowed(taskId, allowedProjects)) {
+            Page<IssueItem> empty = new Page<>(List.of(), false, null);
+            return countMatches ? empty.withMatchingCount(0L) : empty;
+        }
         var page = after.map(position -> issues.page(project, filter, maxRows, order, dates, position, milestoneId))
                 .orElseGet(() -> issues.page(project, filter, maxRows, order, dates, null, milestoneId));
         Map<String, List<String>> related = milestones.namesForItems(project.value(), HistoryEntity.ISSUE,
                 page.rows().stream().map(row -> row.id().value()).toList());
+        Set<String> allowedMergedTargets = allowedMergedTargets(page.rows(), allowedProjects);
         var result = cursors.page(page, PageCursor.Kind.ISSUES, criteriaKey,
-                r -> toIssueItem(r, related.getOrDefault(r.id().value(), List.of())),
+                r -> toIssueItem(r, related.getOrDefault(r.id().value(), List.of()), allowedMergedTargets),
                 r -> dates.sortKey(r.createdAt(), r.updatedAt()).toString(),
                 r -> r.id().value());
         if (!countMatches) {
@@ -447,10 +466,44 @@ public class ListService {
         return parsed;
     }
 
-    private static IssueItem toIssueItem(IssueSummary r, List<String> milestones) {
+    private boolean isTaskAllowed(TaskId taskId, Set<ProjectId> allowedProjects) {
+        List<EntityLookupRepository.Found> found = entityLookup.tasks(List.of(taskId.value()));
+        if (found.isEmpty()) {
+            return false;
+        }
+        String taskProject = found.getFirst().projectId();
+        return taskProject != null && allowedProjects.contains(ProjectId.of(taskProject));
+    }
+
+    private Set<String> allowedMergedTargets(List<IssueSummary> rows, Set<ProjectId> allowedProjects) {
+        if (allowedProjects == null) {
+            return null;
+        }
+        Set<String> targetIds = new LinkedHashSet<>();
+        for (IssueSummary row : rows) {
+            if (row.mergedInto() != null) {
+                targetIds.add(row.mergedInto().value());
+            }
+        }
+        if (targetIds.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> permitted = new LinkedHashSet<>();
+        for (EntityLookupRepository.Found target : entityLookup.issues(targetIds)) {
+            if (target.projectId() != null && allowedProjects.contains(ProjectId.of(target.projectId()))) {
+                permitted.add(target.id());
+            }
+        }
+        return permitted;
+    }
+
+    private static IssueItem toIssueItem(IssueSummary r, List<String> milestones, Set<String> allowedMergedTargets) {
+        String mergedInto = r.mergedInto() == null ? null : r.mergedInto().value();
+        if (mergedInto != null && allowedMergedTargets != null && !allowedMergedTargets.contains(mergedInto)) {
+            mergedInto = null;
+        }
         return new IssueItem(r.id().value(), r.title(), r.category().value(), r.severity().value(), r.status().name(),
-                r.mergedInto() == null ? null : r.mergedInto().value(), r.owner(), r.version(), r.createdAt(),
-                r.updatedAt(), milestones);
+                mergedInto, r.owner(), r.version(), r.createdAt(), r.updatedAt(), milestones);
     }
 
     private static SpecItem toSpecItem(SpecSummary r, List<String> milestones) {

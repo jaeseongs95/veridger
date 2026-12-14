@@ -5,16 +5,22 @@ package org.veridger.hookclient;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.URISyntaxException;
+import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.files.ProcessAccount;
 
-/** R9-D0095 c: {@link Main#environment()} carries the process account from {@link ProcessAccount}, not {@code user.name}. */
+/** {@link Main#environment()} carries the process account from {@link ProcessAccount} and resolves the running java executable. */
 class MainTest {
 
     @Test
-    @DisplayName("R9-D0095-C: Main.environment().userName() uses ProcessAccount.name() (including Windows domain prefix), not bare user.name")
+    @DisplayName("Main.environment().userName() uses ProcessAccount.name() (including Windows domain prefix), not bare user.name")
     void environmentUsesProcessAccountName() throws URISyntaxException {
-        assertThat(Main.environment().userName()).isEqualTo(ProcessAccount.name().orElse(""));
+        ClientEnvironment env = Main.environment();
+        assertThat(env.userName()).isEqualTo(ProcessAccount.name().orElse(""));
+        assertThat(env.java()).isRegularFile();
+        assertThat(Main.fallbackJava(System.getProperty("java.home"))).isRegularFile();
+        assertThat(Main.fallbackJava(Path.of("missing-java-home").toString()).getFileName().toString())
+                .isEqualTo("java.exe");
     }
 }

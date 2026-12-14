@@ -25,15 +25,17 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.DirectoryLinks;
+import org.veridger.testing.HostShells;
 
 /**
- * I-0135 (SEC-02): the Windows host updater ({@code deploy/veridger-updater.cmd}) runs as SYSTEM, and the service account can
+ * The Windows host updater ({@code deploy/veridger-updater.cmd}) runs as SYSTEM, and the service account can
  * modify the {@code update} folder in {@code etc} and everything below it. The updater used to look at a path and then use the
  * path, so the service could put a directory junction where the staged folder had been between the two steps. It now holds
  * the folder {@code update} and its {@code staged} folder open without {@code FILE_SHARE_DELETE} and works on their files only
  * through handles that it has checked.
  *
- * <p>I0135-20 .. I0135-25 read the script. I0135-30 .. I0135-37 run the helper part of the script (the lines between its two marker
+ * <p>25 read the script. 37 run the helper part of the script (the lines between its two marker
  * comments) with Windows PowerShell in a temporary folder: no administrator, no service, no scheduled task and no ProgramData are
  * needed. The junctions are made with {@code mklink /J}, which needs no privilege. A test of that kind is skipped where the file
  * system has no ACL attribute view or has a POSIX one (the capability decides, never the name of the operating system, ARC-033).
@@ -102,7 +104,7 @@ class WindowsUpdaterHandlesTest {
     }
 
     @Test
-    @DisplayName("I0135-20: the updater changes nothing in the update folder of the service or its staged folder through a path, and removes a file of the lib folder only through the old helper")
+    @DisplayName("the updater changes nothing in the update folder of the service or its staged folder through a path, and removes a file of the lib folder only through the old helper")
     void noPathOperationInTheServiceFolders() {
         List<String> offending = new ArrayList<>();
         for (String line : code().lines().toList()) {
@@ -128,7 +130,7 @@ class WindowsUpdaterHandlesTest {
     }
 
     @Test
-    @DisplayName("I0135-21: the signature check and the compiler of the helper write only into the closed work folder: no GetTempFileName, TMP and TEMP point to $work before anything is compiled")
+    @DisplayName("the signature check and the compiler of the helper write only into the closed work folder: no GetTempFileName, TMP and TEMP point to $work before anything is compiled")
     void temporaryFilesAreInTheWorkFolder() {
         String text = code();
         assertThat(powerShell()).doesNotContain("GetTempFileName").doesNotContain("[System.IO.Path]::GetTemp");
@@ -155,7 +157,7 @@ class WindowsUpdaterHandlesTest {
     }
 
     @Test
-    @DisplayName("I0135-22: with no request file the updater ends before it compiles anything or holds a folder, and a failure before the held update folder touches nothing in it")
+    @DisplayName("with no request file the updater ends before it compiles anything or holds a folder, and a failure before the held update folder touches nothing in it")
     void theMinuteTickStaysLight() {
         String ps = powerShell();
         int early = ps.indexOf("if (-not (Test-Path -LiteralPath $reqFile -PathType Leaf)) { exit 0 }");
@@ -175,7 +177,7 @@ class WindowsUpdaterHandlesTest {
     }
 
     @Test
-    @DisplayName("I0135-23: the script keeps to Windows PowerShell 5.1 and the helper to the C# 5 that its compiler knows")
+    @DisplayName("the script keeps to Windows PowerShell 5.1 and the helper to the C# 5 that its compiler knows")
     void syntaxOfFiveOne() {
         String text = code();
         for (String modern : List.of("&&", "||", " ?? ", "?.", "-Parallel", "$IsWindows", "ForEach-Object -Parallel")) {
@@ -189,7 +191,7 @@ class WindowsUpdaterHandlesTest {
     }
 
     @Test
-    @DisplayName("I0135-24: the helper declares the Win32 functions as the documentation does, holds the folders without FILE_SHARE_DELETE, never follows a link and checks every file before it reads or deletes it")
+    @DisplayName("the helper declares the Win32 functions as the documentation does, holds the folders without FILE_SHARE_DELETE, never follows a link and checks every file before it reads or deletes it")
     void win32DeclarationsAndChecks() {
         String source = csharp();
         // https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew
@@ -229,7 +231,7 @@ class WindowsUpdaterHandlesTest {
     }
 
     @Test
-    @DisplayName("I0135-25: the script header and both installation guides say that the updater holds the update folders open and works on their files only through checked handles")
+    @DisplayName("the script header and both installation guides say that the updater holds the update folders open and works on their files only through checked handles")
     void documented() {
         String header = script().lines().takeWhile(line -> !line.startsWith("setlocal")).toList().toString();
         assertThat(header).contains("FILE_SHARE_DELETE", "checked", "junction");
@@ -240,11 +242,6 @@ class WindowsUpdaterHandlesTest {
     }
 
     // ---- the helper, run by Windows PowerShell -----------------------------------------------------------------------
-
-    private static boolean isWindows() {
-        java.nio.file.FileSystem files = java.nio.file.FileSystems.getDefault();
-        return files.supportedFileAttributeViews().contains("acl") && !files.supportedFileAttributeViews().contains("posix");
-    }
 
     private static final String HARNESS = """
             $mode = $args[0]
@@ -417,9 +414,9 @@ class WindowsUpdaterHandlesTest {
     }
 
     @Test
-    @DisplayName("I0135-30: a staged folder that is a junction to another folder is refused when it is held, a missing folder and a file are refused too, and the files of the folder the junction points to stay")
+    @DisplayName("a staged folder that is a junction to another folder is refused when it is held, a missing folder and a file are refused too, and the files of the folder the junction points to stay")
     void aJunctionInPlaceOfTheStagedFolderIsRefused() {
-        Assumptions.assumeTrue(isWindows(), "needs Windows PowerShell and a file system with ACLs");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows PowerShell and cmd.exe");
         Cases run = CasesRun.RESULT;
 
         assertThat(run.said().get("a.junction")).startsWith("EXC:Refused reparse point: ").endsWith("staged");
@@ -431,9 +428,9 @@ class WindowsUpdaterHandlesTest {
     }
 
     @Test
-    @DisplayName("I0135-31: while the update folder and the staged folder are held they cannot be renamed or deleted (so no junction can take their place), the service can still create, rename and delete files in them, and they are free again when the helper lets go")
+    @DisplayName("while the update folder and the staged folder are held they cannot be renamed or deleted (so no junction can take their place), the service can still create, rename and delete files in them, and they are free again when the helper lets go")
     void heldFoldersCannotBeRenamedOrDeleted() throws Exception {
-        Assumptions.assumeTrue(isWindows(), "needs Windows PowerShell and a file system with ACLs");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows PowerShell and cmd.exe");
         Fixture fixture = new Fixture();
         try {
             Path root = fixture.root;
@@ -499,9 +496,9 @@ class WindowsUpdaterHandlesTest {
     }
 
     @Test
-    @DisplayName("I0135-32: a regular file of the held folder is deleted through its handle, a file that is already gone and a name with a path in it are not")
+    @DisplayName("a regular file of the held folder is deleted through its handle, a file that is already gone and a name with a path in it are not")
     void aRegularFileIsDeleted() {
-        Assumptions.assumeTrue(isWindows(), "needs Windows PowerShell and a file system with ACLs");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows PowerShell and cmd.exe");
         Cases run = CasesRun.RESULT;
 
         assertThat(run.said().get("c.delete")).isEqualTo("DELETED");
@@ -513,9 +510,9 @@ class WindowsUpdaterHandlesTest {
     }
 
     @Test
-    @DisplayName("I0135-33: a child that is a directory junction or a folder is not deleted, the junction stays and the files it points to and the files in the folder stay")
+    @DisplayName("a child that is a directory junction or a folder is not deleted, the junction stays and the files it points to and the files in the folder stay")
     void aJunctionOrFolderChildIsNotDeleted() {
-        Assumptions.assumeTrue(isWindows(), "needs Windows PowerShell and a file system with ACLs");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows PowerShell and cmd.exe");
         Cases run = CasesRun.RESULT;
 
         assertThat(run.said().get("d.junction")).isEqualTo("NOT_REGULAR");
@@ -526,9 +523,9 @@ class WindowsUpdaterHandlesTest {
     }
 
     @Test
-    @DisplayName("I0135-34: a file with a second hard link is not deleted, and both names keep their content")
+    @DisplayName("a file with a second hard link is not deleted, and both names keep their content")
     void aFileWithAnotherLinkIsNotDeleted() {
-        Assumptions.assumeTrue(isWindows(), "needs Windows PowerShell and a file system with ACLs");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows PowerShell and cmd.exe");
         Cases run = CasesRun.RESULT;
 
         assertThat(run.said().get("e.hardlink")).isEqualTo("NOT_REGULAR");
@@ -537,9 +534,9 @@ class WindowsUpdaterHandlesTest {
     }
 
     @Test
-    @DisplayName("I0135-35: a copy above the size limit fails and writes nothing, a copy at the limit is byte for byte the file, a junction, a hard link and a missing file are refused, and an existing destination is never overwritten")
+    @DisplayName("a copy above the size limit fails and writes nothing, a copy at the limit is byte for byte the file, a junction, a hard link and a missing file are refused, and an existing destination is never overwritten")
     void aCopyKeepsTheLimitAndTheChecks() {
-        Assumptions.assumeTrue(isWindows(), "needs Windows PowerShell and a file system with ACLs");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows PowerShell and cmd.exe");
         Cases run = CasesRun.RESULT;
 
         assertThat(run.said().get("f.over")).isEqualTo("TOO_LARGE");
@@ -558,9 +555,9 @@ class WindowsUpdaterHandlesTest {
     }
 
     @Test
-    @DisplayName("I0135-36: the status is a new file renamed over status.properties: the old status is replaced by the four lines (a line end and a backslash of the detail are escaped) and no temporary file is left")
+    @DisplayName("the status is a new file renamed over status.properties: the old status is replaced by the four lines (a line end and a backslash of the detail are escaped) and no temporary file is left")
     void theStatusIsWrittenAsANewFile() {
-        Assumptions.assumeTrue(isWindows(), "needs Windows PowerShell and a file system with ACLs");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows PowerShell and cmd.exe");
         Cases run = CasesRun.RESULT;
 
         assertThat(run.said().get("s1.write")).isEqualTo("WRITTEN");
@@ -574,9 +571,9 @@ class WindowsUpdaterHandlesTest {
     }
 
     @Test
-    @DisplayName("I0135-37: a status.properties that is a junction is left alone and nothing is written through it, and a new file never takes the place of an existing name, a junction of that name included")
+    @DisplayName("a status.properties that is a junction is left alone and nothing is written through it, and a new file never takes the place of an existing name, a junction of that name included")
     void aStatusThatIsALinkAndANewFileThatExists() {
-        Assumptions.assumeTrue(isWindows(), "needs Windows PowerShell and a file system with ACLs");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows PowerShell and cmd.exe");
         Cases run = CasesRun.RESULT;
 
         assertThat(run.said().get("s2.write")).isEqualTo("RETURNED");
@@ -632,12 +629,8 @@ class WindowsUpdaterHandlesTest {
             return Files.createDirectories(at(names));
         }
 
-        void junction(Path link, Path target) throws IOException, InterruptedException {
-            Process process = new ProcessBuilder("cmd", "/c", "mklink", "/J", link.toString(), target.toString())
-                    .redirectErrorStream(true).start();
-            String output = String.join("\n", process.inputReader(StandardCharsets.UTF_8).lines().toList());
-            assertThat(process.waitFor(60, TimeUnit.SECONDS)).as(output).isTrue();
-            assertThat(process.exitValue()).as(output).isZero();
+        void junction(Path link, Path target) throws IOException {
+            DirectoryLinks.createDirectoryLink(link, target);
             junctions.add(link);
         }
 

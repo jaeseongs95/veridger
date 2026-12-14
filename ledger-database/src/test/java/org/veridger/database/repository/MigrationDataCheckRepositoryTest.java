@@ -28,13 +28,13 @@ import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaProperties;
 
 /**
- * I0223-03: which tables {@link MigrationDataCheckRepository#lockTablesOf} locks, in which order, and that a product without a
- * write lock inside a transaction runs no statement (the lock itself on PostgreSQL is I0223-01).
+ * which tables {@link MigrationDataCheckRepository#lockTablesOf} locks, in which order, and that a product without a
+ * write lock inside a transaction runs no statement (the lock itself on PostgreSQL is).
  */
 class MigrationDataCheckRepositoryTest {
 
     @Test
-    @DisplayName("I0223-03: before V32 the five tables its checks read are locked in one fixed order; before V33 its three tables")
+    @DisplayName("before V32 the five tables its checks read are locked in one fixed order; before V33 its three tables")
     void theTablesOfAFileAreLockedInOrder() {
         JdbcClient jdbc = mock(JdbcClient.class, RETURNS_DEEP_STUBS);
         SqlBuilder sqlBuilder = mock(SqlBuilder.class);
@@ -53,7 +53,7 @@ class MigrationDataCheckRepositoryTest {
     }
 
     @Test
-    @DisplayName("I0223-03: a file without data checks locks nothing, and a product without a write lock runs no statement")
+    @DisplayName("a file without data checks locks nothing, and a product without a write lock runs no statement")
     void nothingIsLockedWithoutChecksOrWithoutALock() {
         JdbcClient jdbc = mock(JdbcClient.class);
         SqlBuilder sqlBuilder = mock(SqlBuilder.class);
@@ -77,7 +77,7 @@ class MigrationDataCheckRepositoryTest {
     }
 
     @Test
-    @DisplayName("I0223-04: for every shipped schema file with data checks, each table that its checks read is locked before them (V32, V33 and V36)")
+    @DisplayName("for every shipped schema file with data checks, each table that its checks read is locked before them (V32, V33 and V36)")
     void everyTableThatTheChecksOfAFileReadIsLocked() {
         Set<String> checked = new LinkedHashSet<>();
         for (MigrationFile file : MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION)) {

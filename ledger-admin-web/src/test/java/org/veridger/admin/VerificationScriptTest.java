@@ -28,8 +28,17 @@ import org.veridger.admin.support.HeadlessBrowser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.Seeds;
 import org.veridger.application.admin.GrantService;
+import org.veridger.application.admin.MilestoneService;
+import org.veridger.application.admin.ProjectAttributeService;
+import org.veridger.application.write.BatchOpInput;
+import org.veridger.application.write.BatchService;
 import org.veridger.application.write.RecordVerificationCommand;
 import org.veridger.application.write.RecordVerificationService;
+import org.veridger.application.write.TestSyncCommand;
+import org.veridger.application.write.TestSyncCommand.CaseInput;
+import org.veridger.application.write.TestSyncService;
+import org.veridger.domain.model.ProjectAttrInput;
+import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -42,9 +51,10 @@ import tools.jackson.databind.json.JsonMapper;
 @AdminTest
 class VerificationScriptTest {
 
-    private static final List<String> SCRIPTS = List.of("local-time.js", "passkey.js", "admin-shell.js", "admin-ui.js",
-            "admin-navigation.js");
-    private static final List<String> STYLES = List.of("tokens.css", "admin.css");
+    private static final List<String> SCRIPTS = List.of("theme-init.js", "local-time.js", "passkey.js", "admin-shell.js",
+            "admin-ui.js", "admin-navigation.js");
+    private static final List<String> STYLES = List.of("tokens.css", "base.css", "layout.css", "components.css", "pages.css",
+            "utilities.css");
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"awm-results\">(.*?)</pre>", Pattern.DOTALL);
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String BEFORE = """
@@ -85,6 +95,14 @@ class VerificationScriptTest {
     private GrantService grants;
     @Autowired
     private RecordVerificationService records;
+    @Autowired
+    private ProjectAttributeService attributes;
+    @Autowired
+    private MilestoneService milestones;
+    @Autowired
+    private TestSyncService testSync;
+    @Autowired
+    private BatchService batch;
 
     @TempDir
     private Path work;
@@ -114,6 +132,7 @@ class VerificationScriptTest {
         JsonNode result = run("/tasks/detail?id=" + task, """
                 const awm = window.awm;
                 const r = {};
+                awm.q("#status-open-sheet").click();
                 const to = awm.q("#status-to");
                 const choose = (value) => { to.value = value; to.dispatchEvent(new Event("change", { bubbles: true })); };
                 r.noteAtStart = awm.shown("#status-verification-note");
@@ -127,13 +146,14 @@ class VerificationScriptTest {
                 waiver.value = "The bench is broken.";
                 waiver.dispatchEvent(new Event("input", { bubbles: true }));
                 r.labelWithReason = awm.q("#status-submit").textContent.trim();
-                awm.q("#status-reason").value = "the owner decided this at the console";
-                awm.q("#status-submit").click();
-                r.posts = awm.posts;
                 choose("CANCELLED");
                 r.noteOnOther = awm.shown("#status-verification-note");
                 r.waiverOnOther = awm.shown("#status-waiver-field");
                 r.labelOnOther = awm.q("#status-submit").textContent.trim();
+                choose("COMPLETED");
+                awm.q("#status-reason").value = "the owner decided this at the console";
+                awm.q("#status-submit").click();
+                r.posts = awm.posts;
                 r.card = awm.shown("#verification-card");
                 r.status = awm.q("#verification-status").textContent.trim();
                 awm.done(r);
@@ -247,6 +267,64 @@ class VerificationScriptTest {
         assertThat(retracted.get("hasTime").asBoolean()).isTrue();
         assertThat(retracted.get("title").asString()).isEqualTo(retracted.get("datetime").asString());
         assertThat(retracted.get("text").asString()).isNotEmpty().isNotEqualTo(retracted.get("datetime").asString());
+    }
+
+    @Test
+    @DisplayName("In the browser, the status panel warns about unmet tests only on completion, shows the test waiver field, updates the submit label, and posts testsWaivedReason")
+    void testGateCompletionWarningAndWaiverInBrowser() throws Exception {
+        Seeds.Seeded project = seeds.project();
+        attributes.set(project.project(), List.of(
+                new ProjectAttrInput("test_cases", List.of("Y"), null),
+                new ProjectAttrInput("test_gate", List.of("Y"), null)), null, TestOwners.OWNER);
+        grants.grant(new GrantService.GrantCommand(Seeds.AUTHOR, project.project(),
+                List.of("test_sync", "test_scope"), null, null), TestOwners.OWNER);
+        milestones.add(project.project(), "15.1.0", null);
+        String msId = milestones.list(project.project(), true).getFirst().id();
+        testSync.sync(Seeds.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), project.project(), null, "15.1.0",
+                List.of(new CaseInput("ui::gate", "junit", null, null, null, false)), List.of(), "c1", Seeds.REASON));
+        String task = seeds.task(project, "Task blocked by test gate");
+        milestones.changeItemLink(project.project(), msId, HistoryEntity.TASK, task, true);
+        batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
+                new BatchOpInput.TestScope(project.project(), "task", task, "add", null, null, "INCLUDE", "PREFIX",
+                        "ui::", null, Seeds.REASON)));
+
+        JsonNode result = run("/tasks/detail?id=" + task, """
+                const awm = window.awm;
+                const r = {};
+                awm.q("#status-open-sheet").click();
+                const to = awm.q("#status-to");
+                const choose = (value) => { to.value = value; to.dispatchEvent(new Event("change", { bubbles: true })); };
+                r.noteAtStart = awm.shown("#status-tests-note");
+                r.waiverAtStart = awm.shown("#status-tests-waiver-field");
+                choose("COMPLETED");
+                r.noteOnCompletion = awm.shown("#status-tests-note");
+                r.waiverOnCompletion = awm.shown("#status-tests-waiver-field");
+                r.labelWithoutReason = awm.q("#status-submit").textContent.trim();
+                const waiver = awm.q("#status-tests-waiver");
+                waiver.value = "Lab device offline";
+                waiver.dispatchEvent(new Event("input", { bubbles: true }));
+                r.labelWithReason = awm.q("#status-submit").textContent.trim();
+                choose("CANCELLED");
+                r.noteOnOther = awm.shown("#status-tests-note");
+                r.waiverOnOther = awm.shown("#status-tests-waiver-field");
+                choose("COMPLETED");
+                awm.q("#status-reason").value = "the owner decided this at the console";
+                awm.q("#status-submit").click();
+                r.posts = awm.posts;
+                awm.done(r);
+                """);
+
+        assertThat(result.get("noteAtStart").asBoolean()).isFalse();
+        assertThat(result.get("waiverAtStart").asBoolean()).isFalse();
+        assertThat(result.get("noteOnCompletion").asBoolean()).isTrue();
+        assertThat(result.get("waiverOnCompletion").asBoolean()).isTrue();
+        assertThat(result.get("labelWithoutReason").asString()).isEqualTo("Change state");
+        assertThat(result.get("labelWithReason").asString()).isEqualTo("Complete with waived tests");
+        JsonNode post = result.get("posts").get(0);
+        assertThat(post.get("path").asString()).endsWith("/tasks/status");
+        assertThat(texts(post.get("fields"))).contains("to=COMPLETED", "testsWaivedReason=Lab device offline");
+        assertThat(result.get("noteOnOther").asBoolean()).isFalse();
+        assertThat(result.get("waiverOnOther").asBoolean()).isFalse();
     }
 
     private JsonNode run(String uri, String scenario) throws Exception {

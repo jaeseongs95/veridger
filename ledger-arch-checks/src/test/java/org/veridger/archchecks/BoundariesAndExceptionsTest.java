@@ -23,6 +23,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.cli.database.LedgerRefusals;
 import org.veridger.domain.error.LedgerException;
+import org.veridger.testing.ArchitectureRules;
+import org.veridger.testing.SourceRules;
 import org.springframework.stereotype.Component;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -155,5 +157,54 @@ class BoundariesAndExceptionsTest {
         noClasses().that().haveNameNotMatching(processBoundary)
                 .and().doNotHaveFullyQualifiedName("org.veridger.hookclient.ResidentLauncher")
                 .should().dependOnClassesThat().haveNameMatching(processBoundary).check(ALL_MAIN);
+    }
+
+    @Test
+    @DisplayName("Repository-wide ARC-033: no operating system detection in any module main or test sources or adapters, and file system capabilities are probed in ledger-files only")
+    void repositoryWideOsNeutralityAndFileCapabilityBoundary() throws java.io.IOException {
+        ArchitectureRules.noOperatingSystemDetection().check(ALL_MAIN);
+        ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly().check(ALL_MAIN);
+
+        Path repoRoot = BuildScriptRulesTest.repoRoot();
+        List<String> problems = new java.util.ArrayList<>();
+        try (var modules = Files.list(repoRoot)) {
+            for (Path module : modules.filter(Files::isDirectory)
+                    .filter(dir -> dir.getFileName().toString().startsWith("ledger-"))
+                    .sorted().toList()) {
+                Path mainJava = module.resolve("src").resolve("main").resolve("java");
+                Path testJava = module.resolve("src").resolve("test").resolve("java");
+                problems.addAll(SourceRules.operatingSystemDetection(mainJava, testJava));
+            }
+        }
+        Path adaptersDir = repoRoot.resolve("adapters");
+        assertThat(adaptersDir).isDirectory();
+        var adapterOsSniff = java.util.regex.Pattern.compile(
+                "\\b(?:os" + "\\.name|sys\\.platform|process\\.platform)\\b"
+                        + "|\\b(?:os\\.platform|os\\.type|platform\\.system|platform\\.platform)\\s*\\(");
+        Set<String> skipped = Set.of(".git", "build", ".gradle", "__pycache__", "node_modules", ".pytest_cache");
+        try (var walk = Files.walk(adaptersDir)) {
+            for (Path file : walk.filter(Files::isRegularFile).sorted().toList()) {
+                boolean skip = false;
+                for (Path part : adaptersDir.relativize(file)) {
+                    if (skipped.contains(part.toString())) {
+                        skip = true;
+                        break;
+                    }
+                }
+                if (skip) {
+                    continue;
+                }
+                String name = file.getFileName().toString();
+                if (!name.endsWith(".js") && !name.endsWith(".py")) {
+                    continue;
+                }
+                var match = adapterOsSniff.matcher(Files.readString(file));
+                if (match.find()) {
+                    problems.add(repoRoot.relativize(file).toString().replace('\\', '/')
+                            + ": adapter OS sniffing '" + match.group() + "'");
+                }
+            }
+        }
+        assertThat(problems).isEmpty();
     }
 }
