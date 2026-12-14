@@ -336,6 +336,7 @@ class CommitHygieneTest(unittest.TestCase):
                 violations = commit_hygiene.check_git_range("HEAD", cwd=repo, published_exceptions={})
                 self.assertEqual(1, spy.call_count)
                 self.assertEqual("log", spy.call_args[0][0][0])
+                self.assertIn("-z", spy.call_args[0][0])
 
             self.assertEqual(
                 [
@@ -349,6 +350,32 @@ class CommitHygieneTest(unittest.TestCase):
                 empty = commit_hygiene.check_git_range(f"{shas[-1]}..{shas[-1]}", cwd=repo, published_exceptions={})
                 self.assertEqual([], empty)
                 self.assertEqual(1, spy.call_count)
+
+    def test_git_range_nul_delimiter_ignores_gs_and_rs_control_chars_in_commit_body(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            env = {
+                **os.environ,
+                "GIT_AUTHOR_NAME": "Test Author",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "Test Author",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+            }
+            subprocess.run(["git", "init"], cwd=repo, env=env, check=True, capture_output=True)
+            (repo / "f.txt").write_text("1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "f.txt"], cwd=repo, env=env, check=True, capture_output=True)
+            msg_file = repo / "msg.txt"
+            msg_file.write_text(
+                "fix(cli): test separator resilience\n\nPrefix \x1d middle \x1e leak I-0499 after separators.\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "commit", "-F", str(msg_file)], cwd=repo, env=env, check=True, capture_output=True)
+            sha = subprocess.run(
+                ["git", "rev-parse", "HEAD"], cwd=repo, env=env, check=True, capture_output=True, text=True
+            ).stdout.strip()
+
+            violations = commit_hygiene.check_git_range("HEAD", cwd=repo, published_exceptions={})
+            self.assertEqual([(sha, ["I-0499"])], [(s, [f.token for f in fs]) for s, fs in violations])
 
 
 if __name__ == "__main__":

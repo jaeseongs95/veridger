@@ -168,16 +168,16 @@ def check_git_range(
     every other finding is reported.
     """
     accepted_by_commit = PUBLISHED_EXCEPTIONS if published_exceptions is None else published_exceptions
-    log_args = ["log", "--format=%H%x1e%B%x1d", rev_range]
+    log_args = ["log", "-z", "--format=%H%n%B", rev_range]
     if exclude_ancestors and _commit_exists(exclude_ancestors, cwd=cwd):
         log_args.append(f"^{exclude_ancestors}")
     log_args.append("--")
     raw = _git_output(log_args, cwd=cwd)
     violations: list[tuple[str, list[Finding]]] = []
-    for record in raw.split("\x1d"):
-        if not record.strip():
+    for record in raw.split("\0"):
+        if not record:
             continue
-        sha_raw, sep, msg = record.partition("\x1e")
+        sha_raw, sep, msg = record.partition("\n")
         sha = sha_raw.strip()
         if not sep or not sha:
             continue
