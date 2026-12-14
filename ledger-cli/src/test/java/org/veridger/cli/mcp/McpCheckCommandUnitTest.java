@@ -79,6 +79,13 @@ class McpCheckCommandUnitTest {
         URI customPath = cmd.resolveEndpoint("http://127.0.0.1:9999/custom");
         assertThat(cmd.shown(customPath)).isEqualTo("http://127.0.0.1:9999/custom");
 
+        assertThatThrownBy(() -> cmd.resolveEndpoint("://not-a-uri"))
+                .isInstanceOfSatisfying(UsageException.class, e -> {
+                    assertThat(e.code()).isEqualTo(ErrorCode.INVALID_OPTION_VALUE);
+                    assertThat(e.getCause()).isInstanceOf(IllegalArgumentException.class)
+                            .hasCauseInstanceOf(java.net.URISyntaxException.class);
+                });
+
         for (String bad : List.of(
                 "://not-a-uri",
                 "ftp://example.test/mcp",

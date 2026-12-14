@@ -354,6 +354,39 @@ class OwnerCommandsTest {
     }
 
     @Test
+    @DisplayName("grant supports the read scope alone and alongside write scopes, lists it in grants, and revokes it cleanly")
+    void issuesListsAndRevokesReadScopeGrant(Cli cli) {
+        addProject(cli);
+        RecordingOutput issuedOutput = new RecordingOutput();
+
+        Outcome issued = run(cli, issuedOutput, "grant", AUTHOR, "e2e", "read", "--note=read-only",
+                "--expires=2099-01-01T10:00:00+09:00");
+
+        assertThat(issued.exitCode()).isZero();
+        assertThat(issued.failure()).isNull();
+        assertThat(issuedOutput.info()).contains(AUTHOR).contains("e2e").contains("read");
+        List<Map<String, Object>> grants = database.rows(GRANTS);
+        assertThat(grants).hasSize(1);
+        assertThat(grants.getFirst().get("grant_scope")).isEqualTo("READ");
+        assertThat(grants.getFirst().get("revoked_at")).isNull();
+        assertThat(grants.getFirst().get("note")).isEqualTo("read-only");
+        assertThat(database.rows(AUDIT).getLast().get("detail").toString()).contains("scopes=read");
+
+        RecordingOutput listed = new RecordingOutput();
+        assertThat(run(cli, listed, "grants", AUTHOR).exitCode()).isZero();
+        assertThat(listed.info()).isEqualTo(AUTHOR + " e2e read expires 2099-01-01T01:00:00Z read-only");
+
+        assertThat(run(cli, "grant", AUTHOR, "e2e", "read", "issue").exitCode()).isZero();
+        RecordingOutput revoked = new RecordingOutput();
+        assertThat(run(cli, revoked, "revoke", AUTHOR, "e2e", "read").exitCode()).isZero();
+        assertThat(revoked.info()).isEqualTo("Revoked 1 live grant(s) of " + AUTHOR + ".");
+
+        RecordingOutput remaining = new RecordingOutput();
+        assertThat(run(cli, remaining, "grants", AUTHOR).exitCode()).isZero();
+        assertThat(remaining.info()).isEqualTo(AUTHOR + " e2e issue expires never ");
+    }
+
+    @Test
     @DisplayName("CLI-008/CLI-016 an expiry without a zone, or a date only, is refused (VALIDATION_FAILED, exit 1) and nothing is granted; the Z form is accepted")
     void refusesAnExpiryWithoutAZone(Cli cli) {
         addProject(cli);

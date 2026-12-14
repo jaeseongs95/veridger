@@ -137,8 +137,10 @@ class TestUploadClientBoundaryTest {
             return Reply.json(200, progressJson(id, "STAGED", content.length, sha, 0, 0));
         })) {
             assertThatThrownBy(() -> client().send(fVanish, staging, server.url()))
-                    .isInstanceOfSatisfying(UsageException.class,
-                            e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_UPLOAD_MISMATCH));
+                    .isInstanceOfSatisfying(UsageException.class, e -> {
+                        assertThat(e.code()).isEqualTo(ErrorCode.TESTS_UPLOAD_MISMATCH);
+                        assertThat(e.getCause()).isInstanceOf(IOException.class);
+                    });
         }
 
         // 3. File truncated before chunk read -> readAt hits EOF -> TESTS_UPLOAD_MISMATCH.

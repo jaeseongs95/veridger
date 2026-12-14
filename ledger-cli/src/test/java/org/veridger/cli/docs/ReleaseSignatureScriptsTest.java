@@ -25,6 +25,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.HostShells;
 import org.veridger.testing.InstallerSandbox;
 
@@ -1086,10 +1087,7 @@ class ReleaseSignatureScriptsTest {
                 + extractFunction(source, "New-VerifyWorkFolder") + "\r\n";
         Path danglingTarget = tmp.resolve("missing-junction-target");
         Path danglingLink = tmp.resolve("dangling-verify-link");
-        Process mkDangling = new ProcessBuilder("cmd.exe", "/d", "/c", "mklink", "/J", danglingLink.toString(), danglingTarget.toString())
-                .redirectErrorStream(true).start();
-        assertThat(mkDangling.waitFor(30, TimeUnit.SECONDS)).isTrue();
-        assertThat(mkDangling.exitValue()).isZero();
+        DirectoryLinks.createDirectoryLink(danglingLink, danglingTarget);
         try {
             Path probe = Files.writeString(tmp.resolve("install-acl-probe.ps1"),
                     helperBlock
@@ -1129,7 +1127,7 @@ class ReleaseSignatureScriptsTest {
             assertThat(probeOut).contains("LIVE_PROTECTED=True;LIVE_OWNER=" + expectedLiveOwner + ";LIVE_SIDS=" + expectedLiveSids);
             assertThat(probeOut).contains("DANGLING_ERR=").contains("exists already").doesNotContain("DANGLING=UNEXPECTED_PASS");
         } finally {
-            new ProcessBuilder("cmd.exe", "/d", "/c", "rmdir", danglingLink.toString()).start().waitFor(30, TimeUnit.SECONDS);
+            Files.deleteIfExists(danglingLink);
         }
     }
 
@@ -1254,10 +1252,7 @@ class ReleaseSignatureScriptsTest {
                 + extractFunction(source, "New-HookWorkFolder") + "\r\n";
         Path danglingParentTarget = tmp.resolve("missing-localappdata-target");
         Path danglingParent = tmp.resolve("dangling-localappdata");
-        Process mkDanglingParent = new ProcessBuilder("cmd.exe", "/d", "/c", "mklink", "/J",
-                danglingParent.toString(), danglingParentTarget.toString()).redirectErrorStream(true).start();
-        assertThat(mkDanglingParent.waitFor(30, TimeUnit.SECONDS)).isTrue();
-        assertThat(mkDanglingParent.exitValue()).isZero();
+        DirectoryLinks.createDirectoryLink(danglingParent, danglingParentTarget);
         try {
             Path probe = Files.writeString(tmp.resolve("acl-probe.ps1"),
                     "$env:LOCALAPPDATA = '" + local.toString().replace("'", "''") + "'\r\n"
@@ -1304,30 +1299,31 @@ class ReleaseSignatureScriptsTest {
                         .doesNotContain("DANGLING_PARENT=UNEXPECTED_PASS");
             }
         } finally {
-            new ProcessBuilder("cmd.exe", "/d", "/c", "rmdir", danglingParent.toString()).start().waitFor(30, TimeUnit.SECONDS);
+            Files.deleteIfExists(danglingParent);
         }
 
         // Verify a directory junction on --jars is rejected by Test-PlainItem
         Path targetDir = Files.createDirectories(tmp.resolve("junction-target"));
         Path junction = tmp.resolve("jars-junction");
-        Process mklink = new ProcessBuilder("cmd.exe", "/d", "/c", "mklink", "/J", junction.toString(), targetDir.toString())
-                .redirectErrorStream(true).start();
-        assertThat(mklink.waitFor(30, TimeUnit.SECONDS)).isTrue();
-        assertThat(mklink.exitValue()).isZero();
-        Path runnerJunc = Files.writeString(tmp.resolve("run-junc.cmd"), "@echo off\r\nchcp 65001>nul\r\ncall \""
-                + sandbox.hookInstaller(script)
-                + "\" --hosts=claude --jars=\"" + junction + "\" --java=\"" + fakeJava + "\"\r\n", StandardCharsets.UTF_8);
-        ProcessBuilder juncBuilder = new ProcessBuilder("cmd.exe", "/d", "/c", runnerJunc.toString()).redirectErrorStream(true);
-        ChildEnvironment.put(juncBuilder.environment(), "USERPROFILE", home.toString());
-        ChildEnvironment.put(juncBuilder.environment(), "HOME", home.toString());
-        ChildEnvironment.put(juncBuilder.environment(), "LOCALAPPDATA", local.toString());
-        ChildEnvironment.remove(juncBuilder.environment(), "PSModulePath");
-        sandbox.apply(juncBuilder);
-        Process juncProc = juncBuilder.start();
-        String juncOut = juncProc.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n"));
-        assertThat(juncProc.waitFor(120, TimeUnit.SECONDS)).as(juncOut).isTrue();
-        assertThat(juncProc.exitValue()).as(juncOut).isNotZero();
-        assertThat(juncOut).contains("is a link or junction");
+        DirectoryLinks.createDirectoryLink(junction, targetDir);
+        try {
+            Path runnerJunc = Files.writeString(tmp.resolve("run-junc.cmd"), "@echo off\r\nchcp 65001>nul\r\ncall \""
+                    + sandbox.hookInstaller(script)
+                    + "\" --hosts=claude --jars=\"" + junction + "\" --java=\"" + fakeJava + "\"\r\n", StandardCharsets.UTF_8);
+            ProcessBuilder juncBuilder = new ProcessBuilder("cmd.exe", "/d", "/c", runnerJunc.toString()).redirectErrorStream(true);
+            ChildEnvironment.put(juncBuilder.environment(), "USERPROFILE", home.toString());
+            ChildEnvironment.put(juncBuilder.environment(), "HOME", home.toString());
+            ChildEnvironment.put(juncBuilder.environment(), "LOCALAPPDATA", local.toString());
+            ChildEnvironment.remove(juncBuilder.environment(), "PSModulePath");
+            sandbox.apply(juncBuilder);
+            Process juncProc = juncBuilder.start();
+            String juncOut = juncProc.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n"));
+            assertThat(juncProc.waitFor(120, TimeUnit.SECONDS)).as(juncOut).isTrue();
+            assertThat(juncProc.exitValue()).as(juncOut).isNotZero();
+            assertThat(juncOut).contains("is a link or junction");
+        } finally {
+            Files.deleteIfExists(junction);
+        }
     }
 
     private static String extractFunction(String source, String functionName) {

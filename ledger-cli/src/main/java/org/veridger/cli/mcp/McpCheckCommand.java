@@ -154,7 +154,7 @@ public class McpCheckCommand implements Command {
         try {
             uri = URI.create(text.strip());
         } catch (IllegalArgumentException notAUri) {
-            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
+            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE, notAUri);
         }
         if (!WebAddress.isAllowed(uri) || uri.getUserInfo() != null || uri.getRawQuery() != null
                 || uri.getRawFragment() != null) {

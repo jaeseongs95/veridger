@@ -36,11 +36,13 @@ import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.FileSystemResource;
 import org.yaml.snakeyaml.error.YAMLException;
 import org.veridger.cli.StreamCliOutput;
+import org.veridger.cli.TemporaryFile;
 import org.veridger.cli.secret.ConsoleSecretInput;
 import org.veridger.cli.secret.SecretInput;
 import org.veridger.cli.secret.StandardInput;
 import org.veridger.cli.secret.StdinSecretInput;
 import org.veridger.cli.secret.SystemProcessUser;
+import org.veridger.cli.setup.AttachmentKeySetup;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.files.AclAccess;
 import org.veridger.files.FileKind;
@@ -222,8 +224,8 @@ public final class HostDatabaseUpdate {
     }
 
     private static void replacePrivateFile(Path target, FileContent content) throws IOException {
-        Path temporary = PrivateTemp.file(target.getParent(), "private-", ".tmp");
-        try {
+        try (TemporaryFile temp = new TemporaryFile(PrivateTemp.file(target.getParent(), "private-", ".tmp"))) {
+            Path temporary = temp.path();
             try (var output = Files.newOutputStream(temporary)) {
                 content.write(output);
             }
@@ -239,8 +241,7 @@ public final class HostDatabaseUpdate {
                         WindowsAccess.allow(process, WindowsAccess.FULL, false)));
             }
             Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } finally {
-            Files.deleteIfExists(temporary);
+            temp.moved();
         }
     }
 
@@ -424,8 +425,8 @@ public final class HostDatabaseUpdate {
             GroupPrincipal serviceGroup, PosixModeApplier posix) throws IOException {
         byte[] keyBytes = new byte[ATTACHMENT_KEY_BYTES];
         KEY_RANDOM.nextBytes(keyBytes);
-        Path temporary = PrivateTemp.file(keyDir, ".key-", ".tmp");
-        try {
+        try (TemporaryFile temp = new TemporaryFile(PrivateTemp.file(keyDir, ".key-", ".tmp"))) {
+            Path temporary = temp.path();
             try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
                 ByteBuffer buffer = ByteBuffer.wrap(keyBytes);
                 while (buffer.hasRemaining()) {
@@ -437,29 +438,21 @@ public final class HostDatabaseUpdate {
                 posix.apply(temporary, "rw-------", serviceUser, serviceGroup);
             }
             Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE);
+            temp.moved();
         } finally {
             Arrays.fill(keyBytes, (byte) 0);
-            Files.deleteIfExists(temporary);
         }
     }
 
     private static void writeLocalYamlActiveKey(Path etc, String keyId, boolean isPosix, GroupPrincipal serviceGroup,
             PosixModeApplier posix) throws IOException {
         Path localFile = etc.resolve(LOCAL_YAML);
-        String content;
-        String line = ATTACHMENT_ACTIVE_KEY + ": '" + keyId + "'\n";
-        if (isRegularSettingsFile(localFile)) {
-            String current = Files.readString(localFile, StandardCharsets.UTF_8);
-            String separator = current.isEmpty() || current.endsWith("\n") ? "" : "\n";
-            String docPrefix = needsDocumentSeparator(current) ? "---\n" : "";
-            content = current + separator + docPrefix
-                    + "# Added by setup: the key new uploads of the attachments are written with.\n" + line;
-        } else {
-            content = "# The settings of the owner: setup and the installer never replace this file.\n"
-                    + "# Added by setup: the key new uploads of the attachments are written with.\n" + line;
-        }
-        Path temporary = PrivateTemp.file(etc, ".local-yaml-", ".tmp");
-        try {
+        String existingContent = isRegularSettingsFile(localFile)
+                ? Files.readString(localFile, StandardCharsets.UTF_8)
+                : null;
+        String content = AttachmentKeySetup.formatLocalYamlWithActiveKey(existingContent, keyId);
+        try (TemporaryFile temp = new TemporaryFile(PrivateTemp.file(etc, ".local-yaml-", ".tmp"))) {
+            Path temporary = temp.path();
             byte[] encoded = content.getBytes(StandardCharsets.UTF_8);
             try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
                 ByteBuffer buffer = ByteBuffer.wrap(encoded);
@@ -472,8 +465,7 @@ public final class HostDatabaseUpdate {
                 posix.apply(temporary, "rw-r-----", null, serviceGroup);
             }
             Files.move(temporary, localFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } finally {
-            Files.deleteIfExists(temporary);
+            temp.moved();
         }
     }
 
@@ -514,10 +506,6 @@ public final class HostDatabaseUpdate {
             throw new IOException("Invalid YAML syntax in " + name
                     + "; fix the YAML settings file before running automatic schema updates");
         }
-    }
-
-    private static boolean needsDocumentSeparator(String current) {
-        return !current.isBlank();
     }
 
     private static void validateSettingsDocuments(String name, List<PropertySource<?>> documents, List<String> keys)
@@ -621,9 +609,9 @@ public final class HostDatabaseUpdate {
         String host = db.getHost().replace("[", "").replace("]", "");
         String port = db.getPort() == -1 ? "5432" : Integer.toString(db.getPort());
         String name = db.getPath().substring(1);
-        Path passFile = PrivateTemp.file(config.directory(), "private-", ".tmp");
         Path dump = backup.resolve("database.dump");
-        try {
+        try (TemporaryFile passGuard = new TemporaryFile(PrivateTemp.file(config.directory(), "private-", ".tmp"))) {
+            Path passFile = passGuard.path();
             Path secretFile = config.secret();
             if (isReparseOrLink(secretFile) || !Files.isRegularFile(secretFile, LinkOption.NOFOLLOW_LINKS)) {
                 throw new IOException("Refused unsafe host migration credentials");
@@ -652,8 +640,6 @@ public final class HostDatabaseUpdate {
             if (Files.size(dump) == 0) {
                 throw new IOException("PostgreSQL backup is empty");
             }
-        } finally {
-            Files.deleteIfExists(passFile);
         }
     }
 

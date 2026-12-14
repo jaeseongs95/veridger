@@ -21,6 +21,7 @@ import java.util.List;
 
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
+import org.veridger.cli.TemporaryFile;
 
 /**
  * Stores one secret per file in a directory that is created owner-only. The protection is given at creation and chosen by
@@ -212,28 +213,6 @@ public class SecretStore {
             // ceiling: the directory itself is not fsynced; a crash right after the move can still lose the rename.
             Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE);
             guard.moved();
-        }
-    }
-
-    /** Deletes the temporary file on close unless it was moved to its place. */
-    private static final class TemporaryFile implements AutoCloseable {
-
-        private final Path path;
-        private boolean moved;
-
-        TemporaryFile(Path path) {
-            this.path = path;
-        }
-
-        void moved() {
-            moved = true;
-        }
-
-        @Override
-        public void close() throws IOException {
-            if (!moved) {
-                Files.deleteIfExists(path);
-            }
         }
     }
 
