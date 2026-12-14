@@ -317,7 +317,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         List<TestPlanRepository.Diff> diffs = new ArrayList<>();
         List<TestPlanRepository.Alias> aliases = new ArrayList<>();
         Set<String> renamedFrom = new HashSet<>();
-        Set<String> renamedTo = new HashSet<>();
+        Map<String, String> renamedFromByTo = new HashMap<>();
         for (Rename r : renames) {
             TestPlanRepository.Case from = catalog.get(r.from().hash());
             TestPlanRepository.Case to = catalog.get(r.to().hash());
@@ -325,7 +325,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             if (from != null && before.containsKey(from.id()) && !members.containsKey(from.id())
                     && !before.containsKey(to.id())) {
                 renamedFrom.add(from.id());
-                renamedTo.add(to.id());
+                renamedFromByTo.put(to.id(), from.id());
                 diffs.add(new TestPlanRepository.Diff(from.id(), TestPlanChange.RENAMED_FROM));
                 diffs.add(new TestPlanRepository.Diff(to.id(), TestPlanChange.RENAMED_TO));
                 aliases.add(new TestPlanRepository.Alias(from.id(), to.id()));
@@ -341,9 +341,15 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                 disabledCount++;
             }
             if (was == null) {
-                if (!renamedTo.contains(m.caseId())) {
+                String fromId = renamedFromByTo.get(m.caseId());
+                if (fromId == null) {
                     addedCount++;
                     diffs.add(new TestPlanRepository.Diff(m.caseId(), TestPlanChange.ADDED));
+                } else {
+                    TestPlanRepository.Member prev = before.get(fromId);
+                    if (m.disabled() && !prev.disabled()) {
+                        newlyOff++;
+                    }
                 }
             } else if (m.disabled() && !was.disabled()) {
                 newlyOff++;

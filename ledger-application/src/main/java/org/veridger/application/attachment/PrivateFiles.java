@@ -163,7 +163,8 @@ public class PrivateFiles {
             }
         } catch (NoSuchFileException | NotDirectoryException missing) {
             // nothing is there, or a file stands in the way of the path: a defined answer, not a failure of the disk
-            throw unsafe(directory ? "a directory is expected, but nothing is there" : "a regular file is expected, but nothing is there");
+            throw unsafe(directory ? "a directory is expected, but nothing is there" : "a regular file is expected, but nothing is there",
+                    missing);
         } catch (IOException failure) {
             throw new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
                     List.of(failure.getClass().getSimpleName()), failure);
@@ -206,7 +207,7 @@ public class PrivateFiles {
         try {
             return ServicePrincipalAcl.principal(fileSystem);
         } catch (UserPrincipalNotFoundException unknown) {
-            throw unsafe("the service account is not known to the file system");
+            throw unsafe("the service account is not known to the file system", unknown);
         } catch (IOException failure) {
             throw new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
                     List.of(failure.getClass().getSimpleName()), failure);
@@ -219,7 +220,7 @@ public class PrivateFiles {
             return ProcessAccount.principal(fileSystem);
         } catch (UserPrincipalNotFoundException unknown) {
             // the account of the process is not known to the file system: an owner-only file cannot be made for it (not a disk failure)
-            throw unsafe("the account of this process is not known to the file system");
+            throw unsafe("the account of this process is not known to the file system", unknown);
         } catch (IOException failure) {
             throw new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
                     List.of(failure.getClass().getSimpleName()), failure);
@@ -228,5 +229,9 @@ public class PrivateFiles {
 
     private static InfrastructureException unsafe(String what) {
         return new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE, List.of(what));
+    }
+
+    private static InfrastructureException unsafe(String what, Throwable cause) {
+        return new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE, List.of(what), cause);
     }
 }

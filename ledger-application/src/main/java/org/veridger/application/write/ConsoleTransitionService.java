@@ -244,12 +244,12 @@ public class ConsoleTransitionService {
             return null;
         }
         HistoryEntity kind = kindOpt.orElseThrow();
-        if (kind == HistoryEntity.ISSUE && "RESOLVED".equals(to)) {
+        if (kind == HistoryEntity.ISSUE && Objects.equals(IssueStatus.RESOLVED.name(), to)) {
             return IssueId.parse(id).flatMap(rows::findIssue)
                     .map(row -> workRuleCheckGate.status(kind, id, row.projectId()))
                     .orElse(new RuleCheckStatus(false, 0L, List.of()));
         }
-        if (kind == HistoryEntity.TASK && "COMPLETED".equals(to)) {
+        if (kind == HistoryEntity.TASK && Objects.equals(TaskState.COMPLETED.name(), to)) {
             return TaskId.parse(id).flatMap(rows::findTask)
                     .map(row -> workRuleCheckGate.status(kind, id, row.projectId()))
                     .orElse(new RuleCheckStatus(false, 0L, List.of()));

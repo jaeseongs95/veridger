@@ -32,6 +32,7 @@ import org.veridger.application.admin.StepUpState;
 import org.veridger.application.ci.CiOidcExchangeService.ExchangeResult;
 import org.veridger.application.ci.CiTokenService.IssueCommand;
 import org.veridger.application.ci.CiTokenService.IssuedToken;
+import org.veridger.application.ci.OidcJwtVerifier.OidcJwsAlgorithm;
 import org.veridger.application.ci.OidcJwtVerifier.ParsedJwt;
 import org.veridger.application.ci.OidcJwtVerifier.VerifiedToken;
 import org.veridger.application.ci.ProjectCiScreens.CreatedCiToken;
@@ -156,7 +157,8 @@ class CiServicesAndScreensBoundaryTest {
         screens.issueToken("DEMO", new IssueTokenInput("nightly", "ms_1", "  "), "https://mcp.example", ACTOR, captureFailure);
         assertThatThrownBy(() -> screens.issueToken("DEMO", new IssueTokenInput("nightly", "", "not-int"),
                 "https://mcp.example", ACTOR, captureFailure))
-                .isInstanceOf(ValidationException.class);
+                .isInstanceOf(ValidationException.class)
+                .hasCauseInstanceOf(NumberFormatException.class);
 
         // revokeToken: null tokenId, token belonging to OTHER project refused, same project succeeds
         when(tokenService.findById(null)).thenReturn(Optional.empty());
@@ -195,7 +197,9 @@ class CiServicesAndScreensBoundaryTest {
         TrustPolicyInput updateBadVersion = new TrustPolicyInput("tp_1", "bad", "Main", "https://idp.example",
                 "veridger:demo", "repo:acme/*", "", false, false, null, null, "ACTIVE");
         assertThatThrownBy(() -> screens.saveTrustPolicy("DEMO", updateBadVersion, "https://mcp.example", ACTOR,
-                VERIFIED, captureFailure)).isInstanceOf(ValidationException.class);
+                VERIFIED, captureFailure))
+                .isInstanceOf(ValidationException.class)
+                .hasCauseInstanceOf(NumberFormatException.class);
 
         OidcTrustPolicy otherProjPolicy = new OidcTrustPolicy("tp_other", "OTHER", "Other", "https://idp.example",
                 "veridger:other", "repo:other/*", List.of(), 0, 0, null, null, OidcTrustState.ACTIVE, 0L,
@@ -221,7 +225,9 @@ class CiServicesAndScreensBoundaryTest {
         assertThatThrownBy(() -> screens.setTrustPolicyState("DEMO", "tp_1", "BOGUS", "2", "https://mcp.example",
                 ACTOR, VERIFIED, captureFailure)).isInstanceOf(ValidationException.class);
         assertThatThrownBy(() -> screens.setTrustPolicyState("DEMO", "tp_1", "PAUSED", "bad", "https://mcp.example",
-                ACTOR, VERIFIED, captureFailure)).isInstanceOf(ValidationException.class);
+                ACTOR, VERIFIED, captureFailure))
+                .isInstanceOf(ValidationException.class)
+                .hasCauseInstanceOf(NumberFormatException.class);
 
         when(trustService.setState("tp_1", OidcTrustState.PAUSED, 2L, ACTOR)).thenReturn(pol);
         screens.setTrustPolicyState("DEMO", "tp_1", "paused", "2", "https://mcp.example", ACTOR, VERIFIED, captureFailure);
@@ -425,15 +431,26 @@ class CiServicesAndScreensBoundaryTest {
     }
 
     @Test
-    @DisplayName("CiOidcExchangeService enforces input validation, TTL clamping, replay, rate limit, and auth liveness")
+    @DisplayName("CiOidcExchangeService is non-transactional and enforces input validation, TTL clamping, replay, mid-flight policy changes, rate limit, and auth liveness")
     void ciOidcExchangeServiceBoundaries() {
+        // CiOidcExchangeService MUST NOT carry @Transactional so remote JWKS HTTP I/O never holds a DB connection
+        assertThat(CiOidcExchangeService.class.isAnnotationPresent(
+                org.springframework.transaction.annotation.Transactional.class)).isFalse();
+        for (java.lang.reflect.Method method : CiOidcExchangeService.class.getDeclaredMethods()) {
+            assertThat(method.isAnnotationPresent(
+                    org.springframework.transaction.annotation.Transactional.class)).isFalse();
+        }
+        assertThat(CiOidcExchangeSteps.class.isAnnotationPresent(
+                org.springframework.transaction.annotation.Transactional.class)).isTrue();
+
         OidcTrustService trustService = mock(OidcTrustService.class);
         OidcTrustRepository trusts = mock(OidcTrustRepository.class);
         OidcJwtVerifier verifier = mock(OidcJwtVerifier.class);
         OidcJtiRepository jtis = mock(OidcJtiRepository.class);
         CiExchangeTokenRepository exchanges = mock(CiExchangeTokenRepository.class);
         MutableClock clock = new MutableClock(NOW);
-        CiOidcExchangeService service = new CiOidcExchangeService(trustService, trusts, verifier, jtis, exchanges, clock);
+        CiOidcExchangeSteps steps = new CiOidcExchangeSteps(trustService, trusts, jtis, exchanges);
+        CiOidcExchangeService service = new CiOidcExchangeService(steps, verifier, clock);
 
         // Blank projectId, bad JWT, blank issuer, empty candidates
         assertThatThrownBy(() -> service.exchange(null, "jwt", null))
@@ -442,15 +459,16 @@ class CiServicesAndScreensBoundaryTest {
         when(verifier.parseStructure("bad")).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.exchange("DEMO", "bad", null)).isInstanceOf(TrustException.class);
 
-        ParsedJwt blankIss = new ParsedJwt("RS256", "k1", "a.b", "sig", Map.of("iss", "   "), "a.b.sig");
+        ParsedJwt blankIss = new ParsedJwt(OidcJwsAlgorithm.RS256, "k1", "a.b", "sig", Map.of("iss", "   "));
         when(verifier.parseStructure("blank-iss")).thenReturn(Optional.of(blankIss));
         assertThatThrownBy(() -> service.exchange("DEMO", "blank-iss", null)).isInstanceOf(TrustException.class);
 
-        ParsedJwt noIss = new ParsedJwt("RS256", "k1", "a.b", "sig", Map.of(), "a.b.sig");
+        ParsedJwt noIss = new ParsedJwt(OidcJwsAlgorithm.RS256, "k1", "a.b", "sig", Map.of());
         when(verifier.parseStructure("no-iss")).thenReturn(Optional.of(noIss));
         assertThatThrownBy(() -> service.exchange("DEMO", "no-iss", null)).isInstanceOf(TrustException.class);
 
-        ParsedJwt validParsed = new ParsedJwt("RS256", "k1", "a.b", "sig", Map.of("iss", "https://idp.example"), "a.b.sig");
+        ParsedJwt validParsed = new ParsedJwt(OidcJwsAlgorithm.RS256, "k1", "a.b", "sig",
+                Map.of("iss", "https://idp.example"));
         when(verifier.parseStructure("good")).thenReturn(Optional.of(validParsed));
         when(trustService.listActiveByProjectAndIssuer("DEMO", "https://idp.example")).thenReturn(List.of());
         assertThatThrownBy(() -> service.exchange("DEMO", "good", null)).isInstanceOf(TrustException.class);
@@ -458,17 +476,47 @@ class CiServicesAndScreensBoundaryTest {
         // TTL clamping (min 60s, max 3600s, default 900s) + upload-only vs sync scopes
         OidcTrustPolicy uploadPol = new OidcTrustPolicy("tp_up", "DEMO", "Up", "https://idp.example", "aud",
                 "repo:acme/*", List.of(), 0, 0, null, null, OidcTrustState.ACTIVE, 0L, ACTOR.value(), NOW, ACTOR.value(), NOW);
+        PolicyRow liveUploadRow = new PolicyRow("tp_up", "DEMO", "Up", "https://idp.example", "aud",
+                "repo:acme/*", JsonDocument.of("[]"), 0, 0, null, null, OidcTrustState.ACTIVE, 0L, ACTOR.value(), NOW,
+                ACTOR.value(), NOW);
         when(trustService.listActiveByProjectAndIssuer("DEMO", "https://idp.example")).thenReturn(List.of(uploadPol));
+        when(trusts.findById("tp_up")).thenReturn(Optional.of(liveUploadRow));
         when(verifier.verifyAgainst(validParsed, uploadPol))
                 .thenReturn(Optional.of(new VerifiedToken("repo:acme/a", null, null, "jti-h", NOW.plusSeconds(600))));
         when(jtis.consume(eq("tp_up"), eq("jti-h"), any(), any())).thenReturn(true);
 
         ExchangeResult minTtl = service.exchange("DEMO", "good", 10);
         assertThat(minTtl.expiresInSeconds()).isEqualTo(CiOidcExchangeService.MIN_TTL_SECONDS);
-        assertThat(minTtl.scopes()).containsExactly("test_upload");
+        assertThat(minTtl.scopes()).containsExactly(Scope.TEST_UPLOAD.token());
 
         ExchangeResult maxTtl = service.exchange("DEMO", "good", 99_999);
         assertThat(maxTtl.expiresInSeconds()).isEqualTo(CiOidcExchangeService.MAX_TTL_SECONDS);
+
+        // Mid-flight policy pause between HTTP verification and commitExchange rejects cleanly
+        PolicyRow pausedRow = new PolicyRow("tp_up", "DEMO", "Up", "https://idp.example", "aud",
+                "repo:acme/*", JsonDocument.of("[]"), 0, 0, null, null, OidcTrustState.PAUSED, 1L, ACTOR.value(), NOW,
+                ACTOR.value(), NOW);
+        when(trusts.findById("tp_up")).thenReturn(Optional.of(pausedRow));
+        assertThatThrownBy(() -> service.exchange("DEMO", "good", 900))
+                .isInstanceOf(TrustException.class)
+                .extracting(e -> ((TrustException) e).code())
+                .isEqualTo(TrustCode.CI_OIDC_REJECTED);
+
+        // Mid-flight missing policy rejects cleanly
+        when(trusts.findById("tp_up")).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.exchange("DEMO", "good", 900))
+                .isInstanceOf(TrustException.class)
+                .extracting(e -> ((TrustException) e).code())
+                .isEqualTo(TrustCode.CI_OIDC_REJECTED);
+
+        // JTI replay returns empty from commitExchange -> CI_OIDC_REJECTED
+        when(trusts.findById("tp_up")).thenReturn(Optional.of(liveUploadRow));
+        when(jtis.consume(eq("tp_up"), eq("jti-h"), any(), any())).thenReturn(false);
+        assertThatThrownBy(() -> service.exchange("DEMO", "good", 900))
+                .isInstanceOf(TrustException.class)
+                .extracting(e -> ((TrustException) e).code())
+                .isEqualTo(TrustCode.CI_OIDC_REJECTED);
+        when(jtis.consume(eq("tp_up"), eq("jti-h"), any(), any())).thenReturn(true);
 
         // Rate limit window cleanup after 61 seconds + 60/min limit enforcement + map clear after 1024 policies
         clock.advance(Duration.ofSeconds(61));
@@ -515,5 +563,25 @@ class CiServicesAndScreensBoundaryTest {
         when(trusts.findById("tp_nosync")).thenReturn(Optional.of(activeNoSync));
         CiCaller narrowedCaller = service.authenticate(rawNarrow).orElseThrow();
         assertThat(narrowedCaller.allowSync()).isFalse();
+
+        // Paused policy rejects authenticate even if exchange token itself is still live
+        String rawPaused = "vdc_paused0123456789abcdef01234";
+        CiExchangeToken exPaused = new CiExchangeToken("cx_3", "tp_paused", "DEMO", Sha256.ofText(rawPaused).hex(),
+                CiExchangeToken.UPLOAD_ONLY, "sub", null, null, clock.instant(), clock.instant().plusSeconds(300), null);
+        when(exchanges.findByTokenHash(exPaused.tokenHash())).thenReturn(Optional.of(exPaused));
+        PolicyRow pausedAuthRow = new PolicyRow("tp_paused", "DEMO", "CI", "https://idp.example", "aud", "sub*",
+                JsonDocument.of("[]"), 0, 1, null, null, OidcTrustState.PAUSED, 0L, ACTOR.value(), NOW, ACTOR.value(), NOW);
+        when(trusts.findById("tp_paused")).thenReturn(Optional.of(pausedAuthRow));
+        assertThat(service.authenticate(rawPaused)).isEmpty();
+
+        // Upload-only token under allowSyncFlag=1 policy keeps allowSync=false
+        String rawUploadOnly = "vdc_uponly0123456789abcdef01234";
+        CiExchangeToken exUpOnly = new CiExchangeToken("cx_4", "tp_sync", "DEMO", Sha256.ofText(rawUploadOnly).hex(),
+                CiExchangeToken.UPLOAD_ONLY, "sub", null, null, clock.instant(), clock.instant().plusSeconds(300), null);
+        when(exchanges.findByTokenHash(exUpOnly.tokenHash())).thenReturn(Optional.of(exUpOnly));
+        PolicyRow activeSyncRow = new PolicyRow("tp_sync", "DEMO", "CI", "https://idp.example", "aud", "sub*",
+                JsonDocument.of("[]"), 0, 1, null, null, OidcTrustState.ACTIVE, 0L, ACTOR.value(), NOW, ACTOR.value(), NOW);
+        when(trusts.findById("tp_sync")).thenReturn(Optional.of(activeSyncRow));
+        assertThat(service.authenticate(rawUploadOnly).orElseThrow().allowSync()).isFalse();
     }
 }

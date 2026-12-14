@@ -26,6 +26,7 @@ import org.veridger.domain.rule.CheckOutcome;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.LifecycleState;
+import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.workrule.RulesEnforce;
 import org.veridger.domain.workrule.WorkRuleLevel;
@@ -98,7 +99,7 @@ public class WorkRuleCheckGate {
 
         VerificationGate.Status verStatus = verificationGate.status(entity, targetId, projectId, ctx);
         boolean verPassing = verStatus.missing() == null && verStatus.latestId() != null
-                && "PASS".equals(verStatus.latestVerdict());
+                && Objects.equals(VerificationVerdict.PASS.name(), verStatus.latestVerdict());
         List<VerificationRepository.Item> items = List.of();
         if (verPassing) {
             Optional<List<VerificationRepository.Item>> batchItems = ctx == null

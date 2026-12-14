@@ -154,7 +154,9 @@ class HttpOidcKeySourceBoundaryTest {
         assertRejected(() -> source.resolveKeys("   ", "k1", false));
         assertRejected(() -> source.resolveKeys("https://unknown.example", "k1", false));
         assertRejected(() -> source.resolveKeys("http://idp.example", "k1", false));
-        assertRejected(() -> source.resolveKeys("https://[::bad", "k1", false));
+        assertThatThrownBy(() -> source.resolveKeys("https://[::bad", "k1", false))
+                .isInstanceOf(TrustException.class)
+                .hasCauseInstanceOf(java.net.URISyntaxException.class);
         assertRejected(() -> source.resolveKeys("https:///no-host", "k1", false));
         assertRejected(() -> source.resolveKeys("https://user:pass@idp.example", "k1", false));
         assertRejected(() -> source.resolveKeys("https://idp.example?q=1", "k1", false));
@@ -229,7 +231,9 @@ class HttpOidcKeySourceBoundaryTest {
                 okTransport, host -> {
                     throw new UnknownHostException(host);
                 });
-        assertRejected(() -> unknownHost.resolveKeys("https://priv.example", "rsa-k1", false));
+        assertThatThrownBy(() -> unknownHost.resolveKeys("https://priv.example", "rsa-k1", false))
+                .isInstanceOf(TrustException.class)
+                .hasCauseInstanceOf(UnknownHostException.class);
 
         HttpOidcKeySource nullDns = new HttpOidcKeySource(repo, JSON, Clock.fixed(START, ZoneOffset.UTC),
                 okTransport, host -> null);
@@ -264,22 +268,28 @@ class HttpOidcKeySourceBoundaryTest {
         assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
                 (u, t, m) -> new OidcHttpTransport.Response(200, "   ", ""), publicDns())
                 .resolveKeys("https://idp.example", "k1", false));
-        assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock, (u, t, m) -> {
+        assertThatThrownBy(() -> new HttpOidcKeySource(repo, JSON, clock, (u, t, m) -> {
             throw new IOException("connection reset");
-        }, publicDns()).resolveKeys("https://idp.example", "k1", false));
+        }, publicDns()).resolveKeys("https://idp.example", "k1", false))
+                .isInstanceOf(TrustException.class)
+                .hasCauseInstanceOf(IOException.class);
         try {
-            assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock, (u, t, m) -> {
+            assertThatThrownBy(() -> new HttpOidcKeySource(repo, JSON, clock, (u, t, m) -> {
                 throw new InterruptedException("cancelled");
-            }, publicDns()).resolveKeys("https://idp.example", "k1", false));
+            }, publicDns()).resolveKeys("https://idp.example", "k1", false))
+                    .isInstanceOf(TrustException.class)
+                    .hasCauseInstanceOf(InterruptedException.class);
             assertThat(Thread.currentThread().isInterrupted()).isTrue();
         } finally {
             Thread.interrupted(); // clear interrupt flag for subsequent assertions
         }
 
-        // Discovery JSON failures: malformed JSON, null JSON, missing/blank jwks_uri, mismatched issuer, host/port mismatch
-        assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
+        // Discovery JSON failures: malformed JSON preserves InfrastructureException cause
+        assertThatThrownBy(() -> new HttpOidcKeySource(repo, JSON, clock,
                 (u, t, m) -> new OidcHttpTransport.Response(200, "{not-json", ""), publicDns())
-                .resolveKeys("https://idp.example", "k1", false));
+                .resolveKeys("https://idp.example", "k1", false))
+                .isInstanceOf(TrustException.class)
+                .hasCauseInstanceOf(org.veridger.domain.error.InfrastructureException.class);
         assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
                 (u, t, m) -> new OidcHttpTransport.Response(200, "null", ""), publicDns())
                 .resolveKeys("https://idp.example", "k1", false));

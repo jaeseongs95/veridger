@@ -325,13 +325,13 @@ public class VerificationReadService {
         try {
             epochMicros = Long.parseLong(micros);
         } catch (NumberFormatException invalid) {
-            throw ValidationException.invalid("cursor", ValidationReason.CURSOR_DAMAGED);
+            throw ValidationException.invalid("cursor", ValidationReason.CURSOR_DAMAGED, invalid);
         }
         Instant at;
         try {
             at = Instant.EPOCH.plus(epochMicros, ChronoUnit.MICROS);
         } catch (ArithmeticException | DateTimeException invalid) {
-            throw ValidationException.invalid("cursor", ValidationReason.CURSOR_DAMAGED);
+            throw ValidationException.invalid("cursor", ValidationReason.CURSOR_DAMAGED, invalid);
         }
         if (at.isBefore(MIN_CURSOR_INSTANT) || at.isAfter(MAX_CURSOR_INSTANT)) {
             throw ValidationException.invalid("cursor", ValidationReason.CURSOR_DAMAGED);
@@ -366,7 +366,7 @@ public class VerificationReadService {
         }
         EntityLookupRepository.TargetSummaryRow found = hydrated.get(
                 new TargetKey(target.entity().historyEntity(), target.id()));
-        return found == null || found.projectId() == null || allowedProjects.contains(ProjectId.of(found.projectId()));
+        return found != null && found.projectId() != null && allowedProjects.contains(ProjectId.of(found.projectId()));
     }
 
     private Map<TargetKey, EntityLookupRepository.TargetSummaryRow> hydrateTargets(

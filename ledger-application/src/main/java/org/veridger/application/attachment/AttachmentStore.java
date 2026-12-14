@@ -284,7 +284,7 @@ public class AttachmentStore {
         try {
             return files.openExistingReadWrite(file);
         } catch (NoSuchFileException missing) {
-            throw new InfrastructureException(InfrastructureCode.ARTIFACT_CORRUPTED, List.of());
+            throw new InfrastructureException(InfrastructureCode.ARTIFACT_CORRUPTED, List.of(), missing);
         }
     }
 

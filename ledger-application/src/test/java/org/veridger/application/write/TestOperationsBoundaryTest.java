@@ -358,7 +358,11 @@ class TestOperationsBoundaryTest {
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_WAIVER_STANDING));
 
-        // withdraw() errors: non-REQUESTED state and decide() returning false (version conflict).
+        // withdraw() errors: invalid UUID preserves IllegalArgumentException cause, non-REQUESTED state, and decide() version conflict.
+        assertThatThrownBy(() -> op.prepare(new TestWaiverCommand("op", "P1", "withdraw", null, null, null, null, null,
+                "not-a-uuid", 0L, "cancel")))
+                .isInstanceOf(ValidationException.class)
+                .hasCauseInstanceOf(IllegalArgumentException.class);
         var withdrawPrep = op.prepare(new TestWaiverCommand("op", "P1", "withdraw", null, null, null, null, null,
                 validUuid, 0L, "cancel"));
         when(waivers.find(validUuid)).thenReturn(Optional.of(approved));
@@ -604,6 +608,10 @@ class TestOperationsBoundaryTest {
         assertThat(TestReviewOperation.handles("TEST_PLAN")).isTrue();
 
         String wUuid = UUID.randomUUID().toString();
+        assertThatThrownBy(() -> reviewOp.prepare(
+                new TransitionCommand("op", "test_waiver", "not-uuid", 0L, "APPROVED", "r", null, null, null)))
+                .isInstanceOf(ValidationException.class)
+                .hasCauseInstanceOf(IllegalArgumentException.class);
         for (TransitionCommand bad : List.of(
                 new TransitionCommand("op", null, "ACME-TP-0001", 0L, "PUBLISHED", "r", null, null, null),
                 new TransitionCommand("op", "issue", "ACME-I-0001", 0L, "RESOLVED", "r", null, null, null),

@@ -121,8 +121,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
 
     private void authorizeUpload(WriteContext ctx, ProjectId project) {
         ctx.authorize(gate, List.of(new Target(project, Scope.TEST_UPLOAD)));
-        String author = ctx.author().value();
-        if (!author.startsWith("ci:") && !author.startsWith("ci-oidc:")) {
+        if (!AuthorId.isCiSessionId(ctx.author().value())) {
             workRuleAckGate.requireAcknowledged(ctx.author(), ctx.session().channel(), ctx.session().console(),
                     List.of(project), ctx.workRuleHeads());
         }

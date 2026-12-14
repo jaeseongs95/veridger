@@ -164,6 +164,65 @@ class OidcTrustAndVerifierBoundaryTest {
         assertThat(p1).isEqualTo(p2);
         assertThat(p1.hashCode()).isEqualTo(p2.hashCode());
         assertThat(p1.toString()).contains("RS256").contains("k1");
+
+        // Canonical unpadded Base64URL: reject '=' padding on header, payload, or signature and non-zero trailing bits
+        String[] parts = valid.split("\\.");
+        assertThat(verifier.parseStructure(parts[0] + "=" + "." + parts[1] + "." + parts[2])).isEmpty();
+        assertThat(verifier.parseStructure(parts[0] + "." + parts[1] + "==" + "." + parts[2])).isEmpty();
+        assertThat(verifier.parseStructure(parts[0] + "." + parts[1] + "." + parts[2] + "==")).isEmpty();
+
+        // 64-byte ES256 signature encodes to 86 Base64URL chars whose last char has 4 unused low bits
+        String validEs = signJwt("ES256", "ec1", baseClaims(), ec256.getPrivate());
+        String[] esParts = validEs.split("\\.");
+        assertThat(verifier.parseStructure(esParts[0] + "." + esParts[1] + "." + esParts[2] + "==")).isEmpty();
+        String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        char lastChar = esParts[2].charAt(esParts[2].length() - 1);
+        int lastIdx = alphabet.indexOf(lastChar);
+        char mutatedLast = alphabet.charAt(lastIdx ^ 0x01); // flip one unused trailing bit
+        String mutatedSig = esParts[2].substring(0, esParts[2].length() - 1) + mutatedLast;
+        assertThat(verifier.parseStructure(esParts[0] + "." + esParts[1] + "." + mutatedSig)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("OidcJwtVerifier.verifyAgainst safely rejects extreme epochs, 64-bit lifetime overflow, and BigInteger/floating claims without DateTimeException")
+    void verifyAgainstRejectsExtremeEpochsAndOverflowSafely() throws Exception {
+        // Empty key source: time bounds MUST fail cleanly BEFORE key lookup and NEVER throw DateTimeException
+        OidcJwtVerifier verifier = new OidcJwtVerifier((iss, kid, priv) -> List.of(), JSON, FIXED_CLOCK);
+        OidcTrustPolicy activePolicy = policy(OidcTrustState.ACTIVE, List.of(), null, null);
+
+        // Extreme future epoch (> Instant.MAX)
+        Map<String, Object> extremeExp = baseClaims();
+        extremeExp.put("iat", 40_000_000_000_000_000L - 600L);
+        extremeExp.put("exp", 40_000_000_000_000_000L);
+        assertThat(verifier.verifyAgainst(verifier.parseStructure(signJwt("RS256", "k1", extremeExp, rsa2048.getPrivate())).orElseThrow(), activePolicy)).isEmpty();
+
+        // 64-bit signed subtraction overflow: exp - iat wraps Long.MIN_VALUE - Long.MAX_VALUE == +1 <= 3600
+        Map<String, Object> wrappedOverflow = baseClaims();
+        wrappedOverflow.put("iat", Long.MAX_VALUE);
+        wrappedOverflow.put("exp", Long.MIN_VALUE);
+        assertThat(verifier.verifyAgainst(verifier.parseStructure(signJwt("RS256", "k1", wrappedOverflow, rsa2048.getPrivate())).orElseThrow(), activePolicy)).isEmpty();
+
+        // exp within CLOCK_SKEW of Instant.MAX (exp.plus(CLOCK_SKEW) would overflow Instant.MAX)
+        Map<String, Object> nearMax = baseClaims();
+        nearMax.put("exp", Instant.MAX.getEpochSecond());
+        nearMax.put("iat", Instant.MAX.getEpochSecond() - 600L);
+        assertThat(verifier.verifyAgainst(verifier.parseStructure(signJwt("RS256", "k1", nearMax, rsa2048.getPrivate())).orElseThrow(), activePolicy)).isEmpty();
+
+        // Extreme nbf (> Instant.MAX, Long.MIN_VALUE, and non-numeric nbf)
+        for (Object badNbf : List.of(40_000_000_000_000_000L, Long.MIN_VALUE, "not-a-timestamp")) {
+            Map<String, Object> badNbfClaims = baseClaims();
+            badNbfClaims.put("nbf", badNbf);
+            assertThat(verifier.verifyAgainst(verifier.parseStructure(signJwt("RS256", "k1", badNbfClaims, rsa2048.getPrivate())).orElseThrow(), activePolicy)).isEmpty();
+        }
+
+        // BigInteger outside long range (would truncate mod 2^64 via Number.longValue()) and floating-point exp
+        Map<String, Object> bigIntExp = baseClaims();
+        bigIntExp.put("exp", java.math.BigInteger.ONE.shiftLeft(64).add(java.math.BigInteger.valueOf(NOW.plusSeconds(600).getEpochSecond())));
+        assertThat(verifier.verifyAgainst(verifier.parseStructure(signJwt("RS256", "k1", bigIntExp, rsa2048.getPrivate())).orElseThrow(), activePolicy)).isEmpty();
+
+        Map<String, Object> floatExp = baseClaims();
+        floatExp.put("exp", 1e30d);
+        assertThat(verifier.verifyAgainst(verifier.parseStructure(signJwt("RS256", "k1", floatExp, rsa2048.getPrivate())).orElseThrow(), activePolicy)).isEmpty();
     }
 
     @Test
@@ -323,6 +382,24 @@ class OidcTrustAndVerifierBoundaryTest {
         String[] rsaParts = goodJwt.split("\\.");
         String badRsaSigJwt = rsaParts[0] + "." + rsaParts[1] + "." + B64.encodeToString(new byte[] { 9, 8, 7 });
         assertThat(verifier.verifyAgainst(verifier.parseStructure(badRsaSigJwt).orElseThrow(), activePolicy)).isEmpty();
+
+        // ES256 token verified against non-EC (RSA) public key -> false
+        OidcJwtVerifier rsaForEcVerifier = new OidcJwtVerifier(
+                (i, k, p) -> List.of(new OidcKeySource.VerificationKey("ec1", "ES256", rsa2048.getPublic())),
+                JSON, FIXED_CLOCK);
+        assertThat(rsaForEcVerifier.verifyAgainst(rsaForEcVerifier.parseStructure(validEcJwt).orElseThrow(), activePolicy))
+                .isEmpty();
+
+        // Valid canonical Base64URL encoding malformed JSON header/payload -> empty (no InfrastructureException leak)
+        String badJsonPart = B64.encodeToString("{not-json".getBytes(StandardCharsets.UTF_8));
+        assertThat(verifier.parseStructure(badJsonPart + "." + rsaParts[1] + "." + rsaParts[2])).isEmpty();
+        assertThat(verifier.parseStructure(rsaParts[0] + "." + badJsonPart + "." + rsaParts[2])).isEmpty();
+
+        // Out-of-bounds negative iat -> empty without DateTimeException
+        Map<String, Object> negIat = baseClaims();
+        negIat.put("iat", -40_000_000_000_000_000L);
+        assertThat(verifier.verifyAgainst(verifier.parseStructure(signJwt("RS256", "k1", negIat, rsa2048.getPrivate())).orElseThrow(), activePolicy))
+                .isEmpty();
     }
 
     @Test
@@ -362,8 +439,12 @@ class OidcTrustAndVerifierBoundaryTest {
 
         when(projects.existsById(ProjectId.of("DEMO"))).thenReturn(true);
 
-        // Issuer rejections (malformed URI, http, blank host, userinfo, query, fragment)
-        for (String badIssuer : List.of("https://[::bad", "http://idp.example", "https:///nohost",
+        // Issuer rejections (malformed URI preserves URISyntaxException cause; http/blank host/userinfo/query/fragment)
+        assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "CI", "https://[::bad",
+                "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR))
+                .isInstanceOf(ValidationException.class)
+                .hasCauseInstanceOf(java.net.URISyntaxException.class);
+        for (String badIssuer : List.of("http://idp.example", "https:///nohost",
                 "https://u@idp.example", "https://idp.example?q=1", "https://idp.example#f")) {
             assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "CI", badIssuer,
                     "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR))

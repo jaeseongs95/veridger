@@ -39,6 +39,7 @@ import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
+import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.LockOrder;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AdrId;
@@ -538,7 +539,8 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
     }
 
     private Optional<IssueId> mergedInto(HistoryEntry origin) {
-        if (origin.op() != HistoryOp.TRANSITION || !"MERGED".equals(origin.toState()) || origin.changes() == null) {
+        if (origin.op() != HistoryOp.TRANSITION || !Objects.equals(IssueStatus.MERGED.name(), origin.toState())
+                || origin.changes() == null) {
             return Optional.empty();
         }
         ChangeSet parsed = json.read(origin.changes(), ChangeSet.class);

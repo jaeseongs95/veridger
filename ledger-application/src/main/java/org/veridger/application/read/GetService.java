@@ -62,7 +62,8 @@ public class GetService {
         Map<String, Found> criteria = new LinkedHashMap<>();
         Map<String, Found> adrs = new LinkedHashMap<>();
         for (EntityLookupRepository.TypedFound tf : lookup.findAny(keys)) {
-            if (allowedProjects != null && !allowedProjects.contains(ProjectId.of(tf.row().projectId()))) {
+            if (allowedProjects != null
+                    && (tf.row().projectId() == null || !allowedProjects.contains(ProjectId.of(tf.row().projectId())))) {
                 continue;
             }
             switch (tf.entity()) {
@@ -78,33 +79,35 @@ public class GetService {
             }
         }
 
+        Set<String> allowedMergedTargets = allowedMergedTargets(issues, allowedProjects);
+
         List<Item> items = new ArrayList<>();
         List<String> missing = new ArrayList<>();
         for (String id : keys) {
             boolean found = false;
             Found issue = issues.get(id);
             if (issue != null) {
-                items.add(toItem(HistoryEntity.ISSUE, issue));
+                items.add(toItem(HistoryEntity.ISSUE, issue, allowedMergedTargets));
                 found = true;
             }
             Found spec = specs.get(id);
             if (spec != null) {
-                items.add(toItem(HistoryEntity.SPEC, spec));
+                items.add(toItem(HistoryEntity.SPEC, spec, null));
                 found = true;
             }
             Found task = tasks.get(id);
             if (task != null) {
-                items.add(toItem(HistoryEntity.TASK, task));
+                items.add(toItem(HistoryEntity.TASK, task, null));
                 found = true;
             }
             Found crit = criteria.get(id);
             if (crit != null) {
-                items.add(toItem(HistoryEntity.CRITERION, crit));
+                items.add(toItem(HistoryEntity.CRITERION, crit, null));
                 found = true;
             }
             Found adr = adrs.get(id);
             if (adr != null) {
-                items.add(toItem(HistoryEntity.ADR, adr));
+                items.add(toItem(HistoryEntity.ADR, adr, null));
                 found = true;
             }
             if (!found) {
@@ -114,7 +117,33 @@ public class GetService {
         return new Result(items, missing);
     }
 
-    private static Item toItem(HistoryEntity entity, Found row) {
-        return new Item(entity.token(), row.id(), row.projectId(), row.state(), row.version(), row.mergedInto());
+    private Set<String> allowedMergedTargets(Map<String, Found> issues, Set<ProjectId> allowedProjects) {
+        if (allowedProjects == null) {
+            return null;
+        }
+        Set<String> targetIds = new LinkedHashSet<>();
+        for (Found issue : issues.values()) {
+            if (issue.mergedInto() != null) {
+                targetIds.add(issue.mergedInto());
+            }
+        }
+        if (targetIds.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> permitted = new LinkedHashSet<>();
+        for (Found target : lookup.issues(targetIds)) {
+            if (target.projectId() != null && allowedProjects.contains(ProjectId.of(target.projectId()))) {
+                permitted.add(target.id());
+            }
+        }
+        return permitted;
+    }
+
+    private static Item toItem(HistoryEntity entity, Found row, Set<String> allowedMergedTargets) {
+        String mergedInto = row.mergedInto();
+        if (mergedInto != null && allowedMergedTargets != null && !allowedMergedTargets.contains(mergedInto)) {
+            mergedInto = null;
+        }
+        return new Item(entity.token(), row.id(), row.projectId(), row.state(), row.version(), mergedInto);
     }
 }

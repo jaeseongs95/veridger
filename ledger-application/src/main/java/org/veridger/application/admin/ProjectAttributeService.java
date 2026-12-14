@@ -135,10 +135,7 @@ public class ProjectAttributeService {
         plannedRulesEnforce(plan).ifPresent(
                 enforce -> rulesPolicy.requireConsistentAfterProjectLock(project.id(), enforce));
         write(plan);
-        if (plan.rows().containsKey(ProjectAttrDef.TEST_CI_GATE)
-                || plan.rows().containsKey(ProjectAttrDef.TEST_CASES)) {
-            testStandings.refreshAllForProject(project.id().value());
-        }
+        refreshStandingsIfAffected(plan);
         audit.record(actor, OwnerAction.PROJECT_EDITED, project.id().value(), String.join(", ", plan.details()));
         return true;
     }
@@ -203,6 +200,14 @@ public class ProjectAttributeService {
     public void write(ValuesPlan plan) {
         for (Map.Entry<String, List<ProjectAttrValue>> entry : plan.rows().entrySet()) {
             attrs.replace(plan.projectId(), entry.getKey(), entry.getValue(), AuthorId.OWNER, clock.instant());
+        }
+    }
+
+    /** Refreshes stored milestone test standings when {@code plan} alters {@code test_cases} or {@code test_ci_gate}. */
+    public void refreshStandingsIfAffected(ValuesPlan plan) {
+        if (plan != null && (plan.rows().containsKey(ProjectAttrDef.TEST_CI_GATE)
+                || plan.rows().containsKey(ProjectAttrDef.TEST_CASES))) {
+            testStandings.refreshAllForProject(plan.projectId());
         }
     }
 

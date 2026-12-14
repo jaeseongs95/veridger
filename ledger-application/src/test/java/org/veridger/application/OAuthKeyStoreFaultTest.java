@@ -304,7 +304,15 @@ class OAuthKeyStoreFaultTest {
             FaultFileSystem lookups = new FaultFileSystem(FileSystems.getDefault()).lookups(each.lookup());
             OAuthKeyStore store = new OAuthKeyStore();
             if (ACL_HOST) {
-                refused(() -> store.prepareOnDisk(lookups.wrap(keys)), each.code(), each.argument());
+                assertThatThrownBy(() -> store.prepareOnDisk(lookups.wrap(keys)))
+                        .isInstanceOfSatisfying(InfrastructureException.class, ex -> {
+                            assertThat(ex.code()).isEqualTo(each.code());
+                            assertThat(ex.args()).containsExactly(each.argument());
+                            assertThat(ex.getCause()).isNotNull();
+                            if (each.code() == InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE) {
+                                assertThat(ex.getCause()).isInstanceOf(UserPrincipalNotFoundException.class);
+                            }
+                        });
                 assertThat(lookups.calls()).as(each.directory()).hasSize(1).allMatch(call -> call.startsWith("LOOKUP "));
                 nothingSigns(store);
             } else {

@@ -208,6 +208,7 @@ public class ProjectService {
             attributes.plannedRulesEnforce(plan)
                     .ifPresent(enforce -> rulesPolicy.requireConsistentAfterProjectLock(id, enforce));
             attributes.write(plan);
+            attributes.refreshStandingsIfAffected(plan);
         }
         String detail = action == OwnerAction.PROJECT_RENAMED ? name
                 : fields && values ? "name=" + name + ", description=" + title + ", active=" + active + ", "

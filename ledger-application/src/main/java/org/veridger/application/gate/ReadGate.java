@@ -91,6 +91,14 @@ public class ReadGate {
         return openAnyRead(actor);
     }
 
+    /**
+     * All projects on which an already-verified {@code author} currently holds a live {@link Scope#READ} grant.
+     * Used after {@link #openProjectRead} to mask cross-project references without hiding projects the caller can read.
+     */
+    public Set<ProjectId> allowedProjectsOf(AuthorId author) {
+        return grants.liveReadProjectIds(author, clock.instant());
+    }
+
     private static TrustException notGranted(AuthorId author, String projectLabel) {
         return new TrustException(TrustCode.SESSION_NOT_GRANTED,
                 List.of(author.value(), Scope.READ.token(), projectLabel),

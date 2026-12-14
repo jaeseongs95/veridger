@@ -16,6 +16,7 @@ import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.ReviewService;
@@ -25,6 +26,7 @@ import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestResultsCommand.ResultInput;
 import org.veridger.application.write.TestSyncCommand;
 import org.veridger.application.write.TestSyncCommand.CaseInput;
+import org.veridger.application.write.TestSyncCommand.RenameInput;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.WriteResult.TestScopeResult;
@@ -38,6 +40,7 @@ import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ProjectAttrInput;
+import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestWaiverKind;
 import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.testing.TestOwners;
@@ -305,11 +308,21 @@ class TestScopeReviewTest {
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(refused).reason()).isEqualTo(ValidationReason.TEST_WAIVER_STALE);
         assertThat(review(s, Scenario.REVIEWER, "test_waiver", stale, 0, "REJECTED").to()).isEqualTo("REJECTED");
-        waivers.insert(new TestWaiverRepository.Waiver(UUID.randomUUID().toString(), s.projectId(), milestoneId, caseId,
-                first, TestWaiverKind.FAIL, "known failure", TestWaiverState.APPROVED, Scenario.AUTHOR,
+        String staleApproved = UUID.randomUUID().toString();
+        waivers.insert(new TestWaiverRepository.Waiver(staleApproved, s.projectId(), milestoneId, caseId,
+                first, TestWaiverKind.FAIL, "known failure", TestWaiverState.REQUESTED, Scenario.AUTHOR,
                 java.time.Instant.now(), null, null, null, 0));
-        pass(s, "a::one");
+        assertThat(waivers.decide(staleApproved, 0, TestWaiverState.APPROVED, Scenario.REVIEWER,
+                java.time.Instant.now(), "approved on earlier plan revision")).isTrue();
+        assertThat(s.count("SELECT count(*) FROM test_case_waiver WHERE id = ? AND state = 'APPROVED' AND plan_rev_id = ?",
+                staleApproved, first)).isEqualTo(1);
+        passAndFail(s, List.of("a::one"), List.of("a::two"));
         assertThat(view(s, "revision", null).tally().waived()).isZero();
+        // Exercise TestStandings.of Java evaluation path directly so an approved waiver on an earlier plan_rev_id
+        // never converts a failing case on the current head into WAIVED
+        TestStandings standings = s.bean(TestStandings.class);
+        assertThat(standings.of(s.projectId(), milestoneId).get(caseId)).isEqualTo(TestStanding.FAIL);
+        assertThat(standings.refreshSummary(s.projectId(), milestoneId).waived()).isZero();
 
         // the next revision ends that row too; asked again there, a waiver is approved and counts
         four.add(tc("a::five"));
@@ -361,5 +374,46 @@ class TestScopeReviewTest {
         assertThat(published.state()).isEqualTo("PUBLISHED");
         assertThat(published.headRevisionId()).isEqualTo(published.revisionId());
         assertThat(view(s, "revision", null).tally().members()).isEqualTo(8);
+    }
+
+    @Test
+    @DisplayName("Renaming an active failing case to a new key with disabled=true is HELD for review and keeps unmet count at 1")
+    void renamingActiveFailingCaseToDisabledIsHeld(Scenario s) {
+        enable(s);
+        // 10 cases so removing/disabling 1 case stays under the 10% removal limit (limit = 1) and must still be HELD via newlyOff
+        TestSyncResult first = sync(s, keys(10));
+        assertThat(first.state()).isEqualTo("PUBLISHED");
+        passAndFail(s, IntStream.rangeClosed(1, 9).mapToObj(i -> "suite::case" + i).toList(),
+                List.of("suite::case10"));
+        assertThat(view(s, "revision", null).tally().unmet()).isEqualTo(1);
+
+        // Attempt to silence the failing case by renaming it to a new key marked disabled=true
+        List<CaseInput> renamedDisabled = new ArrayList<>(keys(9));
+        renamedDisabled.add(new CaseInput("suite::silencedCase", "junit", null, null, null, true));
+        TestSyncResult held = s.bean(TestSyncService.class).sync(Scenario.AUTHOR, new TestSyncCommand(
+                UUID.randomUUID().toString(), s.projectId(), null, MILESTONE,
+                renamedDisabled,
+                List.of(new RenameInput("suite::case10", "suite::silencedCase")),
+                "commit rename-disable", Scenario.REASON));
+        assertThat(held.state()).isEqualTo("HELD");
+        assertThat(held.heldReason()).isEqualTo("turns off 1 case in the source");
+        assertThat(held.headRevisionId()).isEqualTo(first.revisionId());
+        assertThat(view(s, "revision", null).tally().unmet()).isEqualTo(1);
+
+        // Once a reviewer explicitly publishes the held revision, the disabled case leaves active members (9, not 10)
+        // and renaming an already-disabled case stays disabled without holding
+        review(s, Scenario.REVIEWER, "test_plan", held.revisionId(), headVersion(s), "PUBLISHED");
+        assertThat(view(s, "revision", null).tally().members()).isEqualTo(9);
+        passAndFail(s, IntStream.rangeClosed(1, 9).mapToObj(i -> "suite::case" + i).toList(), List.of());
+        assertThat(view(s, "revision", null).tally().unmet()).isZero();
+        List<CaseInput> renamedAgain = new ArrayList<>(keys(9));
+        renamedAgain.add(new CaseInput("suite::stillDisabled", "junit", null, null, null, true));
+        TestSyncResult stillDisabled = s.bean(TestSyncService.class).sync(Scenario.AUTHOR, new TestSyncCommand(
+                UUID.randomUUID().toString(), s.projectId(), null, MILESTONE,
+                renamedAgain,
+                List.of(new RenameInput("suite::silencedCase", "suite::stillDisabled")),
+                "commit rename-already-disabled", Scenario.REASON));
+        assertThat(stillDisabled.state()).isEqualTo("PUBLISHED");
+        assertThat(stillDisabled.heldReason()).isNull();
     }
 }

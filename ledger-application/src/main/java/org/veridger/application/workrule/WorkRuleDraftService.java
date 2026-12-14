@@ -52,6 +52,7 @@ import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Reason;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.workrule.RuleProposalDecision;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.domain.workrule.WorkRuleId;
 import org.veridger.domain.workrule.WorkRuleLevel;
@@ -266,8 +267,9 @@ public class WorkRuleDraftService {
         if (accept) {
             applyAcceptedProposalToDraft(set.setCode(), proposal.proposalId());
         }
+        RuleProposalDecision decision = accept ? RuleProposalDecision.ACCEPT : RuleProposalDecision.REJECT;
         audit.record(actor, OwnerAction.RULE_PROPOSAL_DECIDE, proposalId,
-                "decision=" + (accept ? "ACCEPT" : "REJECT") + ", set=" + proposal.setCode());
+                "decision=" + decision.token() + ", set=" + proposal.setCode());
         if (set.kind() == WorkRuleSetKind.PROJECT) {
             WriteContext ownerCtx = new WriteContext(new GateSession(AuthorId.OWNER, Channel.ADMIN),
                     Reason.of(reason), OperationKey.parse(UUID.randomUUID().toString()));

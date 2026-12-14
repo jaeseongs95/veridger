@@ -3,6 +3,7 @@
 package org.veridger.application.read;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
@@ -115,7 +116,8 @@ class DetailAndReadServicesBoundaryTest {
         when(issues.findByIdIn(List.of(i1))).thenReturn(List.of(mergedRow));
         when(issues.findByIdIn(List.of(i3Hidden, i4Ghost))).thenReturn(List.of(hiddenMergedIn));
         when(deliverables.findByTargetEntityAndTargetIdInOrderById(any(), any())).thenReturn(List.of());
-        when(links.tasksOfIssues(List.of(i1.value()))).thenReturn(Map.of(i1.value(), List.of("P1-T-1", "P2-T-2")));
+        when(links.tasksOfIssues(List.of(i1.value())))
+                .thenReturn(Map.of(i1.value(), List.of("P1-T-1", "P2-T-2", "NULLPROJ-T-3")));
         when(links.specsOfIssues(List.of(i1.value()))).thenReturn(Map.of(i1.value(), List.of()));
         when(links.criteriaOfIssues(List.of(i1.value()))).thenReturn(Map.of(i1.value(), List.of("P1-C-1", "P2-C-2")));
         when(links.relationsOfIssues(List.of(i1.value()))).thenReturn(Map.of(i1.value(), List.of(
@@ -128,7 +130,8 @@ class DetailAndReadServicesBoundaryTest {
                 new EntityLookupRepository.Found("P1-C-1", P1.value(), "UNKNOWN", 1L, null),
                 new EntityLookupRepository.Found("P2-C-2", P2.value(), "UNKNOWN", 1L, null)));
         when(entityLookup.taskSummaries(any())).thenReturn(List.of(
-                new EntityLookupRepository.TaskSummaryRow("P1-T-1", "PLANNED", null, null),
+                new EntityLookupRepository.TaskSummaryRow("P1-T-1", "PLANNED", null, P1.value()),
+                new EntityLookupRepository.TaskSummaryRow("NULLPROJ-T-3", "PLANNED", null, null),
                 new EntityLookupRepository.TaskSummaryRow("P2-T-2", "PLANNED", null, P2.value())));
         when(mergeChain.mergedIntoEach(List.of(i1))).thenReturn(Map.of(i1, Set.of(i3Hidden, i4Ghost)));
         when(cases.findByIssueIdInOrderById(any())).thenReturn(List.of());
@@ -253,11 +256,32 @@ class DetailAndReadServicesBoundaryTest {
                 Set.of(P1));
 
         assertThat(listed.rows()).hasSize(2);
-        // Verification row retains P1-I-1, GHOST-S-1 (found == null), NULLPROJ-T-1 (projectId == null), drops P2-I-9
+        // Verification row fails closed when allowedProjects != null: retains only P1-I-1, dropping GHOST-S-1, NULLPROJ-T-1, and P2-I-9
         assertThat(listed.rows().get(0).targets()).extracting(VerificationReadService.TargetView::id)
-                .containsExactly("P1-I-1", "GHOST-S-1", "NULLPROJ-T-1");
+                .containsExactly("P1-I-1");
         // Waiver row with disallowed P2 target yields empty targets list
         assertThat(listed.rows().get(1).targets()).isEmpty();
+
+        // Unrestricted (admin console, allowedProjects == null) keeps all targets including missing GHOST-S-1
+        VerificationReadService.ListPage unrestricted = service.list(
+                new VerificationReadService.Query(null, null, null, null, null, null, null, null, null, false));
+        assertThat(unrestricted.rows().get(0).targets()).extracting(VerificationReadService.TargetView::id)
+                .containsExactly("P1-I-1", "GHOST-S-1", "NULLPROJ-T-1", "P2-I-9");
+        assertThat(unrestricted.rows().get(0).targets().get(1).found()).isFalse();
+
+        // VerificationReadService damaged cursors preserve NumberFormatException cause and reject out-of-range timestamps
+        when(cursors.decode(eq("c-nfe"), any(), any()))
+                .thenReturn(Optional.of(new Cursors.Position("9999999999999999999V", "V-1")));
+        assertThatThrownBy(() -> service.list(
+                new VerificationReadService.Query(null, null, null, null, null, null, null, null, "c-nfe", false)))
+                .isInstanceOf(org.veridger.domain.error.ValidationException.class)
+                .hasCauseInstanceOf(NumberFormatException.class);
+
+        when(cursors.decode(eq("c-range"), any(), any()))
+                .thenReturn(Optional.of(new Cursors.Position("9223372036854775807V", "V-1")));
+        assertThatThrownBy(() -> service.list(
+                new VerificationReadService.Query(null, null, null, null, null, null, null, null, "c-range", false)))
+                .isInstanceOf(org.veridger.domain.error.ValidationException.class);
     }
 
     @Test

@@ -41,7 +41,9 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.workrule.RuleProposalDecision;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
+import org.veridger.domain.workrule.WorkRuleFormat;
 import org.veridger.domain.workrule.WorkRuleLevel;
 import org.veridger.domain.workrule.WorkRulePhase;
 import org.veridger.domain.workrule.WorkRuleProposalState;
@@ -248,7 +250,8 @@ public class WorkRuleScreens {
             String extraKey, Object extraValue) {
         ProjectView project = findProject(projectId);
         RuleSetView projectSet = read.findProjectSet(project.id());
-        RulesSnapshot snapshot = read.readRules(project.id(), null, null, true, null, "json", "en", null);
+        RulesSnapshot snapshot = read.readRules(project.id(), null, null, true, null, WorkRuleFormat.JSON.token(),
+                "en", null);
         String activeTab = normalizeTab(rawTab, PROJECT_TABS);
 
         List<LinkedSetView> linkedSets = read.linkedSetsOfProject(project.id());
@@ -509,14 +512,7 @@ public class WorkRuleScreens {
         if (raw == null || raw.isBlank()) {
             throw ValidationException.invalid("decision", ValidationReason.REQUIRED);
         }
-        String upper = raw.trim().toUpperCase(java.util.Locale.ROOT);
-        if ("ACCEPT".equals(upper)) {
-            return true;
-        }
-        if ("REJECT".equals(upper)) {
-            return false;
-        }
-        throw ValidationException.invalid("decision", ValidationReason.UNKNOWN_VALUE, List.of("ACCEPT", "REJECT"), raw);
+        return RuleProposalDecision.parse("decision", raw) == RuleProposalDecision.ACCEPT;
     }
 
     private static boolean hasText(String value) {

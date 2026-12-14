@@ -128,7 +128,7 @@ public class WriteGate {
         try {
             return callerResolver.verifyForWrite(actor, ToolCall.current(), operationKey);
         } catch (TrustException unproven) {
-            throw new TrustException(TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN, List.of());
+            throw new TrustException(TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN, List.of(), Map.of(), unproven);
         }
     }
 
