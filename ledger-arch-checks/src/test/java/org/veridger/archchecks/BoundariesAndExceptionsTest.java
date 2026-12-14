@@ -160,7 +160,7 @@ class BoundariesAndExceptionsTest {
     }
 
     @Test
-    @DisplayName("Repository-wide ARC-033: no operating system detection in any module main or test sources, and file system capabilities are probed in ledger-files only")
+    @DisplayName("Repository-wide ARC-033: no operating system detection in any module main or test sources or adapters, and file system capabilities are probed in ledger-files only")
     void repositoryWideOsNeutralityAndFileCapabilityBoundary() throws java.io.IOException {
         ArchitectureRules.noOperatingSystemDetection().check(ALL_MAIN);
         ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly().check(ALL_MAIN);
@@ -174,6 +174,34 @@ class BoundariesAndExceptionsTest {
                 Path mainJava = module.resolve("src").resolve("main").resolve("java");
                 Path testJava = module.resolve("src").resolve("test").resolve("java");
                 problems.addAll(SourceRules.operatingSystemDetection(mainJava, testJava));
+            }
+        }
+        Path adaptersDir = repoRoot.resolve("adapters");
+        assertThat(adaptersDir).isDirectory();
+        var adapterOsSniff = java.util.regex.Pattern.compile(
+                "\\b(?:os" + "\\.name|sys\\.platform|process\\.platform)\\b");
+        Set<String> skipped = Set.of(".git", "build", ".gradle", "__pycache__", "node_modules", ".pytest_cache");
+        try (var walk = Files.walk(adaptersDir)) {
+            for (Path file : walk.filter(Files::isRegularFile).sorted().toList()) {
+                boolean skip = false;
+                for (Path part : adaptersDir.relativize(file)) {
+                    if (skipped.contains(part.toString())) {
+                        skip = true;
+                        break;
+                    }
+                }
+                if (skip) {
+                    continue;
+                }
+                String name = file.getFileName().toString();
+                if (!name.endsWith(".js") && !name.endsWith(".py")) {
+                    continue;
+                }
+                var match = adapterOsSniff.matcher(Files.readString(file));
+                if (match.find()) {
+                    problems.add(repoRoot.relativize(file).toString().replace('\\', '/')
+                            + ": adapter OS sniffing '" + match.group() + "'");
+                }
             }
         }
         assertThat(problems).isEmpty();

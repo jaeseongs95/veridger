@@ -35,6 +35,7 @@ import org.veridger.cli.CliOutput;
 import org.veridger.cli.Command;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
+import org.veridger.cli.TemporaryFile;
 import org.veridger.cli.UsageException;
 import org.veridger.domain.rule.TestOutcome;
 import tools.jackson.databind.json.JsonMapper;
@@ -115,10 +116,10 @@ public class TestsConvertCommand implements Command {
             }
             JUnitXmlReader.read(opened.content(), merger::add);
         } catch (IngestFormatException refused) {
-            throw new FailureException(ErrorCode.TESTS_FILE_INVALID, file.toString(),
+            throw new FailureException(ErrorCode.TESTS_FILE_INVALID, refused, file.toString(),
                     messages.get("tests.problem." + refused.problem().name()), Long.toString(refused.line()));
         } catch (IOException unreadable) {
-            throw new FailureException(ErrorCode.TESTS_FILE_INVALID, file.toString(),
+            throw new FailureException(ErrorCode.TESTS_FILE_INVALID, unreadable, file.toString(),
                     messages.get("tests.problem." + IngestProblem.UNREADABLE.name()), "0");
         }
     }
@@ -129,7 +130,7 @@ public class TestsConvertCommand implements Command {
         try {
             target = Path.of(raw).toAbsolutePath().normalize();
         } catch (InvalidPathException invalid) {
-            throw new UsageException(ErrorCode.TESTS_OUT_INVALID, raw);
+            throw new UsageException(ErrorCode.TESTS_OUT_INVALID, invalid, raw);
         }
         if (target.getParent() == null || !Files.isDirectory(target.getParent())
                 || Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
@@ -141,8 +142,9 @@ public class TestsConvertCommand implements Command {
     /** Writes the lines to a temporary file next to the target and moves it into place, so a refusal leaves nothing behind. */
     static void write(Path target, List<? extends TestRecord> lines) {
         try {
-            Path temporary = Files.createTempFile(target.getParent(), ".veridger-tests-", ".part");
-            try {
+            try (TemporaryFile temp = new TemporaryFile(
+                    Files.createTempFile(target.getParent(), ".veridger-tests-", ".part"))) {
+                Path temporary = temp.path();
                 try (BufferedWriter out = Files.newBufferedWriter(temporary, StandardCharsets.UTF_8)) {
                     TestNdjsonWriter writer = new TestNdjsonWriter(out);
                     writer.write(new TestRecord.Header(TOOL, ProductVersion.current().text(), 1));
@@ -151,11 +153,11 @@ public class TestsConvertCommand implements Command {
                     }
                 }
                 Files.move(temporary, target);
-            } finally {
-                Files.deleteIfExists(temporary);
+                temp.moved();
             }
         } catch (IOException failed) {
-            throw new FailureException(ErrorCode.TESTS_OUT_FAILED, target.toString(), failed.getClass().getSimpleName());
+            throw new FailureException(ErrorCode.TESTS_OUT_FAILED, failed, target.toString(),
+                    failed.getClass().getSimpleName());
         }
     }
 

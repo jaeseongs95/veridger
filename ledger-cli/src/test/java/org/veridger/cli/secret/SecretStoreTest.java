@@ -328,10 +328,11 @@ class SecretStoreTest {
         assertThat(names(directory)).containsExactly("cloudflare-api-token");
     }
 
-    /** SYSTEM exists on every Windows file system and is not the current user; the lookup is by the file system. */
+    /** SYSTEM exists on every Windows file system and is not the current user; the lookup resolves its localized host name. */
     private static UserPrincipal system() {
         try {
-            return FileSystems.getDefault().getUserPrincipalLookupService().lookupPrincipalByName("SYSTEM");
+            String account = WellKnownAccounts.host().nameOf(WellKnownAccount.SYSTEM);
+            return FileSystems.getDefault().getUserPrincipalLookupService().lookupPrincipalByName(account);
         } catch (IOException absent) {
             Assumptions.abort("this machine has no account SYSTEM");
             throw new IllegalStateException(absent);

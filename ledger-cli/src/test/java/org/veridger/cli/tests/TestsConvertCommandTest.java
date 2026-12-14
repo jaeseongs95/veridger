@@ -3,26 +3,37 @@
 package org.veridger.cli.tests;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.PatternSyntaxException;
 import java.util.zip.GZIPOutputStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.context.support.StaticMessageSource;
+import org.veridger.application.tests.ingest.IngestFormatException;
 import org.veridger.application.tests.ingest.IngestProblem;
 import org.veridger.cli.CliException;
+import org.veridger.cli.CliMessages;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.ExitStatus;
+import org.veridger.cli.FailureException;
+import org.veridger.cli.UsageException;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.CliExtension.Outcome;
 import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.RecordingOutput;
+import org.veridger.application.tests.ingest.XmlCaseMerger;
 
 /**
  * {@code tests-convert} on the real wiring of the command line tool: JUnit XML of four reporters in, one file of the Veridger test
@@ -138,6 +149,7 @@ class TestsConvertCommandTest {
         assertThat(refused.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(refused.failure()).isInstanceOfSatisfying(CliException.class, e -> {
             assertThat(e.code()).isEqualTo(ErrorCode.TESTS_FILE_INVALID);
+            assertThat(e.getCause()).isInstanceOf(IngestFormatException.class);
             assertThat(e.arguments().get(1)).contains("document type");
             assertThat(String.join(" ", e.arguments())).doesNotContain(SECRET, "passwd");
         });
@@ -176,5 +188,44 @@ class TestsConvertCommandTest {
             }
             assertThat(texts.getProperty("tests.problem.NOT_XML")).isNotBlank();
         }
+    }
+
+    @Test
+    @DisplayName("TestsConvertCommand and TestFileSet preserve underlying causes when wrapping I/O, path, and glob errors")
+    void preservesExceptionCausesAcrossConvertAndFileSet() throws Exception {
+        StaticMessageSource source = new StaticMessageSource();
+        source.addMessage("tests.problem.UNREADABLE", Locale.ENGLISH, "unreadable");
+        CliMessages messages = new CliMessages(source);
+        Path missingInput = tmp.resolve("does-not-exist.xml");
+        assertThatThrownBy(() -> TestsConvertCommand.read(missingInput, new XmlCaseMerger(), messages))
+                .isInstanceOfSatisfying(FailureException.class, e -> {
+                    assertThat(e.code()).isEqualTo(ErrorCode.TESTS_FILE_INVALID);
+                    assertThat(e.getCause()).isInstanceOf(IOException.class);
+                });
+
+        assertThatThrownBy(() -> TestsConvertCommand.target("bad\0out.ndjson"))
+                .isInstanceOfSatisfying(UsageException.class, e -> {
+                    assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID);
+                    assertThat(e.getCause()).isInstanceOf(InvalidPathException.class);
+                });
+
+        Path missingDirTarget = tmp.resolve("no-such-dir").resolve("out.ndjson");
+        assertThatThrownBy(() -> TestsConvertCommand.write(missingDirTarget, List.of()))
+                .isInstanceOfSatisfying(FailureException.class, e -> {
+                    assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_FAILED);
+                    assertThat(e.getCause()).isInstanceOf(IOException.class);
+                });
+
+        assertThatThrownBy(() -> TestFileSet.expand(List.of(tmp.resolve("[unclosed").toString())))
+                .isInstanceOfSatisfying(UsageException.class, e -> {
+                    assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES);
+                    assertThat(e.getCause()).isInstanceOf(PatternSyntaxException.class);
+                });
+
+        assertThatThrownBy(() -> TestFileSet.expand(List.of("bad\0file.xml")))
+                .isInstanceOfSatisfying(UsageException.class, e -> {
+                    assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES);
+                    assertThat(e.getCause()).isInstanceOf(InvalidPathException.class);
+                });
     }
 }

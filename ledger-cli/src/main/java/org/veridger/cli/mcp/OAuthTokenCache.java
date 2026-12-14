@@ -29,6 +29,7 @@ import java.util.Optional;
 import java.util.function.UnaryOperator;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.veridger.cli.TemporaryFile;
 import org.veridger.cli.secret.ProcessUser;
 import org.veridger.files.AclAccess;
 import org.veridger.files.FileProtection;
@@ -321,10 +322,9 @@ public final class OAuthTokenCache {
         if (existing.isPresent()) {
             requirePrivateFile(target, protection, owner);
         }
-        Path temporary = java.nio.file.Files.createTempFile(directory, ".oauth-", ".tmp",
-                protection.fileAttributes());
-        boolean moved = false;
-        try {
+        try (TemporaryFile temp = new TemporaryFile(java.nio.file.Files.createTempFile(directory, ".oauth-", ".tmp",
+                protection.fileAttributes()))) {
+            Path temporary = temp.path();
             requireSettled(temporary, protection, "New OAuth cache file is not private");
             try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE,
                     LinkOption.NOFOLLOW_LINKS)) {
@@ -340,12 +340,8 @@ public final class OAuthTokenCache {
             } catch (AtomicMoveNotSupportedException unsupported) {
                 throw new IOException("Atomic OAuth cache writes are unavailable", unsupported);
             }
-            moved = true;
+            temp.moved();
             requirePrivateFile(target, protection, owner);
-        } finally {
-            if (!moved) {
-                java.nio.file.Files.deleteIfExists(temporary);
-            }
         }
     }
 

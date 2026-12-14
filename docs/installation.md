@@ -164,8 +164,8 @@ cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-
   downloads or installs Java, the JDBC driver or WinSW. It downloads the release files only when `--jars` is omitted, and then
   it runs nothing of them before the signature of `SHA256SUMS` and every SHA-256 digest have been verified (see Verifying a
   release). Running it again with newer jars is the upgrade: files and services are replaced, the schema and the grants are applied
-  again, and secrets, tokens and data are kept. A new major version upgrades only from the last release of the previous one (15.x from
-  14.2.2: run its `migrate` once first, also on a current schema), and `migrate` refuses an older database before it changes anything; see the
+  again, and secrets, tokens and data are kept. A new major version upgrades only from the last release of the previous one (16.x from
+  15.0.4: run its `migrate` once first, also on a current schema), and `migrate` refuses an older database before it changes anything; see the
   [upgrade path](compatibility.md#upgrade-path). A run that stopped half way is repaired the same way: run it again with the same
   options (the commands that store secrets do not need the database). The settings directory is `ledger.secrets.home` of the tool; the
   services read the same sources through `spring.config.import`.
@@ -303,7 +303,7 @@ The MCP server also serves the file transfers of the attachment commands, `GET /
 `POST /attachments/upload-chunk`, and of the test result files of `tests-upload`, `GET /tests/ingest-chunk` and `POST /tests/ingest-chunk`
 (a `multipart/form-data` chunk of at most about 272 KiB). Their credential is a short-lived signed ticket in the
 header `X-Veridger-Download` or `X-Veridger-Upload`, not the bearer token, so the proxy, tunnel or access gateway in front of the server
-has to pass exactly these three paths to the MCP server **without asking the client for a user sign-in** and with the headers unchanged,
+has to pass exactly these five paths to the MCP server **without asking the client for a user sign-in** and with the headers unchanged,
 while the other paths may stay behind whatever authentication the operator wants; with OAuth turned on, the paths of the next paragraph are
 exceptions too. The server refuses a request without a valid ticket with `403`.
 See [attachments](mcp.md).

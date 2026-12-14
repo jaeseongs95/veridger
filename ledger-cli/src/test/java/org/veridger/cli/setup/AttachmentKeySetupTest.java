@@ -15,6 +15,12 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.boot.env.YamlPropertySourceLoader;
+import org.springframework.core.env.PropertySource;
+import org.springframework.core.io.FileSystemResource;
 import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.files.FaultFileSystem;
 
@@ -36,7 +42,7 @@ class AttachmentKeySetupTest {
         Files.writeString(local, "ledger.admin.sign-in: token", UTF_8);
         AttachmentKeySetup.write(local, "key-fedcba9876543210");
         assertThat(Files.readString(local, UTF_8))
-                .startsWith("ledger.admin.sign-in: token\n# Added by setup:")
+                .startsWith("ledger.admin.sign-in: token\n---\n# Added by setup:")
                 .contains("ledger.attachments.active-key-id: 'key-fedcba9876543210'\n");
         assertThat(fileNames(etc)).containsExactly(AttachmentKeySetup.LOCAL_FILE);
 
@@ -110,12 +116,13 @@ class AttachmentKeySetupTest {
         Path etc = Files.createDirectory(temp.resolve("etc-format"));
         Path local = etc.resolve(AttachmentKeySetup.LOCAL_FILE);
 
-        // Existing YAML with comments and trailing newline must not gain an extra blank line
+        // Existing YAML with comments and trailing newline starts a new YAML document without an extra blank line
         String existingWithNewline = "# operator comment\nledger.admin.sign-in: passkey\n";
         Files.writeString(local, existingWithNewline, UTF_8);
         AttachmentKeySetup.write(local, "key-2222222222222222");
         assertThat(Files.readString(local, UTF_8)).isEqualTo(
                 existingWithNewline
+                        + "---\n"
                         + "# Added by setup: the key new uploads of the attachments are written with.\n"
                         + "ledger.attachments.active-key-id: 'key-2222222222222222'\n");
 
@@ -186,6 +193,37 @@ class AttachmentKeySetupTest {
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("ancestor");
         assertThat(nestedLocal).doesNotExist();
+    }
+
+    static Stream<Arguments> existingYamlForms() {
+        return Stream.of(
+                Arguments.of("null-key", "ledger.attachments.active-key-id:\n", null),
+                Arguments.of("blank-key", "ledger.attachments.active-key-id: '   '\n", null),
+                Arguments.of("flow-mapping", "{ledger.admin.sign-in: token}\n", "token"),
+                Arguments.of("doc-end-marker", "ledger.admin.sign-in: token\n...\n", "token"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("existingYamlForms")
+    @DisplayName("write appends a separate YAML document so YamlPropertySourceLoader parses null/blank keys, flow mappings, and document-end markers cleanly")
+    void writeAppendsValidYamlDocumentForTrickyExistingForms(String label, String existingYaml,
+            String expectedSignIn, @TempDir Path temp) throws IOException {
+        Path etc = Files.createDirectory(temp.resolve("etc-" + label));
+        Path local = etc.resolve(AttachmentKeySetup.LOCAL_FILE);
+        Files.writeString(local, existingYaml, UTF_8);
+
+        AttachmentKeySetup.write(local, "key-0123456789abcdef");
+
+        assertThat(Files.readString(local, UTF_8)).contains("\n---\n# Added by setup:");
+        List<PropertySource<?>> loaded = new YamlPropertySourceLoader()
+                .load("local", new FileSystemResource(local));
+        assertThat(loaded).isNotEmpty();
+        assertThat(loaded.getLast().getProperty(AttachmentKeySetup.SETTING))
+                .isEqualTo("key-0123456789abcdef");
+        if (expectedSignIn != null) {
+            assertThat(loaded.getFirst().getProperty("ledger.admin.sign-in")).isEqualTo(expectedSignIn);
+        }
+        assertThat(fileNames(etc)).containsExactly(AttachmentKeySetup.LOCAL_FILE);
     }
 
     private static List<String> fileNames(Path directory) throws IOException {

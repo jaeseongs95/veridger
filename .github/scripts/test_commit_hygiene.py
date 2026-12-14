@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr
 from pathlib import Path
+from unittest import mock
 
 import commit_hygiene
 
@@ -301,6 +302,53 @@ class CommitHygieneTest(unittest.TestCase):
                 self.assertIn("git failed", stderr.getvalue())
             finally:
                 os.chdir(old_cwd)
+
+    def test_git_range_uses_single_batch_git_log_for_multiline_and_empty_ranges(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            env = {
+                **os.environ,
+                "GIT_AUTHOR_NAME": "Test Author",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "Test Author",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+            }
+            subprocess.run(["git", "init"], cwd=repo, env=env, check=True, capture_output=True)
+            commit_messages = [
+                "chore: initial clean commit\n\nParagraph one.\n\nParagraph two.",
+                "fix(cli): clean multiline change\n\n- Keep exit codes stable\n- Preserve cause chain",
+                "fix(cli): body leak\n\nDetails mentioning I-0499 in a later paragraph.\n\nFooter line.",
+                "docs: clean docs update",
+                "refactor(arch): subject leak SEC-42\n\nExtra line mentioning D:\\work\\scratch.",
+            ]
+            shas: list[str] = []
+            for idx, message in enumerate(commit_messages, start=1):
+                (repo / "f.txt").write_text(f"{idx}\n", encoding="utf-8")
+                subprocess.run(["git", "add", "f.txt"], cwd=repo, env=env, check=True, capture_output=True)
+                subprocess.run(["git", "commit", "-m", message], cwd=repo, env=env, check=True, capture_output=True)
+                shas.append(
+                    subprocess.run(
+                        ["git", "rev-parse", "HEAD"], cwd=repo, env=env, check=True, capture_output=True, text=True
+                    ).stdout.strip()
+                )
+
+            with mock.patch.object(commit_hygiene, "_git_output", wraps=commit_hygiene._git_output) as spy:
+                violations = commit_hygiene.check_git_range("HEAD", cwd=repo, published_exceptions={})
+                self.assertEqual(1, spy.call_count)
+                self.assertEqual("log", spy.call_args[0][0][0])
+
+            self.assertEqual(
+                [
+                    (shas[4], ["SEC-42", "D:\\work"]),
+                    (shas[2], ["I-0499"]),
+                ],
+                [(sha, [f.token for f in findings]) for sha, findings in violations],
+            )
+
+            with mock.patch.object(commit_hygiene, "_git_output", wraps=commit_hygiene._git_output) as spy:
+                empty = commit_hygiene.check_git_range(f"{shas[-1]}..{shas[-1]}", cwd=repo, published_exceptions={})
+                self.assertEqual([], empty)
+                self.assertEqual(1, spy.call_count)
 
 
 if __name__ == "__main__":

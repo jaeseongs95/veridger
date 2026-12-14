@@ -64,7 +64,7 @@ class VeridgerJUnitDiscoveryTest {
                 "--root=" + Path.of("").toAbsolutePath(),
                 "--framework=junit5",
                 "--tool=veridger-gradle-discovery",
-                "--tool-version=15.3.0",
+                "--tool-version=16.0.0",
                 "--source-roots=src/test/java",
                 "--select-class=" + DiscoverableSuite.class.getName()
         });
@@ -75,7 +75,7 @@ class VeridgerJUnitDiscoveryTest {
         List<TestRecord> parsed = VeridgerTestExecutionListenerTest.parseWithVeridger(manifestOut);
         assertThat(parsed.getFirst()).isInstanceOfSatisfying(Header.class, h -> {
             assertThat(h.tool()).isEqualTo("veridger-gradle-discovery");
-            assertThat(h.toolVersion()).isEqualTo("15.3.0");
+            assertThat(h.toolVersion()).isEqualTo("16.0.0");
         });
 
         Map<String, CaseLine> byKey = parsed.stream()

@@ -180,9 +180,9 @@ class ManifestFormatTest {
     @Test
     @DisplayName("JSON formatting preserves canonical field order and escapes quotes, backslashes, and control characters")
     void jsonFormattingAndEscaping() {
-        String header = ManifestFormat.formatHeader("tool \"a\"\\b", "15.3.0");
+        String header = ManifestFormat.formatHeader("tool \"a\"\\b", "16.0.0");
         assertThat(header).isEqualTo(
-                "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"tool \\\"a\\\"\\\\b\",\"tool_version\":\"15.3.0\"}");
+                "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"tool \\\"a\\\"\\\\b\",\"tool_version\":\"16.0.0\"}");
 
         CaseEntry c = new CaseEntry("org.example.T.m()", "junit5", "m()", "src/test/java/T.java",
                 List.of("b", "a"), true);
@@ -252,5 +252,26 @@ class ManifestFormatTest {
                 linkDir.resolve("escaped.ndjson").toString(), List.of("{\"format_version\":1,\"kind\":\"header\"}")))
                 .isInstanceOf(IOException.class);
         assertThat(realTargetDir.resolve("escaped.ndjson")).doesNotExist();
+    }
+
+    @Test
+    @DisplayName("SafeFileWriter preserves the primary write/move failure and attaches temp cleanup IOException as suppressed")
+    void safeFileWriterPreservesPrimaryExceptionWhenCleanupFails() {
+        Path out = tmp.resolve("cleanup-failure/results.ndjson");
+        IOException primary = new IOException("primary atomic move failed");
+        IOException cleanup = new IOException("cleanup temp delete failed");
+        assertThatThrownBy(() -> SafeFileWriter.writeLinesAtomically(
+                out.toString(),
+                List.of("{\"format_version\":1,\"kind\":\"header\"}"),
+                (temp, target) -> {
+                    throw primary;
+                },
+                temp -> {
+                    Files.deleteIfExists(temp);
+                    throw cleanup;
+                }))
+                .isSameAs(primary)
+                .satisfies(thrown -> assertThat(thrown.getSuppressed()).containsExactly(cleanup));
+        assertThat(out).doesNotExist();
     }
 }

@@ -99,7 +99,7 @@ public class TestUploadClient {
                     at = next;
                 }
             } catch (IOException unreadable) {
-                throw new UsageException(ErrorCode.TESTS_UPLOAD_MISMATCH, file.toString());
+                throw new UsageException(ErrorCode.TESTS_UPLOAD_MISMATCH, unreadable, file.toString());
             }
             if (!Objects.equals(local, PreparedFile.measure(file))) {
                 throw new UsageException(ErrorCode.TESTS_UPLOAD_MISMATCH, file.toString());

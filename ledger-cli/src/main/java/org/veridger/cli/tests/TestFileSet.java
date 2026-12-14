@@ -77,7 +77,7 @@ public final class TestFileSet {
         try {
             matcher = FileSystems.getDefault().getPathMatcher("glob:" + pattern);
         } catch (IllegalArgumentException invalid) {
-            throw new UsageException(ErrorCode.TESTS_NO_FILES, operand);
+            throw new UsageException(ErrorCode.TESTS_NO_FILES, invalid, operand);
         }
         int depth = pattern.contains("**") ? Integer.MAX_VALUE : parts.length - fixed;
         List<Path> found = new ArrayList<>();
@@ -85,7 +85,7 @@ public final class TestFileSet {
             walk.filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS))
                     .filter(p -> matcher.matches(root.relativize(p))).limit(MAX_FILES + 1L).forEach(found::add);
         } catch (IOException | UncheckedIOException unreadable) {
-            throw new UsageException(ErrorCode.TESTS_NO_FILES, operand);
+            throw new UsageException(ErrorCode.TESTS_NO_FILES, unreadable, operand);
         }
         return found;
     }
@@ -94,7 +94,7 @@ public final class TestFileSet {
         try {
             return Path.of(raw);
         } catch (InvalidPathException invalid) {
-            throw new UsageException(ErrorCode.TESTS_NO_FILES, raw);
+            throw new UsageException(ErrorCode.TESTS_NO_FILES, invalid, raw);
         }
     }
 }

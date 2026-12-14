@@ -22,6 +22,7 @@ import org.veridger.cli.CliOptions;
 import org.veridger.cli.CliOutput;
 import org.veridger.cli.Command;
 import org.veridger.cli.ErrorCode;
+import org.veridger.cli.TemporaryFile;
 import org.veridger.cli.UsageException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
@@ -109,19 +110,19 @@ public class AttachmentsDownloadCommand implements Command {
 
     private void save(DownloadPlan plan, Path target, URI base) {
         try {
-            Path temporary = Files.createTempFile(target.getParent(), ".veridger-download-", ".part");
-            try {
+            try (TemporaryFile temp = new TemporaryFile(
+                    Files.createTempFile(target.getParent(), ".veridger-download-", ".part"))) {
+                Path temporary = temp.path();
                 receive(plan, base, target, temporary);
                 var actual = PreparedFile.measure(temporary);
                 if (plan.size() != actual.size() || !Objects.equals(plan.sha256(), actual.sha256())) {
                     throw invalid(target, "downloaded size or SHA-256 does not match");
                 }
                 Files.move(temporary, target);
-            } finally {
-                Files.deleteIfExists(temporary);
+                temp.moved();
             }
         } catch (IOException failure) {
-            throw invalid(target, "could not store or complete the download");
+            throw invalid(target, "could not store or complete the download", failure);
         }
     }
 
@@ -155,6 +156,10 @@ public class AttachmentsDownloadCommand implements Command {
 
     private static UsageException invalid(Path path, String reason) {
         return new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, path.toString(), reason);
+    }
+
+    private static UsageException invalid(Path path, String reason, Throwable cause) {
+        return new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, cause, path.toString(), reason);
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

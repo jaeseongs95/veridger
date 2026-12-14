@@ -59,13 +59,53 @@ try {
     const realDir = path.join(tmpRoot, 'real-dir');
     fs.mkdirSync(realDir, { recursive: true });
     const linkDir = path.join(tmpRoot, 'junction-dir');
-    fs.symlinkSync(realDir, linkDir, process.platform === 'win32' ? 'junction' : 'dir');
+    try {
+      fs.symlinkSync(realDir, linkDir, 'dir');
+    } catch (err) {
+      if (!err || (err.code !== 'EPERM' && err.code !== 'EACCES' && err.code !== 'ENOTSUP')) {
+        throw err;
+      }
+      fs.symlinkSync(realDir, linkDir, 'junction');
+    }
     assert.throws(() => {
       manifest.writeNdjsonAtomically(path.join(linkDir, 'escape.ndjson'), [
-        manifest.formatHeaderLine('test', '15.3.0')
+        manifest.formatHeaderLine('test', '16.0.0')
       ]);
     });
     assert.strictEqual(fs.existsSync(path.join(realDir, 'escape.ndjson')), false);
+  });
+
+  test('safe atomic writer preserves primary error when cleanup unlinkSync fails in finally', () => {
+    const outPath = path.join(tmpRoot, 'cleanup-mask', 'results.ndjson');
+    const origRename = fs.renameSync;
+    const origUnlink = fs.unlinkSync;
+    const leftoverTemps = [];
+    const primaryErr = new Error('primary-rename-failure');
+    const cleanupErr = Object.assign(new Error('cleanup-ebusy'), { code: 'EBUSY' });
+    fs.renameSync = () => {
+      throw primaryErr;
+    };
+    fs.unlinkSync = (p) => {
+      leftoverTemps.push(p);
+      throw cleanupErr;
+    };
+    try {
+      assert.throws(
+        () => manifest.writeNdjsonAtomically(outPath, [manifest.formatHeaderLine('test')]),
+        (thrown) => thrown === primaryErr
+      );
+      assert.strictEqual(leftoverTemps.length, 1);
+    } finally {
+      fs.renameSync = origRename;
+      fs.unlinkSync = origUnlink;
+      for (const tempFile of leftoverTemps) {
+        try {
+          fs.unlinkSync(tempFile);
+        } catch (_ignored) {
+          // temp file already absent
+        }
+      }
+    }
   });
 
   test('Jest reporter writes manifest and results with flaky retries, disabled tests, and masked ledger IDs', () => {
@@ -157,6 +197,7 @@ try {
     assert.strictEqual(mLines[0].format_version, 1);
     assert.strictEqual(mLines[0].kind, 'header');
     assert.strictEqual(mLines[0].tool, 'veridger-jest-reporter');
+    assert.strictEqual(mLines[0].tool_version, manifest.DEFAULT_TOOL_VERSION);
     const mByKey = new Map(mLines.slice(1).map((r) => [r.key, r]));
     assert.strictEqual(mByKey.get('Cart adds item').name, 'adds item ([id])');
     assert.strictEqual(mByKey.get('Cart adds item').path, 'src/cart.test.ts');
