@@ -93,6 +93,17 @@ class WindowsIsolatedProcessEdgeTest {
     }
 
     @Test
+    @DisplayName("Spawn reports IOException when kernel32 native boundary is unavailable on this host")
+    void spawnReportsIoExceptionWhenKernel32Unavailable(@TempDir Path work) {
+        Assumptions.assumeFalse(WindowsIsolatedProcess.isSupported(), "requires a host without kernel32");
+        Path logFile = work.resolve("resident.log");
+
+        assertThatThrownBy(() -> WindowsIsolatedProcess.spawn(List.of("cmd.exe"), work, logFile))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("kernel32");
+    }
+
+    @Test
     @DisplayName("Fake kernel CreateFileW failures cover null, zero, and negative-one invalid handle boundaries and release opened NUL handle")
     void fakeKernelCreateFileFailuresAndInvalidHandleBoundaries(@TempDir Path work) {
         Path logFile = work.resolve("resident.log");

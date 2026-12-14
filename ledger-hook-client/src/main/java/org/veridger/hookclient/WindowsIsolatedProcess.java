@@ -130,10 +130,10 @@ final class WindowsIsolatedProcess {
         Objects.requireNonNull(command, "command");
         Objects.requireNonNull(workingDirectory, "workingDirectory");
         Objects.requireNonNull(logFile, "logFile");
+        String commandLine = formatCommandLine(command);
         if (Functions.KERNEL32 == null) {
             throw new IOException("kernel32 native boundary is not available on this host");
         }
-        String commandLine = formatCommandLine(command);
         return spawnFormatted(Functions.KERNEL32, commandLine, workingDirectory, logFile);
     }
 
