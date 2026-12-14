@@ -9,6 +9,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -21,21 +22,28 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testing.CodingScan;
 
 /**
- * Cross-module SQL and transaction rules (ARC-SQL): append-only tables are never mutated with UPDATE or DELETE in
- * repository SQL, schemas contain no multi-tenant/multi-user columns, and history writes remain guarded.
+ * Cross-module SQL and transaction rules (ARC-SQL): append-only tables derived from {@code dml-grants.sql} are never
+ * mutated with UPDATE or DELETE in repository SQL, schemas contain no multi-tenant/multi-user columns, and every
+ * production module declared in {@code settings.gradle.kts} passes shared {@link CodingScan} checks.
  */
 class SqlRulesTest {
 
-    private static final List<String> APPEND_ONLY_TABLES = List.of(
-            "history", "owner_audit", "attachment", "attachment_file", "attachment_storage",
-            "test_plan_rev", "test_plan_decision", "test_plan_member", "test_plan_diff", "test_case_alias",
-            "test_run_shard", "test_result",
-            "work_rule_ver", "work_rule_ver_phase", "work_rule_rev", "work_rule_rev_item",
-            "project_rules_rev", "project_rules_rev_set", "work_rule_ack", "work_rule_waiver");
+    private static final String DML_GRANTS_PATH = "ledger-database/src/main/resources/db-templates/dml-grants.sql";
+    private static final String SCHEMA_HISTORY_REPO =
+            "ledger-database/src/main/java/org/veridger/database/repository/SchemaHistoryRepository.java";
+    private static final Pattern GRANT_STATEMENT = Pattern.compile(
+            "(?im)^\\s*GRANT\\s+([^;]+?)\\s+ON\\s+([a-z_][a-z0-9_]*)\\s+TO\\b");
+    private static final Pattern MUTATING_PRIVILEGE = Pattern.compile("(?i)\\b(?:UPDATE|DELETE)\\b");
     private static final Pattern MUTATING_VERB = Pattern.compile(
-            "(?is)\\b(?:update\\s+(?:only\\s+)?|delete\\s+from\\s+)([a-z_][a-z0-9_]*)\\b");
+            "(?is)\\b(update\\s+(?:only\\s+)?|delete\\s+from\\s+)([a-z_][a-z0-9_]*)\\b");
+    private static final Pattern COMMENTS = Pattern.compile("/\\*[\\s\\S]*?\\*/|//[^\\n]*");
+    private static final Pattern INCLUDE_CALL = Pattern.compile("\\binclude\\s*\\(([^)]*)\\)");
+    private static final Pattern QUOTED_MODULE = Pattern.compile("\"([^\"]+)\"");
     private static final List<String> MULTI_TENANT_TOKENS = List.of(
             "tenant_id", "organization_id", "org_id", "workspace_id", "multi_user");
+
+    record Mutation(String verb, String table) {
+    }
 
     private static List<Path> filesUnder(Path dir, String extension) {
         if (!Files.isDirectory(dir)) {
@@ -48,22 +56,72 @@ class SqlRulesTest {
         }
     }
 
-    static List<String> findAppendOnlyMutations(String source) {
-        List<String> mutated = new ArrayList<>();
+    static Set<String> parseAppendOnlyTables(String dmlGrantsSql) {
+        Set<String> tables = new LinkedHashSet<>();
+        Matcher matcher = GRANT_STATEMENT.matcher(dmlGrantsSql);
+        while (matcher.find()) {
+            String privileges = matcher.group(1);
+            if (!MUTATING_PRIVILEGE.matcher(privileges).find()) {
+                tables.add(matcher.group(2).toLowerCase(Locale.ROOT));
+            }
+        }
+        return Set.copyOf(tables);
+    }
+
+    static List<String> parseIncludedModules(String settingsGradleKts) {
+        String uncommented = COMMENTS.matcher(settingsGradleKts).replaceAll(" ");
+        Set<String> modules = new LinkedHashSet<>();
+        Matcher include = INCLUDE_CALL.matcher(uncommented);
+        while (include.find()) {
+            Matcher quoted = QUOTED_MODULE.matcher(include.group(1));
+            while (quoted.find()) {
+                String raw = quoted.group(1).strip();
+                if (raw.startsWith(":")) {
+                    raw = raw.substring(1);
+                }
+                if (!raw.isEmpty()) {
+                    modules.add(raw);
+                }
+            }
+        }
+        return List.copyOf(modules);
+    }
+
+    static List<Mutation> findAppendOnlyMutations(String source, Set<String> appendOnlyTables) {
+        List<Mutation> mutated = new ArrayList<>();
         Matcher matcher = MUTATING_VERB.matcher(source);
         while (matcher.find()) {
-            String table = matcher.group(1).toLowerCase(Locale.ROOT);
-            if (APPEND_ONLY_TABLES.contains(table)) {
-                mutated.add(table);
+            String verb = matcher.group(1).stripLeading().toUpperCase(Locale.ROOT).startsWith("UPDATE")
+                    ? "UPDATE" : "DELETE";
+            String table = matcher.group(2).toLowerCase(Locale.ROOT);
+            if (appendOnlyTables.contains(table)) {
+                mutated.add(new Mutation(verb, table));
             }
         }
         return mutated;
     }
 
+    /**
+     * Only {@code SchemaHistoryRepository.succeed} legitimately runs {@code UPDATE schema_history} under the DDL owner
+     * account to mark an attempted migration row from {@code FAILED} to {@code SUCCEEDED}. Every other mutation,
+     * including {@code DELETE FROM schema_history} or any DML table mutation, is forbidden.
+     */
+    static boolean isAllowedOwnerDdlBookkeeping(String relativePath, Mutation mutation) {
+        return SCHEMA_HISTORY_REPO.equals(relativePath)
+                && "UPDATE".equals(mutation.verb())
+                && "schema_history".equals(mutation.table());
+    }
+
     @Test
-    @DisplayName("Repository and migration code never issues UPDATE or DELETE on append-only tables")
+    @DisplayName("Repository and migration code never issues UPDATE or DELETE on append-only tables derived from dml-grants.sql")
     void appendOnlyTablesHaveNoUpdateOrDeleteInMainJava() throws IOException {
         Path root = BuildScriptRulesTest.repoRoot();
+        Set<String> appendOnlyTables = parseAppendOnlyTables(Files.readString(root.resolve(DML_GRANTS_PATH)));
+        assertThat(appendOnlyTables)
+                .as("append-only tables derived from dml-grants.sql")
+                .contains("test_completion_waiver", "history", "owner_audit", "schema_history")
+                .hasSizeGreaterThanOrEqualTo(35);
+
         List<Path> databaseJava = filesUnder(root.resolve("ledger-database/src/main/java"), ".java");
         List<Path> migrateJava = filesUnder(root.resolve("ledger-migrate-1x/src/main/java"), ".java");
         assertThat(databaseJava).isNotEmpty();
@@ -73,8 +131,11 @@ class SqlRulesTest {
         repoJava.addAll(migrateJava);
         List<String> problems = new ArrayList<>();
         for (Path file : repoJava) {
-            for (String table : findAppendOnlyMutations(Files.readString(file))) {
-                problems.add(root.relativize(file) + ": mutates append-only table '" + table + "'");
+            String relative = root.relativize(file).toString().replace('\\', '/');
+            for (Mutation mutation : findAppendOnlyMutations(Files.readString(file), appendOnlyTables)) {
+                if (!isAllowedOwnerDdlBookkeeping(relative, mutation)) {
+                    problems.add(relative + ": " + mutation.verb() + " on append-only table '" + mutation.table() + "'");
+                }
             }
         }
         assertThat(problems).isEmpty();
@@ -99,18 +160,17 @@ class SqlRulesTest {
     }
 
     @Test
-    @DisplayName("Production source across all modules passes shared CodingScan string and catch rules")
-    void productionSourcesPassCodingScan() {
+    @DisplayName("Production source across all included modules in settings.gradle.kts passes shared CodingScan string and catch rules")
+    void productionSourcesPassCodingScan() throws IOException {
         Path root = BuildScriptRulesTest.repoRoot();
-        List<Path> mainDirs = List.of(
-                "ledger-domain", "ledger-attestation", "ledger-files", "ledger-database",
-                "ledger-application", "ledger-mcp-server", "ledger-admin-web", "ledger-cli",
-                "ledger-seed", "ledger-hook-client", "ledger-client-hook", "ledger-migrate-1x")
-                .stream()
+        List<String> included = parseIncludedModules(Files.readString(root.resolve("settings.gradle.kts")));
+        List<Path> mainDirs = included.stream()
                 .map(name -> root.resolve(name).resolve("src/main/java"))
                 .filter(Files::isDirectory)
                 .toList();
-        assertThat(mainDirs).hasSize(12);
+        assertThat(mainDirs)
+                .contains(root.resolve("ledger-test-adapter/src/main/java"))
+                .hasSizeGreaterThanOrEqualTo(13);
         List<String> catchProblems = CodingScan.catchProblems(
                 Set.of("McpCheckCommand.java", "ToolResults.java"),
                 "driver",
@@ -123,12 +183,34 @@ class SqlRulesTest {
     }
 
     @Test
-    @DisplayName("Negative control: append-only SQL scan catches owner_audit mutations and CodingScan flags variable.equals without false-positiving on Objects.equals")
+    @DisplayName("Negative control: append-only SQL scan catches test_completion_waiver and owner_audit mutations and CodingScan flags variable.equals without false-positiving on Objects.equals")
     void negativeControlsCatchAppendOnlyMutationsAndStringIssues(@TempDir Path dir) throws IOException {
-        assertThat(findAppendOnlyMutations("UPDATE owner_audit SET actor = 'x'")).containsExactly("owner_audit");
-        assertThat(findAppendOnlyMutations("DELETE FROM owner_audit WHERE id = 1")).containsExactly("owner_audit");
-        assertThat(findAppendOnlyMutations("UPDATE ONLY history SET note = 'x'")).containsExactly("history");
-        assertThat(findAppendOnlyMutations("UPDATE common_code SET state = 'ACTIVE'")).isEmpty();
+        Path root = BuildScriptRulesTest.repoRoot();
+        Set<String> appendOnly = parseAppendOnlyTables(Files.readString(root.resolve(DML_GRANTS_PATH)));
+        assertThat(appendOnly).contains("test_completion_waiver", "owner_audit", "history", "schema_history")
+                .doesNotContain("common_code", "task", "issue");
+
+        assertThat(findAppendOnlyMutations("UPDATE test_completion_waiver SET reason = 'x' WHERE history_id = 1", appendOnly))
+                .containsExactly(new Mutation("UPDATE", "test_completion_waiver"));
+        assertThat(findAppendOnlyMutations("DELETE FROM test_completion_waiver WHERE history_id = 1", appendOnly))
+                .containsExactly(new Mutation("DELETE", "test_completion_waiver"));
+        assertThat(findAppendOnlyMutations("UPDATE owner_audit SET actor = 'x'", appendOnly))
+                .containsExactly(new Mutation("UPDATE", "owner_audit"));
+        assertThat(findAppendOnlyMutations("DELETE FROM owner_audit WHERE id = 1", appendOnly))
+                .containsExactly(new Mutation("DELETE", "owner_audit"));
+        assertThat(findAppendOnlyMutations("UPDATE ONLY history SET note = 'x'", appendOnly))
+                .containsExactly(new Mutation("UPDATE", "history"));
+        assertThat(findAppendOnlyMutations("DELETE FROM schema_history WHERE version = 1", appendOnly))
+                .containsExactly(new Mutation("DELETE", "schema_history"));
+        assertThat(findAppendOnlyMutations("UPDATE common_code SET state = 'ACTIVE'", appendOnly)).isEmpty();
+
+        assertThat(isAllowedOwnerDdlBookkeeping(SCHEMA_HISTORY_REPO, new Mutation("UPDATE", "schema_history"))).isTrue();
+        assertThat(isAllowedOwnerDdlBookkeeping(SCHEMA_HISTORY_REPO, new Mutation("DELETE", "schema_history"))).isFalse();
+        assertThat(isAllowedOwnerDdlBookkeeping(SCHEMA_HISTORY_REPO, new Mutation("UPDATE", "test_completion_waiver")))
+                .isFalse();
+        assertThat(isAllowedOwnerDdlBookkeeping(
+                "ledger-database/src/main/java/org/veridger/database/LedgerDatabaseConfiguration.java",
+                new Mutation("UPDATE", "schema_history"))).isFalse();
 
         Files.writeString(dir.resolve("Good.java"), """
                 import java.util.Objects;
