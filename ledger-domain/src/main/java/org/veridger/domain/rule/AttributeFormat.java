@@ -53,14 +53,14 @@ public enum AttributeFormat implements Token {
                 try {
                     yield Long.toString(Long.parseLong(value.strip()));
                 } catch (NumberFormatException e) {
-                    throw ValidationException.invalid(field, ValidationReason.NOT_AN_INTEGER);
+                    throw ValidationException.invalid(field, ValidationReason.NOT_AN_INTEGER, e);
                 }
             }
             case DATE -> {
                 try {
                     yield java.time.LocalDate.parse(value.strip()).toString();
                 } catch (java.time.format.DateTimeParseException e) {
-                    throw ValidationException.invalid(field, ValidationReason.NOT_A_DATE);
+                    throw ValidationException.invalid(field, ValidationReason.NOT_A_DATE, e);
                 }
             }
             case TEXT, CODE -> value;

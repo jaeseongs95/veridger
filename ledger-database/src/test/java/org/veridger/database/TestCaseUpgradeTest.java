@@ -62,8 +62,16 @@ class TestCaseUpgradeTest {
             Map.entry("test_case_state", List.of("INSERT", "SELECT", "UPDATE")),
             Map.entry("test_ms_summary", List.of("INSERT", "SELECT", "UPDATE")),
             Map.entry("test_case_waiver", List.of("INSERT", "SELECT", "UPDATE")),
+            Map.entry("test_completion_waiver", List.of("INSERT", "SELECT")),
             Map.entry("test_ingest", List.of("INSERT", "SELECT", "UPDATE")),
-            Map.entry("test_ingest_file", List.of("DELETE", "INSERT", "SELECT")));
+            Map.entry("test_ingest_file", List.of("DELETE", "INSERT", "SELECT")),
+            Map.entry("test_ci_token", List.of("INSERT", "SELECT", "UPDATE")),
+            Map.entry("test_oidc_trust", List.of("INSERT", "SELECT", "UPDATE")),
+            Map.entry("test_oidc_jti", List.of("DELETE", "INSERT", "SELECT")),
+            Map.entry("test_ci_exchange", List.of("DELETE", "INSERT", "SELECT", "UPDATE")),
+            Map.entry("oauth_setting", List.of("SELECT", "UPDATE")),
+            Map.entry("oauth_key_request", List.of("INSERT", "SELECT", "UPDATE")),
+            Map.entry("oauth_pending_consent", List.of("DELETE", "INSERT", "SELECT", "UPDATE")));
 
     @TempDir
     Path temp;
@@ -155,6 +163,10 @@ class TestCaseUpgradeTest {
             assertThat(rows(jdbc, "SELECT next_tc_no, next_tp_no, next_tr_no FROM project ORDER BY id"))
                     .containsOnly("next_tc_no=0,next_tp_no=0,next_tr_no=0,");
             for (String table : RIGHTS.keySet()) {
+                if (table.equals("test_completion_waiver") || table.startsWith("test_ci_")
+                        || table.startsWith("test_oidc_") || table.startsWith("oauth_")) {
+                    continue;
+                }
                 assertThat(jdbc.sql("SELECT COUNT(*) FROM " + table).query(Long.class).single()).as(table).isZero();
             }
 

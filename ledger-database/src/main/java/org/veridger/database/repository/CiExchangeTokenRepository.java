@@ -86,9 +86,9 @@ public class CiExchangeTokenRepository {
                 .query(String.class)
                 .list();
         int deleted = 0;
-        for (String id : ids) {
-            deleted += jdbc.sql("DELETE FROM test_ci_exchange WHERE id = :id")
-                    .param("id", id)
+        for (List<String> chunk : InLists.chunks(ids)) {
+            deleted += jdbc.sql("DELETE FROM test_ci_exchange WHERE id IN (:ids)")
+                    .param("ids", chunk)
                     .update();
         }
         return deleted;

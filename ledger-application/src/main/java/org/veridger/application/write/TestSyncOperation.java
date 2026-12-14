@@ -44,6 +44,7 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.domain.rule.TestIngestState;
+import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestPlanChange;
 import org.veridger.domain.rule.TestPlanState;
 import org.veridger.domain.rule.TestStanding;
@@ -300,7 +301,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                 ManifestCase m = unseen.get(i);
                 added.add(new TestPlanRepository.Case(TestCaseId.of(row.code(), first + i).value(), project.value(),
                         first + i, m.key().value(), m.key().hash(), m.framework(), m.name(), m.path(), m.tags(), revId,
-                        "ACTIVE", ctx.author().value(), now));
+                        TestCaseState.ACTIVE, ctx.author().value(), now));
             }
             plans.insertCases(added);
             added.forEach(k -> catalog.put(k.keyHash(), k));

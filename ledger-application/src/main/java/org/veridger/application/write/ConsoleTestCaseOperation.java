@@ -26,6 +26,7 @@ import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
+import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestPlanChange;
 import org.veridger.domain.rule.TestPlanState;
 import org.veridger.domain.value.AuthorId;
@@ -119,7 +120,7 @@ public class ConsoleTestCaseOperation {
             String caseId = TestCaseId.of(row.code(), caseNo).value();
 
             TestPlanRepository.Case created = new TestPlanRepository.Case(caseId, project.value(), caseNo, key.value(),
-                    key.hash(), framework, displayName, sourcePath, tags, revId, "ACTIVE", actor, now);
+                    key.hash(), framework, displayName, sourcePath, tags, revId, TestCaseState.ACTIVE, actor, now);
             plans.insertCases(List.of(created));
 
             Map<String, TestPlanRepository.Member> members = new LinkedHashMap<>(
@@ -157,7 +158,7 @@ public class ConsoleTestCaseOperation {
         long caseNo = ids.nextTestCaseNos(row.code(), 1);
         String caseId = TestCaseId.of(row.code(), caseNo).value();
         TestPlanRepository.Case created = new TestPlanRepository.Case(caseId, project.value(), caseNo, key.value(),
-                key.hash(), framework, displayName, sourcePath, tags, MANUAL_FIRST_REV, "ACTIVE", actor, now);
+                key.hash(), framework, displayName, sourcePath, tags, MANUAL_FIRST_REV, TestCaseState.ACTIVE, actor, now);
         plans.insertCases(List.of(created));
         ChangeSet caseChanges = caseChanges(key.value(), framework, displayName, sourcePath, tags, MANUAL_FIRST_REV);
         history.append(ctx, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, caseId, HistoryOp.CREATE, caseChanges)

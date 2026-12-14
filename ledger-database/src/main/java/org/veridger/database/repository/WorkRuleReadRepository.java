@@ -182,6 +182,23 @@ public class WorkRuleReadRepository {
                 .query((rs, n) -> setRevRow(rs)).optional();
     }
 
+    /** Latest published revision per set code for the given set codes, fetched in bounded {@code IN} chunks. */
+    public Map<String, SetRevRow> latestSetRevs(Collection<String> setCodes) {
+        Map<String, SetRevRow> out = new LinkedHashMap<>();
+        if (setCodes == null || setCodes.isEmpty()) {
+            return out;
+        }
+        for (List<String> chunk : InLists.chunks(setCodes)) {
+            jdbc.sql("SELECT r.set_code, r.rev_no, r.sha256, r.published_by, r.published_at, r.reason, r.delegated "
+                    + "FROM work_rule_rev r WHERE r.set_code IN (:codes) "
+                    + "AND r.rev_no = (SELECT MAX(r2.rev_no) FROM work_rule_rev r2 WHERE r2.set_code = r.set_code)")
+                    .param("codes", chunk)
+                    .query((rs, n) -> setRevRow(rs)).list()
+                    .forEach(row -> out.put(row.setCode(), row));
+        }
+        return out;
+    }
+
     public Optional<SetRevRow> findSetRev(String setCode, long revNo) {
         return jdbc.sql("SELECT set_code, rev_no, sha256, published_by, published_at, reason, delegated "
                 + "FROM work_rule_rev WHERE set_code = :code AND rev_no = :rev")
@@ -201,6 +218,22 @@ public class WorkRuleReadRepository {
                 + "draft_rev, state, version FROM work_rule_set WHERE set_code = :code")
                 .param("code", setCode)
                 .query((rs, n) -> setRow(rs)).optional();
+    }
+
+    /** Batch lookup of rule sets by code in bounded {@code IN} chunks. */
+    public Map<String, SetRow> findSets(Collection<String> setCodes) {
+        Map<String, SetRow> out = new LinkedHashMap<>();
+        if (setCodes == null || setCodes.isEmpty()) {
+            return out;
+        }
+        for (List<String> chunk : InLists.chunks(setCodes)) {
+            jdbc.sql("SELECT set_code, kind, project_id, name, all_projects, next_rule_no, next_proposal_no, "
+                    + "draft_rev, state, version FROM work_rule_set WHERE set_code IN (:codes)")
+                    .param("codes", chunk)
+                    .query((rs, n) -> setRow(rs)).list()
+                    .forEach(row -> out.put(row.setCode(), row));
+        }
+        return out;
     }
 
     public Optional<SetRow> findProjectSet(String projectId) {
@@ -247,6 +280,22 @@ public class WorkRuleReadRepository {
                 .list();
     }
 
+    /** Linked project counts per shared set code, grouped in bounded {@code IN} chunks. */
+    public Map<String, Integer> linkedProjectCountsOfSets(Collection<String> setCodes) {
+        Map<String, Integer> out = new LinkedHashMap<>();
+        if (setCodes == null || setCodes.isEmpty()) {
+            return out;
+        }
+        for (List<String> chunk : InLists.chunks(setCodes)) {
+            jdbc.sql("SELECT set_code, COUNT(*) AS n FROM work_rule_set_project "
+                    + "WHERE set_code IN (:codes) GROUP BY set_code")
+                    .param("codes", chunk)
+                    .query((rs, n) -> Map.entry(rs.getString("set_code"), rs.getInt("n"))).list()
+                    .forEach(entry -> out.put(entry.getKey(), entry.getValue()));
+        }
+        return out;
+    }
+
     public List<String> allProjectIds() {
         return jdbc.sql("SELECT id FROM project ORDER BY id").query(String.class).list();
     }
@@ -272,6 +321,42 @@ public class WorkRuleReadRepository {
         return jdbc.sql("SELECT rule_id, set_code, ver_no, state, version FROM work_rule WHERE rule_id = :id")
                 .param("id", ruleId)
                 .query((rs, n) -> ruleRow(rs)).optional();
+    }
+
+    /** Batch lookup of rules by ID in bounded {@code IN} chunks. */
+    public Map<String, RuleRow> findRules(Collection<String> ruleIds) {
+        Map<String, RuleRow> out = new LinkedHashMap<>();
+        if (ruleIds == null || ruleIds.isEmpty()) {
+            return out;
+        }
+        for (List<String> chunk : InLists.chunks(ruleIds)) {
+            jdbc.sql("SELECT rule_id, set_code, ver_no, state, version FROM work_rule WHERE rule_id IN (:ids)")
+                    .param("ids", chunk)
+                    .query((rs, n) -> ruleRow(rs)).list()
+                    .forEach(row -> out.put(row.ruleId(), row));
+        }
+        return out;
+    }
+
+    /** Batch lookup of the current version ({@code work_rule.ver_no}) for each rule ID in bounded {@code IN} chunks. */
+    public Map<String, RuleVerRow> findLatestRuleVers(Collection<String> ruleIds) {
+        Map<String, RuleVerRow> out = new LinkedHashMap<>();
+        if (ruleIds == null || ruleIds.isEmpty()) {
+            return out;
+        }
+        List<RawRuleVer> raw = new ArrayList<>();
+        for (List<String> chunk : InLists.chunks(ruleIds)) {
+            raw.addAll(jdbc.sql("SELECT r.set_code, v.rule_id, v.ver_no, v.level, v.role, v.kind_code, "
+                    + "v.adr_ref, v.source_quote, v.overrides_rule_id, v.sort_order, v.title, v.body, v.created_by, "
+                    + "v.created_at FROM work_rule r JOIN work_rule_ver v ON v.rule_id = r.rule_id AND v.ver_no = r.ver_no "
+                    + "WHERE r.rule_id IN (:ids)")
+                    .param("ids", chunk)
+                    .query((rs, n) -> rawRuleVer(rs)).list());
+        }
+        for (RuleVerRow row : attachPhases(raw)) {
+            out.put(row.ruleId(), row);
+        }
+        return out;
     }
 
     public List<RuleRow> rulesOfSet(String setCode) {
@@ -351,6 +436,14 @@ public class WorkRuleReadRepository {
                 + "WHERE project_id = :project AND author_id = :author AND rev_no = :rev")
                 .param("project", projectId).param("author", authorId).param("rev", revNo)
                 .query(Integer.class).single() > 0;
+    }
+
+    /** Distinct authors who have already acknowledged {@code (projectId, revNo)}. */
+    public java.util.Set<String> ackedAuthorsAtRev(String projectId, long revNo) {
+        return java.util.Set.copyOf(jdbc.sql("SELECT DISTINCT author_id FROM work_rule_ack "
+                + "WHERE project_id = :project AND rev_no = :rev")
+                .param("project", projectId).param("rev", revNo)
+                .query(String.class).list());
     }
 
     public Optional<AckRow> findAck(String projectId, String authorId, long revNo) {

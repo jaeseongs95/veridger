@@ -93,6 +93,7 @@ final class InMemoryFileSystem extends FileSystem {
     }
 
     private final Set<String> views;
+    private Set<String> storeViews;
     private final Map<String, Node> nodes = new HashMap<>();
     private final Map<String, UserPrincipal> users = new HashMap<>();
     private final Provider provider = new Provider();
@@ -103,6 +104,13 @@ final class InMemoryFileSystem extends FileSystem {
 
     InMemoryFileSystem(Set<String> views) {
         this.views = views;
+        this.storeViews = views;
+    }
+
+    /** Overrides the views advertised by the per-volume {@link FileStore}, independent of {@link #supportedFileAttributeViews()}. */
+    InMemoryFileSystem withStoreViews(Set<String> storeViews) {
+        this.storeViews = Set.copyOf(storeViews);
+        return this;
     }
 
     /** Registers a user principal name for {@link #getUserPrincipalLookupService()}. */
@@ -149,6 +157,8 @@ final class InMemoryFileSystem extends FileSystem {
                                 && name.equals(other.toString());
                     } else if ("isAbsolute".equals(called)) {
                         return name.startsWith("/");
+                    } else if ("toAbsolutePath".equals(called)) {
+                        return name.startsWith("/") ? proxy : path("/" + name);
                     } else if ("getParent".equals(called)) {
                         int slash = name.lastIndexOf('/');
                         if (slash < 0 || "/".equals(name)) {
@@ -619,8 +629,70 @@ final class InMemoryFileSystem extends FileSystem {
         }
 
         @Override
-        public FileStore getFileStore(Path path) {
-            throw new UnsupportedOperationException();
+        public FileStore getFileStore(Path path) throws IOException {
+            existing(path);
+            Set<String> effective = storeViews;
+            return new FileStore() {
+                @Override
+                public String name() {
+                    return "in-memory";
+                }
+
+                @Override
+                public String type() {
+                    return "mem";
+                }
+
+                @Override
+                public boolean isReadOnly() {
+                    return false;
+                }
+
+                @Override
+                public long getTotalSpace() {
+                    return 0;
+                }
+
+                @Override
+                public long getUsableSpace() {
+                    return 0;
+                }
+
+                @Override
+                public long getUnallocatedSpace() {
+                    return 0;
+                }
+
+                @Override
+                public boolean supportsFileAttributeView(Class<? extends FileAttributeView> type) {
+                    if (type == PosixFileAttributeView.class) {
+                        return effective.contains("posix");
+                    }
+                    if (type == AclFileAttributeView.class) {
+                        return effective.contains("acl");
+                    }
+                    if (type == DosFileAttributeView.class) {
+                        return effective.contains("dos");
+                    }
+                    return effective.contains("basic");
+                }
+
+                @Override
+                public boolean supportsFileAttributeView(String name) {
+                    return effective.contains(name);
+                }
+
+                @Override
+                public <V extends java.nio.file.attribute.FileStoreAttributeView> V getFileStoreAttributeView(
+                        Class<V> type) {
+                    return null;
+                }
+
+                @Override
+                public Object getAttribute(String attribute) {
+                    return null;
+                }
+            };
         }
 
         @Override

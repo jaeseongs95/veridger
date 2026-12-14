@@ -45,7 +45,7 @@ public record CodeAttributes(List<String> values) {
             return TextRule.CODE_ATTRIBUTE.optional(value);
         } catch (ValidationException tooLong) {
             throw ValidationException.invalid(CodeAttributeSlot.column(slot), ValidationReason.MUST_BE_AT_MOST_CHARS,
-                    String.valueOf(TextRule.CODE_ATTRIBUTE.max()));
+                    tooLong, String.valueOf(TextRule.CODE_ATTRIBUTE.max()));
         }
     }
 

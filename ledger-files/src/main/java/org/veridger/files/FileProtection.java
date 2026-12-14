@@ -63,7 +63,17 @@ public sealed interface FileProtection
      * means: the first ones refuse it, the hook client leaves the protection of the user profile ({@link Unprotected}).
      */
     static Optional<FileProtection> select(FileSystem fileSystem, AclChoice acl) throws IOException {
-        return switch (FileKind.of(fileSystem)) {
+        return selectKind(FileKind.of(fileSystem), fileSystem, acl);
+    }
+
+    /** Volume-aware variant of {@link #select(FileSystem, AclChoice)} probing the {@link java.nio.file.FileStore} of {@code path}. */
+    static Optional<FileProtection> select(Path path, AclChoice acl) throws IOException {
+        return selectKind(FileKind.of(path), path.getFileSystem(), acl);
+    }
+
+    private static Optional<FileProtection> selectKind(FileKind kind, FileSystem fileSystem, AclChoice acl)
+            throws IOException {
+        return switch (kind) {
             case POSIX -> Optional.of(new Posix());
             case ACL -> Optional.of(acl.on(fileSystem));
             case OTHER -> Optional.empty();
