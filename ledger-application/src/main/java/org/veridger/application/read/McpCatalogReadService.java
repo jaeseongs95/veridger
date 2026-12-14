@@ -44,8 +44,8 @@ public class McpCatalogReadService {
     }
 
     public Page<ListService.IssueItem> issues(String actor, ListService.IssuesQuery query) {
-        readGate.openProjectRead(actor, query.project());
-        return lists.issues(query);
+        ReadGate.ReadSession session = readGate.openProjectRead(actor, query.project());
+        return lists.issues(query, readGate.allowedProjectsOf(session.author()));
     }
 
     public Page<ListService.SpecItem> specs(String actor, ListService.SpecsQuery query) {

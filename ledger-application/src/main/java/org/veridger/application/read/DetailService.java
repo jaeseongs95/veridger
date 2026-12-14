@@ -500,7 +500,7 @@ public class DetailService {
         };
         Set<String> permitted = new LinkedHashSet<>();
         for (EntityLookupRepository.Found row : found) {
-            if (allowedProjects.contains(ProjectId.of(row.projectId()))) {
+            if (row.projectId() != null && allowedProjects.contains(ProjectId.of(row.projectId()))) {
                 permitted.add(row.id());
             }
         }
@@ -547,7 +547,7 @@ public class DetailService {
         List<EntityLookupRepository.TaskSummaryRow> rows = entityLookup.taskSummaries(all);
         if (allowedProjects != null) {
             rows = rows.stream()
-                    .filter(row -> row.projectId() == null || allowedProjects.contains(ProjectId.of(row.projectId())))
+                    .filter(row -> row.projectId() != null && allowedProjects.contains(ProjectId.of(row.projectId())))
                     .toList();
         }
         return byId(rows, EntityLookupRepository.TaskSummaryRow::id);

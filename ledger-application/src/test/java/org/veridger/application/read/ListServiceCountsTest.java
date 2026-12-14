@@ -24,6 +24,7 @@ import org.veridger.application.read.ListService.SpecsQuery;
 import org.veridger.application.read.ListService.TasksQuery;
 import org.veridger.database.repository.CriterionQueryRepository;
 import org.veridger.database.repository.DateQuery;
+import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.IssueQueryRepository;
 import org.veridger.database.repository.KeysetPage;
 import org.veridger.database.repository.MilestoneRepository;
@@ -51,7 +52,7 @@ class ListServiceCountsTest {
     private final TaskQueryRepository tasks = mock(TaskQueryRepository.class);
     private final CriterionQueryRepository criteria = mock(CriterionQueryRepository.class);
     private final ListService service = new ListService(mock(IssueQueryRepository.class), specs, tasks, criteria,
-            new Cursors(), mock(MilestoneRepository.class));
+            new Cursors(), mock(MilestoneRepository.class), mock(EntityLookupRepository.class));
 
     @Test
     @DisplayName("FUP-25: a spec list whose first page is the whole list counts its rows; a first page with more after it and "
