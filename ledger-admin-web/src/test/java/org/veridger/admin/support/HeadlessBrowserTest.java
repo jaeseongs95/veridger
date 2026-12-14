@@ -365,24 +365,29 @@ class HeadlessBrowserTest {
         if (lowerCommand.endsWith("/sleep")) {
             return true;
         }
-        // On Alpine/BusyBox, OpenJDK resolves the executable symlink for both /bin/sh and /bin/sleep to /bin/busybox and
-        // omits argv[0] from arguments(): `/bin/sleep 60` reports arguments=["60"], whereas `/bin/sh -c "sleep 60"`
-        // reports arguments=["-c", "sleep 60"]. Match only the sleep duration invocation and never a `-c` shell.
-        if (lowerCommand.endsWith("/busybox")) {
+        // On Alpine/BusyBox or single-binary coreutils, OpenJDK resolves the executable symlink for /bin/sleep to /bin/busybox
+        // or /bin/coreutils and omits argv[0] from arguments(): `/bin/sleep 60` reports arguments=["60"], whereas
+        // `/bin/sh -c "sleep 60"` reports arguments=["-c", "sleep 60"]. Match only the sleep duration invocation and never a `-c` shell.
+        if (lowerCommand.endsWith("/busybox") || lowerCommand.endsWith("/coreutils")) {
             if (arguments.isPresent()) {
                 String[] args = arguments.orElseThrow();
                 return (args.length == 1 && isSleepDuration(args[0]))
-                        || (args.length == 2 && "sleep".equals(args[0]) && isSleepDuration(args[1]));
+                        || (args.length == 2 && ("sleep".equals(args[0]) || "--coreutils-prog=sleep".equals(args[0]))
+                                && isSleepDuration(args[1]));
             }
             return commandLine.map(line -> {
                 String[] tokens = line.strip().split("\\s+");
                 if (tokens.length == 2) {
                     String head = tokens[0].toLowerCase(Locale.ROOT);
-                    return ("sleep".equals(head) || head.endsWith("/sleep") || head.endsWith("/busybox"))
+                    return ("sleep".equals(head) || head.endsWith("/sleep") || head.endsWith("/busybox")
+                            || head.endsWith("/coreutils"))
                             && isSleepDuration(tokens[1]);
                 }
-                return tokens.length == 3 && tokens[0].toLowerCase(Locale.ROOT).endsWith("/busybox")
-                        && "sleep".equals(tokens[1]) && isSleepDuration(tokens[2]);
+                return tokens.length == 3
+                        && (tokens[0].toLowerCase(Locale.ROOT).endsWith("/busybox")
+                                || tokens[0].toLowerCase(Locale.ROOT).endsWith("/coreutils"))
+                        && ("sleep".equals(tokens[1]) || "--coreutils-prog=sleep".equals(tokens[1]))
+                        && isSleepDuration(tokens[2]);
             }).orElse(false);
         }
         return false;
@@ -419,6 +424,12 @@ class HeadlessBrowserTest {
                 Optional.of("/bin/sleep 60"))).isTrue();
         assertThat(isStandInChild(false, Optional.of("/bin/busybox"), Optional.empty(),
                 Optional.of("/bin/busybox 60"))).isTrue();
+        assertThat(isStandInChild(false, Optional.of("/bin/coreutils"), Optional.of(new String[] {"60"}),
+                Optional.of("/bin/coreutils 60"))).isTrue();
+        assertThat(isStandInChild(false, Optional.of("/bin/coreutils"),
+                Optional.of(new String[] {"--coreutils-prog=sleep", "60"}), Optional.empty())).isTrue();
+        assertThat(isStandInChild(false, Optional.of("/bin/coreutils"), Optional.empty(),
+                Optional.of("/bin/coreutils 60"))).isTrue();
         assertThat(isStandInChild(false, Optional.of("/bin/busybox"),
                 Optional.of(new String[] {"-c", "/bin/sleep 60"}),
                 Optional.of("/bin/busybox -c /bin/sleep 60"))).isFalse();

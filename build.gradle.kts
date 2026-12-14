@@ -8,9 +8,19 @@ import org.gradle.api.services.BuildService
 import org.gradle.api.services.BuildServiceParameters
 import org.gradle.process.CommandLineArgumentProvider
 
+buildscript {
+    dependencies {
+        constraints {
+            // Overrides the transitive baseline (3.16.0) brought by spring-boot-buildpack-platform to the patched 3.18.0 release.
+            classpath("org.apache.commons:commons-lang3:3.18.0")
+        }
+    }
+}
+
 plugins {
     base
     jacoco
+    alias(libs.plugins.spring.boot) apply false
     alias(libs.plugins.spotless)
     alias(libs.plugins.license.report)
     alias(libs.plugins.sonarqube)

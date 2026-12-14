@@ -150,7 +150,11 @@ class ResponsiveViewportMatrixScriptTest {
                   problems.push("non-adaptive-table: " + (tbl.className || "(no class)"));
                 }
                 if (wrap.clientWidth > 0 && wrap.scrollWidth > wrap.clientWidth + 1) {
-                  problems.push("table-wrap-scroll: scrollWidth=" + wrap.scrollWidth + " > clientWidth=" + wrap.clientWidth);
+                  const cols = [...wrap.querySelectorAll("thead th")]
+                    .filter((th) => getComputedStyle(th).display !== "none")
+                    .map((th) => th.textContent.trim() + "=" + Math.round(th.getBoundingClientRect().width));
+                  problems.push("table-wrap-scroll: scrollWidth=" + wrap.scrollWidth + " > clientWidth=" + wrap.clientWidth
+                      + " cols=[" + cols.join(", ") + "]");
                 }
               }
 
@@ -426,7 +430,43 @@ class ResponsiveViewportMatrixScriptTest {
 
             // 9. Dark theme first-paint without white flash (localStorage and system prefers-color-scheme)
             verifyDarkThemeFirstPaint(browser, base, data.project().project());
+
+            // 10. History 10-column table stays free of horizontal scroll at 1280x800 even under wider Linux font metrics
+            verifyHistoryWideFontFitsAt1280(browser, base, data.project().project());
         }
+    }
+
+    private void verifyHistoryWideFontFitsAt1280(DevToolsBrowser browser, String base, String project) {
+        browser.setViewport(1280, 800, false);
+        browser.open(base + "/history?project=" + project);
+        JsonNode result = browser.evaluate("""
+                (() => {
+                  const root = document.documentElement;
+                  const prev = root.style.getPropertyValue("--font-sans");
+                  root.style.setProperty("--font-sans", '"DejaVu Sans", "Liberation Sans", Verdana, sans-serif');
+                  void document.body.offsetWidth;
+                  const wrap = document.querySelector(".table-wrap");
+                  const cols = [...wrap.querySelectorAll("thead th")]
+                    .filter((th) => getComputedStyle(th).display !== "none")
+                    .map((th) => th.textContent.trim() + "=" + Math.round(th.getBoundingClientRect().width));
+                  const metrics = {
+                    clientWidth: wrap.clientWidth,
+                    scrollWidth: wrap.scrollWidth,
+                    cols
+                  };
+                  if (prev) {
+                    root.style.setProperty("--font-sans", prev);
+                  } else {
+                    root.style.removeProperty("--font-sans");
+                  }
+                  return metrics;
+                })()""");
+        int clientWidth = result.path("clientWidth").asInt();
+        int scrollWidth = result.path("scrollWidth").asInt();
+        assertThat(scrollWidth)
+                .as("/history @ 1280x800 with wide Linux font metrics must not scroll horizontally (cols=%s)",
+                        result.path("cols"))
+                .isLessThanOrEqualTo(clientWidth + 1);
     }
 
     private void auditPageAcrossViewports(DevToolsBrowser browser, String base, String path, boolean isDetail,

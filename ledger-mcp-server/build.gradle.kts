@@ -1,6 +1,6 @@
 plugins {
-    // Spring Boot Gradle plugin: bootJar builds the one executable jar (java -jar ledger-mcp-server.jar); the version is the catalog Boot version.
-    id("org.springframework.boot") version libs.versions.springBoot.get()
+    // Spring Boot Gradle plugin: bootJar builds the one executable jar (java -jar ledger-mcp-server.jar); version managed at the root.
+    id("org.springframework.boot")
 }
 
 // The built client hook (ledger-client-hook.jar, the light client, with the resident program ledger-hook-resident.jar next to it),
