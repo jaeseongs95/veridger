@@ -22,7 +22,7 @@ public final class ManifestFormat {
     public static final int FORMAT_VERSION = 1;
 
     /** Default tool version reported in the header line when none is configured. */
-    public static final String DEFAULT_TOOL_VERSION = "15.3.0";
+    public static final String DEFAULT_TOOL_VERSION = "16.0.0";
 
     /** Maximum UTF-8 bytes allowed for a normalized test case key. */
     public static final int MAX_KEY_BYTES = 512;

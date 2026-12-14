@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 
 const FORMAT_VERSION = 1;
-const DEFAULT_TOOL_VERSION = '15.3.0';
+const DEFAULT_TOOL_VERSION = '16.0.0';
 const MAX_KEY_BYTES = 512;
 const MAX_TOOL_CHARS = 100;
 const MAX_FRAMEWORK_CHARS = 32;
@@ -478,6 +478,8 @@ function writeNdjsonAtomically(rawPath, lines) {
   const tempPath = path.join(parent, `.veridger-adapter-${unique}.tmp`);
   const payload = lines.join('\n') + '\n';
   let fd = null;
+  let moved = false;
+  let primaryError = null;
   try {
     fd = fs.openSync(tempPath, 'wx', 0o600);
     fs.writeFileSync(fd, payload, 'utf8');
@@ -485,20 +487,26 @@ function writeNdjsonAtomically(rawPath, lines) {
     fd = null;
     rejectSymlinkOrDirectory(target);
     fs.renameSync(tempPath, target);
+    moved = true;
     return target;
+  } catch (err) {
+    primaryError = err;
+    throw err;
   } finally {
     if (fd !== null) {
       try {
         fs.closeSync(fd);
-      } catch (_ignored) {
-        // close cleanup
+      } catch (_closeErr) {
+        // preserve primary error during descriptor cleanup
       }
     }
-    try {
-      fs.unlinkSync(tempPath);
-    } catch (err) {
-      if (!err || err.code !== 'ENOENT') {
-        throw err;
+    if (!moved) {
+      try {
+        fs.unlinkSync(tempPath);
+      } catch (cleanupErr) {
+        if (!primaryError && (!cleanupErr || cleanupErr.code !== 'ENOENT')) {
+          throw cleanupErr;
+        }
       }
     }
   }

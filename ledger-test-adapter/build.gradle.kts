@@ -35,7 +35,7 @@ tasks.test {
     systemProperty("veridger.repo.root", rootProject.layout.projectDirectory.asFile.absolutePath)
     systemProperty("veridger.adapter.classes", sourceSets.main.get().java.classesDirectory.get().asFile.absolutePath)
     inputs.files(rootProject.fileTree(rootProject.layout.projectDirectory) {
-        include("adapters/**")
+        include("adapters/**", "build.gradle.kts", "docs/test-adapters.md", "docs/test-adapters.ko.md")
         exclude("**/__pycache__/**", "**/*.pyc", "**/build/**")
     }).withPropertyName("adapterTrees").withPathSensitivity(PathSensitivity.RELATIVE)
 }

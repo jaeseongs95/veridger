@@ -71,6 +71,11 @@ final class SafeFileWriter {
 
     /** Atomically writes UTF-8 NDJSON lines (LF endings, no BOM) to {@code rawPath}. */
     static Path writeLinesAtomically(String rawPath, List<String> lines) throws IOException {
+        return writeLinesAtomically(rawPath, lines, SafeFileWriter::moveAtomically, Files::deleteIfExists);
+    }
+
+    static Path writeLinesAtomically(String rawPath, List<String> lines,
+            AtomicReplacer replacer, TempCleaner cleaner) throws IOException {
         Path target = validateOutputPath(rawPath);
         Path parent = target.getParent();
         rejectExistingLinksAlongAncestors(parent);
@@ -79,7 +84,7 @@ final class SafeFileWriter {
         rejectSymlinkOrDirectoryTarget(target);
 
         Path temp = Files.createTempFile(parent, ".veridger-adapter-", ".tmp");
-        try {
+        try (TemporaryFile guard = new TemporaryFile(temp, cleaner)) {
             try (BufferedWriter writer = Files.newBufferedWriter(temp, StandardCharsets.UTF_8)) {
                 for (String line : lines) {
                     writer.write(line);
@@ -87,14 +92,49 @@ final class SafeFileWriter {
                 }
             }
             rejectSymlinkOrDirectoryTarget(target);
-            try {
-                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException fallback) {
-                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
-            }
+            replacer.move(temp, target);
+            guard.moved();
             return target;
-        } finally {
-            Files.deleteIfExists(temp);
+        }
+    }
+
+    private static void moveAtomically(Path temp, Path target) throws IOException {
+        try {
+            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException fallback) {
+            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    @FunctionalInterface
+    interface AtomicReplacer {
+        void move(Path temp, Path target) throws IOException;
+    }
+
+    @FunctionalInterface
+    interface TempCleaner {
+        void deleteIfExists(Path temp) throws IOException;
+    }
+
+    private static final class TemporaryFile implements AutoCloseable {
+        private final Path path;
+        private final TempCleaner cleaner;
+        private boolean moved;
+
+        TemporaryFile(Path path, TempCleaner cleaner) {
+            this.path = path;
+            this.cleaner = cleaner;
+        }
+
+        void moved() {
+            moved = true;
+        }
+
+        @Override
+        public void close() throws IOException {
+            if (!moved) {
+                cleaner.deleteIfExists(path);
+            }
         }
     }
 

@@ -3,6 +3,7 @@
 package org.veridger.adapter.junit5;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -10,12 +11,15 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.StringWriter;
+import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -36,8 +40,17 @@ import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.platform.engine.ConfigurationParameters;
+import org.junit.platform.engine.OutputDirectoryCreator;
+import org.junit.platform.engine.TestDescriptor;
 import org.junit.platform.engine.TestExecutionResult;
+import org.junit.platform.engine.TestSource;
+import org.junit.platform.engine.UniqueId;
 import org.junit.platform.engine.discovery.DiscoverySelectors;
+import org.junit.platform.engine.support.descriptor.AbstractTestDescriptor;
+import org.junit.platform.engine.support.descriptor.ClassSource;
+import org.junit.platform.engine.support.descriptor.EngineDescriptor;
+import org.junit.platform.engine.support.descriptor.MethodSource;
 import org.junit.platform.launcher.Launcher;
 import org.junit.platform.launcher.LauncherDiscoveryRequest;
 import org.junit.platform.launcher.TestIdentifier;
@@ -195,7 +208,7 @@ class VeridgerTestExecutionListenerTest {
                 Path.of("").toAbsolutePath(),
                 "junit5",
                 "veridger-junit5-adapter",
-                "15.3.0",
+                "16.0.0",
                 List.of("src/test/java"));
         VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener(config,
                 () -> fakeClock.addAndGet(5_000_000L));
@@ -219,7 +232,7 @@ class VeridgerTestExecutionListenerTest {
         List<TestRecord> parsedManifest = parseWithVeridger(manifestOut);
         assertThat(parsedManifest.getFirst()).isInstanceOfSatisfying(Header.class, h -> {
             assertThat(h.tool()).isEqualTo("veridger-junit5-adapter");
-            assertThat(h.toolVersion()).isEqualTo("15.3.0");
+            assertThat(h.toolVersion()).isEqualTo("16.0.0");
         });
         Map<String, CaseLine> casesByKey = parsedManifest.stream()
                 .filter(CaseLine.class::isInstance)
@@ -298,7 +311,7 @@ class VeridgerTestExecutionListenerTest {
             System.setProperty(VeridgerTestExecutionListener.PROP_PROJECT_ROOT, tmp.toString());
             System.setProperty(VeridgerTestExecutionListener.PROP_FRAMEWORK, "junit5");
             System.setProperty(VeridgerTestExecutionListener.PROP_TOOL_NAME, "custom-tool");
-            System.setProperty(VeridgerTestExecutionListener.PROP_TOOL_VERSION, "15.3.0");
+            System.setProperty(VeridgerTestExecutionListener.PROP_TOOL_VERSION, "16.0.0");
             System.setProperty(VeridgerTestExecutionListener.PROP_SOURCE_ROOTS, "src/test/java");
 
             RETRY_COUNTER.set(10);
@@ -342,7 +355,7 @@ class VeridgerTestExecutionListenerTest {
                 Path.of("").toAbsolutePath(),
                 "junit5",
                 "veridger-maven-adapter",
-                "15.3.0",
+                "16.0.0",
                 List.of("src/test/java"));
         VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener(config,
                 () -> fakeClock.addAndGet(10_000_000L));
@@ -434,6 +447,140 @@ class VeridgerTestExecutionListenerTest {
         List<TestRecord> parsed = parseWithVeridger(resultsOut);
         long resultCount = parsed.stream().filter(ResultLine.class::isInstance).count();
         assertThat(resultCount).isEqualTo(tests.size());
+    }
+
+    private static final ConfigurationParameters EMPTY_PARAMS = new ConfigurationParameters() {
+        @Override
+        public Optional<String> get(String key) {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<Boolean> getBoolean(String key) {
+            return Optional.empty();
+        }
+
+        @Override
+        public Set<String> keySet() {
+            return Set.of();
+        }
+    };
+
+    private static final OutputDirectoryCreator NOOP_OUTPUT_CREATOR = new OutputDirectoryCreator() {
+        @Override
+        public Path getRootDirectory() {
+            return Path.of(".");
+        }
+
+        @Override
+        public Path createOutputDirectory(TestDescriptor testDescriptor) {
+            return Path.of(".");
+        }
+    };
+
+    private static final class SyntheticDescriptor extends AbstractTestDescriptor {
+        private final Type type;
+
+        SyntheticDescriptor(UniqueId id, String displayName, Type type, TestSource source) {
+            super(id, displayName, source);
+            this.type = type;
+        }
+
+        @Override
+        public Type getType() {
+            return type;
+        }
+    }
+
+    @Test
+    @DisplayName("Listener publishes activeConfig via volatile, upgrades existing cases to disabled=true, and enforces MAX_CASES cap")
+    void volatileVisibilityDisabledUpgradeAndMaxCasesCap() throws Exception {
+        assertThat(Modifier.isVolatile(
+                VeridgerTestExecutionListener.class.getDeclaredField("activeConfig").getModifiers()))
+                .as("activeConfig must be volatile for safe cross-thread reads in executionStarted")
+                .isTrue();
+
+        // 1. Disabled upgrade propagation: a case first registered as disabled=false is upgraded to disabled=true
+        // when later encountered under a @Disabled container or skipped container.
+        Path manifestOut = tmp.resolve("disabled-upgrade-manifest.ndjson");
+        Path resultsOut = tmp.resolve("disabled-upgrade-results.ndjson");
+        VeridgerTestExecutionListener.Config upgradeConfig = new VeridgerTestExecutionListener.Config(
+                manifestOut.toString(), resultsOut.toString(), tmp, "junit5", null, null, List.of("src/test/java"));
+        VeridgerTestExecutionListener upgradeListener = new VeridgerTestExecutionListener(upgradeConfig, () -> 0L);
+
+        MethodSource sharedMethod = MethodSource.from(FlakySuite.class.getName(), "stabilizesOnSecondAttempt");
+        EngineDescriptor engine1 = new EngineDescriptor(UniqueId.forEngine("synth"), "Synth");
+        SyntheticDescriptor activeContainer = new SyntheticDescriptor(
+                engine1.getUniqueId().append("class", "Active"), "Active", TestDescriptor.Type.CONTAINER, null);
+        SyntheticDescriptor activeTest = new SyntheticDescriptor(
+                activeContainer.getUniqueId().append("method", "m1"), "m1", TestDescriptor.Type.TEST, sharedMethod);
+        activeContainer.addChild(activeTest);
+        engine1.addChild(activeContainer);
+        TestPlan plan1 = TestPlan.from(false, Set.of(engine1), EMPTY_PARAMS, NOOP_OUTPUT_CREATOR);
+
+        upgradeListener.testPlanExecutionStarted(plan1);
+        upgradeListener.testPlanExecutionFinished(plan1);
+        CaseLine before = parseWithVeridger(manifestOut).stream()
+                .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).findFirst().orElseThrow();
+        assertThat(before.disabled()).isFalse();
+
+        EngineDescriptor engine2 = new EngineDescriptor(UniqueId.forEngine("synth"), "Synth");
+        SyntheticDescriptor disabledContainer = new SyntheticDescriptor(
+                engine2.getUniqueId().append("class", "DisabledClassSuite"), "DisabledClassSuite",
+                TestDescriptor.Type.CONTAINER, ClassSource.from(DisabledClassSuite.class));
+        SyntheticDescriptor nowDisabledTest = new SyntheticDescriptor(
+                disabledContainer.getUniqueId().append("method", "m1"), "m1", TestDescriptor.Type.TEST, sharedMethod);
+        disabledContainer.addChild(nowDisabledTest);
+        engine2.addChild(disabledContainer);
+        TestPlan plan2 = TestPlan.from(false, Set.of(engine2), EMPTY_PARAMS, NOOP_OUTPUT_CREATOR);
+
+        upgradeListener.testPlanExecutionStarted(plan2);
+        upgradeListener.executionSkipped(plan2.getTestIdentifier(disabledContainer.getUniqueId()), "disabled class");
+        upgradeListener.testPlanExecutionFinished(plan2);
+
+        CaseLine after = parseWithVeridger(manifestOut).stream()
+                .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).findFirst().orElseThrow();
+        assertThat(after.disabled()).as("re-registering an existing case as disabled must upgrade disabled to true")
+                .isTrue();
+
+        // 2. MAX_CASES cap enforcement on both invalid cap configuration and excess case registration.
+        assertThatThrownBy(() -> new VeridgerTestExecutionListener(upgradeConfig, () -> 0L, 0))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new VeridgerTestExecutionListener(upgradeConfig, () -> 0L, ManifestFormat.MAX_CASES + 1))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        EngineDescriptor capEngine = new EngineDescriptor(UniqueId.forEngine("cap"), "Cap");
+        SyntheticDescriptor t1 = new SyntheticDescriptor(
+                capEngine.getUniqueId().append("test", "t1"), "t1", TestDescriptor.Type.TEST, null);
+        SyntheticDescriptor t2 = new SyntheticDescriptor(
+                capEngine.getUniqueId().append("test", "t2"), "t2", TestDescriptor.Type.TEST, null);
+        SyntheticDescriptor t3 = new SyntheticDescriptor(
+                capEngine.getUniqueId().append("test", "t3"), "t3", TestDescriptor.Type.TEST, null);
+        capEngine.addChild(t1);
+        capEngine.addChild(t2);
+        capEngine.addChild(t3);
+        TestPlan threeCasePlan = TestPlan.from(false, Set.of(capEngine), EMPTY_PARAMS, NOOP_OUTPUT_CREATOR);
+
+        VeridgerTestExecutionListener capped = new VeridgerTestExecutionListener(upgradeConfig, () -> 0L, 2);
+        assertThatThrownBy(() -> capped.testPlanExecutionStarted(threeCasePlan))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("exceeds limit 2");
+
+        // Exactly 2 cases fit cleanly without throwing.
+        EngineDescriptor twoEngine = new EngineDescriptor(UniqueId.forEngine("two"), "Two");
+        SyntheticDescriptor a1 = new SyntheticDescriptor(
+                twoEngine.getUniqueId().append("test", "a1"), "a1", TestDescriptor.Type.TEST, null);
+        SyntheticDescriptor a2 = new SyntheticDescriptor(
+                twoEngine.getUniqueId().append("test", "a2"), "a2", TestDescriptor.Type.TEST, null);
+        twoEngine.addChild(a1);
+        twoEngine.addChild(a2);
+        TestPlan twoCasePlan = TestPlan.from(false, Set.of(twoEngine), EMPTY_PARAMS, NOOP_OUTPUT_CREATOR);
+        VeridgerTestExecutionListener fits = new VeridgerTestExecutionListener(upgradeConfig, () -> 0L, 2);
+        fits.testPlanExecutionStarted(twoCasePlan);
+        fits.executionFinished(twoCasePlan.getTestIdentifier(a1.getUniqueId()), TestExecutionResult.successful());
+        fits.executionFinished(twoCasePlan.getTestIdentifier(a2.getUniqueId()), TestExecutionResult.successful());
+        fits.testPlanExecutionFinished(twoCasePlan);
+        assertThat(parseWithVeridger(resultsOut).stream().filter(ResultLine.class::isInstance)).hasSize(2);
     }
 
     static List<TestRecord> parseWithVeridger(Path file) throws IOException {

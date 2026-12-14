@@ -76,16 +76,15 @@ def test_safe_atomic_writer_rejects_unc_reserved_names_and_links(tmp_path: Path)
     real_dir = tmp_path / "real"
     real_dir.mkdir()
     link_dir = tmp_path / "linked"
-    if os.name == "nt":
-        proc = subprocess.run(
-            ["cmd.exe", "/c", "mklink", "/J", str(link_dir), str(real_dir)],
+    try:
+        os.symlink(real_dir, link_dir, target_is_directory=True)
+    except OSError:
+        subprocess.run(
+            ["cmd.exe", "/d", "/c", "mklink", "/J", str(link_dir), str(real_dir)],
             capture_output=True,
             text=True,
-            check=False,
+            check=True,
         )
-        assert proc.returncode == 0, proc.stderr
-    else:
-        os.symlink(real_dir, link_dir)
 
     with pytest.raises(OSError):
         vp.write_ndjson_atomically(str(link_dir / "escaped.ndjson"), [vp.format_header_line()])
@@ -244,6 +243,7 @@ def test_real_pytest_collect_only_and_execution(tmp_path: Path) -> None:
     assert collected[0]["format_version"] == 1
     assert collected[0]["kind"] == "header"
     assert collected[0]["tool"] == "veridger-pytest-plugin"
+    assert collected[0]["tool_version"] == vp.DEFAULT_TOOL_VERSION
     c_by_key = {row["key"]: row for row in collected[1:]}
     assert c_by_key["pkg.test_sample.test_pass"]["tags"] == ["smoke"]
     assert c_by_key["pkg.test_sample.test_pass"]["path"] == "pkg/test_sample.py"

@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -35,6 +36,10 @@ class AdapterRepositoryContractTest {
             "(?m)^\\s*(?:import|from)\\s+(?:urllib|http|socket|ssl|requests|httpx|aiohttp)\\b");
     private static final Pattern SCRIPT_NETWORK_CALL = Pattern.compile(
             "(?i)\\b(?:curl|wget|Invoke-WebRequest|Invoke-RestMethod)\\b");
+    private static final Pattern ADAPTER_OS_SNIFF = Pattern.compile(
+            "\\b(?:os" + "\\.name|sys\\.platform|process\\.platform)\\b");
+    private static final Pattern ROOT_BUILD_VERSION = Pattern.compile(
+            "(?m)^version\\s*=\\s*\"([0-9]+\\.[0-9]+\\.[0-9]+)\"$");
 
     private static Path repoRoot() {
         String configured = System.getProperty("veridger.repo.root");
@@ -151,6 +156,88 @@ class AdapterRepositoryContractTest {
         assertThat(forbiddenFiles).as("no .mjs, .cjs, or package.json under adapters/").isEmpty();
         assertThat(missingSpdx).as("every adapter source file must carry SPDX-License-Identifier: AGPL-3.0-or-later").isEmpty();
         assertThat(networkViolations).as("adapters must make zero network calls").isEmpty();
+    }
+
+    @Test
+    @DisplayName("Adapters (.js and .py) never sniff OS names via os-name or platform properties")
+    void adapterScriptsStayFreeOfOsNameSniffing() throws IOException {
+        Path root = repoRoot();
+        Path adaptersDir = root.resolve("adapters");
+        assertThat(adaptersDir).isDirectory();
+
+        List<String> violations = new ArrayList<>();
+        try (Stream<Path> walk = Files.walk(adaptersDir)) {
+            List<Path> scripts = walk.filter(Files::isRegularFile)
+                    .filter(p -> !isInSkippedDir(adaptersDir, p))
+                    .filter(p -> {
+                        String name = p.getFileName().toString();
+                        return name.endsWith(".js") || name.endsWith(".py");
+                    })
+                    .sorted()
+                    .toList();
+            assertThat(scripts).isNotEmpty();
+            for (Path script : scripts) {
+                String text = Files.readString(script, StandardCharsets.UTF_8);
+                Matcher match = ADAPTER_OS_SNIFF.matcher(text);
+                if (match.find()) {
+                    violations.add(root.relativize(script).toString().replace('\\', '/')
+                            + ": OS sniffing '" + match.group() + "'");
+                }
+            }
+        }
+        assertThat(violations).as("adapters must use capability detection instead of OS name sniffing").isEmpty();
+
+        // Negative control confirming the scanner flags each forbidden token.
+        assertThat(ADAPTER_OS_SNIFF.matcher("if " + "os" + ".name == 'nt':").find()).isTrue();
+        assertThat(ADAPTER_OS_SNIFF.matcher("if sys.platform == 'win32':").find()).isTrue();
+        assertThat(ADAPTER_OS_SNIFF.matcher("process.platform === 'win32'").find()).isTrue();
+    }
+
+    @Test
+    @DisplayName("All five test client adapter files and both test-adapters docs match the root build.gradle.kts project version")
+    void allAdapterVersionsAndDocsMatchRootBuildVersion() throws IOException {
+        Path root = repoRoot();
+        String rootBuild = Files.readString(root.resolve("build.gradle.kts"), StandardCharsets.UTF_8);
+        Matcher versionMatch = ROOT_BUILD_VERSION.matcher(rootBuild);
+        assertThat(versionMatch.find()).as("version declaration in root build.gradle.kts").isTrue();
+        String expected = versionMatch.group(1);
+
+        assertThat(ManifestFormat.DEFAULT_TOOL_VERSION)
+                .as("ManifestFormat.DEFAULT_TOOL_VERSION")
+                .isEqualTo(expected);
+
+        String jsManifest = Files.readString(root.resolve("adapters/js/veridger-manifest.js"), StandardCharsets.UTF_8);
+        assertThat(jsManifest)
+                .as("adapters/js/veridger-manifest.js DEFAULT_TOOL_VERSION")
+                .contains("const DEFAULT_TOOL_VERSION = '" + expected + "';");
+
+        String mavenProfile = Files.readString(root.resolve("adapters/maven/veridger-profile.xml"), StandardCharsets.UTF_8);
+        assertThat(mavenProfile)
+                .as("adapters/maven/veridger-profile.xml")
+                .contains("-Dversion=" + expected + " -Dpackaging=jar")
+                .contains("<veridger.adapter.version>" + expected + "</veridger.adapter.version>");
+
+        String pyproject = Files.readString(root.resolve("adapters/pytest/pyproject.toml"), StandardCharsets.UTF_8);
+        assertThat(pyproject)
+                .as("adapters/pytest/pyproject.toml")
+                .contains("version = \"" + expected + "\"");
+
+        String pytestPlugin = Files.readString(root.resolve("adapters/pytest/veridger_pytest.py"), StandardCharsets.UTF_8);
+        assertThat(pytestPlugin)
+                .as("adapters/pytest/veridger_pytest.py")
+                .contains("DEFAULT_TOOL_VERSION = \"" + expected + "\"");
+
+        String docEn = Files.readString(root.resolve("docs/test-adapters.md"), StandardCharsets.UTF_8);
+        assertThat(docEn)
+                .as("docs/test-adapters.md")
+                .contains("(default `" + expected + "`)")
+                .contains("-Dversion=" + expected + " -Dpackaging=jar");
+
+        String docKo = Files.readString(root.resolve("docs/test-adapters.ko.md"), StandardCharsets.UTF_8);
+        assertThat(docKo)
+                .as("docs/test-adapters.ko.md")
+                .contains("(기본값 `" + expected + "`)")
+                .contains("-Dversion=" + expected + " -Dpackaging=jar");
     }
 
     private static boolean isInSkippedDir(Path base, Path file) {

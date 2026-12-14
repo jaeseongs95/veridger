@@ -152,25 +152,34 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
 
     private final Config fixedConfig;
     private final LongSupplier nanoClock;
+    private final int maxCases;
     private final Object lock = new Object();
     private final Map<String, Long> startNanosByUniqueId = new ConcurrentHashMap<>();
     private final Map<String, ManifestFormat.CaseEntry> casesByKey = new LinkedHashMap<>();
     private final Map<String, ManifestFormat.ResultFold> foldsByKey = new LinkedHashMap<>();
     private final Set<String> recordedKeysInCurrentPlan = new HashSet<>();
 
-    private Config activeConfig;
+    private volatile Config activeConfig;
     private JUnitKeyBuilder keyBuilder;
     private TestPlan currentPlan;
 
     /** Default no-arg constructor for {@link java.util.ServiceLoader}. */
     public VeridgerTestExecutionListener() {
-        this(null, System::nanoTime);
+        this(null, System::nanoTime, ManifestFormat.MAX_CASES);
     }
 
     /** Constructor with explicit configuration and deterministic clock for testing. */
     public VeridgerTestExecutionListener(Config config, LongSupplier nanoClock) {
+        this(config, nanoClock, ManifestFormat.MAX_CASES);
+    }
+
+    VeridgerTestExecutionListener(Config config, LongSupplier nanoClock, int maxCases) {
         this.fixedConfig = config;
         this.nanoClock = Objects.requireNonNull(nanoClock, "nanoClock is required");
+        if (maxCases < 1 || maxCases > ManifestFormat.MAX_CASES) {
+            throw new IllegalArgumentException("maxCases out of range: " + maxCases);
+        }
+        this.maxCases = maxCases;
     }
 
     @Override
@@ -187,11 +196,11 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
                 casesByKey.clear();
                 foldsByKey.clear();
             }
-            activeConfig = resolved;
             keyBuilder = new JUnitKeyBuilder(resolved.projectRoot(), resolved.sourceRoots());
             currentPlan = testPlan;
             recordedKeysInCurrentPlan.clear();
             startNanosByUniqueId.clear();
+            activeConfig = resolved;
 
             for (TestIdentifier root : testPlan.getRoots()) {
                 for (TestIdentifier descendant : testPlan.getDescendants(root)) {
@@ -367,6 +376,9 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
         String key = keyBuilder.keyOf(identifier);
         ManifestFormat.CaseEntry existing = casesByKey.get(key);
         if (existing == null) {
+            if (casesByKey.size() >= maxCases) {
+                throw new IllegalStateException("test case count exceeds limit " + maxCases);
+            }
             ManifestFormat.CaseEntry entry = new ManifestFormat.CaseEntry(
                     key,
                     activeConfig.framework(),
@@ -375,6 +387,14 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
                     keyBuilder.tagsOf(identifier, currentPlan),
                     disabled);
             casesByKey.put(key, entry);
+        } else if (disabled && !existing.disabled()) {
+            casesByKey.put(key, new ManifestFormat.CaseEntry(
+                    existing.key(),
+                    existing.framework(),
+                    existing.name(),
+                    existing.path(),
+                    existing.tags(),
+                    true));
         }
         return key;
     }
@@ -382,6 +402,9 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     private void recordAttemptLocked(String key, ManifestFormat.Outcome outcome, Long durationMs, String message) {
         ManifestFormat.ResultFold fold = foldsByKey.get(key);
         if (fold == null) {
+            if (foldsByKey.size() >= maxCases) {
+                throw new IllegalStateException("test result count exceeds limit " + maxCases);
+            }
             fold = new ManifestFormat.ResultFold(key);
             foldsByKey.put(key, fold);
         }

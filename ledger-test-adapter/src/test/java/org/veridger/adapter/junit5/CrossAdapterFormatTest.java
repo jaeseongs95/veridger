@@ -34,25 +34,25 @@ class CrossAdapterFormatTest {
     void allSixAdapterShapesRoundTripWithVeridgerReader() throws Exception {
         List<String> manifestSamples = List.of(
                 String.join("\n",
-                        "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"veridger-junit5-adapter\",\"tool_version\":\"15.3.0\"}",
+                        "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"veridger-junit5-adapter\",\"tool_version\":\"16.0.0\"}",
                         "{\"format_version\":1,\"kind\":\"case\",\"key\":\"org.example.CartTest.addsItem()\",\"framework\":\"junit5\",\"name\":\"addsItem()\",\"path\":\"src/test/java/org/example/CartTest.java\",\"tags\":[\"fast\",\"unit\"]}",
                         "{\"format_version\":1,\"kind\":\"case\",\"key\":\"org.example.CartTest.disabledItem()\",\"framework\":\"junit5\",\"name\":\"disabledItem()\",\"path\":\"src/test/java/org/example/CartTest.java\",\"disabled\":true}") + "\n",
                 String.join("\n",
-                        "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"veridger-maven-adapter\",\"tool_version\":\"15.3.0\"}",
+                        "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"veridger-maven-adapter\",\"tool_version\":\"16.0.0\"}",
                         "{\"format_version\":1,\"kind\":\"case\",\"key\":\"org.example.OrderTest.places()\",\"framework\":\"junit5\",\"name\":\"places()\",\"path\":\"src/test/java/org/example/OrderTest.java\"}") + "\n",
                 String.join("\n",
-                        "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"veridger-gradle-adapter\",\"tool_version\":\"15.3.0\"}",
+                        "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"veridger-gradle-adapter\",\"tool_version\":\"16.0.0\"}",
                         "{\"format_version\":1,\"kind\":\"case\",\"key\":\"org.example.OrderTest.totals()\",\"framework\":\"junit5\",\"name\":\"totals()\",\"path\":\"src/test/java/org/example/OrderTest.java\"}") + "\n",
                 String.join("\n",
-                        "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"veridger-jest-reporter\",\"tool_version\":\"15.3.0\"}",
+                        "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"veridger-jest-reporter\",\"tool_version\":\"16.0.0\"}",
                         "{\"format_version\":1,\"kind\":\"case\",\"key\":\"Cart adds item\",\"framework\":\"jest\",\"name\":\"adds item\",\"path\":\"src/cart.test.ts\",\"tags\":[\"fast\",\"unit\"]}",
                         "{\"format_version\":1,\"kind\":\"case\",\"key\":\"Cart disabled case\",\"framework\":\"jest\",\"name\":\"disabled case\",\"path\":\"src/cart.test.ts\",\"disabled\":true}") + "\n",
                 String.join("\n",
-                        "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"veridger-vitest-reporter\",\"tool_version\":\"15.3.0\"}",
+                        "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"veridger-vitest-reporter\",\"tool_version\":\"16.0.0\"}",
                         "{\"format_version\":1,\"kind\":\"case\",\"key\":\"Order creates order\",\"framework\":\"vitest\",\"name\":\"creates order\",\"path\":\"src/order.spec.ts\",\"tags\":[\"checkout\"]}",
                         "{\"format_version\":1,\"kind\":\"case\",\"key\":\"Order skipped in source\",\"framework\":\"vitest\",\"name\":\"skipped in source\",\"path\":\"src/order.spec.ts\",\"disabled\":true}") + "\n",
                 String.join("\n",
-                        "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"veridger-pytest-plugin\",\"tool_version\":\"15.3.0\"}",
+                        "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"veridger-pytest-plugin\",\"tool_version\":\"16.0.0\"}",
                         "{\"format_version\":1,\"kind\":\"case\",\"key\":\"pkg.test_sample.test_pass\",\"framework\":\"pytest\",\"name\":\"test_pass\",\"path\":\"pkg/test_sample.py\",\"tags\":[\"smoke\"]}",
                         "{\"format_version\":1,\"kind\":\"case\",\"key\":\"pkg.test_sample.test_disabled\",\"framework\":\"pytest\",\"name\":\"test_disabled\",\"path\":\"pkg/test_sample.py\",\"disabled\":true}") + "\n");
 
@@ -67,7 +67,7 @@ class CrossAdapterFormatTest {
         }
 
         String resultsSample = String.join("\n",
-                "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"veridger-pytest-plugin\",\"tool_version\":\"15.3.0\"}",
+                "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"veridger-pytest-plugin\",\"tool_version\":\"16.0.0\"}",
                 "{\"format_version\":1,\"kind\":\"result\",\"key\":\"pkg.test_sample.test_pass\",\"outcome\":\"PASS\",\"duration_ms\":12}",
                 "{\"format_version\":1,\"kind\":\"result\",\"key\":\"pkg.test_sample.test_flaky\",\"outcome\":\"PASS\",\"flaky\":true,\"attempts\":2,\"duration_ms\":45,\"message\":\"AssertionError: transient [id]\"}",
                 "{\"format_version\":1,\"kind\":\"result\",\"key\":\"pkg.test_sample.test_fail\",\"outcome\":\"FAIL\",\"attempts\":2,\"duration_ms\":30,\"message\":\"expected 2\"}",

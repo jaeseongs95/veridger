@@ -34,7 +34,7 @@ It registers `org.veridger.adapter.junit5.VeridgerTestExecutionListener` through
 | `veridger.project.root` | `VERIDGER_PROJECT_ROOT` | Project root used to relativize source paths |
 | `veridger.framework` | `VERIDGER_FRAMEWORK` | Framework label on `case` lines (default `junit5`) |
 | `veridger.tool.name` | `VERIDGER_TOOL_NAME` | Header `tool` value (default `veridger-junit5-adapter`) |
-| `veridger.tool.version` | `VERIDGER_TOOL_VERSION` | Header `tool_version` value (default `15.3.0`) |
+| `veridger.tool.version` | `VERIDGER_TOOL_VERSION` | Header `tool_version` value (default `16.0.0`) |
 | `veridger.source.roots` | `VERIDGER_SOURCE_ROOTS` | Comma-separated test source roots for path lookup |
 
 ### Discovery without executing tests
@@ -98,7 +98,7 @@ Install `ledger-test-adapter.jar` locally, then run tests or discovery:
 ```sh
 mvn install:install-file -Dfile=path/to/ledger-test-adapter.jar \
   -DgroupId=org.veridger -DartifactId=ledger-test-adapter \
-  -Dversion=15.3.0 -Dpackaging=jar
+  -Dversion=16.0.0 -Dpackaging=jar
 
 mvn test -Pveridger-tests
 mvn test-compile exec:java@veridger-discover -Pveridger-tests
