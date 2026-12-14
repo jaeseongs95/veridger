@@ -167,7 +167,7 @@ public final class OAuthTokenCache {
     }
 
     private static FileProtection protection(Path path, ProcessUser processUser) throws IOException {
-        return FileProtection.select(path.getFileSystem(), fileSystem ->
+        return FileProtection.select(path, fileSystem ->
                         new FileProtection.Acl(processUser.current(fileSystem)))
                 .orElseThrow(() -> new IOException("Private OAuth cache protection is unavailable"));
     }

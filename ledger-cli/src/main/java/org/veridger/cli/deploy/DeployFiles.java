@@ -212,7 +212,7 @@ public final class DeployFiles {
         Path directory = target.toAbsolutePath().getParent();
         Files.createDirectories(directory);
         try (TemporaryFile temp = new TemporaryFile(Files.createTempFile(directory, "..render-", ".tmp",
-                FileModes.creation(directory.getFileSystem(), FileModes.WORLD_READABLE)))) {
+                FileModes.creation(directory, FileModes.WORLD_READABLE)))) {
             Path temporary = temp.path();
             try (OutputStream out = Files.newOutputStream(temporary)) {
                 content.writeTo(out);

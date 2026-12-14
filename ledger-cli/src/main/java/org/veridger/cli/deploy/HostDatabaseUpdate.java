@@ -150,7 +150,7 @@ public final class HostDatabaseUpdate {
                 case INIT_ATTACHMENT_KEY -> {
                     requireLength(args, 4);
                     Path etc = Path.of(args[2]);
-                    initAttachmentKey(etc, args[3], FileKind.of(etc.getFileSystem()) == FileKind.POSIX, accounts, posix);
+                    initAttachmentKey(etc, args[3], FileKind.of(etc) == FileKind.POSIX, accounts, posix);
                 }
             }
             return 0;
@@ -229,7 +229,7 @@ public final class HostDatabaseUpdate {
             try (var output = Files.newOutputStream(temporary)) {
                 content.write(output);
             }
-            if (FileKind.of(temporary.getFileSystem()) == FileKind.ACL) {
+            if (FileKind.of(temporary) == FileKind.ACL) {
                 var accounts = new SystemHostAccounts();
                 var fileSystem = temporary.getFileSystem();
                 var system = accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM);
@@ -504,7 +504,7 @@ public final class HostDatabaseUpdate {
             return loader.load(name, new FileSystemResource(file));
         } catch (YAMLException invalid) {
             throw new IOException("Invalid YAML syntax in " + name
-                    + "; fix the YAML settings file before running automatic schema updates");
+                    + "; fix the YAML settings file before running automatic schema updates", invalid);
         }
     }
 

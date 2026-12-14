@@ -62,7 +62,7 @@ public final class SecretProtection {
      *         permissions nor ACLs
      */
     public static SecretProtection of(Path directory, ProcessUser processUser) throws IOException {
-        FileProtection chosen = FileProtection.select(directory.getFileSystem(),
+        FileProtection chosen = FileProtection.select(directory,
                 fileSystem -> new FileProtection.Acl(processUser.current(fileSystem), ServicePrincipalAcl.principal(fileSystem),
                         false))
                 .orElseThrow(() -> new FailureException(ErrorCode.NON_POSIX_FILESYSTEM, directory.toString()));
