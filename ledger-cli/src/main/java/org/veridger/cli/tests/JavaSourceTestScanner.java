@@ -43,7 +43,11 @@ final class JavaSourceTestScanner {
     }
 
     static List<ScannedTestCase> scan(String source, String relativePath) {
-        List<Tok> tokens = tokenize(source);
+        if (source == null || source.isEmpty()) {
+            return List.of();
+        }
+        String content = source.charAt(0) == '\uFEFF' ? source.substring(1) : source;
+        List<Tok> tokens = tokenize(content);
         List<ScannedTestCase> cases = new ArrayList<>();
         String packageName = "";
         boolean testNgImported = false;
@@ -391,8 +395,8 @@ final class JavaSourceTestScanner {
         }
         typeBuilder.append(trailingArrays);
         String rawType = typeBuilder.toString();
-        int dot = rawType.lastIndexOf('.');
-        return dot >= 0 ? rawType.substring(dot + 1) : rawType;
+        int sep = Math.max(rawType.lastIndexOf('.'), rawType.lastIndexOf('$'));
+        return sep >= 0 ? rawType.substring(sep + 1) : rawType;
     }
 
     private record ParsedAnnotation(AnnotationInfo info, int nextIndex) {

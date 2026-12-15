@@ -2,6 +2,7 @@
 'use strict';
 
 const manifest = require('./veridger-manifest.js');
+const discover = require('./veridger-js-discover.js');
 
 const DEFAULT_TOOL = 'veridger-node-reporter';
 const DEFAULT_FRAMEWORK = 'node-test';
@@ -14,9 +15,13 @@ function classifyNodeError(details) {
   const cause = err.cause && typeof err.cause === 'object' ? err.cause : err;
   const name = String(cause.name || err.name || '');
   const code = String(cause.code || err.code || '');
+  const failureType = String(err.failureType || '');
   const msg = typeof cause.message === 'string' && cause.message.trim().length > 0
     ? cause.message
     : (typeof err.message === 'string' ? err.message : String(err));
+  if (failureType === 'hookFailed') {
+    return { outcome: 'ERROR', message: msg };
+  }
   if (code === 'ERR_ASSERTION' || name === 'AssertionError') {
     return { outcome: 'FAIL', message: msg };
   }
@@ -27,20 +32,37 @@ function classifyNodeError(details) {
 }
 
 /**
- * Processes an iterable of Node.js `node:test` reporter events into Veridger manifest cases and folded results.
- * Leaf tests emit cases and results; parent suites contribute only their title to nested leaf test keys.
+ * Creates a streaming accumulator for Node.js `node:test` reporter events.
+ * Only tracks active nesting frames, discovered cases, and result folds — never buffers raw event streams.
  */
-function collectNodeTestEvents(events, options) {
+function createNodeTestCollector(options) {
   const opts = options || {};
   const projectRoot = opts.projectRoot || process.env.VERIDGER_PROJECT_ROOT || process.cwd();
   const framework = manifest.sanitizeFramework(opts.framework || process.env.VERIDGER_FRAMEWORK || DEFAULT_FRAMEWORK);
   const cases = new Map();
   const folds = new Map();
   const stacksByFile = new Map();
+  const fileMetaCache = new Map();
 
-  for (const event of events) {
+  function getFileMeta(rawFile) {
+    if (typeof rawFile !== 'string' || rawFile.length === 0) {
+      return null;
+    }
+    let cached = fileMetaCache.get(rawFile);
+    if (cached === undefined) {
+      cached = discover.loadFileCaseMetadata(rawFile, { projectRoot, framework });
+      fileMetaCache.set(rawFile, cached);
+    }
+    return cached;
+  }
+
+  function processEvent(event) {
     if (!event || !event.data) {
-      continue;
+      return;
+    }
+    const type = event.type;
+    if (type !== 'test:start' && type !== 'test:pass' && type !== 'test:fail') {
+      return;
     }
     const data = event.data;
     const nesting = Number.isInteger(data.nesting) && data.nesting >= 0 ? data.nesting : 0;
@@ -51,7 +73,7 @@ function collectNodeTestEvents(events, options) {
       stacksByFile.set(fileKey, activeStack);
     }
 
-    if (event.type === 'test:start') {
+    if (type === 'test:start') {
       while (activeStack.length > nesting) {
         activeStack.pop();
       }
@@ -61,91 +83,137 @@ function collectNodeTestEvents(events, options) {
       activeStack.push({
         name: typeof data.name === 'string' ? data.name.trim() : '',
         file: data.file || null,
-        hasChildren: false
+        hasChildren: false,
+        hasFailedChild: false
       });
-      continue;
+      return;
     }
 
-    if (event.type === 'test:pass' || event.type === 'test:fail') {
-      let frame = null;
-      while (activeStack.length > nesting) {
-        frame = activeStack.pop();
-      }
-      const isSuite = frame ? frame.hasChildren : false;
-      const details = data.details || {};
-      const isFileError = isSuite && event.type === 'test:fail' && nesting === 0 && !cases.size;
-      if (isSuite && !isFileError) {
-        continue;
-      }
-      const title = typeof data.name === 'string' && data.name.trim().length > 0
-        ? data.name.trim()
-        : (frame ? frame.name : 'unnamed');
-      const ancestors = activeStack.map((f) => f.name).filter(Boolean);
-      const fullName = [...ancestors, title].join(' ');
-      const key = manifest.normalizeKey(fullName);
-      const relPath = manifest.sanitizePath(data.file || (frame && frame.file), projectRoot);
-      const skipped = Boolean(data.skip) || Boolean(data.todo);
-      const durationMs = typeof details.duration_ms === 'number' && Number.isFinite(details.duration_ms) && details.duration_ms >= 0
-        ? details.duration_ms
-        : null;
+    let frame = null;
+    while (activeStack.length > nesting) {
+      frame = activeStack.pop();
+    }
+    const isSuite = frame ? frame.hasChildren : false;
+    const details = data.details || {};
+    const failureType = details.error && typeof details.error === 'object' ? details.error.failureType : null;
+    const isHookFailure = type === 'test:fail' && failureType === 'hookFailed';
+    const hasFailedChild = frame ? frame.hasFailedChild : false;
 
-      if (!cases.has(key)) {
-        if (cases.size >= manifest.MAX_CASES) {
-          throw new Error(`test case count exceeds limit ${manifest.MAX_CASES}`);
-        }
-        cases.set(key, {
-          key,
-          framework,
-          name: title,
-          path: relPath,
-          tags: [],
-          disabled: skipped
-        });
-      } else if (skipped) {
-        cases.get(key).disabled = true;
-      }
+    if (type === 'test:fail' && activeStack.length > 0) {
+      activeStack[activeStack.length - 1].hasFailedChild = true;
+    }
 
-      let fold = folds.get(key);
-      if (!fold) {
-        fold = manifest.createFold(key);
-        folds.set(key, fold);
+    if (isSuite) {
+      // Skip passing suites and suites whose failure is solely a rollup of already-recorded failing child tests.
+      // Never drop hook failures (after/before) or unexplained suite/file failures.
+      if (type === 'test:pass') {
+        return;
       }
+      if (hasFailedChild && !isHookFailure) {
+        return;
+      }
+    }
 
+    const rawFile = data.file || (frame && frame.file) || null;
+    const relPath = manifest.sanitizePath(rawFile, projectRoot);
+    let title = typeof data.name === 'string' && data.name.trim().length > 0
+      ? data.name.trim()
+      : (frame && frame.name ? frame.name : 'unnamed');
+    if (nesting === 0 && rawFile && title === rawFile && relPath) {
+      title = relPath;
+    }
+    const ancestors = activeStack.map((f) => f.name).filter(Boolean);
+    const defaultFullName = manifest.normalizeKey([...ancestors, title].join(' '));
+    const fileMeta = getFileMeta(rawFile);
+    const sdkMeta = fileMeta ? fileMeta.get(defaultFullName) : null;
+    const key = sdkMeta && sdkMeta.key ? sdkMeta.key : defaultFullName;
+    const displayName = sdkMeta && sdkMeta.name ? sdkMeta.name : title;
+    const tags = sdkMeta && Array.isArray(sdkMeta.tags) ? sdkMeta.tags : [];
+
+    const skipped = Boolean(data.skip) || Boolean(data.todo);
+    const durationMs = typeof details.duration_ms === 'number' && Number.isFinite(details.duration_ms) && details.duration_ms >= 0
+      ? details.duration_ms
+      : null;
+
+    if (!cases.has(key)) {
+      if (cases.size >= manifest.MAX_CASES) {
+        throw new Error(`test case count exceeds limit ${manifest.MAX_CASES}`);
+      }
+      cases.set(key, {
+        key,
+        framework,
+        name: displayName,
+        path: relPath,
+        tags,
+        disabled: skipped
+      });
+    } else {
+      const existing = cases.get(key);
       if (skipped) {
-        const reason = typeof data.skip === 'string' ? data.skip
-          : (typeof data.todo === 'string' ? data.todo : (data.todo ? 'todo' : 'skipped'));
-        manifest.addAttemptToFold(fold, {
-          outcome: 'SKIP',
-          flaky: false,
-          attempts: 1,
-          durationMs,
-          message: reason
-        });
-      } else if (event.type === 'test:pass') {
-        manifest.addAttemptToFold(fold, {
-          outcome: 'PASS',
-          flaky: false,
-          attempts: 1,
-          durationMs,
-          message: null
-        });
-      } else {
-        const errInfo = classifyNodeError(details);
-        manifest.addAttemptToFold(fold, {
-          outcome: errInfo.outcome,
-          flaky: false,
-          attempts: 1,
-          durationMs,
-          message: errInfo.message
-        });
+        existing.disabled = true;
       }
+      if (tags.length > 0) {
+        existing.tags = manifest.normalizeTags([...existing.tags, ...tags]);
+      }
+    }
+
+    let fold = folds.get(key);
+    if (!fold) {
+      fold = manifest.createFold(key);
+      folds.set(key, fold);
+    }
+
+    if (skipped) {
+      const reason = typeof data.skip === 'string' ? data.skip
+        : (typeof data.todo === 'string' ? data.todo : (data.todo ? 'todo' : 'skipped'));
+      manifest.addAttemptToFold(fold, {
+        outcome: 'SKIP',
+        flaky: false,
+        attempts: 1,
+        durationMs,
+        message: reason
+      });
+    } else if (type === 'test:pass') {
+      manifest.addAttemptToFold(fold, {
+        outcome: 'PASS',
+        flaky: false,
+        attempts: 1,
+        durationMs,
+        message: null
+      });
+    } else {
+      const errInfo = classifyNodeError(details);
+      manifest.addAttemptToFold(fold, {
+        outcome: errInfo.outcome,
+        flaky: false,
+        attempts: 1,
+        durationMs,
+        message: errInfo.message
+      });
     }
   }
 
-  return {
-    cases: Array.from(cases.values()),
-    results: Array.from(folds.values()).map((fold) => manifest.finalizeFold(fold))
-  };
+  function finalize() {
+    return {
+      cases: Array.from(cases.values()),
+      results: Array.from(folds.values()).map((fold) => manifest.finalizeFold(fold))
+    };
+  }
+
+  return { processEvent, finalize };
+}
+
+/**
+ * Processes an iterable of Node.js `node:test` reporter events into Veridger manifest cases and folded results.
+ * Leaf tests emit cases and results; parent suites contribute only their title to nested leaf test keys,
+ * while hook failures and unexplained suite/file failures are preserved as failures.
+ */
+function collectNodeTestEvents(events, options) {
+  const collector = createNodeTestCollector(options);
+  for (const event of events) {
+    collector.processEvent(event);
+  }
+  return collector.finalize();
 }
 
 /**
@@ -157,16 +225,19 @@ async function* veridgerNodeReporter(source) {
   const resultsOut = process.env.VERIDGER_RESULTS_OUT || null;
   const projectRoot = process.env.VERIDGER_PROJECT_ROOT || process.cwd();
   const framework = manifest.sanitizeFramework(process.env.VERIDGER_FRAMEWORK || DEFAULT_FRAMEWORK);
-  const collected = [];
+  const collector = (manifestOut || resultsOut)
+    ? createNodeTestCollector({ projectRoot, framework })
+    : null;
+
   for await (const event of source) {
-    if (manifestOut || resultsOut) {
-      collected.push(event);
+    if (collector) {
+      collector.processEvent(event);
     }
   }
-  if (!manifestOut && !resultsOut) {
+  if (!collector) {
     return;
   }
-  const { cases, results } = collectNodeTestEvents(collected, { projectRoot, framework });
+  const { cases, results } = collector.finalize();
   const header = manifest.formatHeaderLine(DEFAULT_TOOL, manifest.DEFAULT_TOOL_VERSION);
   if (manifestOut) {
     const lines = [header, ...cases.map((c) => manifest.formatCaseLine(c))];
@@ -179,6 +250,7 @@ async function* veridgerNodeReporter(source) {
   yield '';
 }
 
+veridgerNodeReporter.createNodeTestCollector = createNodeTestCollector;
 veridgerNodeReporter.collectNodeTestEvents = collectNodeTestEvents;
 
 module.exports = veridgerNodeReporter;

@@ -68,7 +68,9 @@ def test_safe_atomic_writer_rejects_unc_reserved_names_and_links(tmp_path: Path)
         "\\\\?\\C:\\out.ndjson",
         "C:relative.ndjson",
         str(tmp_path / "NUL"),
+        str(tmp_path / "NUL .ndjson"),
         str(tmp_path / "COM1.ndjson"),
+        str(tmp_path / "LPT1."),
     ]:
         with pytest.raises(OSError):
             vp.validate_output_path(bad)
@@ -354,7 +356,14 @@ def test_veridger_sdk_decorator_integrates_with_pytest_and_rejects_ledger_ids(tm
         "class TestUnittestCompat(unittest.TestCase):\n"
         "    @veridger_case(key='unittest.compat.one', name='Unittest compat', tags=['unit'])\n"
         "    def test_ok(self):\n"
-        "        self.assertEqual(1 + 1, 2)\n",
+        "        self.assertEqual(1 + 1, 2)\n\n"
+        "@veridger_case(tags=['outer-tag'])\n"
+        "class TestOuter:\n"
+        "    @veridger_case(tags=['inner-tag'])\n"
+        "    class TestInner:\n"
+        "        @veridger_case(tags=['leaf-tag'])\n"
+        "        def test_nested_tags(self):\n"
+        "            assert True\n",
         encoding="utf-8",
     )
 
@@ -363,6 +372,7 @@ def test_veridger_sdk_decorator_integrates_with_pytest_and_rejects_ledger_ids(tm
     exit_code = pytest.main(
         [
             str(test_file),
+            f"--rootdir={tmp_path}",
             "-p",
             "veridger_pytest",
             f"--veridger-manifest={manifest_out}",
@@ -390,4 +400,8 @@ def test_veridger_sdk_decorator_integrates_with_pytest_and_rejects_ledger_ids(tm
     assert m_by_key["unittest.compat.one"]["name"] == "Unittest compat"
     assert m_by_key["unittest.compat.one"]["tags"] == ["unit"]
     assert r_by_key["unittest.compat.one"]["outcome"] == "PASS"
+
+    nested_key = "pkg.test_sdk_sample.TestOuter.TestInner.test_nested_tags"
+    assert m_by_key[nested_key]["tags"] == ["inner-tag", "leaf-tag", "outer-tag"]
+    assert r_by_key[nested_key]["outcome"] == "PASS"
 

@@ -3,8 +3,11 @@
 
 const manifest = require('./veridger-manifest.js');
 
-/** Symbol under which Veridger test case metadata is attached to test functions. */
+/** Symbol exported for compatibility with external metadata checks. */
 const VERIDGER_CASE_META = Symbol.for('veridger.case.meta');
+
+/** Non-mutating registry so frozen, sealed, or non-extensible callbacks never throw TypeError. */
+const CASE_META_REGISTRY = new WeakMap();
 
 function normalizeMeta(meta) {
   if (!meta || typeof meta !== 'object' || Array.isArray(meta)) {
@@ -35,25 +38,18 @@ function veridgerCase(meta, fn) {
   if (typeof fn !== 'function') {
     throw new TypeError('veridgerCase requires a test callback function as its second argument');
   }
-  let target = fn;
-  if (Object.isFrozen(fn)) {
-    target = function veridgerWrappedTest(...args) {
-      return fn.apply(this, args);
-    };
-  }
-  Object.defineProperty(target, VERIDGER_CASE_META, {
-    value: normalized,
-    enumerable: false,
-    configurable: true,
-    writable: false
-  });
-  return target;
+  CASE_META_REGISTRY.set(fn, normalized);
+  return fn;
 }
 
 /** Returns the frozen Veridger case metadata attached to `fn`, or null when absent. */
 function getVeridgerCaseMeta(fn) {
   if (typeof fn !== 'function') {
     return null;
+  }
+  const registered = CASE_META_REGISTRY.get(fn);
+  if (registered) {
+    return registered;
   }
   const meta = fn[VERIDGER_CASE_META];
   return meta && typeof meta === 'object' ? meta : null;

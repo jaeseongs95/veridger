@@ -2,9 +2,11 @@
 'use strict';
 
 const assert = require('assert');
+const childProcess = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const url = require('url');
 
 const manifest = require('./veridger-manifest.js');
 const VeridgerJestReporter = require('./veridger-jest-reporter.js');
@@ -56,10 +58,15 @@ try {
     assert.throws(() => manifest.validateOutputPath('\\\\?\\C:\\out.ndjson'));
     assert.throws(() => manifest.validateOutputPath('C:rel.ndjson'));
     assert.throws(() => manifest.validateOutputPath(path.join(tmpRoot, 'NUL')));
+    assert.throws(() => manifest.validateOutputPath(path.join(tmpRoot, 'NUL .ndjson')));
+    assert.throws(() => manifest.validateOutputPath(path.join(tmpRoot, 'CON .txt')));
+    assert.throws(() => manifest.validateOutputPath(path.join(tmpRoot, 'LPT1.')));
     assert.throws(() => manifest.validateOutputPath(path.join(tmpRoot, 'COM1.ndjson')));
 
     const realDir = path.join(tmpRoot, 'real-dir');
-    fs.mkdirSync(realDir, { recursive: true });
+    const nestedReal = path.join(realDir, 'sub');
+    fs.mkdirSync(nestedReal, { recursive: true });
+    fs.writeFileSync(path.join(nestedReal, 'secret.test.js'), "test('leaked', () => {});\n", 'utf8');
     const linkDir = path.join(tmpRoot, 'junction-dir');
     try {
       fs.symlinkSync(realDir, linkDir, 'dir');
@@ -74,7 +81,31 @@ try {
         manifest.formatHeaderLine('test', '16.0.0')
       ]);
     });
+    assert.throws(() => {
+      manifest.writeNdjsonAtomically(path.join(linkDir, 'sub', 'escape.ndjson'), [
+        manifest.formatHeaderLine('test', '16.0.0')
+      ]);
+    });
     assert.strictEqual(fs.existsSync(path.join(realDir, 'escape.ndjson')), false);
+    assert.strictEqual(fs.existsSync(path.join(nestedReal, 'escape.ndjson')), false);
+
+    // Discovery refuses direct and ancestor junctions/symlinks, drive-relative paths, and reserved names
+    assert.throws(() => discover.discoverFiles([linkDir]));
+    assert.throws(() => discover.discoverFiles([path.join(linkDir, 'sub')]));
+    assert.throws(() => discover.discoverFiles([path.join(linkDir, 'sub', 'secret.test.js')]));
+    assert.throws(() => discover.discoverFiles(['C:rel.test.js']));
+    assert.throws(() => discover.discoverFiles([path.join(tmpRoot, 'NUL .test.js')]));
+    assert.throws(() => discover.runCli([
+      `--out=${path.join(tmpRoot, 'ok-out.ndjson')}`,
+      `--root=${path.join(linkDir, 'sub')}`,
+      realDir
+    ]));
+    const listFile = path.join(nestedReal, 'files.txt');
+    fs.writeFileSync(listFile, `${path.join(nestedReal, 'secret.test.js')}\n`, 'utf8');
+    assert.throws(() => discover.runCli([
+      `--out=${path.join(tmpRoot, 'ok-out2.ndjson')}`,
+      `--files-from=${path.join(linkDir, 'sub', 'files.txt')}`
+    ]));
   });
 
   test('safe atomic writer preserves primary error when cleanup unlinkSync fails in finally', () => {
@@ -393,6 +424,23 @@ try {
     assert.strictEqual(wrapped(), 'ok');
     assert.strictEqual(sdk.getVeridgerCaseMeta(wrapped).key, 'frozen.case');
 
+    const sealed = () => 'sealed-ok';
+    sealed.tag = 7;
+    Object.seal(sealed);
+    const registeredSealed = sdk.veridgerCase({ key: 'sealed.case', tags: ['safe'] }, sealed);
+    assert.strictEqual(registeredSealed(), 'sealed-ok');
+    assert.strictEqual(registeredSealed.tag, 7);
+    assert.deepStrictEqual(sdk.getVeridgerCaseMeta(registeredSealed), {
+      key: 'sealed.case',
+      name: null,
+      tags: ['safe']
+    });
+
+    const nonExt = Object.preventExtensions(() => 'nonext-ok');
+    const registeredNonExt = sdk.veridgerCase({ key: 'nonext.case' }, nonExt);
+    assert.strictEqual(registeredNonExt(), 'nonext-ok');
+    assert.strictEqual(sdk.getVeridgerCaseMeta(registeredNonExt).key, 'nonext.case');
+
     assert.throws(() => sdk.veridgerCase({ key: 'PRJ-I-0001' }, () => {}), /ledger ID/i);
     assert.throws(() => sdk.veridgerCase({ key: 'valid' }, 'not-a-fn'), TypeError);
   });
@@ -473,6 +521,222 @@ try {
     ];
     const parallelOut = nodeReporter.collectNodeTestEvents(interleaved, { projectRoot });
     assert.deepStrictEqual(parallelOut.cases.map((c) => c.key).sort(), ['Alpha case A', 'Beta case B']);
+  });
+
+  test('JS static parser handles options, arrow bodies, nested objects, templates, subtests, and tag merges accurately', () => {
+    const projectRoot = path.join(tmpRoot, 'lexer-edge-proj');
+    const srcDir = path.join(projectRoot, 'tests');
+    fs.mkdirSync(srcDir, { recursive: true });
+    const f1 = path.join(srcDir, 'edge_test.js');
+    fs.writeFileSync(
+      f1,
+      [
+        '\uFEFFconst test = require(\'node:test\');',
+        'const { veridgerCase } = require(\'./veridger-sdk.js\');',
+        'const tricky = `${"}" + `it("INJECTED_FAKE", () => {})`}`;',
+        'test(\'active with skip in body\', () => { const opts = { skip: true }; return opts; });',
+        'test(\'empty skip string\', { skip: \'\' }, () => {});',
+        'describe(\'SuiteOpts\', { timeout: 5000 }, () => {',
+        '  it(\'child\', () => {});',
+        '});',
+        'describe(\'SkippedSuite\', { skip: true }, () => {',
+        '  it(\'disabled child\', () => {});',
+        '});',
+        'it(\'nested object meta\', veridgerCase({ key: \'real.key\', nested: { key: \'hijacked.key\' }, tags: [\'one\'] }, () => {}));',
+        'test(\'outer parent\', async (t) => {',
+        '  await t.test(\'inner child\', () => {});',
+        '  await t.test(\'inner custom\', veridgerCase({ key: \'sub.custom\', name: \'Custom Sub\', tags: [\'sub\'] }, () => {}));',
+        '});'
+      ].join('\n'),
+      'utf8'
+    );
+    const f2 = path.join(srcDir, 'test_dup.js');
+    fs.writeFileSync(
+      f2,
+      "it('dup meta', veridgerCase({ key: 'real.key', tags: ['two'] }, () => {}));\n",
+      'utf8'
+    );
+
+    const discovered = discover.discoverFiles([srcDir], { projectRoot, framework: 'node-test' });
+    const byKey = new Map(discovered.map((c) => [c.key, c]));
+    assert.strictEqual(byKey.has('INJECTED_FAKE'), false);
+    assert.strictEqual(byKey.has('hijacked.key'), false);
+    assert.strictEqual(byKey.has('outer parent'), false);
+    assert.strictEqual(byKey.get('active with skip in body').disabled, false);
+    assert.strictEqual(byKey.get('empty skip string').disabled, false);
+    assert.strictEqual(byKey.get('SuiteOpts child').disabled, false);
+    assert.strictEqual(byKey.get('SkippedSuite disabled child').disabled, true);
+    assert.deepStrictEqual(byKey.get('real.key').tags, ['one', 'two']);
+    assert.strictEqual(byKey.get('outer parent inner child').disabled, false);
+    assert.strictEqual(byKey.get('sub.custom').name, 'Custom Sub');
+    assert.deepStrictEqual(byKey.get('sub.custom').tags, ['sub']);
+  });
+
+  test('Jest and Vitest reporters honor veridgerCase metadata from source files', () => {
+    const projectRoot = path.join(tmpRoot, 'sdk-reporters');
+    const srcFile = path.join(projectRoot, 'src', 'auth.test.js');
+    fs.mkdirSync(path.dirname(srcFile), { recursive: true });
+    fs.writeFileSync(
+      srcFile,
+      [
+        "describe('Auth', () => {",
+        "  it('rejects expired', veridgerCase({ key: 'auth.expired', name: 'Expired rejected', tags: ['sec'] }, () => {}));",
+        "});"
+      ].join('\n'),
+      'utf8'
+    );
+
+    const jMan = path.join(projectRoot, 'out', 'j-manifest.ndjson');
+    const jRes = path.join(projectRoot, 'out', 'j-results.ndjson');
+    const jestRep = new VeridgerJestReporter({ rootDir: projectRoot }, { manifestOut: jMan, resultsOut: jRes, projectRoot });
+    jestRep.onRunStart();
+    jestRep.onTestFileResult(null, {
+      testFilePath: srcFile,
+      testResults: [
+        { fullName: 'Auth rejects expired', ancestorTitles: ['Auth'], title: 'rejects expired', status: 'passed', duration: 5, failureMessages: [] }
+      ]
+    });
+    jestRep.onRunComplete();
+    const jCases = readNdjson(jMan).slice(1);
+    assert.strictEqual(jCases[0].key, 'auth.expired');
+    assert.strictEqual(jCases[0].name, 'Expired rejected');
+    assert.deepStrictEqual(jCases[0].tags, ['sec']);
+    assert.strictEqual(readNdjson(jRes)[1].key, 'auth.expired');
+
+    const vMan = path.join(projectRoot, 'out', 'v-manifest.ndjson');
+    const vRes = path.join(projectRoot, 'out', 'v-results.ndjson');
+    const vitestRep = new VeridgerVitestReporter({ manifestOut: vMan, resultsOut: vRes, projectRoot });
+    vitestRep.onInit({ config: { root: projectRoot } });
+    vitestRep.onFinished([
+      {
+        filepath: srcFile,
+        mode: 'run',
+        tasks: [
+          {
+            type: 'suite',
+            name: 'Auth',
+            mode: 'run',
+            tasks: [{ type: 'test', name: 'rejects expired', mode: 'run', result: { state: 'pass', duration: 3 } }]
+          }
+        ]
+      }
+    ]);
+    const vCases = readNdjson(vMan).slice(1);
+    assert.strictEqual(vCases[0].key, 'auth.expired');
+    assert.strictEqual(vCases[0].name, 'Expired rejected');
+    assert.deepStrictEqual(vCases[0].tags, ['sec']);
+    assert.strictEqual(readNdjson(vRes)[1].key, 'auth.expired');
+
+    const v3Man = path.join(projectRoot, 'out', 'v3-manifest.ndjson');
+    const v3Res = path.join(projectRoot, 'out', 'v3-results.ndjson');
+    const vitest3Rep = new VeridgerVitestReporter({ manifestOut: v3Man, resultsOut: v3Res, projectRoot });
+    vitest3Rep.onInit({ config: { root: projectRoot } });
+    vitest3Rep.onTestRunEnd([
+      {
+        relativeModuleId: 'src/auth.test.js',
+        children: {
+          allTests: () => [
+            {
+              fullName: 'Auth rejects expired',
+              name: 'rejects expired',
+              options: { mode: 'run' },
+              meta: () => ({}),
+              result: () => ({ state: 'passed' }),
+              diagnostic: () => ({ duration: 2 })
+            }
+          ]
+        }
+      }
+    ]);
+    assert.strictEqual(readNdjson(v3Man)[1].key, 'auth.expired');
+    assert.strictEqual(readNdjson(v3Res)[1].key, 'auth.expired');
+  });
+
+  test('Real node --test with veridger-node-reporter matches veridgerCase, nested subtests, hook failures, and 2nd-file crashes', () => {
+    const projectRoot = path.join(tmpRoot, 'real-node-test');
+    const testDir = path.join(projectRoot, 'test');
+    fs.mkdirSync(testDir, { recursive: true });
+    const sdkPath = path.resolve(__dirname, 'veridger-sdk.js').replace(/\\/g, '/');
+    const reporterPath = path.resolve(__dirname, 'veridger-node-reporter.js');
+
+    const okAndSubFile = path.join(testDir, '01_sdk_sub.test.js');
+    fs.writeFileSync(
+      okAndSubFile,
+      [
+        "const { test } = require('node:test');",
+        "const assert = require('node:assert');",
+        `const { veridgerCase } = require('${sdkPath}');`,
+        "test('custom key test', veridgerCase({ key: 'auth.custom_key', name: 'Custom Auth', tags: ['sec'] }, () => {",
+        "  assert.strictEqual(1 + 1, 2);",
+        "}));",
+        "test('outer parent', async (t) => {",
+        "  await t.test('inner child', () => {",
+        "    assert.strictEqual(2 + 2, 4);",
+        "  });",
+        "});"
+      ].join('\n'),
+      'utf8'
+    );
+
+    const hookFailFile = path.join(testDir, '02_hook_fail.test.js');
+    fs.writeFileSync(
+      hookFailFile,
+      [
+        "const { describe, it, after } = require('node:test');",
+        "const assert = require('node:assert');",
+        "describe('HookSuite', () => {",
+        "  it('passes leaf', () => { assert.ok(true); });",
+        "  after(() => { throw new Error('teardown explosion'); });",
+        "});"
+      ].join('\n'),
+      'utf8'
+    );
+
+    const secondFileCrash = path.join(testDir, '03_crash.test.js');
+    fs.writeFileSync(secondFileCrash, "throw new Error('second file load crash');\n", 'utf8');
+
+    const manifestOut = path.join(projectRoot, 'out', 'node-manifest.ndjson');
+    const resultsOut = path.join(projectRoot, 'out', 'node-results.ndjson');
+
+    const reporterUrl = url.pathToFileURL(reporterPath).href;
+
+    const proc = childProcess.spawnSync(
+      process.execPath,
+      ['--test', `--test-reporter=${reporterUrl}`, okAndSubFile, hookFailFile, secondFileCrash],
+      {
+        cwd: projectRoot,
+        env: Object.assign({}, process.env, {
+          VERIDGER_MANIFEST_OUT: manifestOut,
+          VERIDGER_RESULTS_OUT: resultsOut,
+          VERIDGER_PROJECT_ROOT: projectRoot
+        }),
+        encoding: 'utf8'
+      }
+    );
+    assert.notStrictEqual(proc.status, 0, 'node --test must exit non-zero on hook/file failures');
+    assert.strictEqual(fs.existsSync(manifestOut), true, `manifest missing; stderr=${proc.stderr}`);
+    assert.strictEqual(fs.existsSync(resultsOut), true, `results missing; stderr=${proc.stderr}`);
+
+    const discovered = discover.discoverFiles([okAndSubFile], { projectRoot, framework: 'node-test' });
+    const discoveredKeys = discovered.map((c) => c.key).sort();
+    assert.deepStrictEqual(discoveredKeys, ['auth.custom_key', 'outer parent inner child']);
+
+    const mByKey = new Map(readNdjson(manifestOut).slice(1).map((r) => [r.key, r]));
+    const rByKey = new Map(readNdjson(resultsOut).slice(1).map((r) => [r.key, r]));
+
+    assert.strictEqual(mByKey.get('auth.custom_key').name, 'Custom Auth');
+    assert.deepStrictEqual(mByKey.get('auth.custom_key').tags, ['sec']);
+    assert.strictEqual(rByKey.get('auth.custom_key').outcome, 'PASS');
+    assert.strictEqual(rByKey.get('outer parent inner child').outcome, 'PASS');
+
+    // Hook failure after passing leaf MUST be recorded as ERROR, never false 100% PASS
+    assert.strictEqual(rByKey.get('HookSuite passes leaf').outcome, 'PASS');
+    assert.strictEqual(rByKey.get('HookSuite').outcome, 'ERROR');
+    assert.strictEqual(rByKey.get('HookSuite').message, 'teardown explosion');
+
+    // 2nd/3rd file top-level load crash MUST be recorded as failure
+    assert.ok(rByKey.has('test/03_crash.test.js'), 'crashed file must be present in results');
+    assert.notStrictEqual(rByKey.get('test/03_crash.test.js').outcome, 'PASS');
   });
 
   process.stdout.write(`ALL ${passed} JS ADAPTER TESTS PASSED\n`);

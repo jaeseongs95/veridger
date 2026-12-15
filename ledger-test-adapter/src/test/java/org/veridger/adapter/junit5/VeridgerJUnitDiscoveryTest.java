@@ -120,5 +120,40 @@ class VeridgerJUnitDiscoveryTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> VeridgerJUnitDiscovery.run(new String[] { "--out=x.ndjson", "--unknown=1" }))
                 .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> VeridgerJUnitDiscovery.run(new String[] { "--out=x.ndjson", "--exclude-tag=  " }))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> VeridgerJUnitDiscovery.run(new String[] { "--out=x.ndjson", "--include-tag=" }))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("Discovery CLI applies repeatable --exclude-tag and --include-tag filters cleanly")
+    void filtersDiscoveryByIncludeAndExcludeTags() throws Exception {
+        Path excludedOut = tmp.resolve("excluded-manifest.ndjson");
+        int excludedCount = VeridgerJUnitDiscovery.run(new String[] {
+                "--out=" + excludedOut,
+                "--select-package=org.veridger.adapter.junit5",
+                "--exclude-tag=veridger-fixture"
+        });
+        assertThat(excludedCount).isPositive();
+        List<CaseLine> excludedCases = VeridgerTestExecutionListenerTest.parseWithVeridger(excludedOut).stream()
+                .filter(CaseLine.class::isInstance)
+                .map(CaseLine.class::cast)
+                .toList();
+        assertThat(excludedCases).noneMatch(c -> c.tags().contains("veridger-fixture"));
+
+        Path includedOut = tmp.resolve("included-manifest.ndjson");
+        int includedCount = VeridgerJUnitDiscovery.run(new String[] {
+                "--out=" + includedOut,
+                "--select-class=" + DiscoverableSuite.class.getName(),
+                "--include-tag=smoke"
+        });
+        assertThat(includedCount).isEqualTo(1);
+        List<CaseLine> includedCases = VeridgerTestExecutionListenerTest.parseWithVeridger(includedOut).stream()
+                .filter(CaseLine.class::isInstance)
+                .map(CaseLine.class::cast)
+                .toList();
+        assertThat(includedCases).extracting(c -> c.key().value())
+                .containsExactly(DiscoverableSuite.class.getName() + ".activeTest()");
     }
 }

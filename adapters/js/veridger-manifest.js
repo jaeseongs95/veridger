@@ -386,36 +386,52 @@ function isReservedWindowsName(segment) {
     trimmed = trimmed.slice(0, -1);
   }
   const dot = trimmed.indexOf('.');
-  const base = dot >= 0 ? trimmed.slice(0, dot) : trimmed;
+  let base = dot >= 0 ? trimmed.slice(0, dot) : trimmed;
+  while (base.endsWith(' ') || base.endsWith('.')) {
+    base = base.slice(0, -1);
+  }
   return RESERVED_WINDOWS_NAMES.has(base.toUpperCase());
 }
 
-function validateOutputPath(rawPath) {
+function validateSafePath(rawPath, label) {
+  const kind = label || 'path';
   if (typeof rawPath !== 'string' || rawPath.trim().length === 0) {
-    throw new Error('output path must not be blank');
+    throw new Error(`${kind} must not be blank`);
   }
   const raw = rawPath.trim();
   if (raw.includes('\0')) {
-    throw new Error('output path must not contain NUL character');
+    throw new Error(`${kind} must not contain NUL character`);
   }
-  if (isUncOrDevicePath(raw)) {
-    throw new Error('UNC and device output paths are not permitted');
+  if (isUncOrDevicePath(rawPath) || isUncOrDevicePath(raw)) {
+    throw new Error(`UNC and device ${kind}s are not permitted`);
   }
-  if (isDriveRelativePath(raw)) {
-    throw new Error('drive-relative output paths are not permitted');
+  if (isDriveRelativePath(rawPath) || isDriveRelativePath(raw)) {
+    throw new Error(`drive-relative ${kind}s are not permitted`);
+  }
+  const rawSegments = rawPath.split(/[\\/]+/).filter(Boolean);
+  for (const seg of rawSegments) {
+    if (isReservedWindowsName(seg)) {
+      throw new Error(`reserved device name in ${kind}: ${seg}`);
+    }
   }
   const resolved = path.resolve(raw);
   const parsed = path.parse(resolved);
   if (parsed.root.startsWith('\\\\') || parsed.root.startsWith('//')) {
-    throw new Error('UNC root output paths are not permitted');
+    throw new Error(`UNC root ${kind}s are not permitted`);
   }
   const withoutRoot = resolved.slice(parsed.root.length);
   const segments = withoutRoot.split(/[\\/]+/).filter(Boolean);
   for (const seg of segments) {
     if (isReservedWindowsName(seg)) {
-      throw new Error(`reserved device name in output path: ${seg}`);
+      throw new Error(`reserved device name in ${kind}: ${seg}`);
     }
   }
+  return resolved;
+}
+
+function validateOutputPath(rawPath) {
+  const resolved = validateSafePath(rawPath, 'output path');
+  const parsed = path.parse(resolved);
   if (resolved === parsed.root) {
     throw new Error('output path must not be filesystem root');
   }
@@ -448,6 +464,27 @@ function rejectLinksAlongAncestors(dirPath) {
       throw new Error(`refusing to traverse symlink or junction: ${current}`);
     }
     if (!stat.isDirectory()) {
+      throw new Error(`ancestor is not a directory: ${current}`);
+    }
+  }
+}
+
+function rejectLinksAlongPath(targetPath) {
+  const parsed = path.parse(targetPath);
+  const remainder = targetPath.slice(parsed.root.length);
+  const segments = remainder.split(/[\\/]+/).filter(Boolean);
+  let current = parsed.root;
+  for (let idx = 0; idx < segments.length; idx++) {
+    current = path.join(current, segments[idx]);
+    const isLeaf = idx === segments.length - 1;
+    const stat = lstatOrNull(current);
+    if (stat === null) {
+      continue;
+    }
+    if (stat.isSymbolicLink()) {
+      throw new Error(`refusing to traverse symlink or junction: ${current}`);
+    }
+    if (!isLeaf && !stat.isDirectory()) {
       throw new Error(`ancestor is not a directory: ${current}`);
     }
   }
@@ -540,6 +577,9 @@ module.exports = {
   formatHeaderLine,
   formatCaseLine,
   formatResultLine,
+  validateSafePath,
+  rejectLinksAlongAncestors,
+  rejectLinksAlongPath,
   validateOutputPath,
   writeNdjsonAtomically
 };

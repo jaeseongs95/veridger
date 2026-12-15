@@ -323,11 +323,71 @@ final class JUnitKeyBuilder {
             if (i > 0) {
                 out.append(", ");
             }
-            String token = parts[i].strip();
-            int lastDot = token.lastIndexOf('.');
-            out.append(lastDot >= 0 ? token.substring(lastDot + 1) : token);
+            out.append(simpleParameterType(parts[i]));
         }
         return out.toString();
+    }
+
+    private static String simpleParameterType(String rawToken) {
+        String token = rawToken.strip();
+        if (token.isEmpty()) {
+            return "";
+        }
+        int dims = 0;
+        while (dims < token.length() && token.charAt(dims) == '[') {
+            dims++;
+        }
+        String base;
+        if (dims > 0) {
+            String rest = token.substring(dims);
+            if (rest.startsWith("L") && rest.endsWith(";") && rest.length() > 2) {
+                base = rest.substring(1, rest.length() - 1);
+            } else if (rest.length() == 1) {
+                base = decodePrimitiveDescriptor(rest.charAt(0));
+            } else {
+                base = rest;
+            }
+        } else {
+            while (token.endsWith("[]")) {
+                dims++;
+                token = token.substring(0, token.length() - 2).strip();
+            }
+            base = token;
+        }
+        int lastSep = Math.max(base.lastIndexOf('.'), base.lastIndexOf('$'));
+        String simple = lastSep >= 0 ? base.substring(lastSep + 1) : base;
+        if (dims == 0) {
+            return simple;
+        }
+        StringBuilder sb = new StringBuilder(simple.length() + dims * 2);
+        sb.append(simple);
+        for (int d = 0; d < dims; d++) {
+            sb.append("[]");
+        }
+        return sb.toString();
+    }
+
+    private static String decodePrimitiveDescriptor(char descriptor) {
+        switch (descriptor) {
+            case 'Z':
+                return "boolean";
+            case 'B':
+                return "byte";
+            case 'C':
+                return "char";
+            case 'D':
+                return "double";
+            case 'F':
+                return "float";
+            case 'I':
+                return "int";
+            case 'J':
+                return "long";
+            case 'S':
+                return "short";
+            default:
+                return String.valueOf(descriptor);
+        }
     }
 
     static String invocationSuffix(TestIdentifier identifier) {

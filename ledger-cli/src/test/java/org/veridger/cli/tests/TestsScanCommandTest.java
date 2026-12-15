@@ -35,6 +35,7 @@ import org.veridger.cli.support.TransferTestServer;
 import org.veridger.cli.support.TransferTestServer.Reply;
 import org.veridger.cli.support.TransferTestServer.Request;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testing.DirectoryLinks;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -798,5 +799,227 @@ class TestsScanCommandTest {
         List<String> tooLongJoined = IntStream.range(0, 25).mapToObj(i -> "tag_" + i + "_" + "x".repeat(40)).toList();
         assertThatThrownBy(() -> ScannedTestCase.normalizeTags(tooLongJoined))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("TSCAN-09 Refuses direct and ancestor directory links/junctions on inputs, --root, --out, --oidc-token-file, and skips walked directory links")
+    void refusesDirectoryLinksAndWalkedJunctions(Cli cli) throws Exception {
+        Path validSrc = tmp.resolve("valid-src");
+        write("valid-src/SampleTest.java", """
+                package acme;
+                import org.junit.jupiter.api.Test;
+                class SampleTest { @Test void ok() {} }
+                """);
+
+        Path outside = tmp.resolve("outside");
+        Path outsideSub = outside.resolve("sub");
+        Files.createDirectories(outsideSub);
+        write("outside/sub/SecretTest.java", """
+                package secret;
+                import org.junit.jupiter.api.Test;
+                class SecretTest { @Test void leaked() {} }
+                """);
+
+        Path junction = tmp.resolve("junc");
+        DirectoryLinks.createDirectoryLink(junction, outside);
+
+        // Direct and ancestor directory link on --out
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", validSrc.toString(),
+                "--out=" + junction.resolve("escaped.ndjson")).code())
+                .contains(ErrorCode.TESTS_OUT_INVALID);
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", validSrc.toString(),
+                "--out=" + junction.resolve("sub").resolve("escaped.ndjson")).code())
+                .contains(ErrorCode.TESTS_OUT_INVALID);
+        assertThat(outside.resolve("escaped.ndjson")).doesNotExist();
+        assertThat(outsideSub.resolve("escaped.ndjson")).doesNotExist();
+
+        // Direct and ancestor directory link on scan input operands
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", junction.toString()).code())
+                .contains(ErrorCode.TESTS_NO_FILES);
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", junction.resolve("sub").toString()).code())
+                .contains(ErrorCode.TESTS_NO_FILES);
+        assertThat(run(cli, new RecordingOutput(), "tests-scan",
+                junction.resolve("sub").resolve("SecretTest.java").toString()).code())
+                .contains(ErrorCode.TESTS_NO_FILES);
+
+        // Direct and ancestor directory link on --root
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", validSrc.toString(),
+                "--root=" + junction).exitCode())
+                .isEqualTo(ExitStatus.USAGE.code());
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", validSrc.toString(),
+                "--root=" + junction.resolve("sub")).exitCode())
+                .isEqualTo(ExitStatus.USAGE.code());
+
+        // Ancestor directory link on --oidc-token-file
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", validSrc.toString(),
+                "--ci", "--project=P", "--oidc", "--url=https://example.test",
+                "--oidc-token-file=" + junction.resolve("sub").resolve("tok.jwt")).exitCode())
+                .isEqualTo(ExitStatus.USAGE.code());
+
+        // Walked directory link inside scan tree is skipped without leaking outside tests
+        Path walkedRepo = tmp.resolve("walked-repo");
+        write("walked-repo/LocalTest.java", """
+                package local;
+                import org.junit.jupiter.api.Test;
+                class LocalTest { @Test void localOnly() {} }
+                """);
+        DirectoryLinks.createDirectoryLink(walkedRepo.resolve("linked-sub"), outside);
+        Path walkedOut = tmp.resolve("walked.ndjson");
+        Outcome walkedOutcome = run(cli, new RecordingOutput(), "tests-scan", walkedRepo.toString(),
+                "--root=" + walkedRepo, "--out=" + walkedOut);
+        assertThat(walkedOutcome.exitCode()).isZero();
+        List<CaseLine> walkedCases = parseManifest(walkedOut).stream()
+                .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
+        assertThat(walkedCases).extracting(c -> c.key().value())
+                .containsExactly("local.LocalTest.localOnly()");
+
+        // Drive-relative paths and trailing-space/dot reserved Windows device names return USAGE exit code
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", validSrc.toString(),
+                "--out=C:drive-relative.ndjson"))
+                .satisfies(o -> {
+                    assertThat(o.exitCode()).isEqualTo(ExitStatus.USAGE.code());
+                    assertThat(o.code()).contains(ErrorCode.TESTS_OUT_INVALID);
+                });
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", "C:drive-relative.java"))
+                .satisfies(o -> {
+                    assertThat(o.exitCode()).isEqualTo(ExitStatus.USAGE.code());
+                    assertThat(o.code()).contains(ErrorCode.TESTS_NO_FILES);
+                });
+        for (String reserved : List.of("NUL .ndjson", "CON .txt", "LPT1.")) {
+            assertThat(run(cli, new RecordingOutput(), "tests-scan", validSrc.toString(),
+                    "--out=" + tmp.resolve(reserved)))
+                    .satisfies(o -> {
+                        assertThat(o.exitCode()).isEqualTo(ExitStatus.USAGE.code());
+                        assertThat(o.code()).contains(ErrorCode.TESTS_OUT_INVALID);
+                    });
+        }
+    }
+
+    @Test
+    @DisplayName("TSCAN-10 Enforces merged tag limits, max directory depth, JS/Python parser boundaries, and Java array/nested parameter parity")
+    void mergedTagLimitsDepthCapAndScannerBoundaries(Cli cli) throws Exception {
+        // Duplicate keys whose merged tag count exceeds 100 must fail instead of emitting invalid NDJSON
+        String tagsA = IntStream.range(0, 60).mapToObj(i -> "\"ta" + i + "\"").reduce((a, b) -> a + "," + b).orElse("");
+        String tagsB = IntStream.range(0, 60).mapToObj(i -> "\"tb" + i + "\"").reduce((a, b) -> a + "," + b).orElse("");
+        Path overTags = write("over-tags/DupTagsTest.java", """
+                package acme;
+                import org.junit.jupiter.api.Test;
+                import org.veridger.adapter.junit5.VeridgerCase;
+                class DupTagsTest {
+                    @Test @VeridgerCase(key = "dup::tags", tags = {%s}) void first() {}
+                    @Test @VeridgerCase(key = "dup::tags", tags = {%s}) void second() {}
+                }
+                """.formatted(tagsA, tagsB));
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", overTags.toString(),
+                "--out=" + tmp.resolve("over-tags.ndjson")).code())
+                .contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(tmp.resolve("over-tags.ndjson")).doesNotExist();
+
+        // Directory depth beyond MAX_WALK_DEPTH fails cleanly
+        Path deepRoot = tmp.resolve("deep");
+        Path cursor = deepRoot;
+        for (int d = 0; d <= TestsScanCommand.MAX_WALK_DEPTH + 1; d++) {
+            cursor = cursor.resolve("d");
+        }
+        Files.createDirectories(cursor);
+        Files.writeString(cursor.resolve("DeepTest.java"), "class DeepTest { @org.junit.jupiter.api.Test void deep() {} }\n",
+                StandardCharsets.UTF_8);
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", deepRoot.toString()).code())
+                .contains(ErrorCode.TESTS_FILE_INVALID);
+
+        // JS lexer/parser edge cases: arrow body { skip: true }, describe options, templates, nested meta, subtests, framework import
+        Path jsEdge = write("js-edge/edge_test.js", """
+                const test = require('node:test');
+                const note = 'vitest';
+                const tricky = `${"}" + `it("INJECTED_FAKE", () => {})`}`;
+                test('active with skip in body', () => { const opts = { skip: true }; return opts; });
+                test('empty skip string', { skip: '' }, () => {});
+                describe('SuiteOpts', { timeout: 5000 }, () => {
+                  it('child', () => {});
+                });
+                describe('SkippedSuite', { skip: true }, () => {
+                  it('disabled child', () => {});
+                });
+                it('nested meta', veridgerCase({ key: 'real.key', nested: { key: 'hijacked.key' }, tags: ['k'] }, () => {}));
+                test('outer parent', async (t) => {
+                  await t.test('inner child', () => {});
+                });
+                """);
+        Path jsOut = tmp.resolve("js-edge.ndjson");
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", jsEdge.toString(),
+                "--root=" + tmp.resolve("js-edge"), "--out=" + jsOut).exitCode()).isZero();
+        List<CaseLine> jsCases = parseManifest(jsOut).stream()
+                .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
+        assertThat(jsCases).extracting(c -> c.key().value())
+                .containsExactlyInAnyOrder(
+                        "active with skip in body",
+                        "empty skip string",
+                        "SuiteOpts child",
+                        "SkippedSuite disabled child",
+                        "real.key",
+                        "outer parent inner child")
+                .doesNotContain("INJECTED_FAKE", "hijacked.key", "outer parent");
+        assertThat(jsCases).allSatisfy(c -> assertThat(c.framework()).isEqualTo("node-test"));
+        assertThat(jsCases.stream().filter(c -> "active with skip in body".equals(c.key().value())).findFirst().orElseThrow()
+                .disabled()).isFalse();
+        assertThat(jsCases.stream().filter(c -> "empty skip string".equals(c.key().value())).findFirst().orElseThrow()
+                .disabled()).isFalse();
+        assertThat(jsCases.stream().filter(c -> "SuiteOpts child".equals(c.key().value())).findFirst().orElseThrow()
+                .disabled()).isFalse();
+        assertThat(jsCases.stream().filter(c -> "SkippedSuite disabled child".equals(c.key().value())).findFirst().orElseThrow()
+                .disabled()).isTrue();
+
+        // Plain JS file mentioning 'vitest' as a string literal must remain 'jest'
+        Path plainJs = write("js-plain/plain.test.js", "const label = 'vitest';\ntest('plain case', () => {});\n");
+        Path plainJsOut = tmp.resolve("js-plain.ndjson");
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", plainJs.toString(),
+                "--out=" + plainJsOut).exitCode()).isZero();
+        CaseLine plainCase = parseManifest(plainJsOut).stream()
+                .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).findFirst().orElseThrow();
+        assertThat(plainCase.framework()).isEqualTo("jest");
+
+        // Python UTF-8 BOM + raw / triple-quoted / implicitly concatenated strings
+        Path pyBom = write("py-edge/test_bom.py", "\uFEFF"
+                + "def test_bom_first():\n    assert True\n\n"
+                + "from veridger_sdk import veridger_case\n\n"
+                + "@veridger_case(key=r\"raw.string.key\", tags=[r\"raw-tag\"])\n"
+                + "def test_raw():\n    pass\n\n"
+                + "@veridger_case(key=\"\"\"triple.key\"\"\")\n"
+                + "def test_triple():\n    pass\n\n"
+                + "@veridger_case(key=\"concat.\" \"second_part\")\n"
+                + "def test_concat():\n    pass\n\n"
+                + "@veridger_case(key=(\"paren.\" \"concat\"))\n"
+                + "def test_paren():\n    pass\n");
+        Path pyOut = tmp.resolve("py-edge.ndjson");
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", pyBom.toString(),
+                "--root=" + tmp.resolve("py-edge"), "--out=" + pyOut).exitCode()).isZero();
+        List<CaseLine> pyCases = parseManifest(pyOut).stream()
+                .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
+        assertThat(pyCases).extracting(c -> c.key().value()).containsExactlyInAnyOrder(
+                "test_bom.test_bom_first",
+                "raw.string.key",
+                "triple.key",
+                "concat.second_part",
+                "paren.concat");
+        assertThat(pyCases.stream().filter(c -> "raw.string.key".equals(c.key().value())).findFirst().orElseThrow()
+                .tags()).containsExactly("raw-tag");
+
+        // Java array and nested type parameters match JUnitKeyBuilder
+        Path javaParams = write("java-edge/ParamParityTest.java", """
+                package acme;
+                import org.junit.jupiter.params.ParameterizedTest;
+                class ParamParityTest {
+                    @ParameterizedTest
+                    void handlesArraysAndNested(String[] labels, int[][] matrix, byte[] raw,
+                            java.util.Map.Entry<String, Integer> entry) {}
+                }
+                """);
+        Path javaOut = tmp.resolve("java-edge.ndjson");
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", javaParams.toString(),
+                "--out=" + javaOut).exitCode()).isZero();
+        CaseLine javaCase = parseManifest(javaOut).stream()
+                .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).findFirst().orElseThrow();
+        assertThat(javaCase.key().value())
+                .isEqualTo("acme.ParamParityTest.handlesArraysAndNested(String[], int[][], byte[], Entry)");
     }
 }

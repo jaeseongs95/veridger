@@ -25,8 +25,9 @@ import org.junit.platform.launcher.core.LauncherFactory;
 
 class VeridgerCaseSdkTest {
 
+    @Tag("veridger-fixture")
     @VeridgerCase(tags = {"suite-sdk", "core"})
-    static class AnnotatedSampleTests {
+    static class AnnotatedSampleSuite {
 
         @Test
         @Tag("junit-tag")
@@ -56,8 +57,8 @@ class VeridgerCaseSdkTest {
     void sdkAnnotationWorksInDiscoveryAndExecution(@TempDir Path tempDir) throws Exception {
         Launcher launcher = LauncherFactory.create();
         LauncherDiscoveryRequest req = LauncherDiscoveryRequestBuilder.request()
-                .selectors(DiscoverySelectors.selectMethod(AnnotatedSampleTests.class, "renamedMethodKeepsKey"),
-                        DiscoverySelectors.selectMethod(AnnotatedSampleTests.class, "parameterizedWithCustomKey",
+                .selectors(DiscoverySelectors.selectMethod(AnnotatedSampleSuite.class, "renamedMethodKeepsKey"),
+                        DiscoverySelectors.selectMethod(AnnotatedSampleSuite.class, "parameterizedWithCustomKey",
                                 String.class.getName()))
                 .build();
 
@@ -75,10 +76,10 @@ class VeridgerCaseSdkTest {
         assertThat(manifestLines).anySatisfy(line -> assertThat(line)
                 .contains("\"key\":\"auth.login.stable_key\"")
                 .contains("\"name\":\"Stable login contract\"")
-                .contains("\"tags\":[\"core\",\"junit-tag\",\"security\",\"suite-sdk\"]"));
+                .contains("\"tags\":[\"core\",\"junit-tag\",\"security\",\"suite-sdk\",\"veridger-fixture\"]"));
         assertThat(manifestLines).anySatisfy(line -> assertThat(line)
                 .contains("\"key\":\"auth.token.matrix[#1]\"")
-                .contains("\"tags\":[\"core\",\"matrix\",\"suite-sdk\"]"));
+                .contains("\"tags\":[\"core\",\"matrix\",\"suite-sdk\",\"veridger-fixture\"]"));
         assertThat(manifestLines).anySatisfy(line -> assertThat(line)
                 .contains("\"key\":\"auth.token.matrix[#2]\""));
         assertThat(resultLines).anySatisfy(line -> assertThat(line)

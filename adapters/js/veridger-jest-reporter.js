@@ -2,6 +2,7 @@
 'use strict';
 
 const manifest = require('./veridger-manifest.js');
+const discover = require('./veridger-js-discover.js');
 
 const DEFAULT_TOOL = 'veridger-jest-reporter';
 const DEFAULT_FRAMEWORK = 'jest';
@@ -69,11 +70,28 @@ class VeridgerJestReporter {
     this._toolVersion = opts.toolVersion || manifest.DEFAULT_TOOL_VERSION;
     this._cases = new Map();
     this._folds = new Map();
+    this._fileMetaCache = new Map();
   }
 
   onRunStart() {
     this._cases.clear();
     this._folds.clear();
+    this._fileMetaCache.clear();
+  }
+
+  _getFileMeta(rawFile) {
+    if (typeof rawFile !== 'string' || rawFile.length === 0) {
+      return null;
+    }
+    let cached = this._fileMetaCache.get(rawFile);
+    if (cached === undefined) {
+      cached = discover.loadFileCaseMetadata(rawFile, {
+        projectRoot: this._projectRoot,
+        framework: this._framework
+      });
+      this._fileMetaCache.set(rawFile, cached);
+    }
+    return cached;
   }
 
   onTestFileResult(_test, testResult) {
@@ -100,12 +118,17 @@ class VeridgerJestReporter {
       return;
     }
 
+    const fileMeta = this._getFileMeta(testResult.testFilePath);
     for (const assertion of assertions) {
-      const key = buildAssertionKey(assertion);
+      const defaultKey = buildAssertionKey(assertion);
+      const sdkMeta = fileMeta ? fileMeta.get(defaultKey) : null;
+      const key = sdkMeta && sdkMeta.key ? sdkMeta.key : defaultKey;
       const status = assertion.status;
       const disabled = isDisabledStatus(status);
-      const name = assertion.title || assertion.fullName || key;
-      const tags = Array.isArray(assertion.tags) ? assertion.tags : [];
+      const name = sdkMeta && sdkMeta.name ? sdkMeta.name : (assertion.title || assertion.fullName || key);
+      const assertionTags = Array.isArray(assertion.tags) ? assertion.tags : [];
+      const sdkTags = sdkMeta && Array.isArray(sdkMeta.tags) ? sdkMeta.tags : [];
+      const tags = sdkTags.length > 0 ? manifest.normalizeTags([...assertionTags, ...sdkTags]) : assertionTags;
       this._recordCase(key, name, relPath, tags, disabled);
 
       const invocations = Number.isInteger(assertion.invocations) && assertion.invocations > 0
@@ -185,8 +208,13 @@ class VeridgerJestReporter {
         tags,
         disabled
       });
-    } else if (disabled && !existing.disabled) {
-      existing.disabled = true;
+    } else {
+      if (disabled && !existing.disabled) {
+        existing.disabled = true;
+      }
+      if (Array.isArray(tags) && tags.length > 0) {
+        existing.tags = manifest.normalizeTags([...(existing.tags || []), ...tags]);
+      }
     }
   }
 

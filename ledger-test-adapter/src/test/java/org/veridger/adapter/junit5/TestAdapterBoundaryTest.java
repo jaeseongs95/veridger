@@ -181,6 +181,10 @@ class TestAdapterBoundaryTest {
         assertThat(SafeFileWriter.isDriveRelativePath("C:rel")).isTrue();
         assertThat(SafeFileWriter.isDriveRelativePath("C:\\abs")).isFalse();
         assertThat(SafeFileWriter.isDriveRelativePath("C:/abs")).isFalse();
+        assertThat(SafeFileWriter.isReservedWindowsName("NUL .ndjson")).isTrue();
+        assertThat(SafeFileWriter.isReservedWindowsName("CON .txt")).isTrue();
+        assertThat(SafeFileWriter.isReservedWindowsName("LPT1.")).isTrue();
+        assertThat(SafeFileWriter.isReservedWindowsName("normal.ndjson")).isFalse();
 
         // Junction target and junction ancestor are refused.
         Path realDir = Files.createDirectory(tmp.resolve("real-target"));

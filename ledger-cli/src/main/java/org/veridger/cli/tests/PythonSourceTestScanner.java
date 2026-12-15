@@ -32,7 +32,11 @@ final class PythonSourceTestScanner {
     }
 
     static List<ScannedTestCase> scan(String source, String relativePath) {
-        List<String> lines = splitLogicalLines(source);
+        if (source == null || source.isEmpty()) {
+            return List.of();
+        }
+        String content = source.charAt(0) == '\uFEFF' ? source.substring(1) : source;
+        List<String> lines = splitLogicalLines(content);
         boolean sawPytest = false;
         boolean sawUnittest = false;
         for (String line : lines) {
@@ -205,13 +209,8 @@ final class PythonSourceTestScanner {
         if (valStart < 0) {
             return null;
         }
-        char q = args.charAt(valStart);
-        if (q != '\'' && q != '"') {
-            return null;
-        }
-        StringBuilder out = new StringBuilder();
-        readPyString(args, valStart, q, out);
-        return out.toString();
+        int valEnd = findArgEnd(args, valStart, args.length());
+        return parsePyStringSlice(args, valStart, valEnd);
     }
 
     private static List<String> extractKeywordStringList(String args, String keyword) {
@@ -219,31 +218,217 @@ final class PythonSourceTestScanner {
         if (valStart < 0) {
             return List.of();
         }
-        char ch = args.charAt(valStart);
-        if (ch == '\'' || ch == '"') {
-            StringBuilder out = new StringBuilder();
-            readPyString(args, valStart, ch, out);
-            return out.toString().isBlank() ? List.of() : List.of(out.toString().strip());
-        }
-        if (ch != '[' && ch != '(' && ch != '{') {
+        int valEnd = findArgEnd(args, valStart, args.length());
+        int start = skipWhitespace(args, valStart, valEnd);
+        int end = trimEndWhitespace(args, start, valEnd);
+        if (start >= end) {
             return List.of();
         }
-        char close = ch == '[' ? ']' : (ch == '(' ? ')' : '}');
-        List<String> out = new ArrayList<>();
-        int i = valStart + 1;
-        while (i < args.length() && args.charAt(i) != close) {
-            char c = args.charAt(i);
-            if (c == '\'' || c == '"') {
-                StringBuilder item = new StringBuilder();
-                i = readPyString(args, i, c, item);
-                if (!item.toString().isBlank()) {
-                    out.add(item.toString().strip());
+        char ch = args.charAt(start);
+        if (ch == '[' || ch == '(' || ch == '{') {
+            char close = ch == '[' ? ']' : (ch == '(' ? ')' : '}');
+            int matching = findMatchingBracket(args, start, end, ch, close);
+            if (matching < 0) {
+                return List.of();
+            }
+            List<String> out = new ArrayList<>();
+            int itemStart = start + 1;
+            while (itemStart < matching) {
+                int itemEnd = findArgEnd(args, itemStart, matching);
+                String parsed = parsePyStringSlice(args, itemStart, itemEnd);
+                if (parsed != null && !parsed.isBlank()) {
+                    out.add(parsed.strip());
                 }
+                itemStart = itemEnd + 1;
+            }
+            return out;
+        }
+        String single = parsePyStringSlice(args, start, end);
+        return single == null || single.isBlank() ? List.of() : List.of(single.strip());
+    }
+
+    private static String parsePyStringSlice(String source, int start, int endExclusive) {
+        int s = skipWhitespace(source, start, endExclusive);
+        int e = trimEndWhitespace(source, s, endExclusive);
+        if (s >= e) {
+            return null;
+        }
+        while (s < e && source.charAt(s) == '(') {
+            int close = findMatchingBracket(source, s, e, '(', ')');
+            if (close == e - 1) {
+                s = skipWhitespace(source, s + 1, close);
+                e = trimEndWhitespace(source, s, close);
+            } else {
+                break;
+            }
+        }
+        if (s >= e) {
+            return null;
+        }
+        StringBuilder combined = new StringBuilder();
+        int i = s;
+        boolean sawAtom = false;
+        while (i < e) {
+            int next = readPyStringAtom(source, i, e, combined);
+            if (next < 0) {
+                return null;
+            }
+            sawAtom = true;
+            i = skipWhitespace(source, next, e);
+        }
+        return sawAtom ? combined.toString() : null;
+    }
+
+    private static int readPyStringAtom(String source, int start, int endExclusive, StringBuilder out) {
+        int i = start;
+        boolean raw = false;
+        char c = source.charAt(i);
+        if ((c == 'r' || c == 'R' || c == 'u' || c == 'U') && i + 1 < endExclusive) {
+            char next = source.charAt(i + 1);
+            if (next == '\'' || next == '"') {
+                raw = (c == 'r' || c == 'R');
+                i++;
+                c = next;
+            }
+        }
+        if (c != '\'' && c != '"') {
+            return -1;
+        }
+        char quote = c;
+        boolean triple = i + 2 < endExclusive && source.charAt(i + 1) == quote && source.charAt(i + 2) == quote;
+        if (triple) {
+            i += 3;
+            while (i < endExclusive) {
+                char cur = source.charAt(i);
+                if (cur == quote && i + 2 < endExclusive
+                        && source.charAt(i + 1) == quote && source.charAt(i + 2) == quote) {
+                    return i + 3;
+                }
+                if (cur == '\\' && i + 1 < endExclusive) {
+                    if (raw) {
+                        out.append('\\').append(source.charAt(i + 1));
+                        i += 2;
+                    } else {
+                        i = appendPyEscape(source, i + 1, endExclusive, out);
+                    }
+                } else {
+                    out.append(cur);
+                    i++;
+                }
+            }
+            return -1;
+        }
+        i++;
+        while (i < endExclusive) {
+            char cur = source.charAt(i++);
+            if (cur == quote) {
+                return i;
+            }
+            if (cur == '\\' && i < endExclusive) {
+                if (raw) {
+                    out.append('\\').append(source.charAt(i++));
+                } else {
+                    i = appendPyEscape(source, i, endExclusive, out);
+                }
+            } else {
+                out.append(cur);
+            }
+        }
+        return -1;
+    }
+
+    private static int appendPyEscape(String source, int index, int endExclusive, StringBuilder out) {
+        char esc = source.charAt(index);
+        switch (esc) {
+            case 'n' -> out.append('\n');
+            case 'r' -> out.append('\r');
+            case 't' -> out.append('\t');
+            case '\\' -> out.append('\\');
+            case '\'' -> out.append('\'');
+            case '"' -> out.append('"');
+            case 'u' -> {
+                if (index + 5 <= endExclusive) {
+                    String hex = source.substring(index + 1, index + 5);
+                    try {
+                        out.append((char) Integer.parseInt(hex, 16));
+                        return index + 5;
+                    } catch (NumberFormatException ignored) {
+                        out.append('u');
+                    }
+                } else {
+                    out.append('u');
+                }
+            }
+            default -> out.append(esc);
+        }
+        return index + 1;
+    }
+
+    private static int findArgEnd(String source, int start, int endExclusive) {
+        int depth = 0;
+        int i = start;
+        while (i < endExclusive) {
+            char c = source.charAt(i);
+            if (c == '\'' || c == '"') {
+                i = skipAnyPyString(source, i, endExclusive);
                 continue;
+            }
+            if (c == '(' || c == '[' || c == '{') {
+                depth++;
+            } else if (c == ')' || c == ']' || c == '}') {
+                depth = Math.max(0, depth - 1);
+            } else if (c == ',' && depth == 0) {
+                return i;
             }
             i++;
         }
-        return out;
+        return endExclusive;
+    }
+
+    private static int findMatchingBracket(String source, int openIndex, int endExclusive, char open, char close) {
+        int depth = 0;
+        int i = openIndex;
+        while (i < endExclusive) {
+            char c = source.charAt(i);
+            if (c == '\'' || c == '"') {
+                i = skipAnyPyString(source, i, endExclusive);
+                continue;
+            }
+            if (c == open) {
+                depth++;
+            } else if (c == close) {
+                depth--;
+                if (depth == 0) {
+                    return i;
+                }
+            }
+            i++;
+        }
+        return -1;
+    }
+
+    private static int skipAnyPyString(String source, int start, int endExclusive) {
+        char quote = source.charAt(start);
+        if (start + 2 < endExclusive && source.charAt(start + 1) == quote && source.charAt(start + 2) == quote) {
+            return Math.min(endExclusive, skipTripleQuoted(source, start, quote));
+        }
+        return Math.min(endExclusive, skipPyString(source, start));
+    }
+
+    private static int skipWhitespace(String source, int start, int endExclusive) {
+        int i = start;
+        while (i < endExclusive && Character.isWhitespace(source.charAt(i))) {
+            i++;
+        }
+        return i;
+    }
+
+    private static int trimEndWhitespace(String source, int start, int endExclusive) {
+        int e = endExclusive;
+        while (e > start && Character.isWhitespace(source.charAt(e - 1))) {
+            e--;
+        }
+        return e;
     }
 
     private static int findKeywordArgValueStart(String args, String keyword) {
@@ -253,7 +438,7 @@ final class PythonSourceTestScanner {
         while (i < len) {
             char c = args.charAt(i);
             if (c == '\'' || c == '"') {
-                i = skipPyString(args, i);
+                i = skipAnyPyString(args, i, len);
                 continue;
             }
             if (c == '(' || c == '[' || c == '{') {
@@ -396,32 +581,6 @@ final class PythonSourceTestScanner {
             }
         }
         return len;
-    }
-
-    private static int readPyString(String source, int start, char quote, StringBuilder out) {
-        int len = source.length();
-        int i = start + 1;
-        while (i < len) {
-            char c = source.charAt(i++);
-            if (c == quote) {
-                return i;
-            }
-            if (c == '\\' && i < len) {
-                char esc = source.charAt(i++);
-                switch (esc) {
-                    case 'n' -> out.append('\n');
-                    case 'r' -> out.append('\r');
-                    case 't' -> out.append('\t');
-                    case '\\' -> out.append('\\');
-                    case '\'' -> out.append('\'');
-                    case '"' -> out.append('"');
-                    default -> out.append(esc);
-                }
-            } else {
-                out.append(c);
-            }
-        }
-        return i;
     }
 
     private static int leadingSpaces(String line) {

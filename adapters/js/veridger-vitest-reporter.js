@@ -2,6 +2,7 @@
 'use strict';
 
 const manifest = require('./veridger-manifest.js');
+const discover = require('./veridger-js-discover.js');
 
 const DEFAULT_TOOL = 'veridger-vitest-reporter';
 const DEFAULT_FRAMEWORK = 'vitest';
@@ -37,16 +38,33 @@ class VeridgerVitestReporter {
     this._toolVersion = opts.toolVersion || manifest.DEFAULT_TOOL_VERSION;
     this._cases = new Map();
     this._folds = new Map();
+    this._fileMetaCache = new Map();
     this._flushed = false;
   }
 
   onInit(ctx) {
     this._cases.clear();
     this._folds.clear();
+    this._fileMetaCache.clear();
     this._flushed = false;
     if (!this._projectRoot && ctx && ctx.config && ctx.config.root) {
       this._projectRoot = ctx.config.root;
     }
+  }
+
+  _getFileMeta(rawFile) {
+    if (typeof rawFile !== 'string' || rawFile.length === 0) {
+      return null;
+    }
+    let cached = this._fileMetaCache.get(rawFile);
+    if (cached === undefined) {
+      cached = discover.loadFileCaseMetadata(rawFile, {
+        projectRoot: this._projectRoot || process.cwd(),
+        framework: this._framework
+      });
+      this._fileMetaCache.set(rawFile, cached);
+    }
+    return cached;
   }
 
   /** Vitest v1/v2 completion hook. */
@@ -98,12 +116,13 @@ class VeridgerVitestReporter {
       });
       return;
     }
+    const fileMeta = this._getFileMeta(file.filepath || file.name);
     for (const task of tasks) {
-      this._walkLegacyTask(task, [], relPath, isDisabledMode(file.mode));
+      this._walkLegacyTask(task, [], relPath, isDisabledMode(file.mode), fileMeta);
     }
   }
 
-  _walkLegacyTask(task, ancestors, relPath, inheritedDisabled) {
+  _walkLegacyTask(task, ancestors, relPath, inheritedDisabled, fileMeta) {
     if (!task) {
       return;
     }
@@ -112,7 +131,7 @@ class VeridgerVitestReporter {
       const nextAncestors = [...ancestors, task.name];
       const children = Array.isArray(task.tasks) ? task.tasks : [];
       for (const child of children) {
-        this._walkLegacyTask(child, nextAncestors, relPath, disabled);
+        this._walkLegacyTask(child, nextAncestors, relPath, disabled, fileMeta);
       }
       return;
     }
@@ -120,11 +139,17 @@ class VeridgerVitestReporter {
       return;
     }
     const fullName = [...ancestors, task.name].filter(Boolean).join(' ');
+    const defaultKey = manifest.normalizeKey(fullName);
+    const sdkMeta = fileMeta ? fileMeta.get(defaultKey) : null;
     const meta = (task.meta && typeof task.meta === 'object') ? task.meta : {};
     const vmeta = (meta.veridger && typeof meta.veridger === 'object') ? meta.veridger : meta;
-    const key = manifest.normalizeKey((typeof vmeta.key === 'string' && vmeta.key.trim().length > 0) ? vmeta.key : fullName);
-    const displayName = (typeof vmeta.name === 'string' && vmeta.name.trim().length > 0) ? vmeta.name.trim() : (task.name || fullName);
-    const tags = Array.isArray(vmeta.tags) ? vmeta.tags : (Array.isArray(meta.tags) ? meta.tags : []);
+    const explicitKey = typeof vmeta.key === 'string' && vmeta.key.trim().length > 0 ? vmeta.key : null;
+    const explicitName = typeof vmeta.name === 'string' && vmeta.name.trim().length > 0 ? vmeta.name.trim() : null;
+    const key = manifest.normalizeKey(explicitKey || (sdkMeta && sdkMeta.key) || fullName);
+    const displayName = explicitName || (sdkMeta && sdkMeta.name) || (task.name || fullName);
+    const metaTags = Array.isArray(vmeta.tags) ? vmeta.tags : (Array.isArray(meta.tags) ? meta.tags : []);
+    const sdkTags = sdkMeta && Array.isArray(sdkMeta.tags) ? sdkMeta.tags : [];
+    const tags = sdkTags.length > 0 ? manifest.normalizeTags([...metaTags, ...sdkTags]) : metaTags;
     this._recordCase(key, displayName, relPath, tags, disabled);
 
     const res = task.result || {};
@@ -193,15 +218,22 @@ class VeridgerVitestReporter {
       return;
     }
 
+    const fileMeta = this._getFileMeta(mod.moduleId || (mod.task && mod.task.filepath) || mod.relativeModuleId);
     for (const testCase of allTests) {
       const fullName = testCase.fullName || testCase.name;
+      const defaultKey = manifest.normalizeKey(fullName);
+      const sdkMeta = fileMeta ? fileMeta.get(defaultKey) : null;
       const mode = (testCase.options && testCase.options.mode) || (testCase.task && testCase.task.mode);
       const disabled = isDisabledMode(mode);
       const meta = typeof testCase.meta === 'function' ? testCase.meta() : (testCase.meta || {});
       const vmeta = (meta && meta.veridger && typeof meta.veridger === 'object') ? meta.veridger : (meta || {});
-      const key = manifest.normalizeKey((typeof vmeta.key === 'string' && vmeta.key.trim().length > 0) ? vmeta.key : fullName);
-      const displayName = (typeof vmeta.name === 'string' && vmeta.name.trim().length > 0) ? vmeta.name.trim() : (testCase.name || fullName);
-      const tags = Array.isArray(vmeta.tags) ? vmeta.tags : (Array.isArray(meta && meta.tags) ? meta.tags : []);
+      const explicitKey = typeof vmeta.key === 'string' && vmeta.key.trim().length > 0 ? vmeta.key : null;
+      const explicitName = typeof vmeta.name === 'string' && vmeta.name.trim().length > 0 ? vmeta.name.trim() : null;
+      const key = manifest.normalizeKey(explicitKey || (sdkMeta && sdkMeta.key) || fullName);
+      const displayName = explicitName || (sdkMeta && sdkMeta.name) || (testCase.name || fullName);
+      const metaTags = Array.isArray(vmeta.tags) ? vmeta.tags : (Array.isArray(meta && meta.tags) ? meta.tags : []);
+      const sdkTags = sdkMeta && Array.isArray(sdkMeta.tags) ? sdkMeta.tags : [];
+      const tags = sdkTags.length > 0 ? manifest.normalizeTags([...metaTags, ...sdkTags]) : metaTags;
       this._recordCase(key, displayName, relPath, tags, disabled);
 
       const res = typeof testCase.result === 'function' ? testCase.result() : (testCase.result || {});
@@ -276,8 +308,13 @@ class VeridgerVitestReporter {
         tags,
         disabled
       });
-    } else if (disabled && !existing.disabled) {
-      existing.disabled = true;
+    } else {
+      if (disabled && !existing.disabled) {
+        existing.disabled = true;
+      }
+      if (Array.isArray(tags) && tags.length > 0) {
+        existing.tags = manifest.normalizeTags([...(existing.tags || []), ...tags]);
+      }
     }
   }
 
