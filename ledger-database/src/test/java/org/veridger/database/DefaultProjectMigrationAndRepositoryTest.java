@@ -103,10 +103,11 @@ class DefaultProjectMigrationAndRepositoryTest {
         assertThat(repo.findDefaultProjectId()).contains("p2");
 
         // clearIfMatches ignores non-matching project id and clears matching id
-        repo.clearIfMatches("p1");
+        assertThat(repo.clearIfMatches("p1")).isFalse();
         assertThat(repo.findDefaultProjectId()).contains("p2");
-        repo.clearIfMatches("p2");
+        assertThat(repo.clearIfMatches("p2")).isTrue();
         assertThat(repo.findDefaultProjectId()).isEmpty();
+        assertThat(repo.clearIfMatches("p2")).isFalse();
 
         // Active-only join guard: deactivating the project hides it even if pointer still references it
         repo.setDefaultProjectId("p1");

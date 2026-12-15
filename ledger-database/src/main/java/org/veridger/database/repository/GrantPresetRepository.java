@@ -25,11 +25,13 @@ import org.veridger.domain.rule.Scope;
 @Repository
 public class GrantPresetRepository {
 
-    private record HeaderRow(String id, String name, String description, Integer defaultExpiryDays, long version,
-            Instant createdAt, Instant updatedAt) {
-    }
+    private static final String SELECT_JOIN_PREFIX =
+            "SELECT p.preset_id, p.name, p.description, p.default_expiry_days, p.version, p.created_at, p.updated_at, "
+                    + "s.grant_scope "
+                    + "FROM grant_preset p LEFT JOIN grant_preset_scope s ON s.preset_id = p.preset_id ";
 
-    private record ScopeRow(String presetId, Scope scope) {
+    private record JoinedRow(String id, String name, String description, Integer defaultExpiryDays, long version,
+            Instant createdAt, Instant updatedAt, Scope scope) {
     }
 
     private final JdbcClient jdbc;
@@ -38,50 +40,22 @@ public class GrantPresetRepository {
         this.jdbc = jdbc;
     }
 
-    /** Lists all presets ordered case-insensitively by {@code name_key}, then {@code preset_id}. */
+    /** Lists all presets ordered case-insensitively by {@code name_key}, then {@code preset_id} in a single snapshot. */
     public List<GrantPreset> findAll() {
-        List<HeaderRow> headers = jdbc.sql(
-                "SELECT preset_id, name, description, default_expiry_days, version, created_at, updated_at "
-                        + "FROM grant_preset ORDER BY name_key, preset_id")
-                .query(GrantPresetRepository::mapHeader)
+        List<JoinedRow> rows = jdbc.sql(SELECT_JOIN_PREFIX + "ORDER BY p.name_key, p.preset_id, s.grant_scope")
+                .query(GrantPresetRepository::mapJoinedRow)
                 .list();
-        if (headers.isEmpty()) {
-            return List.of();
-        }
-        Map<String, List<Scope>> scopesByPreset = new LinkedHashMap<>();
-        headers.forEach(h -> scopesByPreset.put(h.id(), new ArrayList<>()));
-        jdbc.sql("SELECT preset_id, grant_scope FROM grant_preset_scope ORDER BY preset_id, grant_scope")
-                .query((rs, rowNum) -> new ScopeRow(rs.getString("preset_id"), Scope.valueOf(rs.getString("grant_scope"))))
-                .list()
-                .forEach(s -> {
-                    List<Scope> list = scopesByPreset.get(s.presetId());
-                    if (list != null) {
-                        list.add(s.scope());
-                    }
-                });
-        return headers.stream()
-                .map(h -> new GrantPreset(h.id(), h.name(), h.description(), scopesByPreset.get(h.id()),
-                        h.defaultExpiryDays(), h.version(), h.createdAt(), h.updatedAt()))
-                .toList();
+        return aggregate(rows);
     }
 
-    /** Loads a single preset by id, or empty if it does not exist. */
+    /** Loads a single preset and its scopes atomically in one query, or empty if it does not exist. */
     public Optional<GrantPreset> findById(String presetId) {
-        return jdbc.sql(
-                "SELECT preset_id, name, description, default_expiry_days, version, created_at, updated_at "
-                        + "FROM grant_preset WHERE preset_id = :id")
+        List<GrantPreset> found = aggregate(jdbc.sql(
+                        SELECT_JOIN_PREFIX + "WHERE p.preset_id = :id ORDER BY s.grant_scope")
                 .param("id", presetId)
-                .query(GrantPresetRepository::mapHeader)
-                .optional()
-                .map(h -> {
-                    List<Scope> scopes = jdbc.sql(
-                            "SELECT grant_scope FROM grant_preset_scope WHERE preset_id = :id ORDER BY grant_scope")
-                            .param("id", presetId)
-                            .query((rs, rowNum) -> Scope.valueOf(rs.getString("grant_scope")))
-                            .list();
-                    return new GrantPreset(h.id(), h.name(), h.description(), scopes, h.defaultExpiryDays(),
-                            h.version(), h.createdAt(), h.updatedAt());
-                });
+                .query(GrantPresetRepository::mapJoinedRow)
+                .list());
+        return found.isEmpty() ? Optional.empty() : Optional.of(found.getFirst());
     }
 
     public int count() {
@@ -160,15 +134,36 @@ public class GrantPresetRepository {
         }
     }
 
-    private static HeaderRow mapHeader(ResultSet rs, int rowNum) throws SQLException {
+    private static JoinedRow mapJoinedRow(ResultSet rs, int rowNum) throws SQLException {
         Integer expiryDays = rs.getObject("default_expiry_days") == null ? null : rs.getInt("default_expiry_days");
-        return new HeaderRow(
+        String rawScope = rs.getString("grant_scope");
+        return new JoinedRow(
                 rs.getString("preset_id"),
                 rs.getString("name"),
                 rs.getString("description"),
                 expiryDays,
                 rs.getLong("version"),
                 UtcTime.fromDb(rs.getObject("created_at", LocalDateTime.class)),
-                UtcTime.fromDb(rs.getObject("updated_at", LocalDateTime.class)));
+                UtcTime.fromDb(rs.getObject("updated_at", LocalDateTime.class)),
+                rawScope == null ? null : Scope.valueOf(rawScope));
+    }
+
+    private static List<GrantPreset> aggregate(List<JoinedRow> rows) {
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        Map<String, JoinedRow> headers = new LinkedHashMap<>();
+        Map<String, List<Scope>> scopesByPreset = new LinkedHashMap<>();
+        for (JoinedRow row : rows) {
+            headers.putIfAbsent(row.id(), row);
+            List<Scope> scopes = scopesByPreset.computeIfAbsent(row.id(), ignored -> new ArrayList<>());
+            if (row.scope() != null) {
+                scopes.add(row.scope());
+            }
+        }
+        return headers.values().stream()
+                .map(h -> new GrantPreset(h.id(), h.name(), h.description(), scopesByPreset.get(h.id()),
+                        h.defaultExpiryDays(), h.version(), h.createdAt(), h.updatedAt()))
+                .toList();
     }
 }

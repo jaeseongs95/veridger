@@ -227,7 +227,9 @@ public enum ValidationReason {
     /** {0} = rule id: an NA verification item that names a rule requires a non-blank actual reason. */
     WORK_RULE_NA_REASON_REQUIRED,
     /** An inactive project cannot be selected as the default project. */
-    PROJECT_INACTIVE;
+    PROJECT_INACTIVE,
+    /** {0} = the code point of a disallowed control, format, or invisible character. */
+    CONTAINS_CONTROL_CHAR;
 
     private static final String PREFIX = "reason.";
 

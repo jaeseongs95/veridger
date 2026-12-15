@@ -248,7 +248,8 @@ public class WorkRuleScreens {
 
     private PageModel buildProjectPage(String projectId, String rawTab, RuleFilter filter, Long fromRev, Long toRev,
             String extraKey, Object extraValue) {
-        ProjectView project = findProject(projectId);
+        List<ProjectView> allProjects = choices.projects();
+        ProjectView project = findProject(allProjects, projectId);
         RuleSetView projectSet = read.findProjectSet(project.id());
         RulesSnapshot snapshot = read.readRules(project.id(), null, null, true, null, WorkRuleFormat.JSON.token(),
                 "en", null);
@@ -309,7 +310,7 @@ public class WorkRuleScreens {
         model.put("decidedProposals", decidedProposals);
         model.put("acks", acks);
         model.put("violations", violations);
-        putRuleFormChoices(model);
+        putRuleFormChoices(model, ChoiceLists.projectNamesById(allProjects));
         if (extraKey != null) {
             model.put(extraKey, extraValue);
         }
@@ -350,10 +351,7 @@ public class WorkRuleScreens {
                 : read.rulesOfSetRev(ruleSet.setCode(), ruleSet.latestRevNo());
         List<RuleItemView> filteredRules = filterRules(allRules, filter);
         List<String> linkedProjects = read.linkedProjectsOfSet(ruleSet.setCode());
-        Map<String, String> projectNames = new LinkedHashMap<>();
-        for (ProjectView p : choices.projects()) {
-            projectNames.put(p.id(), p.displayName());
-        }
+        Map<String, String> projectNames = choices.projectNamesById();
 
         List<DraftItemView> draftItems = read.draftsOfSet(ruleSet.setCode());
         PublishPreview preview = publish.previewPublish(ruleSet.setCode());
@@ -385,7 +383,7 @@ public class WorkRuleScreens {
         model.put("revDiff", diffSelection.diff());
         model.put("pendingProposals", pendingProposals);
         model.put("decidedProposals", decidedProposals);
-        putRuleFormChoices(model);
+        putRuleFormChoices(model, projectNames);
         if (extraKey != null) {
             model.put(extraKey, extraValue);
         }
@@ -399,16 +397,16 @@ public class WorkRuleScreens {
         return new PageModel(model, sessions);
     }
 
-    private void putRuleFormChoices(Map<String, Object> model) {
+    private void putRuleFormChoices(Map<String, Object> model, Map<String, String> projectNames) {
         model.put("levels", List.of(WorkRuleLevel.values()));
         model.put("phases", List.of(WorkRulePhase.values()));
         model.put("roles", List.of(WorkRuleRole.values()));
         model.put("kinds", choices.codes(CodeGroup.WORK_RULE_KIND));
-        model.put("projectNames", choices.projectNamesById());
+        model.put("projectNames", projectNames);
     }
 
-    private ProjectView findProject(String projectId) {
-        return choices.projects().stream()
+    private ProjectView findProject(List<ProjectView> allProjects, String projectId) {
+        return allProjects.stream()
                 .filter(p -> Objects.equals(p.id(), projectId))
                 .findFirst()
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("project", projectId)));

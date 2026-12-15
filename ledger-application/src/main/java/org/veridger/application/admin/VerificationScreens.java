@@ -90,9 +90,8 @@ public class VerificationScreens {
         data.put("counts", listed);
         data.put("shows", Arrays.stream(VerificationShow.values()).map(Enum::name).toList());
         data.put("targetKinds", List.of(HistoryEntity.ISSUE.token(), HistoryEntity.SPEC.token(), HistoryEntity.TASK.token()));
-        List<ProjectView> projects = choices.projects();
-        Map<String, String> projectNames = new LinkedHashMap<>();
-        projects.forEach(project -> projectNames.put(project.id(), project.displayName()));
+        List<ProjectView> projects = ChoiceLists.orderDefaultFirst(choices.projects());
+        Map<String, String> projectNames = ChoiceLists.projectNamesById(projects);
         ChoiceLists.ProjectChoice projectChoice = ChoiceLists.activeOf(projects, request.project());
         boolean projectExplicit = request.project() != null && !request.project().isBlank();
         boolean anyTestsEnabled = projects.stream().anyMatch(ProjectView::testsEnabled);

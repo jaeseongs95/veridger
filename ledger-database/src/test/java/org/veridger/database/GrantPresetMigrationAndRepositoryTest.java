@@ -13,11 +13,13 @@ import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.repository.GrantPresetRepository;
@@ -90,21 +92,25 @@ class GrantPresetMigrationAndRepositoryTest {
         assertThat(jdbc.sql("SELECT COUNT(*) FROM session_grant WHERE author_id = 'claude:live'")
                 .query(Integer.class).single()).isEqualTo(1);
 
-        // Apply least-privilege grants including V54 tables
-        new GrantApplier(schema.dataSource()).apply(TestDatabase.shared().settings().appUser());
+        // Apply least-privilege grants including V54 tables and execute CRUD over the app account connection
+        String appAccount = TestDatabase.shared().settings().appUser();
+        schema.allowUsage(appAccount);
+        new GrantApplier(schema.dataSource()).apply(appAccount);
+        DataSource appDs = TestDatabase.scoped(TestDatabase.shared().appPool(), schema.name());
+        JdbcClient appJdbc = JdbcClient.create(appDs);
 
-        // New owner_audit operations accepted
+        // New owner_audit operations accepted via least-privilege app account
         long auditId = 500;
         for (OwnerAction action : List.of(OwnerAction.GRANT_PRESET_ADD, OwnerAction.GRANT_PRESET_EDIT,
                 OwnerAction.GRANT_PRESET_DEL)) {
-            assertThat(jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) "
+            assertThat(appJdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) "
                     + "VALUES (:id, :ts, 'token:owner', :op, 'gp1')")
                     .param("id", auditId++).param("ts", Timestamp.from(T0)).param("op", action.name()).update())
                     .isEqualTo(1);
         }
 
-        // Repository CRUD + ordering + optimistic locking + cascade delete
-        GrantPresetRepository repo = new GrantPresetRepository(jdbc);
+        // Repository CRUD + single-query LEFT JOIN ordering + optimistic locking + cascade delete via appUser
+        GrantPresetRepository repo = new GrantPresetRepository(appJdbc);
         assertThat(repo.findAll()).isEmpty();
         assertThat(repo.findById("missing")).isEmpty();
 
@@ -119,7 +125,10 @@ class GrantPresetMigrationAndRepositoryTest {
         assertThat(repo.existsByNameKey("audit reviewer", null)).isTrue();
         assertThat(repo.existsByNameKey("audit reviewer", "gp-2")).isFalse();
         assertThat(repo.existsByNameKey("audit reviewer", "gp-1")).isTrue();
-        assertThat(repo.findAll()).extracting(GrantPreset::id).containsExactly("gp-2", "gp-1");
+        List<GrantPreset> listed = repo.findAll();
+        assertThat(listed).extracting(GrantPreset::id).containsExactly("gp-2", "gp-1");
+        assertThat(listed.get(0).scopes()).containsExactly(Scope.READ, Scope.VERIFY, Scope.TEST_REVIEW);
+        assertThat(listed.get(1).scopes()).containsExactly(Scope.READ, Scope.ISSUE_CREATE, Scope.TASK_UPDATE);
         assertThat(repo.findById("gp-1")).get().satisfies(found -> {
             assertThat(found.name()).isEqualTo("구현 에이전트");
             assertThat(found.description()).isEqualTo("표준 개발 권한");
@@ -127,6 +136,17 @@ class GrantPresetMigrationAndRepositoryTest {
             assertThat(found.scopes()).containsExactly(Scope.READ, Scope.ISSUE_CREATE, Scope.TASK_UPDATE);
             assertThat(found.version()).isEqualTo(1L);
         });
+
+        // LEFT JOIN handles a header row with no scope rows cleanly without failing
+        jdbc.sql("INSERT INTO grant_preset (preset_id, name, name_key, version, created_at, updated_at) "
+                + "VALUES ('gp-empty', 'Empty Scope Header', 'empty scope header', 1, :ts, :ts)")
+                .param("ts", UtcTime.toDb(T0)).update();
+        try {
+            assertThat(repo.findById("gp-empty")).get().satisfies(empty -> assertThat(empty.scopes()).isEmpty());
+            assertThat(repo.findAll()).extracting(GrantPreset::id).containsExactly("gp-2", "gp-empty", "gp-1");
+        } finally {
+            assertThat(repo.delete("gp-empty", 1L)).isTrue();
+        }
 
         // Optimistic lock mismatch rejects update & delete
         assertThat(repo.update("gp-1", "Changed", "changed", null, 7, List.of(Scope.READ), 99L, T0.plusSeconds(5)))
@@ -143,20 +163,29 @@ class GrantPresetMigrationAndRepositoryTest {
         });
 
         // DB CHECK constraints reject invalid default_expiry_days and invalid/bundled grant_scope
-        assertThatThrownBy(() -> jdbc.sql("INSERT INTO grant_preset (preset_id, name, name_key, default_expiry_days, "
+        assertThatThrownBy(() -> appJdbc.sql("INSERT INTO grant_preset (preset_id, name, name_key, default_expiry_days, "
                 + "version, created_at, updated_at) VALUES ('bad1', 'Bad1', 'bad1', 0, 1, :ts, :ts)")
                 .param("ts", UtcTime.toDb(T0)).update()).isInstanceOf(DataIntegrityViolationException.class);
-        assertThatThrownBy(() -> jdbc.sql("INSERT INTO grant_preset (preset_id, name, name_key, default_expiry_days, "
+        assertThatThrownBy(() -> appJdbc.sql("INSERT INTO grant_preset (preset_id, name, name_key, default_expiry_days, "
                 + "version, created_at, updated_at) VALUES ('bad2', 'Bad2', 'bad2', 3651, 1, :ts, :ts)")
                 .param("ts", UtcTime.toDb(T0)).update()).isInstanceOf(DataIntegrityViolationException.class);
-        assertThatThrownBy(() -> jdbc.sql("INSERT INTO grant_preset_scope (preset_id, grant_scope) VALUES ('gp-1', 'ISSUE')")
+        assertThatThrownBy(() -> appJdbc.sql("INSERT INTO grant_preset_scope (preset_id, grant_scope) VALUES ('gp-1', 'ISSUE')")
                 .update()).isInstanceOf(DataIntegrityViolationException.class);
 
-        // Cascade delete removes child scope rows without affecting session_grant
+        // Least-privilege enforcement: appUser cannot UPDATE grant_preset_scope, TRUNCATE, or run DDL
+        assertThatThrownBy(() -> appJdbc.sql(
+                "UPDATE grant_preset_scope SET grant_scope = 'READ' WHERE preset_id = 'gp-2'").update())
+                .isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> appJdbc.sql("TRUNCATE TABLE grant_preset CASCADE").update())
+                .isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> appJdbc.sql("ALTER TABLE grant_preset ADD COLUMN unauthorized_col VARCHAR(10)").update())
+                .isInstanceOf(DataAccessException.class);
+
+        // Cascade delete via appUser removes child scope rows without affecting session_grant
         assertThat(repo.delete("gp-1", 2L)).isTrue();
-        assertThat(jdbc.sql("SELECT COUNT(*) FROM grant_preset_scope WHERE preset_id = 'gp-1'")
+        assertThat(appJdbc.sql("SELECT COUNT(*) FROM grant_preset_scope WHERE preset_id = 'gp-1'")
                 .query(Integer.class).single()).isZero();
-        assertThat(jdbc.sql("SELECT COUNT(*) FROM session_grant WHERE author_id = 'claude:live'")
+        assertThat(appJdbc.sql("SELECT COUNT(*) FROM session_grant WHERE author_id = 'claude:live'")
                 .query(Integer.class).single()).isEqualTo(1);
     }
 }

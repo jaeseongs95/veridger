@@ -219,6 +219,9 @@ public class ProjectService {
      * concurrent updates never deadlock.
      */
     public void setDefault(@Valid DefaultCommand command, OwnerIdentity actor) {
+        if (defaultProject == null) {
+            throw new IllegalStateException("DefaultProjectRepository is not configured");
+        }
         ProjectId id = ProjectId.of(command.id());
         Project current = projects.findById(id)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("project", id.value())));
@@ -229,19 +232,24 @@ public class ProjectService {
         if (current.version() != command.version()) {
             throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
         }
-        boolean isCurrentlyDefault = defaultProject != null
-                && defaultProject.findDefaultProjectId().filter(id.value()::equals).isPresent();
+        boolean isCurrentlyDefault = defaultProject.findDefaultProjectId().filter(id.value()::equals).isPresent();
         if (nextPrimary == isCurrentlyDefault) {
             return;
         }
-        if (!projects.touch(id, command.version())) {
-            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
-        }
-        if (defaultProject != null) {
-            if (nextPrimary) {
-                defaultProject.setDefaultProjectId(id.value());
-            } else {
-                defaultProject.clearIfMatches(id.value());
+        if (nextPrimary) {
+            if (!projects.touch(id, command.version())) {
+                throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
+            }
+            defaultProject.setDefaultProjectId(id.value());
+        } else {
+            if (!projects.pinVersion(id, command.version())) {
+                throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
+            }
+            if (!defaultProject.clearIfMatches(id.value())) {
+                return;
+            }
+            if (!projects.touch(id, command.version())) {
+                throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
             }
         }
         audit.record(actor, OwnerAction.PROJECT_EDITED, id.value(), "default=" + nextPrimary);

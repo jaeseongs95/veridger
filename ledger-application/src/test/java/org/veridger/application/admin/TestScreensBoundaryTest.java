@@ -464,4 +464,31 @@ class TestScreensBoundaryTest {
         PageModel popRd = h.screens.runDetail(new RunDetailRequest("ACME-TR-0010", false, null, null, 10, null));
         assertThat(((RunItemView) popRd.attributes().get("run")).ingestError()).isNotNull();
     }
+
+    @Test
+    void selectProjectHonorsActiveDefaultProjectOverAlphabeticalOrder() {
+        Harness h = harness();
+        ProjectView aProj = new ProjectView("A_PROJ", "AP", "Alpha", "Alpha", true, 1L, true, Map.of(), true, true,
+                0L, null, null, false);
+        ProjectView zProjDefault = new ProjectView("Z_PROJ", "ZP", "Zeta", "Zeta", true, 1L, true, Map.of(), true, true,
+                0L, null, null, true);
+        when(h.choices.projects()).thenReturn(List.of(aProj, zProjDefault));
+        when(h.plans.frameworks("Z_PROJ")).thenReturn(List.of());
+        when(h.plans.casePage(eq("Z_PROJ"), any(), any(), any(), anyLong(), eq(11))).thenReturn(List.of());
+
+        var result = h.screens.cases(new CaseListRequest(null, null, null, null, 10, null));
+        assertThat(result.choice().selected()).isEqualTo("Z_PROJ");
+        assertThat(result.choice().projects()).extracting(ProjectView::id).containsExactly("Z_PROJ", "A_PROJ");
+
+        // When the default project has tests disabled, select the first active tests-enabled project while keeping default first in dropdown
+        ProjectView zDisabledDefault = new ProjectView("Z_PROJ", "ZP", "Zeta", "Zeta", true, 1L, true, Map.of(), false,
+                false, 0L, null, null, true);
+        when(h.choices.projects()).thenReturn(List.of(aProj, zDisabledDefault));
+        when(h.plans.frameworks("A_PROJ")).thenReturn(List.of());
+        when(h.plans.casePage(eq("A_PROJ"), any(), any(), any(), anyLong(), eq(11))).thenReturn(List.of());
+
+        var fallback = h.screens.cases(new CaseListRequest(null, null, null, null, 10, null));
+        assertThat(fallback.choice().selected()).isEqualTo("A_PROJ");
+        assertThat(fallback.choice().projects()).extracting(ProjectView::id).containsExactly("Z_PROJ", "A_PROJ");
+    }
 }

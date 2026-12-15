@@ -2,11 +2,13 @@
 
 package org.veridger.domain.model;
 
+import java.text.Normalizer;
 import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -42,7 +44,9 @@ public record GrantPreset(
     /** Maximum number of custom session permission presets per installation. */
     public static final int MAX_PRESETS = 50;
 
-    private static final Pattern WHITESPACE_RUN = Pattern.compile("\\s+");
+    private static final Pattern WHITESPACE_RUN = Pattern.compile("[\\s\\p{Z}]+", Pattern.UNICODE_CHARACTER_CLASS);
+    private static final Pattern EDGE_WHITESPACE = Pattern.compile("^[\\s\\p{Z}]+|[\\s\\p{Z}]+$",
+            Pattern.UNICODE_CHARACTER_CLASS);
     private static final Set<Scope> SENSITIVE_SCOPES = EnumSet.of(
             Scope.VERIFY, Scope.TEST_REVIEW, Scope.RULE_PUBLISH, Scope.RULE_PROPOSE);
 
@@ -57,13 +61,52 @@ public record GrantPreset(
         scopes = Scope.assignable().stream().filter(present::contains).toList();
     }
 
-    /** Normalized lookup key for case- and whitespace-insensitive name uniqueness. */
+    /**
+     * Normalized lookup key for case-, Unicode-NFC-, and whitespace-insensitive name uniqueness.
+     * Applies Unicode NFC normalization, collapses all Unicode whitespace (including fullwidth and non-breaking spaces)
+     * to single ASCII spaces, trims edges, and lowercases with {@link Locale#ROOT}.
+     */
     public static String normalizeNameKey(String rawName) {
         if (rawName == null) {
             return "";
         }
-        String collapsed = WHITESPACE_RUN.matcher(rawName.strip()).replaceAll(" ");
+        String nfc = Normalizer.normalize(rawName, Normalizer.Form.NFC);
+        String collapsed = WHITESPACE_RUN.matcher(nfc).replaceAll(" ").strip();
         return collapsed.toLowerCase(Locale.ROOT);
+    }
+
+    /** Trims leading and trailing Unicode whitespace (including non-breaking and fullwidth spaces). */
+    public static String stripUnicodeWhitespace(String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        return EDGE_WHITESPACE.matcher(text).replaceAll("");
+    }
+
+    /**
+     * Returns the first disallowed Unicode code point in {@code text}, rejecting control ({@code Cc}), format
+     * ({@code Cf}, including zero-width and bidirectional controls), surrogate ({@code Cs}), private-use ({@code Co}),
+     * unassigned ({@code Cn}), and line/paragraph separator ({@code Zl}, {@code Zp}) characters.
+     */
+    public static OptionalInt firstDisallowedCodePoint(String text) {
+        if (text == null) {
+            return OptionalInt.empty();
+        }
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            if (isDisallowedCodePoint(cp)) {
+                return OptionalInt.of(cp);
+            }
+            i += Character.charCount(cp);
+        }
+        return OptionalInt.empty();
+    }
+
+    private static boolean isDisallowedCodePoint(int cp) {
+        int type = Character.getType(cp);
+        return type == Character.CONTROL || type == Character.FORMAT || type == Character.SURROGATE
+                || type == Character.UNASSIGNED || type == Character.PRIVATE_USE
+                || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR;
     }
 
     /** Assignable wire tokens in canonical display order. */

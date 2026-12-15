@@ -4,6 +4,7 @@ package org.veridger.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.text.Normalizer;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -55,10 +56,44 @@ class GrantPresetTest {
     }
 
     @Test
-    @DisplayName("normalizeNameKey collapses whitespace, trims edges, and lowercases with Locale.ROOT")
+    @DisplayName("normalizeNameKey applies NFC, collapses Unicode whitespace, trims edges, and lowercases with Locale.ROOT")
     void normalizeNameKey() {
         assertThat(GrantPreset.normalizeNameKey(null)).isEmpty();
         assertThat(GrantPreset.normalizeNameKey("  Impl   Agent\tA  ")).isEqualTo("impl agent a");
         assertThat(GrantPreset.normalizeNameKey("독립  검수자")).isEqualTo("독립 검수자");
+        // Fullwidth space (U+3000) and non-breaking space (U+00A0) collapse identically to ASCII space
+        assertThat(GrantPreset.normalizeNameKey("구현\u3000에이전트")).isEqualTo("구현 에이전트");
+        assertThat(GrantPreset.normalizeNameKey("\u00A0구현\u00A0\u3000에이전트\u3000")).isEqualTo("구현 에이전트");
+        assertThat(GrantPreset.normalizeNameKey("\u00A0\u3000")).isEmpty();
+        // Unicode NFD decomposes to the same normalized key as NFC
+        String hangulNfd = Normalizer.normalize("구현 에이전트", Normalizer.Form.NFD);
+        assertThat(hangulNfd).isNotEqualTo("구현 에이전트");
+        assertThat(GrantPreset.normalizeNameKey(hangulNfd)).isEqualTo("구현 에이전트");
+        assertThat(GrantPreset.normalizeNameKey("E\u0301clair")).isEqualTo(GrantPreset.normalizeNameKey("\u00C9clair"));
+    }
+
+    @Test
+    @DisplayName("stripUnicodeWhitespace and firstDisallowedCodePoint enforce clean single-line Unicode text")
+    void unicodeWhitespaceAndDisallowedCodePoints() {
+        assertThat(GrantPreset.stripUnicodeWhitespace(null)).isEmpty();
+        assertThat(GrantPreset.stripUnicodeWhitespace("")).isEmpty();
+        assertThat(GrantPreset.stripUnicodeWhitespace("\u00A0\u3000Alpha\u3000\u00A0")).isEqualTo("Alpha");
+        assertThat(GrantPreset.stripUnicodeWhitespace("\u00A0\u202F")).isEmpty();
+
+        // Valid ASCII, Hangul, accented Latin, and supplementary plane characters pass
+        assertThat(GrantPreset.firstDisallowedCodePoint(null)).isEmpty();
+        assertThat(GrantPreset.firstDisallowedCodePoint("구현 에이전트 v1.0 (\uD83D\uDD12)")).isEmpty();
+
+        // Disallowed categories: Cc, Cf (ZWSP, BiDi RLO, BOM), Cs (lone surrogate), Co, Cn, Zl, Zp
+        assertThat(GrantPreset.firstDisallowedCodePoint("a\tb")).hasValue('\t');
+        assertThat(GrantPreset.firstDisallowedCodePoint("a\nb")).hasValue('\n');
+        assertThat(GrantPreset.firstDisallowedCodePoint("a\u200Bb")).hasValue(0x200B);
+        assertThat(GrantPreset.firstDisallowedCodePoint("\u202EAdmin")).hasValue(0x202E);
+        assertThat(GrantPreset.firstDisallowedCodePoint("\uFEFFAdmin")).hasValue(0xFEFF);
+        assertThat(GrantPreset.firstDisallowedCodePoint("a\uD800b")).hasValue(0xD800);
+        assertThat(GrantPreset.firstDisallowedCodePoint("a\uE000b")).hasValue(0xE000);
+        assertThat(GrantPreset.firstDisallowedCodePoint("a\u0378b")).hasValue(0x0378);
+        assertThat(GrantPreset.firstDisallowedCodePoint("a\u2028b")).hasValue(0x2028);
+        assertThat(GrantPreset.firstDisallowedCodePoint("a\u2029b")).hasValue(0x2029);
     }
 }

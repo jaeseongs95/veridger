@@ -36,10 +36,10 @@ public class DefaultProjectRepository {
                 .update();
     }
 
-    /** Clears the default pointer if and only if it currently points to {@code projectId}. */
-    public void clearIfMatches(String projectId) {
-        jdbc.sql("UPDATE default_project SET project_id = NULL WHERE id = 1 AND project_id = :projectId")
+    /** Clears the default pointer if and only if it currently points to {@code projectId}; returns {@code true} if cleared. */
+    public boolean clearIfMatches(String projectId) {
+        return jdbc.sql("UPDATE default_project SET project_id = NULL WHERE id = 1 AND project_id = :projectId")
                 .param("projectId", projectId)
-                .update();
+                .update() > 0;
     }
 }

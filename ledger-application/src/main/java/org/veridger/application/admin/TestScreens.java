@@ -671,7 +671,7 @@ public class TestScreens {
     }
 
     private ProjectChoice selectProject(String requested) {
-        List<ProjectView> all = choices.projects();
+        List<ProjectView> all = ChoiceLists.orderDefaultFirst(choices.projects());
         if (requested != null && !requested.isBlank()) {
             return ChoiceLists.activeOf(all, requested.strip());
         }

@@ -690,7 +690,8 @@ public class OAuthScreens {
         model.put("maxPendingConsentsPerClient", OAuthConsentService.MAX_PENDING_CONSENTS_PER_CLIENT);
         model.put("livePendingConsents", consentService == null ? 0L : consentService.countLivePendingConsents());
         model.put("liveDynamicClients", adminService.liveDynamicClientCount());
-        ChoiceLists.ProjectChoice projectChoice = choices == null ? null : choices.project(null);
+        List<ProjectView> allProjects = choices == null ? List.of() : choices.projects();
+        ChoiceLists.ProjectChoice projectChoice = choices == null ? null : ChoiceLists.activeOf(allProjects, null);
         model.put("oauthProjects", projectChoice == null ? List.of() : projectChoice.projects());
 
         OAuthSetting storedSetting = settingService == null ? OAuthSetting.defaults() : settingService.readStored();
@@ -734,7 +735,7 @@ public class OAuthScreens {
         List<OidcTrustPolicy> ciTrustPolicies = oidcTrustService == null ? List.of() : oidcTrustService.listAll(200);
         model.put("ciTokens", ciTokens);
         model.put("ciTrustPolicies", ciTrustPolicies);
-        Map<String, String> allProjectNames = choices == null ? Map.of() : choices.projectNamesById();
+        Map<String, String> allProjectNames = ChoiceLists.projectNamesById(allProjects);
         model.put("projectNames", allProjectNames);
         Set<String> ciMilestoneProjects = new LinkedHashSet<>();
         for (CiToken token : ciTokens) {
