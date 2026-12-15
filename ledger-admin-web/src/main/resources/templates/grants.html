@@ -10,6 +10,9 @@
       <p class="hint" th:text="#{grants.subtitle}">Find a session, check what it may do on each project, and change its permissions.</p>
     </div>
     <div class="page-header-actions action-btn-group">
+      <button type="button" id="grants-manage-presets" class="secondary" data-modal-open="modal-manage-presets"
+              th:attr="data-form-result=${focusTarget == 'grants-manage-presets'} ? 'true',data-grants-focus=${focusTarget == 'grants-manage-presets'} ? 'true'"
+              th:text="#{grants.presets.manage(${#lists.size(presets)})}">Presets (0)</button>
       <button type="button" data-modal-open="modal-add-project" data-grant-mode="manual"
               th:text="#{grants.action.grantNew}">+ Grant access</button>
     </div>
@@ -43,8 +46,8 @@
           <label for="grant-host-filter" th:text="#{grants.filter.host}">Host</label>
           <select id="grant-host-filter" name="host">
             <option value="" th:text="#{common.any}">Any</option>
-            <option th:each="host : ${filterHosts}" th:value="${host}" th:text="${host}"
-                    th:selected="${host == filter.host()}">codex</option>
+            <option th:each="host : ${filterHosts}" th:value="${host}" th:text="${@labels.sessionHost(host)}"
+                    th:selected="${host == filter.host()}">Codex</option>
           </select>
         </div>
         <div class="filter-field">
@@ -146,7 +149,7 @@
                   <span th:if="${row.alias() != null}" class="session-id muted" th:text="${row.author()}">claude:1a2b</span>
                 </a>
               </th>
-              <td class="col-optional"><span th:if="${!row.card().host().isEmpty()}" class="badge badge-host" th:text="${row.card().host()}">claude</span></td>
+              <td class="col-optional"><span th:if="${!row.card().host().isEmpty()}" class="badge badge-host" th:attr="title=${row.card().host()}" th:text="${@labels.sessionHost(row.card().host())}">Claude Code</span></td>
               <td class="num" th:text="${row.card().projectCount()}">2</td>
               <td class="col-optional">
                 <span th:if="${row.card().verify()}" class="scope-pill scope-pill-sensitive" th:text="#{grants.verify.yes}">Yes</span>
@@ -348,6 +351,31 @@
         <input type="hidden" name="project" id="edit-scopes-project" th:value="${syncForm != null} ? ${syncForm.project()}">
         <input type="hidden" name="returnTo" th:value="${returnTo}">
 
+        <div class="preset-row">
+          <button type="button" class="ghost btn-sm" data-scope-preset="all" th:text="#{grants.preset.all}">Select all</button>
+          <button type="button" class="ghost btn-sm" data-scope-preset="standard" th:text="#{grants.preset.standard}">Standard (no verify)</button>
+          <button type="button" class="ghost btn-sm" data-scope-preset="readonly" th:text="#{grants.preset.readonly}">Read-only</button>
+          <button type="button" class="ghost btn-sm" data-scope-preset="none" th:text="#{grants.preset.none}">Clear all</button>
+          <button type="button" class="ghost btn-sm" data-scope-reset hidden th:text="#{grants.matrix.reset}">Undo</button>
+          <button type="button" class="secondary btn-sm" data-save-as-preset="edit-scopes-form"
+                  th:disabled="${#lists.size(presets) >= presetLimit}"
+                  th:text="#{grants.presets.saveCurrent}">Save current selection as preset</button>
+        </div>
+
+        <th:block th:if="${!#lists.isEmpty(presets)}">
+          <div class="custom-preset-strip" th:fragment="customPresetStrip(expiryTarget)">
+            <span class="custom-preset-label" th:text="#{grants.presets.customLabel}">Saved presets</span>
+            <button th:each="preset : ${presets}" type="button" class="secondary btn-sm custom-preset-btn"
+                    th:classappend="${preset.hasSensitiveScopes()} ? ' custom-preset-btn-sensitive'"
+                    th:attr="data-custom-preset-scopes=${preset.scopeTokensCsv()},data-custom-preset-name=${preset.name()},data-custom-preset-expiry-days=${preset.defaultExpiryDays() != null ? preset.defaultExpiryDays() : ''},data-custom-preset-expiry-target=${expiryTarget ?: 'edit-scopes-expires'},title=${preset.description()}">
+              <span th:text="${preset.name()}">Preset</span>
+              <span th:if="${preset.defaultExpiryDays() != null}" class="custom-preset-expiry"
+                    th:text="|(+${preset.defaultExpiryDays()}d)|">(+30d)</span>
+              <span th:if="${preset.hasSensitiveScopes()}" class="sr-only" th:text="#{grants.presets.sensitiveBadge}">Sensitive</span>
+            </button>
+          </div>
+        </th:block>
+
         <div class="scope-group-picker" th:fragment="scopeGroupPicker">
           <span class="scope-group-caption" th:text="#{grants.group.caption}">Select by item</span>
           <label th:each="group : ${scopeGroups}" class="scope-group-option">
@@ -380,13 +408,6 @@
           </div>
         </div>
 
-        <div class="preset-row">
-          <button type="button" class="ghost btn-sm" data-scope-preset="all" th:text="#{grants.preset.all}">Select all</button>
-          <button type="button" class="ghost btn-sm" data-scope-preset="standard" th:text="#{grants.preset.standard}">Standard (no verify)</button>
-          <button type="button" class="ghost btn-sm" data-scope-preset="readonly" th:text="#{grants.preset.readonly}">Read-only</button>
-          <button type="button" class="ghost btn-sm" data-scope-preset="none" th:text="#{grants.preset.none}">Clear all</button>
-          <button type="button" class="ghost btn-sm" data-scope-reset hidden th:text="#{grants.matrix.reset}">Undo</button>
-        </div>
         <div class="alert alert-warning" role="alert" data-rule-publish-warning hidden>
           <strong th:text="#{grants.warning.rulePublish.title}">Delegated work-rule publishing (rule_publish)</strong>
           <p th:text="#{grants.warning.rulePublish.body}">Applies only to this project's own rule set. Self-approval is blocked per session only (not across two sessions of the same person, and owner-authored drafts can be published by a delegated session). Published rules are delivered as instructions to all sessions; grant standalone to a trusted session only.</p>
@@ -519,7 +540,13 @@
             <button type="button" class="ghost btn-sm" data-scope-preset="standard" th:text="#{grants.preset.standard}">Standard (no verify)</button>
             <button type="button" class="ghost btn-sm" data-scope-preset="readonly" th:text="#{grants.preset.readonly}">Read-only</button>
             <button type="button" class="ghost btn-sm" data-scope-preset="none" th:text="#{grants.preset.none}">Clear all</button>
+            <button type="button" class="secondary btn-sm" data-save-as-preset="add-project-form"
+                    th:disabled="${#lists.size(presets) >= presetLimit}"
+                    th:text="#{grants.presets.saveCurrent}">Save current selection as preset</button>
           </div>
+          <th:block th:if="${!#lists.isEmpty(presets)}">
+            <div th:replace="~{::customPresetStrip('enrolled-expires')}"></div>
+          </th:block>
           <div th:replace="~{::scopeGroupPicker}"></div>
           <div class="scope-chip-grid">
             <div th:each="sc : ${scopes}" class="scope-chip"
@@ -684,6 +711,210 @@
           <div class="modal-footer-actions">
             <button type="button" class="secondary" data-modal-close data-initial-focus th:text="#{common.cancel}">Cancel</button>
             <button type="submit" class="danger" data-confirm-submit disabled th:text="#{grants.session.delete}">Delete session</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- MODAL: Manage Custom Permission Presets -->
+  <dialog id="modal-manage-presets" class="modal-dialog modal-dialog-wide" aria-labelledby="modal-manage-presets-title">
+    <div class="modal-header">
+      <div class="modal-title-group">
+        <h2 id="modal-manage-presets-title" th:text="#{grants.presets.title}">Permission presets</h2>
+        <p class="hint" th:text="#{grants.presets.subtitle}">Save reusable permission combinations and apply them with one click. Presets copy values into the form and never change existing session grants.</p>
+      </div>
+      <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"></path>
+        </svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="preset-manager-bar">
+        <span class="results-count" th:text="#{grants.presets.count(${#lists.size(presets)}, ${presetLimit})}">0 / 50 presets</span>
+        <button type="button" class="btn-sm" data-modal-open="modal-preset-editor" data-preset-mode="add"
+                th:disabled="${#lists.size(presets) >= presetLimit}"
+                th:text="#{grants.presets.add}">+ New preset</button>
+      </div>
+      <p th:if="${#lists.size(presets) >= presetLimit}" class="alert alert-warning" role="status"
+         th:text="#{grants.presets.limitReached(${presetLimit})}">Maximum preset count reached.</p>
+
+      <div th:if="${#lists.isEmpty(presets)}" class="empty-state">
+        <p class="empty-state-title" th:text="#{grants.presets.emptyTitle}">No custom permission presets yet.</p>
+        <p class="hint" th:text="#{grants.presets.emptyHelp}">Create a preset for common roles.</p>
+        <button type="button" class="btn-sm" data-modal-open="modal-preset-editor" data-preset-mode="add"
+                th:text="#{grants.presets.add}">+ New preset</button>
+      </div>
+
+      <ul th:if="${!#lists.isEmpty(presets)}" class="preset-manager-list">
+        <li th:each="preset : ${presets}" class="preset-manager-item">
+          <div class="preset-manager-main">
+            <div class="preset-manager-head">
+              <strong th:text="${preset.name()}">Implementation agent</strong>
+              <span class="badge badge-neutral" th:text="#{grants.presets.scopeCount(${#lists.size(preset.scopes())})}">5 scopes</span>
+              <span th:if="${preset.defaultExpiryDays() != null}" class="badge badge-neutral"
+                    th:text="#{grants.presets.expiryDays(${preset.defaultExpiryDays()})}">Default expiry: +30d</span>
+              <span th:if="${preset.hasSensitiveScopes()}" class="scope-pill scope-pill-sensitive"
+                    th:text="#{grants.presets.sensitiveBadge}">Sensitive</span>
+            </div>
+            <p th:if="${preset.description() != null}" class="hint" th:text="${preset.description()}">Description</p>
+            <div class="preset-manager-meta">
+              <code th:each="sc : ${preset.scopes()}" th:text="${sc.token()}">read</code>
+            </div>
+          </div>
+          <div class="preset-manager-actions">
+            <button type="button" class="secondary btn-sm" data-modal-open="modal-preset-editor" data-preset-mode="edit"
+                    th:attr="data-preset-id=${preset.id()},data-preset-version=${preset.version()},data-preset-name=${preset.name()},data-preset-description=${preset.description() ?: ''},data-preset-scopes=${preset.scopeTokensCsv()},data-preset-expiry-days=${preset.defaultExpiryDays() != null ? preset.defaultExpiryDays() : ''}"
+                    th:text="#{projects.action.edit}">Edit</button>
+            <button type="button" class="secondary danger-outline btn-sm" data-modal-open="modal-delete-preset"
+                    th:attr="data-preset-id=${preset.id()},data-preset-version=${preset.version()},data-preset-name=${preset.name()}"
+                    th:text="#{grants.presets.action.delete}">Delete</button>
+          </div>
+        </li>
+      </ul>
+
+      <div class="modal-footer">
+        <div class="modal-footer-actions">
+          <button type="button" class="secondary" data-modal-close th:text="#{common.close}">Close</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- MODAL: Create / Edit Custom Permission Preset -->
+  <dialog id="modal-preset-editor" class="modal-dialog modal-dialog-wide"
+          th:attr="data-open-on-load=${presetForm != null}"
+          aria-labelledby="modal-preset-editor-title">
+    <div class="modal-header">
+      <div class="modal-title-group">
+        <h2 id="modal-preset-editor-title"
+            th:attr="data-title-add=#{grants.presets.editor.addTitle},data-title-edit=#{grants.presets.editor.editTitle}"
+            th:text="${presetForm != null and presetForm.isEdit()} ? #{grants.presets.editor.editTitle} : #{grants.presets.editor.addTitle}">New permission preset</h2>
+        <p class="hint" th:text="#{grants.presets.editor.help}">Choose a name, optional description, default expiry days, and at least one permission scope.</p>
+      </div>
+      <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"></path>
+        </svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div th:if="${presetForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
+        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
+        <p th:text="${formErrorDetail}">Validation failed.</p>
+      </div>
+      <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
+
+      <form id="preset-editor-form" method="post" class="form-wide" data-scope-picker
+            th:action="${presetForm != null and presetForm.isEdit()} ? @{/grants/presets/edit} : @{/grants/presets}"
+            th:attr="data-action-add=@{/grants/presets},data-action-edit=@{/grants/presets/edit}">
+        <input type="hidden" id="preset-editor-id" name="presetId" th:value="${presetForm != null ? presetForm.presetId() : ''}">
+        <input type="hidden" id="preset-editor-version" name="version" th:value="${presetForm != null ? presetForm.version() : ''}">
+        <input type="hidden" name="returnTo" th:value="${returnTo}">
+
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="preset-editor-name" th:text="#{grants.presets.field.name}">Preset name</label>
+            <input id="preset-editor-name" name="name" type="text" required maxlength="80" autocomplete="off"
+                   th:placeholder="#{grants.presets.field.namePlaceholder}"
+                   th:value="${presetForm != null ? presetForm.name() : ''}">
+          </div>
+          <div class="form-field">
+            <label for="preset-editor-expiry" th:text="#{grants.presets.field.defaultExpiryDays}">Default expiry days (optional, 1–3650)</label>
+            <input id="preset-editor-expiry" name="defaultExpiryDays" type="number" min="1" max="3650" step="1"
+                   aria-describedby="preset-editor-expiry-hint"
+                   th:value="${presetForm != null ? presetForm.defaultExpiryDays() : ''}">
+            <div class="preset-row">
+              <button type="button" class="secondary btn-sm" data-preset-days-target="preset-editor-expiry" data-preset-days="7" th:text="#{grants.expiry.7d}">+7d</button>
+              <button type="button" class="secondary btn-sm" data-preset-days-target="preset-editor-expiry" data-preset-days="30" th:text="#{grants.expiry.30d}">+30d</button>
+              <button type="button" class="secondary btn-sm" data-preset-days-target="preset-editor-expiry" data-preset-days="90" th:text="#{grants.expiry.90d}">+90d</button>
+              <button type="button" class="ghost btn-sm" data-preset-days-target="preset-editor-expiry" data-preset-days="" th:text="#{grants.expiry.never}">Never</button>
+            </div>
+            <p id="preset-editor-expiry-hint" class="hint" th:text="#{grants.presets.field.defaultExpiryHint}">When applied, fills the UTC expiry field.</p>
+          </div>
+          <div class="form-field form-field-full">
+            <label for="preset-editor-description" th:text="#{grants.presets.field.description}">Description (optional)</label>
+            <input id="preset-editor-description" name="description" type="text" maxlength="240" autocomplete="off"
+                   th:placeholder="#{grants.presets.field.descriptionPlaceholder}"
+                   th:value="${presetForm != null ? presetForm.description() : ''}">
+          </div>
+        </div>
+
+        <fieldset class="scope-fieldset">
+          <legend th:text="#{grants.presets.field.scopes}">Permissions</legend>
+          <div class="preset-row">
+            <button type="button" class="ghost btn-sm" data-scope-preset="all" th:text="#{grants.preset.all}">Select all</button>
+            <button type="button" class="ghost btn-sm" data-scope-preset="standard" th:text="#{grants.preset.standard}">Standard (no verify)</button>
+            <button type="button" class="ghost btn-sm" data-scope-preset="readonly" th:text="#{grants.preset.readonly}">Read-only</button>
+            <button type="button" class="ghost btn-sm" data-scope-preset="none" th:text="#{grants.preset.none}">Clear all</button>
+          </div>
+          <div th:replace="~{::scopeGroupPicker}"></div>
+          <div class="scope-chip-grid">
+            <div th:each="sc : ${scopes}" class="scope-chip"
+                 th:classappend="${sc.token() == 'verify' or sc.token() == 'test_review' or sc.token() == 'rule_publish' or sc.token() == 'rule_propose'} ? ' scope-chip-sensitive' : ''">
+              <label th:replace="~{::scopeChipControl(${sc.token()}, ${presetForm != null and presetForm.scopes() != null and presetForm.scopes().contains(sc.token())})}"></label>
+              <details th:replace="~{::scopeChipHelp(${sc.token()})}"></details>
+            </div>
+          </div>
+          <div class="alert alert-warning" role="alert" data-rule-publish-warning hidden>
+            <strong th:text="#{grants.warning.rulePublish.title}">Delegated work-rule publishing (rule_publish)</strong>
+            <p th:text="#{grants.warning.rulePublish.body}">Applies only to this project's own rule set. Self-approval is blocked per session only (not across two sessions of the same person, and owner-authored drafts can be published by a delegated session). Published rules are delivered as instructions to all sessions; grant standalone to a trusted session only.</p>
+          </div>
+          <div class="alert alert-warning" role="alert" data-rule-propose-warning hidden>
+            <strong th:text="#{grants.warning.rulePropose.title}">Work-rule proposals (rule_propose)</strong>
+            <p th:text="#{grants.warning.rulePropose.body}">Proposals enter review as untrusted agent-authored data and do not publish rules directly.</p>
+          </div>
+        </fieldset>
+
+        <div class="modal-footer">
+          <div class="modal-footer-actions">
+            <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
+            <button type="submit" id="preset-editor-submit"
+                    th:attr="data-label-add=#{grants.presets.submit.add},data-label-edit=#{grants.presets.submit.edit}"
+                    th:text="${presetForm != null and presetForm.isEdit()} ? #{grants.presets.submit.edit} : #{grants.presets.submit.add}">Save preset</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- MODAL: Delete Custom Permission Preset -->
+  <dialog id="modal-delete-preset" class="modal-dialog modal-dialog-sm modal-dialog-danger"
+          th:attr="data-open-on-load=${deletePresetForm != null}"
+          aria-labelledby="modal-delete-preset-title" aria-describedby="modal-delete-preset-impact">
+    <div class="modal-header">
+      <div class="modal-title-group">
+        <h2 id="modal-delete-preset-title" th:text="#{grants.presets.delete.title}">Delete permission preset?</h2>
+      </div>
+      <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"></path>
+        </svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div th:if="${deletePresetForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
+        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
+        <p th:text="${formErrorDetail}">Validation failed.</p>
+      </div>
+      <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
+      <div class="modal-summary-box is-danger">
+        <p id="modal-delete-preset-impact" th:text="#{grants.presets.delete.impact}">Existing session grants are not modified or revoked when a preset is deleted.</p>
+        <dl class="facts">
+          <dt th:text="#{grants.presets.field.name}">Preset name</dt>
+          <dd id="delete-preset-name-label" th:text="${deletePresetForm != null ? deletePresetForm.name() : '—'}">—</dd>
+        </dl>
+      </div>
+      <form id="delete-preset-form" method="post" th:action="@{/grants/presets/delete}">
+        <input type="hidden" id="delete-preset-id" name="presetId" th:value="${deletePresetForm != null ? deletePresetForm.presetId() : ''}">
+        <input type="hidden" id="delete-preset-version" name="version" th:value="${deletePresetForm != null ? deletePresetForm.version() : ''}">
+        <input type="hidden" id="delete-preset-name" name="name" th:value="${deletePresetForm != null ? deletePresetForm.name() : ''}">
+        <input type="hidden" name="returnTo" th:value="${returnTo}">
+        <div class="modal-footer">
+          <div class="modal-footer-actions">
+            <button type="button" class="secondary" data-modal-close data-initial-focus th:text="#{common.cancel}">Cancel</button>
+            <button type="submit" class="danger" th:text="#{grants.presets.delete.submit}">Delete preset</button>
           </div>
         </div>
       </form>

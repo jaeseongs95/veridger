@@ -60,7 +60,9 @@ public enum ConflictCode implements ErrorCode {
      * Publishing, linking, or applying a work rule set globally would exceed the active rule count limit (200 per set)
      * or the effective ruleset canonical byte limit (65,536 bytes). Arguments: limit description.
      */
-    RULES_LIMIT;
+    RULES_LIMIT,
+    /** Creating a session permission preset would exceed the maximum number of presets ({@code 50}). Argument: limit. */
+    GRANT_PRESET_LIMIT;
 
     @Override
     public ErrorCategory category() {

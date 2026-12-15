@@ -17,6 +17,7 @@ import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.SessionListSort;
 import org.veridger.application.admin.SessionListStatus;
 import org.veridger.application.read.CatalogService.ProjectView;
+import org.veridger.domain.model.GrantPreset;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.Scope;
 
@@ -37,6 +38,9 @@ public class GrantPages {
 
     /** The id of the button that renames the selected session, where the keyboard focus goes after a rename. */
     static final String ALIAS_BUTTON = "session-alias-edit";
+
+    /** The id of the button that opens the permission presets manager modal. */
+    static final String PRESETS_BUTTON = "grants-manage-presets";
 
     /** The id of the button that edits the permissions of a project of the selected session. */
     static String editButton(String project) {
@@ -134,6 +138,8 @@ public class GrantPages {
         model.put("filterProjects", access.allProjects());
         model.put("scopes", Scope.assignable());
         model.put("scopeGroups", SessionAccessView.GROUPS);
+        model.put("presets", access.presets());
+        model.put("presetLimit", GrantPreset.MAX_PRESETS);
         model.put("statuses", List.of(SessionListStatus.values()));
         model.put("sorts", List.of(SessionListSort.values()));
         model.put("sizes", Paging.SIZES);

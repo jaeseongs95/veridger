@@ -157,7 +157,8 @@ class BatchAndErrorsTest {
         // 15.1.0: CI credentials (CI_CREDENTIAL_INVALID, CI_SCOPE_FORBIDDEN, CI_OIDC_REJECTED, CI_OIDC_RATE_LIMITED) and
         // OAuth admin hardening (OAUTH_CONSENT_CHANGED, OAUTH_KEY_ROTATE_LIMIT) are six more: 112
         // 15.4.0: RULES_NOT_ACKNOWLEDGED, RULES_UNCHECKED, NO_CHANGE, RULES_REV_MISMATCH, RULES_LIMIT, REAUTH_REQUIRED, REAUTH_INVALID are seven more: 119
-        assertThat(codes).hasSize(119);
+        // 16.1.0: GRANT_PRESET_LIMIT is one more: 120
+        assertThat(codes).hasSize(120);
         assertThat(codes.stream().map(ErrorCode::token)).doesNotHaveDuplicates();
         assertThat(codes.stream().map(ErrorCode::token)).contains("AUTHOR_ID_FORMAT", "SESSION_NOT_GRANTED",
                 "HOST_ATTESTATION_REQUIRED", "VERSION_CONFLICT", "SAME_SESSION", "MERGED_ISSUE", "VERIFIED_ENTITY",

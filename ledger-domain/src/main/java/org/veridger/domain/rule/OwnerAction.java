@@ -95,5 +95,11 @@ public enum OwnerAction {
     /** The owner accepted or rejected a work rule proposal. */
     RULE_PROPOSAL_DECIDE,
     /** The owner completed an issue or task in a CHECK project while required rules were unchecked. */
-    RULE_GATE_OVERRIDE
+    RULE_GATE_OVERRIDE,
+    /** The owner created a reusable session permission preset. */
+    GRANT_PRESET_ADD,
+    /** The owner updated a reusable session permission preset. */
+    GRANT_PRESET_EDIT,
+    /** The owner deleted a reusable session permission preset. */
+    GRANT_PRESET_DEL
 }

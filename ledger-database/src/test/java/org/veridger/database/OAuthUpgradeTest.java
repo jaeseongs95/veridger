@@ -410,8 +410,11 @@ class OAuthUpgradeTest {
                         || action == OwnerAction.RULE_SET_EDIT
                         || action == OwnerAction.RULE_SET_LINK
                         || action == OwnerAction.RULE_PROPOSAL_DECIDE
-                        || action == OwnerAction.RULE_GATE_OVERRIDE) {
-                    continue; // added by V43, V50, V51, V52
+                        || action == OwnerAction.RULE_GATE_OVERRIDE
+                        || action == OwnerAction.GRANT_PRESET_ADD
+                        || action == OwnerAction.GRANT_PRESET_EDIT
+                        || action == OwnerAction.GRANT_PRESET_DEL) {
+                    continue; // added by V43, V50, V51, V52, V54
                 }
                 assertThat(jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) "
                         + "VALUES (:id, :ts, 'passkey:owner', :op, 'after V42')")
@@ -443,8 +446,11 @@ class OAuthUpgradeTest {
                         || action == OwnerAction.RULE_SET_EDIT
                         || action == OwnerAction.RULE_SET_LINK
                         || action == OwnerAction.RULE_PROPOSAL_DECIDE
-                        || action == OwnerAction.RULE_GATE_OVERRIDE) {
-                    continue; // added by V52
+                        || action == OwnerAction.RULE_GATE_OVERRIDE
+                        || action == OwnerAction.GRANT_PRESET_ADD
+                        || action == OwnerAction.GRANT_PRESET_EDIT
+                        || action == OwnerAction.GRANT_PRESET_DEL) {
+                    continue; // added by V52, V54
                 }
                 assertThat(jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) "
                         + "VALUES (:id, :ts, 'passkey:owner', :op, 'after V51')")

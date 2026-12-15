@@ -260,6 +260,8 @@ class TimeZoneTest {
             expected.put("session_grant.expires_at", I.plusSeconds(3600));
             expected.put("session_grant.revoked_at", I.plusSeconds(5));
             expected.put("session_grant.last_used_at", I.plusSeconds(4));
+            expected.put("grant_preset.created_at", I.plusSeconds(59));
+            expected.put("grant_preset.updated_at", I.plusSeconds(60));
             expected.put("session_key.registered_at", I);
             expected.put("session_key.revoked_at", I.plusSeconds(6));
             expected.put("host_key.registered_at", I);
@@ -555,6 +557,14 @@ class TimeZoneTest {
         });
         writeOAuthTimestampColumns(ctx, ids);
         writeCiTimestampColumns(ctx, project.id().value(), criterion.milestoneId());
+        var grantPresets = ctx.bean(org.veridger.database.repository.GrantPresetRepository.class);
+        ctx.tx(() -> {
+            grantPresets.insert(new org.veridger.domain.model.GrantPreset("gp_tz_1", "TZ Preset", null,
+                    List.of(Scope.READ), 30, 1L, I.plusSeconds(59), I.plusSeconds(59)), "tz preset");
+            assertThat(grantPresets.update("gp_tz_1", "TZ Preset", "tz preset", "updated", 30,
+                    List.of(Scope.READ, Scope.ISSUE_CREATE), 1L, I.plusSeconds(60))).isTrue();
+            return null;
+        });
         org.veridger.database.repository.ProjectAttrRepository attrs =
                 ctx.bean(org.veridger.database.repository.ProjectAttrRepository.class);
         ctx.tx(() -> {
