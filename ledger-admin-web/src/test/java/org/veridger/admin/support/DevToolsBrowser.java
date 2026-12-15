@@ -14,12 +14,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -42,11 +44,27 @@ public final class DevToolsBrowser implements AutoCloseable {
     private static final Duration START = Duration.ofSeconds(30);
     private static final Duration CALL = Duration.ofSeconds(60);
     private static final Duration LIFETIME = Duration.ofMinutes(10);
+    private static final String CSP_CAPTURE_INIT_SCRIPT = """
+            (() => {
+              if (window.__veridgerCspInstalled) { return; }
+              window.__veridgerCspInstalled = true;
+              window.__veridgerCspViolations = [];
+              window.addEventListener("securitypolicyviolation", (event) => {
+                const directive = event.effectiveDirective || event.violatedDirective || "unknown";
+                const blocked = event.blockedURI || "inline";
+                const disposition = event.disposition || "enforce";
+                window.__veridgerCspViolations.push(directive + " blocked=" + blocked + " (" + disposition + ")");
+              }, true);
+            })();
+            """;
 
     private final CompletableFuture<Void> process;
     private final WebSocket socket;
     private final Map<Integer, CompletableFuture<JsonNode>> answers = new ConcurrentHashMap<>();
     private final Map<String, CompletableFuture<JsonNode>> events = new ConcurrentHashMap<>();
+    private final List<String> logErrors = new CopyOnWriteArrayList<>();
+    private final List<String> runtimeExceptions = new CopyOnWriteArrayList<>();
+    private final List<String> cspLogViolations = new CopyOnWriteArrayList<>();
     private final AtomicInteger ids = new AtomicInteger();
     private final HttpClient http;
     private final URI browserSocket;
@@ -139,6 +157,8 @@ public final class DevToolsBrowser implements AutoCloseable {
         call("Page.enable", JSON.createObjectNode());
         call("Page.bringToFront", JSON.createObjectNode());
         call("Runtime.enable", JSON.createObjectNode());
+        call("Log.enable", JSON.createObjectNode());
+        call("Page.addScriptToEvaluateOnNewDocument", object().put("source", CSP_CAPTURE_INIT_SCRIPT));
         metrics(height);
         call("Emulation.setTimezoneOverride", object().put("timezoneId", "UTC"));
         call("Emulation.setLocaleOverride", object().put("locale", "en-US"));
@@ -263,6 +283,81 @@ public final class DevToolsBrowser implements AutoCloseable {
                 + "requestAnimationFrame(() => done(true)))))");
     }
 
+    /** Flushes pending microtasks, macrotasks (including CSP3 violation events), and DevTools log notifications. */
+    public void flushEvents() {
+        evaluate("new Promise((resolve) => setTimeout(() => requestAnimationFrame(() => setTimeout(() => resolve(true), 0)), 0))");
+    }
+
+    /** Returns all Content Security Policy violations recorded since startup or the last {@link #clearObservedErrors()}. */
+    public List<String> cspViolations() {
+        flushEvents();
+        List<String> combined = new ArrayList<>();
+        JsonNode pageEvents = evaluate("Array.isArray(window.__veridgerCspViolations) ? window.__veridgerCspViolations : []");
+        if (pageEvents != null && pageEvents.isArray()) {
+            for (JsonNode item : pageEvents) {
+                combined.add("dom: " + item.asString());
+            }
+        }
+        for (String entry : cspLogViolations) {
+            combined.add("cdp: " + entry);
+        }
+        return List.copyOf(combined);
+    }
+
+    /** Returns all browser log/console errors recorded since startup or the last {@link #clearObservedErrors()}. */
+    public List<String> consoleErrors() {
+        flushEvents();
+        return List.copyOf(logErrors);
+    }
+
+    /** Returns all uncaught JavaScript runtime exceptions recorded since startup or the last {@link #clearObservedErrors()}. */
+    public List<String> runtimeExceptions() {
+        flushEvents();
+        return List.copyOf(runtimeExceptions);
+    }
+
+    /** Clears all collected CSP violations, console/log errors, and runtime exceptions. */
+    public void clearObservedErrors() {
+        flushEvents();
+        logErrors.clear();
+        runtimeExceptions.clear();
+        cspLogViolations.clear();
+        evaluate("(() => { if (Array.isArray(window.__veridgerCspViolations)) { window.__veridgerCspViolations.length = 0; } return true; })()");
+    }
+
+    private void recordObservedEvent(String method, JsonNode params) {
+        if ("Log.entryAdded".equals(method)) {
+            JsonNode entry = params.path("entry");
+            String level = entry.path("level").asString("");
+            String source = entry.path("source").asString("");
+            String entryText = entry.path("text").asString("");
+            if ("security".equalsIgnoreCase(source) || entryText.contains("Content Security Policy")) {
+                cspLogViolations.add(source + ": " + entryText);
+            }
+            if ("error".equalsIgnoreCase(level)) {
+                logErrors.add(source + ": " + entryText);
+            }
+        } else if ("Runtime.exceptionThrown".equals(method)) {
+            JsonNode details = params.path("exceptionDetails");
+            String desc = details.path("exception").path("description").asString("");
+            String text = desc.isBlank() ? details.path("text").asString("uncaught exception") : desc;
+            runtimeExceptions.add(text);
+        } else if ("Runtime.consoleAPICalled".equals(method) && "error".equals(params.path("type").asString(""))) {
+            List<String> parts = new ArrayList<>();
+            JsonNode args = params.path("args");
+            if (args.isArray()) {
+                for (JsonNode arg : args) {
+                    if (arg.has("value") && !arg.get("value").isNull()) {
+                        parts.add(arg.get("value").asString());
+                    } else if (arg.has("description")) {
+                        parts.add(arg.get("description").asString());
+                    }
+                }
+            }
+            logErrors.add("console.error: " + String.join(" ", parts));
+        }
+    }
+
     private static ObjectNode object() {
         return JSON.createObjectNode();
     }
@@ -338,7 +433,9 @@ public final class DevToolsBrowser implements AutoCloseable {
                         answer.complete(message);
                     }
                 } else {
-                    CompletableFuture<JsonNode> waiting = events.remove(message.path("method").asString());
+                    String method = message.path("method").asString("");
+                    recordObservedEvent(method, message.path("params"));
+                    CompletableFuture<JsonNode> waiting = events.remove(method);
                     if (waiting != null) {
                         waiting.complete(message);
                     }

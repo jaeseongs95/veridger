@@ -534,10 +534,10 @@ class AdminUiRedesignTest {
                 .contains(issueId)
                 .contains("selected=\"selected\"");
 
-        // Explicit __all__ shows all projects even when a default project is configured
-        String overviewAll = browser.perform(browser.get("/?project=__all__"))
+        // Explicit ALL_PROJECTS sentinel ("*") shows all projects even when a default project is configured
+        String overviewAll = browser.perform(browser.get("/?project=*"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(overviewAll).contains("data-attention-project=\"__all__\"");
+        assertThat(overviewAll).contains("data-attention-project=\"*\"");
 
         // Inline attention JSON endpoint returns localized rows for the default project
         browser.perform(browser.get("/api/overview/attention")

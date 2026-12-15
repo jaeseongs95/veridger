@@ -46,8 +46,12 @@ java -cp "build/classes/java/test:path/to/test-runtime/*:path/to/ledger-test-ada
   org.veridger.adapter.junit5.VeridgerJUnitDiscovery \
   --out=build/veridger/manifest.ndjson \
   --root=. \
-  --classpath-root=build/classes/java/test
+  --classpath-root=build/classes/java/test \
+  --include-tag=smoke \
+  --exclude-tag=slow
 ```
+
+Pass repeatable `--include-tag=<tag>` and `--exclude-tag=<tag>` options to filter discovered cases with JUnit Platform tag expressions before writing the manifest.
 
 ### Merging multi-fork outputs
 
@@ -101,8 +105,12 @@ Collect a manifest without running tests:
 ```sh
 ./gradlew --init-script adapters/gradle/veridger-init.gradle veridgerDiscoverTests \
   -Pveridger.adapter.jar=path/to/ledger-test-adapter.jar \
-  -Pveridger.manifest.out=build/veridger/manifest.ndjson
+  -Pveridger.manifest.out=build/veridger/manifest.ndjson \
+  -Pveridger.include.tags=smoke \
+  -Pveridger.exclude.tags=slow
 ```
+
+`veridgerDiscoverTests` automatically forwards `includeTags` and `excludeTags` configured on the project's `test` task (`useJUnitPlatform`) and merges any comma-separated tags given via `-Pveridger.include.tags` / `-Pveridger.exclude.tags` (or `veridgerTests.includeTags` / `veridgerTests.excludeTags` in `veridger-tests.gradle`).
 
 ## Maven wrapper
 
@@ -135,10 +143,10 @@ sh adapters/maven/veridger-maven.sh \
 CommonJS `.js` reporters and static discovery utilities live in `adapters/js/` with zero external package dependencies:
 
 - `adapters/js/veridger-manifest.js`: shared NDJSON serializer, key normalization, retry folding, and atomic file writer.
-- `adapters/js/veridger-sdk.js` and `adapters/js/veridger-sdk.d.ts`: lightweight `veridgerCase({ key, name, tags }, fn)` wrapper (zero network calls) recognized by both `veridger-js-discover.js`, `veridger-vitest-reporter.js`, and `ledger-cli tests-scan`.
+- `adapters/js/veridger-sdk.js` and `adapters/js/veridger-sdk.d.ts`: lightweight `veridgerCase({ key, name, tags }, fn)` wrapper (zero network calls) recognized consistently by `veridger-js-discover.js`, all three JS runtime reporters (`veridger-jest-reporter.js`, `veridger-vitest-reporter.js`, and `veridger-node-reporter.js`), and `ledger-cli tests-scan`.
 - `adapters/js/veridger-jest-reporter.js`: Jest custom reporter (`VeridgerJestReporter`).
 - `adapters/js/veridger-vitest-reporter.js`: Vitest reporter (`VeridgerVitestReporter`, supporting both `onFinished` and `onTestRunEnd`).
-- `adapters/js/veridger-node-reporter.js`: built-in `node:test` reporter writing manifest and results NDJSON via `VERIDGER_MANIFEST_OUT` / `VERIDGER_RESULTS_OUT`.
+- `adapters/js/veridger-node-reporter.js`: built-in `node:test` reporter writing manifest and results NDJSON via `VERIDGER_MANIFEST_OUT` / `VERIDGER_RESULTS_OUT`; aligns nested `t.test()` subtest keys with `veridger-js-discover.js` and `ledger-cli tests-scan`, and reports hook (`before`/`after`) and unexplained suite or file failures as `ERROR`/`FAIL` results.
 - `adapters/js/veridger-jest-discover.js` and `adapters/js/veridger-vitest-discover.js`: static source discovery scripts that collect test cases (including `skip`, `xit`, `xtest`, `todo`, `describe.skip`, `xdescribe`, `node:test` `{ skip: true }` / `{ todo: true }`, and `veridgerCase`) without executing user code.
 
 ### Jest configuration
@@ -271,7 +279,7 @@ java -jar ledger-cli.jar tests-scan src/test adapters/pytest/tests \
   --out=veridger/scanned-manifest.ndjson
 ```
 
-Omit `--out` to preview file counts, language breakdowns, and the first extracted keys without writing any file. Pass `--ci --project=<id> [--milestone=<name>|--milestone-id=<id>]` to stage and sync the scanned manifest directly through CI credentials (`VERIDGER_CI_TOKEN` or `--oidc`). The scanner skips `.git`, `node_modules`, `build`, `target`, `dist`, `__pycache__`, and source files larger than `2 MiB`, refuses symbolic links, junctions, UNC paths, and Windows device names, and emits keys aligned with the language adapters above.
+Omit `--out` to preview file counts, language breakdowns, and the first extracted keys without writing any file. Pass `--ci --project=<id> [--milestone=<name>|--milestone-id=<id>]` to stage and sync the scanned manifest directly through CI credentials (`VERIDGER_CI_TOKEN` or `--oidc`). The scanner skips `.git`, `node_modules`, `build`, `target`, `dist`, `out`, `coverage`, `.venv`, `venv`, `__pycache__`, `.tox`, `.pytest_cache`, `.gradle`, `.idea`, `.next`, `.nuxt`, `.mypy_cache`, and source files larger than `2 MiB`, enforces a maximum directory walk depth of `64` and the merged tag limit when combining duplicate keys, refuses symbolic links and junctions on input, output, `--root`, `--oidc-token-file`, and all ancestor directories as well as UNC paths, drive-relative paths, and Windows reserved device names, and emits keys aligned with the language adapters above.
 
 ## Verification
 

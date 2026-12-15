@@ -200,7 +200,7 @@ class OverviewServiceAndControllerTest {
     }
 
     @Test
-    @DisplayName("OverviewService defaults blank project to configured defaultProjectId, supports explicit __all__, filters attentionKind, and serves localized inline attentionDrilldown")
+    @DisplayName("OverviewService defaults blank project to configured defaultProjectId, supports explicit all-projects sentinel without colliding with valid project IDs, filters attentionKind without wasted queries, and serves localized inline attentionDrilldown")
     void overviewDefaultProjectAllTokenAndInlineAttentionDrilldown() {
         McpHealthClient mcp = mock(McpHealthClient.class);
         ChoiceLists choices = mock(ChoiceLists.class);
@@ -257,16 +257,27 @@ class OverviewServiceAndControllerTest {
             assertThat(defaultPage.attributes()).containsEntry("defaultProjectId", "p1")
                     .containsEntry("allProjectsToken", OverviewService.ALL_PROJECTS);
 
-            // Explicit __all__ overrides defaultProjectId to show all projects
+            // Explicit ALL_PROJECTS ("*") overrides defaultProjectId to show all projects
+            assertThat(OverviewService.ALL_PROJECTS).isEqualTo("*");
             PageModel allPage = service.page(OverviewService.ALL_PROJECTS, null);
             OverviewService.Overview ovAll = (OverviewService.Overview) allPage.attributes().get("overview");
             assertThat(ovAll.project()).isNull();
 
-            // No-JS fallback with attentionKind filters displayed items inline
+            // A valid ProjectId named "__all__" is treated as a real project, not coerced to all-projects
+            when(stats.stats(new StatsQuery("__all__", null))).thenReturn(
+                    new Stats(0, 0, 0, 0, Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), List.of()));
+            when(attention.counts("__all__", 1000, QUERIED_KINDS)).thenReturn(Map.of());
+            assertThat(service.overview("__all__").project()).isEqualTo("__all__");
+
+            // No-JS fallback with attentionKind filters displayed items inline without wasting a top-25 query
+            org.mockito.Mockito.clearInvocations(attention, choices);
             PageModel filteredPage = service.page("p1", "OPEN_NO_OWNER");
             assertThat(filteredPage.attributes()).containsEntry("selectedAttentionKind", "OPEN_NO_OWNER");
             assertThat((String) filteredPage.attributes().get("selectedAttentionAllHref"))
                     .isEqualTo("/issues?project=p1&attention=OPEN_NO_OWNER");
+            verify(attention, never()).attention(new AttentionQuery("p1", null, 25, null));
+            verify(choices, org.mockito.Mockito.times(1)).orderedProjects();
+            verify(choices, never()).defaultProjectId();
 
             // Inline JSON drilldown returns localized labels, hrefs, and session alias
             OverviewService.AttentionDrilldown drilldown = service.attentionDrilldown(null, "OPEN_NO_OWNER");

@@ -357,7 +357,13 @@ class LabelsAndPasskeyUnitTest {
 
         Map<String, String> projectNames = Map.of("p1", "베리저 프로젝트");
         assertThat(labels.auditSubject("", projectNames)).isEmpty();
-        assertThat(labels.auditSubject("oauth_setting", projectNames)).isEqualTo("OAuth 런타임 설정");
+        assertThat(labels.auditSubject("oauth-setting", projectNames)).isEqualTo("OAuth 런타임 설정");
+        assertThat(labels.auditSubject("oauth-token-policy", projectNames)).isEqualTo("OAuth 토큰 수명 정책");
+        assertThat(labels.auditSubject("oauth-signing-key", projectNames)).isEqualTo("OAuth 서명 키");
+        assertThat(labels.auditSubject("oauth-pending-consent", projectNames)).isEqualTo("대기 중인 OAuth 동의");
+        assertThat(labels.auditSubject("all-oauth-grants", projectNames)).isEqualTo("전체 OAuth 연결");
+        assertThat(labels.auditSubject("unused-dcr-clients", projectNames)).isEqualTo("미사용 DCR 클라이언트");
+        assertThat(labels.auditSubject("oauth_key", projectNames)).isEqualTo("oauth_key");
         assertThat(labels.auditSubject("p1", projectNames)).isEqualTo("베리저 프로젝트");
         assertThat(labels.auditSubject("raw-id", projectNames)).isEqualTo("raw-id");
 
@@ -365,7 +371,13 @@ class LabelsAndPasskeyUnitTest {
         assertThat(labels.attrDefLabel(defs, "test_cases")).isEqualTo("Test cases");
         assertThat(labels.oauthScope("mcp:tools")).isEqualTo("MCP tools access");
         assertThat(labels.ciPermission("test_upload")).isEqualTo("Test result upload");
-        assertThat(labels.auditSubject("oauth_setting", projectNames)).isEqualTo("OAuth runtime settings");
+        assertThat(labels.auditSubject("oauth-setting", projectNames)).isEqualTo("OAuth runtime settings");
+        assertThat(labels.auditSubject("oauth-token-policy", projectNames)).isEqualTo("OAuth token lifetime policy");
+        assertThat(labels.auditSubject("oauth-signing-key", projectNames)).isEqualTo("OAuth signing key");
+        assertThat(labels.auditSubject("oauth-pending-consent", projectNames)).isEqualTo("Pending OAuth consents");
+        assertThat(labels.auditSubject("all-oauth-grants", projectNames)).isEqualTo("All OAuth connections");
+        assertThat(labels.auditSubject("unused-dcr-clients", projectNames)).isEqualTo("Unused DCR clients");
+        assertThat(labels.auditSubject("oauth_key", projectNames)).isEqualTo("oauth_key");
         for (OwnerAction action : OwnerAction.values()) {
             assertThat(labels.ownerAction(action)).as("EN label for " + action).isNotBlank().isNotEqualTo(action.name());
         }

@@ -60,6 +60,8 @@ class AdminCssArchitectureTest {
     private static final Pattern JS_SELECTOR = Pattern.compile(
             "(?:querySelector(?:All)?|closest|matches)\\(\\s*\"([^\"]+)\"\\s*\\)");
     private static final Pattern JS_STRING = Pattern.compile("\"([^\"]+)\"");
+    private static final Pattern TABULATOR_CLASS_TOKEN = Pattern.compile(
+            "(?<![a-zA-Z0-9_-])(tabulator(?:-[a-zA-Z0-9_-]+)?)(?![a-zA-Z0-9_-])");
 
     @Test
     @DisplayName("the admin stylesheet is split into the six ordered @layer files and admin.css no longer exists")
@@ -293,19 +295,32 @@ class AdminCssArchitectureTest {
                 }
             }
         }
+        Set<String> tabulatorClasses = extractTabulatorClasses(JS_DIR.resolve("vendor").resolve("tabulator.min.js"));
+        assertThat(tabulatorClasses).as("Tabulator classes extracted from vendor/tabulator.min.js").isNotEmpty();
+
         Set<String> undefined = new TreeSet<>(used);
         undefined.removeAll(defined);
 
         Set<String> unused = new TreeSet<>();
         for (String cls : defined) {
             if (!used.contains(cls) && !cls.startsWith("badge-") && !cls.startsWith("status-")
-                    && !"tabulator".equals(cls) && !cls.startsWith("tabulator-")) {
+                    && !tabulatorClasses.contains(cls)) {
                 unused.add(cls);
             }
         }
 
         assertThat(undefined).as("classes used in templates/JS without CSS definition").isEmpty();
         assertThat(unused).as("CSS classes unused by templates/JS").isEmpty();
+    }
+
+    private static Set<String> extractTabulatorClasses(Path vendorBundle) throws IOException {
+        String source = read(vendorBundle);
+        Set<String> classes = new TreeSet<>();
+        Matcher matcher = TABULATOR_CLASS_TOKEN.matcher(source);
+        while (matcher.find()) {
+            classes.add(matcher.group(1));
+        }
+        return classes;
     }
 
     private static void verifyThemeContrast(String theme, Map<String, String> tokens, List<String> failures) {

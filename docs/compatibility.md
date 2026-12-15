@@ -50,8 +50,9 @@ Upgrade step by step:
 3. Install the 16.x release and run its `ledger-cli migrate`. The `V53` migration performs a one-time backfill of the `read` scope
    for every `(author_id, project_id)` pair that currently holds an active grant on a project, preserving existing read access while
    leaving sessions with zero grants limited to `ledger_whoami`. Starting with `16.1.0`, the additive `V54` migration adds the
-   `grant_preset` and `grant_preset_scope` tables for owner-defined reusable session permission presets; existing installations on
-   `16.0.0` (`V53`) upgrade directly without data loss.
+   `grant_preset` and `grant_preset_scope` tables for owner-defined reusable session permission presets, and the additive `V55`
+   migration adds the `default_project` singleton table for the owner-selected default project in the admin console; existing
+   installations on `16.0.0` (`V53`) upgrade directly without data loss.
 4. Update the client hook and `ledger-cli` on every client PC to 16.x and start a new agent session so read, write and attachment
    calls carry 16.x `_hostAttestation` tokens.
 
