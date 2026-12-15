@@ -45,7 +45,7 @@ public record GrantPreset(
     public static final int MAX_PRESETS = 50;
 
     private static final Pattern WHITESPACE_RUN = Pattern.compile("[\\s\\p{Z}]+", Pattern.UNICODE_CHARACTER_CLASS);
-    private static final Pattern EDGE_WHITESPACE = Pattern.compile("^[\\s\\p{Z}]+|[\\s\\p{Z}]+$",
+    private static final Pattern EDGE_WHITESPACE = Pattern.compile("(?:^[\\s\\p{Z}]+)|(?:[\\s\\p{Z}]+$)",
             Pattern.UNICODE_CHARACTER_CLASS);
     private static final Set<Scope> SENSITIVE_SCOPES = EnumSet.of(
             Scope.VERIFY, Scope.TEST_REVIEW, Scope.RULE_PUBLISH, Scope.RULE_PROPOSE);

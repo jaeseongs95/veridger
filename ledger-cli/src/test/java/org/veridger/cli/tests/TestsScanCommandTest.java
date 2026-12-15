@@ -944,6 +944,11 @@ class TestsScanCommandTest {
                 test('outer parent', async (t) => {
                   await t.test('inner child', () => {});
                 });
+                test('func callback', function* namedFn(t) {
+                  t.test('func sub', t2 => { t2.test('arrow sub', () => 1); });
+                });
+                test('single arrow', t => doWork());
+                it('complex obj', veridgerCase({ key: 'obj.key', fn: helper(1, 2), tags: ['ok', { ignored: 1 }, ['nested'], ('p')], skip: false }, () => {}));
                 """);
         Path jsOut = tmp.resolve("js-edge.ndjson");
         assertThat(run(cli, new RecordingOutput(), "tests-scan", jsEdge.toString(),
@@ -957,7 +962,10 @@ class TestsScanCommandTest {
                         "SuiteOpts child",
                         "SkippedSuite disabled child",
                         "real.key",
-                        "outer parent inner child")
+                        "outer parent inner child",
+                        "func callback func sub arrow sub",
+                        "single arrow",
+                        "obj.key")
                 .doesNotContain("INJECTED_FAKE", "hijacked.key", "outer parent");
         assertThat(jsCases).allSatisfy(c -> assertThat(c.framework()).isEqualTo("node-test"));
         assertThat(jsCases.stream().filter(c -> "active with skip in body".equals(c.key().value())).findFirst().orElseThrow()
@@ -989,7 +997,11 @@ class TestsScanCommandTest {
                 + "@veridger_case(key=\"concat.\" \"second_part\")\n"
                 + "def test_concat():\n    pass\n\n"
                 + "@veridger_case(key=(\"paren.\" \"concat\"))\n"
-                + "def test_paren():\n    pass\n");
+                + "def test_paren():\n    pass\n\n"
+                + "@veridger_case(key=r\"\"\"raw.triple\"\"\", tags=\"solo-tag\")\n"
+                + "def test_raw_triple():\n    pass\n\n"
+                + "@veridger_case(key=\"\"\"esc.\\u0061\\x\"\"\", name=r'raw\\nquote')\n"
+                + "def test_esc_triple():\n    pass\n");
         Path pyOut = tmp.resolve("py-edge.ndjson");
         assertThat(run(cli, new RecordingOutput(), "tests-scan", pyBom.toString(),
                 "--root=" + tmp.resolve("py-edge"), "--out=" + pyOut).exitCode()).isZero();
@@ -1000,9 +1012,23 @@ class TestsScanCommandTest {
                 "raw.string.key",
                 "triple.key",
                 "concat.second_part",
-                "paren.concat");
+                "paren.concat",
+                "raw.triple",
+                "esc.ax");
+        assertThat(pyCases.stream().filter(c -> "raw.triple".equals(c.key().value())).findFirst().orElseThrow()
+                .tags()).containsExactly("solo-tag");
         assertThat(pyCases.stream().filter(c -> "raw.string.key".equals(c.key().value())).findFirst().orElseThrow()
                 .tags()).containsExactly("raw-tag");
+
+        // Missing --root, missing --out parent, and directory --oidc-token-file are refused as USAGE
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", pyBom.toString(),
+                "--root=" + tmp.resolve("missing-root")).exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", pyBom.toString(),
+                "--out=" + tmp.resolve("missing-parent").resolve("out.ndjson")).code())
+                .contains(ErrorCode.TESTS_OUT_INVALID);
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", pyBom.toString(),
+                "--ci", "--project=P", "--oidc", "--url=https://example.test",
+                "--oidc-token-file=" + tmp.resolve("py-edge")).exitCode()).isEqualTo(ExitStatus.USAGE.code());
 
         // Java array and nested type parameters match JUnitKeyBuilder
         Path javaParams = write("java-edge/ParamParityTest.java", """
