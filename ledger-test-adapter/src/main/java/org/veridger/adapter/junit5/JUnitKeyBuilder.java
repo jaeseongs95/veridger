@@ -71,12 +71,27 @@ final class JUnitKeyBuilder {
     }
 
     private String methodKey(TestIdentifier identifier, MethodSource ms) {
-        String base = ms.getClassName() + "." + ms.getMethodName()
-                + "(" + simpleParameterList(ms.getMethodParameterTypes()) + ")";
+        String customKey = customMethodKey(ms);
+        String base = customKey != null
+                ? customKey
+                : ms.getClassName() + "." + ms.getMethodName()
+                        + "(" + simpleParameterList(ms.getMethodParameterTypes()) + ")";
         if (isRetryTemplateMethod(ms)) {
             return ManifestFormat.normalizeKey(base);
         }
         return withInvocationSuffix(base, identifier);
+    }
+
+    private static String customMethodKey(MethodSource ms) {
+        Method method = resolveJavaMethod(ms);
+        if (method == null) {
+            return null;
+        }
+        VeridgerCase annotation = method.getAnnotation(VeridgerCase.class);
+        if (annotation == null || annotation.key().isBlank()) {
+            return null;
+        }
+        return ManifestFormat.normalizeKey(annotation.key());
     }
 
     private String classKey(TestIdentifier identifier, ClassSource cs) {
@@ -96,8 +111,18 @@ final class JUnitKeyBuilder {
         return ManifestFormat.normalizeKey(suffix.isEmpty() ? base : base + "[" + suffix + "]");
     }
 
-    /** Extracts a human-readable test name (display name). */
+    /** Extracts a human-readable test name ({@link VeridgerCase#name()} when declared, else JUnit display name). */
     String nameOf(TestIdentifier identifier) {
+        Optional<TestSource> maybeSource = identifier.getSource();
+        if (maybeSource.isPresent() && maybeSource.get() instanceof MethodSource) {
+            Method method = resolveJavaMethod((MethodSource) maybeSource.get());
+            if (method != null) {
+                VeridgerCase annotation = method.getAnnotation(VeridgerCase.class);
+                if (annotation != null && !annotation.name().isBlank()) {
+                    return annotation.name().strip();
+                }
+            }
+        }
         return identifier.getDisplayName();
     }
 
@@ -135,7 +160,40 @@ final class JUnitKeyBuilder {
                 parent = plan.getParent(parent.get());
             }
         }
+        collectVeridgerCaseTags(identifier.getSource().orElse(null), collected);
         return ManifestFormat.normalizeTags(collected);
+    }
+
+    private static void collectVeridgerCaseTags(TestSource source, List<String> out) {
+        if (source instanceof MethodSource) {
+            MethodSource ms = (MethodSource) source;
+            Method method = resolveJavaMethod(ms);
+            if (method != null) {
+                addVeridgerCaseTags(method.getAnnotation(VeridgerCase.class), out);
+            }
+            collectClassHierarchyVeridgerCaseTags(resolveJavaClass(ms), out);
+        } else if (source instanceof ClassSource) {
+            collectClassHierarchyVeridgerCaseTags(resolveJavaClass((ClassSource) source), out);
+        }
+    }
+
+    private static void collectClassHierarchyVeridgerCaseTags(Class<?> type, List<String> out) {
+        Class<?> current = type;
+        while (current != null) {
+            addVeridgerCaseTags(current.getAnnotation(VeridgerCase.class), out);
+            current = current.getEnclosingClass();
+        }
+    }
+
+    private static void addVeridgerCaseTags(VeridgerCase annotation, List<String> out) {
+        if (annotation == null) {
+            return;
+        }
+        for (String tag : annotation.tags()) {
+            if (tag != null && !tag.isBlank()) {
+                out.add(tag);
+            }
+        }
     }
 
     /** Returns true when the test method or any enclosing class carries {@code @Disabled} or {@code @Ignore}. */

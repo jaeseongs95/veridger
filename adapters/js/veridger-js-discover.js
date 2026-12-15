@@ -70,12 +70,21 @@ function tokenize(source) {
       tokens.push({ type: 'ident', value: source.slice(start, i) });
       continue;
     }
+    if (ch >= '0' && ch <= '9') {
+      const start = i;
+      i++;
+      while (i < len && (isIdentPart(source[i]) || source[i] === '.')) {
+        i++;
+      }
+      tokens.push({ type: 'number', value: source.slice(start, i) });
+      continue;
+    }
     if (ch === '/' && mayStartRegex(tokens)) {
       i = skipRegexLiteral(source, i);
       tokens.push({ type: 'regex', value: '' });
       continue;
     }
-    if (ch === '{' || ch === '}' || ch === '(' || ch === ')' || ch === '.' || ch === ',' || ch === ';' || ch === '[' || ch === ']') {
+    if ('{}().,;[]:=!&|^~+-*%<>?'.indexOf(ch) >= 0) {
       tokens.push({ type: 'punct', value: ch });
       i++;
       continue;
@@ -91,10 +100,12 @@ function mayStartRegex(tokens) {
   }
   const prev = tokens[tokens.length - 1];
   if (prev.type === 'punct') {
-    return prev.value === '(' || prev.value === ',' || prev.value === '{' || prev.value === '[' || prev.value === ';';
+    return prev.value !== '.' && prev.value !== ')' && prev.value !== ']' && prev.value !== '}';
   }
   if (prev.type === 'ident') {
-    return prev.value === 'return' || prev.value === 'throw' || prev.value === 'case' || prev.value === 'in' || prev.value === 'of';
+    return prev.value === 'return' || prev.value === 'throw' || prev.value === 'case' || prev.value === 'in'
+      || prev.value === 'of' || prev.value === 'typeof' || prev.value === 'void' || prev.value === 'delete'
+      || prev.value === 'await' || prev.value === 'yield';
   }
   return false;
 }
@@ -271,16 +282,21 @@ function discoverInSource(source, filePath, options) {
               continue;
             }
           } else {
+            const callEnd = skipBalanced(tokens, j, '(', ')');
+            const extra = parseTestCallExtras(tokens, j, callEnd);
             const fullName = [...suiteStack.map((s) => s.title), title].join(' ');
+            const finalKey = extra.key ? manifest.normalizeKey(extra.key) : manifest.normalizeKey(fullName);
+            const finalName = extra.name || title;
+            const finalTags = manifest.normalizeTags(extra.tags);
             cases.push({
-              key: manifest.normalizeKey(fullName),
+              key: finalKey,
               framework,
-              name: title,
+              name: finalName,
               path: relPath,
-              tags: [],
-              disabled: inheritedDisabled
+              tags: finalTags,
+              disabled: inheritedDisabled || extra.disabled
             });
-            i = skipBalanced(tokens, j, '(', ')');
+            i = callEnd;
             continue;
           }
         }
@@ -307,6 +323,97 @@ function findSuiteBodyOpenBrace(tokens, openParenIndex) {
     }
   }
   return -1;
+}
+
+/**
+ * Inspects a test(...) argument list for:
+ *  1. node:test options object `{ skip: true }` / `{ todo: true }` at top-level call depth
+ *  2. veridgerCase({ key: '...', name: '...', tags: ['...'] }, ...) SDK wrapper metadata
+ */
+function parseTestCallExtras(tokens, openParenIndex, callEndIndex) {
+  const result = { key: null, name: null, tags: [], disabled: false };
+  let parenDepth = 0;
+  let braceDepth = 0;
+  let argIndex = 0;
+
+  for (let k = openParenIndex + 1; k < callEndIndex - 1; k++) {
+    const tok = tokens[k];
+    if (tok.type === 'punct') {
+      if (tok.value === '(') parenDepth++;
+      else if (tok.value === ')') parenDepth = Math.max(0, parenDepth - 1);
+      else if (tok.value === '{') {
+        if (parenDepth === 0 && braceDepth === 0 && argIndex === 1) {
+          const objEnd = skipBalanced(tokens, k, '{', '}');
+          const opts = parseSimpleObjectLiteral(tokens, k, objEnd);
+          if (opts.skip === true || opts.todo === true || typeof opts.skip === 'string' || typeof opts.todo === 'string') {
+            result.disabled = true;
+          }
+          k = objEnd - 1;
+          continue;
+        }
+        braceDepth++;
+      } else if (tok.value === '}') braceDepth = Math.max(0, braceDepth - 1);
+      else if (tok.value === ',' && parenDepth === 0 && braceDepth === 0) {
+        argIndex++;
+      }
+      continue;
+    }
+    if (parenDepth === 0 && braceDepth === 0 && tok.type === 'ident' && tok.value === 'veridgerCase') {
+      const next = tokens[k + 1];
+      const objStart = tokens[k + 2];
+      if (next && next.type === 'punct' && next.value === '('
+          && objStart && objStart.type === 'punct' && objStart.value === '{') {
+        const objEnd = skipBalanced(tokens, k + 2, '{', '}');
+        const meta = parseSimpleObjectLiteral(tokens, k + 2, objEnd);
+        if (typeof meta.key === 'string' && meta.key.trim().length > 0) {
+          result.key = meta.key.trim();
+        }
+        if (typeof meta.name === 'string' && meta.name.trim().length > 0) {
+          result.name = meta.name.trim();
+        }
+        if (Array.isArray(meta.tags)) {
+          result.tags = meta.tags;
+        }
+      }
+    }
+  }
+  return result;
+}
+
+function parseSimpleObjectLiteral(tokens, openBraceIndex, endIndex) {
+  const out = {};
+  let k = openBraceIndex + 1;
+  while (k < endIndex - 1) {
+    const keyTok = tokens[k];
+    if ((keyTok.type === 'ident' || keyTok.type === 'string')
+        && k + 2 < endIndex - 1
+        && tokens[k + 1].type === 'punct' && tokens[k + 1].value === ':') {
+      const prop = keyTok.value;
+      const valTok = tokens[k + 2];
+      if (valTok.type === 'string') {
+        out[prop] = valTok.value;
+        k += 3;
+      } else if (valTok.type === 'ident' && (valTok.value === 'true' || valTok.value === 'false')) {
+        out[prop] = valTok.value === 'true';
+        k += 3;
+      } else if (valTok.type === 'punct' && valTok.value === '[') {
+        const arrEnd = skipBalanced(tokens, k + 2, '[', ']');
+        const items = [];
+        for (let m = k + 3; m < arrEnd - 1; m++) {
+          if (tokens[m].type === 'string' && tokens[m].value.trim().length > 0) {
+            items.push(tokens[m].value.trim());
+          }
+        }
+        out[prop] = items;
+        k = arrEnd;
+      } else {
+        k += 3;
+      }
+      continue;
+    }
+    k++;
+  }
+  return out;
 }
 
 function collectFiles(inputs, extensions) {
@@ -358,7 +465,7 @@ function discoverFiles(fileInputs, options) {
   const opts = options || {};
   const framework = opts.framework || 'jest';
   const projectRoot = opts.projectRoot || process.cwd();
-  const extensions = opts.extensions || ['.js', '.ts', '.jsx', '.tsx'];
+  const extensions = opts.extensions || ['.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs', '.mts', '.cts'];
   const files = collectFiles(fileInputs, extensions);
   const byKey = new Map();
 

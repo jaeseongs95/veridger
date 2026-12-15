@@ -2,8 +2,8 @@
 
 [한국어](test-adapters.ko.md) · [Guide index](guide.md)
 
-Veridger provides file-only test client adapters for JUnit 5, Maven, Gradle, Jest, Vitest, and pytest.
-Every adapter writes Veridger test manifest v1 NDJSON files (`kind: "case"` for a manifest and `kind: "result"` for an execution run) to local disk without making any network call.
+Veridger provides file-only test client adapters and lightweight test-case SDKs for Java (JUnit 5, Maven, Gradle), JavaScript/TypeScript (Jest, Vitest, `node:test`), and Python (pytest, `unittest`), plus a zero-compile static source scanner (`ledger-cli tests-scan`).
+Every adapter and SDK writes only Veridger test manifest v1 NDJSON files (`kind: "case"` for a manifest and `kind: "result"` for an execution run) to local disk without making any network call.
 All adapter sources are licensed under `AGPL-3.0-or-later`.
 
 To sync a manifest or upload results to a Veridger server, pass the generated files to `ledger-cli tests-sync` and `ledger-cli tests-upload` as described in [Test result files](administration.md#test-result-files).
@@ -62,6 +62,24 @@ java -cp path/to/ledger-test-adapter.jar \
   build/veridger/fork-2-results.ndjson
 ```
 
+### Java annotation SDK (`@VeridgerCase`)
+
+Annotate test classes or methods with `org.veridger.adapter.junit5.VeridgerCase` (included in `ledger-test-adapter.jar`, zero runtime dependencies) to declare stable custom keys, display names, or tags without embedding ledger record IDs:
+
+```java
+import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+
+@VeridgerCase(tags = {"billing"})
+class CartTest {
+    @Test
+    @VeridgerCase(key = "cart::adds-item", name = "Adds item to cart", tags = {"smoke"})
+    void addsItem() { }
+}
+```
+
+Both the JUnit 5 runtime adapter (`VeridgerTestExecutionListener`, `VeridgerJUnitDiscovery`) and `ledger-cli tests-scan` read `@VeridgerCase` identically. Keys containing a ledger record ID are refused.
+
 ## Gradle wrapper
 
 Two Groovy Gradle scripts in `adapters/gradle/` wire the JUnit 5 adapter into Gradle builds:
@@ -117,9 +135,11 @@ sh adapters/maven/veridger-maven.sh \
 CommonJS `.js` reporters and static discovery utilities live in `adapters/js/` with zero external package dependencies:
 
 - `adapters/js/veridger-manifest.js`: shared NDJSON serializer, key normalization, retry folding, and atomic file writer.
+- `adapters/js/veridger-sdk.js` and `adapters/js/veridger-sdk.d.ts`: lightweight `veridgerCase({ key, name, tags }, fn)` wrapper (zero network calls) recognized by both `veridger-js-discover.js`, `veridger-vitest-reporter.js`, and `ledger-cli tests-scan`.
 - `adapters/js/veridger-jest-reporter.js`: Jest custom reporter (`VeridgerJestReporter`).
 - `adapters/js/veridger-vitest-reporter.js`: Vitest reporter (`VeridgerVitestReporter`, supporting both `onFinished` and `onTestRunEnd`).
-- `adapters/js/veridger-jest-discover.js` and `adapters/js/veridger-vitest-discover.js`: static source discovery scripts that collect test cases (including `skip`, `xit`, `xtest`, `todo`, `describe.skip`, and `xdescribe`) without executing user code.
+- `adapters/js/veridger-node-reporter.js`: built-in `node:test` reporter writing manifest and results NDJSON via `VERIDGER_MANIFEST_OUT` / `VERIDGER_RESULTS_OUT`.
+- `adapters/js/veridger-jest-discover.js` and `adapters/js/veridger-vitest-discover.js`: static source discovery scripts that collect test cases (including `skip`, `xit`, `xtest`, `todo`, `describe.skip`, `xdescribe`, `node:test` `{ skip: true }` / `{ todo: true }`, and `veridgerCase`) without executing user code.
 
 ### Jest configuration
 
@@ -178,6 +198,24 @@ Collect a Vitest manifest without running tests:
   src
 ```
 
+### JS/TS SDK (`veridgerCase`) and `node:test` reporter
+
+Wrap a test callback with `veridgerCase` to bind a stable key, name, and tags, or run the built-in `node:test` reporter directly:
+
+```js
+const { veridgerCase } = require('./adapters/js/veridger-sdk.js');
+
+test('adds item', veridgerCase({ key: 'cart::adds-item', tags: ['smoke'] }, () => {
+  // test body
+}));
+```
+
+```sh
+VERIDGER_MANIFEST_OUT=veridger/node-manifest.ndjson \
+VERIDGER_RESULTS_OUT=veridger/node-results.ndjson \
+node --test --test-reporter=./adapters/js/veridger-node-reporter.js
+```
+
 ## pytest plugin
 
 The pytest plugin lives in `adapters/pytest/` (`veridger_pytest.py` and `pyproject.toml`) and uses only the Python standard library plus pytest hooks.
@@ -209,6 +247,31 @@ PYTHONPATH=adapters/pytest pytest -p veridger_pytest --collect-only \
   --veridger-manifest=veridger/pytest-manifest.ndjson \
   pkg
 ```
+
+### Python decorator SDK (`@veridger_case`)
+
+Decorate test functions or classes with `veridger_sdk.veridger_case` (packaged in `adapters/pytest/veridger_sdk.py`, standard library only) so both `veridger_pytest` and `ledger-cli tests-scan` use the same custom key, display name, and tags:
+
+```python
+from veridger_sdk import veridger_case
+
+@veridger_case(key="cart::adds-item", name="Adds item to cart", tags=["smoke"])
+def test_adds_item():
+    assert True
+```
+
+## Static source scanner (`ledger-cli tests-scan`)
+
+When a repository has no build environment available or mixes Java, JS/TS, and Python test suites, `ledger-cli tests-scan` extracts test cases statically from source files without compiling or executing any user code:
+
+```sh
+java -jar ledger-cli.jar tests-scan src/test adapters/pytest/tests \
+  --root=. \
+  --lang=java,js,python \
+  --out=veridger/scanned-manifest.ndjson
+```
+
+Omit `--out` to preview file counts, language breakdowns, and the first extracted keys without writing any file. Pass `--ci --project=<id> [--milestone=<name>|--milestone-id=<id>]` to stage and sync the scanned manifest directly through CI credentials (`VERIDGER_CI_TOKEN` or `--oidc`). The scanner skips `.git`, `node_modules`, `build`, `target`, `dist`, `__pycache__`, and source files larger than `2 MiB`, refuses symbolic links, junctions, UNC paths, and Windows device names, and emits keys aligned with the language adapters above.
 
 ## Verification
 

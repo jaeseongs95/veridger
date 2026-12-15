@@ -327,3 +327,67 @@ def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_e
     monkeypatch.setattr(Path, "unlink", real_unlink)
     for leftover in unlink_calls:
         leftover.unlink(missing_ok=True)
+
+
+def test_veridger_sdk_decorator_integrates_with_pytest_and_rejects_ledger_ids(tmp_path: Path) -> None:
+    import veridger_sdk
+
+    with pytest.raises(ValueError, match="ledger ID"):
+        veridger_sdk.veridger_case(key="PRJ-I-0001")
+
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    test_file = pkg / "test_sdk_sample.py"
+    test_file.write_text(
+        "import unittest\n"
+        "import pytest\n"
+        "from veridger_sdk import veridger_case\n\n"
+        "@veridger_case(tags=['suite'])\n"
+        "class TestAuth:\n"
+        "    @veridger_case(key='auth.login.stable', name='Stable login', tags=['security'])\n"
+        "    def test_renamed(self):\n"
+        "        assert True\n\n"
+        "    @pytest.mark.parametrize('val', ['a', 'b'])\n"
+        "    @veridger_case(key='auth.matrix', tags=['param'])\n"
+        "    def test_param(self, val):\n"
+        "        assert val in ('a', 'b')\n\n"
+        "class TestUnittestCompat(unittest.TestCase):\n"
+        "    @veridger_case(key='unittest.compat.one', name='Unittest compat', tags=['unit'])\n"
+        "    def test_ok(self):\n"
+        "        self.assertEqual(1 + 1, 2)\n",
+        encoding="utf-8",
+    )
+
+    manifest_out = tmp_path / "manifest.ndjson"
+    results_out = tmp_path / "results.ndjson"
+    exit_code = pytest.main(
+        [
+            str(test_file),
+            "-p",
+            "veridger_pytest",
+            f"--veridger-manifest={manifest_out}",
+            f"--veridger-results={results_out}",
+            f"--veridger-project-root={tmp_path}",
+            "-q",
+        ]
+    )
+    assert exit_code == 0
+
+    m_lines = [json.loads(line) for line in manifest_out.read_text(encoding="utf-8").splitlines()]
+    r_lines = [json.loads(line) for line in results_out.read_text(encoding="utf-8").splitlines()]
+    m_by_key = {row["key"]: row for row in m_lines[1:]}
+    r_by_key = {row["key"]: row for row in r_lines[1:]}
+
+    assert m_by_key["auth.login.stable"]["name"] == "Stable login"
+    assert m_by_key["auth.login.stable"]["tags"] == ["security", "suite"]
+    assert r_by_key["auth.login.stable"]["outcome"] == "PASS"
+
+    assert "auth.matrix[a]" in m_by_key and "auth.matrix[b]" in m_by_key
+    assert m_by_key["auth.matrix[a]"]["tags"] == ["param", "suite"]
+    assert r_by_key["auth.matrix[a]"]["outcome"] == "PASS"
+    assert r_by_key["auth.matrix[b]"]["outcome"] == "PASS"
+
+    assert m_by_key["unittest.compat.one"]["name"] == "Unittest compat"
+    assert m_by_key["unittest.compat.one"]["tags"] == ["unit"]
+    assert r_by_key["unittest.compat.one"]["outcome"] == "PASS"
+

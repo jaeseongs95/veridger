@@ -15,4 +15,4 @@ dependencies = ["pytest>=7.0"]
 veridger = "veridger_pytest"
 
 [tool.setuptools]
-py-modules = ["veridger_pytest"]
+py-modules = ["veridger_pytest", "veridger_sdk"]

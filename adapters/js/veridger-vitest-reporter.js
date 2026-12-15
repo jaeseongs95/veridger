@@ -120,9 +120,12 @@ class VeridgerVitestReporter {
       return;
     }
     const fullName = [...ancestors, task.name].filter(Boolean).join(' ');
-    const key = manifest.normalizeKey(fullName);
-    const tags = Array.isArray(task.meta && task.meta.tags) ? task.meta.tags : [];
-    this._recordCase(key, task.name || fullName, relPath, tags, disabled);
+    const meta = (task.meta && typeof task.meta === 'object') ? task.meta : {};
+    const vmeta = (meta.veridger && typeof meta.veridger === 'object') ? meta.veridger : meta;
+    const key = manifest.normalizeKey((typeof vmeta.key === 'string' && vmeta.key.trim().length > 0) ? vmeta.key : fullName);
+    const displayName = (typeof vmeta.name === 'string' && vmeta.name.trim().length > 0) ? vmeta.name.trim() : (task.name || fullName);
+    const tags = Array.isArray(vmeta.tags) ? vmeta.tags : (Array.isArray(meta.tags) ? meta.tags : []);
+    this._recordCase(key, displayName, relPath, tags, disabled);
 
     const res = task.result || {};
     const state = res.state;
@@ -192,12 +195,14 @@ class VeridgerVitestReporter {
 
     for (const testCase of allTests) {
       const fullName = testCase.fullName || testCase.name;
-      const key = manifest.normalizeKey(fullName);
       const mode = (testCase.options && testCase.options.mode) || (testCase.task && testCase.task.mode);
       const disabled = isDisabledMode(mode);
       const meta = typeof testCase.meta === 'function' ? testCase.meta() : (testCase.meta || {});
-      const tags = Array.isArray(meta.tags) ? meta.tags : [];
-      this._recordCase(key, testCase.name || fullName, relPath, tags, disabled);
+      const vmeta = (meta && meta.veridger && typeof meta.veridger === 'object') ? meta.veridger : (meta || {});
+      const key = manifest.normalizeKey((typeof vmeta.key === 'string' && vmeta.key.trim().length > 0) ? vmeta.key : fullName);
+      const displayName = (typeof vmeta.name === 'string' && vmeta.name.trim().length > 0) ? vmeta.name.trim() : (testCase.name || fullName);
+      const tags = Array.isArray(vmeta.tags) ? vmeta.tags : (Array.isArray(meta && meta.tags) ? meta.tags : []);
+      this._recordCase(key, displayName, relPath, tags, disabled);
 
       const res = typeof testCase.result === 'function' ? testCase.result() : (testCase.result || {});
       const diag = typeof testCase.diagnostic === 'function' ? (testCase.diagnostic() || {}) : {};

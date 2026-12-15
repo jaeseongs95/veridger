@@ -10,6 +10,8 @@ const manifest = require('./veridger-manifest.js');
 const VeridgerJestReporter = require('./veridger-jest-reporter.js');
 const VeridgerVitestReporter = require('./veridger-vitest-reporter.js');
 const discover = require('./veridger-js-discover.js');
+const sdk = require('./veridger-sdk.js');
+const nodeReporter = require('./veridger-node-reporter.js');
 
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'veridger-js-adapter-test-'));
 let passed = 0;
@@ -374,6 +376,103 @@ try {
     assert.strictEqual(byKey.get('Cart Disabled group inherits disabled').disabled, true);
     assert.strictEqual(byKey.get('Cart Legacy disabled group also disabled').disabled, true);
     assert.strictEqual(byKey.get('Cart handles %i').disabled, undefined);
+  });
+
+  test('veridgerCase SDK attaches normalized metadata, wraps frozen functions, and rejects ledger IDs', () => {
+    const fn = sdk.veridgerCase(
+      { key: 'auth.login.stable', name: 'Login check', tags: ['security', 'auth', 'security'] },
+      (x) => x * 2
+    );
+    assert.strictEqual(fn(21), 42);
+    const meta = sdk.getVeridgerCaseMeta(fn);
+    assert.deepStrictEqual(meta, { key: 'auth.login.stable', name: 'Login check', tags: ['auth', 'security'] });
+    assert.strictEqual(sdk.getVeridgerCaseMeta(() => {}), null);
+
+    const frozen = Object.freeze(() => 'ok');
+    const wrapped = sdk.veridgerCase({ key: 'frozen.case' }, frozen);
+    assert.strictEqual(wrapped(), 'ok');
+    assert.strictEqual(sdk.getVeridgerCaseMeta(wrapped).key, 'frozen.case');
+
+    assert.throws(() => sdk.veridgerCase({ key: 'PRJ-I-0001' }, () => {}), /ledger ID/i);
+    assert.throws(() => sdk.veridgerCase({ key: 'valid' }, 'not-a-fn'), TypeError);
+  });
+
+  test('discoverInSource extracts veridgerCase metadata and node:test { skip: true } / { todo: true } options', () => {
+    const projectRoot = path.join(tmpRoot, 'sdk-discover');
+    const srcDir = path.join(projectRoot, 'test');
+    fs.mkdirSync(srcDir, { recursive: true });
+    const file = path.join(srcDir, 'auth.test.js');
+    fs.writeFileSync(
+      file,
+      [
+        "const test = require('node:test');",
+        "const { veridgerCase } = require('./veridger-sdk.js');",
+        "const fakeRegex = /test(\"not a test\")/;",
+        "const ratio = 10 / 2;",
+        "describe('Auth', () => {",
+        "  it('rejects expired', veridgerCase({ key: 'auth.expired', name: 'Expired token rejected', tags: ['sec', 'fast'] }, () => {}));",
+        "  test('skipped node test', { skip: true }, () => {});",
+        "  test('todo node test', { todo: 'later' }, () => {});",
+        "});"
+      ].join('\n'),
+      'utf8'
+    );
+    const discovered = discover.discoverFiles([srcDir], { projectRoot, framework: 'node-test' });
+    const byKey = new Map(discovered.map((c) => [c.key, c]));
+    assert.strictEqual(discovered.length, 3);
+    assert.strictEqual(byKey.get('auth.expired').name, 'Expired token rejected');
+    assert.deepStrictEqual(byKey.get('auth.expired').tags, ['fast', 'sec']);
+    assert.strictEqual(byKey.get('auth.expired').disabled, false);
+    assert.strictEqual(byKey.get('Auth skipped node test').disabled, true);
+    assert.strictEqual(byKey.get('Auth todo node test').disabled, true);
+  });
+
+  test('node:test custom reporter collects leaf events and skips parent suite wrappers', () => {
+    const projectRoot = path.join(tmpRoot, 'node-rep');
+    const testFile = path.join(projectRoot, 'test', 'math.test.js');
+    const events = [
+      { type: 'test:start', data: { name: 'Math', nesting: 0, file: testFile } },
+      { type: 'test:start', data: { name: 'adds', nesting: 1, file: testFile } },
+      { type: 'test:pass', data: { name: 'adds', nesting: 1, file: testFile, details: { duration_ms: 4.2 } } },
+      { type: 'test:start', data: { name: 'fails assertion', nesting: 1, file: testFile } },
+      {
+        type: 'test:fail',
+        data: {
+          name: 'fails assertion',
+          nesting: 1,
+          file: testFile,
+          details: { duration_ms: 1.5, error: { code: 'ERR_ASSERTION', message: 'expected 2 to equal 3' } }
+        }
+      },
+      { type: 'test:start', data: { name: 'skipped case', nesting: 1, file: testFile } },
+      { type: 'test:pass', data: { name: 'skipped case', nesting: 1, file: testFile, skip: 'pending' } },
+      { type: 'test:fail', data: { name: 'Math', nesting: 0, file: testFile } }
+    ];
+    const out = nodeReporter.collectNodeTestEvents(events, { projectRoot });
+    assert.strictEqual(out.cases.length, 3);
+    const byKey = new Map(out.results.map((r) => [r.key, r]));
+    assert.strictEqual(byKey.get('Math adds').outcome, 'PASS');
+    assert.strictEqual(byKey.get('Math fails assertion').outcome, 'FAIL');
+    assert.strictEqual(byKey.get('Math skipped case').outcome, 'SKIP');
+    const caseByKey = new Map(out.cases.map((c) => [c.key, c]));
+    assert.strictEqual(caseByKey.get('Math skipped case').disabled, true);
+    assert.strictEqual(caseByKey.get('Math adds').path, 'test/math.test.js');
+
+    // Parallel test files interleaving events must keep independent nesting stacks
+    const fileA = path.join(projectRoot, 'test', 'alpha.test.js');
+    const fileB = path.join(projectRoot, 'test', 'beta.test.js');
+    const interleaved = [
+      { type: 'test:start', data: { name: 'Alpha', nesting: 0, file: fileA } },
+      { type: 'test:start', data: { name: 'Beta', nesting: 0, file: fileB } },
+      { type: 'test:start', data: { name: 'case A', nesting: 1, file: fileA } },
+      { type: 'test:start', data: { name: 'case B', nesting: 1, file: fileB } },
+      { type: 'test:pass', data: { name: 'case A', nesting: 1, file: fileA, details: { duration_ms: 1 } } },
+      { type: 'test:pass', data: { name: 'case B', nesting: 1, file: fileB, details: { duration_ms: 2 } } },
+      { type: 'test:pass', data: { name: 'Alpha', nesting: 0, file: fileA } },
+      { type: 'test:pass', data: { name: 'Beta', nesting: 0, file: fileB } }
+    ];
+    const parallelOut = nodeReporter.collectNodeTestEvents(interleaved, { projectRoot });
+    assert.deepStrictEqual(parallelOut.cases.map((c) => c.key).sort(), ['Alpha case A', 'Beta case B']);
   });
 
   process.stdout.write(`ALL ${passed} JS ADAPTER TESTS PASSED\n`);

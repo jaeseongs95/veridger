@@ -49,7 +49,9 @@ Upgrade step by step:
    14.x or earlier step through 14.2.2 first, then 15.0.4). Check that both services start and work.
 3. Install the 16.x release and run its `ledger-cli migrate`. The `V53` migration performs a one-time backfill of the `read` scope
    for every `(author_id, project_id)` pair that currently holds an active grant on a project, preserving existing read access while
-   leaving sessions with zero grants limited to `ledger_whoami`.
+   leaving sessions with zero grants limited to `ledger_whoami`. Starting with `16.1.0`, the additive `V54` migration adds the
+   `grant_preset` and `grant_preset_scope` tables for owner-defined reusable session permission presets; existing installations on
+   `16.0.0` (`V53`) upgrade directly without data loss.
 4. Update the client hook and `ledger-cli` on every client PC to 16.x and start a new agent session so read, write and attachment
    calls carry 16.x `_hostAttestation` tokens.
 
@@ -103,7 +105,7 @@ A deprecated part is marked in every place at once, from one list in the code (`
 | Settings | a `WARN` line in the log of the service at start, for each deprecated setting that is set |
 | Release notes | the section `Deprecated` of the note of the release that deprecated it, and the section `Removed` of the note of the next major version |
 
-16.0.0 deprecates nothing.
+16.0.0 and 16.1.0 deprecate nothing. In 16.1.0, Common codes (`/codes`) is omitted from the admin sidebar navigation while keeping direct URL access (`/codes`), HTTP endpoints, and `ledger-cli` (`codes`, `code-set`) intact.
 
 ## Support
 

@@ -1,0 +1,579 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.cli.tests;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.veridger.application.tests.ingest.TestNdjsonReader;
+import org.veridger.application.tests.ingest.TestRecord;
+import org.veridger.application.tests.ingest.TestRecord.CaseLine;
+import org.veridger.application.tests.ingest.TestRecord.Header;
+import org.veridger.cli.ErrorCode;
+import org.veridger.cli.ExitStatus;
+import org.veridger.cli.attachment.CiUploadClient;
+import org.veridger.cli.support.CliExtension;
+import org.veridger.cli.support.CliExtension.Cli;
+import org.veridger.cli.support.CliExtension.Outcome;
+import org.veridger.cli.support.EnglishMessages;
+import org.veridger.cli.support.RecordingOutput;
+import org.veridger.cli.support.TransferTestServer;
+import org.veridger.cli.support.TransferTestServer.Reply;
+import org.veridger.cli.support.TransferTestServer.Request;
+import org.veridger.domain.value.Sha256;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * {@code tests-scan} on the real wiring of the command line tool: zero-compile, zero-execution static extraction for
+ * Java (JUnit 5/4, TestNG, {@code @VeridgerCase}), JS/TS (Jest, Vitest, {@code node:test}, {@code veridgerCase}), and
+ * Python (pytest, {@code unittest}, {@code @veridger_case}), path/symlink/size safety, and {@code --ci} direct sync.
+ */
+@ExtendWith({ CliExtension.class, EnglishMessages.class })
+class TestsScanCommandTest {
+
+    @TempDir
+    Path tmp;
+
+    private final JsonMapper mapper = JsonMapper.builder().build();
+
+    private Outcome run(Cli cli, RecordingOutput output, String... args) {
+        return cli.run(tmp.resolve("secrets"), null, output, args);
+    }
+
+    private Path write(String relativePath, String content) throws Exception {
+        Path file = tmp.resolve(relativePath);
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, content, StandardCharsets.UTF_8);
+        return file;
+    }
+
+    private List<TestRecord> parseManifest(Path ndjson) throws Exception {
+        List<TestRecord> records = new ArrayList<>();
+        try (var in = new ByteArrayInputStream(Files.readAllBytes(ndjson))) {
+            TestNdjsonReader.read(in, records::add);
+        }
+        return records;
+    }
+
+    @Test
+    @DisplayName("TSCAN-01 Java static scanner extracts JUnit 5, JUnit 4, TestNG, @Nested, parameter types, tags, disabled, and @VeridgerCase with JUnitKeyBuilder parity")
+    void scansJavaFrameworksAndSdkAnnotation(Cli cli) throws Exception {
+        Path repo = tmp.resolve("repo");
+        write("repo/src/test/java/org/example/OrderTest.java", """
+                package org.example;
+
+                import org.junit.jupiter.api.Disabled;
+                import org.junit.jupiter.api.DisplayName;
+                import org.junit.jupiter.api.Nested;
+                import org.junit.jupiter.api.Tag;
+                import org.junit.jupiter.api.Tags;
+                import org.junit.jupiter.api.Test;
+                import org.junit.jupiter.params.ParameterizedTest;
+                import org.veridger.adapter.junit5.VeridgerCase;
+
+                // @Test void commentedOut() {}
+                @Tag("suite-tag")
+                @VeridgerCase(tags = {"class-sdk"})
+                class OrderTest {
+
+                    @interface HelperAnnotation {}
+
+                    private void helperMethod() {}
+
+                    @Test
+                    @DisplayName("Creates order for ACME-I-0042")
+                    @Tags({@Tag("fast"), @Tag("core")})
+                    void createsOrder() {
+                        String fake = \"\"\"
+                                @Test
+                                void insideTextBlock() {}
+                                \"\"\";
+                    }
+
+                    @ParameterizedTest
+                    void computesTotals(final java.util.Map<String, java.util.List<Integer>> map,
+                            java.nio.file.Path dir, String... labels) throws Exception {
+                    }
+
+                    @Test
+                    @VeridgerCase(key = "orders::custom-sdk-key", name = "Custom SDK Case", tags = {"sdk", "billing"})
+                    @Disabled("pending")
+                    void customSdkCase(int values[]) {
+                    }
+
+                    @Nested
+                    @Tag("nested")
+                    class Cancellation {
+                        @Test
+                        void cancelsPending() {
+                        }
+                    }
+                }
+                """);
+        write("repo/src/test/java/org/example/LegacyJUnit4Test.java", """
+                package org.example;
+
+                import org.junit.Ignore;
+                import org.junit.Test;
+
+                public class LegacyJUnit4Test {
+                    @Ignore("old")
+                    @Test
+                    public void legacyIgnored() {}
+                }
+                """);
+        write("repo/src/test/java/org/example/SmokeNgTest.java", """
+                package org.example;
+
+                import org.testng.annotations.Test;
+
+                public class SmokeNgTest {
+                    @Test(enabled = false, groups = {"smoke", "ng"})
+                    public void disabledNgCase() {}
+
+                    @Test(groups = "smoke")
+                    public void activeNgCase() {}
+                }
+                """);
+
+        Path out = tmp.resolve("java-manifest.ndjson");
+        RecordingOutput output = new RecordingOutput();
+        Outcome outcome = run(cli, output, "tests-scan", repo.toString(),
+                "--root=" + repo, "--lang=java", "--out=" + out);
+
+        assertThat(outcome.exitCode()).isZero();
+        var summary = mapper.readTree(output.info());
+        assertThat(summary.path("files").asInt()).isEqualTo(3);
+        assertThat(summary.path("cases").asInt()).isEqualTo(7);
+        assertThat(summary.path("disabled").asInt()).isEqualTo(3);
+        assertThat(summary.path("byLanguage").path("java").asInt()).isEqualTo(7);
+        assertThat(summary.path("out").asString()).isEqualTo(out.toString());
+
+        List<TestRecord> records = parseManifest(out);
+        assertThat(records.getFirst()).isInstanceOf(Header.class);
+        List<CaseLine> cases = records.stream().filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
+        assertThat(cases).hasSize(7);
+
+        CaseLine creates = cases.stream().filter(c -> "org.example.OrderTest.createsOrder()".equals(c.key().value()))
+                .findFirst().orElseThrow();
+        assertThat(creates.framework()).isEqualTo("junit");
+        assertThat(creates.name()).isEqualTo("Creates order for [id]");
+        assertThat(creates.path()).isEqualTo("src/test/java/org/example/OrderTest.java");
+        assertThat(creates.tags()).containsExactly("class-sdk", "core", "fast", "suite-tag");
+        assertThat(creates.disabled()).isFalse();
+
+        CaseLine params = cases.stream()
+                .filter(c -> "org.example.OrderTest.computesTotals(Map, Path, String[])".equals(c.key().value()))
+                .findFirst().orElseThrow();
+        assertThat(params.name()).isEqualTo("computesTotals(Map, Path, String[])");
+
+        CaseLine custom = cases.stream().filter(c -> "orders::custom-sdk-key".equals(c.key().value()))
+                .findFirst().orElseThrow();
+        assertThat(custom.name()).isEqualTo("Custom SDK Case");
+        assertThat(custom.tags()).containsExactly("billing", "class-sdk", "sdk", "suite-tag");
+        assertThat(custom.disabled()).isTrue();
+
+        CaseLine nested = cases.stream()
+                .filter(c -> "org.example.OrderTest$Cancellation.cancelsPending()".equals(c.key().value()))
+                .findFirst().orElseThrow();
+        assertThat(nested.tags()).containsExactly("class-sdk", "nested", "suite-tag");
+
+        CaseLine legacy = cases.stream()
+                .filter(c -> "org.example.LegacyJUnit4Test.legacyIgnored()".equals(c.key().value()))
+                .findFirst().orElseThrow();
+        assertThat(legacy.disabled()).isTrue();
+
+        CaseLine ngDisabled = cases.stream()
+                .filter(c -> "org.example.SmokeNgTest.disabledNgCase()".equals(c.key().value()))
+                .findFirst().orElseThrow();
+        assertThat(ngDisabled.framework()).isEqualTo("testng");
+        assertThat(ngDisabled.tags()).containsExactly("ng", "smoke");
+        assertThat(ngDisabled.disabled()).isTrue();
+
+        CaseLine ngActive = cases.stream()
+                .filter(c -> "org.example.SmokeNgTest.activeNgCase()".equals(c.key().value()))
+                .findFirst().orElseThrow();
+        assertThat(ngActive.framework()).isEqualTo("testng");
+        assertThat(ngActive.disabled()).isFalse();
+    }
+
+    @Test
+    @DisplayName("TSCAN-02 JS/TS static scanner extracts Jest, Vitest, node:test, and veridgerCase metadata with adapter parity")
+    void scansJavaScriptAndTypeScriptFrameworks(Cli cli) throws Exception {
+        Path repo = tmp.resolve("js-repo");
+        write("js-repo/tests/cart.test.ts", """
+                import { describe, it, test } from 'vitest';
+                import { veridgerCase } from './veridger-sdk.js';
+
+                const pattern = /test("not a test")/;
+                const ratio = 10 / 2;
+                describe('Cart', () => {
+                  it('adds item', veridgerCase({ key: 'cart::add', name: 'Add item', tags: ['smoke', 'cart'] }, () => {}));
+                  test.skip('skips checkout', () => {});
+                  xdescribe('Legacy', () => {
+                    it('inherited disabled', () => {});
+                  });
+                });
+                """);
+        write("js-repo/tests/node_runner.test.mjs", """
+                import test from 'node:test';
+                test('runs directly', () => {});
+                test('skipped by option', { skip: true }, () => {});
+                test('todo by reason', { todo: 'waiting' }, () => {});
+                """);
+        write("js-repo/tests/jest_suite.spec.js", """
+                describe('Billing', () => {
+                  test.each([[1], [2]])('charges %i', () => {});
+                  it.todo('refunds later');
+                });
+                """);
+
+        Path out = tmp.resolve("js-manifest.ndjson");
+        RecordingOutput output = new RecordingOutput();
+        Outcome outcome = run(cli, output, "tests-scan", repo.toString(),
+                "--root=" + repo, "--lang=js", "--out=" + out);
+
+        assertThat(outcome.exitCode()).isZero();
+        List<CaseLine> cases = parseManifest(out).stream()
+                .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
+        assertThat(cases).hasSize(8);
+
+        CaseLine custom = cases.stream().filter(c -> "cart::add".equals(c.key().value())).findFirst().orElseThrow();
+        assertThat(custom.framework()).isEqualTo("vitest");
+        assertThat(custom.name()).isEqualTo("Add item");
+        assertThat(custom.tags()).containsExactly("cart", "smoke");
+        assertThat(custom.disabled()).isFalse();
+
+        CaseLine skipped = cases.stream().filter(c -> "Cart skips checkout".equals(c.key().value())).findFirst().orElseThrow();
+        assertThat(skipped.disabled()).isTrue();
+        CaseLine inherited = cases.stream().filter(c -> "Cart Legacy inherited disabled".equals(c.key().value()))
+                .findFirst().orElseThrow();
+        assertThat(inherited.disabled()).isTrue();
+
+        CaseLine nodeDirect = cases.stream().filter(c -> "runs directly".equals(c.key().value())).findFirst().orElseThrow();
+        assertThat(nodeDirect.framework()).isEqualTo("node-test");
+        assertThat(nodeDirect.disabled()).isFalse();
+        CaseLine nodeSkip = cases.stream().filter(c -> "skipped by option".equals(c.key().value())).findFirst().orElseThrow();
+        assertThat(nodeSkip.disabled()).isTrue();
+        CaseLine nodeTodo = cases.stream().filter(c -> "todo by reason".equals(c.key().value())).findFirst().orElseThrow();
+        assertThat(nodeTodo.disabled()).isTrue();
+
+        CaseLine jestEach = cases.stream().filter(c -> "Billing charges %i".equals(c.key().value())).findFirst().orElseThrow();
+        assertThat(jestEach.framework()).isEqualTo("jest");
+        assertThat(jestEach.disabled()).isFalse();
+        CaseLine jestTodo = cases.stream().filter(c -> "Billing refunds later".equals(c.key().value())).findFirst().orElseThrow();
+        assertThat(jestTodo.disabled()).isTrue();
+    }
+
+    @Test
+    @DisplayName("TSCAN-03 Python static scanner extracts pytest, unittest, @veridger_case, ignores docstrings and nested defs")
+    void scansPythonPytestAndUnittest(Cli cli) throws Exception {
+        Path repo = tmp.resolve("py-repo");
+        write("py-repo/tests/test_orders.py", """
+                import pytest
+                from veridger_sdk import veridger_case
+
+                \"\"\"
+                def test_inside_docstring():
+                    pass
+                \"\"\"
+
+                @pytest.mark.slow
+                def test_top_level():
+                    def test_nested_helper():
+                        pass
+                    assert True
+
+                @pytest.mark.skipif(True, reason="disabled")
+                async def test_async_skipped():
+                    pass
+
+                @veridger_case(tags=["class-tag"])
+                class TestCheckout:
+                    @veridger_case(
+                        key="py::checkout-ok",
+                        name="Checkout succeeds",
+                        tags=("payments", "fast")
+                    )
+                    def test_succeeds(self):
+                        def test_inner_should_not_appear():
+                            pass
+                        assert True
+
+                    @pytest.mark.skip(reason="wip")
+                    def test_wip(self):
+                        pass
+                """);
+        write("py-repo/tests/unit_suite_test.py", """
+                import unittest
+
+                class AccountTests(unittest.TestCase):
+                    def test_opens_account(self):
+                        self.assertTrue(True)
+
+                    @unittest.skip("not yet")
+                    def test_closes_account(self):
+                        pass
+                """);
+
+        Path out = tmp.resolve("py-manifest.ndjson");
+        RecordingOutput output = new RecordingOutput();
+        Outcome outcome = run(cli, output, "tests-scan", repo.toString(),
+                "--root=" + repo, "--lang=python", "--out=" + out);
+
+        assertThat(outcome.exitCode()).isZero();
+        List<CaseLine> cases = parseManifest(out).stream()
+                .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
+        assertThat(cases).extracting(c -> c.key().value()).containsExactlyInAnyOrder(
+                "tests.test_orders.test_top_level",
+                "tests.test_orders.test_async_skipped",
+                "py::checkout-ok",
+                "tests.test_orders.TestCheckout.test_wip",
+                "tests.unit_suite_test.AccountTests.test_opens_account",
+                "tests.unit_suite_test.AccountTests.test_closes_account");
+
+        CaseLine top = cases.stream().filter(c -> "tests.test_orders.test_top_level".equals(c.key().value()))
+                .findFirst().orElseThrow();
+        assertThat(top.framework()).isEqualTo("pytest");
+        assertThat(top.tags()).containsExactly("slow");
+        assertThat(top.disabled()).isFalse();
+
+        CaseLine custom = cases.stream().filter(c -> "py::checkout-ok".equals(c.key().value())).findFirst().orElseThrow();
+        assertThat(custom.name()).isEqualTo("Checkout succeeds");
+        assertThat(custom.tags()).containsExactly("class-tag", "fast", "payments");
+        assertThat(custom.disabled()).isFalse();
+
+        CaseLine unitOpen = cases.stream()
+                .filter(c -> "tests.unit_suite_test.AccountTests.test_opens_account".equals(c.key().value()))
+                .findFirst().orElseThrow();
+        assertThat(unitOpen.framework()).isEqualTo("unittest");
+        assertThat(unitOpen.disabled()).isFalse();
+
+        CaseLine unitClosed = cases.stream()
+                .filter(c -> "tests.unit_suite_test.AccountTests.test_closes_account".equals(c.key().value()))
+                .findFirst().orElseThrow();
+        assertThat(unitClosed.disabled()).isTrue();
+    }
+
+    @Test
+    @DisplayName("TSCAN-04 Preview mode, --exclude, --framework override, skipped build dirs, 2 MiB size limit, duplicate tag merge, and security refusals")
+    void previewExcludesLimitsAndSecurityRefusals(Cli cli) throws Exception {
+        Path repo = tmp.resolve("mixed");
+        write("mixed/src/OneTest.java", """
+                package acme;
+                import org.junit.jupiter.api.Test;
+                import org.veridger.adapter.junit5.VeridgerCase;
+                class OneTest {
+                    @Test @VeridgerCase(key = "shared::key", tags = {"a"}) void first() {}
+                    @Test @VeridgerCase(key = "shared::key", tags = {"b"}) @org.junit.jupiter.api.Disabled void second() {}
+                }
+                """);
+        write("mixed/ignored/SkippedTest.java", """
+                package acme;
+                import org.junit.jupiter.api.Test;
+                class SkippedTest { @Test void neverIncluded() {} }
+                """);
+        write("mixed/node_modules/pkg/dep.test.js", "test('from node_modules', () => {});");
+        // Oversized (> 2 MiB) source file must be skipped cleanly rather than crashing or OOM
+        StringBuilder huge = new StringBuilder(2 * 1024 * 1024 + 128);
+        huge.append("// ");
+        while (huge.length() < 2 * 1024 * 1024 + 64) {
+            huge.append("0123456789abcdef");
+        }
+        huge.append("\nclass HugeTest { @org.junit.jupiter.api.Test void big() {} }\n");
+        write("mixed/src/HugeTest.java", huge.toString());
+
+        // Preview without --out
+        RecordingOutput preview = new RecordingOutput();
+        Outcome previewOut = run(cli, preview, "tests-scan", repo.toString(),
+                "--root=" + repo, "--exclude=**/ignored/**", "--exclude=ignored/**", "--framework=custom-fw");
+        assertThat(previewOut.exitCode()).isZero();
+        var summary = mapper.readTree(preview.info());
+        assertThat(summary.path("cases").asInt()).isEqualTo(1);
+        assertThat(summary.path("disabled").asInt()).isEqualTo(1);
+        assertThat(summary.path("skippedLargeFiles").asInt()).isEqualTo(1);
+        assertThat(summary.path("firstKeys").get(0).asString()).isEqualTo("shared::key");
+        assertThat(summary.has("out")).isFalse();
+
+        // With --out verifies merged tags and framework override
+        Path out = tmp.resolve("merged-scan.ndjson");
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", repo.toString(),
+                "--root=" + repo, "--exclude=ignored/**", "--framework=custom-fw", "--out=" + out).exitCode())
+                .isZero();
+        List<CaseLine> cases = parseManifest(out).stream()
+                .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
+        assertThat(cases).hasSize(1);
+        assertThat(cases.getFirst().framework()).isEqualTo("custom-fw");
+        assertThat(cases.getFirst().tags()).containsExactly("a", "b");
+        assertThat(cases.getFirst().disabled()).isTrue();
+
+        // Refuses existing --out
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", repo.toString(), "--out=" + out).code())
+                .contains(ErrorCode.TESTS_OUT_INVALID);
+
+        // Refuses ledger ID inside key
+        Path badKeyFile = write("bad-key/BadKeyTest.java", """
+                package acme;
+                import org.junit.jupiter.api.Test;
+                import org.veridger.adapter.junit5.VeridgerCase;
+                class BadKeyTest {
+                    @Test @VeridgerCase(key = "PRJ-I-0001") void bad() {}
+                }
+                """);
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", badKeyFile.toString()).code())
+                .contains(ErrorCode.TESTS_FILE_INVALID);
+
+        // Security & usage refusals
+        assertThat(run(cli, new RecordingOutput(), "tests-scan").exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", "\\\\evil\\share\\a.java").code())
+                .contains(ErrorCode.TESTS_NO_FILES);
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", "/\\evil\\share\\a.java").code())
+                .contains(ErrorCode.TESTS_NO_FILES);
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", "\\/evil/share/a.java").code())
+                .contains(ErrorCode.TESTS_NO_FILES);
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", "//evil/share/a.java").code())
+                .contains(ErrorCode.TESTS_NO_FILES);
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", repo.toString(), "--out=" + tmp.resolve("CON.ndjson")).code())
+                .contains(ErrorCode.TESTS_OUT_INVALID);
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", repo.toString(), "--lang=rust").exitCode())
+                .isEqualTo(ExitStatus.USAGE.code());
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", repo.toString(), "--framework=bad space").code())
+                .contains(ErrorCode.TESTS_FRAMEWORK_INVALID);
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", repo.toString(), "--project=P1").exitCode())
+                .isEqualTo(ExitStatus.USAGE.code());
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", repo.toString(),
+                "--ci", "--project=P1", "--milestone=1.0", "--milestone-id=m1").exitCode())
+                .isEqualTo(ExitStatus.USAGE.code());
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", repo.toString(),
+                "--ci", "--project=P1", "--oidc-token-file=tok.jwt").exitCode())
+                .isEqualTo(ExitStatus.USAGE.code());
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", repo.toString(),
+                "--ci", "--project=P1", "--url=http://example.com").exitCode())
+                .isEqualTo(ExitStatus.USAGE.code());
+    }
+
+    @Test
+    @DisplayName("TSCAN-05 --ci mode statically scans source files, writes manifest, and syncs through /api/ci/tests/ingest + chunk + /api/ci/tests/sync")
+    void ciModeScansAndSyncsEndToEnd(Cli cli) throws Exception {
+        Path src = write("ci-src/test_ci_smoke.py", """
+                def test_ci_alpha():
+                    assert True
+
+                def test_ci_beta():
+                    assert True
+                """);
+
+        String token = "ci-secret-token-for-scan-test";
+        String ticket = "signed-upload-ticket.sig";
+        String ingestId = UUID.randomUUID().toString();
+        ByteArrayOutputStream uploadedBytes = new ByteArrayOutputStream();
+        List<String> seenPaths = new ArrayList<>();
+        long[] declaredSize = { 0L };
+        String[] declaredSha = { "" };
+
+        try (TransferTestServer server = TransferTestServer.start(req -> handleCiSync(
+                req, mapper, token, ticket, ingestId, declaredSize, declaredSha, uploadedBytes, seenPaths))) {
+            String prev = System.getProperty(CiUploadClient.CI_TOKEN_PROP);
+            System.setProperty(CiUploadClient.CI_TOKEN_PROP, token);
+            try {
+                RecordingOutput output = new RecordingOutput();
+                Outcome outcome = run(cli, output, "tests-scan", src.toString(),
+                        "--root=" + tmp.resolve("ci-src"),
+                        "--ci", "--project=DEMO", "--milestone=1.0.0", "--url=" + server.url());
+
+                assertThat(outcome.exitCode()).isZero();
+                assertThat(output.info()).contains("\"synced\":true").doesNotContain(token).doesNotContain(ticket);
+                assertThat(seenPaths).containsExactly(
+                        "POST /api/ci/tests/ingest",
+                        "GET /tests/ingest-chunk",
+                        "POST /tests/ingest-chunk",
+                        "POST /api/ci/tests/sync");
+
+                List<TestRecord> parsed = new ArrayList<>();
+                TestNdjsonReader.read(new ByteArrayInputStream(uploadedBytes.toByteArray()), parsed::add);
+                List<CaseLine> cases = parsed.stream()
+                        .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
+                assertThat(cases).extracting(c -> c.key().value())
+                        .containsExactly("test_ci_smoke.test_ci_alpha", "test_ci_smoke.test_ci_beta");
+            } finally {
+                if (prev == null) {
+                    System.clearProperty(CiUploadClient.CI_TOKEN_PROP);
+                } else {
+                    System.setProperty(CiUploadClient.CI_TOKEN_PROP, prev);
+                }
+            }
+        }
+    }
+
+    private static Reply handleCiSync(Request req, JsonMapper mapper, String expectedToken, String ticket,
+            String ingestId, long[] declaredSize, String[] declaredSha,
+            ByteArrayOutputStream uploadedBytes, List<String> seenPaths) {
+        seenPaths.add(req.method() + " " + req.path());
+        if ("/api/ci/tests/ingest".equals(req.path())) {
+            if (!Objects.equals("Bearer " + expectedToken, req.headers().get("authorization"))) {
+                return Reply.of(401, new byte[0]);
+            }
+            var body = mapper.readTree(req.body());
+            declaredSize[0] = body.path("size").asLong();
+            declaredSha[0] = body.path("sha256").asString();
+            return Reply.json(200, "{\"ingest_id\":\"" + ingestId
+                    + "\",\"state\":\"STAGED\",\"size\":" + declaredSize[0] + ",\"sha256\":\"" + declaredSha[0]
+                    + "\",\"upload_ticket\":\"" + ticket + "\"}");
+        }
+        if ("/tests/ingest-chunk".equals(req.path())) {
+            if (!Objects.equals(ticket, req.headers().get("x-veridger-upload"))) {
+                return Reply.of(403, new byte[0]);
+            }
+            if ("GET".equals(req.method())) {
+                return Reply.json(200, "{\"ingestId\":\"" + ingestId + "\",\"state\":\"STAGED\",\"size\":"
+                        + declaredSize[0] + ",\"sha256\":\"" + declaredSha[0]
+                        + "\",\"received\":" + uploadedBytes.size() + ",\"sequence\":0}");
+            }
+            byte[] chunk = req.file();
+            uploadedBytes.writeBytes(chunk);
+            return Reply.json(200, "{\"ingestId\":\"" + ingestId + "\",\"state\":\"STAGED\",\"size\":"
+                    + declaredSize[0] + ",\"sha256\":\"" + declaredSha[0]
+                    + "\",\"received\":" + uploadedBytes.size() + ",\"sequence\":1}");
+        }
+        if ("/api/ci/tests/sync".equals(req.path())) {
+            if (!Objects.equals("Bearer " + expectedToken, req.headers().get("authorization"))) {
+                return Reply.of(401, new byte[0]);
+            }
+            return Reply.json(200, "{\"synced\":true,\"ingest_id\":\"" + ingestId + "\",\"cases\":2}");
+        }
+        return Reply.of(404, new byte[0]);
+    }
+
+    @Test
+    @DisplayName("TSCAN-06 Static self-scan of Veridger's own ledger-domain Java tests and pytest adapter tests produces valid manifest v1 NDJSON")
+    void selfScansRealRepositoryTests(Cli cli) throws Exception {
+        Path repoRoot = Path.of("..").toAbsolutePath().normalize();
+        Path domainTests = repoRoot.resolve("ledger-domain/src/test/java");
+        Path pytestTests = repoRoot.resolve("adapters/pytest/tests");
+        Path out = tmp.resolve("self-scan.ndjson");
+
+        RecordingOutput output = new RecordingOutput();
+        Outcome outcome = run(cli, output, "tests-scan", domainTests.toString(), pytestTests.toString(),
+                "--root=" + repoRoot, "--out=" + out);
+
+        assertThat(outcome.exitCode()).isZero();
+        List<TestRecord> records = parseManifest(out);
+        List<CaseLine> cases = records.stream()
+                .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
+        assertThat(cases).isNotEmpty();
+        assertThat(cases).anyMatch(c -> "junit".equals(c.framework()) && c.key().value().contains("GrantPresetTest."));
+        assertThat(cases).anyMatch(c -> "pytest".equals(c.framework()) && c.key().value().contains("test_veridger_pytest"));
+    }
+}
