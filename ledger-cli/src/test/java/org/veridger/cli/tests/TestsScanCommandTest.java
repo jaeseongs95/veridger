@@ -3,6 +3,7 @@
 package org.veridger.cli.tests;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -13,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -575,5 +577,226 @@ class TestsScanCommandTest {
         assertThat(cases).isNotEmpty();
         assertThat(cases).anyMatch(c -> "junit".equals(c.framework()) && c.key().value().contains("GrantPresetTest."));
         assertThat(cases).anyMatch(c -> "pytest".equals(c.framework()) && c.key().value().contains("test_veridger_pytest"));
+    }
+
+    @Test
+    @DisplayName("TSCAN-07 Lexical and syntax boundaries for JS/TS, Python, and Java static scanners handle comments, regexes, templates, escapes, and nested scopes")
+    void scannerLexicalAndSyntaxBoundaries(Cli cli) throws Exception {
+        Path repo = tmp.resolve("lex-repo");
+        write("lex-repo/tests/lexical.spec.ts", """
+                // test("ignored line comment")
+                /* describe("ignored block", () => { it("nope", () => {}); }); */
+                const r1 = /test("not a test")\\/[a-z]+\\/gi;
+                function rx() { return /it('still regex')/m; }
+                const div = (10 / 2) + arr[0] / 3;
+                const esc = "line\\n\\r\\t\\\\\\'\\"\\u0041\\uZZZZ\\x";
+                describe(`Template Suite`, () => {
+                  test(`static template \\`case\\``, () => {});
+                  test(`dynamic ${1 + 1} skipped`, () => {});
+                  it("escaped \\"quote\\" \\u0042\\\\\\'\\q", () => {});
+                  describe.skip("Disabled group", () => {
+                    it("child inside skip", () => {});
+                  });
+                });
+                """);
+        write("lex-repo/tests/test_lexical.py", """
+                # def test_in_comment(): pass
+                import unittest
+                '''
+                def test_in_single_triple():
+                    pass
+                '''
+                from veridger_sdk import veridger_case
+
+                @unittest.skip("not ready")
+                class TestUnitLex(unittest.TestCase):
+                    @veridger_case(name="Escaped \\"name\\" \\n\\t\\r\\\\\\'\\u0041", tags=["unit", "lex"])
+                    def test_escaped(self):
+                        pass
+
+                class HelperOnly:
+                    def helper_method(self):
+                        pass
+
+                @pytest.mark.parametrize("x", [1, 2])
+                def test_param_top(x):
+                    assert x > 0
+                """);
+        write("lex-repo/src/test/java/org/example/LexicalTest.java", """
+                package org.example;
+                import org.junit.jupiter.api.Disabled;
+                import org.junit.jupiter.api.DisplayName;
+                import org.junit.jupiter.api.Nested;
+                import org.junit.jupiter.api.RepeatedTest;
+                import org.junit.jupiter.api.Tag;
+                import org.junit.jupiter.api.Tags;
+                import org.junit.jupiter.api.Test;
+                import org.junit.jupiter.api.TestFactory;
+                import org.veridger.adapter.junit5.VeridgerCase;
+
+                // @Test void commentedOut() {}
+                /* @Test void blockCommented() {} */
+                @Tags({@Tag("suite"), @Tag("fast")})
+                class LexicalTest {
+                    private static final String BLOCK = \"\"\"
+                            @Test
+                            void insideTextBlock() {}
+                            \"\"\";
+                    private static final char QUOTE = '\\"';
+
+                    @Test
+                    @DisplayName("Escaped \\"title\\" \\n\\t\\r\\\\\\'\\u0041")
+                    void escapedTitle() {}
+
+                    @RepeatedTest(3)
+                    void repeatedCase() {}
+
+                    @TestFactory
+                    void factoryCase() {}
+
+                    @Nested
+                    @Disabled("class disabled")
+                    class InnerDisabled {
+                        @Test
+                        @VeridgerCase(key = "lex::nested", tags = {"inner"})
+                        void nestedOne() {}
+                    }
+                }
+                """);
+
+        Path out = tmp.resolve("lex-manifest.ndjson");
+        RecordingOutput output = new RecordingOutput();
+        Outcome outcome = run(cli, output, "tests-scan", repo.toString(), "--root=" + repo, "--out=" + out);
+        assertThat(outcome.exitCode()).isZero();
+
+        List<CaseLine> cases = parseManifest(out).stream()
+                .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
+        assertThat(cases).extracting(c -> c.key().value())
+                .contains(
+                        "Template Suite static template `case`",
+                        "Template Suite Disabled group child inside skip",
+                        "tests.test_lexical.TestUnitLex.test_escaped",
+                        "tests.test_lexical.test_param_top",
+                        "org.example.LexicalTest.escapedTitle()",
+                        "org.example.LexicalTest.repeatedCase()",
+                        "org.example.LexicalTest.factoryCase()",
+                        "lex::nested")
+                .doesNotContain(
+                        "ignored line comment",
+                        "nope",
+                        "not a test",
+                        "still regex",
+                        "tests/test_lexical.py::test_in_comment",
+                        "tests/test_lexical.py::test_in_single_triple",
+                        "org.example.LexicalTest.commentedOut()",
+                        "org.example.LexicalTest.blockCommented()",
+                        "org.example.LexicalTest.insideTextBlock()");
+        assertThat(cases.stream().filter(c -> "lex::nested".equals(c.key().value())).findFirst().orElseThrow())
+                .satisfies(c -> {
+                    assertThat(c.disabled()).isTrue();
+                    assertThat(c.tags()).containsExactly("fast", "inner", "suite");
+                });
+        assertThat(cases.stream().filter(c -> "tests.test_lexical.TestUnitLex.test_escaped".equals(c.key().value()))
+                .findFirst().orElseThrow().disabled()).isTrue();
+    }
+
+    @Test
+    @DisplayName("TSCAN-08 CLI option validation, explicit file scanning, duplicate key merging, and ScannedTestCase sanitization boundaries")
+    void cliValidationExplicitFilesMergingAndSanitization(Cli cli) throws Exception {
+        Path dupDir = tmp.resolve("dup-repo");
+        Path f1 = write("dup-repo/a.java", """
+                package p;
+                import org.junit.jupiter.api.Test;
+                import org.veridger.adapter.junit5.VeridgerCase;
+                class ATest {
+                    @Test @VeridgerCase(key = "shared::k", tags = {"alpha"}) void one() {}
+                }
+                """);
+        Path f2 = write("dup-repo/b.java", """
+                package p;
+                import org.junit.jupiter.api.Disabled;
+                import org.junit.jupiter.api.Test;
+                import org.veridger.adapter.junit5.VeridgerCase;
+                class BTest {
+                    @Test @Disabled @VeridgerCase(key = "shared::k", tags = {"beta"}) void two() {}
+                }
+                """);
+        Path pyFile = write("dup-repo/plain_script.py", "def test_explicit_py():\n    pass\n");
+        Path jsFile = write("dup-repo/plain.ts", "test('explicit ts', () => {});\n");
+        Path txtFile = write("dup-repo/notes.txt", "test('ignored', () => {});\n");
+        Path emptyPy = write("dup-repo/empty.py", "def helper():\n    return 1\n");
+
+        // Explicit file operands merge duplicate keys (union tags + disabled=true) and skip non-code files
+        Path mergedOut = tmp.resolve("merged.ndjson");
+        RecordingOutput okOut = new RecordingOutput();
+        Outcome merged = run(cli, okOut, "tests-scan",
+                f1.toString(), f2.toString(), pyFile.toString(), jsFile.toString(), txtFile.toString(),
+                "--lang=java,typescript,py", "--root=" + dupDir, "--out=" + mergedOut);
+        assertThat(merged.exitCode()).isZero();
+        List<CaseLine> mergedCases = parseManifest(mergedOut).stream()
+                .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
+        assertThat(mergedCases).hasSize(3);
+        CaseLine shared = mergedCases.stream().filter(c -> "shared::k".equals(c.key().value())).findFirst().orElseThrow();
+        assertThat(shared.disabled()).isTrue();
+        assertThat(shared.tags()).containsExactly("alpha", "beta");
+
+        // Option validation errors: unknown --lang, invalid --exclude glob, --root pointing to a file,
+        // missing operand path, --ci with both --milestone and --milestone-id, --oidc-token-file without --oidc,
+        // and --ci with 0 discovered cases
+        RecordingOutput err = new RecordingOutput();
+        assertThat(run(cli, err, "tests-scan", dupDir.toString(), "--lang=ruby").exitCode())
+                .isEqualTo(ExitStatus.USAGE.code());
+        assertThat(run(cli, err, "tests-scan", dupDir.toString(), "--exclude=[unclosed").exitCode())
+                .isEqualTo(ExitStatus.USAGE.code());
+        assertThat(run(cli, err, "tests-scan", dupDir.toString(), "--exclude= ").exitCode())
+                .isEqualTo(ExitStatus.USAGE.code());
+        assertThat(run(cli, err, "tests-scan", dupDir.toString(), "--root=" + f1).exitCode())
+                .isEqualTo(ExitStatus.USAGE.code());
+        assertThat(run(cli, err, "tests-scan", tmp.resolve("no-such-dir").toString()).exitCode())
+                .isEqualTo(ExitStatus.USAGE.code());
+        assertThat(run(cli, err, "tests-scan", txtFile.toString()).exitCode())
+                .isEqualTo(ExitStatus.USAGE.code());
+        assertThat(run(cli, err, "tests-scan", dupDir.toString(),
+                "--ci", "--project=P", "--milestone=1.0", "--milestone-id=id1").exitCode())
+                .isEqualTo(ExitStatus.USAGE.code());
+        assertThat(run(cli, err, "tests-scan", dupDir.toString(),
+                "--ci", "--project=P", "--oidc-token-file=" + f1).exitCode())
+                .isEqualTo(ExitStatus.USAGE.code());
+        assertThat(run(cli, err, "tests-scan", emptyPy.toString(),
+                "--ci", "--project=P", "--url=https://example.test").exitCode())
+                .isEqualTo(ExitStatus.FAILURE.code());
+
+        // ScannedTestCase language parsing and sanitization boundaries
+        assertThat(ScannedTestCase.SourceScanLanguage.parse(null)).isNull();
+        assertThat(ScannedTestCase.SourceScanLanguage.parse("  ")).isNull();
+        assertThat(ScannedTestCase.SourceScanLanguage.parse("javascript")).isEqualTo(ScannedTestCase.SourceScanLanguage.JS);
+        assertThat(ScannedTestCase.SourceScanLanguage.parse("node")).isEqualTo(ScannedTestCase.SourceScanLanguage.JS);
+        assertThat(ScannedTestCase.SourceScanLanguage.parse("python")).isEqualTo(ScannedTestCase.SourceScanLanguage.PYTHON);
+        assertThat(ScannedTestCase.SourceScanLanguage.parse("rust")).isNull();
+
+        assertThat(ScannedTestCase.sanitizeFreeText(null, 50)).isNull();
+        assertThat(ScannedTestCase.sanitizeFreeText("   ", 50)).isNull();
+        assertThat(ScannedTestCase.sanitizeFreeText("\u0000\u200B", 50)).isNull();
+        assertThat(ScannedTestCase.sanitizeFreeText("a".repeat(60), 10)).hasSize(10);
+        assertThat(ScannedTestCase.sanitizePath(null)).isNull();
+        assertThat(ScannedTestCase.sanitizePath("././tests\\sample.java")).isEqualTo("tests/sample.java");
+        assertThat(ScannedTestCase.sanitizePath("a".repeat(1005))).isNull();
+
+        ScannedTestCase fallbackName = new ScannedTestCase(ScannedTestCase.SourceScanLanguage.JAVA, "k::fallback",
+                "junit", "\u0000", "./src/A.java", List.of(" ", "smoke"), false);
+        CaseLine line = fallbackName.toCaseLine("custom-fw", 2L);
+        assertThat(line.framework()).isEqualTo("custom-fw");
+        assertThat(line.name()).isEqualTo("k::fallback");
+        assertThat(line.path()).isEqualTo("src/A.java");
+        assertThat(line.tags()).containsExactly("smoke");
+
+        assertThatThrownBy(() -> ScannedTestCase.normalizeTags(List.of("bad,tag")))
+                .isInstanceOf(IllegalArgumentException.class);
+        List<String> tooManyTags = IntStream.range(0, 101).mapToObj(i -> "t" + i).toList();
+        assertThatThrownBy(() -> ScannedTestCase.normalizeTags(tooManyTags))
+                .isInstanceOf(IllegalArgumentException.class);
+        List<String> tooLongJoined = IntStream.range(0, 25).mapToObj(i -> "tag_" + i + "_" + "x".repeat(40)).toList();
+        assertThatThrownBy(() -> ScannedTestCase.normalizeTags(tooLongJoined))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }

@@ -72,6 +72,20 @@ class GrantPresetServiceTest {
         assertThatThrownBy(() -> presets.delete(new DeleteCommand(created.id(), 1L), TestOwners.OWNER))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
+
+        // Update colliding with another preset's normalized name fails DUPLICATE_KEY
+        GrantPreset other = presets.create(new CreateCommand("검수 에이전트", null, List.of("read"), null),
+                TestOwners.OWNER);
+        try {
+            assertThat(other.defaultExpiryDays()).isNull();
+            assertThatThrownBy(() -> presets.update(new UpdateCommand(created.id(), 2L, "검수   에이전트", null,
+                    List.of("read"), null), TestOwners.OWNER))
+                    .isInstanceOfSatisfying(ConflictException.class,
+                            e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
+        } finally {
+            presets.delete(new DeleteCommand(other.id(), other.version()), TestOwners.OWNER);
+        }
+
         presets.delete(new DeleteCommand(created.id(), 2L), TestOwners.OWNER);
         assertThat(presets.list()).noneMatch(p -> p.id().equals(created.id()));
 
@@ -102,6 +116,12 @@ class GrantPresetServiceTest {
     void validationAndLimitBoundaries(Scenario s) {
         GrantPresetService presets = s.bean(GrantPresetService.class);
 
+        assertThatThrownBy(() -> presets.create(null, TestOwners.OWNER))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> presets.update(null, TestOwners.OWNER))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> presets.delete(null, TestOwners.OWNER))
+                .isInstanceOf(ValidationException.class);
         assertThatThrownBy(() -> presets.create(new CreateCommand("  ", null, List.of("read"), null), TestOwners.OWNER))
                 .isInstanceOf(ValidationException.class);
         assertThatThrownBy(() -> presets.create(new CreateCommand("a".repeat(81), null, List.of("read"), null),
