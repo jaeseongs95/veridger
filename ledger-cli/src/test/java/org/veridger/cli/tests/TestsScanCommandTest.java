@@ -1048,4 +1048,134 @@ class TestsScanCommandTest {
         assertThat(javaCase.key().value())
                 .isEqualTo("acme.ParamParityTest.handlesArraysAndNested(String[], int[][], byte[], Entry)");
     }
+
+    @Test
+    @DisplayName("TSCAN-11 Covers --ci --out combined flow, invalid UTF-8, outside-root path fallback, and lexical EOF/comment boundaries")
+    void ciWithOutInvalidUtf8AndScannerLexicalBoundaries(Cli cli) throws Exception {
+        // 1. --ci combined with --out persists the manifest and uploads the same bytes
+        Path ciSrc = write("ci-out-src/test_combo.py", "def test_combo_case():\n    assert True\n");
+        Path ciOutFile = tmp.resolve("ci-persisted.ndjson");
+        String token = "ci-combo-token";
+        String ticket = "ci-combo-ticket.sig";
+        String ingestId = UUID.randomUUID().toString();
+        ByteArrayOutputStream uploadedBytes = new ByteArrayOutputStream();
+        List<String> seenPaths = new ArrayList<>();
+        long[] declaredSize = { 0L };
+        String[] declaredSha = { "" };
+        try (TransferTestServer server = TransferTestServer.start(req -> handleCiSync(
+                req, mapper, token, ticket, ingestId, declaredSize, declaredSha, uploadedBytes, seenPaths))) {
+            String prev = System.getProperty(CiUploadClient.CI_TOKEN_PROP);
+            System.setProperty(CiUploadClient.CI_TOKEN_PROP, token);
+            try {
+                RecordingOutput out = new RecordingOutput();
+                Outcome outcome = run(cli, out, "tests-scan", ciSrc.toString(),
+                        "--root=" + tmp.resolve("ci-out-src"),
+                        "--out=" + ciOutFile,
+                        "--ci", "--project=DEMO", "--milestone=1.0.0", "--url=" + server.url());
+                assertThat(outcome.exitCode()).isZero();
+                assertThat(ciOutFile).isRegularFile();
+                assertThat(uploadedBytes.toByteArray()).isEqualTo(Files.readAllBytes(ciOutFile));
+            } finally {
+                if (prev == null) {
+                    System.clearProperty(CiUploadClient.CI_TOKEN_PROP);
+                } else {
+                    System.setProperty(CiUploadClient.CI_TOKEN_PROP, prev);
+                }
+            }
+        }
+
+        // 2. Invalid UTF-8 source file fails with TESTS_FILE_INVALID
+        Path badUtf8 = tmp.resolve("bad-utf8/test_broken.py");
+        Files.createDirectories(badUtf8.getParent());
+        Files.write(badUtf8, new byte[] { (byte) 0xFF, (byte) 0xFE, (byte) 0x80 });
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", badUtf8.toString()).code())
+                .contains(ErrorCode.TESTS_FILE_INVALID);
+
+        // 3. Explicit input file outside --root falls back to filename
+        Path outsideRoot = tmp.resolve("other-root");
+        Files.createDirectories(outsideRoot);
+        Path outsideFile = write("separate/test_outside.py", "def test_outside_case():\n    pass\n");
+        Path outsideOut = tmp.resolve("outside.ndjson");
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", outsideFile.toString(),
+                "--root=" + outsideRoot, "--out=" + outsideOut).exitCode()).isZero();
+        CaseLine outsideCase = parseManifest(outsideOut).stream()
+                .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).findFirst().orElseThrow();
+        assertThat(outsideCase.path()).isEqualTo("test_outside.py");
+
+        // 4. Path guard boundaries: NUL byte, single-char path, non-letter colon, drive-relative, root-only --out
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", "bad\0path.py").code())
+                .contains(ErrorCode.TESTS_NO_FILES);
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", "x").code())
+                .contains(ErrorCode.TESTS_NO_FILES);
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", "1:notdrive.py").code())
+                .contains(ErrorCode.TESTS_NO_FILES);
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", "C:rel.py").code())
+                .contains(ErrorCode.TESTS_NO_FILES);
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", "C:").code())
+                .contains(ErrorCode.TESTS_NO_FILES);
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", outsideFile.toString(),
+                "--out=" + tmp.getRoot()).code())
+                .contains(ErrorCode.TESTS_OUT_INVALID);
+
+        // 5. JS lexical boundaries: leading/keyword regexes, comments & nested braces inside template interpolation,
+        //    truncated unicode escape, and EOF-terminated literal
+        Path jsLex = write("js-lex2/lex2.test.js",
+                "/^leading/.test('a');\n"
+                        + "function helper(x) { return /a\\/b/.test(x) && typeof /c/ === 'object'; }\n"
+                        + "const tpl = `${\n"
+                        + "  // line comment inside template\n"
+                        + "  /* block comment inside template */\n"
+                        + "  ({ nested: 1 }).nested\n"
+                        + "}`;\n"
+                        + "test('trunc\\u12', () => {});\n"
+                        + "test('after template', () => {});\n");
+        Path jsLexOut = tmp.resolve("js-lex2.ndjson");
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", jsLex.toString(),
+                "--out=" + jsLexOut).exitCode()).isZero();
+        List<CaseLine> jsLexCases = parseManifest(jsLexOut).stream()
+                .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
+        assertThat(jsLexCases).extracting(c -> c.key().value())
+                .containsExactly("truncu12", "after template");
+
+        // Unterminated JS string / regex / template at EOF must not throw or hang
+        assertThat(JsSourceTestScanner.scan("const s = 'open", "a.test.js")).isEmpty();
+        assertThat(JsSourceTestScanner.scan("return /open", "b.test.js")).isEmpty();
+        assertThat(JsSourceTestScanner.scan("const t = `open", "c.test.js")).isEmpty();
+
+        // 6. Python escape boundaries: invalid & truncated unicode escapes
+        Path pyEsc = write("py-esc2/test_esc2.py",
+                "from veridger_sdk import veridger_case\n"
+                        + "@veridger_case(key=\"bad.\\uZZZZ\", name=\"short\\u12\")\n"
+                        + "def test_bad_unicode():\n    pass\n");
+        Path pyEscOut = tmp.resolve("py-esc2.ndjson");
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", pyEsc.toString(),
+                "--root=" + tmp.resolve("py-esc2"), "--out=" + pyEscOut).exitCode()).isZero();
+        CaseLine pyEscCase = parseManifest(pyEscOut).stream()
+                .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).findFirst().orElseThrow();
+        assertThat(pyEscCase.key().value()).isEqualTo("bad.uZZZZ");
+        assertThat(pyEscCase.name()).isEqualTo("shortu12");
+
+        // 7. Java syntax boundaries: generic class header, semicolon abstract/interface method, annotated param
+        Path javaLex = write("java-lex2/GenericContractTest.java", """
+                package acme;
+                import org.junit.jupiter.api.Test;
+                import org.junit.jupiter.params.ParameterizedTest;
+                abstract class GenericContractTest<T extends Comparable<T>> {
+                    @Test
+                    abstract void contractOnly();
+
+                    @ParameterizedTest
+                    void annotatedParam(@SuppressWarnings("rawtypes") String[] items) {}
+                }
+                """);
+        Path javaLexOut = tmp.resolve("java-lex2.ndjson");
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", javaLex.toString(),
+                "--out=" + javaLexOut).exitCode()).isZero();
+        List<CaseLine> javaLexCases = parseManifest(javaLexOut).stream()
+                .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
+        assertThat(javaLexCases).extracting(c -> c.key().value())
+                .containsExactly(
+                        "acme.GenericContractTest.contractOnly()",
+                        "acme.GenericContractTest.annotatedParam(String[])");
+    }
 }
