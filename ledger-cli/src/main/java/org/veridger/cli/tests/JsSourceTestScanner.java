@@ -97,7 +97,8 @@ final class JsSourceTestScanner {
 
             if (subtestReceiver != null) {
                 boolean hasReceiver = i >= startIdx + 2
-                        && tokens.get(i - 2).type == TokType.IDENT && subtestReceiver.equals(tokens.get(i - 2).value)
+                        && tokens.get(i - 2).type == TokType.IDENT
+                        && Objects.equals(subtestReceiver, tokens.get(i - 2).value)
                         && tokens.get(i - 1).type == TokType.PUNCT && ".".equals(tokens.get(i - 1).value)
                         && tok.type == TokType.IDENT && "test".equals(tok.value);
                 boolean receiverIsProperty = i >= startIdx + 3
