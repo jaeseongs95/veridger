@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 
 const FORMAT_VERSION = 1;
-const DEFAULT_TOOL_VERSION = '16.0.0';
+const DEFAULT_TOOL_VERSION = '16.1.0';
 const MAX_KEY_BYTES = 512;
 const MAX_TOOL_CHARS = 100;
 const MAX_FRAMEWORK_CHARS = 32;
