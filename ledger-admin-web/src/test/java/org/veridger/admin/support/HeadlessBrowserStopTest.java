@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
@@ -141,6 +142,53 @@ class HeadlessBrowserStopTest {
         assertThat(tree.contains(new FakeProcess(at(0)))).isFalse();
     }
 
+    @Test
+    @DisplayName("PRT-07: a pre-existing process whose exited parent id was reused on Windows, and its newer descendants, "
+            + "are left alone while a real child started within the parent's lifetime is stopped")
+    void prt07_preExistingProcessAndItsDescendantsAreLeftAloneOnPidReuse() throws IOException {
+        FakeProcess parent = new FakeProcess(at(0));
+        FakeProcess realChild = new FakeProcess(at(0));
+        realChild.parent = parent;
+        FakeProcess preExisting = new FakeProcess(at(-10));
+        FakeProcess preExistingChild = new FakeProcess(at(0));
+        preExistingChild.parent = preExisting;
+        preExisting.children.add(preExistingChild);
+        parent.children.add(realChild);
+        parent.children.add(preExisting);
+
+        HeadlessBrowser.stop(tree(new Clock(), parent), GRACE, Set.of());
+
+        assertThat(parent.stops).isEqualTo(1);
+        assertThat(realChild.stops).as("real child started at/after parent").isEqualTo(1);
+        assertThat(preExisting.stops).as("pre-existing process started before parent").isZero();
+        assertThat(preExisting.isAlive()).isTrue();
+        assertThat(preExistingChild.stops).as("descendant whose live parent predates browser parent").isZero();
+        assertThat(preExistingChild.isAlive()).isTrue();
+    }
+
+    @Test
+    @DisplayName("PRT-08: the current JVM, its ancestors, and descendants behind a protected process are never stopped")
+    void prt08_protectedProcessAndItsDescendantsAreNeverStopped() throws IOException {
+        FakeProcess parent = new FakeProcess(at(0));
+        FakeProcess protectedAncestor = new FakeProcess(at(0));
+        FakeProcess descendantOfProtected = new FakeProcess(at(0));
+        descendantOfProtected.parent = protectedAncestor;
+        protectedAncestor.children.add(descendantOfProtected);
+        FakeProcess realChild = new FakeProcess(at(0));
+        parent.children.add(protectedAncestor);
+        parent.children.add(realChild);
+
+        HeadlessBrowser.stop(tree(new Clock(), parent), GRACE, Set.of(protectedAncestor.pid()));
+
+        assertThat(parent.stops).isEqualTo(1);
+        assertThat(realChild.stops).isEqualTo(1);
+        assertThat(protectedAncestor.stops).isZero();
+        assertThat(protectedAncestor.isAlive()).isTrue();
+        assertThat(descendantOfProtected.stops).isZero();
+        assertThat(descendantOfProtected.isAlive()).isTrue();
+        assertThat(HeadlessBrowser.currentAndAncestors()).contains(ProcessHandle.current().pid());
+    }
+
     /** A stop hook that starts a child older than the stop, which does the same when it is stopped. */
     private static Runnable spawning(FakeProcess parent) {
         return () -> {
@@ -185,6 +233,7 @@ class HeadlessBrowserStopTest {
         private final Instant start;
         private final List<FakeProcess> children = new ArrayList<>();
         private final CompletableFuture<ProcessHandle> exit = new CompletableFuture<>();
+        private FakeProcess parent;
         private boolean endsWhenStopped = true;
         private Runnable whenStopped = () -> {};
         private int stops;
@@ -201,7 +250,7 @@ class HeadlessBrowserStopTest {
 
         @Override
         public Optional<ProcessHandle> parent() {
-            return Optional.empty();
+            return Optional.ofNullable(parent);
         }
 
         @Override
