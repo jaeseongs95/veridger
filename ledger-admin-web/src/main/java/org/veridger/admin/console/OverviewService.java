@@ -8,7 +8,9 @@ import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.MilestoneService;
@@ -29,6 +31,8 @@ import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -40,8 +44,11 @@ import org.springframework.util.StringUtils;
 public class OverviewService {
 
     public static final int OVERVIEW_MILESTONE_LIMIT = 6;
+    /** Explicit query value selecting all projects even when a default project is configured. */
+    public static final String ALL_PROJECTS = "__all__";
 
     private static final int SHOWN = 25;
+    private static final int DRILLDOWN_LIMIT = 200;
     private static final int COUNTED = 1000;
 
     private static final AttentionKind[] PRIORITY_ORDER = {
@@ -99,32 +106,57 @@ public class OverviewService {
             Map<String, Long> nonZeroCriteriaByState) {
     }
 
+    /** One hydrated, localized attention row returned by the inline drilldown endpoint. */
+    public record AttentionRow(String kind, String kindLabel, String entity, String entityLabel, String id,
+            String itemHref, String title, String ownerLabel, String updatedAtIso, String projectId,
+            String projectName) {
+    }
+
+    /** Inline attention drilldown payload for {@code GET /api/overview/attention}. */
+    public record AttentionDrilldown(String project, String kind, String kindLabel, List<AttentionRow> items,
+            boolean truncated, String allHref) {
+    }
+
     private final McpHealthClient mcp;
     private final ChoiceLists choices;
     private final MilestoneService milestones;
     private final StatsService stats;
     private final AttentionService attention;
     private final PageSessions pageSessions;
+    private final Labels labels;
+    private final Links links;
+    private final SessionNames sessionNames;
+    private final MessageSource messages;
 
     public OverviewService(McpHealthClient mcp, ChoiceLists choices, MilestoneService milestones, StatsService stats,
             AttentionService attention) {
-        this(mcp, choices, milestones, stats, attention, null);
+        this(mcp, choices, milestones, stats, attention, null, null, new Links(), null, null);
+    }
+
+    public OverviewService(McpHealthClient mcp, ChoiceLists choices, MilestoneService milestones, StatsService stats,
+            AttentionService attention, PageSessions pageSessions) {
+        this(mcp, choices, milestones, stats, attention, pageSessions, null, new Links(), null, null);
     }
 
     @Autowired
     public OverviewService(McpHealthClient mcp, ChoiceLists choices, MilestoneService milestones, StatsService stats,
-            AttentionService attention, PageSessions pageSessions) {
+            AttentionService attention, PageSessions pageSessions, Labels labels, Links links,
+            SessionNames sessionNames, MessageSource messages) {
         this.mcp = mcp;
         this.choices = choices;
         this.milestones = milestones;
         this.stats = stats;
         this.attention = attention;
         this.pageSessions = pageSessions;
+        this.labels = labels;
+        this.links = links;
+        this.sessionNames = sessionNames;
+        this.messages = messages;
     }
 
-    /** The overview of a project, or of the whole ledger when {@code project} is blank. */
+    /** The overview of a project, or of the whole ledger when {@code project} is blank or {@link #ALL_PROJECTS}. */
     public Overview overview(String project) {
-        String scope = StringUtils.hasText(project) ? project : null;
+        String scope = StringUtils.hasText(project) && !ALL_PROJECTS.equals(project) ? project : null;
         Stats currentStats = stats.stats(new StatsQuery(scope, null));
         Map<AttentionKind, AttentionService.BoundedCount> queriedCounts = attention.counts(scope, COUNTED,
                 QUERIED_ATTENTION_KINDS);
@@ -168,7 +200,7 @@ public class OverviewService {
      * readiness of its versions.
      */
     public Map<String, Object> pageModel(String project) {
-        return buildPageAttributes(consoleOverview(project));
+        return buildPageAttributes(consoleOverview(resolveConsoleProject(project)), null, null);
     }
 
     /**
@@ -176,18 +208,115 @@ public class OverviewService {
      * ledger when rendering {@code overview.html}.
      */
     public PageModel page(String project) {
-        ConsoleOverview console = consoleOverview(project);
-        Map<String, Object> model = buildPageAttributes(console);
+        return page(project, null);
+    }
+
+    /**
+     * Overview page with optional inline {@code attentionKind} filter (also serves as the no-JS fallback when an
+     * attention chip is clicked).
+     */
+    public PageModel page(String project, String attentionKind) {
+        String resolvedProject = resolveConsoleProject(project);
+        AttentionKind selectedKind = parseAttentionKind(attentionKind);
+        ConsoleOverview console = consoleOverview(resolvedProject);
+        Page<AttentionService.Item> filteredPage = selectedKind == null ? null
+                : attention.attention(new AttentionQuery(resolvedProject, selectedKind.name(), DRILLDOWN_LIMIT, null));
+        List<AttentionService.HydratedItem> displayedItems = filteredPage == null ? console.attentionItems()
+                : attention.hydrate(filteredPage.items());
+        boolean displayedMore = filteredPage == null ? console.base().moreAttention() : filteredPage.truncated();
+        ConsoleOverview effective = selectedKind == null ? console : withDisplayedAttention(console, displayedItems, displayedMore);
+        Map<String, Object> model = buildPageAttributes(effective, selectedKind, resolvedProject);
         List<LedgerSession> sessions = pageSessions == null ? null
-                : pageSessions.of(console.attentionItems().stream().map(AttentionService.HydratedItem::owner));
+                : pageSessions.of(effective.attentionItems().stream().map(AttentionService.HydratedItem::owner));
         return new PageModel(model, sessions);
     }
 
-    private Map<String, Object> buildPageAttributes(ConsoleOverview console) {
+    /**
+     * Inline attention drilldown JSON for the overview grid. When {@code kind} is blank, returns the combined top-25
+     * attention queue; when {@code kind} names an {@link AttentionKind}, returns up to {@value #DRILLDOWN_LIMIT} rows of
+     * that kind without navigating away from the overview.
+     */
+    public AttentionDrilldown attentionDrilldown(String project, String kind) {
+        String scope = resolveConsoleProject(project);
+        AttentionKind parsed = parseAttentionKind(kind);
+        int limit = parsed == null ? SHOWN : DRILLDOWN_LIMIT;
+        Page<AttentionService.Item> page = attention.attention(
+                new AttentionQuery(scope, parsed == null ? null : parsed.name(), limit, null));
+        List<AttentionService.HydratedItem> hydrated = attention.hydrate(page.items());
+        Map<String, String> names = projectNames(choices.orderedProjects());
+        if (sessionNames != null && pageSessions != null) {
+            sessionNames.use(pageSessions.of(hydrated.stream().map(AttentionService.HydratedItem::owner)));
+        }
+        Locale locale = LocaleContextHolder.getLocale();
+        String none = messages == null ? "—" : messages.getMessage("common.noneValue", null, "—", locale);
+        List<AttentionRow> rows = new ArrayList<>(hydrated.size());
+        for (AttentionService.HydratedItem item : hydrated) {
+            String kLabel = messages == null ? item.kind()
+                    : messages.getMessage("attention." + item.kind(), null, item.kind(), locale);
+            String eLabel = labels == null ? item.entity() : labels.entity(item.entity());
+            String href = links == null ? "" : Objects.toString(links.historyItemHref(item.entity(), item.id()), "");
+            String owner = item.owner() == null ? none
+                    : (sessionNames == null ? item.owner() : sessionNames.label(item.owner()));
+            String updatedIso = item.updatedAt() == null ? "" : item.updatedAt().toString();
+            String projName = names.getOrDefault(item.projectId(), item.projectId());
+            rows.add(new AttentionRow(item.kind(), kLabel, item.entity(), eLabel, item.id(), href,
+                    item.title(), owner, updatedIso, item.projectId(), projName));
+        }
+        String kindLabel = parsed == null ? null
+                : (messages == null ? parsed.name()
+                        : messages.getMessage("attention." + parsed.name(), null, parsed.name(), locale));
+        String allHref = parsed == null || links == null ? null : links.attentionHref(scope, parsed);
+        return new AttentionDrilldown(scope, parsed == null ? null : parsed.name(), kindLabel, rows,
+                page.truncated(), allHref);
+    }
+
+    private String resolveConsoleProject(String requested) {
+        if (ALL_PROJECTS.equals(requested)) {
+            return null;
+        }
+        if (StringUtils.hasText(requested)) {
+            return requested;
+        }
+        return choices.defaultProjectId();
+    }
+
+    private static AttentionKind parseAttentionKind(String raw) {
+        if (!StringUtils.hasText(raw)) {
+            return null;
+        }
+        String candidate = raw.strip();
+        for (AttentionKind kind : AttentionKind.values()) {
+            if (kind.name().equalsIgnoreCase(candidate)) {
+                return kind;
+            }
+        }
+        return null;
+    }
+
+    private static ConsoleOverview withDisplayedAttention(ConsoleOverview c, List<AttentionService.HydratedItem> items,
+            boolean more) {
+        Overview b = c.base();
+        Overview updatedBase = new Overview(b.mcp(), b.projects(), b.project(), b.stats(), b.attentionCounts(),
+                b.attention(), more);
+        return new ConsoleOverview(updatedBase, items, c.activeAttentionCounts(), c.needsVerification(),
+                c.specsCompleted(), c.tasksCompleted(), c.criteriaCompleted(), c.hygieneAnomalies(), c.activeWork(),
+                c.issuesOpen(), c.specsActive(), c.tasksActive(), c.criteriaActive(), c.blockedDisputed(),
+                c.issuesDisputed(), c.specsBlocked(), c.tasksBlocked(), c.criteriaNotMet(), c.totalItems(),
+                c.nonZeroIssuesByStatus(), c.nonZeroIssuesBySeverity(), c.nonZeroSpecsByStatus(),
+                c.nonZeroTasksByState(), c.nonZeroCriteriaByState());
+    }
+
+    private Map<String, Object> buildPageAttributes(ConsoleOverview console, AttentionKind selectedKind,
+            String resolvedProject) {
         Map<String, Object> model = new LinkedHashMap<>();
         model.put("console", console);
         model.put("overview", console.base());
         model.put("projectNames", projectNames(console.base().projects()));
+        model.put("allProjectsToken", ALL_PROJECTS);
+        model.put("defaultProjectId", choices.defaultProjectId());
+        model.put("selectedAttentionKind", selectedKind == null ? null : selectedKind.name());
+        model.put("selectedAttentionAllHref", selectedKind == null || links == null ? null
+                : links.attentionHref(resolvedProject, selectedKind));
         String scope = console.base().project();
         List<MilestoneService.Readiness> sorted = scope == null ? List.of()
                 : sortForOverview(milestones.readiness(scope, false));

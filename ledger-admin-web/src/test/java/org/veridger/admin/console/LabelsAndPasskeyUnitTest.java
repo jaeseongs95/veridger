@@ -7,13 +7,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.context.support.StaticMessageSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.util.unit.DataSize;
@@ -40,7 +43,13 @@ import org.veridger.domain.error.TrustException;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.model.ProjectAttrDef;
+import org.veridger.domain.rule.AttributeFormat;
+import org.veridger.domain.rule.CodeAttributeSlot;
+import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.rule.OwnerAction;
+import org.veridger.domain.value.AuthorId;
 import org.springframework.http.HttpStatus;
 import org.springframework.util.SimpleIdGenerator;
 
@@ -258,6 +267,111 @@ class LabelsAndPasskeyUnitTest {
                 null, null, null, null, "p1", List.of(), null, null, null, null);
         assertThat(emptyGrant.split(knownHosts).sessionId()).isEmpty();
 
+    }
+
+    @Test
+    @DisplayName("Labels localizes attribute formats, Y/N flags, code attributes, hosts, test frameworks, OAuth scopes, CI permissions, and audit operations in English and Korean")
+    void labelsCoversCodeNamesHostsFrameworksOAuthCiAndAudit() {
+        ResourceBundleMessageSource bundle = new ResourceBundleMessageSource();
+        bundle.setBasename("messages/admin");
+        bundle.setDefaultEncoding("UTF-8");
+        bundle.setFallbackToSystemLocale(false);
+
+        List<CodeView> sampleCodes = List.of(
+                new CodeView("PROJECT_KIND", "SOFTWARE", "소프트웨어", "Software", null, null, 1, CodeState.ACTIVE, null),
+                new CodeView("PROJECT_KIND", "TRANSLATION", "번역", "Translation", null, null, 2, CodeState.ACTIVE, null));
+        ChoiceLists choices = new ChoiceLists(null, null) {
+            @Override
+            public List<CodeView> allCodes() {
+                return sampleCodes;
+            }
+        };
+        Labels labels = new Labels(bundle, choices);
+
+        ProjectAttrDef kindDef = new ProjectAttrDef("kind", "구분", "Kind", AttributeFormat.CODE,
+                CodeGroup.PROJECT_KIND, 1, 1, 0, 1, 5, null, null, 1, CodeState.ACTIVE, 1L, AuthorId.OWNER,
+                Instant.parse("2026-12-01T00:00:00Z"));
+        ProjectAttrDef flagDef = new ProjectAttrDef("test_cases", "테스트 케이스", "Test cases", AttributeFormat.FLAG,
+                null, 0, 0, 0, 1, 1, "N", null, 2, CodeState.ACTIVE, 1L, AuthorId.OWNER,
+                Instant.parse("2026-12-01T00:00:00Z"));
+        ProjectAttrDef textDef = new ProjectAttrDef("notes", "메모", "Notes", AttributeFormat.TEXT,
+                null, 0, 0, 0, 0, 1, null, "test_cases", 3, CodeState.ACTIVE, 1L, AuthorId.OWNER,
+                Instant.parse("2026-12-01T00:00:00Z"));
+        List<ProjectAttrDef> defs = List.of(kindDef, flagDef, textDef);
+
+        LocaleContextHolder.setLocale(Locale.KOREAN);
+        try {
+        assertThat(labels.attrFormat(null)).isEmpty();
+        assertThat(labels.attrFormat(AttributeFormat.CODE)).isEqualTo("공통코드");
+        assertThat(labels.flag(null)).isEmpty();
+        assertThat(labels.flag("Y")).isEqualTo("예");
+        assertThat(labels.flag("N")).isEqualTo("아니오");
+        assertThat(labels.flag("OTHER")).isEqualTo("OTHER");
+
+        assertThat(labels.attrValues(kindDef, List.of())).isEmpty();
+        assertThat(labels.attrValues(null, List.of("a", "b"))).isEqualTo("a, b");
+        assertThat(labels.attrValues(kindDef, List.of("SOFTWARE", "TRANSLATION"))).isEqualTo("소프트웨어, 번역");
+        assertThat(labels.attrValues(flagDef, List.of("Y"))).isEqualTo("예");
+        assertThat(labels.attrValues(textDef, List.of("plain"))).isEqualTo("plain");
+
+        assertThat(labels.attrDefLabel(defs, "")).isEmpty();
+        assertThat(labels.attrDefLabel(defs, "test_cases")).isEqualTo("테스트 케이스");
+        assertThat(labels.attrDefLabel(defs, "unknown_attr")).isEqualTo("unknown_attr");
+        assertThat(labels.attrDefLabel(null, "test_cases")).isEqualTo("test_cases");
+
+        CodeAttributeSlot flagSlot = new CodeAttributeSlot(1, "테스트 제안", "Suggest tests", AttributeFormat.FLAG, false);
+        CodeAttributeSlot textSlot = new CodeAttributeSlot(2, "메모", "Memo", AttributeFormat.TEXT, false);
+        assertThat(labels.codeAttrValue(flagSlot, "Y")).isEqualTo("예");
+        assertThat(labels.codeAttrValue(textSlot, "hello")).isEqualTo("hello");
+        assertThat(labels.codeAttrValue(null, null)).isEmpty();
+
+        assertThat(labels.sessionHost("")).isEmpty();
+        assertThat(labels.sessionHost("codex")).isEqualTo("Codex");
+        assertThat(labels.sessionHost("oauth")).isEqualTo("OAuth");
+        assertThat(labels.sessionHost("custom-host")).isEqualTo("custom-host");
+
+        assertThat(labels.testFramework("")).isEmpty();
+        assertThat(labels.testFramework("junit5")).isEqualTo("JUnit");
+        assertThat(labels.testFramework("node-test")).isEqualTo("Node.js Test");
+        assertThat(labels.testFramework("pytest")).isEqualTo("pytest");
+        assertThat(labels.testFramework("custom-runner")).isEqualTo("custom-runner");
+
+        assertThat(labels.oauthScope("")).isEmpty();
+        assertThat(labels.oauthScope("mcp:tools")).isEqualTo("MCP 도구 접근");
+        assertThat(labels.oauthScope("offline_access")).isEqualTo("오프라인 갱신");
+        assertThat(labels.oauthScope("custom:scope")).isEqualTo("custom:scope");
+
+        assertThat(labels.ciPermission("")).isEmpty();
+        assertThat(labels.ciPermission("test_upload")).isEqualTo("테스트 결과 업로드");
+        assertThat(labels.ciPermission("test_sync")).isEqualTo("테스트 계획 동기화");
+
+        assertThat(labels.signInMethod("")).isEmpty();
+        assertThat(labels.signInMethod("TOKEN")).isEqualTo("소유자 토큰");
+        assertThat(labels.signInMethod("PASSKEY")).isEqualTo("패스키");
+        assertThat(labels.signInMethod("CLI")).isEqualTo("CLI");
+
+        assertThat(labels.ownerAction(null)).isEmpty();
+        for (OwnerAction action : OwnerAction.values()) {
+            assertThat(labels.ownerAction(action)).as("KO label for " + action).isNotBlank().isNotEqualTo(action.name());
+        }
+
+        Map<String, String> projectNames = Map.of("p1", "베리저 프로젝트");
+        assertThat(labels.auditSubject("", projectNames)).isEmpty();
+        assertThat(labels.auditSubject("oauth_setting", projectNames)).isEqualTo("OAuth 런타임 설정");
+        assertThat(labels.auditSubject("p1", projectNames)).isEqualTo("베리저 프로젝트");
+        assertThat(labels.auditSubject("raw-id", projectNames)).isEqualTo("raw-id");
+
+        LocaleContextHolder.setLocale(Locale.ENGLISH);
+        assertThat(labels.attrDefLabel(defs, "test_cases")).isEqualTo("Test cases");
+        assertThat(labels.oauthScope("mcp:tools")).isEqualTo("MCP tools access");
+        assertThat(labels.ciPermission("test_upload")).isEqualTo("Test result upload");
+        assertThat(labels.auditSubject("oauth_setting", projectNames)).isEqualTo("OAuth runtime settings");
+        for (OwnerAction action : OwnerAction.values()) {
+            assertThat(labels.ownerAction(action)).as("EN label for " + action).isNotBlank().isNotEqualTo(action.name());
+        }
+        } finally {
+            LocaleContextHolder.resetLocaleContext();
+        }
     }
 
     @Test

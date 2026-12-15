@@ -53,4 +53,11 @@ public class ApiController {
     OverviewService.Overview overview(@RequestParam(name = "project", required = false) String project) {
         return overview.overview(project);
     }
+
+    @GetMapping("/api/overview/attention")
+    OverviewService.AttentionDrilldown overviewAttention(
+            @RequestParam(name = "project", required = false) String project,
+            @RequestParam(name = "kind", required = false) String kind) {
+        return overview.attentionDrilldown(project, kind);
+    }
 }

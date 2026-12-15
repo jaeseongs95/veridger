@@ -225,7 +225,9 @@ public enum ValidationReason {
     /** Markdown format cannot be combined with phase, role, since_rev, or fields. */
     WORK_RULES_MARKDOWN_CONFLICT,
     /** {0} = rule id: an NA verification item that names a rule requires a non-blank actual reason. */
-    WORK_RULE_NA_REASON_REQUIRED;
+    WORK_RULE_NA_REASON_REQUIRED,
+    /** An inactive project cannot be selected as the default project. */
+    PROJECT_INACTIVE;
 
     private static final String PREFIX = "reason.";
 

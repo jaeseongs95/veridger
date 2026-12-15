@@ -9,12 +9,15 @@ import java.util.Objects;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.workrule.WorkRuleEnforcementPolicy;
 import org.veridger.application.workrule.WorkRuleSetService;
+import org.veridger.database.repository.DefaultProjectRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.OwnerAction;
@@ -23,6 +26,7 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -82,6 +86,11 @@ public class ProjectService {
             @NotNull(message = "{reason.REQUIRED}") Long version) {
     }
 
+    public record DefaultCommand(@NotNull(message = "{reason.REQUIRED}") String id,
+            @NotNull(message = "{reason.REQUIRED}") Boolean primary,
+            @NotNull(message = "{reason.REQUIRED}") Long version) {
+    }
+
     private final ProjectRepository projects;
     private final ProjectPinner pinner;
     private final OwnerAuditWriter audit;
@@ -89,10 +98,19 @@ public class ProjectService {
     private final ProjectAttributeService attributes;
     private final WorkRuleEnforcementPolicy rulesPolicy;
     private final WorkRuleSetService workRuleSets;
+    private final DefaultProjectRepository defaultProject;
 
     public ProjectService(ProjectRepository projects, ProjectPinner pinner, OwnerAuditWriter audit,
             VerificationRepository verifications, ProjectAttributeService attributes,
             WorkRuleEnforcementPolicy rulesPolicy, WorkRuleSetService workRuleSets) {
+        this(projects, pinner, audit, verifications, attributes, rulesPolicy, workRuleSets, null);
+    }
+
+    @Autowired
+    public ProjectService(ProjectRepository projects, ProjectPinner pinner, OwnerAuditWriter audit,
+            VerificationRepository verifications, ProjectAttributeService attributes,
+            WorkRuleEnforcementPolicy rulesPolicy, WorkRuleSetService workRuleSets,
+            DefaultProjectRepository defaultProject) {
         this.projects = projects;
         this.pinner = pinner;
         this.audit = audit;
@@ -100,6 +118,7 @@ public class ProjectService {
         this.attributes = attributes;
         this.rulesPolicy = rulesPolicy;
         this.workRuleSets = workRuleSets;
+        this.defaultProject = defaultProject;
     }
 
     /**
@@ -188,7 +207,44 @@ public class ProjectService {
         if (!projects.setActive(id, nextActive ? 1 : 0, command.version())) {
             throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
         }
+        if (!nextActive && defaultProject != null) {
+            defaultProject.clearIfMatches(id.value());
+        }
         audit.record(actor, OwnerAction.PROJECT_EDITED, id.value(), "active=" + nextActive);
+    }
+
+    /**
+     * Marks an active project as the console's default project, or clears the default designation when {@code primary} is
+     * {@code false}. Locks the target project row via optimistic version check before updating the singleton pointer so
+     * concurrent updates never deadlock.
+     */
+    public void setDefault(@Valid DefaultCommand command, OwnerIdentity actor) {
+        ProjectId id = ProjectId.of(command.id());
+        Project current = projects.findById(id)
+                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("project", id.value())));
+        boolean nextPrimary = command.primary();
+        if (nextPrimary && !current.isActive()) {
+            throw ValidationException.invalid("active", ValidationReason.PROJECT_INACTIVE);
+        }
+        if (current.version() != command.version()) {
+            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
+        }
+        boolean isCurrentlyDefault = defaultProject != null
+                && defaultProject.findDefaultProjectId().filter(id.value()::equals).isPresent();
+        if (nextPrimary == isCurrentlyDefault) {
+            return;
+        }
+        if (!projects.touch(id, command.version())) {
+            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
+        }
+        if (defaultProject != null) {
+            if (nextPrimary) {
+                defaultProject.setDefaultProjectId(id.value());
+            } else {
+                defaultProject.clearIfMatches(id.value());
+            }
+        }
+        audit.record(actor, OwnerAction.PROJECT_EDITED, id.value(), "default=" + nextPrimary);
     }
 
     private void update(Project current, String name, String title, boolean active, long version, OwnerIdentity actor,
@@ -203,6 +259,9 @@ public class ProjectService {
         boolean written = fields ? projects.edit(id, name, title, active ? 1 : 0, version) : projects.touch(id, version);
         if (!written) {
             throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
+        }
+        if (!active && defaultProject != null) {
+            defaultProject.clearIfMatches(id.value());
         }
         if (values) {
             attributes.plannedRulesEnforce(plan)

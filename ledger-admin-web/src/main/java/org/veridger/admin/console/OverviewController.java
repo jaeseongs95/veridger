@@ -26,8 +26,9 @@ public class OverviewController {
     }
 
     @GetMapping("/")
-    String page(@RequestParam(name = "project", required = false) String project, Model model) {
-        pages.fill(model, overview.page(project));
+    String page(@RequestParam(name = "project", required = false) String project,
+            @RequestParam(name = "attentionKind", required = false) String attentionKind, Model model) {
+        pages.fill(model, overview.page(project, attentionKind));
         return "overview";
     }
 }

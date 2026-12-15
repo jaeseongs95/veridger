@@ -15,6 +15,7 @@ final class TableReadProbes {
 
     private static final Map<String, String> PROBES = Map.ofEntries(
             Map.entry("project", "SELECT COUNT(*) FROM project WHERE 1 = 0"),
+            Map.entry("default_project", "SELECT COUNT(*) FROM default_project WHERE 1 = 0"),
             Map.entry("milestone", "SELECT COUNT(*) FROM milestone WHERE 1 = 0"),
             Map.entry("milestone_item", "SELECT COUNT(*) FROM milestone_item WHERE 1 = 0"),
             Map.entry("common_code", "SELECT COUNT(*) FROM common_code WHERE 1 = 0"),
@@ -61,6 +62,8 @@ final class TableReadProbes {
             Map.entry("verification_retraction", "SELECT COUNT(*) FROM verification_retraction WHERE 1 = 0"),
             Map.entry("verification_waiver", "SELECT COUNT(*) FROM verification_waiver WHERE 1 = 0"),
             Map.entry("session_grant", "SELECT COUNT(*) FROM session_grant WHERE 1 = 0"),
+            Map.entry("grant_preset", "SELECT COUNT(*) FROM grant_preset WHERE 1 = 0"),
+            Map.entry("grant_preset_scope", "SELECT COUNT(*) FROM grant_preset_scope WHERE 1 = 0"),
             Map.entry("ledger_session", "SELECT COUNT(*) FROM ledger_session WHERE 1 = 0"),
             Map.entry("session_key", "SELECT COUNT(*) FROM session_key WHERE 1 = 0"),
             Map.entry("session_token", "SELECT COUNT(*) FROM session_token WHERE 1 = 0"),

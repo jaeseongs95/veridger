@@ -404,6 +404,7 @@ public class WorkRuleScreens {
         model.put("phases", List.of(WorkRulePhase.values()));
         model.put("roles", List.of(WorkRuleRole.values()));
         model.put("kinds", choices.codes(CodeGroup.WORK_RULE_KIND));
+        model.put("projectNames", choices.projectNamesById());
     }
 
     private ProjectView findProject(String projectId) {

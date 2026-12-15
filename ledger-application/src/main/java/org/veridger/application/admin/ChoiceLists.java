@@ -3,8 +3,13 @@
 package org.veridger.application.admin;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import org.veridger.application.read.CatalogService;
 import org.veridger.application.read.CatalogService.CodeView;
@@ -73,21 +78,44 @@ public class ChoiceLists {
         return activeOf(projects(), requested);
     }
 
-    /** Every project, active first then inactive, preserving catalog order within each group. */
+    /** Every project: active default first, other active projects next, then inactive, preserving catalog order. */
     public List<ProjectView> orderedProjects() {
         List<ProjectView> all = projects();
         List<ProjectView> ordered = new ArrayList<>(all.size());
-        all.stream().filter(ProjectView::active).forEach(ordered::add);
+        all.stream().filter(project -> project.active() && project.defaultProject()).forEach(ordered::add);
+        all.stream().filter(project -> project.active() && !project.defaultProject()).forEach(ordered::add);
         all.stream().filter(project -> !project.active()).forEach(ordered::add);
         return List.copyOf(ordered);
     }
 
-    /** Builds a {@link ProjectChoice} of active projects from {@code projects}, keeping {@code requested} when non-blank. */
+    /** Returns the active default project id, or {@code null} when no default project is configured. */
+    public String defaultProjectId() {
+        for (ProjectView project : projects()) {
+            if (project.active() && project.defaultProject()) {
+                return project.id();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Builds a {@link ProjectChoice} of active projects from {@code projects}, keeping {@code requested} when non-blank,
+     * otherwise selecting the active default project if configured, else the first active project.
+     */
     public static ProjectChoice activeOf(List<ProjectView> projects, String requested) {
         List<ProjectView> active = projects.stream().filter(ProjectView::active).toList();
         boolean hasInactive = active.size() < projects.size();
-        String selected = requested != null && !requested.isBlank() ? requested
-                : active.isEmpty() ? null : active.getFirst().id();
+        String fallback = null;
+        for (ProjectView candidate : active) {
+            if (candidate.defaultProject()) {
+                fallback = candidate.id();
+                break;
+            }
+        }
+        if (fallback == null && !active.isEmpty()) {
+            fallback = active.getFirst().id();
+        }
+        String selected = requested != null && !requested.isBlank() ? requested : fallback;
         ProjectView selectedProject = selected == null ? null : findById(projects, selected);
         return new ProjectChoice(active, selected, selectedProject, hasInactive);
     }
@@ -123,6 +151,35 @@ public class ChoiceLists {
     /** The display name for a detail page linked to a single project. */
     public String projectName(String id) {
         return catalog.projectName(ProjectId.of(id));
+    }
+
+    /** Every project display name indexed by project id. */
+    public Map<String, String> projectNamesById() {
+        Map<String, String> names = new LinkedHashMap<>();
+        for (ProjectView project : projects()) {
+            names.put(project.id(), project.displayName());
+        }
+        return Map.copyOf(names);
+    }
+
+    /** Milestone names indexed by milestone id across the named projects (including closed/archived milestones). */
+    public Map<String, String> milestoneNamesById(Collection<String> projectIds) {
+        if (projectIds == null || projectIds.isEmpty()) {
+            return Map.of();
+        }
+        Set<String> unique = new LinkedHashSet<>();
+        for (String id : projectIds) {
+            if (id != null && !id.isBlank()) {
+                unique.add(id);
+            }
+        }
+        Map<String, String> names = new LinkedHashMap<>();
+        for (String projectId : unique) {
+            for (MilestoneService.Milestone m : milestones.list(projectId, true)) {
+                names.put(m.id(), m.name());
+            }
+        }
+        return Map.copyOf(names);
     }
 
     /** The active codes of a group. */
