@@ -62,8 +62,8 @@ import tools.jackson.databind.json.JsonMapper;
 @AdminTest
 class TableWordWrapScriptTest {
 
-    private static final List<String> SCRIPTS = List.of("theme-init.js", "local-time.js", "passkey.js", "admin-shell.js",
-            "admin-ui.js", "admin-navigation.js");
+    private static final List<String> SCRIPTS = List.of("theme-init.js", "vendor/tabulator.min.js", "local-time.js",
+            "passkey.js", "admin-shell.js", "admin-grid.js", "admin-ui.js", "admin-navigation.js");
     private static final List<String> STYLES = List.of("tokens.css", "base.css", "layout.css", "components.css", "pages.css",
             "utilities.css");
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"wrap-results\">(.*?)</pre>", Pattern.DOTALL);
@@ -92,7 +92,7 @@ class TableWordWrapScriptTest {
             const tokens = ".cell-id, code, .code, .fingerprint, kbd, samp, pre";
             const shown = (element) => Boolean(element) && element.getClientRects().length > 0
               && element.checkVisibility({ visibilityProperty: true });
-            for (const cell of document.querySelectorAll(".table-wrap :is(th, td)")) {
+            for (const cell of document.querySelectorAll(".table-wrap :is(th, td, .tabulator-col-title, .tabulator-cell)")) {
               if (!shown(cell)) { continue; }
               const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
               for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -119,14 +119,16 @@ class TableWordWrapScriptTest {
             }
             const frames = [...document.querySelectorAll(".table-wrap")];
             window.wrap.done({
-              tables: document.querySelectorAll(".table-wrap table").length,
+              tables: document.querySelectorAll(".table-wrap table, .table-wrap .veridger-grid.tabulator").length,
+              tabulatorGrids: document.querySelectorAll(".table-wrap .veridger-grid.tabulator").length,
               split: split,
               outside: outside,
               pageWider: document.documentElement.scrollWidth > window.innerWidth + 1,
               framesWider: frames.filter((f) => f.getBoundingClientRect().right > window.innerWidth + 1).length,
               scrolling: frames.filter((f) => f.classList.contains("results-table") && f.scrollWidth > f.clientWidth + 1)
-                .map((f) => f.clientWidth + " < " + f.scrollWidth + ": " + [...f.querySelectorAll("thead th")]
-                  .map((th, i) => (i + 1) + "=" + Math.round(th.getBoundingClientRect().width)).join(" "))
+                .map((f) => f.clientWidth + " < " + f.scrollWidth + ": "
+                  + [...f.querySelectorAll("thead th, .tabulator-col")]
+                    .map((th, i) => (i + 1) + "=" + Math.round(th.getBoundingClientRect().width)).join(" "))
             });
             """;
 
@@ -214,6 +216,7 @@ class TableWordWrapScriptTest {
                 JsonNode result = run(page, size[0], size[1]);
                 String where = page + " at " + size[0];
                 assertThat(result.get("tables").asInt()).as("tables of %s", where).isPositive();
+                assertThat(result.get("tabulatorGrids").asInt()).as("Tabulator grids of %s", where).isPositive();
                 texts(result.get("split")).forEach(word -> failures.add(where + ": cut word '" + word + "'"));
                 texts(result.get("outside")).forEach(text -> failures.add(where + ": out of its cell '" + text + "'"));
                 if (result.get("pageWider").asBoolean() || result.get("framesWider").asInt() > 0) {
@@ -259,7 +262,9 @@ class TableWordWrapScriptTest {
             copy("static/css/" + style, dir.resolve("css").resolve(style));
         }
         Files.writeString(dir.resolve("before.js"), BEFORE);
-        Files.writeString(dir.resolve("scenario.js"), "\"use strict\";\nwindow.addEventListener(\"load\", () => {\ntry {\n"
+        Files.writeString(dir.resolve("scenario.js"), "\"use strict\";\nwindow.addEventListener(\"load\", async () => {\ntry {\n"
+                + "if (window.VeridgerGrid && typeof window.VeridgerGrid.ready === \"function\") { await window.VeridgerGrid.ready(); }\n"
+                + "void document.documentElement.offsetHeight;\n"
                 + SCENARIO + """
                 } catch (failure) {
                   window.wrap.done({ scenarioError: String((failure && failure.stack) || failure) });
@@ -316,6 +321,7 @@ class TableWordWrapScriptTest {
     }
 
     private static void copy(String resource, Path target) throws IOException {
+        Files.createDirectories(target.getParent());
         try (InputStream in = new ClassPathResource(resource).getInputStream()) {
             Files.copy(in, target);
         }

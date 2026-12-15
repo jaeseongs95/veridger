@@ -38,7 +38,7 @@
 
 <!-- Reusable filter form for the Rules tab -->
 <form th:fragment="ruleFilterForm(actionUrl, filter, levels, phases, roles, kinds, resetUrl)" method="get"
-      th:action="${actionUrl}" class="card">
+      th:action="${actionUrl}" class="filters list-filters rule-filters">
   <input type="hidden" name="tab" value="rules">
   <div class="filter-grid">
     <div class="filter-field">
@@ -74,10 +74,12 @@
       </select>
     </div>
   </div>
-  <div class="filter-actions">
-    <button type="submit" class="btn-sm" th:text="#{common.filter}">Filter</button>
-    <a th:if="${filter.hasAny()}" class="button secondary btn-sm" th:href="${resetUrl}"
-       th:text="#{common.resetFilters}">Reset filters</a>
+  <div class="filter-controls">
+    <div class="filter-actions">
+      <button type="submit" class="btn-sm" th:text="#{common.filter}">Filter</button>
+      <a th:if="${filter.hasAny()}" class="button secondary btn-sm" th:href="${resetUrl}"
+         th:text="#{common.resetFilters}">Reset filters</a>
+    </div>
   </div>
 </form>
 
@@ -174,17 +176,15 @@
       <caption class="sr-only" th:text="#{rules.draft.title}">Staged drafts</caption>
       <thead role="rowgroup">
         <tr role="row">
-          <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
-          <th scope="col" role="columnheader" class="col-p1" th:text="#{rules.draft.action}">Action</th>
           <th scope="col" role="columnheader" class="col-p1" th:text="#{col.title}">Title</th>
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{rules.draft.action}">Action</th>
           <th scope="col" role="columnheader" class="col-p2" th:text="#{rules.draft.origin}">Origin</th>
+          <th scope="col" role="columnheader" class="col-p2" th:text="#{col.id}">ID</th>
           <th scope="col" role="columnheader" class="col-p1" th:text="#{projects.actions}">Actions</th>
         </tr>
       </thead>
       <tbody role="rowgroup">
         <tr th:each="d : ${drafts}" role="row">
-          <td class="code cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><span th:text="${d.ruleId()}">RULE-1</span></td>
-          <td class="col-p1" role="cell"><span class="cell-label" th:text="#{rules.draft.action}">Action</span><span class="badge" th:text="#{${'rules.action.' + d.action().name()}}">ADD</span></td>
           <td class="cell-title col-p1" role="cell">
             <span class="cell-label" th:text="#{col.title}">Title</span>
             <div>
@@ -192,6 +192,7 @@
               <p class="prewrap" th:text="${d.body()}">Rule body</p>
             </div>
           </td>
+          <td class="col-p1" role="cell"><span class="cell-label" th:text="#{rules.draft.action}">Action</span><span class="badge" th:text="#{${'rules.action.' + d.action().name()}}">ADD</span></td>
           <td class="cell-owner col-p2" role="cell">
             <span class="cell-label" th:text="#{rules.draft.origin}">Origin</span>
             <span th:if="${d.originAuthor() == null}" class="badge" th:text="#{rules.draft.originOwner}">Owner edit</span>
@@ -201,6 +202,7 @@
               <code th:if="${d.originProposalId() != null}" th:text="${d.originProposalId()}">P-1</code>
             </span>
           </td>
+          <td class="code cell-id col-p2" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><span th:text="${d.ruleId()}">RULE-1</span></td>
           <td class="cell-actions col-p1" role="cell">
             <span class="cell-label" th:text="#{projects.actions}">Actions</span>
             <form method="post" th:action="${deleteAction}">
@@ -249,19 +251,19 @@
       <thead role="rowgroup">
         <tr role="row">
           <th scope="col" role="columnheader" class="col-p1" th:text="#{common.project}">Project</th>
-          <th scope="col" role="columnheader" class="col-p1" th:text="#{rules.publish.byteUsage}">Canonical bytes</th>
           <th scope="col" role="columnheader" class="col-p1" th:text="#{common.status}">Status</th>
+          <th scope="col" role="columnheader" class="col-p2" th:text="#{rules.publish.byteUsage}">Canonical bytes</th>
         </tr>
       </thead>
       <tbody role="rowgroup">
         <tr th:each="ap : ${preview.affectedProjects()}" role="row">
-          <td class="code cell-id col-p1" role="cell"><span class="cell-label" th:text="#{common.project}">Project</span><span th:text="${ap.projectId()}">p1</span></td>
-          <td class="num col-p1" role="cell"><span class="cell-label" th:text="#{rules.publish.byteUsage}">Canonical bytes</span><span th:text="${ap.canonicalBytes()} + ' / ' + ${preview.maxCanonicalBytes()}">0 / 65536</span></td>
+          <td class="col-p1" role="cell" th:title="${ap.projectId()}"><span class="cell-label" th:text="#{common.project}">Project</span><span th:text="${projectNames != null ? projectNames.getOrDefault(ap.projectId(), ap.projectId()) : ap.projectId()}">p1</span></td>
           <td class="col-p1" role="cell">
             <span class="cell-label" th:text="#{common.status}">Status</span>
             <span th:class="${ap.exceeded()} ? 'badge badge-FAIL' : 'badge badge-PASS'"
                   th:text="${ap.exceeded()} ? #{rules.limit.exceeded} : #{rules.limit.ok}">OK</span>
           </td>
+          <td class="num col-p2" role="cell"><span class="cell-label" th:text="#{rules.publish.byteUsage}">Canonical bytes</span><span th:text="${ap.canonicalBytes()} + ' / ' + ${preview.maxCanonicalBytes()}">0 / 65536</span></td>
         </tr>
       </tbody>
     </table>
@@ -340,17 +342,18 @@
         <thead role="rowgroup">
           <tr role="row">
             <th scope="col" role="columnheader" class="col-p1" th:text="#{rules.revisions.rev}">Rev</th>
-            <th scope="col" role="columnheader" class="col-p1" th:text="#{rules.revisions.publisher}">Published by</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{history.reason}">Reason</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{rules.revisions.publisher}">Published by</th>
             <th scope="col" role="columnheader" class="col-p2" th:text="#{col.at}">At</th>
             <th scope="col" role="columnheader" class="col-p3" th:text="#{rules.revisions.sha}">SHA-256</th>
-            <th scope="col" role="columnheader" class="col-p2" th:text="#{history.reason}">Reason</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{projects.actions}">Actions</th>
           </tr>
         </thead>
         <tbody role="rowgroup">
           <tr th:each="rev : ${revisions}" role="row">
             <td class="num col-p1" role="cell"><span class="cell-label" th:text="#{rules.revisions.rev}">Rev</span><span th:text="${rev.revNo()}">1</span></td>
-            <td class="cell-owner col-p1" role="cell">
+            <td class="cell-reason col-p1" role="cell"><span class="cell-label" th:text="#{history.reason}">Reason</span><span th:text="${rev.reason()}">reason</span></td>
+            <td class="cell-owner col-p2" role="cell">
               <span class="cell-label" th:text="#{rules.revisions.publisher}">Published by</span>
               <span>
                 <span th:text="${@sessionNames.label(rev.publishedBy(), rev.publishedAt())}">owner</span>
@@ -359,8 +362,7 @@
             </td>
             <td class="cell-time col-p2" role="cell"><span class="cell-label" th:text="#{col.at}">At</span><time th:replace="~{fragments :: time(${rev.publishedAt()})}">t</time></td>
             <td class="code cell-id col-p3" role="cell"><span class="cell-label" th:text="#{rules.revisions.sha}">SHA-256</span><span th:text="${#strings.abbreviate(rev.sha256(), 18)}">sha</span></td>
-            <td class="cell-reason col-p2" role="cell"><span class="cell-label" th:text="#{history.reason}">Reason</span><span th:text="${rev.reason()}">reason</span></td>
-            <td class="col-p1" role="cell">
+            <td class="cell-actions col-p1" role="cell">
               <span class="cell-label" th:text="#{projects.actions}">Actions</span>
               <details class="disclosure">
                 <summary class="button secondary btn-sm" th:text="#{rules.revisions.revertAction}">Revert drafts to this rev</summary>
@@ -512,20 +514,20 @@
       <caption class="sr-only" th:text="#{rules.proposals.decidedTitle}">Decided proposals</caption>
       <thead role="rowgroup">
         <tr role="row">
-          <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
           <th scope="col" role="columnheader" class="col-p1" th:text="#{common.status}">Status</th>
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{history.reason}">Decision reason</th>
           <th scope="col" role="columnheader" class="col-p2" th:text="#{rules.proposal.proposer}">Proposed by</th>
           <th scope="col" role="columnheader" class="col-p3" th:text="#{rules.proposal.decider}">Decided by</th>
-          <th scope="col" role="columnheader" class="col-p1" th:text="#{history.reason}">Decision reason</th>
+          <th scope="col" role="columnheader" class="col-p2" th:text="#{col.id}">ID</th>
         </tr>
       </thead>
       <tbody role="rowgroup">
         <tr th:each="p : ${decidedProposals}" role="row">
-          <td class="code cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><span th:text="${p.proposalId()}">P-1</span></td>
           <td class="col-p1" role="cell"><span class="cell-label" th:text="#{common.status}">Status</span><span class="badge" th:text="#{${'rules.proposal.state.' + p.state().name()}}">ACCEPTED</span></td>
+          <td class="cell-reason col-p1" role="cell"><span class="cell-label" th:text="#{history.reason}">Decision reason</span><span class="prewrap" th:text="${p.decisionReason()}">reason</span></td>
           <td class="cell-owner col-p2" role="cell"><span class="cell-label" th:text="#{rules.proposal.proposer}">Proposed by</span><span th:text="${@sessionNames.label(p.proposedBy(), p.proposedAt())}">agent</span></td>
           <td class="cell-owner col-p3" role="cell"><span class="cell-label" th:text="#{rules.proposal.decider}">Decided by</span><span th:text="${p.decidedBy() != null ? @sessionNames.label(p.decidedBy(), p.decidedAt()) : '—'}">owner</span></td>
-          <td class="cell-reason col-p1" role="cell"><span class="cell-label" th:text="#{history.reason}">Decision reason</span><span class="prewrap" th:text="${p.decisionReason()}">reason</span></td>
+          <td class="code cell-id col-p2" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><span th:text="${p.proposalId()}">P-1</span></td>
         </tr>
       </tbody>
     </table>

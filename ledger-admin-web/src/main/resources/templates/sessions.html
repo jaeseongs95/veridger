@@ -73,29 +73,29 @@
         <caption class="sr-only" th:text="#{sessions.active.title}">Active sessions</caption>
         <thead role="rowgroup">
           <tr role="row">
-            <th scope="col" role="columnheader" class="col-p1" th:text="#{sessions.active.id}">Session</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{sessions.active.client}">Client</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{sessions.active.method}">Sign-in method</th>
-            <th scope="col" role="columnheader" class="col-p2" th:text="#{sessions.active.client}">Client</th>
-            <th scope="col" role="columnheader" class="col-p3" th:text="#{sessions.active.created}">Signed in</th>
             <th scope="col" role="columnheader" class="col-p2" th:text="#{sessions.active.lastSeen}">Last seen</th>
-            <th scope="col" role="columnheader" class="col-p3" th:text="#{sessions.active.expires}">Expires at</th>
-            <th scope="col" role="columnheader" class="col-p1" th:text="#{common.actions}">Actions</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{sessions.active.expires}">Expires at</th>
+            <th scope="col" role="columnheader" class="col-p3" th:text="#{sessions.active.created}">Signed in</th>
+            <th scope="col" role="columnheader" class="col-p3" th:text="#{sessions.active.id}">Session</th>
+            <th scope="col" role="columnheader" class="col-actions col-p1" th:text="#{common.actions}">Actions</th>
           </tr>
         </thead>
         <tbody role="rowgroup">
           <tr th:each="s : ${activeSessions}" role="row">
-            <td class="cell-nowrap col-p1" role="cell">
-              <span class="cell-label" th:text="#{sessions.active.id}">Session</span>
+            <td class="col-p1" role="cell">
+              <span class="cell-label" th:text="#{sessions.active.client}">Client</span>
               <span>
-                <code th:text="${s.shortId()}">00000000</code>
+                <span th:text="${s.clientFamily()}">Chrome / Windows</span>
                 <span th:if="${s.current()}" class="badge badge-ACTIVE" th:text="#{sessions.active.currentBadge}">Current</span>
               </span>
             </td>
             <td class="col-p1" role="cell"><span class="cell-label" th:text="#{sessions.active.method}">Sign-in method</span><span th:text="#{${'sessions.method.' + s.signInMethod()}}">Passkey</span></td>
-            <td class="col-p2" role="cell"><span class="cell-label" th:text="#{sessions.active.client}">Client</span><span th:text="${s.clientFamily()}">Chrome / Windows</span></td>
-            <td class="num col-p3" role="cell"><span class="cell-label" th:text="#{sessions.active.created}">Signed in</span><th:block th:replace="~{fragments :: time(${s.createdAt()})}"></th:block></td>
             <td class="num col-p2" role="cell"><span class="cell-label" th:text="#{sessions.active.lastSeen}">Last seen</span><th:block th:replace="~{fragments :: time(${s.lastSeenAt()})}"></th:block></td>
-            <td class="num col-p3" role="cell"><span class="cell-label" th:text="#{sessions.active.expires}">Expires at</span><th:block th:replace="~{fragments :: time(${s.effectiveExpiresAt()})}"></th:block></td>
+            <td class="num col-p2" role="cell"><span class="cell-label" th:text="#{sessions.active.expires}">Expires at</span><th:block th:replace="~{fragments :: time(${s.effectiveExpiresAt()})}"></th:block></td>
+            <td class="num col-p3" role="cell"><span class="cell-label" th:text="#{sessions.active.created}">Signed in</span><th:block th:replace="~{fragments :: time(${s.createdAt()})}"></th:block></td>
+            <td class="cell-id col-p3" role="cell"><span class="cell-label" th:text="#{sessions.active.id}">Session</span><code th:text="${s.shortId()}">00000000</code></td>
             <td class="cell-actions col-p1" role="cell">
               <span class="cell-label" th:text="#{common.actions}">Actions</span>
               <form method="post" th:action="@{/sessions/revoke}" class="form-inline">

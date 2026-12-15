@@ -105,27 +105,27 @@
             <caption class="sr-only" th:text="#{tests.plans.diffs}">Differences</caption>
             <thead role="rowgroup">
               <tr role="row">
-                <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
                 <th scope="col" role="columnheader" class="col-p1" th:text="#{tests.cases.key}">Case key</th>
                 <th scope="col" role="columnheader" class="col-p1" th:text="#{tests.plans.changeKind}">Change</th>
+                <th scope="col" role="columnheader" class="col-p2" th:text="#{col.id}">ID</th>
               </tr>
             </thead>
             <tbody role="rowgroup">
               <tr th:each="d : ${diffsPage.items()}" role="row">
-                <td class="cell-id col-p1" role="cell">
-                  <span class="cell-label" th:text="#{col.id}">ID</span>
-                  <a class="code" th:href="@{/tests/{id}(id=${d.caseId()})}" th:text="${d.caseId()}">PRJ-TC-000001</a>
-                </td>
-                <td class="col-p1" role="cell">
+                <td class="cell-title col-p1" role="cell">
                   <span class="cell-label" th:text="#{tests.cases.key}">Case key</span>
                   <span>
-                    <code th:text="${d.key()}">key</code>
+                    <a th:href="@{/tests/{id}(id=${d.caseId()})}"><code th:text="${d.key()}">key</code></a>
                     <div th:if="${d.displayName() != null}" class="hint" th:text="${d.displayName()}">Display name</div>
                   </span>
                 </td>
                 <td class="cell-nowrap col-p1" role="cell">
                   <span class="cell-label" th:text="#{tests.plans.changeKind}">Change</span>
                   <span th:class="${@testPages.badgeClass(d.change())}" th:text="${@labels.testPlanChange(d.change())}">ADDED</span>
+                </td>
+                <td class="cell-id col-p2" role="cell">
+                  <span class="cell-label" th:text="#{col.id}">ID</span>
+                  <a class="code" th:href="@{/tests/{id}(id=${d.caseId()})}" th:text="${d.caseId()}">PRJ-TC-000001</a>
                 </td>
               </tr>
             </tbody>

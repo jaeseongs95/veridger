@@ -104,7 +104,7 @@ class AdminCssArchitectureTest {
     }
 
     @Test
-    @DisplayName("sidebar organizes existing routes into five groups including /codes and bottom nav exposes five compact tabs")
+    @DisplayName("sidebar organizes existing routes into five groups without /codes (direct /codes URL stays active) and bottom nav exposes five compact tabs")
     void navigationGroupsAndBottomTabsPreserveRoutes() throws IOException {
         String fragments = read(TEMPLATES_DIR.resolve("fragments.html"));
         for (String groupKey : List.of("nav.group.work", "nav.group.quality", "nav.group.records",
@@ -113,10 +113,11 @@ class AdminCssArchitectureTest {
         }
         for (String route : List.of("@{/}", "@{/issues}", "@{/specs}", "@{/tasks}", "@{/milestones}",
                 "@{/criteria}", "@{/verifications}", "@{/deliverables}", "@{/adrs}", "@{/history}",
-                "@{/projects}", "@{/codes}", "@{/grants}", "@{/oauth}",
+                "@{/projects}", "@{/rule-sets}", "@{/grants}", "@{/oauth}",
                 "@{/attachments}", "@{/driver}", "@{/passkeys}", "@{/sessions}", "@{/updates}")) {
             assertThat(fragments).as("sidebar route " + route).contains(route);
         }
+        assertThat(fragments).as("/codes removed from sidebar navigation").doesNotContain("@{/codes}");
         int bottomNavStart = fragments.indexOf("id=\"bottom-nav\"");
         assertThat(bottomNavStart).as("compact bottom-nav").isGreaterThan(0);
         int bottomNavEnd = fragments.indexOf("</nav>", bottomNavStart);
@@ -297,7 +298,8 @@ class AdminCssArchitectureTest {
 
         Set<String> unused = new TreeSet<>();
         for (String cls : defined) {
-            if (!used.contains(cls) && !cls.startsWith("badge-") && !cls.startsWith("status-")) {
+            if (!used.contains(cls) && !cls.startsWith("badge-") && !cls.startsWith("status-")
+                    && !"tabulator".equals(cls) && !cls.startsWith("tabulator-")) {
                 unused.add(cls);
             }
         }

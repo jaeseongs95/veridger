@@ -282,8 +282,22 @@ class DocsTest {
     @MethodSource("legacyTermCases")
     @DisplayName("DOC-007 legacy tooling and PostgreSQL server administration appear only in the 1.x layout note")
     void legacyTermsAppearOnlyInLinesThatSayTheyAreOneX(Language language, Term term) {
-        List<String> offending = language.guide().lines().stream().filter(line -> term.pattern().matcher(line).find())
-                .filter(line -> !line.contains(LEGACY_MARKER)).toList();
+        List<String> offending = new ArrayList<>();
+        for (String file : language.guideFiles()) {
+            boolean isTestAdapters = file.startsWith("docs/test-adapters");
+            for (String line : Markdown.of(Repository.read(file)).lines()) {
+                if (!term.pattern().matcher(line).find() || line.contains(LEGACY_MARKER)) {
+                    continue;
+                }
+                if (isTestAdapters && "Node".equals(term.label())
+                        && (line.contains("node:test") || line.contains("veridger-node-reporter")
+                                || line.contains("node --test") || line.contains("node-manifest")
+                                || line.contains("node-results") || line.contains("node_modules"))) {
+                    continue;
+                }
+                offending.add(file + ": " + line);
+            }
+        }
 
         assertThat(offending).isEmpty();
     }

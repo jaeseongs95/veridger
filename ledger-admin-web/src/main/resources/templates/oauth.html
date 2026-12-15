@@ -244,11 +244,11 @@
         <thead role="rowgroup">
           <tr role="row">
             <th scope="col" role="columnheader" class="col-name col-p1" th:text="#{oauth.clients.name}">Name</th>
-            <th scope="col" role="columnheader" class="col-id col-p1" th:text="#{oauth.clients.id}">Client ID</th>
+            <th scope="col" role="columnheader" class="col-status col-p1" th:text="#{oauth.clients.status}">Status</th>
             <th scope="col" role="columnheader" class="col-kind col-p2" th:text="#{oauth.clients.kind}">Registration</th>
+            <th scope="col" role="columnheader" class="col-id col-p2" th:text="#{oauth.clients.id}">Client ID</th>
             <th scope="col" role="columnheader" class="col-redirects col-p3" th:text="#{oauth.clients.redirects}">Redirect URIs</th>
             <th scope="col" role="columnheader" class="col-time col-p3" th:text="#{oauth.clients.created}">Registered</th>
-            <th scope="col" role="columnheader" class="col-status col-p1" th:text="#{oauth.clients.status}">Status</th>
             <th scope="col" role="columnheader" class="col-actions col-p1"><span class="sr-only" th:text="#{common.actions}">Actions</span></th>
           </tr>
         </thead>
@@ -256,17 +256,22 @@
           <tr th:each="c : ${clients}" role="row" th:with="liveConnections=${liveFamiliesByClient.getOrDefault(c.clientId(), 0L)}">
             <th scope="row" role="rowheader" class="col-p1"><span class="cell-label" th:text="#{oauth.clients.name}">Name</span><span th:text="${c.clientName()}">Client</span></th>
             <td class="col-p1" role="cell">
-              <span class="cell-label" th:text="#{oauth.clients.id}">Client ID</span>
-              <span class="oauth-id-row">
-                <span class="oauth-id" th:title="${c.clientId()}"><code th:text="${c.clientId()}">oc_1</code></span>
-                <button type="button" class="secondary btn-sm" th:attr="data-copy=${c.clientId()},aria-label=#{oauth.clients.copyId(${c.clientId()})}" th:text="#{common.copy}">Copy</button>
-              </span>
+              <span class="cell-label" th:text="#{oauth.clients.status}">Status</span>
+              <span th:if="${c.isLive()}" class="badge badge-ACTIVE" th:text="#{oauth.status.live}">Active</span>
+              <span th:unless="${c.isLive()}" class="badge" th:text="#{oauth.status.revoked}">Revoked</span>
             </td>
             <td class="col-p2" role="cell">
               <span class="cell-label" th:text="#{oauth.clients.kind}">Registration</span>
               <span>
                 <span class="badge" th:text="#{${'oauth.regKind.' + c.registrationKind().name()}}">DCR</span>
                 <span class="oauth-auth-method" th:text="#{${'oauth.authMethod.' + c.authMethod().wireValue()}}">Public (PKCE)</span>
+              </span>
+            </td>
+            <td class="col-p2" role="cell">
+              <span class="cell-label" th:text="#{oauth.clients.id}">Client ID</span>
+              <span class="oauth-id-row">
+                <span class="oauth-id" th:title="${c.clientId()}"><code th:text="${c.clientId()}">oc_1</code></span>
+                <button type="button" class="secondary btn-sm" th:attr="data-copy=${c.clientId()},aria-label=#{oauth.clients.copyId(${c.clientId()})}" th:text="#{common.copy}">Copy</button>
               </span>
             </td>
             <td class="oauth-redirects col-p3" role="cell">
@@ -276,11 +281,6 @@
               </ul>
             </td>
             <td class="num col-p3" role="cell"><span class="cell-label" th:text="#{oauth.clients.created}">Registered</span><th:block th:replace="~{fragments :: time(${c.createdAt()})}"></th:block></td>
-            <td class="col-p1" role="cell">
-              <span class="cell-label" th:text="#{oauth.clients.status}">Status</span>
-              <span th:if="${c.isLive()}" class="badge badge-ACTIVE" th:text="#{oauth.status.live}">Active</span>
-              <span th:unless="${c.isLive()}" class="badge" th:text="#{oauth.status.revoked}">Revoked</span>
-            </td>
             <td class="cell-actions col-p1" role="cell">
               <span class="cell-label" th:text="#{common.actions}">Actions</span>
               <div class="action-btn-group">
@@ -327,31 +327,34 @@
         <caption class="sr-only" th:text="#{oauth.families.title}">Connections</caption>
         <thead role="rowgroup">
           <tr role="row">
-            <th scope="col" role="columnheader" class="col-id col-p1" th:text="#{oauth.families.id}">Family ID</th>
             <th scope="col" role="columnheader" class="col-author col-p1" th:text="#{oauth.families.author}">Author session</th>
-            <th scope="col" role="columnheader" class="col-client col-p2" th:text="#{oauth.families.client}">Client</th>
-            <th scope="col" role="columnheader" class="col-scopes col-p3" th:text="#{oauth.families.scopes}">Scopes</th>
-            <th scope="col" role="columnheader" class="col-time col-p3" th:text="#{oauth.families.refreshed}">Last token issue</th>
-            <th scope="col" role="columnheader" class="col-time col-p2" th:text="#{oauth.families.expires}">Expires at</th>
             <th scope="col" role="columnheader" class="col-status col-p1" th:text="#{oauth.families.status}">Status</th>
+            <th scope="col" role="columnheader" class="col-client col-p2" th:text="#{oauth.families.client}">Client</th>
+            <th scope="col" role="columnheader" class="col-scopes col-p2" th:text="#{oauth.families.scopes}">Scopes</th>
+            <th scope="col" role="columnheader" class="col-time col-p2" th:text="#{oauth.families.expires}">Expires at</th>
+            <th scope="col" role="columnheader" class="col-time col-p3" th:text="#{oauth.families.refreshed}">Last token issue</th>
+            <th scope="col" role="columnheader" class="col-id col-p3" th:text="#{oauth.families.id}">Family ID</th>
             <th scope="col" role="columnheader" class="col-actions col-p1"><span class="sr-only" th:text="#{common.actions}">Actions</span></th>
           </tr>
         </thead>
         <tbody role="rowgroup">
           <tr th:each="f : ${families}" role="row" th:with="live=${familyLive.get(f.familyId())},sessionLabel=${@sessionNames.label(f.authorId().value(), f.createdAt())},clientName=${clientNames.getOrDefault(f.clientId(), f.clientId())}">
-            <td class="col-p1" role="cell">
-              <span class="cell-label" th:text="#{oauth.families.id}">Family ID</span>
+            <td class="oauth-author col-p1" role="cell">
+              <span class="cell-label" th:text="#{oauth.families.author}">Author session</span>
               <span class="oauth-id-row">
                 <input th:if="${live}" type="checkbox" name="familyIds" th:value="${f.familyId()}"
                        form="oauth-revoke-selected-form"
                        th:attr="aria-label=#{oauth.families.selectRow(${f.familyId()})}">
-                <span class="oauth-id" th:title="${f.familyId()}"><code th:text="${f.familyId()}">fam-1</code></span>
-                <button type="button" class="secondary btn-sm" th:attr="data-copy=${f.familyId()},aria-label=#{oauth.families.copyId(${f.familyId()})}" th:text="#{common.copy}">Copy</button>
+                <a th:href="@{/grants(q=${f.authorId().value()},session=${f.authorId().value()})}"><code th:text="${sessionLabel}">oauth:123</code></a>
               </span>
             </td>
-            <td class="oauth-author col-p1" role="cell">
-              <span class="cell-label" th:text="#{oauth.families.author}">Author session</span>
-              <a th:href="@{/grants(q=${f.authorId().value()},session=${f.authorId().value()})}"><code th:text="${sessionLabel}">oauth:123</code></a>
+            <td class="col-p1" role="cell">
+              <span class="cell-label" th:text="#{oauth.families.status}">Status</span>
+              <span th:if="${live}" class="badge badge-ACTIVE" th:text="#{oauth.status.live}">Active</span>
+              <span th:if="${!live and f.revocationReason() != null}" class="badge"
+                    th:text="#{${'oauth.reason.' + f.revocationReason().name()}}">Revoked</span>
+              <span th:if="${!live and f.revocationReason() == null}" class="badge"
+                    th:text="#{oauth.status.expired}">Expired</span>
             </td>
             <td class="col-p2" role="cell">
               <span class="cell-label" th:text="#{oauth.families.client}">Client</span>
@@ -360,16 +363,20 @@
                 <span class="oauth-id" th:title="${f.clientId()}"><code th:text="${f.clientId()}">oc_1</code></span>
               </span>
             </td>
-            <td class="oauth-scopes col-p3" role="cell"><span class="cell-label" th:text="#{oauth.families.scopes}">Scopes</span><span><code th:each="scope : ${#strings.arraySplit(f.grantedScopes(), ' ')}" th:text="${scope}">mcp:tools</code></span></td>
-            <td class="num col-p3" role="cell"><span class="cell-label" th:text="#{oauth.families.refreshed}">Last token issue</span><th:block th:replace="~{fragments :: time(${f.refreshedAt()})}"></th:block></td>
+            <td class="oauth-scopes col-p2" role="cell">
+              <span class="cell-label" th:text="#{oauth.families.scopes}">Scopes</span>
+              <span class="pill-list">
+                <span th:each="scope : ${#strings.arraySplit(f.grantedScopes(), ' ')}" class="badge" th:title="${scope}" th:text="${@labels.oauthScope(scope)}">MCP tools access</span>
+              </span>
+            </td>
             <td class="num col-p2" role="cell"><span class="cell-label" th:text="#{oauth.families.expires}">Expires at</span><th:block th:replace="~{fragments :: time(${f.expiresAt()})}"></th:block></td>
-            <td class="col-p1" role="cell">
-              <span class="cell-label" th:text="#{oauth.families.status}">Status</span>
-              <span th:if="${live}" class="badge badge-ACTIVE" th:text="#{oauth.status.live}">Active</span>
-              <span th:if="${!live and f.revocationReason() != null}" class="badge"
-                    th:text="#{${'oauth.reason.' + f.revocationReason().name()}}">Revoked</span>
-              <span th:if="${!live and f.revocationReason() == null}" class="badge"
-                    th:text="#{oauth.status.expired}">Expired</span>
+            <td class="num col-p3" role="cell"><span class="cell-label" th:text="#{oauth.families.refreshed}">Last token issue</span><th:block th:replace="~{fragments :: time(${f.refreshedAt()})}"></th:block></td>
+            <td class="col-p3" role="cell">
+              <span class="cell-label" th:text="#{oauth.families.id}">Family ID</span>
+              <span class="oauth-id-row">
+                <span class="oauth-id" th:title="${f.familyId()}"><code th:text="${f.familyId()}">fam-1</code></span>
+                <button type="button" class="secondary btn-sm" th:attr="data-copy=${f.familyId()},aria-label=#{oauth.families.copyId(${f.familyId()})}" th:text="#{common.copy}">Copy</button>
+              </span>
             </td>
             <td class="cell-actions col-p1" role="cell">
               <span class="cell-label" th:text="#{common.actions}">Actions</span>
@@ -453,30 +460,30 @@
           <caption class="sr-only" th:text="#{oauth.keys.requestsTitle}">Rotation requests</caption>
           <thead role="rowgroup">
             <tr role="row">
-              <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
               <th scope="col" role="columnheader" class="col-p1" th:text="#{oauth.keys.requestStatus}">Status</th>
+              <th scope="col" role="columnheader" class="col-p1" th:text="#{oauth.keys.requestedAt}">Requested at</th>
               <th scope="col" role="columnheader" class="col-p2" th:text="#{oauth.keys.requestedBy}">Requested by</th>
-              <th scope="col" role="columnheader" class="col-p2" th:text="#{oauth.keys.requestedAt}">Requested at</th>
+              <th scope="col" role="columnheader" class="col-p2" th:text="#{oauth.keys.rotateNote}">Note</th>
               <th scope="col" role="columnheader" class="col-p3" th:text="#{oauth.keys.newKeyId}">New key</th>
-              <th scope="col" role="columnheader" class="col-p3" th:text="#{oauth.keys.rotateNote}">Note</th>
+              <th scope="col" role="columnheader" class="col-p3" th:text="#{col.id}">ID</th>
             </tr>
           </thead>
           <tbody role="rowgroup">
             <tr th:each="r : ${recentKeyRequests}" role="row">
-              <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><code th:text="${r.id()}">rot-1</code></td>
               <td class="col-p1" role="cell">
                 <span class="cell-label" th:text="#{oauth.keys.requestStatus}">Status</span>
                 <span th:if="${r.isPending()}" class="badge badge-ACTIVE" th:text="#{oauth.keys.requestPending}">Pending MCP restart</span>
                 <span th:unless="${r.isPending()}" class="badge" th:text="#{oauth.keys.requestFulfilled}">Fulfilled</span>
               </td>
+              <td class="num cell-time col-p1" role="cell"><span class="cell-label" th:text="#{oauth.keys.requestedAt}">Requested at</span><th:block th:replace="~{fragments :: time(${r.requestedAt()})}"></th:block></td>
               <td class="cell-owner col-p2" role="cell"><span class="cell-label" th:text="#{oauth.keys.requestedBy}">Requested by</span><code th:text="${r.requestedBy()}">token:owner</code></td>
-              <td class="num cell-time col-p2" role="cell"><span class="cell-label" th:text="#{oauth.keys.requestedAt}">Requested at</span><th:block th:replace="~{fragments :: time(${r.requestedAt()})}"></th:block></td>
+              <td class="cell-reason col-p2" role="cell"><span class="cell-label" th:text="#{oauth.keys.rotateNote}">Note</span><span th:text="${r.note() != null ? r.note() : '—'}">—</span></td>
               <td class="cell-id col-p3" role="cell">
                 <span class="cell-label" th:text="#{oauth.keys.newKeyId}">New key</span>
                 <code th:if="${r.newKeyId() != null}" th:text="${r.newKeyId()}">k2</code>
                 <span th:if="${r.newKeyId() == null}" class="muted" th:text="#{common.noneValue}">—</span>
               </td>
-              <td class="cell-reason col-p3" role="cell"><span class="cell-label" th:text="#{oauth.keys.rotateNote}">Note</span><span th:text="${r.note() != null ? r.note() : '—'}">—</span></td>
+              <td class="cell-id col-p3" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><code th:text="${r.id()}">rot-1</code></td>
             </tr>
           </tbody>
         </table>
@@ -611,24 +618,29 @@
         <caption class="sr-only" th:text="#{ci.tokens.title}">Upload tokens</caption>
         <thead role="rowgroup">
           <tr role="row">
-            <th scope="col" role="columnheader" class="col-p1" th:text="#{col.project}">Project</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{ci.tokens.label}">Label</th>
-            <th scope="col" role="columnheader" class="col-p2" th:text="#{ci.tokens.prefix}">Prefix</th>
-            <th scope="col" role="columnheader" class="col-p3" th:text="#{ci.tokens.milestone}">Milestone</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{oauth.clients.status}">Status</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{col.project}">Project</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{ci.tokens.col.milestone}">Milestone</th>
             <th scope="col" role="columnheader" class="col-p2" th:text="#{ci.tokens.expires}">Expires</th>
             <th scope="col" role="columnheader" class="col-p3" th:text="#{ci.tokens.lastUsed}">Last used</th>
-            <th scope="col" role="columnheader" class="col-p1" th:text="#{oauth.clients.status}">Status</th>
+            <th scope="col" role="columnheader" class="col-p3" th:text="#{ci.tokens.prefix}">Prefix</th>
             <th scope="col" role="columnheader" class="col-p1"><span class="sr-only" th:text="#{common.actions}">Actions</span></th>
           </tr>
         </thead>
         <tbody role="rowgroup">
           <tr th:each="t : ${ciTokens}" role="row">
-            <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.project}">Project</span><a th:href="@{/projects/{id}/ci(id=${t.projectId()})}"><code th:text="${t.projectId()}">p1</code></a></td>
             <td class="cell-title col-p1" role="cell"><span class="cell-label" th:text="#{ci.tokens.label}">Label</span><span th:text="${t.label()}">Release upload</span></td>
-            <td class="cell-id col-p2" role="cell"><span class="cell-label" th:text="#{ci.tokens.prefix}">Prefix</span><code th:text="${t.tokenPrefix() + '…'}">vdu_12345678…</code></td>
-            <td class="cell-id col-p3" role="cell">
-              <span class="cell-label" th:text="#{ci.tokens.milestone}">Milestone</span>
-              <code th:if="${t.milestoneId() != null}" th:text="${t.milestoneId()}">ms-1</code>
+            <td class="col-p1" role="cell">
+              <span class="cell-label" th:text="#{oauth.clients.status}">Status</span>
+              <span th:if="${t.isLive(now)}" class="badge badge-ACTIVE" th:text="#{oauth.status.live}">Active</span>
+              <span th:if="${t.isRevoked()}" class="badge" th:text="#{oauth.status.revoked}">Revoked</span>
+              <span th:if="${!t.isRevoked() and !t.isLive(now)}" class="badge" th:text="#{oauth.status.expired}">Expired</span>
+            </td>
+            <td class="col-p1" role="cell"><span class="cell-label" th:text="#{col.project}">Project</span><a th:href="@{/projects/{id}/ci(id=${t.projectId()})}" th:title="${t.projectId()}" th:text="${projectNames != null ? projectNames.getOrDefault(t.projectId(), t.projectId()) : t.projectId()}">p1</a></td>
+            <td class="col-p2" role="cell">
+              <span class="cell-label" th:text="#{ci.tokens.col.milestone}">Milestone</span>
+              <span th:if="${t.milestoneId() != null}" th:title="${t.milestoneId()}" th:text="${milestoneNames != null ? milestoneNames.getOrDefault(t.milestoneId(), t.milestoneId()) : t.milestoneId()}">1.0.0</span>
               <span th:if="${t.milestoneId() == null}" class="muted" th:text="#{ci.tokens.allMilestones}">Project-wide</span>
             </td>
             <td class="num cell-time col-p2" role="cell"><span class="cell-label" th:text="#{ci.tokens.expires}">Expires</span><th:block th:replace="~{fragments :: time(${t.expiresAt()})}"></th:block></td>
@@ -637,12 +649,7 @@
               <th:block th:if="${t.lastUsedAt() != null}"><th:block th:replace="~{fragments :: time(${t.lastUsedAt()})}"></th:block></th:block>
               <span th:if="${t.lastUsedAt() == null}" class="muted" th:text="#{common.noneValue}">—</span>
             </td>
-            <td class="col-p1" role="cell">
-              <span class="cell-label" th:text="#{oauth.clients.status}">Status</span>
-              <span th:if="${t.isLive(now)}" class="badge badge-ACTIVE" th:text="#{oauth.status.live}">Active</span>
-              <span th:if="${t.isRevoked()}" class="badge" th:text="#{oauth.status.revoked}">Revoked</span>
-              <span th:if="${!t.isRevoked() and !t.isLive(now)}" class="badge" th:text="#{oauth.status.expired}">Expired</span>
-            </td>
+            <td class="cell-id col-p3" role="cell"><span class="cell-label" th:text="#{ci.tokens.prefix}">Prefix</span><code th:text="${t.tokenPrefix() + '…'}">vdu_12345678…</code></td>
             <td class="cell-actions col-p1" role="cell">
               <span class="cell-label" th:text="#{common.actions}">Actions</span>
               <form th:if="${t.isLive(now)}" method="post" th:action="@{/oauth/ci/tokens/revoke}">
@@ -665,33 +672,33 @@
         <caption class="sr-only" th:text="#{ci.oidc.title}">OIDC trust policies</caption>
         <thead role="rowgroup">
           <tr role="row">
-            <th scope="col" role="columnheader" class="col-p1" th:text="#{col.project}">Project</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{ci.oidc.label}">Label</th>
-            <th scope="col" role="columnheader" class="col-p2" th:text="#{ci.oidc.issuer}">Issuer</th>
-            <th scope="col" role="columnheader" class="col-p3" th:text="#{ci.oidc.subject}">Subject pattern</th>
-            <th scope="col" role="columnheader" class="col-p2" th:text="#{ci.oidc.permissions}">Permissions</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{oauth.clients.status}">Status</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{col.project}">Project</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{ci.oidc.permissions}">Permissions</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{ci.oidc.col.issuer}">Issuer</th>
+            <th scope="col" role="columnheader" class="col-p3" th:text="#{ci.oidc.col.subject}">Subject pattern</th>
             <th scope="col" role="columnheader" class="col-p1"><span class="sr-only" th:text="#{common.actions}">Actions</span></th>
           </tr>
         </thead>
         <tbody role="rowgroup">
           <tr th:each="p : ${ciTrustPolicies}" role="row">
-            <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.project}">Project</span><a th:href="@{/projects/{id}/ci(id=${p.projectId()})}"><code th:text="${p.projectId()}">p1</code></a></td>
             <td class="cell-title col-p1" role="cell"><span class="cell-label" th:text="#{ci.oidc.label}">Label</span><span th:text="${p.label()}">Main branch</span></td>
-            <td class="cell-id col-p2" role="cell"><span class="cell-label" th:text="#{ci.oidc.issuer}">Issuer</span><code th:text="${p.issuer()}">https://issuer.example</code></td>
-            <td class="cell-id col-p3" role="cell"><span class="cell-label" th:text="#{ci.oidc.subject}">Subject pattern</span><code th:text="${p.subjectPattern()}">org/repo:*</code></td>
-            <td class="col-p2" role="cell">
-              <span class="cell-label" th:text="#{ci.oidc.permissions}">Permissions</span>
-              <div class="pill-list">
-                <span class="badge">test_upload</span>
-                <span th:if="${p.allowsSync()}" class="badge badge-ACTIVE">test_sync</span>
-              </div>
-            </td>
             <td class="col-p1" role="cell">
               <span class="cell-label" th:text="#{oauth.clients.status}">Status</span>
               <span class="badge" th:classappend="${p.state().name() == 'ACTIVE'} ? ' badge-ACTIVE' : ''"
                     th:text="#{${'ci.oidc.state.' + p.state().name()}}">ACTIVE</span>
             </td>
+            <td class="col-p1" role="cell"><span class="cell-label" th:text="#{col.project}">Project</span><a th:href="@{/projects/{id}/ci(id=${p.projectId()})}" th:title="${p.projectId()}" th:text="${projectNames != null ? projectNames.getOrDefault(p.projectId(), p.projectId()) : p.projectId()}">p1</a></td>
+            <td class="col-p2" role="cell">
+              <span class="cell-label" th:text="#{ci.oidc.permissions}">Permissions</span>
+              <div class="pill-list">
+                <span class="badge" title="test_upload" th:text="${@labels.ciPermission('test_upload')}">Test result upload</span>
+                <span th:if="${p.allowsSync()}" class="badge badge-ACTIVE" title="test_sync" th:text="${@labels.ciPermission('test_sync')}">Test plan sync</span>
+              </div>
+            </td>
+            <td class="cell-id col-p2" role="cell"><span class="cell-label" th:text="#{ci.oidc.col.issuer}">Issuer</span><code th:text="${p.issuer()}">https://issuer.example</code></td>
+            <td class="cell-id col-p3" role="cell"><span class="cell-label" th:text="#{ci.oidc.col.subject}">Subject pattern</span><code th:text="${p.subjectPattern()}">org/repo:*</code></td>
             <td class="cell-actions col-p1" role="cell">
               <span class="cell-label" th:text="#{common.actions}">Actions</span>
               <div class="action-btn-group">
@@ -740,21 +747,21 @@
         <caption class="sr-only" th:text="#{oauth.audit.title}">OAuth and CI audit trail</caption>
         <thead role="rowgroup">
           <tr role="row">
-            <th scope="col" role="columnheader" class="col-p1" th:text="#{oauth.audit.at}">Time</th>
-            <th scope="col" role="columnheader" class="col-p2" th:text="#{oauth.audit.actor}">Actor</th>
-            <th scope="col" role="columnheader" class="col-p2" th:text="#{oauth.audit.method}">Method</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{oauth.audit.operation}">Operation</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{oauth.audit.subject}">Subject</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{oauth.audit.method}">Method</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{oauth.audit.actor}">Actor</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{oauth.audit.at}">Time</th>
             <th scope="col" role="columnheader" class="col-p3" th:text="#{oauth.audit.detail}">Detail</th>
           </tr>
         </thead>
         <tbody role="rowgroup">
           <tr th:each="e : ${auditEntries}" role="row">
-            <td class="num cell-time col-p1" role="cell"><span class="cell-label" th:text="#{oauth.audit.at}">Time</span><th:block th:replace="~{fragments :: time(${e.at()})}"></th:block></td>
+            <td class="col-p1" role="cell"><span class="cell-label" th:text="#{oauth.audit.operation}">Operation</span><span th:title="${e.operation().name()}" th:text="${@labels.ownerAction(e.operation())}">OAuth runtime settings updated</span></td>
+            <td class="col-p1" role="cell"><span class="cell-label" th:text="#{oauth.audit.subject}">Subject</span><span th:title="${e.subject()}" th:text="${@labels.auditSubject(e.subject(), projectNames)}">OAuth runtime settings</span></td>
+            <td class="col-p2" role="cell"><span class="cell-label" th:text="#{oauth.audit.method}">Method</span><span class="badge" th:title="${auditActorMethods.get(e.id())}" th:text="${@labels.signInMethod(auditActorMethods.get(e.id()))}">Owner token</span></td>
             <td class="cell-owner col-p2" role="cell"><span class="cell-label" th:text="#{oauth.audit.actor}">Actor</span><code th:text="${e.actor()}">token:owner</code></td>
-            <td class="col-p2" role="cell"><span class="cell-label" th:text="#{oauth.audit.method}">Method</span><span class="badge" th:text="${auditActorMethods.get(e.id())}">TOKEN</span></td>
-            <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{oauth.audit.operation}">Operation</span><code th:text="${e.operation().name()}">OAUTH_SETTING_SET</code></td>
-            <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{oauth.audit.subject}">Subject</span><code th:text="${e.subject()}">oauth_setting</code></td>
+            <td class="num cell-time col-p1" role="cell"><span class="cell-label" th:text="#{oauth.audit.at}">Time</span><th:block th:replace="~{fragments :: time(${e.at()})}"></th:block></td>
             <td class="cell-changes col-p3" role="cell"><span class="cell-label" th:text="#{oauth.audit.detail}">Detail</span><span th:text="${e.detail() != null ? e.detail() : '—'}">—</span></td>
           </tr>
         </tbody>

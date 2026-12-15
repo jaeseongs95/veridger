@@ -17,6 +17,7 @@
   </div>
 
   <th:block th:if="${choice.selected() != null}">
+    <nav th:replace="~{fragments :: projectQuickNav(${choice.selected()}, 'tasks')}"></nav>
     <form method="get" th:action="@{/tasks}" class="filters list-filters">
       <div class="filter-grid">
         <div class="filter-field">
@@ -26,7 +27,7 @@
                     th:text="${choice.selectedInactive()} ? |${choice.selectedLabel()} (#{projects.inactive})| : ${choice.selectedLabel()}"
                     selected>Project</option>
             <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
-                    th:text="${p.displayName()}"
+                    th:text="${p.defaultProject()} ? |${p.displayName()} (#{overview.defaultTag})| : ${p.displayName()}"
                     th:selected="${p.id() == choice.selected()}">p1</option>
           </select>
         </div>
@@ -71,24 +72,24 @@
         <caption class="sr-only" th:text="#{tasks.title}">Tasks</caption>
         <thead role="rowgroup">
           <tr role="row">
-            <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{col.title}">Title</th>
-            <th scope="col" role="columnheader" class="version-col col-p2" th:text="#{milestones.column}">Milestone</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{common.state}">State</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
+            <th scope="col" role="columnheader" class="version-col col-p2" th:text="#{milestones.column}">Milestone</th>
             <th scope="col" role="columnheader" class="col-p2" th:text="#{common.owner}">Owner</th>
-            <th th:replace="~{fragments :: dateHeader(#{col.created}, ${createdSort})}">Registered</th>
             <th th:replace="~{fragments :: dateHeader(#{col.updated}, ${updatedSort})}">Last modified</th>
+            <th th:replace="~{fragments :: dateHeader(#{col.created}, ${createdSort})}">Registered</th>
           </tr>
         </thead>
         <tbody role="rowgroup">
           <tr th:each="t : ${page.items()}" role="row">
-            <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><a th:href="@{/tasks/detail(id=${t.id()})}" th:text="${t.id()}">ID</a></td>
-            <td class="cell-title col-p1" role="cell"><span class="cell-label" th:text="#{col.title}">Title</span><span th:text="${t.title()}">Title</span></td>
-            <td th:replace="~{fragments :: milestoneCell(${t.milestones()}, '/tasks', ${choice.selected()})}"></td>
+            <td class="cell-title col-p1" role="cell"><span class="cell-label" th:text="#{col.title}">Title</span><a th:href="@{/tasks/detail(id=${t.id()})}" th:text="${t.title()}">Title</a></td>
             <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span th:class="'badge badge-' + ${t.state()}" th:text="${@labels.taskState(t.state())}">Active</span></td>
+            <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><a th:href="@{/tasks/detail(id=${t.id()})}" th:text="${t.id()}">ID</a></td>
+            <td th:replace="~{fragments :: milestoneCell(${t.milestones()}, '/tasks', ${choice.selected()})}"></td>
             <td class="cell-owner col-p2" role="cell"><span class="cell-label" th:text="#{common.owner}">Owner</span><span th:text="${t.ownerActorId() != null} ? ${@sessionNames.label(t.ownerActorId())} : #{common.noneValue}">owner</span></td>
-            <td th:replace="~{fragments :: dateCellLabeled(${t.createdAt()}, #{col.created})}">t</td>
             <td th:replace="~{fragments :: dateCellLabeled(${t.updatedAt()}, #{col.updated})}">t</td>
+            <td th:replace="~{fragments :: dateCellLabeled(${t.createdAt()}, #{col.created})}">t</td>
           </tr>
         </tbody>
       </table>

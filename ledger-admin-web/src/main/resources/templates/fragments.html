@@ -108,10 +108,6 @@
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
             <span th:text="#{nav.projects}">Projects</span>
           </a></li>
-          <li><a th:href="@{/codes}" th:attr="aria-current=${active == 'codes'} ? 'page'">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg>
-            <span th:text="#{nav.codes}">Codes</span>
-          </a></li>
           <li><a th:href="@{/rule-sets}" th:attr="aria-current=${active == 'rule-sets'} ? 'page'">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"></path><rect x="9" y="3" width="6" height="4" rx="1"></rect><path d="M9 12h6"></path><path d="M9 16h4"></path></svg>
             <span th:text="#{nav.rule-sets}">Rule sets</span>
@@ -158,7 +154,8 @@
        th:if="${@ui.console() and !#bools.isTrue(enrolling) and active != 'login' and active != 'oauth-entry' and active != 'oauth-flow' and active != 'public'}"></div>
 
   <header class="topbar">
-    <div class="topbar-left">
+    <div class="topbar-inner">
+      <div class="topbar-left">
       <button type="button" id="sidebar-open" class="secondary btn-sm menu-toggle"
               aria-controls="sidebar" aria-expanded="false"
               th:if="${@ui.console() and !#bools.isTrue(enrolling) and active != 'login' and active != 'oauth-entry' and active != 'oauth-flow' and active != 'public'}"
@@ -195,6 +192,7 @@
       <form th:if="${active != 'login' and active != 'oauth-entry' and active != 'public'}" method="post" th:action="@{/logout}" class="logout">
         <button type="submit" class="secondary btn-sm" th:text="#{nav.logout}">Sign out</button>
       </form>
+      </div>
     </div>
   </header>
 
@@ -217,6 +215,7 @@
                 data-filter-sheet-title=#{filter.sheetTitle},data-filter-remove-chip=#{filter.removeChip('{0}')},
                 data-filter-close=#{common.close},
                 data-dirty-message=#{modal.dirtyMessage},data-dirty-discard=#{modal.dirtyDiscard},data-dirty-keep=#{modal.dirtyKeep},
+                data-preset-applied=#{grants.presets.applied('{0}')},
                 data-preview-show-all=#{code.previewShowAll('{0}')},data-preview-collapse=#{code.previewCollapse}"></div>
   <p id="navigation-status" class="sr-only" role="status"
      th:if="${@ui.console() and !#bools.isTrue(enrolling) and active != 'login' and active != 'oauth-entry' and active != 'oauth-flow' and active != 'public'}"
@@ -275,14 +274,39 @@
      th:text="#{tests.disabled.enableLink}">Enable test cases in Projects</a>
 </nav>
 
+<nav th:fragment="projectQuickNav(projectId, activeTab)" th:if="${projectId != null}" class="vg-quick-actions"
+     th:attr="aria-label=#{nav.quickContext}">
+  <span class="vg-quick-actions-label" th:text="#{nav.quickContext}">Project shortcuts</span>
+  <a class="button secondary btn-sm" th:href="@{/(project=${projectId})}"
+     th:attr="aria-current=${activeTab == 'overview'} ? 'page'" th:text="#{nav.overview}">Overview</a>
+  <a class="button secondary btn-sm" th:href="@{/issues(project=${projectId})}"
+     th:attr="aria-current=${activeTab == 'issues'} ? 'page'" th:text="#{nav.issues}">Issues</a>
+  <a class="button secondary btn-sm" th:href="@{/specs(project=${projectId})}"
+     th:attr="aria-current=${activeTab == 'specs'} ? 'page'" th:text="#{nav.specs}">Specs</a>
+  <a class="button secondary btn-sm" th:href="@{/tasks(project=${projectId})}"
+     th:attr="aria-current=${activeTab == 'tasks'} ? 'page'" th:text="#{nav.tasks}">Tasks</a>
+  <a class="button secondary btn-sm" th:href="@{/milestones(project=${projectId})}"
+     th:attr="aria-current=${activeTab == 'milestones'} ? 'page'" th:text="#{nav.milestones}">Milestones</a>
+  <a class="button secondary btn-sm" th:href="@{/verifications(project=${projectId})}"
+     th:attr="aria-current=${activeTab == 'verifications'} ? 'page'" th:text="#{nav.verifications}">Verifications</a>
+  <a class="button secondary btn-sm" th:href="@{/criteria(project=${projectId})}"
+     th:attr="aria-current=${activeTab == 'criteria'} ? 'page'" th:text="#{nav.criteria}">Release gates</a>
+  <a class="button secondary btn-sm" th:href="@{/projects/{id}/rules(id=${projectId})}"
+     th:attr="aria-current=${activeTab == 'rules'} ? 'page'" th:text="#{nav.projectRules}">Work rules</a>
+  <a class="button secondary btn-sm" th:href="@{/projects/{id}/ci(id=${projectId})}"
+     th:attr="aria-current=${activeTab == 'ci'} ? 'page'" th:text="#{nav.projectCi}">CI credentials</a>
+</nav>
+
 <th:block th:fragment="footer">
   <footer class="site-footer" th:with="source=${@ui.sourceUrl()}">
     <span th:text="#{app.name}">Ledger admin</span>
     <a th:href="${source}" rel="noopener noreferrer" th:text="#{footer.source}">Source code</a>
   </footer>
+  <script th:src="@{/js/vendor/tabulator.min.js}" defer></script>
   <script th:src="@{/js/local-time.js}" defer></script>
   <script th:src="@{/js/passkey.js}" defer></script>
   <script th:src="@{/js/admin-shell.js}" defer></script>
+  <script th:src="@{/js/admin-grid.js}" defer></script>
   <script th:src="@{/js/admin-ui.js}" defer></script>
   <script th:src="@{/js/admin-navigation.js}" defer></script>
 </th:block>

@@ -502,12 +502,18 @@
     gap: var(--space-2);
   }
 
-  .version-summary > div,
+  .version-summary > div:not(.form-actions),
   .version-links a,
   .version-link-form .form-field {
     flex: 1 1 12rem;
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+
+  .version-summary > .form-actions {
+    flex: 0 0 auto;
+    justify-content: flex-end;
+    margin-top: 0;
   }
 
   .version-list details {
@@ -639,9 +645,26 @@
     align-items: center;
   }
 
+  .record-page {
+    container-type: inline-size;
+  }
+
   .history-table .cell-changes button {
     white-space: normal;
     text-align: start;
+    font-size: var(--text-xs);
+    padding: 3px var(--space-2);
+    line-height: 1.25;
+  }
+
+  @container (min-width: 68rem) {
+    .history-table .cell-changes button {
+      white-space: nowrap;
+    }
+  }
+
+  .history-table .version-tag {
+    white-space: nowrap;
   }
 
   .history-table .cell-reason a {
@@ -1070,6 +1093,12 @@
     display: none;
   }
 
+  /* Work rules filter bar (/projects/{id}/rules, /rule-sets/{code}) */
+  .rule-filters .filter-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  }
+
   /* ==========================================================================
      Session Grants (/grants): container-responsive master-detail + sticky matrix
      ========================================================================== */
@@ -1230,7 +1259,7 @@
   }
 
   .session-table thead th.col-expiry {
-    width: 6.5rem;
+    width: 6.25rem;
   }
 
   .session-table .num {
@@ -1289,7 +1318,7 @@
 
   @container (min-width: 52rem) {
     .grants-layout {
-      grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+      grid-template-columns: minmax(20rem, 23.5rem) minmax(0, 1fr);
     }
 
     .grants-layout.has-selection .grants-list,
@@ -1311,6 +1340,12 @@
       max-height: calc(100dvh - var(--topbar-height) - var(--space-8));
       overflow-y: auto;
       overscroll-behavior: contain;
+    }
+  }
+
+  @container (min-width: 72rem) {
+    .grants-layout {
+      grid-template-columns: minmax(22rem, 26.5rem) minmax(0, 1fr);
     }
   }
 
@@ -1417,7 +1452,7 @@
   }
 
   .grant-matrix :is(th, td) {
-    padding: 6px var(--space-2);
+    padding: 5px 6px;
     border-bottom: 1px solid var(--border-subtle);
     text-align: center;
     white-space: nowrap;
@@ -1447,6 +1482,7 @@
     z-index: 2;
     background: var(--bg-surface);
     padding-inline: var(--space-2);
+    border-left: 1px solid var(--border-subtle);
     box-shadow: -6px 0 10px -8px rgba(15, 23, 42, 0.2);
   }
 
@@ -1537,6 +1573,74 @@
     flex: 1 1 14rem;
   }
 
+  /* Custom permission preset manager modal (/grants) */
+  .preset-manager-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .preset-manager-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .preset-manager-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface-subtle);
+  }
+
+  .preset-manager-main {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    flex: 1 1 18rem;
+    min-width: 0;
+  }
+
+  .preset-manager-main .hint {
+    margin: 0;
+  }
+
+  .preset-manager-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .preset-manager-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 2px;
+  }
+
+  .preset-manager-meta code {
+    font-size: var(--text-xs);
+  }
+
+  .preset-manager-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    flex: 0 0 auto;
+  }
+
   /* ==========================================================================
      OAuth Console & OAuth Consent (/oauth, /oauth/authorize/consent)
      ========================================================================== */
@@ -1545,11 +1649,12 @@
   }
 
   .oauth-status {
-    padding: var(--space-4);
+    padding: var(--space-3) var(--space-4);
+    margin-bottom: var(--space-3);
   }
 
   .oauth-reauth {
-    padding: var(--space-3) var(--space-4);
+    padding: var(--space-3);
     margin-bottom: var(--space-3);
   }
 
@@ -1681,7 +1786,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
-    margin: var(--space-4) 0 var(--space-3);
+    margin: var(--space-3) 0 var(--space-2);
   }
 
   .oauth-section-pill {
@@ -1837,7 +1942,11 @@
 
   .oauth-redirects ul {
     margin: 0;
-    padding-left: 1rem;
+    padding-left: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
   }
 
   .oauth-clients-table .col-name { width: 16%; }

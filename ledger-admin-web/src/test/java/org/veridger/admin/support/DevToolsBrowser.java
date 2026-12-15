@@ -187,6 +187,14 @@ public final class DevToolsBrowser implements AutoCloseable {
         call("Emulation.setEmulatedMedia", media);
     }
 
+    /** Switches the emulated browser locale and {@code Accept-Language} header. */
+    public void setLanguage(String locale, String acceptLanguage) {
+        call("Emulation.setLocaleOverride", object().put("locale", locale));
+        ObjectNode headers = object();
+        headers.putObject("headers").put("Accept-Language", acceptLanguage);
+        call("Network.setExtraHTTPHeaders", headers);
+    }
+
     private void metrics(int height) {
         call("Emulation.setDeviceMetricsOverride", object().put("width", width).put("height", height)
                 .put("deviceScaleFactor", 1).put("mobile", mobile));
@@ -248,9 +256,10 @@ public final class DevToolsBrowser implements AutoCloseable {
                 .path("height").asDouble());
     }
 
-    /** Waits for the fonts and two frames, so that the layout and the scripts of the page have run. */
+    /** Waits for the fonts, any Tabulator grids, and two frames, so that the layout and the scripts of the page have run. */
     public void settle() {
-        evaluate("document.fonts.ready.then(() => new Promise((done) => requestAnimationFrame(() => "
+        evaluate("Promise.all([document.fonts.ready, window.VeridgerGrid ? window.VeridgerGrid.ready() : Promise.resolve()])"
+                + ".then(() => new Promise((done) => requestAnimationFrame(() => "
                 + "requestAnimationFrame(() => done(true)))))");
     }
 

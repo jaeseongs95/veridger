@@ -5,7 +5,8 @@
   var format = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
   var zone = format.resolvedOptions().timeZone;
   function localizeDates(event) {
-    var root = event && event.type === "veridger:attachment" ? event.target : document;
+    var root = event && event.nodeType === 1 ? event
+      : event && event.type === "veridger:attachment" ? event.target : document;
     root.querySelectorAll("[data-date-zone]").forEach(function (field) {
       if (!field.value && zone) { field.value = zone; }
     });
@@ -21,6 +22,7 @@
     }
   }
 
+  window.veridgerFormatLocalTimes = localizeDates;
   localizeDates();
   document.addEventListener("veridger:page", localizeDates);
   document.addEventListener("veridger:attachment", localizeDates);

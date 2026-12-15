@@ -156,7 +156,7 @@ class AdminUiRedesignTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         String projectMain = projectPage.substring(projectPage.indexOf("<main"), projectPage.indexOf("</main>"));
         assertThat(projectMain).contains("새 프로젝트명", "프로젝트 설명").doesNotContain("href=\"/codes\"");
-        assertThat(projectPage).contains("href=\"/codes\"");
+        assertThat(projectPage).doesNotContain("href=\"/codes\"");
         String grantsPage = browser.perform(browser.get("/grants").param("q", Seeds.AUTHOR)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(grantsPage).contains("grant-project-filter", "session-search", "grant-host-filter", "grant-scope-filter",
@@ -507,5 +507,63 @@ class AdminUiRedesignTest {
                 .contains("data-changes-json")
                 .contains("data-row-target=")
                 .doesNotContain("style=");
+    }
+
+    @Test
+    @DisplayName("Default project toggle on /projects applies to Overview and /api/overview/attention serves localized inline drilldown rows")
+    void defaultProjectAndOverviewInlineAttentionApi() throws Exception {
+        Seeded primary = seeds.project();
+        Seeded secondary = seeds.project();
+        String issueId = seeds.issue(primary, "Primary attention issue");
+        Browser browser = Browser.signedIn(mvc);
+
+        long version = jdbc.sql("SELECT version FROM project WHERE id = :id").param("id", primary.project())
+                .query(Long.class).single();
+        String csrf = browser.csrfOf("/projects");
+        browser.perform(browser.form("/projects/default",
+                Form.of("id", primary.project(), "primary", "true", "version", Long.toString(version)), csrf))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/projects"));
+
+        // Overview defaults to the primary project without needing ?project=
+        String overviewKo = browser.perform(browser.get("/").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(overviewKo)
+                .contains("data-attention-project=\"" + primary.project() + "\"")
+                .contains("vg-attention-notice")
+                .contains(issueId)
+                .contains("selected=\"selected\"");
+
+        // Explicit __all__ shows all projects even when a default project is configured
+        String overviewAll = browser.perform(browser.get("/?project=__all__"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(overviewAll).contains("data-attention-project=\"__all__\"");
+
+        // Inline attention JSON endpoint returns localized rows for the default project
+        browser.perform(browser.get("/api/overview/attention")
+                        .param("project", primary.project())
+                        .param("kind", "OPEN_NO_OWNER")
+                        .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.project").value(primary.project()))
+                .andExpect(jsonPath("$.kind").value("OPEN_NO_OWNER"))
+                .andExpect(jsonPath("$.items[0].id").value(issueId))
+                .andExpect(jsonPath("$.items[0].itemHref").value("/issues/" + issueId))
+                .andExpect(jsonPath("$.items[0].entityLabel").value("이슈"))
+                .andExpect(jsonPath("$.allHref").value("/issues?project=" + primary.project() + "&attention=OPEN_NO_OWNER"));
+
+        // Unset default project
+        long nextVersion = jdbc.sql("SELECT version FROM project WHERE id = :id").param("id", primary.project())
+                .query(Long.class).single();
+        browser.perform(browser.form("/projects/default",
+                Form.of("id", primary.project(), "primary", "false", "version", Long.toString(nextVersion)),
+                browser.csrfOf("/projects")))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/projects"));
+
+        String projectsHtml = browser.perform(browser.get("/projects")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(projectsHtml).contains(secondary.project());
     }
 }

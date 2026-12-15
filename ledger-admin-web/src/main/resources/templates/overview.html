@@ -19,21 +19,35 @@
       <div class="filter-field">
         <label for="project" th:text="#{common.project}">Project</label>
         <select id="project" name="project">
-          <option value="" th:text="#{common.allProjects}">All projects</option>
+          <option th:value="${allProjectsToken}" th:selected="${overview.project() == null}" th:text="#{common.allProjects}">All projects</option>
           <option th:each="p : ${overview.projects()}"
                   th:if="${p.active() or p.id() == overview.project()}"
                   th:value="${p.id()}"
-                  th:text="${p.active()} ? ${p.displayName()} : |${p.displayName()} (#{projects.inactive})|"
+                  th:text="${p.active()} ? (${p.defaultProject()} ? |${p.displayName()} (#{overview.defaultTag})| : ${p.displayName()}) : |${p.displayName()} (#{projects.inactive})|"
                   th:selected="${p.id() == overview.project()}">p1</option>
         </select>
       </div>
       <div class="filter-actions">
         <button type="submit" th:text="#{common.search}">Search</button>
-        <a th:if="${overview.project() != null}" th:href="@{/}" class="button secondary"
+        <a th:if="${(defaultProjectId != null and overview.project() != defaultProjectId) or (defaultProjectId == null and overview.project() != null)}"
+           th:href="@{/}" class="button secondary"
            th:text="#{common.resetFilters}">Reset filters</a>
       </div>
     </form>
   </div>
+
+  <nav th:if="${!#lists.isEmpty(overview.projects())}" class="vg-quick-actions" th:attr="aria-label=#{overview.quickActions}">
+    <span class="vg-quick-actions-label" th:text="#{overview.quickActions}">Quick access</span>
+    <a class="button secondary btn-sm" th:with="href=${@links.projectHref('/issues', overview.project())}" th:href="${href}" th:text="#{nav.issues}">Issues</a>
+    <a class="button secondary btn-sm" th:with="href=${@links.projectHref('/specs', overview.project())}" th:href="${href}" th:text="#{nav.specs}">Specs</a>
+    <a class="button secondary btn-sm" th:with="href=${@links.projectHref('/tasks', overview.project())}" th:href="${href}" th:text="#{nav.tasks}">Tasks</a>
+    <a class="button secondary btn-sm" th:with="href=${@links.projectHref('/milestones', overview.project())}" th:href="${href}" th:text="#{nav.milestones}">Milestones</a>
+    <a class="button secondary btn-sm" th:with="href=${@links.projectHref('/verifications', overview.project())}" th:href="${href}" th:text="#{nav.verifications}">Verifications</a>
+    <a th:if="${overview.project() != null}" class="button secondary btn-sm" th:href="@{/projects/{id}/rules(id=${overview.project()})}" th:text="#{nav.projectRules}">Work rules</a>
+    <a th:if="${overview.project() == null}" class="button secondary btn-sm" th:href="@{/rule-sets}" th:text="#{nav.rule-sets}">Rule sets</a>
+    <a class="button secondary btn-sm" th:href="@{/grants}" th:text="#{nav.grants}">Session grants</a>
+    <a class="button secondary btn-sm" th:href="@{/projects}" th:text="#{nav.projects}">Projects</a>
+  </nav>
 
   <section th:if="${overview.mcp().state().name() == 'DOWN'}" id="mcp-status"
            class="alert alert-danger mcp-banner status-DOWN" role="alert" th:attr="aria-label=#{overview.mcp}">
@@ -200,7 +214,7 @@
     </section>
 
     <!-- Needs Attention Queue -->
-    <section id="attention" th:if="${#lists.isEmpty(console.attentionItems())}" class="calm-banner" role="status">
+    <section id="attention" th:if="${#lists.isEmpty(console.attentionItems()) and #lists.isEmpty(console.activeAttentionCounts())}" class="calm-banner" role="status">
       <span th:text="#{overview.attention.none}">All clear — nothing needs immediate action.</span>
       <span th:if="${console.criteriaCompleted() > 0}" class="calm-banner-sub">
         <span th:text="#{overview.attention.pendingCriteria(${console.criteriaCompleted()})}">Pending criteria</span>
@@ -210,32 +224,56 @@
       </span>
     </section>
 
-    <section id="attention" th:if="${!#lists.isEmpty(console.attentionItems())}" class="card">
+    <section id="attention" th:if="${!#lists.isEmpty(console.attentionItems()) or !#lists.isEmpty(console.activeAttentionCounts())}" class="card"
+             th:attr="data-attention-api=@{/api/overview/attention},
+                      data-attention-project=${overview.project() != null ? overview.project() : allProjectsToken},
+                      data-selected-kind=${selectedAttentionKind},
+                      data-row-count-pattern=#{overview.attention.rowCountPattern}">
       <div class="card-header">
         <h2 th:text="#{overview.attention}">Needs attention</h2>
-        <span class="muted" th:text="#{common.rowCount(${console.attentionItems().size()})}">25 records</span>
+        <span id="attention-row-count" class="muted" th:text="#{common.rowCount(${console.attentionItems().size()})}">25 records</span>
       </div>
+      <p class="vg-attention-notice" role="note">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"></circle><path d="M12 16v-4"></path><path d="M12 8h.01"></path>
+        </svg>
+        <span th:text="#{overview.attention.inlineNotice}">Showing the top 25 items by default. Select any attention card below to view items of that category right here.</span>
+      </p>
       <ul th:if="${!#lists.isEmpty(console.activeAttentionCounts())}" class="counts-grid">
         <li th:each="c : ${console.activeAttentionCounts()}">
-          <a th:with="href=${@links.attentionHref(overview.project(), c.kind())}" th:href="${href}"
-             class="count-chip count-chip-active">
+          <a th:href="@{/(project=${overview.project() != null ? overview.project() : allProjectsToken}, attentionKind=${c.kind().name()})} + '#attention'"
+             th:class="${selectedAttentionKind == c.kind().name()} ? 'count-chip count-chip-active count-chip-selected' : 'count-chip count-chip-active'"
+             data-attention-chip
+             th:attr="data-attention-kind=${c.kind().name()},aria-pressed=${selectedAttentionKind == c.kind().name()} ? 'true' : 'false'">
             <span th:text="#{'attention.' + ${c.kind()}}">kind</span>
             <strong th:text="${c.count()} + (${c.atLeast()} ? '+' : '')">0</strong>
           </a>
         </li>
       </ul>
-      <p th:if="${overview.moreAttention()}" class="alert alert-warning" role="status" th:text="#{overview.moreAttention}">
-        Showing the first 25 items.
-      </p>
-      <div class="table-wrap results-table" role="region" tabindex="0" th:attr="aria-label=#{overview.attention}">
+      <div id="attention-filter-toolbar" class="vg-attention-toolbar" th:hidden="${selectedAttentionKind == null}">
+        <span class="vg-attention-toolbar-info">
+          <span class="muted" th:text="#{overview.attention.showingFilter}">Showing category:</span>
+          <strong id="attention-filter-label"
+                  th:text="${selectedAttentionKind != null} ? #{'attention.' + ${selectedAttentionKind}} : ''"></strong>
+        </span>
+        <div class="vg-attention-toolbar-actions">
+          <button type="button" id="attention-filter-reset" class="secondary btn-sm"
+                  th:text="#{overview.attention.showAllQueue}">Show all (top 25)</button>
+          <a id="attention-filter-open-list" class="button secondary btn-sm"
+             th:href="${selectedAttentionAllHref != null ? selectedAttentionAllHref : '#'}"
+             th:hidden="${selectedAttentionAllHref == null}"
+             th:text="#{overview.attention.openFullList}">Open full list page</a>
+        </div>
+      </div>
+      <div id="attention-table-wrap" class="table-wrap results-table" role="region" tabindex="0" th:attr="aria-label=#{overview.attention}">
         <table class="attention-table adaptive-table" role="table">
           <caption class="sr-only" th:text="#{overview.attention}">Needs attention</caption>
           <thead role="rowgroup">
             <tr role="row">
               <th scope="col" role="columnheader" class="col-p1" th:text="#{col.kind}">Kind</th>
-              <th scope="col" role="columnheader" class="col-p2" th:text="#{col.entity}">Entity</th>
-              <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
               <th scope="col" role="columnheader" class="col-p1" th:text="#{col.title}">Title</th>
+              <th scope="col" role="columnheader" class="col-p2" th:text="#{col.id}">ID</th>
+              <th scope="col" role="columnheader" class="col-p2" th:text="#{col.entity}">Entity</th>
               <th scope="col" role="columnheader" class="col-p2" th:text="#{common.owner}">Owner</th>
               <th scope="col" role="columnheader" class="col-p3" th:text="#{col.updated}">Updated</th>
               <th th:if="${overview.project() == null}" scope="col" role="columnheader" class="col-p3" th:text="#{col.project}">Project</th>
@@ -244,9 +282,12 @@
           <tbody role="rowgroup">
             <tr th:each="item : ${console.attentionItems()}" role="row">
               <td class="col-p1" role="cell"><span class="cell-label" th:text="#{col.kind}">Kind</span><span th:text="#{'attention.' + ${item.kind()}}">kind</span></td>
+              <td class="cell-title col-p1" role="cell">
+                <span class="cell-label" th:text="#{col.title}">Title</span>
+                <a th:with="page=${@links.itemPage(item.entity())}" th:href="@{${page}(id=${item.id()})}" th:title="${item.title()}"><th:block th:replace="~{fragments :: textPreview(${item.title()}, 96)}"></th:block></a>
+              </td>
+              <td class="cell-id col-p2" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><a th:with="page=${@links.itemPage(item.entity())}" th:href="@{${page}(id=${item.id()})}" th:text="${item.id()}">ID</a></td>
               <td class="cell-nowrap col-p2" role="cell"><span class="cell-label" th:text="#{col.entity}">Entity</span><span class="badge" th:text="${@labels.entity(item.entity())}">Issue</span></td>
-              <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><a th:with="page=${@links.itemPage(item.entity())}" th:href="@{${page}(id=${item.id()})}" th:text="${item.id()}">ID</a></td>
-              <td class="cell-title col-p1" role="cell"><span class="cell-label" th:text="#{col.title}">Title</span><th:block th:replace="~{fragments :: textPreview(${item.title()}, 96)}"></th:block></td>
               <td class="cell-owner col-p2" role="cell"><span class="cell-label" th:text="#{common.owner}">Owner</span><span th:text="${item.owner() != null} ? ${@sessionNames.label(item.owner())} : #{common.noneValue}">owner</span></td>
               <td class="cell-time col-p3" role="cell">
                 <span class="cell-label" th:text="#{col.updated}">Updated</span>

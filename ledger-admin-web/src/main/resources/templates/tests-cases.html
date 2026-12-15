@@ -15,13 +15,15 @@
   </div>
 
   <th:block th:replace="~{fragments :: testsNav('cases')}"></th:block>
+  <th:block th:replace="~{fragments :: projectQuickNav(${choice.selected()}, 'verifications')}"></th:block>
 
   <form method="get" th:action="@{/tests}" class="filters list-filters">
     <div class="filter-grid">
       <div class="filter-field">
         <label for="project" th:text="#{common.project}">Project</label>
         <select id="project" name="project">
-          <option th:each="p : ${choice.projects()}" th:value="${p.id()}" th:text="${p.displayName()}"
+          <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
+                  th:text="${p.defaultProject()} ? |${p.displayName()} (#{overview.defaultTag})| : ${p.displayName()}"
                   th:selected="${p.id() == choice.selected()}">p1</option>
         </select>
       </div>
@@ -42,8 +44,8 @@
           <label for="framework" th:text="#{tests.cases.framework}">Framework</label>
           <select id="framework" name="framework">
             <option value="" th:text="#{common.any}">Any</option>
-            <option th:each="fw : ${frameworks}" th:value="${fw}" th:text="${fw}"
-                    th:selected="${fw == filter.framework()}">junit</option>
+            <option th:each="fw : ${frameworks}" th:value="${fw}" th:text="${@labels.testFramework(fw)}"
+                    th:selected="${fw == filter.framework()}">JUnit</option>
           </select>
         </div>
         <div class="filter-field filter-field-sm">
@@ -75,34 +77,30 @@
         <caption class="sr-only" th:text="#{tests.cases.title}">Test cases</caption>
         <thead role="rowgroup">
           <tr role="row">
-            <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{tests.cases.key}">Case key</th>
-            <th scope="col" role="columnheader" class="col-p2" th:text="#{tests.cases.framework}">Framework</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{common.state}">State</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{tests.cases.framework}">Framework</th>
             <th scope="col" role="columnheader" class="col-p2" th:text="#{tests.cases.firstRev}">First plan</th>
             <th scope="col" role="columnheader" class="col-p3" th:text="#{col.created}">Created</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{col.id}">ID</th>
           </tr>
         </thead>
         <tbody role="rowgroup">
           <tr th:each="c : ${page.items()}" role="row">
-            <td class="cell-id col-p1" role="cell">
-              <span class="cell-label" th:text="#{col.id}">ID</span>
-              <a class="code" th:href="@{/tests/{id}(id=${c.id()}, from=${listHref})}" th:text="${c.id()}">PRJ-TC-000001</a>
-            </td>
-            <td class="col-p1" role="cell">
+            <td class="cell-title col-p1" role="cell">
               <span class="cell-label" th:text="#{tests.cases.key}">Case key</span>
               <span>
-                <code th:text="${c.key()}">key</code>
+                <a th:href="@{/tests/{id}(id=${c.id()}, from=${listHref})}"><code th:text="${c.key()}">key</code></a>
                 <div th:if="${c.displayName() != null}" class="hint" th:text="${c.displayName()}">Display name</div>
               </span>
-            </td>
-            <td class="cell-nowrap col-p2" role="cell">
-              <span class="cell-label" th:text="#{tests.cases.framework}">Framework</span>
-              <span th:text="${c.framework() != null} ? ${c.framework()} : #{common.noneValue}">junit</span>
             </td>
             <td class="cell-nowrap col-p1" role="cell">
               <span class="cell-label" th:text="#{common.state}">State</span>
               <span th:class="${@testPages.badgeClass(c.state())}" th:text="${@labels.testCaseState(c.state())}">Active</span>
+            </td>
+            <td class="cell-nowrap col-p2" role="cell">
+              <span class="cell-label" th:text="#{tests.cases.framework}">Framework</span>
+              <span th:title="${c.framework()}" th:text="${c.framework() != null} ? ${@labels.testFramework(c.framework())} : #{common.noneValue}">JUnit</span>
             </td>
             <td class="cell-id col-p2" role="cell">
               <span class="cell-label" th:text="#{tests.cases.firstRev}">First plan</span>
@@ -115,6 +113,10 @@
             <td class="cell-time col-p3" role="cell">
               <span class="cell-label" th:text="#{col.created}">Created</span>
               <th:block th:replace="~{fragments :: time(${c.createdAt()})}"></th:block>
+            </td>
+            <td class="cell-id col-p2" role="cell">
+              <span class="cell-label" th:text="#{col.id}">ID</span>
+              <a class="code" th:href="@{/tests/{id}(id=${c.id()}, from=${listHref})}" th:text="${c.id()}">PRJ-TC-000001</a>
             </td>
           </tr>
         </tbody>

@@ -18,6 +18,7 @@
   </div>
 
   <th:block th:if="${choice.selected() != null}">
+    <nav th:replace="~{fragments :: projectQuickNav(${choice.selected()}, 'criteria')}"></nav>
     <div class="view-switch">
       <a class="button secondary btn-sm" th:href="@{/criteria(project=${choice.selected()},milestone=${filter.milestone()})}"
          th:attr="aria-current=${!filter.showsArchived() ? 'page' : null}" th:text="#{criteria.current}">Current</a>
@@ -34,7 +35,7 @@
                     th:text="${choice.selectedInactive()} ? |${choice.selectedLabel()} (#{projects.inactive})| : ${choice.selectedLabel()}"
                     selected>Project</option>
             <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
-                    th:text="${p.displayName()}"
+                    th:text="${p.defaultProject()} ? |${p.displayName()} (#{overview.defaultTag})| : ${p.displayName()}"
                     th:selected="${p.id() == choice.selected()}">p1</option>
           </select>
         </div>
@@ -100,21 +101,19 @@
         <caption class="sr-only" th:text="#{criteria.title}">Release gates</caption>
         <thead role="rowgroup">
           <tr role="row">
-            <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{criteria.text}">Criterion</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{common.state}">State</th>
             <th scope="col" role="columnheader" class="col-p2" th:text="#{criteria.milestone}">Milestone</th>
-            <th scope="col" role="columnheader" class="col-p2" th:text="#{criteria.goal}">Goal</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
             <th scope="col" role="columnheader" class="col-p2" th:text="#{criteria.linkedWork}">Linked work</th>
-            <th th:replace="~{fragments :: dateHeader(#{col.created}, ${createdSort})}">Registered</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{criteria.goal}">Goal</th>
             <th th:replace="~{fragments :: dateHeader(#{col.updated}, ${updatedSort})}">Last modified</th>
+            <th th:replace="~{fragments :: dateHeader(#{col.created}, ${createdSort})}">Registered</th>
           </tr>
         </thead>
         <tbody role="rowgroup">
           <tr th:each="c : ${page.items()}" th:with="lc=${linkCounts[c.id()]}" role="row">
-            <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><a class="criterion-id-link" th:href="@{/criteria/detail(id=${c.id()})}"
-                                   th:title="${c.id()}" th:text="${c.id()}">ID</a></td>
-            <td class="cell-criterion col-p1" role="cell"><span class="cell-label" th:text="#{criteria.text}">Criterion</span><th:block th:replace="~{fragments :: textPreview(${c.criterionText()}, 80)}"></th:block></td>
+            <td class="cell-criterion col-p1" role="cell"><span class="cell-label" th:text="#{criteria.text}">Criterion</span><a th:href="@{/criteria/detail(id=${c.id()})}"><th:block th:replace="~{fragments :: textPreview(${c.criterionText()}, 80)}"></th:block></a></td>
             <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span th:class="'badge badge-' + ${c.state()}" th:text="${@labels.criterionState(c.state())}">Unknown</span></td>
             <td class="col-p2" role="cell">
               <span class="cell-label" th:text="#{criteria.milestone}">Milestone</span>
@@ -123,7 +122,8 @@
                  th:href="@{/criteria(project=${choice.selected()},milestone=${c.milestone()},archived=${filter.showsArchived() ? true : null})}"
                  th:title="${c.milestone()}" th:text="${c.milestone()}">v1.0</a>
             </td>
-            <td class="col-p2" role="cell"><span class="cell-label" th:text="#{criteria.goal}">Goal</span><th:block th:replace="~{fragments :: textPreview(${c.goalLabel()}, 48)}"></th:block></td>
+            <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><a class="criterion-id-link" th:href="@{/criteria/detail(id=${c.id()})}"
+                                   th:title="${c.id()}" th:text="${c.id()}">ID</a></td>
             <td class="col-p2" role="cell">
               <span class="cell-label" th:text="#{criteria.linkedWork}">Linked work</span>
               <span th:if="${lc.total() > 0}" class="link-counts">
@@ -133,8 +133,9 @@
               </span>
               <span th:if="${lc.total() == 0}" class="muted" th:text="#{common.noneValue}">—</span>
             </td>
-            <td th:replace="~{fragments :: dateCellLabeled(${c.createdAt()}, #{col.created})}">t</td>
+            <td class="col-p2" role="cell"><span class="cell-label" th:text="#{criteria.goal}">Goal</span><th:block th:replace="~{fragments :: textPreview(${c.goalLabel()}, 48)}"></th:block></td>
             <td th:replace="~{fragments :: dateCellLabeled(${c.updatedAt()}, #{col.updated})}">t</td>
+            <td th:replace="~{fragments :: dateCellLabeled(${c.createdAt()}, #{col.created})}">t</td>
           </tr>
         </tbody>
       </table>

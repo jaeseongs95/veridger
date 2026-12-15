@@ -34,6 +34,9 @@ import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.DevToolsBrowser;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
+import org.veridger.application.admin.GrantPresetService;
+import org.veridger.application.admin.GrantPresetService.CreateCommand;
+import org.veridger.application.admin.GrantPresetService.DeleteCommand;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -150,11 +153,22 @@ class ResponsiveViewportMatrixScriptTest {
                   problems.push("non-adaptive-table: " + (tbl.className || "(no class)"));
                 }
                 if (wrap.clientWidth > 0 && wrap.scrollWidth > wrap.clientWidth + 1) {
-                  const cols = [...wrap.querySelectorAll("thead th")]
+                  const wr = wrap.getBoundingClientRect();
+                  const cols = [...wrap.querySelectorAll("thead th, .tabulator-col")]
                     .filter((th) => getComputedStyle(th).display !== "none")
                     .map((th) => th.textContent.trim() + "=" + Math.round(th.getBoundingClientRect().width));
+                  let culprit = "";
+                  for (const el of wrap.querySelectorAll("*")) {
+                    const st = getComputedStyle(el);
+                    if (st.display === "none" || st.visibility === "hidden") continue;
+                    const r = el.getBoundingClientRect();
+                    if (r.right > wr.right + 0.5) {
+                      culprit = el.tagName.toLowerCase() + "." + String(el.className || "").trim().replace(/\s+/g, ".")
+                        + "(w=" + Math.round(r.width) + ",over=" + Math.round(r.right - wr.right) + ")";
+                    }
+                  }
                   problems.push("table-wrap-scroll: scrollWidth=" + wrap.scrollWidth + " > clientWidth=" + wrap.clientWidth
-                      + " cols=[" + cols.join(", ") + "]");
+                      + " cols=[" + cols.join(", ") + "]" + (culprit ? " culprit=" + culprit : ""));
                 }
               }
 
@@ -285,6 +299,9 @@ class ResponsiveViewportMatrixScriptTest {
 
     @Autowired
     private GrantService grants;
+
+    @Autowired
+    private GrantPresetService grantPresets;
 
     @Autowired
     private ProjectAttributeService attributes;
@@ -433,6 +450,270 @@ class ResponsiveViewportMatrixScriptTest {
 
             // 10. History 10-column table stays free of horizontal scroll at 1280x800 even under wider Linux font metrics
             verifyHistoryWideFontFitsAt1280(browser, base, data.project().project());
+
+            // 11. Desktop 7-resolution sidebar fit, sticky modal footer at 720p, ultrawide topbar alignment,
+            //     promoted project Work rules action, and custom Grant Preset interactive flows (/grants + OAuth consent)
+            verifyDesktop720pAndGrantPresets(browser, base, data);
+
+            // 12. Tabulator v6 mounting under strict CSP, default project selection, non-card overview inline notice,
+            //     and in-place attention card drilldown without leaving Overview
+            verifyTabulatorDefaultProjectAndInlineAttention(browser, base, data);
+        }
+    }
+
+    private void verifyTabulatorDefaultProjectAndInlineAttention(DevToolsBrowser browser, String base, SeededData data) {
+        browser.setViewport(1440, 900, false);
+
+        // 12a. Set default project on /projects and verify Tabulator mounted with zero CSP violations
+        browser.open(base + "/projects");
+        JsonNode projCheck = browser.evaluate("""
+                (() => {
+                  const csp = [];
+                  document.addEventListener("securitypolicyviolation", (e) => csp.push(e.violatedDirective));
+                  const grid = document.querySelector(".table-wrap .veridger-grid.tabulator");
+                  const cols = grid ? grid.querySelectorAll(".tabulator-col").length : 0;
+                  const rows = grid ? grid.querySelectorAll(".tabulator-row").length : 0;
+                  const quickRuleLink = Boolean(document.querySelector(".project-actions a[href*='/rules']"));
+                  return { mounted: Boolean(grid), cols, rows, quickRuleLink, cspCount: csp.length };
+                })()""");
+        assertThat(projCheck.get("mounted").asBoolean()).as("Tabulator mounted on /projects").isTrue();
+        assertThat(projCheck.get("cols").asInt()).isEqualTo(7);
+        assertThat(projCheck.get("rows").asInt()).isPositive();
+        assertThat(projCheck.get("quickRuleLink").asBoolean()).isTrue();
+        assertThat(projCheck.get("cspCount").asInt()).isZero();
+
+        // Click the Set default button for data.project() (submitted via SPA navigation)
+        browser.evaluate("""
+                new Promise((resolve, reject) => {
+                  const forms = [...document.querySelectorAll("form[action='/projects/default']")];
+                  const target = forms.find((f) => f.querySelector("input[name='id']")?.value === %s);
+                  if (!target) { reject(new Error("default project form not found")); return; }
+                  document.addEventListener("veridger:page", () => {
+                    (window.VeridgerGrid ? window.VeridgerGrid.ready() : Promise.resolve()).then(() => resolve(true));
+                  }, { once: true });
+                  target.requestSubmit();
+                })""".formatted(quoted(data.project().project())));
+
+        // 12b. Open / without ?project= and verify default project auto-selected, non-card notice under heading,
+        //      and inline attention card click updates the Tabulator grid without navigating away
+        browser.open(base + "/");
+        JsonNode overviewInit = browser.evaluate("""
+                (() => {
+                  const section = document.getElementById("attention");
+                  const heading = section?.querySelector("h2");
+                  const notice = section?.querySelector(".vg-attention-notice");
+                  const noticeStyle = notice ? getComputedStyle(notice) : null;
+                  const grid = document.querySelector("#attention-table-wrap .veridger-grid.tabulator");
+                  const select = document.getElementById("project");
+                  const quickNav = document.querySelector(".vg-quick-actions");
+                  return {
+                    selectedProject: select ? select.value : "",
+                    quickActionsCount: quickNav ? quickNav.querySelectorAll("a").length : 0,
+                    gridMounted: Boolean(grid),
+                    initialRows: grid ? grid.querySelectorAll(".tabulator-row").length : 0,
+                    noticeExists: Boolean(notice),
+                    noticeBelowHeading: Boolean(heading && notice
+                        && notice.getBoundingClientRect().top >= heading.getBoundingClientRect().bottom - 2),
+                    noticeBorderTop: noticeStyle ? noticeStyle.borderTopWidth : "",
+                    noticeBg: noticeStyle ? noticeStyle.backgroundColor : "",
+                    chipCount: section ? section.querySelectorAll("[data-attention-chip]").length : 0
+                  };
+                })()""");
+        assertThat(overviewInit.get("selectedProject").asString()).isEqualTo(data.project().project());
+        assertThat(overviewInit.get("quickActionsCount").asInt()).isGreaterThanOrEqualTo(6);
+        assertThat(overviewInit.get("gridMounted").asBoolean()).isTrue();
+        assertThat(overviewInit.get("initialRows").asInt()).isPositive();
+        assertThat(overviewInit.get("noticeExists").asBoolean()).isTrue();
+        assertThat(overviewInit.get("noticeBelowHeading").asBoolean()).isTrue();
+        assertThat(overviewInit.get("noticeBorderTop").asString()).isEqualTo("0px");
+        assertThat(overviewInit.get("chipCount").asInt()).isPositive();
+
+        // Click the first attention card and verify inline update with ZERO page navigation
+        JsonNode inlineResult = browser.evaluate("""
+                (async () => {
+                  const chip = document.querySelector("[data-attention-chip]");
+                  const kind = chip.dataset.attentionKind;
+                  const beforePath = location.pathname;
+                  chip.click();
+                  for (let i = 0; i < 60; i++) {
+                    await new Promise((r) => setTimeout(r, 50));
+                    if (chip.getAttribute("aria-pressed") === "true") break;
+                  }
+                  const toolbar = document.getElementById("attention-filter-toolbar");
+                  const afterPath = location.pathname;
+                  const afterSearch = location.search;
+                  const pressed = chip.getAttribute("aria-pressed");
+                  const filteredRows = document.querySelectorAll("#attention-table-wrap .tabulator-row").length;
+                  const toolbarVisible = Boolean(toolbar && !toolbar.hidden);
+                  const openListHref = document.getElementById("attention-filter-open-list")?.getAttribute("href") || "";
+
+                  // Click reset button to restore combined top-25 queue inline
+                  document.getElementById("attention-filter-reset").click();
+                  for (let i = 0; i < 60; i++) {
+                    await new Promise((r) => setTimeout(r, 50));
+                    if (chip.getAttribute("aria-pressed") === "false") break;
+                  }
+                  return {
+                    kind,
+                    beforePath,
+                    afterPath,
+                    afterSearch,
+                    pressed,
+                    filteredRows,
+                    toolbarVisible,
+                    openListHref,
+                    resetToolbarHidden: Boolean(toolbar && toolbar.hidden),
+                    restoredRows: document.querySelectorAll("#attention-table-wrap .tabulator-row").length
+                  };
+                })()""");
+        assertThat(inlineResult.get("beforePath").asString()).isEqualTo("/");
+        assertThat(inlineResult.get("afterPath").asString()).isEqualTo("/");
+        assertThat(inlineResult.get("afterSearch").asString()).contains("attentionKind=" + inlineResult.get("kind").asString());
+        assertThat(inlineResult.get("pressed").asString()).isEqualTo("true");
+        assertThat(inlineResult.get("filteredRows").asInt()).isPositive();
+        assertThat(inlineResult.get("toolbarVisible").asBoolean()).isTrue();
+        assertThat(inlineResult.get("openListHref").asString()).contains("project=" + data.project().project());
+        assertThat(inlineResult.get("resetToolbarHidden").asBoolean()).isTrue();
+        assertThat(inlineResult.get("restoredRows").asInt()).isPositive();
+
+        // 12c. Explicit ?project=__all__ shows all projects
+        browser.open(base + "/?project=__all__");
+        assertThat(browser.evaluate("document.getElementById('project')?.value || ''").asString()).isEqualTo("__all__");
+
+        // 12d. Tabulator column header sort works on /issues without CSP violation
+        browser.open(base + "/issues?project=" + data.project().project());
+        JsonNode sortCheck = browser.evaluate("""
+                (() => {
+                  const csp = [];
+                  document.addEventListener("securitypolicyviolation", (e) => csp.push(e.violatedDirective));
+                  const col = document.querySelector(".veridger-grid.tabulator .tabulator-col[tabulator-field='c0']");
+                  if (!col) return { found: false };
+                  col.click();
+                  const sortAfter = col.getAttribute("aria-sort") || "";
+                  return { found: true, sortAfter, cspCount: csp.length };
+                })()""");
+        assertThat(sortCheck.get("found").asBoolean()).isTrue();
+        assertThat(sortCheck.get("sortAfter").asString()).isIn("ascending", "descending");
+        assertThat(sortCheck.get("cspCount").asInt()).isZero();
+
+        // Clean up default project designation (submitted via SPA navigation)
+        browser.open(base + "/projects");
+        browser.evaluate("""
+                new Promise((resolve, reject) => {
+                  const forms = [...document.querySelectorAll("form[action='/projects/default']")];
+                  const target = forms.find((f) => f.querySelector("input[name='id']")?.value === %s);
+                  if (!target) { reject(new Error("default project unset form not found")); return; }
+                  document.addEventListener("veridger:page", () => {
+                    (window.VeridgerGrid ? window.VeridgerGrid.ready() : Promise.resolve()).then(() => resolve(true));
+                  }, { once: true });
+                  target.requestSubmit();
+                })""".formatted(quoted(data.project().project())));
+    }
+
+    private void verifyDesktop720pAndGrantPresets(DevToolsBrowser browser, String base, SeededData data) {
+        // 11a. Sidebar fits cleanly at 1280x720 without vertical clipping and excludes /codes
+        browser.setViewport(1280, 720, false);
+        browser.open(base + "/projects");
+        JsonNode projectsCheck = browser.evaluate("""
+                (() => {
+                  const sidebar = document.getElementById("sidebar");
+                  const hasCodes = Boolean(sidebar && sidebar.querySelector('a[href="/codes"]'));
+                  const sidebarOverflow = sidebar ? sidebar.scrollHeight - sidebar.clientHeight : 0;
+                  const actions = document.querySelector(".projects-table .project-actions");
+                  const rulesLink = actions ? actions.querySelector('a[href*="/rules"]') : null;
+                  const actionRects = actions ? [...actions.children].map((c) => Math.round(c.getBoundingClientRect().top)) : [];
+                  const allSameRow = actionRects.length >= 3 && Math.max(...actionRects) - Math.min(...actionRects) <= 4;
+                  const addBtn = document.querySelector('[data-modal-open="modal-project-add"]');
+                  addBtn.click();
+                  const dlg = document.getElementById("modal-project-add");
+                  const submit = dlg.querySelector('button[type="submit"]');
+                  const sr = submit.getBoundingClientRect();
+                  const submitVisible = sr.bottom <= window.innerHeight + 1 && sr.top >= 0;
+                  dlg.querySelector('[data-modal-close]').click();
+                  return { hasCodes, sidebarOverflow, hasRulesBtn: Boolean(rulesLink), allSameRow, submitVisible };
+                })()
+                """);
+        assertThat(projectsCheck.get("hasCodes").asBoolean()).as("sidebar excludes /codes").isFalse();
+        assertThat(projectsCheck.get("sidebarOverflow").asInt()).as("sidebar fits at 1280x720").isLessThanOrEqualTo(2);
+        assertThat(projectsCheck.get("hasRulesBtn").asBoolean()).as("promoted Work rules button").isTrue();
+        assertThat(projectsCheck.get("allSameRow").asBoolean()).as("project actions stay on one row").isTrue();
+        assertThat(projectsCheck.get("submitVisible").asBoolean()).as("modal-project-add footer visible at 720p").isTrue();
+
+        // 11b. Ultrawide 2560x1440 topbar inner aligns with main
+        browser.setViewport(2560, 1440, false);
+        browser.open(base + "/");
+        JsonNode ultrawide = browser.evaluate("""
+                (() => {
+                  const inner = document.querySelector(".topbar-inner");
+                  const main = document.querySelector("main");
+                  const ir = inner.getBoundingClientRect();
+                  const mr = main.getBoundingClientRect();
+                  return { leftDiff: Math.abs(Math.round(ir.left - mr.left)), rightDiff: Math.abs(Math.round(ir.right - mr.right)) };
+                })()
+                """);
+        assertThat(ultrawide.get("leftDiff").asInt()).as("D-12 topbar left aligns with main at 2560").isLessThanOrEqualTo(32);
+        assertThat(ultrawide.get("rightDiff").asInt()).as("D-12 topbar right aligns with main at 2560").isLessThanOrEqualTo(32);
+
+        // 11c. Custom Grant Presets interactive browser flow at 1280x720 (/grants + /oauth/authorize/consent)
+        String presetName = "BrowserPreset-" + UUID.randomUUID().toString().substring(0, 6);
+        var preset = grantPresets.create(
+                new CreateCommand(presetName, "Browser test preset", List.of("read", "issue_create", "rule_publish"), 30),
+                TestOwners.OWNER);
+        try {
+            browser.setViewport(1280, 720, false);
+            browser.open(base + "/grants?session=" + encode(Seeds.AUTHOR));
+            JsonNode grantsFlow = browser.evaluate("""
+                    ((presetName) => {
+                      // 1. Open Edit scopes modal, verify sticky footer visible at 720p, click custom preset
+                      const editBtn = document.querySelector('[data-modal-open="modal-edit-scopes"]');
+                      editBtn.click();
+                      const editDlg = document.getElementById("modal-edit-scopes");
+                      const editSubmitRect = editDlg.querySelector('button[type="submit"]').getBoundingClientRect();
+                      const editFooterVisible = editSubmitRect.bottom <= window.innerHeight + 1;
+                      const presetBtn = [...editDlg.querySelectorAll('[data-custom-preset-scopes]')]
+                          .find((b) => b.dataset.customPresetName === presetName);
+                      presetBtn.click();
+                      const checked = [...editDlg.querySelectorAll('input[name="scopes"]:checked')].map((i) => i.value);
+                      const expiryVal = document.getElementById("edit-scopes-expires").value;
+                      const rulePublishWarnShown = !editDlg.querySelector('[data-rule-publish-warning]').hidden;
+                      // 2. Click "Save current selection as preset" -> opens modal-preset-editor with same scopes
+                      editDlg.querySelector('[data-save-as-preset]').click();
+                      const editorDlg = document.getElementById("modal-preset-editor");
+                      const editorOpen = editorDlg.open;
+                      const editorChecked = [...editorDlg.querySelectorAll('input[name="scopes"]:checked')].map((i) => i.value);
+                      const editorFooterVisible = editorDlg.querySelector('button[type="submit"]').getBoundingClientRect().bottom
+                          <= window.innerHeight + 1;
+                      editorDlg.querySelector('.modal-footer [data-modal-close]').click();
+                      return { editFooterVisible, checked, expiryFilled: expiryVal.endsWith("Z"),
+                               rulePublishWarnShown, editorOpen, editorChecked, editorFooterVisible };
+                    })(%s)
+                    """.formatted(quoted(presetName)));
+            assertThat(grantsFlow.get("editFooterVisible").asBoolean()).as("D-02 modal-edit-scopes footer visible at 720p").isTrue();
+            assertThat(grantsFlow.get("checked").toString()).contains("read", "issue_create", "rule_publish");
+            assertThat(grantsFlow.get("expiryFilled").asBoolean()).as("preset defaultExpiryDays fills UTC expiry").isTrue();
+            assertThat(grantsFlow.get("rulePublishWarnShown").asBoolean()).as("sensitive rule_publish warning activates").isTrue();
+            assertThat(grantsFlow.get("editorOpen").asBoolean()).as("save-as-preset opens preset editor").isTrue();
+            assertThat(grantsFlow.get("editorChecked").toString()).contains("read", "issue_create", "rule_publish");
+            assertThat(grantsFlow.get("editorFooterVisible").asBoolean()).as("modal-preset-editor footer visible at 720p").isTrue();
+
+            // 11d. OAuth consent page custom preset click updates checkboxes & warning
+            browser.open(base + data.consentPath());
+            JsonNode consentFlow = browser.evaluate("""
+                    ((presetName) => {
+                      const details = document.querySelector(".oauth-project-scopes");
+                      details.open = true;
+                      const btn = [...details.querySelectorAll('[data-custom-preset-scopes]')]
+                          .find((b) => b.dataset.customPresetName === presetName);
+                      btn.click();
+                      const checked = [...details.querySelectorAll('input[name="projectScopes"]:checked')].map((i) => i.value);
+                      const warnShown = !document.querySelector('[data-rule-publish-warning]').hidden;
+                      return { count: checked.length, warnShown };
+                    })(%s)
+                    """.formatted(quoted(presetName)));
+            assertThat(consentFlow.get("count").asInt()).isEqualTo(3);
+            assertThat(consentFlow.get("warnShown").asBoolean()).isTrue();
+        } finally {
+            grantPresets.delete(new DeleteCommand(preset.id(), preset.version()), TestOwners.OWNER);
         }
     }
 

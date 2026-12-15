@@ -87,32 +87,19 @@
       <caption class="sr-only" th:text="#{deliverables.title}">Deliverables</caption>
       <thead role="rowgroup">
         <tr role="row">
-          <th scope="col" role="columnheader" class="col-p1" th:text="#{deliverables.recordedAt}">Recorded at</th>
-          <th scope="col" role="columnheader" class="col-p2" th:text="#{common.project}">Project</th>
           <th scope="col" role="columnheader" class="col-p1" th:text="#{deliverables.target}">Target</th>
           <th scope="col" role="columnheader" class="col-p1" th:text="#{deliverables.kind}">Kind</th>
-          <th scope="col" role="columnheader" class="col-p2" th:text="#{deliverables.summary}">Summary</th>
           <th scope="col" role="columnheader" class="col-p1" th:text="#{deliverables.check}">Check</th>
+          <th scope="col" role="columnheader" class="col-p2" th:text="#{deliverables.summary}">Summary</th>
           <th scope="col" role="columnheader" class="col-p3" th:text="#{deliverables.attachment.filter}">Attachment</th>
+          <th scope="col" role="columnheader" class="col-p2" th:text="#{common.project}">Project</th>
           <th scope="col" role="columnheader" class="col-p3" th:text="#{deliverables.by}">Recorded by</th>
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{deliverables.recordedAt}">Recorded at</th>
         </tr>
       </thead>
       <tbody role="rowgroup">
         <tr th:each="d : ${page.items()}" th:attr="data-deliverable-id=${d.id()}" role="row"
             th:with="detailHref=@{/deliverables/{id}(id=${d.id()}, from=${listHref})}, targetHref=${@links.historyItemHref(d.target(), d.targetId())}">
-          <td class="cell-time col-p1" role="cell">
-            <span class="cell-label" th:text="#{deliverables.recordedAt}">Recorded at</span>
-            <a class="deliverable-link" th:href="${detailHref}"
-               th:attr="aria-label=#{deliverables.open(${d.id()})}">
-              <time th:replace="~{fragments :: time(${d.at()})}">t</time>
-            </a>
-          </td>
-          <td class="cell-project col-p2" role="cell">
-            <span class="cell-label" th:text="#{common.project}">Project</span>
-            <a th:if="${d.projectId() != null}" th:href="@{/deliverables(project=${d.projectId()})}"
-               th:text="${projectNames[d.projectId()] != null ? projectNames[d.projectId()] : d.projectId()}">Project</a>
-            <span th:unless="${d.projectId() != null}" class="muted" th:text="#{common.noneValue}">—</span>
-          </td>
           <td class="cell-deliverable-target col-p1" role="cell">
             <span class="cell-label" th:text="#{deliverables.target}">Target</span>
             <span>
@@ -126,15 +113,15 @@
             </span>
           </td>
           <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{deliverables.kind}">Kind</span><span class="badge" th:attr="title=${d.kind()}" th:text="${@labels.codeName('DELIVERABLE_KIND', d.kind())}">Code change</span></td>
-          <td class="cell-reason col-p2" role="cell">
-            <span class="cell-label" th:text="#{deliverables.summary}">Summary</span>
-            <th:block th:replace="~{fragments :: textPreview(${d.summary()}, 96)}"></th:block>
-          </td>
           <td class="cell-nowrap col-p1" role="cell">
             <span class="cell-label" th:text="#{deliverables.check}">Check</span>
             <span th:if="${d.checkResult() != null}" th:class="'badge badge-' + ${d.checkResult()}"
                   th:text="${@labels.checkResult(d.checkResult())}">Passed</span>
             <span th:unless="${d.checkResult() != null}" class="muted" th:text="#{common.noneValue}">—</span>
+          </td>
+          <td class="cell-reason col-p2" role="cell">
+            <span class="cell-label" th:text="#{deliverables.summary}">Summary</span>
+            <th:block th:replace="~{fragments :: textPreview(${d.summary()}, 96)}"></th:block>
           </td>
           <td class="cell-nowrap col-p3" role="cell">
             <span class="cell-label" th:text="#{deliverables.attachment.filter}">Attachment</span>
@@ -158,7 +145,20 @@
             </span>
             <span th:unless="${d.attachmentId() != null}" class="muted" th:text="#{common.noneValue}">—</span>
           </td>
+          <td class="cell-project col-p2" role="cell">
+            <span class="cell-label" th:text="#{common.project}">Project</span>
+            <a th:if="${d.projectId() != null}" th:href="@{/deliverables(project=${d.projectId()})}"
+               th:text="${projectNames[d.projectId()] != null ? projectNames[d.projectId()] : d.projectId()}">Project</a>
+            <span th:unless="${d.projectId() != null}" class="muted" th:text="#{common.noneValue}">—</span>
+          </td>
           <td class="cell-owner col-p3" role="cell"><span class="cell-label" th:text="#{deliverables.by}">Recorded by</span><th:block th:text="${@sessionNames.label(d.by(), d.at())}">author</th:block></td>
+          <td class="cell-time col-p1" role="cell">
+            <span class="cell-label" th:text="#{deliverables.recordedAt}">Recorded at</span>
+            <a class="deliverable-link" th:href="${detailHref}"
+               th:attr="aria-label=#{deliverables.open(${d.id()})}">
+              <time th:replace="~{fragments :: time(${d.at()})}">t</time>
+            </a>
+          </td>
         </tr>
       </tbody>
     </table>
