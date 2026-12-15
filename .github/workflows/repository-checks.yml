@@ -24,7 +24,7 @@ jobs:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: check (ubuntu-latest, JDK 25, PostgreSQL 18)
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 60
     env:
       NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
       NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
