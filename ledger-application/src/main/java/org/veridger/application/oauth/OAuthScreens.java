@@ -242,27 +242,18 @@ public class OAuthScreens {
      */
     public PageModel consentPage(AuthorizeQuery query, OwnerIdentity actor) {
         PendingConsentView pending = consentService.createPendingConsent(query, actor);
-        ConsentFormState form = new ConsentFormState(
-                query.clientId(),
-                query.redirectUri(),
-                query.responseType(),
-                query.state(),
-                query.codeChallenge(),
-                query.codeChallengeMethod(),
-                query.resource(),
-                query.scope(),
-                consentService.suggestDefaultAuthor().value(),
-                Set.of(),
-                "",
-                pending.consentId());
-        return PageModel.of(consentModel(pending.request(), form));
+        return PageModel.of(consentModel(pending.request(), initialConsentForm(query, pending.consentId())));
     }
 
     /** Read-only consent page rendering without pending consent creation (unit-test compatibility). */
     @Transactional(readOnly = true)
     public PageModel consentPage(AuthorizeQuery query) {
         ValidatedAuthorizeRequest checked = consentService.validateAuthorizeRequest(query);
-        ConsentFormState form = new ConsentFormState(
+        return PageModel.of(consentModel(checked, initialConsentForm(query, "")));
+    }
+
+    private ConsentFormState initialConsentForm(AuthorizeQuery query, String consentId) {
+        return new ConsentFormState(
                 query.clientId(),
                 query.redirectUri(),
                 query.responseType(),
@@ -274,8 +265,7 @@ public class OAuthScreens {
                 consentService.suggestDefaultAuthor().value(),
                 Set.of(),
                 "",
-                "");
-        return PageModel.of(consentModel(checked, form));
+                consentId);
     }
 
     /**

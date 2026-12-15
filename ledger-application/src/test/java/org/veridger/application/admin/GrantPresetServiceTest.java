@@ -25,6 +25,7 @@ import java.util.concurrent.Future;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.application.admin.GrantPresetService.CreateCommand;
 import org.veridger.application.admin.GrantPresetService.DeleteCommand;
@@ -327,6 +328,33 @@ class GrantPresetServiceTest {
         deleteOrder.verify(repo).findById(created.id());
         deleteOrder.verify(repo).delete(created.id(), 1L);
         deleteOrder.verify(auditRepo).insert(any());
+
+        // Concurrent DB-level DuplicateKeyException and lost optimistic-lock races translate to ConflictException
+        when(ids.next(Counter.OWNER_AUDIT)).thenReturn(4L, 5L, 6L, 7L);
+        when(repo.existsByNameKey(anyString(), any())).thenReturn(false);
+        org.mockito.Mockito.doThrow(new DuplicateKeyException("dup insert"))
+                .when(repo).insert(any(), anyString());
+        assertThatThrownBy(() -> service.create(new CreateCommand("Race Insert", null, List.of("read"), null),
+                TestOwners.OWNER))
+                .isInstanceOfSatisfying(ConflictException.class,
+                        e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
+
+        when(repo.update(anyString(), anyString(), anyString(), any(), any(), any(), anyLong(), any()))
+                .thenThrow(new DuplicateKeyException("dup update"))
+                .thenReturn(false);
+        assertThatThrownBy(() -> service.update(new UpdateCommand(created.id(), 1L, "Race Update", null,
+                List.of("read"), null), TestOwners.OWNER))
+                .isInstanceOfSatisfying(ConflictException.class,
+                        e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
+        assertThatThrownBy(() -> service.update(new UpdateCommand(created.id(), 1L, "Race Update 2", null,
+                List.of("read"), null), TestOwners.OWNER))
+                .isInstanceOfSatisfying(ConflictException.class,
+                        e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
+
+        when(repo.delete(created.id(), 1L)).thenReturn(false);
+        assertThatThrownBy(() -> service.delete(new DeleteCommand(created.id(), 1L), TestOwners.OWNER))
+                .isInstanceOfSatisfying(ConflictException.class,
+                        e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
     }
 
     @Test

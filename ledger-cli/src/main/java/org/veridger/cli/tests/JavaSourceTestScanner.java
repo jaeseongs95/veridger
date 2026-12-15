@@ -30,6 +30,21 @@ final class JavaSourceTestScanner {
     private enum TokKind { IDENT, STRING, PUNCT }
 
     private record Tok(TokKind kind, String text) {
+        boolean isPunct(String value) {
+            return kind == TokKind.PUNCT && Objects.equals(value, text);
+        }
+
+        boolean isIdent(String value) {
+            return kind == TokKind.IDENT && Objects.equals(value, text);
+        }
+    }
+
+    private static boolean isPunctAt(List<Tok> tokens, int index, String value) {
+        return index < tokens.size() && tokens.get(index).isPunct(value);
+    }
+
+    private static boolean isIdentAt(List<Tok> tokens, int index) {
+        return index < tokens.size() && tokens.get(index).kind == TokKind.IDENT;
     }
 
     private record AnnotationInfo(String simpleName, Map<String, List<String>> stringValues,
@@ -46,7 +61,7 @@ final class JavaSourceTestScanner {
         if (source == null || source.isEmpty()) {
             return List.of();
         }
-        String content = source.charAt(0) == '\uFEFF' ? source.substring(1) : source;
+        String content = SourceScanLex.stripBom(source);
         List<Tok> tokens = tokenize(content);
         List<ScannedTestCase> cases = new ArrayList<>();
         String packageName = "";
@@ -59,13 +74,13 @@ final class JavaSourceTestScanner {
         while (i < tokens.size()) {
             Tok tok = tokens.get(i);
 
-            if (tok.kind == TokKind.PUNCT && "{".equals(tok.text)) {
+            if (tok.isPunct("{")) {
                 braceDepth++;
                 pendingAnnotations.clear();
                 i++;
                 continue;
             }
-            if (tok.kind == TokKind.PUNCT && "}".equals(tok.text)) {
+            if (tok.isPunct("}")) {
                 braceDepth = Math.max(0, braceDepth - 1);
                 while (!typeStack.isEmpty() && braceDepth < typeStack.peek().bodyBraceDepth) {
                     typeStack.pop();
@@ -74,16 +89,16 @@ final class JavaSourceTestScanner {
                 i++;
                 continue;
             }
-            if (tok.kind == TokKind.PUNCT && ";".equals(tok.text)) {
+            if (tok.isPunct(";")) {
                 pendingAnnotations.clear();
                 i++;
                 continue;
             }
 
-            if (braceDepth == 0 && tok.kind == TokKind.IDENT && "package".equals(tok.text)) {
+            if (braceDepth == 0 && tok.isIdent("package")) {
                 StringBuilder pkg = new StringBuilder();
                 int j = i + 1;
-                while (j < tokens.size() && !(tokens.get(j).kind == TokKind.PUNCT && ";".equals(tokens.get(j).text))) {
+                while (j < tokens.size() && !tokens.get(j).isPunct(";")) {
                     pkg.append(tokens.get(j).text);
                     j++;
                 }
@@ -93,10 +108,10 @@ final class JavaSourceTestScanner {
                 continue;
             }
 
-            if (braceDepth == 0 && tok.kind == TokKind.IDENT && "import".equals(tok.text)) {
+            if (braceDepth == 0 && tok.isIdent("import")) {
                 StringBuilder imp = new StringBuilder();
                 int j = i + 1;
-                while (j < tokens.size() && !(tokens.get(j).kind == TokKind.PUNCT && ";".equals(tokens.get(j).text))) {
+                while (j < tokens.size() && !tokens.get(j).isPunct(";")) {
                     imp.append(tokens.get(j).text);
                     j++;
                 }
@@ -108,10 +123,9 @@ final class JavaSourceTestScanner {
                 continue;
             }
 
-            if (tok.kind == TokKind.PUNCT && "@".equals(tok.text)) {
+            if (tok.isPunct("@")) {
                 // Skip "@interface" annotation type declarations cleanly
-                if (i + 1 < tokens.size() && tokens.get(i + 1).kind == TokKind.IDENT
-                        && "interface".equals(tokens.get(i + 1).text)) {
+                if (i + 1 < tokens.size() && tokens.get(i + 1).isIdent("interface")) {
                     pendingAnnotations.clear();
                     i += 2;
                     continue;
@@ -126,31 +140,27 @@ final class JavaSourceTestScanner {
 
             // Class / nested type declaration at current class body level
             if (tok.kind == TokKind.IDENT && TYPE_KEYWORDS.contains(tok.text)
-                    && (typeStack.isEmpty() || braceDepth == typeStack.peek().bodyBraceDepth)) {
+                    && (typeStack.isEmpty() || braceDepth == typeStack.peek().bodyBraceDepth)
+                    && isIdentAt(tokens, i + 1)) {
                 int nameIdx = i + 1;
-                if (nameIdx < tokens.size() && tokens.get(nameIdx).kind == TokKind.IDENT) {
-                    String simpleName = tokens.get(nameIdx).text;
-                    int openBrace = findClassBodyOpenBrace(tokens, nameIdx + 1);
-                    if (openBrace >= 0) {
-                        String binaryName;
-                        if (typeStack.isEmpty()) {
-                            binaryName = packageName.isEmpty() ? simpleName : packageName + "." + simpleName;
-                        } else {
-                            binaryName = typeStack.peek().binaryName + "$" + simpleName;
-                        }
-                        boolean parentDisabled = !typeStack.isEmpty() && typeStack.peek().disabled;
-                        boolean ownDisabled = hasDisabled(pendingAnnotations);
-                        List<String> tags = new ArrayList<>();
-                        if (!typeStack.isEmpty()) {
-                            tags.addAll(typeStack.peek().tags);
-                        }
-                        collectTags(pendingAnnotations, tags);
-                        typeStack.push(new TypeFrame(binaryName, braceDepth + 1, parentDisabled || ownDisabled, tags));
-                        pendingAnnotations.clear();
-                        braceDepth++;
-                        i = openBrace + 1;
-                        continue;
+                String simpleName = tokens.get(nameIdx).text;
+                int openBrace = findClassBodyOpenBrace(tokens, nameIdx + 1);
+                if (openBrace >= 0) {
+                    String binaryName = typeStack.isEmpty()
+                            ? (packageName.isEmpty() ? simpleName : packageName + "." + simpleName)
+                            : typeStack.peek().binaryName + "$" + simpleName;
+                    boolean parentDisabled = !typeStack.isEmpty() && typeStack.peek().disabled;
+                    List<String> tags = new ArrayList<>();
+                    if (!typeStack.isEmpty()) {
+                        tags.addAll(typeStack.peek().tags);
                     }
+                    collectTags(pendingAnnotations, tags);
+                    typeStack.push(new TypeFrame(
+                            binaryName, braceDepth + 1, parentDisabled || hasDisabled(pendingAnnotations), tags));
+                    pendingAnnotations.clear();
+                    braceDepth++;
+                    i = openBrace + 1;
+                    continue;
                 }
             }
 
@@ -158,13 +168,11 @@ final class JavaSourceTestScanner {
             if (!typeStack.isEmpty() && braceDepth == typeStack.peek().bodyBraceDepth
                     && !pendingAnnotations.isEmpty() && hasTestAnnotation(pendingAnnotations)
                     && tok.kind == TokKind.IDENT && !METHOD_SKIP_KEYWORDS.contains(tok.text)
-                    && i + 1 < tokens.size() && tokens.get(i + 1).kind == TokKind.PUNCT
-                    && "(".equals(tokens.get(i + 1).text)) {
+                    && isPunctAt(tokens, i + 1, "(")) {
                 int closeParen = findMatching(tokens, i + 1, "(", ")");
                 if (closeParen > i + 1) {
                     int afterParams = skipThrowsClause(tokens, closeParen + 1);
-                    if (afterParams < tokens.size() && tokens.get(afterParams).kind == TokKind.PUNCT
-                            && ("{".equals(tokens.get(afterParams).text) || ";".equals(tokens.get(afterParams).text))) {
+                    if (isPunctAt(tokens, afterParams, "{") || isPunctAt(tokens, afterParams, ";")) {
                         String methodName = tok.text;
                         String paramList = extractSimpleParameterTypes(tokens, i + 2, closeParen);
                         TypeFrame enclosing = typeStack.peek();
@@ -173,7 +181,7 @@ final class JavaSourceTestScanner {
                                 framework, relativePath);
                         cases.add(found);
                         pendingAnnotations.clear();
-                        if ("{".equals(tokens.get(afterParams).text)) {
+                        if (tokens.get(afterParams).isPunct("{")) {
                             int bodyEnd = findMatching(tokens, afterParams, "{", "}");
                             i = bodyEnd > afterParams ? bodyEnd + 1 : afterParams + 1;
                         } else {
@@ -300,13 +308,9 @@ final class JavaSourceTestScanner {
 
     private static int skipThrowsClause(List<Tok> tokens, int start) {
         int k = start;
-        if (k < tokens.size() && tokens.get(k).kind == TokKind.IDENT && "throws".equals(tokens.get(k).text)) {
+        if (k < tokens.size() && tokens.get(k).isIdent("throws")) {
             k++;
-            while (k < tokens.size()) {
-                Tok t = tokens.get(k);
-                if (t.kind == TokKind.PUNCT && ("{".equals(t.text) || ";".equals(t.text))) {
-                    return k;
-                }
+            while (k < tokens.size() && !tokens.get(k).isPunct("{") && !tokens.get(k).isPunct(";")) {
                 k++;
             }
         }
@@ -376,8 +380,7 @@ final class JavaSourceTestScanner {
         // Drop parameter name (last IDENT) and handle C-style array brackets after name
         int last = filtered.size() - 1;
         StringBuilder trailingArrays = new StringBuilder();
-        while (last >= 1 && filtered.get(last).kind == TokKind.PUNCT && "]".equals(filtered.get(last).text)
-                && filtered.get(last - 1).kind == TokKind.PUNCT && "[".equals(filtered.get(last - 1).text)) {
+        while (last >= 1 && filtered.get(last).isPunct("]") && filtered.get(last - 1).isPunct("[")) {
             trailingArrays.append("[]");
             last -= 2;
         }
@@ -387,11 +390,7 @@ final class JavaSourceTestScanner {
         StringBuilder typeBuilder = new StringBuilder();
         for (int m = 0; m < last; m++) {
             Tok t = filtered.get(m);
-            if (t.kind == TokKind.PUNCT && "...".equals(t.text)) {
-                typeBuilder.append("[]");
-            } else {
-                typeBuilder.append(t.text);
-            }
+            typeBuilder.append(t.isPunct("...") ? "[]" : t.text);
         }
         typeBuilder.append(trailingArrays);
         String rawType = typeBuilder.toString();
@@ -404,13 +403,12 @@ final class JavaSourceTestScanner {
 
     private static ParsedAnnotation parseAnnotation(List<Tok> tokens, int atIndex) {
         int j = atIndex + 1;
-        if (j >= tokens.size() || tokens.get(j).kind != TokKind.IDENT) {
+        if (!isIdentAt(tokens, j)) {
             return null;
         }
         String simpleName = tokens.get(j).text;
         j++;
-        while (j + 1 < tokens.size() && tokens.get(j).kind == TokKind.PUNCT && ".".equals(tokens.get(j).text)
-                && tokens.get(j + 1).kind == TokKind.IDENT) {
+        while (isPunctAt(tokens, j, ".") && isIdentAt(tokens, j + 1)) {
             simpleName = tokens.get(j + 1).text;
             j += 2;
         }
@@ -418,7 +416,7 @@ final class JavaSourceTestScanner {
         Map<String, Boolean> boolValues = new LinkedHashMap<>();
         List<AnnotationInfo> nested = new ArrayList<>();
 
-        if (j < tokens.size() && tokens.get(j).kind == TokKind.PUNCT && "(".equals(tokens.get(j).text)) {
+        if (isPunctAt(tokens, j, "(")) {
             int close = findMatching(tokens, j, "(", ")");
             if (close < 0) {
                 return new ParsedAnnotation(new AnnotationInfo(simpleName, stringValues, boolValues, nested),
@@ -458,8 +456,7 @@ final class JavaSourceTestScanner {
         }
 
         while (k < endExclusive) {
-            if (tokens.get(k).kind == TokKind.IDENT && k + 1 < endExclusive
-                    && tokens.get(k + 1).kind == TokKind.PUNCT && "=".equals(tokens.get(k + 1).text)) {
+            if (tokens.get(k).kind == TokKind.IDENT && k + 1 < endExclusive && tokens.get(k + 1).isPunct("=")) {
                 String attr = tokens.get(k).text;
                 int valStart = k + 2;
                 int valEnd = findArgEnd(tokens, valStart, endExclusive);
@@ -493,9 +490,9 @@ final class JavaSourceTestScanner {
         if (start >= endExclusive) {
             return;
         }
-        if (tokens.get(start).kind == TokKind.PUNCT && "{".equals(tokens.get(start).text)) {
+        if (tokens.get(start).isPunct("{")) {
             int innerEnd = endExclusive - 1;
-            if (innerEnd > start && tokens.get(innerEnd).kind == TokKind.PUNCT && "}".equals(tokens.get(innerEnd).text)) {
+            if (innerEnd > start && tokens.get(innerEnd).isPunct("}")) {
                 int itemStart = start + 1;
                 while (itemStart < innerEnd) {
                     int itemEnd = findArgEnd(tokens, itemStart, innerEnd);
@@ -505,14 +502,14 @@ final class JavaSourceTestScanner {
             }
             return;
         }
-        if (tokens.get(start).kind == TokKind.PUNCT && "@".equals(tokens.get(start).text)) {
+        if (tokens.get(start).isPunct("@")) {
             ParsedAnnotation child = parseAnnotation(tokens, start);
             if (child != null) {
                 nested.add(child.info);
             }
             return;
         }
-        if (tokens.get(start).kind == TokKind.IDENT && endExclusive == start + 1) {
+        if (endExclusive == start + 1 && tokens.get(start).kind == TokKind.IDENT) {
             if ("true".equals(tokens.get(start).text)) {
                 boolValues.put(attr, Boolean.TRUE);
                 return;
@@ -531,7 +528,7 @@ final class JavaSourceTestScanner {
             if (t.kind == TokKind.STRING) {
                 concat.append(t.text);
                 sawString = true;
-            } else if (!(t.kind == TokKind.PUNCT && "+".equals(t.text))) {
+            } else if (!t.isPunct("+")) {
                 allStrings = false;
                 break;
             }
@@ -569,22 +566,15 @@ final class JavaSourceTestScanner {
                 i++;
                 continue;
             }
-            if (c == '/' && i + 1 < len && source.charAt(i + 1) == '/') {
-                i += 2;
-                while (i < len && source.charAt(i) != '\n') {
-                    i++;
-                }
+            if (source.startsWith("//", i)) {
+                i = SourceScanLex.skipLineComment(source, i + 2);
                 continue;
             }
-            if (c == '/' && i + 1 < len && source.charAt(i + 1) == '*') {
-                i += 2;
-                while (i + 1 < len && !(source.charAt(i) == '*' && source.charAt(i + 1) == '/')) {
-                    i++;
-                }
-                i = Math.min(len, i + 2);
+            if (source.startsWith("/*", i)) {
+                i = SourceScanLex.skipBlockComment(source, i + 2);
                 continue;
             }
-            if (c == '"' && i + 2 < len && source.charAt(i + 1) == '"' && source.charAt(i + 2) == '"') {
+            if (source.startsWith("\"\"\"", i)) {
                 StringBuilder sb = new StringBuilder();
                 i += 3;
                 if (i < len && source.charAt(i) == '\r') {
@@ -594,13 +584,12 @@ final class JavaSourceTestScanner {
                     i++;
                 }
                 while (i < len) {
-                    if (source.charAt(i) == '"' && i + 2 < len && source.charAt(i + 1) == '"'
-                            && source.charAt(i + 2) == '"') {
+                    if (source.startsWith("\"\"\"", i)) {
                         i += 3;
                         break;
                     }
                     if (source.charAt(i) == '\\' && i + 1 < len) {
-                        i = appendEscape(source, i + 1, sb);
+                        i = SourceScanLex.appendEscape(source, i + 1, len, sb);
                     } else {
                         sb.append(source.charAt(i++));
                     }
@@ -613,7 +602,7 @@ final class JavaSourceTestScanner {
                 i++;
                 while (i < len && source.charAt(i) != '"' && source.charAt(i) != '\n') {
                     if (source.charAt(i) == '\\' && i + 1 < len) {
-                        i = appendEscape(source, i + 1, sb);
+                        i = SourceScanLex.appendEscape(source, i + 1, len, sb);
                     } else {
                         sb.append(source.charAt(i++));
                     }
@@ -646,7 +635,7 @@ final class JavaSourceTestScanner {
                 out.add(new Tok(TokKind.IDENT, source.substring(start, i)));
                 continue;
             }
-            if (c == '.' && i + 2 < len && source.charAt(i + 1) == '.' && source.charAt(i + 2) == '.') {
+            if (source.startsWith("...", i)) {
                 out.add(new Tok(TokKind.PUNCT, "..."));
                 i += 3;
                 continue;
@@ -657,30 +646,5 @@ final class JavaSourceTestScanner {
             i++;
         }
         return out;
-    }
-
-    private static int appendEscape(String source, int index, StringBuilder sb) {
-        char esc = source.charAt(index);
-        switch (esc) {
-            case 'n' -> sb.append('\n');
-            case 'r' -> sb.append('\r');
-            case 't' -> sb.append('\t');
-            case '\\' -> sb.append('\\');
-            case '"' -> sb.append('"');
-            case '\'' -> sb.append('\'');
-            case 'u' -> {
-                if (index + 5 <= source.length()) {
-                    String hex = source.substring(index + 1, index + 5);
-                    try {
-                        sb.append((char) Integer.parseInt(hex, 16));
-                        return index + 5;
-                    } catch (NumberFormatException ignored) {
-                        sb.append('u');
-                    }
-                }
-            }
-            default -> sb.append(esc);
-        }
-        return index + 1;
     }
 }

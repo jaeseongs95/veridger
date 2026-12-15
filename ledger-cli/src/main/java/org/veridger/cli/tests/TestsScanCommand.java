@@ -92,21 +92,29 @@ public class TestsScanCommand implements Command {
     private static final List<String> JS_EXTENSIONS = List.of(
             ".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs", ".mts", ".cts");
 
-    private static final Set<String> RESERVED_WINDOWS_NAMES = Set.of(
-            "CON", "PRN", "AUX", "NUL",
-            "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-            "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9");
+    private static final Pattern RESERVED_WINDOWS_NAME = Pattern.compile(
+            "^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]) *(?:\\..*|$)", Pattern.CASE_INSENSITIVE);
 
     private final CiUploadClient ciClient;
     private final JsonMapper json;
     private final CliOutput output;
     private final CliMessages messages;
+    private final int maxFiles;
+    private final int maxCases;
 
+    @org.springframework.beans.factory.annotation.Autowired
     TestsScanCommand(CiUploadClient ciClient, JsonMapper json, CliOutput output, CliMessages messages) {
+        this(ciClient, json, output, messages, TestFileSet.MAX_FILES, IngestLimits.MAX_CASES);
+    }
+
+    TestsScanCommand(CiUploadClient ciClient, JsonMapper json, CliOutput output, CliMessages messages,
+            int maxFiles, int maxCases) {
         this.ciClient = ciClient;
         this.json = json;
         this.output = output;
         this.messages = messages;
+        this.maxFiles = maxFiles;
+        this.maxCases = maxCases;
     }
 
     @Override
@@ -219,24 +227,17 @@ public class TestsScanCommand implements Command {
         int skippedLargeFiles = 0;
 
         for (FileToScan item : files) {
-            long size;
+            String source;
             try {
                 BasicFileAttributes attrs = Files.readAttributes(item.path, BasicFileAttributes.class,
                         LinkOption.NOFOLLOW_LINKS);
-                if (attrs.isSymbolicLink() || attrs.isOther() || !attrs.isRegularFile()) {
+                if (isLinkOrReparse(attrs) || !attrs.isRegularFile()) {
                     continue;
                 }
-                size = attrs.size();
-            } catch (IOException unreadable) {
-                throw new FailureException(ErrorCode.TESTS_FILE_INVALID, unreadable, item.path.toString(),
-                        messages.get("tests.problem." + IngestProblem.UNREADABLE.name()), "0");
-            }
-            if (size > MAX_FILE_BYTES) {
-                skippedLargeFiles++;
-                continue;
-            }
-            String source;
-            try {
+                if (attrs.size() > MAX_FILE_BYTES) {
+                    skippedLargeFiles++;
+                    continue;
+                }
                 source = Files.readString(item.path, StandardCharsets.UTF_8);
             } catch (IOException unreadable) {
                 throw new FailureException(ErrorCode.TESTS_FILE_INVALID, unreadable, item.path.toString(),
@@ -258,7 +259,7 @@ public class TestsScanCommand implements Command {
                 }
                 CaseLine existing = byKey.get(line.key().value());
                 if (existing == null) {
-                    if (byKey.size() >= IngestLimits.MAX_CASES) {
+                    if (byKey.size() >= maxCases) {
                         throw new FailureException(ErrorCode.TESTS_FILE_INVALID, item.path.toString(),
                                 messages.get("tests.problem." + IngestProblem.TOO_MANY_CASES.name()), "0");
                     }
@@ -300,7 +301,7 @@ public class TestsScanCommand implements Command {
             } catch (IOException missing) {
                 throw new UsageException(ErrorCode.TESTS_NO_FILES, missing, rawOperand);
             }
-            if (attrs.isSymbolicLink() || attrs.isOther()) {
+            if (isLinkOrReparse(attrs)) {
                 throw new UsageException(ErrorCode.TESTS_NO_FILES, rawOperand);
             }
             if (attrs.isRegularFile()) {
@@ -313,8 +314,8 @@ public class TestsScanCommand implements Command {
             } else {
                 throw new UsageException(ErrorCode.TESTS_NO_FILES, rawOperand);
             }
-            if (found.size() > TestFileSet.MAX_FILES) {
-                throw new UsageException(ErrorCode.TESTS_TOO_MANY_FILES, Integer.toString(TestFileSet.MAX_FILES));
+            if (found.size() > maxFiles) {
+                throw new UsageException(ErrorCode.TESTS_TOO_MANY_FILES, Integer.toString(maxFiles));
             }
         }
         List<FileToScan> ordered = new ArrayList<>(found.size());
@@ -333,38 +334,33 @@ public class TestsScanCommand implements Command {
         List<Path> children;
         try (Stream<Path> stream = Files.list(dir)) {
             children = stream.sorted(Comparator.comparing(p -> p.getFileName().toString())).toList();
+            for (Path child : children) {
+                BasicFileAttributes attrs = Files.readAttributes(child, BasicFileAttributes.class,
+                        LinkOption.NOFOLLOW_LINKS);
+                if (isLinkOrReparse(attrs)) {
+                    continue;
+                }
+                String fileName = child.getFileName().toString();
+                if (attrs.isDirectory()) {
+                    if (!DEFAULT_SKIPPED_DIRS.contains(fileName) && !isExcluded(child, projectRoot, excludes)) {
+                        walkDirectory(child, projectRoot, languages, excludes, found, depth + 1);
+                        if (found.size() > maxFiles) {
+                            return;
+                        }
+                    }
+                } else if (attrs.isRegularFile()) {
+                    SourceScanLanguage lang = detectLanguageForWalkedFile(fileName, languages);
+                    if (lang != null && !isExcluded(child, projectRoot, excludes)) {
+                        found.putIfAbsent(child.toAbsolutePath().normalize(), lang);
+                        if (found.size() > maxFiles) {
+                            return;
+                        }
+                    }
+                }
+            }
         } catch (IOException unreadable) {
             throw new FailureException(ErrorCode.TESTS_FILE_INVALID, unreadable, dir.toString(),
                     messages.get("tests.problem." + IngestProblem.UNREADABLE.name()), "0");
-        }
-        for (Path child : children) {
-            BasicFileAttributes attrs;
-            try {
-                attrs = Files.readAttributes(child, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-            } catch (IOException unreadable) {
-                throw new FailureException(ErrorCode.TESTS_FILE_INVALID, unreadable, child.toString(),
-                        messages.get("tests.problem." + IngestProblem.UNREADABLE.name()), "0");
-            }
-            if (attrs.isSymbolicLink() || attrs.isOther()) {
-                continue;
-            }
-            String fileName = child.getFileName().toString();
-            if (attrs.isDirectory()) {
-                if (!DEFAULT_SKIPPED_DIRS.contains(fileName) && !isExcluded(child, projectRoot, excludes)) {
-                    walkDirectory(child, projectRoot, languages, excludes, found, depth + 1);
-                    if (found.size() > TestFileSet.MAX_FILES) {
-                        return;
-                    }
-                }
-            } else if (attrs.isRegularFile()) {
-                SourceScanLanguage lang = detectLanguageForWalkedFile(fileName, languages);
-                if (lang != null && !isExcluded(child, projectRoot, excludes)) {
-                    found.putIfAbsent(child.toAbsolutePath().normalize(), lang);
-                    if (found.size() > TestFileSet.MAX_FILES) {
-                        return;
-                    }
-                }
-            }
         }
     }
 
@@ -392,14 +388,23 @@ public class TestsScanCommand implements Command {
         if (lower.endsWith(".py") && (lower.startsWith("test_") || lower.endsWith("_test.py"))) {
             return allowed.contains(SourceScanLanguage.PYTHON) ? SourceScanLanguage.PYTHON : null;
         }
-        for (String ext : JS_EXTENSIONS) {
-            if (lower.endsWith(".test" + ext) || lower.endsWith(".spec" + ext)
-                    || lower.endsWith("_test" + ext) || lower.endsWith("-test" + ext)
-                    || ((lower.startsWith("test_") || lower.startsWith("test-")) && lower.endsWith(ext))) {
-                return allowed.contains(SourceScanLanguage.JS) ? SourceScanLanguage.JS : null;
-            }
+        if (allowed.contains(SourceScanLanguage.JS) && isWalkedJsTestFile(lower)) {
+            return SourceScanLanguage.JS;
         }
         return null;
+    }
+
+    private static boolean isWalkedJsTestFile(String lower) {
+        for (String ext : JS_EXTENSIONS) {
+            if (!lower.endsWith(ext)) {
+                continue;
+            }
+            String stem = lower.substring(0, lower.length() - ext.length());
+            return stem.endsWith(".test") || stem.endsWith(".spec")
+                    || stem.endsWith("_test") || stem.endsWith("-test")
+                    || stem.startsWith("test_") || stem.startsWith("test-");
+        }
+        return false;
     }
 
     private static boolean isExcluded(Path path, Path projectRoot, List<PathMatcher> excludes) {
@@ -459,7 +464,7 @@ public class TestsScanCommand implements Command {
         Path root = checkedSafeInputPath(rawRoot, ErrorCode.INVALID_OPTION_VALUE);
         try {
             BasicFileAttributes attrs = Files.readAttributes(root, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-            if (attrs.isSymbolicLink() || attrs.isOther() || !attrs.isDirectory()) {
+            if (isLinkOrReparse(attrs) || !attrs.isDirectory()) {
                 throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
             }
         } catch (IOException missing) {
@@ -468,15 +473,20 @@ public class TestsScanCommand implements Command {
         return root;
     }
 
-    private static Path checkedSafeInputPath(String raw, ErrorCode code) {
+    private static Path normalizeSafePath(String raw, ErrorCode code) {
         rejectUnsafeRawPath(raw, code);
-        Path p;
+        Path normalized;
         try {
-            p = Path.of(raw).toAbsolutePath().normalize();
+            normalized = Path.of(raw).toAbsolutePath().normalize();
         } catch (InvalidPathException invalid) {
             throw new UsageException(code, invalid, raw);
         }
-        rejectNormalizedUncOrReserved(p, raw, code);
+        rejectNormalizedUncOrReserved(normalized, raw, code);
+        return normalized;
+    }
+
+    private static Path checkedSafeInputPath(String raw, ErrorCode code) {
+        Path p = normalizeSafePath(raw, code);
         Path parent = p.getParent();
         if (parent != null) {
             rejectLinksAlongAncestors(parent, raw, code, true);
@@ -485,21 +495,14 @@ public class TestsScanCommand implements Command {
     }
 
     private static Path checkedOidcTokenFile(String raw) {
-        rejectUnsafeRawPath(raw, ErrorCode.INVALID_OPTION_VALUE);
-        Path p;
-        try {
-            p = Path.of(raw).toAbsolutePath().normalize();
-        } catch (InvalidPathException invalid) {
-            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE, invalid, raw);
-        }
-        rejectNormalizedUncOrReserved(p, raw, ErrorCode.INVALID_OPTION_VALUE);
+        Path p = normalizeSafePath(raw, ErrorCode.INVALID_OPTION_VALUE);
         Path parent = p.getParent();
         if (parent != null) {
             rejectLinksAlongAncestors(parent, raw, ErrorCode.INVALID_OPTION_VALUE, false);
         }
         try {
             BasicFileAttributes attrs = readNoFollowOrNull(p);
-            if (attrs != null && (attrs.isSymbolicLink() || attrs.isOther() || !attrs.isRegularFile())) {
+            if (attrs != null && (isLinkOrReparse(attrs) || !attrs.isRegularFile())) {
                 throw new UsageException(ErrorCode.INVALID_OPTION_VALUE, raw);
             }
         } catch (IOException unreadable) {
@@ -509,14 +512,7 @@ public class TestsScanCommand implements Command {
     }
 
     private static Path checkedOutTarget(String raw) {
-        rejectUnsafeRawPath(raw, ErrorCode.TESTS_OUT_INVALID);
-        Path target;
-        try {
-            target = Path.of(raw).toAbsolutePath().normalize();
-        } catch (InvalidPathException invalid) {
-            throw new UsageException(ErrorCode.TESTS_OUT_INVALID, invalid, raw);
-        }
-        rejectNormalizedUncOrReserved(target, raw, ErrorCode.TESTS_OUT_INVALID);
+        Path target = normalizeSafePath(raw, ErrorCode.TESTS_OUT_INVALID);
         Path parent = target.getParent();
         if (parent == null) {
             throw new UsageException(ErrorCode.TESTS_OUT_INVALID, raw);
@@ -548,10 +544,14 @@ public class TestsScanCommand implements Command {
                 }
                 continue;
             }
-            if (attrs.isSymbolicLink() || attrs.isOther() || !attrs.isDirectory()) {
+            if (isLinkOrReparse(attrs) || !attrs.isDirectory()) {
                 throw new UsageException(code, raw);
             }
         }
+    }
+
+    private static boolean isLinkOrReparse(BasicFileAttributes attrs) {
+        return attrs.isSymbolicLink() || attrs.isOther();
     }
 
     private static BasicFileAttributes readNoFollowOrNull(Path path) throws IOException {
@@ -580,37 +580,23 @@ public class TestsScanCommand implements Command {
         }
     }
 
+    private static boolean isSlash(char c) {
+        return c == '\\' || c == '/';
+    }
+
     private static boolean isUncOrDevicePrefix(String raw) {
-        if (raw.length() < 2) {
-            return false;
-        }
-        char c0 = raw.charAt(0);
-        char c1 = raw.charAt(1);
-        return (c0 == '\\' || c0 == '/') && (c1 == '\\' || c1 == '/');
+        return raw.length() >= 2 && isSlash(raw.charAt(0)) && isSlash(raw.charAt(1));
     }
 
     static boolean isDriveRelativePath(String raw) {
-        if (raw.length() < 2 || raw.charAt(1) != ':') {
-            return false;
-        }
-        int lower = raw.charAt(0) | 0x20;
-        if (lower < 'a' || lower > 'z') {
-            return false;
-        }
-        return raw.length() == 2 || (raw.charAt(2) != '\\' && raw.charAt(2) != '/');
+        return raw.length() >= 2
+                && raw.charAt(1) == ':'
+                && SourceScanLex.isAsciiLetter(raw.charAt(0))
+                && (raw.length() == 2 || !isSlash(raw.charAt(2)));
     }
 
     static boolean isReservedWindowsName(String segment) {
-        String trimmed = segment;
-        while (trimmed.endsWith(".") || trimmed.endsWith(" ")) {
-            trimmed = trimmed.substring(0, trimmed.length() - 1);
-        }
-        int dot = trimmed.indexOf('.');
-        String base = dot >= 0 ? trimmed.substring(0, dot) : trimmed;
-        while (base.endsWith(" ") || base.endsWith(".")) {
-            base = base.substring(0, base.length() - 1);
-        }
-        return RESERVED_WINDOWS_NAMES.contains(base.toUpperCase(Locale.ROOT));
+        return RESERVED_WINDOWS_NAME.matcher(segment).matches();
     }
 
     private static void rejectNormalizedUncOrReserved(Path normalized, String raw, ErrorCode code) {
@@ -636,12 +622,9 @@ public class TestsScanCommand implements Command {
         return normFile.getFileName().toString();
     }
 
-    private static void writeManifest(Path target, List<CaseLine> cases) {
+    static void writeManifest(Path target, List<CaseLine> cases) {
         try {
-            rejectLinksAlongAncestors(target.getParent(), target.toString(), ErrorCode.TESTS_OUT_INVALID, true);
-            if (readNoFollowOrNull(target) != null) {
-                throw new UsageException(ErrorCode.TESTS_OUT_INVALID, target.toString());
-            }
+            assertOutTargetClear(target);
             try (TemporaryFile temp = new TemporaryFile(
                     Files.createTempFile(target.getParent(), ".veridger-scan-", ".part"))) {
                 Path temporary = temp.path();
@@ -652,16 +635,20 @@ public class TestsScanCommand implements Command {
                         writer.write(line);
                     }
                 }
-                rejectLinksAlongAncestors(target.getParent(), target.toString(), ErrorCode.TESTS_OUT_INVALID, true);
-                if (readNoFollowOrNull(target) != null) {
-                    throw new UsageException(ErrorCode.TESTS_OUT_INVALID, target.toString());
-                }
+                assertOutTargetClear(target);
                 Files.move(temporary, target);
                 temp.moved();
             }
         } catch (IOException failed) {
             throw new FailureException(ErrorCode.TESTS_OUT_FAILED, failed, target.toString(),
                     failed.getClass().getSimpleName());
+        }
+    }
+
+    private static void assertOutTargetClear(Path target) throws IOException {
+        rejectLinksAlongAncestors(target.getParent(), target.toString(), ErrorCode.TESTS_OUT_INVALID, true);
+        if (readNoFollowOrNull(target) != null) {
+            throw new UsageException(ErrorCode.TESTS_OUT_INVALID, target.toString());
         }
     }
 
@@ -673,7 +660,7 @@ public class TestsScanCommand implements Command {
         }
     }
 
-    private static void deleteQuietly(Path path) {
+    static void deleteQuietly(Path path) {
         if (path == null) {
             return;
         }
