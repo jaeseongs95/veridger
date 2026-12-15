@@ -45,7 +45,7 @@ public class OverviewService {
 
     public static final int OVERVIEW_MILESTONE_LIMIT = 6;
     /** Explicit query value selecting all projects even when a default project is configured. */
-    public static final String ALL_PROJECTS = "__all__";
+    public static final String ALL_PROJECTS = "*";
 
     private static final int SHOWN = 25;
     private static final int DRILLDOWN_LIMIT = 200;
@@ -156,7 +156,11 @@ public class OverviewService {
 
     /** The overview of a project, or of the whole ledger when {@code project} is blank or {@link #ALL_PROJECTS}. */
     public Overview overview(String project) {
-        String scope = StringUtils.hasText(project) && !ALL_PROJECTS.equals(project) ? project : null;
+        String scope = normalizeScope(project);
+        return buildOverview(scope, choices.orderedProjects(), true);
+    }
+
+    private Overview buildOverview(String scope, List<ProjectView> orderedProjects, boolean loadDefaultQueue) {
         Stats currentStats = stats.stats(new StatsQuery(scope, null));
         Map<AttentionKind, AttentionService.BoundedCount> queriedCounts = attention.counts(scope, COUNTED,
                 QUERIED_ATTENTION_KINDS);
@@ -184,11 +188,15 @@ public class OverviewService {
             }
             counts.add(entry);
         }
-        Page<AttentionService.Item> first = anyAttention
+        Page<AttentionService.Item> first = loadDefaultQueue && anyAttention
                 ? attention.attention(new AttentionQuery(scope, null, SHOWN, null))
                 : new Page<>(List.of(), false, null);
-        return new Overview(mcp.status(), choices.orderedProjects(), scope, currentStats, counts,
+        return new Overview(mcp.status(), orderedProjects, scope, currentStats, counts,
                 first.items(), first.truncated());
+    }
+
+    private static String normalizeScope(String project) {
+        return StringUtils.hasText(project) && !ALL_PROJECTS.equals(project) ? project : null;
     }
 
     private static AttentionCount boundedCount(AttentionKind kind, long exact) {
@@ -200,7 +208,11 @@ public class OverviewService {
      * readiness of its versions.
      */
     public Map<String, Object> pageModel(String project) {
-        return buildPageAttributes(consoleOverview(resolveConsoleProject(project)), null, null);
+        List<ProjectView> ordered = choices.orderedProjects();
+        String defaultProjectId = defaultProjectIdOf(ordered);
+        String resolvedProject = resolveConsoleProject(project, defaultProjectId);
+        return buildPageAttributes(buildConsoleOverview(resolvedProject, ordered, null), null, resolvedProject,
+                defaultProjectId);
     }
 
     /**
@@ -216,16 +228,12 @@ public class OverviewService {
      * attention chip is clicked).
      */
     public PageModel page(String project, String attentionKind) {
-        String resolvedProject = resolveConsoleProject(project);
+        List<ProjectView> ordered = choices.orderedProjects();
+        String defaultProjectId = defaultProjectIdOf(ordered);
+        String resolvedProject = resolveConsoleProject(project, defaultProjectId);
         AttentionKind selectedKind = parseAttentionKind(attentionKind);
-        ConsoleOverview console = consoleOverview(resolvedProject);
-        Page<AttentionService.Item> filteredPage = selectedKind == null ? null
-                : attention.attention(new AttentionQuery(resolvedProject, selectedKind.name(), DRILLDOWN_LIMIT, null));
-        List<AttentionService.HydratedItem> displayedItems = filteredPage == null ? console.attentionItems()
-                : attention.hydrate(filteredPage.items());
-        boolean displayedMore = filteredPage == null ? console.base().moreAttention() : filteredPage.truncated();
-        ConsoleOverview effective = selectedKind == null ? console : withDisplayedAttention(console, displayedItems, displayedMore);
-        Map<String, Object> model = buildPageAttributes(effective, selectedKind, resolvedProject);
+        ConsoleOverview effective = buildConsoleOverview(resolvedProject, ordered, selectedKind);
+        Map<String, Object> model = buildPageAttributes(effective, selectedKind, resolvedProject, defaultProjectId);
         List<LedgerSession> sessions = pageSessions == null ? null
                 : pageSessions.of(effective.attentionItems().stream().map(AttentionService.HydratedItem::owner));
         return new PageModel(model, sessions);
@@ -237,13 +245,14 @@ public class OverviewService {
      * that kind without navigating away from the overview.
      */
     public AttentionDrilldown attentionDrilldown(String project, String kind) {
-        String scope = resolveConsoleProject(project);
+        List<ProjectView> ordered = choices.orderedProjects();
+        String scope = resolveConsoleProject(project, defaultProjectIdOf(ordered));
         AttentionKind parsed = parseAttentionKind(kind);
         int limit = parsed == null ? SHOWN : DRILLDOWN_LIMIT;
         Page<AttentionService.Item> page = attention.attention(
                 new AttentionQuery(scope, parsed == null ? null : parsed.name(), limit, null));
         List<AttentionService.HydratedItem> hydrated = attention.hydrate(page.items());
-        Map<String, String> names = projectNames(choices.orderedProjects());
+        Map<String, String> names = projectNames(ordered);
         if (sessionNames != null && pageSessions != null) {
             sessionNames.use(pageSessions.of(hydrated.stream().map(AttentionService.HydratedItem::owner)));
         }
@@ -270,14 +279,26 @@ public class OverviewService {
                 page.truncated(), allHref);
     }
 
-    private String resolveConsoleProject(String requested) {
+    private static String defaultProjectIdOf(List<ProjectView> orderedProjects) {
+        if (orderedProjects == null) {
+            return null;
+        }
+        for (ProjectView project : orderedProjects) {
+            if (project.active() && project.defaultProject()) {
+                return project.id();
+            }
+        }
+        return null;
+    }
+
+    private static String resolveConsoleProject(String requested, String defaultProjectId) {
         if (ALL_PROJECTS.equals(requested)) {
             return null;
         }
         if (StringUtils.hasText(requested)) {
             return requested;
         }
-        return choices.defaultProjectId();
+        return defaultProjectId;
     }
 
     private static AttentionKind parseAttentionKind(String raw) {
@@ -293,27 +314,14 @@ public class OverviewService {
         return null;
     }
 
-    private static ConsoleOverview withDisplayedAttention(ConsoleOverview c, List<AttentionService.HydratedItem> items,
-            boolean more) {
-        Overview b = c.base();
-        Overview updatedBase = new Overview(b.mcp(), b.projects(), b.project(), b.stats(), b.attentionCounts(),
-                b.attention(), more);
-        return new ConsoleOverview(updatedBase, items, c.activeAttentionCounts(), c.needsVerification(),
-                c.specsCompleted(), c.tasksCompleted(), c.criteriaCompleted(), c.hygieneAnomalies(), c.activeWork(),
-                c.issuesOpen(), c.specsActive(), c.tasksActive(), c.criteriaActive(), c.blockedDisputed(),
-                c.issuesDisputed(), c.specsBlocked(), c.tasksBlocked(), c.criteriaNotMet(), c.totalItems(),
-                c.nonZeroIssuesByStatus(), c.nonZeroIssuesBySeverity(), c.nonZeroSpecsByStatus(),
-                c.nonZeroTasksByState(), c.nonZeroCriteriaByState());
-    }
-
     private Map<String, Object> buildPageAttributes(ConsoleOverview console, AttentionKind selectedKind,
-            String resolvedProject) {
+            String resolvedProject, String defaultProjectId) {
         Map<String, Object> model = new LinkedHashMap<>();
         model.put("console", console);
         model.put("overview", console.base());
         model.put("projectNames", projectNames(console.base().projects()));
         model.put("allProjectsToken", ALL_PROJECTS);
-        model.put("defaultProjectId", choices.defaultProjectId());
+        model.put("defaultProjectId", defaultProjectId);
         model.put("selectedAttentionKind", selectedKind == null ? null : selectedKind.name());
         model.put("selectedAttentionAllHref", selectedKind == null || links == null ? null
                 : links.attentionHref(resolvedProject, selectedKind));
@@ -352,7 +360,12 @@ public class OverviewService {
 
     /** Enriched cockpit model for {@code GET /}, hydrating the shown attention rows and computing live action tiles. */
     public ConsoleOverview consoleOverview(String project) {
-        Overview base = overview(project);
+        return buildConsoleOverview(normalizeScope(project), choices.orderedProjects(), null);
+    }
+
+    private ConsoleOverview buildConsoleOverview(String scope, List<ProjectView> orderedProjects,
+            AttentionKind selectedKind) {
+        Overview base = buildOverview(scope, orderedProjects, selectedKind == null);
         Stats s = base.stats();
         Map<AttentionKind, AttentionCount> byKind = new EnumMap<>(AttentionKind.class);
         for (AttentionCount c : base.attentionCounts()) {
@@ -391,11 +404,21 @@ public class OverviewService {
         long criteriaNotMet = countOf(s.criteriaByState(), CriterionState.NOT_MET);
         long blockedDisputed = issuesDisputed + specsBlocked + tasksBlocked + criteriaNotMet;
         long totalItems = s.issues() + s.specs() + s.tasks() + s.criteria();
-        List<AttentionService.HydratedItem> hydrated = attention.hydrate(base.attention());
-        return new ConsoleOverview(base, hydrated, activeAttention, needsVerification, specsCompleted, tasksCompleted,
-                criteriaCompleted, new BoundedTotal(hygieneCount, hygieneAtLeast), activeWork, issuesOpen, specsActive,
-                tasksActive, criteriaActive, blockedDisputed, issuesDisputed, specsBlocked, tasksBlocked,
-                criteriaNotMet, totalItems, nonZero(s.issuesByStatus()), nonZero(s.issuesBySeverity()),
+        List<AttentionService.HydratedItem> hydrated;
+        Overview effectiveBase = base;
+        if (selectedKind != null) {
+            Page<AttentionService.Item> filteredPage = attention.attention(
+                    new AttentionQuery(scope, selectedKind.name(), DRILLDOWN_LIMIT, null));
+            hydrated = filteredPage.items().isEmpty() ? List.of() : attention.hydrate(filteredPage.items());
+            effectiveBase = new Overview(base.mcp(), base.projects(), base.project(), base.stats(),
+                    base.attentionCounts(), base.attention(), filteredPage.truncated());
+        } else {
+            hydrated = base.attention().isEmpty() ? List.of() : attention.hydrate(base.attention());
+        }
+        return new ConsoleOverview(effectiveBase, hydrated, activeAttention, needsVerification, specsCompleted,
+                tasksCompleted, criteriaCompleted, new BoundedTotal(hygieneCount, hygieneAtLeast), activeWork,
+                issuesOpen, specsActive, tasksActive, criteriaActive, blockedDisputed, issuesDisputed, specsBlocked,
+                tasksBlocked, criteriaNotMet, totalItems, nonZero(s.issuesByStatus()), nonZero(s.issuesBySeverity()),
                 nonZero(s.specsByStatus()), nonZero(s.tasksByState()), nonZero(s.criteriaByState()));
     }
 

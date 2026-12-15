@@ -60,8 +60,42 @@ function initializeAdminPage() {
   // Project attributes: the edit form takes the stored values of the project from data-attrs (JSON: name -> values, and
   // "<name>.main" -> main code); an attribute without stored values shows its default.
   function fillProjectAttributes(dialog, attrsJson) {
+    dialog.querySelector("[data-attrs-parse-error]")?.remove();
+    const submitBtn = dialog.querySelector('button[type="submit"]');
+    if (submitBtn && submitBtn.dataset.attrsLocked === "true") {
+      submitBtn.disabled = false;
+      delete submitBtn.dataset.attrsLocked;
+    }
     let values = {};
-    try { values = attrsJson ? JSON.parse(attrsJson) : {}; } catch (e) { values = {}; }
+    if (attrsJson) {
+      try {
+        const parsed = JSON.parse(attrsJson);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          throw new SyntaxError("Expected JSON object for project attributes");
+        }
+        values = parsed;
+      } catch (err) {
+        if (err instanceof SyntaxError) {
+          console.error("Failed to parse project attributes JSON", err);
+          const body = dialog.querySelector(".modal-body");
+          if (body) {
+            const alertEl = document.createElement("p");
+            alertEl.className = "alert alert-danger";
+            alertEl.setAttribute("role", "alert");
+            alertEl.dataset.attrsParseError = "true";
+            alertEl.textContent = document.getElementById("navigation-status")?.dataset.loadFailed
+              || "Could not load project attributes.";
+            body.prepend(alertEl);
+          }
+          if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.dataset.attrsLocked = "true";
+          }
+          return false;
+        }
+        throw err;
+      }
+    }
     dialog.querySelectorAll("[data-attr-name]").forEach((field) => {
       const name = field.dataset.attrName;
       const fallback = field.dataset.attrDefault ? [field.dataset.attrDefault] : [];
@@ -78,6 +112,7 @@ function initializeAdminPage() {
       if (main) { main.value = values[name + ".main"] || ""; }
     });
     syncProjectAttributes(dialog);
+    return true;
   }
 
   // An attribute shown only while a flag is on (data-show-when) is hidden while that flag is off.
@@ -390,7 +425,7 @@ function initializeAdminPage() {
     const input = document.getElementById(btn.dataset.expiryTarget);
     if (!input) { return; }
     const days = Number(btn.dataset.expiryDays);
-    if (!days || isNaN(days)) {
+    if (!Number.isFinite(days) || days <= 0) {
       input.value = "";
     } else {
       const targetDate = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
@@ -546,7 +581,7 @@ function initializeAdminPage() {
       if (expiryTargetId && expiryDaysRaw) {
         const days = Number(expiryDaysRaw);
         const expiryInput = document.getElementById(expiryTargetId);
-        if (expiryInput && days > 0 && !isNaN(days)) {
+        if (expiryInput && Number.isFinite(days) && days > 0) {
           const targetDate = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
           expiryInput.value = targetDate.toISOString().replace(/\.\d{3}Z$/, "Z");
         }
@@ -569,18 +604,17 @@ function initializeAdminPage() {
       if (!sourceForm || !editorDialog) { return; }
       const checkedTokens = Array.from(sourceForm.querySelectorAll('input[type="checkbox"][name="scopes"]:checked'))
         .map((box) => box.value);
-      const parentDialog = saveAsPresetBtn.closest("dialog.modal-dialog");
-      const returnFocus = parentDialog ? dialogTriggerMap.get(parentDialog) : saveAsPresetBtn;
-      if (parentDialog && parentDialog.open) { closeModal(parentDialog, { force: true }); }
+      // Keep the parent grant modal open in the top-layer stack so unsaved form edits are never discarded.
       const synth = document.createElement("button");
       synth.hidden = true;
       synth.dataset.modalOpen = "modal-preset-editor";
       synth.dataset.presetMode = "add";
       synth.dataset.presetScopes = checkedTokens.join(",");
+      synth.dataset.keepParent = "true";
       document.getElementById("main").appendChild(synth);
       synth.click();
       synth.remove();
-      if (returnFocus) { dialogTriggerMap.set(editorDialog, returnFocus); }
+      dialogTriggerMap.set(editorDialog, saveAsPresetBtn);
       return;
     }
 
@@ -612,9 +646,13 @@ function initializeAdminPage() {
     if (!raw) { return {}; }
     try {
       const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === "object" ? parsed : {};
-    } catch (ignored) {
-      return {};
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch (err) {
+      if (err instanceof SyntaxError) {
+        console.error("Failed to parse JSON object attribute", err);
+        return {};
+      }
+      throw err;
     }
   }
 
@@ -1173,7 +1211,8 @@ function initializeAdminPage() {
 
     const parentDialog = trigger.closest("dialog.modal-dialog");
     let effectiveTrigger = trigger;
-    if (parentDialog && parentDialog !== dialog && parentDialog.open) {
+    const keepParent = trigger.dataset.keepParent === "true";
+    if (!keepParent && parentDialog && parentDialog !== dialog && parentDialog.open) {
       effectiveTrigger = dialogTriggerMap.get(parentDialog) || trigger;
       closeModal(parentDialog, { force: true });
     }
@@ -1276,7 +1315,13 @@ function initializeAdminPage() {
         });
       }
       formatCount(countEl, visible, total);
-      if (wrap) { wrap.hidden = visible === 0 && total > 0; }
+      if (wrap) {
+        const wasHidden = wrap.hidden;
+        wrap.hidden = visible === 0 && total > 0;
+        if (hasGrid && wasHidden && !wrap.hidden) {
+          window.VeridgerGrid.redrawTarget(targetId);
+        }
+      }
       if (emptyEl) { emptyEl.hidden = visible > 0 || total === 0; }
     }
 
@@ -1321,11 +1366,29 @@ function initializeAdminPage() {
     showScopeSummary();
 
     const focusTarget = document.querySelector("#main [data-grants-focus]");
-    const backTo = grantsReturnFocus && Array.from(document.querySelectorAll("[data-session-link]"))
-      .find((link) => link.dataset.author === grantsReturnFocus);
+    const pendingReturnAuthor = grantsReturnFocus;
     grantsReturnFocus = undefined;
-    if (backTo) { backTo.focus(); }
-    else if (focusTarget && !document.querySelector("dialog[open]")) { focusTarget.focus({ preventScroll: true }); }
+    const tryRestoreSessionFocus = () => {
+      if (!pendingReturnAuthor) { return false; }
+      const backTo = Array.from(document.querySelectorAll("[data-session-link]"))
+        .find((link) => link.dataset.author === pendingReturnAuthor);
+      if (backTo) {
+        backTo.focus();
+        return true;
+      }
+      return false;
+    };
+    if (!tryRestoreSessionFocus()) {
+      if (pendingReturnAuthor) {
+        document.addEventListener("veridger:grids-ready", () => {
+          if (!tryRestoreSessionFocus() && focusTarget && !document.querySelector("dialog[open]")) {
+            focusTarget.focus({ preventScroll: true });
+          }
+        }, { once: true, signal: pageListeners.signal });
+      } else if (focusTarget && !document.querySelector("dialog[open]")) {
+        focusTarget.focus({ preventScroll: true });
+      }
+    }
   }
 
   listen("click", (event) => {
@@ -1396,7 +1459,13 @@ function initializeAdminPage() {
         });
       }
       formatCount(countEl, visible, total);
-      if (tableWrap) { tableWrap.hidden = visible === 0 && total > 0; }
+      if (tableWrap) {
+        const wasHidden = tableWrap.hidden;
+        tableWrap.hidden = visible === 0 && total > 0;
+        if (hasCodeGrid && wasHidden && !tableWrap.hidden) {
+          window.VeridgerGrid.redrawWrap(tableWrap);
+        }
+      }
       if (emptyNotice) { emptyNotice.hidden = visible > 0 || total === 0; }
     }
 
@@ -1505,44 +1574,59 @@ function initializeAdminPage() {
     if (closeBtn) { closeBtn.focus(); }
   }
 
-  document.querySelectorAll("[data-changes-json]").forEach((cell) => {
-    const raw = cell.textContent.trim();
-    if (!raw || raw === "{}") {
-      const noneLabel = cell.dataset.noneLabel || "—";
-      cell.textContent = "";
-      const muted = document.createElement("span");
-      muted.className = "muted";
-      muted.textContent = noneLabel;
-      cell.appendChild(muted);
-      return;
-    }
-    let parsed = null;
-    try { parsed = JSON.parse(raw); } catch (ignored) { return; }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) { return; }
-    const keys = Object.keys(parsed);
-    if (keys.length === 0) {
-      const noneLabel = cell.dataset.noneLabel || "—";
-      cell.textContent = "";
-      const muted = document.createElement("span");
-      muted.className = "muted";
-      muted.textContent = noneLabel;
-      cell.appendChild(muted);
-      return;
-    }
+  function enhanceHistoryChangeCells() {
+    document.querySelectorAll("[data-changes-json]").forEach((cell) => {
+      if (cell.dataset.changesReady === "true") { return; }
+      cell.dataset.changesReady = "true";
+      const raw = cell.textContent.trim();
+      if (!raw || raw === "{}") {
+        const noneLabel = cell.dataset.noneLabel || "—";
+        cell.textContent = "";
+        const muted = document.createElement("span");
+        muted.className = "muted";
+        muted.textContent = noneLabel;
+        cell.appendChild(muted);
+        return;
+      }
+      let parsed = null;
+      try {
+        parsed = JSON.parse(raw);
+      } catch (err) {
+        if (err instanceof SyntaxError) {
+          console.warn("Skipping non-JSON history changes payload", err);
+          return;
+        }
+        throw err;
+      }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) { return; }
+      const keys = Object.keys(parsed);
+      if (keys.length === 0) {
+        const noneLabel = cell.dataset.noneLabel || "—";
+        cell.textContent = "";
+        const muted = document.createElement("span");
+        muted.className = "muted";
+        muted.textContent = noneLabel;
+        cell.appendChild(muted);
+        return;
+      }
 
-    const formatted = JSON.stringify(parsed, null, 2);
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "secondary btn-sm";
-    btn.setAttribute("data-open-history-json", "");
-    btn.textContent = cell.dataset.changeCount.replace("{0}", String(keys.length));
-    const rowMeta = [cell.dataset.rowId, cell.dataset.rowTarget, cell.dataset.rowOp, cell.dataset.rowAuthor]
-      .filter(Boolean).join(" · ");
-    btn.addEventListener("click", () => {
-      openHistoryJsonModal(btn, formatted, rowMeta);
+      const formatted = JSON.stringify(parsed, null, 2);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "secondary btn-sm";
+      btn.setAttribute("data-open-history-json", "");
+      btn.textContent = cell.dataset.changeCount.replace("{0}", String(keys.length));
+      const rowMeta = [cell.dataset.rowId, cell.dataset.rowTarget, cell.dataset.rowOp, cell.dataset.rowAuthor]
+        .filter(Boolean).join(" · ");
+      btn.addEventListener("click", () => {
+        openHistoryJsonModal(btn, formatted, rowMeta);
+      });
+      cell.replaceChildren(btn);
     });
-    cell.replaceChildren(btn);
-  });
+  }
+
+  enhanceHistoryChangeCells();
+  listen("veridger:grids-ready", enhanceHistoryChangeCells);
   // 12. Milestone bulk selection & lifecycle confirmation modal (strict CSP, zero innerHTML)
   const msModal = document.getElementById("modal-milestone-lifecycle");
   const msBulkRoot = document.querySelector("[data-milestone-bulk-root]");
@@ -2173,20 +2257,59 @@ function initializeAdminPage() {
     const chips = Array.from(attentionSection.querySelectorAll("[data-attention-chip]"));
     let activeKind = attentionSection.dataset.selectedKind || "";
     let fetchCtrl = null;
+    let requestSeq = 0;
+
+    function buildAttentionPageHref(kind) {
+      const nextUrl = new URL(window.location.href);
+      if (projectScope) { nextUrl.searchParams.set("project", projectScope); }
+      if (kind) { nextUrl.searchParams.set("attentionKind", kind); }
+      else { nextUrl.searchParams.delete("attentionKind"); }
+      nextUrl.hash = "attention";
+      return nextUrl.pathname + nextUrl.search + nextUrl.hash;
+    }
+
+    function clearAttentionError() {
+      attentionSection.querySelector("[data-attention-error]")?.remove();
+    }
+
+    function showAttentionError() {
+      const msg = document.getElementById("navigation-status")?.dataset.loadFailed || "Could not load the page.";
+      showToast(msg);
+      clearAttentionError();
+      const banner = document.createElement("p");
+      banner.className = "alert alert-danger";
+      banner.setAttribute("role", "alert");
+      banner.dataset.attentionError = "true";
+      banner.textContent = msg;
+      if (tableWrap && tableWrap.parentElement) {
+        tableWrap.parentElement.insertBefore(banner, tableWrap);
+      } else {
+        attentionSection.prepend(banner);
+      }
+    }
 
     function syncAttentionChips(kind) {
       activeKind = kind || "";
       chips.forEach((chip) => {
-        const selected = activeKind !== "" && chip.dataset.attentionKind === activeKind;
-        chip.setAttribute("aria-pressed", selected ? "true" : "false");
+        const chipKind = chip.dataset.attentionKind || "";
+        const selected = activeKind !== "" && chipKind === activeKind;
+        if (selected) { chip.setAttribute("aria-current", "true"); }
+        else { chip.removeAttribute("aria-current"); }
         chip.classList.toggle("count-chip-selected", selected);
+        chip.href = buildAttentionPageHref(selected ? "" : chipKind);
       });
+      if (resetChipBtn && resetChipBtn.tagName === "A") {
+        resetChipBtn.href = buildAttentionPageHref("");
+      }
     }
 
     async function loadAttentionKind(nextKind) {
-      if (!tableWrap || !window.VeridgerGrid) { return false; }
+      if (!tableWrap || !window.VeridgerGrid) { return { ok: false, aborted: false }; }
       if (fetchCtrl) { fetchCtrl.abort(); }
-      fetchCtrl = new AbortController();
+      const localCtrl = new AbortController();
+      const localSeq = ++requestSeq;
+      fetchCtrl = localCtrl;
+      clearAttentionError();
       const params = new URLSearchParams();
       if (projectScope) { params.set("project", projectScope); }
       if (nextKind) { params.set("kind", nextKind); }
@@ -2196,12 +2319,25 @@ function initializeAdminPage() {
         const resp = await fetch(url, {
           headers: { Accept: "application/json" },
           credentials: "same-origin",
-          signal: fetchCtrl.signal
+          signal: localCtrl.signal
         });
-        if (!resp.ok) { return false; }
+        if (localSeq !== requestSeq || localCtrl.signal.aborted) { return { ok: true, aborted: true }; }
+        const contentType = (resp.headers.get("content-type") || "").toLowerCase();
+        if (resp.status === 401 || resp.status === 403 || (resp.redirected && !contentType.includes("application/json"))) {
+          window.location.assign(resp.url || window.location.href);
+          return { ok: true, aborted: false };
+        }
+        if (!resp.ok) {
+          showAttentionError();
+          return { ok: false, aborted: false };
+        }
         const data = await resp.json();
+        if (localSeq !== requestSeq || localCtrl.signal.aborted) { return { ok: true, aborted: true }; }
         const replaced = window.VeridgerGrid.replaceAttentionRows(tableWrap, data.items || []);
-        if (!replaced) { return false; }
+        if (!replaced) {
+          showAttentionError();
+          return { ok: false, aborted: false };
+        }
         syncAttentionChips(data.kind || "");
         if (countDisplay) {
           countDisplay.textContent = rowCountPattern.replace("{0}", String((data.items || []).length));
@@ -2209,12 +2345,11 @@ function initializeAdminPage() {
         if (toolbar) {
           toolbar.hidden = !data.kind;
         }
-        if (toolbarLabel && data.kindLabel) {
-          toolbarLabel.textContent = data.kindLabel;
+        if (toolbarLabel) {
+          toolbarLabel.textContent = data.kindLabel || "";
         }
         if (toolbarAllLink) {
-          const safeAllHref = typeof data.allHref === "string" && data.allHref.startsWith("/")
-            && !data.allHref.startsWith("//") ? data.allHref : "";
+          const safeAllHref = window.VeridgerGrid.isSafeInternalHref(data.allHref) ? data.allHref : "";
           if (safeAllHref) {
             toolbarAllLink.href = safeAllHref;
             toolbarAllLink.hidden = false;
@@ -2227,13 +2362,21 @@ function initializeAdminPage() {
           if (data.kind) { nextUrl.searchParams.set("attentionKind", data.kind); }
           else { nextUrl.searchParams.delete("attentionKind"); }
           window.history.replaceState(window.history.state, "", nextUrl);
+          document.dispatchEvent(new CustomEvent("veridger:url-replaced"));
         }
-        return true;
+        return { ok: true, aborted: false };
       } catch (err) {
-        if (err && err.name === "AbortError") { return true; }
-        return false;
+        if ((err && err.name === "AbortError") || localSeq !== requestSeq || localCtrl.signal.aborted) {
+          return { ok: true, aborted: true };
+        }
+        console.error("Failed to load attention drilldown", err);
+        showAttentionError();
+        return { ok: false, aborted: false };
       } finally {
-        tableWrap.removeAttribute("aria-busy");
+        if (localSeq === requestSeq) {
+          if (fetchCtrl === localCtrl) { fetchCtrl = null; }
+          tableWrap.removeAttribute("aria-busy");
+        }
       }
     }
 
@@ -2243,21 +2386,23 @@ function initializeAdminPage() {
         event.preventDefault();
         const clicked = chip.dataset.attentionKind || "";
         const targetKind = clicked === activeKind ? "" : clicked;
-        loadAttentionKind(targetKind).then((ok) => {
-          if (!ok && chip.href) { window.location.href = chip.href; }
-        });
+        loadAttentionKind(targetKind);
       });
     });
 
     if (resetChipBtn) {
       resetChipBtn.addEventListener("click", (event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) { return; }
         event.preventDefault();
         loadAttentionKind("");
       });
     }
 
-    const abortPending = () => { if (fetchCtrl) { fetchCtrl.abort(); fetchCtrl = null; } };
-    document.addEventListener("veridger:before-page", abortPending, { once: true });
+    const abortPending = () => {
+      requestSeq += 1;
+      if (fetchCtrl) { fetchCtrl.abort(); fetchCtrl = null; }
+    };
+    document.addEventListener("veridger:before-page", abortPending, { once: true, signal: pageListeners.signal });
     syncAttentionChips(activeKind);
   }
 }

@@ -231,7 +231,7 @@
                       data-row-count-pattern=#{overview.attention.rowCountPattern}">
       <div class="card-header">
         <h2 th:text="#{overview.attention}">Needs attention</h2>
-        <span id="attention-row-count" class="muted" th:text="#{common.rowCount(${console.attentionItems().size()})}">25 records</span>
+        <span id="attention-row-count" class="muted" aria-live="polite" th:text="#{common.rowCount(${console.attentionItems().size()})}">25 records</span>
       </div>
       <p class="vg-attention-notice" role="note">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -241,10 +241,10 @@
       </p>
       <ul th:if="${!#lists.isEmpty(console.activeAttentionCounts())}" class="counts-grid">
         <li th:each="c : ${console.activeAttentionCounts()}">
-          <a th:href="@{/(project=${overview.project() != null ? overview.project() : allProjectsToken}, attentionKind=${c.kind().name()})} + '#attention'"
+          <a th:href="${selectedAttentionKind == c.kind().name()} ? @{/(project=${overview.project() != null ? overview.project() : allProjectsToken})} + '#attention' : @{/(project=${overview.project() != null ? overview.project() : allProjectsToken}, attentionKind=${c.kind().name()})} + '#attention'"
              th:class="${selectedAttentionKind == c.kind().name()} ? 'count-chip count-chip-active count-chip-selected' : 'count-chip count-chip-active'"
              data-attention-chip
-             th:attr="data-attention-kind=${c.kind().name()},aria-pressed=${selectedAttentionKind == c.kind().name()} ? 'true' : 'false'">
+             th:attr="data-attention-kind=${c.kind().name()},aria-current=${selectedAttentionKind == c.kind().name()} ? 'true'">
             <span th:text="#{'attention.' + ${c.kind()}}">kind</span>
             <strong th:text="${c.count()} + (${c.atLeast()} ? '+' : '')">0</strong>
           </a>
@@ -257,8 +257,9 @@
                   th:text="${selectedAttentionKind != null} ? #{'attention.' + ${selectedAttentionKind}} : ''"></strong>
         </span>
         <div class="vg-attention-toolbar-actions">
-          <button type="button" id="attention-filter-reset" class="secondary btn-sm"
-                  th:text="#{overview.attention.showAllQueue}">Show all (top 25)</button>
+          <a id="attention-filter-reset" class="button secondary btn-sm"
+             th:href="@{/(project=${overview.project() != null ? overview.project() : allProjectsToken})} + '#attention'"
+             th:text="#{overview.attention.showAllQueue}">Show all (top 25)</a>
           <a id="attention-filter-open-list" class="button secondary btn-sm"
              th:href="${selectedAttentionAllHref != null ? selectedAttentionAllHref : '#'}"
              th:hidden="${selectedAttentionAllHref == null}"
@@ -284,7 +285,7 @@
               <td class="col-p1" role="cell"><span class="cell-label" th:text="#{col.kind}">Kind</span><span th:text="#{'attention.' + ${item.kind()}}">kind</span></td>
               <td class="cell-title col-p1" role="cell">
                 <span class="cell-label" th:text="#{col.title}">Title</span>
-                <a th:with="page=${@links.itemPage(item.entity())}" th:href="@{${page}(id=${item.id()})}" th:title="${item.title()}"><th:block th:replace="~{fragments :: textPreview(${item.title()}, 96)}"></th:block></a>
+                <a th:with="page=${@links.itemPage(item.entity())}" th:href="@{${page}(id=${item.id()})}" th:title="${item.title()}"><th:block th:replace="~{fragments :: linkTextPreview(${item.title()}, 96)}"></th:block></a>
               </td>
               <td class="cell-id col-p2" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><a th:with="page=${@links.itemPage(item.entity())}" th:href="@{${page}(id=${item.id()})}" th:text="${item.id()}">ID</a></td>
               <td class="cell-nowrap col-p2" role="cell"><span class="cell-label" th:text="#{col.entity}">Entity</span><span class="badge" th:text="${@labels.entity(item.entity())}">Issue</span></td>

@@ -90,11 +90,11 @@
           <tr th:each="r : ${page.items()}" role="row">
             <td class="cell-nowrap col-p1" role="cell">
               <span class="cell-label" th:text="#{common.state}">State</span>
-              <span>
+              <div>
                 <span th:class="${@testPages.badgeClass(r.state())}" th:text="${@labels.testRunState(r.state())}">PUBLISHED</span>
                 <div th:if="${r.ingestError() != null and r.ingestError().errorText() != null}" class="hint"
                      th:text="${r.ingestError().errorLine() != null} ? #{tests.runs.ingestErrorLine(${r.ingestError().errorLine()}, ${r.ingestError().errorText()})} : ${r.ingestError().errorText()}">Import error</div>
-              </span>
+              </div>
             </td>
             <td class="cell-nowrap col-p1" role="cell">
               <span class="cell-label" th:text="#{tests.runs.counts}">Results</span>
@@ -109,7 +109,7 @@
             </td>
             <td class="col-p2" role="cell">
               <span class="cell-label" th:text="#{tests.runs.source}">Source</span>
-              <span>
+              <div>
                 <span th:class="${@testPages.badgeClass(r.source())}" th:text="${@labels.testRunSource(r.source())}">LOCAL</span>
                 <span th:if="${r.ciGateExcluded()}" class="badge badge-PENDING" th:text="#{tests.runs.ciGateOff}">Not counted in gate</span>
                 <div th:if="${r.ciSubject() != null}" class="hint"><code th:text="${r.ciSubject()}">sub</code></div>
@@ -117,14 +117,14 @@
                   <code th:if="${r.ciRef() != null}" th:text="${r.ciRef()}">ref</code>
                   <code th:if="${r.ciCommit() != null}" th:text="${r.ciCommit()}">sha</code>
                 </div>
-              </span>
+              </div>
             </td>
             <td class="cell-id col-p1" role="cell">
               <span class="cell-label" th:text="#{tests.runs.run}">Run</span>
-              <span>
+              <div>
                 <a class="code" th:href="@{/tests/runs/{id}(id=${r.id()}, from=${listHref})}" th:text="${r.id()}">PRJ-TR-0001</a>
                 <div class="hint"><code th:text="${r.planRevId()}">TP</code></div>
-              </span>
+              </div>
             </td>
             <td class="cell-time col-p3" role="cell">
               <span class="cell-label" th:text="#{col.created}">Created</span>

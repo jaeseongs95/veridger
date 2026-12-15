@@ -203,7 +203,7 @@
             <span th:text="${label}">Session 3</span>
           </h2>
           <div class="session-identity">
-            <span th:if="${!card.host().isEmpty()}" class="badge badge-host" th:text="${card.host()}">claude</span>
+            <span th:if="${!card.host().isEmpty()}" class="badge badge-host" th:attr="title=${card.host()}" th:text="${@labels.sessionHost(card.host())}">Claude Code</span>
             <code class="session-author" th:text="${author}">claude:1a2b</code>
             <button type="button" class="ghost btn-sm" th:attr="data-copy=${author},aria-label=#{grants.detail.copyId}"
                     th:text="#{common.copy}">Copy</button>
@@ -370,7 +370,7 @@
                     th:attr="data-custom-preset-scopes=${preset.scopeTokensCsv()},data-custom-preset-name=${preset.name()},data-custom-preset-expiry-days=${preset.defaultExpiryDays() != null ? preset.defaultExpiryDays() : ''},data-custom-preset-expiry-target=${expiryTarget ?: 'edit-scopes-expires'},title=${preset.description()}">
               <span th:text="${preset.name()}">Preset</span>
               <span th:if="${preset.defaultExpiryDays() != null}" class="custom-preset-expiry"
-                    th:text="|(+${preset.defaultExpiryDays()}d)|">(+30d)</span>
+                    th:text="|(#{grants.presets.expiryShort(${preset.defaultExpiryDays()})})|">(+30d)</span>
               <span th:if="${preset.hasSensitiveScopes()}" class="sr-only" th:text="#{grants.presets.sensitiveBadge}">Sensitive</span>
             </button>
           </div>
@@ -481,8 +481,8 @@
           <div class="form-field">
             <label for="enrolled-host" th:text="#{grants.host.label}">Host</label>
             <select id="enrolled-host" name="host" data-host-select="enrolled" required>
-              <option th:each="h, hStat : ${knownHosts}" th:value="${h}" th:text="${h}"
-                      th:selected="${split != null ? split.hostSelect() == h : hStat.first}">host</option>
+              <option th:each="h, hStat : ${knownHosts}" th:value="${h}" th:text="${@labels.sessionHost(h)}"
+                      th:selected="${split != null ? split.hostSelect() == h : hStat.first}">Codex</option>
               <option value="custom" th:text="#{grants.host.custom}"
                       th:selected="${split != null and split.isCustom()}">Other (custom)</option>
             </select>
@@ -760,7 +760,7 @@
             </div>
             <p th:if="${preset.description() != null}" class="hint" th:text="${preset.description()}">Description</p>
             <div class="preset-manager-meta">
-              <code th:each="sc : ${preset.scopes()}" th:text="${sc.token()}">read</code>
+              <code th:each="sc : ${preset.scopes()}" th:title="${sc.token()}" th:text="${@labels.scope(sc.token())}">Read</code>
             </div>
           </div>
           <div class="preset-manager-actions">

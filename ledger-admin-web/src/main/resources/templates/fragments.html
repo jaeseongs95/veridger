@@ -627,6 +627,12 @@
   </th:block>
 </th:block>
 
+<th:block th:fragment="linkTextPreview(value, limit)">
+  <span th:if="${#strings.isEmpty(value)}" class="muted" th:text="#{common.noneValue}">—</span>
+  <span th:unless="${#strings.isEmpty(value)}"
+        th:text="${#strings.length(value) > limit} ? ${#strings.abbreviate(value, limit)} : ${value}">Text</span>
+</th:block>
+
 <p th:fragment="listTotals(page)" class="list-totals results-count" th:text="#{paging.results(${page.items().size()}, ${page.matchingCount()})}">0 shown · 0 matching</p>
 
 <!-- previous and next of a paged list -->

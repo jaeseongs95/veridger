@@ -193,8 +193,8 @@
             <select id="attr-def-showWhen" name="showWhen"
                    th:aria-invalid="${attrErrors != null and attrErrors.containsKey('showWhen')} ? 'true'">
               <option value="" th:text="#{attrs.showWhen.always}">always</option>
-              <option th:each="f : ${flags}" th:value="${f.name()}" th:text="${f.name() + ' = Y'}"
-                      th:selected="${attrForm != null and attrForm.showWhen() == f.name()}">test_cases = Y</option>
+              <option th:each="f : ${flags}" th:value="${f.name()}" th:text="${@labels.attrDefLabel(flags, f.name()) + ' = ' + @labels.flag('Y')}"
+                      th:selected="${attrForm != null and attrForm.showWhen() == f.name()}">Test cases = Yes</option>
             </select>
             <p th:if="${attrErrors != null and attrErrors.containsKey('showWhen')}" id="attr-def-showWhen-error" class="field-error"
                th:text="${attrErrors.get('showWhen')}">Not valid.</p>

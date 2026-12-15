@@ -89,10 +89,10 @@
           <tr th:each="c : ${page.items()}" role="row">
             <td class="cell-title col-p1" role="cell">
               <span class="cell-label" th:text="#{tests.cases.key}">Case key</span>
-              <span>
+              <div>
                 <a th:href="@{/tests/{id}(id=${c.id()}, from=${listHref})}"><code th:text="${c.key()}">key</code></a>
                 <div th:if="${c.displayName() != null}" class="hint" th:text="${c.displayName()}">Display name</div>
-              </span>
+              </div>
             </td>
             <td class="cell-nowrap col-p1" role="cell">
               <span class="cell-label" th:text="#{common.state}">State</span>

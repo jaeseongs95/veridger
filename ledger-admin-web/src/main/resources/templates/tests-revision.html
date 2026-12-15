@@ -114,10 +114,10 @@
               <tr th:each="d : ${diffsPage.items()}" role="row">
                 <td class="cell-title col-p1" role="cell">
                   <span class="cell-label" th:text="#{tests.cases.key}">Case key</span>
-                  <span>
+                  <div>
                     <a th:href="@{/tests/{id}(id=${d.caseId()})}"><code th:text="${d.key()}">key</code></a>
                     <div th:if="${d.displayName() != null}" class="hint" th:text="${d.displayName()}">Display name</div>
-                  </span>
+                  </div>
                 </td>
                 <td class="cell-nowrap col-p1" role="cell">
                   <span class="cell-label" th:text="#{tests.plans.changeKind}">Change</span>

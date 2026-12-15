@@ -938,11 +938,13 @@
     max-width: 100%;
   }
 
-  .verifications-table .waiver-row td {
+  .verifications-table .waiver-row td,
+  .verifications-table .waiver-row.waiver-inline-note {
     background: var(--warning-bg);
   }
 
-  .verifications-table .waiver-row > td:first-child {
+  .verifications-table .waiver-row > td:first-child,
+  .verifications-table .waiver-row.waiver-inline-note {
     border-left: 3px solid var(--warning-dot);
   }
 
@@ -951,11 +953,14 @@
     overflow-wrap: anywhere;
   }
 
-  .verification-items tr.item-failed > * {
+  .verification-items tr.item-failed > *,
+  .verification-items .tabulator-row.item-failed,
+  .verification-items .tabulator-row.item-failed .tabulator-cell {
     background: var(--danger-bg);
   }
 
-  .verification-items tr.item-failed > td:first-child {
+  .verification-items tr.item-failed > td:first-child,
+  .verification-items .tabulator-row.item-failed {
     border-left: 3px solid var(--danger-dot);
   }
 
@@ -1299,11 +1304,14 @@
     white-space: nowrap;
   }
 
-  .session-row.is-selected > :is(th, td) {
+  .session-row.is-selected > :is(th, td),
+  .tabulator-row.session-row.is-selected,
+  .tabulator-row.session-row.is-selected .tabulator-cell {
     background: var(--accent-soft);
   }
 
-  .session-row.is-selected > th:first-child {
+  .session-row.is-selected > th:first-child,
+  .tabulator-row.session-row.is-selected {
     box-shadow: inset 3px 0 0 var(--accent);
   }
 

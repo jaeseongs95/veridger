@@ -114,11 +114,11 @@
               <tr th:each="r : ${resultsPage.items()}" role="row">
                 <td class="cell-nowrap col-p1" role="cell">
                   <span class="cell-label" th:text="#{tests.runs.outcome}">Outcome</span>
-                  <span>
+                  <div>
                     <span th:class="${@testPages.badgeClass(r.outcome())}" th:text="${@labels.testOutcome(r.outcome())}">PASS</span>
                     <span th:if="${r.flaky()}" class="badge badge-PENDING" th:text="#{tests.runs.flaky}">Flaky</span>
                     <div th:if="${r.message() != null}" class="hint prewrap" th:text="${r.message()}">message</div>
-                  </span>
+                  </div>
                 </td>
                 <td class="col-p2" role="cell">
                   <span class="cell-label" th:text="#{milestones.column}">Milestone</span>
@@ -172,10 +172,10 @@
                 </td>
                 <td class="cell-reason col-p1" role="cell">
                   <span class="cell-label" th:text="#{history.reason}">Reason</span>
-                  <span>
+                  <div>
                     <div class="prewrap" th:text="${w.reason()}">reason</div>
                     <div th:if="${w.decideReason() != null}" class="hint prewrap" th:text="${w.decideReason()}">decision reason</div>
-                  </span>
+                  </div>
                 </td>
                 <td class="col-p2" role="cell">
                   <span class="cell-label" th:text="#{milestones.column}">Milestone</span>

@@ -9,9 +9,12 @@
   let pendingBuilds = 0;
   let readyResolvers = [];
 
-  function resolveReadyIfIdle() {
+  function resolveReadyIfIdle(notify = true) {
     if (pendingBuilds === 0) {
       document.documentElement.dataset.vgGridsReady = "true";
+      if (notify) {
+        document.dispatchEvent(new CustomEvent("veridger:grids-ready"));
+      }
       const list = readyResolvers;
       readyResolvers = [];
       list.forEach((fn) => fn());
@@ -43,9 +46,10 @@
     }
     const raw = textOfCell(cellEl);
     if (kind === "number") {
-      const cleaned = raw.replace(/[^0-9.+-]/g, "");
-      const parsed = cleaned === "" ? Number.NEGATIVE_INFINITY : Number(cleaned);
-      return Number.isNaN(parsed) ? Number.NEGATIVE_INFINITY : parsed;
+      const match = raw.match(/[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?/);
+      if (!match) { return Number.NEGATIVE_INFINITY; }
+      const parsed = Number(match[0].replace(/,/g, ""));
+      return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
     }
     return raw.toLowerCase();
   }
@@ -146,7 +150,7 @@
 
     const sortLink = th.querySelector("a.date-sort");
     const titleText = (th.textContent || "").replace(/\s+/g, " ").trim();
-    const headerMin = Math.max(76, Math.min(200, estimateTextPx(titleText, true) + 42));
+    const headerMin = Math.max(82, Math.min(210, estimateTextPx(titleText.toUpperCase(), true) + 48));
     const contentMin = isAction ? 0 : measureContentMinWidth(sampleCells, isId && !isWide);
 
     let minWidth = Math.max(headerMin, contentMin);
@@ -218,6 +222,12 @@
         wrap.className = "vg-sort-header";
         wrap.appendChild(linkClone.cloneNode(true));
         return wrap;
+      };
+    } else {
+      colDef.titleFormatter = () => {
+        const span = document.createElement("span");
+        span.textContent = titleText;
+        return span;
       };
     }
 
@@ -314,10 +324,12 @@
       if (rowData) { rowsData.push(rowData); }
     }
 
+    const tableId = tableEl.id || "";
     const tbodyId = tbody.id || "";
     const tableClass = tableEl.className || "";
     const gridKind = tableEl.dataset.gridKind || "";
     const host = document.createElement("div");
+    if (tableId) { host.id = tableId; }
     host.className = "veridger-grid" + (tableClass ? " " + tableClass.replace(/\badaptive-table\b/g, "").trim() : "");
     host.dataset.vgHost = "true";
     if (tbodyId) { host.dataset.vgTarget = tbodyId; }
@@ -338,6 +350,28 @@
       responsiveLayout: "collapse",
       responsiveLayoutCollapseStartOpen: true,
       responsiveLayoutCollapseUseFormatters: true,
+      responsiveLayoutCollapseFormatter: (data) => {
+        if (!Array.isArray(data) || data.length === 0) { return ""; }
+        const table = document.createElement("table");
+        data.forEach((item) => {
+          const tr = document.createElement("tr");
+          const tdLabel = document.createElement("td");
+          const strong = document.createElement("strong");
+          strong.textContent = item.title == null ? "" : String(item.title);
+          tdLabel.appendChild(strong);
+          const tdVal = document.createElement("td");
+          if (item.value instanceof Node) {
+            const box = document.createElement("div");
+            box.appendChild(item.value);
+            tdVal.appendChild(box);
+          } else {
+            tdVal.textContent = item.value == null ? "" : String(item.value);
+          }
+          tr.append(tdLabel, tdVal);
+          table.appendChild(tr);
+        });
+        return table;
+      },
       movableColumns: true,
       resizableColumnFit: true,
       renderHorizontal: "basic",
@@ -386,14 +420,73 @@
       total: rowsData.length,
       showProjectCol: headerCells.length >= 7,
       built: false,
+      destroyed: false,
+      needsRedraw: false,
       pendingFilter: null,
       pendingAttentionItems: null,
-      markBuilt: null
+      settleBuild: null
     };
-    const markBuilt = () => {
+
+    const syncAriaSort = () => {
+      const activeSorters = new Map();
+      tabulator.getSorters().forEach((s) => {
+        if (s && s.field) { activeSorters.set(s.field, s.dir === "desc" ? "descending" : "ascending"); }
+      });
+      tabulator.getColumns().forEach((col) => {
+        const def = col.getDefinition();
+        if (!def || !def.headerSort) { return; }
+        const colEl = col.getElement();
+        if (!colEl) { return; }
+        colEl.setAttribute("aria-sort", activeSorters.get(col.getField()) || "none");
+      });
+    };
+
+    const enhanceSortableHeaders = () => {
+      tabulator.getColumns().forEach((col) => {
+        const def = col.getDefinition();
+        if (!def || !def.headerSort) { return; }
+        const colEl = col.getElement();
+        if (!colEl) { return; }
+        colEl.setAttribute("tabindex", "0");
+        if (!colEl.hasAttribute("aria-sort")) {
+          colEl.setAttribute("aria-sort", "none");
+        }
+        if (colEl.dataset.vgKeyBound === "true") { return; }
+        colEl.dataset.vgKeyBound = "true";
+        colEl.addEventListener("keydown", (event) => {
+          if (event.key !== "Enter" && event.key !== " ") { return; }
+          if (event.target instanceof Element && event.target !== colEl
+              && event.target.closest("a, button, input, select, textarea")) {
+            return;
+          }
+          event.preventDefault();
+          const field = col.getField();
+          if (!field) { return; }
+          const current = tabulator.getSorters().find((s) => s.field === field);
+          const nextDir = current && current.dir === "asc" ? "desc" : "asc";
+          tabulator.setSort(field, nextDir);
+        });
+      });
+      syncAriaSort();
+    };
+
+    const settleBuild = () => {
       if (builtSettled) { return; }
       builtSettled = true;
+      pendingBuilds = Math.max(0, pendingBuilds - 1);
+      resolveReadyIfIdle();
+    };
+    record.settleBuild = settleBuild;
+
+    tabulator.on("tableBuilt", () => {
+      if (record.destroyed || !host.isConnected) {
+        if (!tabulator.destroyed) { tabulator.destroy(); }
+        host.replaceChildren();
+        settleBuild();
+        return;
+      }
       record.built = true;
+      enhanceSortableHeaders();
       if (record.pendingAttentionItems !== null) {
         const queuedItems = record.pendingAttentionItems;
         record.pendingAttentionItems = null;
@@ -404,12 +497,16 @@
         record.pendingFilter = null;
         tabulator.setFilter((data) => pred(data.__meta || {}));
       }
+      if (record.wrap.hidden || host.offsetWidth === 0) {
+        record.needsRedraw = true;
+      } else if (record.needsRedraw) {
+        record.needsRedraw = false;
+        tabulator.redraw(true);
+      }
       host.dataset.vgReady = "true";
-      pendingBuilds = Math.max(0, pendingBuilds - 1);
-      resolveReadyIfIdle();
-    };
-    record.markBuilt = markBuilt;
-    tabulator.on("tableBuilt", markBuilt);
+      settleBuild();
+    });
+    tabulator.on("dataSorted", syncAriaSort);
     tabulator.on("columnVisibilityChanged", (column, visible) => {
       if (!visible) { return; }
       const field = column.getField();
@@ -431,16 +528,35 @@
 
   function destroyAll() {
     instances.forEach((record) => {
+      record.destroyed = true;
       record.pendingFilter = null;
       record.pendingAttentionItems = null;
-      record.markBuilt();
-      try { record.tabulator.destroy(); } catch (ignored) { /* already removed */ }
+      if (record.built && !record.tabulator.destroyed) {
+        record.tabulator.destroy();
+      }
+      record.host.replaceChildren();
+      record.settleBuild();
     });
     instances.clear();
     byTargetId.clear();
     byWrap.clear();
     pendingBuilds = 0;
-    resolveReadyIfIdle();
+    resolveReadyIfIdle(false);
+  }
+
+  function redrawRecord(record) {
+    if (!record || record.destroyed) { return false; }
+    if (!record.built) {
+      record.needsRedraw = true;
+      return false;
+    }
+    if (record.wrap.hidden || record.host.offsetWidth === 0) {
+      record.needsRedraw = true;
+      return false;
+    }
+    record.needsRedraw = false;
+    record.tabulator.redraw(true);
+    return true;
   }
 
   function initAll(root) {
@@ -474,7 +590,16 @@
   }
 
   function isSafeInternalHref(href) {
-    return typeof href === "string" && href.startsWith("/") && !href.startsWith("//");
+    if (typeof href !== "string" || href.length === 0) { return false; }
+    if (/[\u0000-\u001F\u007F\\]/.test(href)) { return false; }
+    if (!href.startsWith("/") || href.startsWith("//")) { return false; }
+    try {
+      const parsed = new URL(href, window.location.origin);
+      return parsed.origin === window.location.origin && parsed.pathname.startsWith("/");
+    } catch (err) {
+      if (err instanceof TypeError) { return false; }
+      throw err;
+    }
   }
 
   function buildAttentionRowData(item, includeProject) {
@@ -539,13 +664,13 @@
 
     const row = {
       __meta: { rowClass: "", searchText: ((item.title || "") + " " + (item.id || "")).toLowerCase() },
-      c0: (item.kindLabel || "").toLowerCase(),
+      c0: (item.kindLabel || item.kind || "").toLowerCase(),
       __n_0: nKind,
-      c1: (item.title || "").toLowerCase(),
+      c1: (item.title || item.id || "").toLowerCase(),
       __n_1: nTitle,
       c2: (item.id || "").toLowerCase(),
       __n_2: nId,
-      c3: (item.entityLabel || "").toLowerCase(),
+      c3: (item.entityLabel || item.entity || "").toLowerCase(),
       __n_3: nEntity,
       c4: (item.ownerLabel || "").toLowerCase(),
       __n_4: nOwner,
@@ -559,7 +684,7 @@
       const pSpan = document.createElement("span");
       pSpan.textContent = item.projectName || item.projectId || "";
       nProj.appendChild(pSpan);
-      row.c6 = (item.projectName || "").toLowerCase();
+      row.c6 = (item.projectName || item.projectId || "").toLowerCase();
       row.__n_6 = nProj;
     }
 
@@ -589,10 +714,13 @@
     initAll,
     destroyAll,
     ready,
+    isSafeInternalHref,
     hasGrid: (targetId) => byTargetId.has(targetId),
     hasWrap: (wrapEl) => byWrap.has(wrapEl),
     applyFilter: (targetId, predicate) => applyFilterRecord(byTargetId.get(targetId), predicate),
     applyWrapFilter: (wrapEl, predicate) => applyFilterRecord(byWrap.get(wrapEl), predicate),
+    redrawTarget: (targetId) => redrawRecord(byTargetId.get(targetId)),
+    redrawWrap: (wrapEl) => redrawRecord(byWrap.get(wrapEl)),
     replaceAttentionRows
   };
 

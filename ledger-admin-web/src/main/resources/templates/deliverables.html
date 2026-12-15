@@ -22,7 +22,7 @@
                   th:text="${choice.selectedInactive()} ? |${choice.selectedLabel()} (#{projects.inactive})| : ${projectNames.getOrDefault(filter.project(), choice.selectedLabel())}"
                   selected>p1</option>
           <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
-                  th:text="${p.displayName()}"
+                  th:text="${p.defaultProject()} ? |${p.displayName()} (#{overview.defaultTag})| : ${p.displayName()}"
                   th:selected="${p.id() == filter.project()}">p1</option>
         </select>
       </div>

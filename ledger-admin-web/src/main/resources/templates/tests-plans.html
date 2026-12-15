@@ -133,10 +133,10 @@
               </td>
               <td class="cell-nowrap col-p1" role="cell">
                 <span class="cell-label" th:text="#{common.state}">State</span>
-                <span>
+                <div>
                   <span th:class="${@testPages.badgeClass(r.effectiveState())}" th:text="${@labels.testPlanState(r.effectiveState())}">PUBLISHED</span>
                   <div th:if="${r.heldReason() != null}" class="hint" th:text="${r.heldReason()}">held reason</div>
-                </span>
+                </div>
               </td>
               <td class="cell-nowrap col-p2" role="cell">
                 <span class="cell-label" th:text="#{tests.plans.changes}">Changes</span>
@@ -189,10 +189,10 @@
             <tr th:each="w : ${waiversPage.items()}" role="row">
               <td class="cell-title col-p1" role="cell">
                 <span class="cell-label" th:text="#{tests.cases.key}">Case</span>
-                <span>
+                <div>
                   <a class="code" th:href="@{/tests/{id}(id=${w.caseId()})}" th:text="${w.caseId()}">TC</a>
                   <div class="hint"><code th:text="${w.caseKey()}">key</code></div>
-                </span>
+                </div>
               </td>
               <td class="cell-nowrap col-p1" role="cell">
                 <span class="cell-label" th:text="#{common.state}">State</span>
@@ -204,7 +204,7 @@
               </td>
               <td class="cell-reason col-p1" role="cell">
                 <span class="cell-label" th:text="#{history.reason}">Reason</span>
-                <span>
+                <div>
                   <div class="prewrap" th:text="${w.reason()}">reason</div>
                   <div class="hint">
                     <span th:text="${@sessionNames.label(w.requestedBy(), w.requestedAt())}">author</span>
@@ -215,18 +215,18 @@
                     <span th:text="${@sessionNames.label(w.decidedBy(), w.decidedAt())}">reviewer</span>:
                     <span th:text="${w.decideReason()}">decision</span>
                   </div>
-                </span>
+                </div>
               </td>
               <td class="col-p2" role="cell">
                 <span class="cell-label" th:text="#{milestones.column}">Milestone</span>
-                <span>
+                <div>
                   <span th:text="${w.milestoneName()}">1.0.0</span>
                   <div class="hint"><a class="code" th:href="@{/tests/revisions/{id}(id=${w.planRevId()})}" th:text="${w.planRevId()}">TP</a></div>
-                </span>
+                </div>
               </td>
               <td class="cell-actions col-p1" role="cell">
                 <span class="cell-label" th:text="#{tests.waivers.review}">Review</span>
-                <span>
+                <div>
                   <details th:if="${w.awaitingDecision()}" class="disclosure"
                            th:open="${failedWaiverId != null and failedWaiverId == w.id()}">
                     <summary class="button secondary btn-sm" th:text="#{tests.waivers.decide}">Decide</summary>
@@ -248,7 +248,7 @@
                     </form>
                   </details>
                   <span th:unless="${w.awaitingDecision()}" class="muted" th:text="#{common.noneValue}">—</span>
-                </span>
+                </div>
               </td>
             </tr>
           </tbody>

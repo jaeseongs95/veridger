@@ -64,7 +64,7 @@
             th:attr="data-search-text=${p.id() + ' ' + p.displayName() + ' ' + p.code() + ' ' + p.title()},data-project-active=${p.active()}">
           <td class="cell-title col-p1" role="cell">
             <span class="cell-label" th:text="#{projects.name}">Project name</span>
-            <span>
+            <div>
               <a class="project-name-link" th:href="@{/(project=${p.id()})}" th:text="${p.displayName()}">P1</a>
               <span th:if="${p.defaultProject()}" class="badge badge-ACTIVE" th:text="#{projects.default.badge}">Default</span>
               <div class="pill-list" th:if="${p.testsEnabled() or !p.attributes().isEmpty()}">
@@ -75,9 +75,9 @@
                 </span>
                 <span th:if="${p.testsEnabled()}" class="badge badge-PASS" th:text="${p.testGate()} ? #{projects.tests.gate} : #{projects.tests.on}">Tests</span>
               </div>
-            </span>
+            </div>
           </td>
-          <td class="project-default-cell col-p1" role="cell">
+          <td class="project-default-cell col-p2" role="cell">
             <span class="cell-label" th:text="#{projects.default}">Default</span>
             <form method="post" th:action="@{/projects/default}" class="project-active-form">
               <input type="hidden" name="id" th:value="${p.id()}">
@@ -94,7 +94,7 @@
               </button>
             </form>
           </td>
-          <td class="project-status-cell col-p1" role="cell">
+          <td class="project-status-cell col-p2" role="cell">
             <span class="cell-label" th:text="#{projects.status}">Usage status</span>
             <form method="post" th:action="@{/projects/active}" class="project-active-form">
               <input type="hidden" name="id" th:value="${p.id()}">
@@ -127,7 +127,7 @@
             </form>
           </td>
           <td class="project-description col-p3" role="cell"><span class="cell-label" th:text="#{projects.description}">Project description</span><span th:text="${p.title()}">Title</span></td>
-          <td class="code col-p2" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><span th:text="${p.id()}">p1</span></td>
+          <td class="code col-p3" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><span th:text="${p.id()}">p1</span></td>
           <td class="cell-actions col-p1" role="cell">
             <span class="cell-label" th:text="#{projects.actions}">Actions</span>
             <div class="project-actions">

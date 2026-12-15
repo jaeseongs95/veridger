@@ -132,10 +132,10 @@
               <tr th:each="res : ${resultsPage.items()}" role="row">
                 <td class="cell-title col-p1" role="cell">
                   <span class="cell-label" th:text="#{tests.cases.key}">Case key</span>
-                  <span>
+                  <div>
                     <a th:href="@{/tests/{id}(id=${res.caseId()})}"><code th:text="${res.key()}">key</code></a>
                     <div th:if="${res.message() != null}" class="hint prewrap" th:text="${res.message()}">failure message</div>
-                  </span>
+                  </div>
                 </td>
                 <td class="cell-nowrap col-p1" role="cell">
                   <span class="cell-label" th:text="#{tests.runs.outcome}">Outcome</span>

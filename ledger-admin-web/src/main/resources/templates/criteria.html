@@ -113,7 +113,7 @@
         </thead>
         <tbody role="rowgroup">
           <tr th:each="c : ${page.items()}" th:with="lc=${linkCounts[c.id()]}" role="row">
-            <td class="cell-criterion col-p1" role="cell"><span class="cell-label" th:text="#{criteria.text}">Criterion</span><a th:href="@{/criteria/detail(id=${c.id()})}"><th:block th:replace="~{fragments :: textPreview(${c.criterionText()}, 80)}"></th:block></a></td>
+            <td class="cell-criterion col-p1" role="cell"><span class="cell-label" th:text="#{criteria.text}">Criterion</span><a th:href="@{/criteria/detail(id=${c.id()})}" th:title="${c.criterionText()}"><th:block th:replace="~{fragments :: linkTextPreview(${c.criterionText()}, 80)}"></th:block></a></td>
             <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span th:class="'badge badge-' + ${c.state()}" th:text="${@labels.criterionState(c.state())}">Unknown</span></td>
             <td class="col-p2" role="cell">
               <span class="cell-label" th:text="#{criteria.milestone}">Milestone</span>

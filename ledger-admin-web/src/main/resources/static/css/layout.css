@@ -670,7 +670,7 @@
     }
   }
 
-  /* Large (>= 75rem / 1200px): fixed left sidebar */
+  /* Large (>= 75rem / 1200px): fixed left sidebar with compact spacing so all 18 menus fit above 720p */
   @media (min-width: 75rem) {
     body:has(.sidebar) {
       padding-left: var(--sidebar-width);
@@ -687,8 +687,8 @@
     }
 
     .sidebar-brand {
-      min-height: 82px;
-      padding: var(--space-3) var(--space-5);
+      min-height: 48px;
+      padding: 6px var(--space-4);
     }
 
     .sidebar-close,
@@ -719,14 +719,6 @@
 
     .detail-layout {
       grid-template-columns: minmax(0, 1fr) 320px;
-    }
-  }
-
-  /* Compact desktop sidebar spacing so all 18 menus fit cleanly above 720p; touch devices restore 44px targets below */
-  @media (min-width: 75rem) {
-    .sidebar-brand {
-      min-height: 48px;
-      padding: 6px var(--space-4);
     }
 
     .sidebar .brand-link {

@@ -208,7 +208,7 @@
                   <span data-slot-default th:text="${f.column()}">atrb01</span>
                   <span th:each="e : ${f.byGroup()}" data-slot-label hidden
                         th:attr="data-group=${e.key}"
-                        th:text="${f.column() + ' · ' + (#locale.language == 'ko' ? e.value.nameKo() : e.value.nameEn()) + ' (' + e.value.format().name() + ')'}">atrb01 · test cases (YN)</span>
+                        th:text="${f.column() + ' · ' + (#locale.language == 'ko' ? e.value.nameKo() : e.value.nameEn()) + ' (' + @labels.attrFormat(e.value.format()) + ')'}">atrb01 · test cases (Yes / No)</span>
                 </label>
                 <input th:id="${'atrb-' + f.slot()}" name="atrb" type="text" maxlength="200" autocomplete="off"
                        th:attr="data-slot-column=${f.column()}"
