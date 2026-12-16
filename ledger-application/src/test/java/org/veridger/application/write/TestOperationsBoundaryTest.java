@@ -405,9 +405,10 @@ class TestOperationsBoundaryTest {
         TestRunRepository runs = mock(TestRunRepository.class);
         TestMilestonePin milestonePin = mock(TestMilestonePin.class);
         TestStandings standings = mock(TestStandings.class);
+        TestGate testGate = mock(TestGate.class);
         HistoryWriter history = mock(HistoryWriter.class);
         TestScopeOperation op = new TestScopeOperation(gate, receipts, rows, milestones, milestoneRows, scopes,
-                scoping, runs, milestonePin, standings, history, CLOCK);
+                scoping, runs, milestonePin, standings, testGate, history, CLOCK);
 
         // prepare() & owner() validation errors.
         List<TestScopeCommand> badScopeCmds = List.of(
@@ -491,7 +492,7 @@ class TestOperationsBoundaryTest {
         TestCaseRepository realCases = mock(TestCaseRepository.class);
         TestScopeRepository realScopes = mock(TestScopeRepository.class);
         EntityLookupRepository realLookup = mock(EntityLookupRepository.class);
-        TestScopes ts = new TestScopes(realCases, realScopes, realLookup);
+        TestScopes ts = new TestScopes(realCases, realScopes, realLookup, testGate, standings);
 
         TestCaseRepository.Case activeC1 = tc("ACME-TC-UNIT-0001", "pkg.A.t1()", TestCaseState.ACTIVE);
         TestCaseRepository.Case retiredC2 = tc("ACME-TC-UNIT-0002", "pkg.A.t2()", TestCaseState.RETIRED);
@@ -509,7 +510,7 @@ class TestOperationsBoundaryTest {
         when(realScopes.membersOfMilestone("M1")).thenReturn(Map.of(closedOwner, Set.of("ACME-TC-UNIT-0001")));
         when(realLookup.findAny(any())).thenReturn(List.of(
                 new EntityLookupRepository.TypedFound(HistoryEntity.ISSUE,
-                        new EntityLookupRepository.Found("ACME-I-0002", "P1", "RESOLVED", 0L, null)),
+                        new EntityLookupRepository.Found("ACME-I-0002", "P1", "VERIFIED", 0L, null)),
                 new EntityLookupRepository.TypedFound(HistoryEntity.TASK,
                         new EntityLookupRepository.Found("ACME-T-0001", "P1", "ACTIVE", 0L, null)),
                 new EntityLookupRepository.TypedFound(HistoryEntity.SPEC,

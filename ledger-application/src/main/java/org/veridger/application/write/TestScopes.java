@@ -2,16 +2,18 @@
 
 package org.veridger.application.write;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.springframework.stereotype.Component;
+import org.veridger.application.tests.TestStandings;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestScopeRepository;
@@ -30,14 +32,21 @@ import org.veridger.domain.rule.TestStanding;
 @Component
 class TestScopes {
 
-    /** States in which an issue still awaits resolution. */
-    private static final Set<String> OPEN_ISSUE = Set.of(IssueStatus.OPEN.name(), IssueStatus.DISPUTED.name());
+    /**
+     * Non-final issue states whose test scope is protected against author/CI narrowing. Includes {@code RESOLVED}
+     * because an unverified completion may still be returned by a reviewer.
+     */
+    private static final Set<String> OPEN_ISSUE = Set.of(IssueStatus.OPEN.name(), IssueStatus.DISPUTED.name(),
+            IssueStatus.RESOLVED.name());
 
-    /** States in which a task is not completed yet. */
+    /**
+     * Non-final task states whose test scope is protected against author/CI narrowing. Includes {@code COMPLETED}
+     * because an unverified completion may still be returned by a reviewer.
+     */
     private static final Set<String> OPEN_TASK = Set.of(TaskState.UNKNOWN.name(), TaskState.PLANNED.name(),
-            TaskState.ACTIVE.name(), TaskState.BLOCKED.name());
+            TaskState.ACTIVE.name(), TaskState.BLOCKED.name(), TaskState.COMPLETED.name());
 
-    /** Summary of open work that would lose unmet cases or become empty under a candidate mutation. */
+    /** Summary of protected work that would lose unmet cases or become empty under a candidate mutation. */
     record ScopeReduction(int unmetLost, int beforeSize, int afterSize, List<String> owners) {
         boolean blocks() {
             return !owners.isEmpty();
@@ -47,11 +56,16 @@ class TestScopes {
     private final TestCaseRepository cases;
     private final TestScopeRepository scopes;
     private final EntityLookupRepository lookup;
+    private final TestGate testGate;
+    private final TestStandings standings;
 
-    TestScopes(TestCaseRepository cases, TestScopeRepository scopes, EntityLookupRepository lookup) {
+    TestScopes(TestCaseRepository cases, TestScopeRepository scopes, EntityLookupRepository lookup,
+            TestGate testGate, TestStandings standings) {
         this.cases = cases;
         this.scopes = scopes;
         this.lookup = lookup;
+        this.testGate = testGate;
+        this.standings = standings;
     }
 
     /** The selectors of the scope as the domain rule reads them. */
@@ -153,6 +167,7 @@ class TestScopes {
                 project, milestone);
         boolean satisfied = currentStanding != null && currentStanding.satisfied();
         List<String> blocked = new ArrayList<>();
+        int unmetOwners = 0;
         int maxBefore = 0;
         int minAfter = Integer.MAX_VALUE;
         for (TestScopeRepository.Owner owner : holders) {
@@ -164,10 +179,21 @@ class TestScopes {
             if (keeps) {
                 continue;
             }
+            boolean ownerSatisfied = satisfied;
+            if (ownerSatisfied) {
+                Optional<Instant> returned = testGate.returnedAt(HistoryEntity.valueOf(owner.entity()), owner.id());
+                if (returned.isPresent()) {
+                    ownerSatisfied = standings.ofScope(project, milestone, List.of(candidateAfter.id()),
+                            returned.orElseThrow()).getOrDefault(candidateAfter.id(), TestStanding.NOT_RUN).satisfied();
+                }
+            }
             int beforeCount = scopes.memberCount(owner);
             int afterCount = Math.max(0, beforeCount - 1);
-            if (!satisfied || afterCount == 0) {
+            if (!ownerSatisfied || afterCount == 0) {
                 blocked.add(owner.id());
+                if (!ownerSatisfied) {
+                    unmetOwners++;
+                }
                 maxBefore = Math.max(maxBefore, beforeCount);
                 minAfter = Math.min(minAfter, afterCount);
             }
@@ -175,7 +201,7 @@ class TestScopes {
         if (blocked.isEmpty()) {
             return new ScopeReduction(0, 0, 0, List.of());
         }
-        return new ScopeReduction(satisfied ? 0 : 1, maxBefore, minAfter == Integer.MAX_VALUE ? 0 : minAfter,
+        return new ScopeReduction(unmetOwners > 0 ? 1 : 0, maxBefore, minAfter == Integer.MAX_VALUE ? 0 : minAfter,
                 List.copyOf(blocked));
     }
 
@@ -204,8 +230,16 @@ class TestScopes {
                 continue;
             }
             Set<String> after = select(rules(e.getValue()), afterEnabled);
-            int unmetLost = (int) before.stream().filter(id -> !after.contains(id))
-                    .filter(id -> !currentStandings.getOrDefault(id, TestStanding.NOT_RUN).satisfied()).count();
+            List<String> lost = before.stream().filter(id -> !after.contains(id)).toList();
+            int unmetLost = 0;
+            if (!lost.isEmpty()) {
+                Optional<Instant> returned = testGate.returnedAt(HistoryEntity.valueOf(owner.entity()), owner.id());
+                Map<String, TestStanding> ownerStandings = returned.isEmpty()
+                        ? currentStandings
+                        : standings.ofScope(project, milestone, lost, returned.orElseThrow());
+                unmetLost = (int) lost.stream()
+                        .filter(id -> !ownerStandings.getOrDefault(id, TestStanding.NOT_RUN).satisfied()).count();
+            }
             if (unmetLost > 0 || after.isEmpty()) {
                 blocked.add(owner.id());
                 totalUnmetLost += unmetLost;

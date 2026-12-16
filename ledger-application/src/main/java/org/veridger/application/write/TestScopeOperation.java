@@ -75,12 +75,13 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
     private final TestRunRepository runs;
     private final TestMilestonePin milestonePin;
     private final TestStandings standings;
+    private final TestGate testGate;
     private final HistoryWriter history;
     private final Clock clock;
 
     public TestScopeOperation(WriteGate gate, ReceiptService receipts, Rows rows, TestMilestones milestones,
             MilestoneRepository milestoneRows, TestScopeRepository scopes, TestScopes scoping, TestRunRepository runs,
-            TestMilestonePin milestonePin, TestStandings standings, HistoryWriter history, Clock clock) {
+            TestMilestonePin milestonePin, TestStandings standings, TestGate testGate, HistoryWriter history, Clock clock) {
         super(gate, receipts, ReceiptOperation.BATCH, TestScopeResult.class);
         this.gate = gate;
         this.rows = rows;
@@ -91,6 +92,7 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
         this.runs = runs;
         this.milestonePin = milestonePin;
         this.standings = standings;
+        this.testGate = testGate;
         this.history = history;
         this.clock = clock;
     }
@@ -173,9 +175,14 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
         Set<String> before = scopes.members(owner);
         Set<String> members = scoping.select(TestScopes.rules(after), project.value(), milestone.id());
         if (!before.isEmpty() && !scoping.openOwners(List.of(owner)).isEmpty()) {
-            Map<String, TestStanding> standing = standings.of(project.value(), milestone.id());
-            long unmet = before.stream().filter(id -> !members.contains(id))
-                    .filter(id -> !standing.getOrDefault(id, TestStanding.NOT_RUN).satisfied()).count();
+            List<String> lost = before.stream().filter(id -> !members.contains(id)).toList();
+            long unmet = 0;
+            if (!lost.isEmpty()) {
+                Instant since = testGate.returnedAt(HistoryEntity.valueOf(owner.entity()), owner.id()).orElse(null);
+                Map<String, TestStanding> standing = standings.ofScope(project.value(), milestone.id(), lost, since);
+                unmet = lost.stream()
+                        .filter(id -> !standing.getOrDefault(id, TestStanding.NOT_RUN).satisfied()).count();
+            }
             if (unmet > 0 || members.isEmpty()) {
                 throw ValidationException.invalid("selector", ValidationReason.TEST_SCOPE_REDUCED, Long.toString(unmet),
                         Integer.toString(before.size()), Integer.toString(members.size()));

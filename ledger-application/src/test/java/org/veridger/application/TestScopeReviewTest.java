@@ -21,9 +21,12 @@ import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.ConsoleTestService;
+import org.veridger.application.write.LinkCommand;
+import org.veridger.application.write.LinkService;
 import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
+import org.veridger.application.write.TestCaseSaveCommand;
 import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestResultsCommand.ResultInput;
 import org.veridger.application.write.TestSyncCommand;
@@ -31,6 +34,7 @@ import org.veridger.application.write.TestSyncCommand.CaseInput;
 import org.veridger.application.write.TestSyncCommand.RenameInput;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.TransitionCommand;
+import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.TestScopeResult;
 import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.application.write.WriteResult.TestWaiverResult;
@@ -419,5 +423,94 @@ class TestScopeReviewTest {
 
         // Milestone linked count remains unchanged at 10 cases
         assertThat(view(s, "catalog", null).tally().members()).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("After reviewer return, pre-return PASS results do not satisfy Anti-Gaming on EXCLUDE, tag mutation, or unlink")
+    void afterReturnPreReturnPassDoesNotSatisfyAntiGaming(Scenario s) {
+        enable(s);
+        s.bean(ProjectAttributeService.class).set(s.projectId(),
+                List.of(new ProjectAttrInput("test_gate", List.of("Y"), null)), null, TestOwners.OWNER);
+        sync(s, List.of(
+                new CaseInput("UNIT", "a::one", "a::one", "Verify one", null, null, null, null, "junit", null,
+                        List.of("core"), null),
+                new CaseInput("UNIT", "a::two", "a::two", "Verify two", null, null, null, null, "junit", null,
+                        List.of("core"), null)));
+        String task = taskIn(s, MILESTONE);
+        scope(s, task, add(s, task, null, "TAG", "core"));
+        pass(s, "a::one", "a::two");
+
+        TransitionService transitions = s.bean(TransitionService.class);
+        TransitionResult completed = transitions.transition(Scenario.AUTHOR,
+                new TransitionCommand(Scenario.uuid(), "task", task, s.task(task).version(), "COMPLETED",
+                        Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null,
+                        null));
+        // Reviewer returns the task to ACTIVE at a later instant: pre-return PASS results no longer satisfy the scope
+        s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
+        TransitionResult returned = s.bean(ReviewService.class).review(Scenario.REVIEWER,
+                new TransitionCommand(Scenario.uuid(), "task", task, completed.version(), "ACTIVE", Scenario.REASON,
+                        Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.REVIEWER), null, null));
+        assertThat(returned.to()).isEqualTo("ACTIVE");
+
+        // 1) test_scope EXCLUDE of a::two must be refused (TEST_SCOPE_REDUCED)
+        var excludeBlocked = Expect.failure(() -> scope(s, task, add(s, task, "EXCLUDE", "KEY", "a::two")),
+                ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(excludeBlocked).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
+
+        // 2) ledger_test_case_save mutating tags of a::two out of scope must be refused (TEST_SCOPE_REDUCED)
+        TestReadService.View cat = view(s, "catalog", null);
+        String caseTwoId = cat.cases().stream().filter(c -> "a::two".equals(c.testRef())).findFirst().orElseThrow()
+                .id();
+        String milestoneId = cat.milestoneId();
+        var tagBlocked = Expect.failure(() -> s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR,
+                new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), caseTwoId, 0L, null, null, null, null, null,
+                        null, null, null, null, null, List.of("other"), null, null, null, Scenario.REASON)),
+                ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(tagBlocked).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
+
+        // 3) test_case_milestone unlink of a::two must be refused (TEST_SCOPE_REDUCED)
+        var unlinkBlocked = Expect.failure(() -> s.bean(LinkService.class).link(Scenario.AUTHOR,
+                new LinkCommand(Scenario.uuid(), "test_case_milestone", caseTwoId, milestoneId, Scenario.REASON,
+                        true)),
+                ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(unlinkBlocked).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
+
+        // Once a::two passes AFTER the return, excluding it is allowed again
+        s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
+        pass(s, "a::two");
+        TestScopeResult allowed = scope(s, task, add(s, task, "EXCLUDE", "KEY", "a::two"));
+        assertThat(allowed.members()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("COMPLETED task test scope remains protected against narrowing before reviewer decision")
+    void completedOwnerScopeRemainsProtectedAgainstNarrowing(Scenario s) {
+        enable(s);
+        s.bean(ProjectAttributeService.class).set(s.projectId(),
+                List.of(new ProjectAttrInput("test_gate", List.of("Y"), null)), null, TestOwners.OWNER);
+        sync(s, List.of(tc("c::one"), tc("c::two")));
+        String task = taskIn(s, MILESTONE);
+        scope(s, task, add(s, task, null, "PREFIX", "c::"));
+        passAndFail(s, List.of("c::one"), List.of("c::two"));
+
+        // Complete the task with a test waiver while c::two is FAIL
+        TransitionResult completed = s.bean(TransitionService.class).transition(Scenario.AUTHOR,
+                new TransitionCommand(Scenario.uuid(), "task", task, s.task(task).version(), "COMPLETED",
+                        Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null,
+                        "Temporary waiver pending fixture repair"));
+        assertThat(completed.to()).isEqualTo("COMPLETED");
+
+        // While COMPLETED (unverified), excluding failing c::two must STILL be refused
+        var blocked = Expect.failure(() -> scope(s, task, add(s, task, "EXCLUDE", "KEY", "c::two")),
+                ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(blocked).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
+
+        // After reviewer verifies the task, terminal VERIFIED state is no longer protected
+        TransitionResult verified = s.bean(ReviewService.class).review(Scenario.REVIEWER,
+                new TransitionCommand(Scenario.uuid(), "task", task, completed.version(), "VERIFIED", Scenario.REASON,
+                        Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.REVIEWER), null, null));
+        assertThat(verified.to()).isEqualTo("VERIFIED");
+        TestScopeResult afterVerify = scope(s, task, add(s, task, "EXCLUDE", "KEY", "c::two"));
+        assertThat(afterVerify.members()).isEqualTo(1);
     }
 }
