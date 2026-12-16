@@ -1,24 +1,24 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{tests.plans.title})}"></head>
+<head th:replace="~{fragments :: head(#{tests.waivers.pageTitle})}"></head>
 <body>
 <th:block th:replace="~{fragments :: header('verifications')}"></th:block>
 <main id="main" class="record-page">
   <div class="page-header">
     <div class="page-header-text">
-      <h1 th:text="#{tests.plans.title}">Milestone test plans</h1>
-      <p class="hint" th:text="#{tests.plans.intro}">Plan revisions, held revision reviews, and test case waiver decisions.</p>
+      <h1 th:text="#{tests.waivers.pageTitle}">Milestone coverage &amp; waivers</h1>
+      <p class="hint" th:text="#{tests.waivers.intro}">Per-milestone test satisfaction summary, bulk case linking, and test waiver decisions.</p>
     </div>
   </div>
 
-  <th:block th:replace="~{fragments :: testsNav('plans')}"></th:block>
+  <th:block th:replace="~{fragments :: testsNav('waivers')}"></th:block>
   <th:block th:replace="~{fragments :: projectQuickNav(${choice.selected()}, 'verifications')}"></th:block>
 
-  <form method="get" th:action="@{/tests/plans}" class="filters list-filters">
+  <form method="get" th:action="@{/tests/waivers}" class="filters list-filters">
     <div class="filter-grid">
       <div class="filter-field">
         <label for="project" th:text="#{common.project}">Project</label>
-        <select id="project" name="project">
+        <select id="project" name="project" data-project-reload="/tests/waivers">
           <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
                   th:text="${p.defaultProject()} ? |${p.displayName()} (#{overview.defaultTag})| : ${p.displayName()}"
                   th:selected="${p.id() == choice.selected()}">p1</option>
@@ -34,14 +34,6 @@
           </select>
         </div>
         <div class="filter-field filter-field-sm">
-          <label for="revState" th:text="#{tests.plans.revState}">Revision state</label>
-          <select id="revState" name="revState">
-            <option value="" th:text="#{common.any}">Any</option>
-            <option th:each="s : ${planStates}" th:value="${s.name()}" th:text="${@labels.testPlanState(s.name())}"
-                    th:selected="${s.name() == filter.revState()}">HELD</option>
-          </select>
-        </div>
-        <div class="filter-field filter-field-sm">
           <label for="waiverState" th:text="#{tests.waivers.state}">Waiver state</label>
           <select id="waiverState" name="waiverState">
             <option value="" th:text="#{common.any}">Any</option>
@@ -52,7 +44,7 @@
         <div class="filter-field filter-field-sm">
           <label for="limit" th:text="#{paging.size}">Rows per page</label>
           <select id="limit" name="limit">
-            <option th:each="n : ${sizes}" th:value="${n}" th:text="${n}" th:selected="${n == revPaging.limit()}">50</option>
+            <option th:each="n : ${sizes}" th:value="${n}" th:text="${n}" th:selected="${n == waiverPaging.limit()}">50</option>
           </select>
         </div>
       </th:block>
@@ -67,104 +59,58 @@
 
   <section th:if="${!testsEnabled}" id="tests-disabled-state" class="card empty-state">
     <h2 class="empty-state-title" th:text="#{tests.disabled.title}">Test cases are turned off for this project</h2>
-    <p class="hint" th:text="#{tests.disabled.body}">Turn on the Test cases attribute in Projects to track test plans, runs, and gates.</p>
+    <p class="hint" th:text="#{tests.disabled.body}">Turn on the Test cases attribute in Projects to manage test cases, runs, and gates.</p>
     <a class="button secondary btn-sm" th:href="@{/projects}" th:text="#{tests.disabled.enableLink}">Enable test cases in Projects</a>
   </section>
 
   <th:block th:if="${testsEnabled}">
-    <section th:if="${planSummary != null}" id="plan-summary" class="card">
+    <section th:if="${milestoneSummary != null}" id="milestone-coverage-summary" class="card">
       <div class="card-header">
-        <h2 th:text="${planSummary.milestoneName()}">1.0.0</h2>
-        <a class="button secondary btn-sm"
-           th:href="@{/milestones/workspace(milestoneId=${planSummary.milestoneId()}, project=${choice.selected()})}"
-           th:text="#{milestones.open}">Open milestone</a>
-      </div>
-      <p th:if="${planSummary.heldCount() > 0}" class="alert alert-warning" role="status"
-         th:text="#{milestones.tests.heldNotice(${planSummary.heldCount()})}">Held revisions await review.</p>
-      <p th:unless="${planSummary.hasPlan()}" id="plan-no-revision" class="hint" th:text="#{milestones.tests.noPlan}">No test plan</p>
-      <th:block th:if="${planSummary.hasPlan()}">
-        <div class="version-readiness-items">
-          <span><th:block th:text="#{tests.plans.head}">Head revision</th:block>
-            <a class="code" th:href="@{/tests/revisions/{id}(id=${planSummary.headRevId()}, from=${listHref})}"
-               th:text="${planSummary.headRevId()}">PRJ-TP-0001</a>
-          </span>
-          <span class="badge badge-PASS" th:text="#{tests.summary.met(${planSummary.met()})}">0 met</span>
-          <span th:if="${planSummary.waived() > 0}" class="badge badge-APPROVED" th:text="#{tests.summary.waived(${planSummary.waived()})}">0 waived</span>
-          <span th:if="${planSummary.failed() > 0}" class="badge badge-FAIL" th:text="#{tests.summary.failed(${planSummary.failed()})}">0 failed</span>
-          <span th:if="${planSummary.notRun() > 0}" class="badge badge-PENDING" th:text="#{tests.summary.notRun(${planSummary.notRun()})}">0 not run</span>
-          <span class="muted" th:text="#{tests.summary.total(${planSummary.members()})}">0 total</span>
+        <h2 th:text="${milestoneSummary.milestoneName()}">1.0.0</h2>
+        <div class="page-header-actions">
+          <a class="button secondary btn-sm"
+             th:href="@{/tests(project=${choice.selected()}, milestoneId=${milestoneSummary.milestoneId()})}"
+             th:text="#{tests.waivers.viewCases}">View linked cases</a>
+          <a class="button secondary btn-sm"
+             th:href="@{/milestones/workspace(milestoneId=${milestoneSummary.milestoneId()}, project=${choice.selected()})}"
+             th:text="#{milestones.open}">Open milestone</a>
         </div>
-        <th:block th:if="${!#lists.isEmpty(planSummary.unmetPreview())}">
+      </div>
+      <p th:unless="${milestoneSummary.hasCases()}" id="milestone-no-cases" class="hint" th:text="#{milestones.tests.noCases}">No linked test cases yet.</p>
+      <th:block th:if="${milestoneSummary.hasCases()}">
+        <div class="version-readiness-items">
+          <span class="badge badge-PASS" th:text="#{tests.summary.met(${milestoneSummary.met()})}">0 met</span>
+          <span th:if="${milestoneSummary.waived() > 0}" class="badge badge-APPROVED" th:text="#{tests.summary.waived(${milestoneSummary.waived()})}">0 waived</span>
+          <span th:if="${milestoneSummary.failed() > 0}" class="badge badge-FAIL" th:text="#{tests.summary.failed(${milestoneSummary.failed()})}">0 failed</span>
+          <span th:if="${milestoneSummary.notRun() > 0}" class="badge badge-PENDING" th:text="#{tests.summary.notRun(${milestoneSummary.notRun()})}">0 not run</span>
+          <span class="muted" th:text="#{tests.summary.total(${milestoneSummary.members()})}">0 total</span>
+        </div>
+        <th:block th:if="${!#lists.isEmpty(milestoneSummary.unmetPreview())}">
           <h3 th:text="#{milestones.tests.unmetHeading}">Unmet cases</h3>
           <ul class="link-list">
-            <li th:each="u : ${planSummary.unmetPreview()}">
+            <li th:each="u : ${milestoneSummary.unmetPreview()}">
               <a class="code" th:href="@{/tests/{id}(id=${u.caseId()})}" th:text="${u.caseId()}">TC</a>
+              <span class="badge" th:text="${@labels.codeName('TEST_CASE_KIND', u.kindCode())}">UNIT</span>
               <span th:class="${@testPages.badgeClass(u.standing())}" th:text="${@labels.testStanding(u.standing())}">NOT_RUN</span>
-              <code th:text="${u.key()}">key</code>
+              <span th:text="${u.title()}">title</span>
             </li>
           </ul>
         </th:block>
       </th:block>
     </section>
 
-    <section class="card" aria-labelledby="revisions-heading">
+    <section th:if="${!#lists.isEmpty(activeMilestones)}" class="card" aria-labelledby="bulk-link-heading">
       <div class="card-header">
-        <h2 id="revisions-heading" th:text="#{tests.plans.revisions}">Plan revisions</h2>
+        <h2 id="bulk-link-heading" th:text="#{tests.waivers.bulkActions}">Milestone test case assignment</h2>
+        <div class="page-header-actions">
+          <button type="button" class="secondary btn-sm" data-modal-open="modal-tests-bulk-link"
+                  th:text="#{tests.waivers.bulkLinkBtn}">Link all active cases</button>
+          <button th:if="${#lists.size(milestones) >= 2}" type="button" class="secondary btn-sm"
+                  data-modal-open="modal-tests-carry-over"
+                  th:text="#{tests.waivers.carryOverBtn}">Carry over from milestone</button>
+        </div>
       </div>
-      <div th:if="${!#lists.isEmpty(revisionsPage.items())}" class="table-wrap results-table" role="region" tabindex="0"
-           th:attr="aria-label=#{tests.plans.revisions}">
-        <table class="adaptive-table" role="table">
-          <caption class="sr-only" th:text="#{tests.plans.revisions}">Plan revisions</caption>
-          <thead role="rowgroup">
-            <tr role="row">
-              <th scope="col" role="columnheader" class="col-p1" th:text="#{milestones.column}">Milestone</th>
-              <th scope="col" role="columnheader" class="col-p1" th:text="#{common.state}">State</th>
-              <th scope="col" role="columnheader" class="col-p2" th:text="#{tests.plans.changes}">Changes</th>
-              <th scope="col" role="columnheader" class="col-p1" th:text="#{tests.plans.revision}">Revision</th>
-              <th scope="col" role="columnheader" class="col-p2" th:text="#{history.author}">Author</th>
-              <th scope="col" role="columnheader" class="col-p3" th:text="#{col.created}">Created</th>
-            </tr>
-          </thead>
-          <tbody role="rowgroup">
-            <tr th:each="r : ${revisionsPage.items()}" role="row">
-              <td class="col-p1" role="cell">
-                <span class="cell-label" th:text="#{milestones.column}">Milestone</span>
-                <span th:text="${r.milestoneName()}">1.0.0</span>
-              </td>
-              <td class="cell-nowrap col-p1" role="cell">
-                <span class="cell-label" th:text="#{common.state}">State</span>
-                <div>
-                  <span th:class="${@testPages.badgeClass(r.effectiveState())}" th:text="${@labels.testPlanState(r.effectiveState())}">PUBLISHED</span>
-                  <div th:if="${r.heldReason() != null}" class="hint" th:text="${r.heldReason()}">held reason</div>
-                </div>
-              </td>
-              <td class="cell-nowrap col-p2" role="cell">
-                <span class="cell-label" th:text="#{tests.plans.changes}">Changes</span>
-                <span th:text="#{tests.plans.deltaSummary(${r.members()}, ${r.added()}, ${r.removed()}, ${r.disabled()})}">10 (+2 / -0 / off 0)</span>
-              </td>
-              <td class="cell-id col-p1" role="cell">
-                <span class="cell-label" th:text="#{tests.plans.revision}">Revision</span>
-                <span>
-                  <a class="code" th:href="@{/tests/revisions/{id}(id=${r.id()}, from=${listHref})}" th:text="${r.id()}">PRJ-TP-0001</a>
-                  <span th:if="${r.head()}" class="badge badge-APPROVED" th:text="#{tests.plans.headBadge}">Head</span>
-                </span>
-              </td>
-              <td class="cell-owner col-p2" role="cell">
-                <span class="cell-label" th:text="#{history.author}">Author</span>
-                <span th:text="${@sessionNames.label(r.createdBy(), r.createdAt())}">author</span>
-              </td>
-              <td class="cell-time col-p3" role="cell">
-                <span class="cell-label" th:text="#{col.created}">Created</span>
-                <th:block th:replace="~{fragments :: time(${r.createdAt()})}"></th:block>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p th:if="${#lists.isEmpty(revisionsPage.items())}" id="revisions-empty" class="hint" th:text="#{tests.plans.empty}">No test plan revisions yet.</p>
-      <th:block th:if="${!#lists.isEmpty(revisionsPage.items()) or revPaging.hasPrevious() or revPaging.hasNext()}">
-        <nav th:replace="~{fragments :: pager(${revPaging})}"></nav>
-      </th:block>
+      <p class="hint" th:text="#{tests.waivers.bulkActionsHint}">Assign active project test cases to a target milestone or carry over cases from a previous release.</p>
     </section>
 
     <section id="waivers-section" class="card" aria-labelledby="waivers-heading">
@@ -177,7 +123,7 @@
           <caption class="sr-only" th:text="#{tests.waivers.title}">Case waivers</caption>
           <thead role="rowgroup">
             <tr role="row">
-              <th scope="col" role="columnheader" class="col-p1" th:text="#{tests.cases.key}">Case</th>
+              <th scope="col" role="columnheader" class="col-p1" th:text="#{col.title}">Case</th>
               <th scope="col" role="columnheader" class="col-p1" th:text="#{common.state}">State</th>
               <th scope="col" role="columnheader" class="col-p2" th:text="#{tests.waivers.kind}">Kind</th>
               <th scope="col" role="columnheader" class="col-p1" th:text="#{history.reason}">Reason</th>
@@ -188,10 +134,10 @@
           <tbody role="rowgroup">
             <tr th:each="w : ${waiversPage.items()}" role="row">
               <td class="cell-title col-p1" role="cell">
-                <span class="cell-label" th:text="#{tests.cases.key}">Case</span>
+                <span class="cell-label" th:text="#{col.title}">Case</span>
                 <div>
-                  <a class="code" th:href="@{/tests/{id}(id=${w.caseId()})}" th:text="${w.caseId()}">TC</a>
-                  <div class="hint"><code th:text="${w.caseKey()}">key</code></div>
+                  <a th:href="@{/tests/{id}(id=${w.caseId()})}" th:text="${w.caseTitle()}">Title</a>
+                  <div class="hint"><code th:text="${w.caseId()}">TC</code></div>
                 </div>
               </td>
               <td class="cell-nowrap col-p1" role="cell">
@@ -219,10 +165,7 @@
               </td>
               <td class="col-p2" role="cell">
                 <span class="cell-label" th:text="#{milestones.column}">Milestone</span>
-                <div>
-                  <span th:text="${w.milestoneName()}">1.0.0</span>
-                  <div class="hint"><a class="code" th:href="@{/tests/revisions/{id}(id=${w.planRevId()})}" th:text="${w.planRevId()}">TP</a></div>
-                </div>
+                <span th:text="${w.milestoneName()}">1.0.0</span>
               </td>
               <td class="cell-actions col-p1" role="cell">
                 <span class="cell-label" th:text="#{tests.waivers.review}">Review</span>
@@ -259,6 +202,74 @@
         <nav th:replace="~{fragments :: pager(${waiverPaging})}"></nav>
       </th:block>
     </section>
+
+    <dialog th:if="${!#lists.isEmpty(activeMilestones)}" id="modal-tests-bulk-link" class="modal-dialog"
+            aria-labelledby="modal-tests-bulk-link-title">
+      <div class="modal-header">
+        <h2 id="modal-tests-bulk-link-title" th:text="#{tests.waivers.bulkLinkBtn}">Link all active cases</h2>
+        <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="hint" th:text="#{tests.waivers.bulkLinkConfirm}">All active test cases in this project will be linked to the selected milestone (existing links remain intact).</p>
+        <form method="post" th:action="@{/tests/waivers/bulk-link}" class="form-wide">
+          <input type="hidden" name="project" th:value="${choice.selected()}">
+          <div class="form-field">
+            <label for="bulk-link-ms" th:text="#{milestones.column}">Target milestone</label>
+            <select id="bulk-link-ms" name="milestoneId" required>
+              <option th:each="m : ${activeMilestones}" th:value="${m.id()}" th:text="${m.name()}"
+                      th:selected="${m.id() == filter.milestoneId()}">1.0.0</option>
+            </select>
+          </div>
+          <div class="modal-footer">
+            <div class="modal-footer-actions">
+              <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
+              <button type="submit" th:text="#{tests.waivers.bulkLinkSubmit}">Confirm &amp; link</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </dialog>
+
+    <dialog th:if="${!#lists.isEmpty(activeMilestones) and #lists.size(milestones) >= 2}" id="modal-tests-carry-over"
+            class="modal-dialog" aria-labelledby="modal-tests-carry-over-title">
+      <div class="modal-header">
+        <h2 id="modal-tests-carry-over-title" th:text="#{tests.waivers.carryOverBtn}">Carry over from milestone</h2>
+        <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="hint" th:text="#{tests.waivers.carryOverConfirm}">Active enabled cases linked to the source milestone will be linked to the destination milestone.</p>
+        <form method="post" th:action="@{/tests/waivers/carry-over}" class="form-wide">
+          <input type="hidden" name="project" th:value="${choice.selected()}">
+          <div class="form-field">
+            <label for="carry-from-ms" th:text="#{tests.waivers.fromMilestone}">Source milestone</label>
+            <select id="carry-from-ms" name="fromMilestoneId" required>
+              <option th:each="m : ${milestones}" th:value="${m.id()}" th:text="${m.name()}">1.0.0</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="carry-to-ms" th:text="#{tests.waivers.toMilestone}">Target milestone</label>
+            <select id="carry-to-ms" name="toMilestoneId" required>
+              <option th:each="m : ${activeMilestones}" th:value="${m.id()}" th:text="${m.name()}"
+                      th:selected="${m.id() == filter.milestoneId()}">2.0.0</option>
+            </select>
+          </div>
+          <div class="modal-footer">
+            <div class="modal-footer-actions">
+              <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
+              <button type="submit" th:text="#{tests.waivers.carryOverSubmit}">Confirm &amp; carry over</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </dialog>
   </th:block>
 </main>
 <th:block th:replace="~{fragments :: footer}"></th:block>

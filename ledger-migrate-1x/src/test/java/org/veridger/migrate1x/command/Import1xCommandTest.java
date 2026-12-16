@@ -90,7 +90,7 @@ class Import1xCommandTest {
             long legacyRows = legacy.count(table.sourceName());
             rows += legacyRows;
             assertThat(output.info()).containsPattern(table.targetName() + ": " + legacyRows + " rows, sha256 [0-9a-f]{64}");
-            long expectedTargetRows = table == LegacyTable.COMMON_CODE ? legacyRows + 26 : legacyRows; // + the codes only the new schema seeds (project kinds, work rule kinds, rules enforcement)
+            long expectedTargetRows = table == LegacyTable.COMMON_CODE ? legacyRows + 34 : legacyRows; // + the codes only the new schema seeds (project kinds, work rule kinds, rules enforcement, test case kinds)
             assertThat(count(table.targetName())).as(table.name()).isEqualTo(expectedTargetRows);
         }
         assertThat(LegacyTable.values()).hasSize(12);

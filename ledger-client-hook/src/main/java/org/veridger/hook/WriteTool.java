@@ -8,12 +8,12 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
- * The forty-eight tools of the server that carry the host attestation (the external contract): twenty-two ledger write/signed
+ * The forty-nine tools of the server that carry the host attestation (the external contract): twenty-three ledger write/signed
  * tools, five snake_case attachment tools named {@code artifact_<operation>}, and twenty-one ledger read tools. Only
  * {@code artifact_download_chunk} (authorized by the short-lived {@code downloadTicket} issued by {@code artifact_read})
  * is deliberately absent.
  *
- * <p>The twenty mutating ledger write tools carry the {@code operationKey} of the call in the claim. {@code ledger_whoami},
+ * <p>The twenty-one mutating ledger write tools carry the {@code operationKey} of the call in the claim. {@code ledger_whoami},
  * {@code ledger_rule_drafts}, the five attachment tools, and the twenty-one read tools do not: their claim's operation
  * key is empty (the begin is made idempotent by its own {@code operationKey}, which the digest of the arguments covers,
  * chunk and finish are bound to the upload by {@code uploadId} / {@code attachmentId}, and read tools take no
@@ -35,6 +35,7 @@ public enum WriteTool {
     REVIEW_CORRECT("ledger_review_correct", true),
     WHOAMI("ledger_whoami", false),
     ADR_SAVE("ledger_adr_save", true),
+    TEST_CASE_SAVE("ledger_test_case_save", true),
     TEST_SYNC("ledger_test_sync", true),
     TEST_RESULTS("ledger_test_results", true),
     RULE_PROPOSE("ledger_rule_propose", true),

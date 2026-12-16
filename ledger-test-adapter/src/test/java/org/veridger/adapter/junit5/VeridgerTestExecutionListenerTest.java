@@ -197,7 +197,7 @@ class VeridgerTestExecutionListenerTest {
     }
 
     @Test
-    @DisplayName("Listener writes manifest and results v1 NDJSON that round-trip cleanly through Veridger TestNdjsonReader")
+    @DisplayName("Listener writes manifest and results v2 NDJSON that round-trip cleanly through Veridger TestNdjsonReader")
     void executesSuiteAndCrossParsesWithVeridgerReader() throws Exception {
         Path manifestOut = tmp.resolve("manifest.ndjson");
         Path resultsOut = tmp.resolve("results.ndjson");
@@ -208,7 +208,7 @@ class VeridgerTestExecutionListenerTest {
                 Path.of("").toAbsolutePath(),
                 "junit5",
                 "veridger-junit5-adapter",
-                "16.0.0",
+                "17.0.0",
                 List.of("src/test/java"));
         VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener(config,
                 () -> fakeClock.addAndGet(5_000_000L));
@@ -226,32 +226,35 @@ class VeridgerTestExecutionListenerTest {
 
         String manifestText = Files.readString(manifestOut, StandardCharsets.UTF_8);
         String resultsText = Files.readString(resultsOut, StandardCharsets.UTF_8);
-        assertThat(manifestText).doesNotContain(STDOUT_MARKER, "ACME-T-0001", "ACME-I-0042", "project_id", "projectId");
+        assertThat(manifestText).doesNotContain(STDOUT_MARKER, "ACME-I-0042", "project_id", "projectId");
         assertThat(resultsText).doesNotContain(STDOUT_MARKER, "ACME-T-0001", "ACME-I-0042", "second line", "project_id");
 
         List<TestRecord> parsedManifest = parseWithVeridger(manifestOut);
         assertThat(parsedManifest.getFirst()).isInstanceOfSatisfying(Header.class, h -> {
             assertThat(h.tool()).isEqualTo("veridger-junit5-adapter");
-            assertThat(h.toolVersion()).isEqualTo("16.0.0");
+            assertThat(h.toolVersion()).isEqualTo("17.0.0");
         });
-        Map<String, CaseLine> casesByKey = parsedManifest.stream()
+        Map<String, CaseLine> casesByRef = parsedManifest.stream()
                 .filter(CaseLine.class::isInstance)
                 .map(CaseLine.class::cast)
-                .collect(Collectors.toMap(c -> c.key().value(), Function.identity()));
+                .collect(Collectors.toMap(c -> c.testRef().value(), Function.identity()));
 
         String samplePrefix = SampleSuite.class.getName() + ".";
-        assertThat(casesByKey.get(samplePrefix + "addsItem()")).satisfies(c -> {
+        assertThat(casesByRef.get(samplePrefix + "addsItem()")).satisfies(c -> {
+            assertThat(c.caseKind()).isEqualTo("UNIT");
             assertThat(c.framework()).isEqualTo("junit5");
-            assertThat(c.name()).isEqualTo("adds item cleanly ([id])");
+            // v17 QA prose preserves ledger IDs in title and purpose for requirement traceability
+            assertThat(c.title()).isEqualTo("adds item cleanly (ACME-T-0001)");
+            assertThat(c.purpose()).isEqualTo("adds item cleanly (ACME-T-0001)");
             assertThat(c.tags()).containsExactly("fast", "suite-tag", "veridger-fixture");
             assertThat(c.disabled()).isFalse();
             assertThat(c.path()).endsWith("VeridgerTestExecutionListenerTest.java");
         });
-        assertThat(casesByKey.get(samplePrefix + "disabledMethod()").disabled()).isTrue();
-        assertThat(casesByKey.get(samplePrefix + "disabledParameterized(String)").disabled()).isTrue();
-        assertThat(casesByKey.get(samplePrefix + "abortedAtRuntime()").disabled()).isFalse();
-        assertThat(casesByKey.get(DisabledClassSuite.class.getName() + ".neverRuns()").disabled()).isTrue();
-        assertThat(casesByKey).containsKeys(
+        assertThat(casesByRef.get(samplePrefix + "disabledMethod()").disabled()).isTrue();
+        assertThat(casesByRef.get(samplePrefix + "disabledParameterized(String)").disabled()).isTrue();
+        assertThat(casesByRef.get(samplePrefix + "abortedAtRuntime()").disabled()).isFalse();
+        assertThat(casesByRef.get(DisabledClassSuite.class.getName() + ".neverRuns()").disabled()).isTrue();
+        assertThat(casesByRef).containsKeys(
                 samplePrefix + "parameterized(int)[#1]",
                 samplePrefix + "parameterized(int)[#2]",
                 samplePrefix + "dynamicFactory()[#1]",
@@ -259,39 +262,39 @@ class VeridgerTestExecutionListenerTest {
                 SampleSuite.NestedGroup.class.getName() + ".insideNested()");
 
         List<TestRecord> parsedResults = parseWithVeridger(resultsOut);
-        Map<String, ResultLine> resultsByKey = parsedResults.stream()
+        Map<String, ResultLine> resultsByRef = parsedResults.stream()
                 .filter(ResultLine.class::isInstance)
                 .map(ResultLine.class::cast)
-                .collect(Collectors.toMap(r -> r.key().value(), Function.identity()));
+                .collect(Collectors.toMap(r -> r.testRef().value(), Function.identity()));
 
-        assertThat(resultsByKey.get(samplePrefix + "addsItem()")).satisfies(r -> {
+        assertThat(resultsByRef.get(samplePrefix + "addsItem()")).satisfies(r -> {
             assertThat(r.outcome()).isEqualTo(TestOutcome.PASS);
             assertThat(r.flaky()).isFalse();
             assertThat(r.attempts()).isEqualTo(1);
             assertThat(r.durationMs()).isEqualTo(5L);
             assertThat(r.message()).isNull();
         });
-        assertThat(resultsByKey.get(samplePrefix + "failsAssertion()")).satisfies(r -> {
+        assertThat(resultsByRef.get(samplePrefix + "failsAssertion()")).satisfies(r -> {
             assertThat(r.outcome()).isEqualTo(TestOutcome.FAIL);
             assertThat(r.message()).isEqualTo("expected 2 but got 1 for [id]");
         });
-        assertThat(resultsByKey.get(samplePrefix + "throwsUnexpectedError()")).satisfies(r -> {
+        assertThat(resultsByRef.get(samplePrefix + "throwsUnexpectedError()")).satisfies(r -> {
             assertThat(r.outcome()).isEqualTo(TestOutcome.ERROR);
             assertThat(r.message()).isEqualTo("broken state");
         });
-        assertThat(resultsByKey.get(samplePrefix + "disabledMethod()").outcome()).isEqualTo(TestOutcome.SKIP);
-        assertThat(resultsByKey.get(samplePrefix + "abortedAtRuntime()").outcome()).isEqualTo(TestOutcome.SKIP);
-        assertThat(resultsByKey.get(DisabledClassSuite.class.getName() + ".neverRuns()").outcome())
+        assertThat(resultsByRef.get(samplePrefix + "disabledMethod()").outcome()).isEqualTo(TestOutcome.SKIP);
+        assertThat(resultsByRef.get(samplePrefix + "abortedAtRuntime()").outcome()).isEqualTo(TestOutcome.SKIP);
+        assertThat(resultsByRef.get(DisabledClassSuite.class.getName() + ".neverRuns()").outcome())
                 .isEqualTo(TestOutcome.SKIP);
-        assertThat(resultsByKey.get(BrokenBeforeAllSuite.class.getName() + ".blockedByBeforeAll()")).satisfies(r -> {
+        assertThat(resultsByRef.get(BrokenBeforeAllSuite.class.getName() + ".blockedByBeforeAll()")).satisfies(r -> {
             assertThat(r.outcome()).isEqualTo(TestOutcome.ERROR);
             assertThat(r.message()).isEqualTo("beforeAll exploded");
         });
-        assertThat(resultsByKey.get(AbortedBeforeAllSuite.class.getName() + ".skippedByBeforeAll()")).satisfies(r -> {
+        assertThat(resultsByRef.get(AbortedBeforeAllSuite.class.getName() + ".skippedByBeforeAll()")).satisfies(r -> {
             assertThat(r.outcome()).isEqualTo(TestOutcome.SKIP);
             assertThat(r.message()).contains("env skipped");
         });
-        assertThat(resultsByKey.get(NullMessageErrorSuite.class.getName() + ".throwsWithoutMessage()")).satisfies(r -> {
+        assertThat(resultsByRef.get(NullMessageErrorSuite.class.getName() + ".throwsWithoutMessage()")).satisfies(r -> {
             assertThat(r.outcome()).isEqualTo(TestOutcome.ERROR);
             assertThat(r.message()).isEqualTo("NullPointerException");
         });
@@ -301,17 +304,20 @@ class VeridgerTestExecutionListenerTest {
     }
 
     @Test
-    @DisplayName("Default constructor reads system properties and resets accumulated state when output path changes")
+    @DisplayName("Default constructor reads system properties (including veridger.defaultKind) and resets accumulated state when output path changes")
     void defaultConstructorReadsPropertiesAndResetsOnOutputChange() throws Exception {
+        Path manifest1 = tmp.resolve("env-manifest-1.ndjson");
         Path out1 = tmp.resolve("env-out-1.ndjson");
         Path out2 = tmp.resolve("env-out-2.ndjson");
         VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener();
         try {
+            System.setProperty(VeridgerTestExecutionListener.PROP_MANIFEST_OUT, manifest1.toString());
             System.setProperty(VeridgerTestExecutionListener.PROP_RESULTS_OUT, out1.toString());
             System.setProperty(VeridgerTestExecutionListener.PROP_PROJECT_ROOT, tmp.toString());
             System.setProperty(VeridgerTestExecutionListener.PROP_FRAMEWORK, "junit5");
+            System.setProperty(VeridgerTestExecutionListener.PROP_DEFAULT_KIND, "IT");
             System.setProperty(VeridgerTestExecutionListener.PROP_TOOL_NAME, "custom-tool");
-            System.setProperty(VeridgerTestExecutionListener.PROP_TOOL_VERSION, "16.0.0");
+            System.setProperty(VeridgerTestExecutionListener.PROP_TOOL_VERSION, "17.0.0");
             System.setProperty(VeridgerTestExecutionListener.PROP_SOURCE_ROOTS, "src/test/java");
 
             RETRY_COUNTER.set(10);
@@ -320,8 +326,13 @@ class VeridgerTestExecutionListenerTest {
                             .selectors(DiscoverySelectors.selectClass(FlakySuite.class))
                             .build(),
                     listener);
+            List<TestRecord> parsedMan1 = parseWithVeridger(manifest1);
+            assertThat(((CaseLine) parsedMan1.get(1)).caseKind()).isEqualTo("IT");
             assertThat(parseWithVeridger(out1)).hasSize(2);
 
+            System.clearProperty(VeridgerTestExecutionListener.PROP_MANIFEST_OUT);
+            System.clearProperty(VeridgerTestExecutionListener.PROP_DEFAULT_KIND);
+            System.setProperty(VeridgerTestExecutionListener.PROP_DEFAULT_KIND_ALT, "E2E");
             System.setProperty(VeridgerTestExecutionListener.PROP_RESULTS_OUT, out2.toString());
             LauncherFactory.create().execute(
                     LauncherDiscoveryRequestBuilder.request()
@@ -330,13 +341,15 @@ class VeridgerTestExecutionListenerTest {
                     listener);
             List<TestRecord> second = parseWithVeridger(out2);
             assertThat(second).hasSize(2);
-            assertThat(((ResultLine) second.get(1)).key().value())
+            assertThat(((ResultLine) second.get(1)).testRef().value())
                     .isEqualTo(NullMessageErrorSuite.class.getName() + ".throwsWithoutMessage()");
         } finally {
             System.clearProperty(VeridgerTestExecutionListener.PROP_RESULTS_OUT);
             System.clearProperty(VeridgerTestExecutionListener.PROP_MANIFEST_OUT);
             System.clearProperty(VeridgerTestExecutionListener.PROP_PROJECT_ROOT);
             System.clearProperty(VeridgerTestExecutionListener.PROP_FRAMEWORK);
+            System.clearProperty(VeridgerTestExecutionListener.PROP_DEFAULT_KIND);
+            System.clearProperty(VeridgerTestExecutionListener.PROP_DEFAULT_KIND_ALT);
             System.clearProperty(VeridgerTestExecutionListener.PROP_TOOL_NAME);
             System.clearProperty(VeridgerTestExecutionListener.PROP_TOOL_VERSION);
             System.clearProperty(VeridgerTestExecutionListener.PROP_SOURCE_ROOTS);
@@ -355,7 +368,7 @@ class VeridgerTestExecutionListenerTest {
                 Path.of("").toAbsolutePath(),
                 "junit5",
                 "veridger-maven-adapter",
-                "16.0.0",
+                "17.0.0",
                 List.of("src/test/java"));
         VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener(config,
                 () -> fakeClock.addAndGet(10_000_000L));
@@ -372,7 +385,7 @@ class VeridgerTestExecutionListenerTest {
                 .toList();
         assertThat(results).hasSize(1);
         assertThat(results.getFirst()).satisfies(r -> {
-            assertThat(r.key().value()).isEqualTo(FlakySuite.class.getName() + ".stabilizesOnSecondAttempt()");
+            assertThat(r.testRef().value()).isEqualTo(FlakySuite.class.getName() + ".stabilizesOnSecondAttempt()");
             assertThat(r.outcome()).isEqualTo(TestOutcome.PASS);
             assertThat(r.flaky()).isTrue();
             assertThat(r.attempts()).isEqualTo(2);

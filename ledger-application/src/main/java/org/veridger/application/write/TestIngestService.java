@@ -86,11 +86,6 @@ public class TestIngestService {
 
     /** Reads the file and resolves its cases; a file that is refused fails its run and is reported with its problem. */
     private List<TestRunRepository.Result> read(Start start) {
-        String head = steps.head(start.run());
-        if (!Objects.equals(head, start.run().planRevId())) {
-            steps.abandon(start);
-            throw ValidationException.invalid("ingest_id", ValidationReason.TEST_RUN_STALE, Objects.toString(head, ""));
-        }
         try {
             return steps.resolve(start.run(), parse(start.file()));
         } catch (IngestFormatException refused) {

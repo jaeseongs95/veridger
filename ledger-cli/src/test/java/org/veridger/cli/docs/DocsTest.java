@@ -1103,11 +1103,11 @@ class DocsTest {
 
         // the supported release line is the one of the coming major version (docs/compatibility.md, support)
         assertThat(en).contains("[한국어](SECURITY.ko.md)")
-                .contains("`16.0.x`").contains("docs/compatibility.md")
+                .contains("`17.0.x`").contains("docs/compatibility.md")
                 .containsIgnoringCase("do not report security vulnerabilities through public GitHub issues")
                 .contains("https://github.com/jaeseongs95/veridger/security/advisories/new");
         assertThat(ko).contains("[English](SECURITY.md)")
-                .contains("`16.0.x`").contains("docs/compatibility.ko.md")
+                .contains("`17.0.x`").contains("docs/compatibility.ko.md")
                 .contains("공개 GitHub Issue")
                 .contains("https://github.com/jaeseongs95/veridger/security/advisories/new");
 

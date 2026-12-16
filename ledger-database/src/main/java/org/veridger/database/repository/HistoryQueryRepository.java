@@ -567,17 +567,19 @@ public class HistoryQueryRepository {
             + "AND ref.item_kind = 'adr')))";
 
     /**
-     * The rows of the test cases of the milestone: a revision of its plan, a run published for it, a case waiver asked for it
-     * (written with the waiver as its owner), and a change of the test scope of one of its issues or tasks (written with the
-     * issue or task as its owner).
+     * The rows of the test cases of the milestone: a case linked to it or a waiver asked for it, a run published for it,
+     * and a change of the test scope of one of its issues or tasks (written with the issue or task as its owner).
      */
     private static final String IN_TEST_MILESTONE = "(h.project_id = :project AND ("
-            + "(h.entity = 'TEST_PLAN' AND h.entity_id IN (SELECT tr.id FROM test_plan_rev tr "
-            + "WHERE tr.project_id = :project AND tr.milestone_id = :milestoneId)) "
-            + "OR (h.entity = 'TEST_RUN' AND h.entity_id IN (SELECT tu.id FROM test_run tu "
+            + "(h.entity = 'TEST_RUN' AND h.entity_id IN (SELECT tu.id FROM test_run tu "
             + "WHERE tu.project_id = :project AND tu.milestone_id = :milestoneId)) "
-            + "OR (h.entity = 'TEST_CASE' AND h.owner_key IN (SELECT tw.id FROM test_case_waiver tw "
-            + "WHERE tw.project_id = :project AND tw.milestone_id = :milestoneId)) "
+            + "OR (h.entity = 'TEST_CASE' AND (h.entity_id IN (SELECT tcm.case_id FROM test_case_milestone tcm "
+            + "WHERE tcm.project_id = :project AND tcm.milestone_id = :milestoneId) "
+            + "OR h.entity_id IN (SELECT tc.prior_id FROM test_case tc JOIN test_case_milestone tcm "
+            + "ON tcm.project_id = tc.project_id AND tcm.case_id = tc.id "
+            + "WHERE tc.project_id = :project AND tcm.milestone_id = :milestoneId AND tc.prior_id IS NOT NULL) "
+            + "OR h.owner_key IN (SELECT tw.id FROM test_case_waiver tw "
+            + "WHERE tw.project_id = :project AND tw.milestone_id = :milestoneId))) "
             + "OR (h.entity = 'TEST_SCOPE' AND h.owner_key IN (SELECT ref.item_id FROM milestone_item ref "
             + "WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId AND ref.item_kind IN ('issue', 'task')))))";
 
@@ -1030,6 +1032,21 @@ public class HistoryQueryRepository {
                 .query(Long.class).list(), maxRows.value());
     }
 
+    /** History ids matching any of {@code entityIds} (e.g. a v17 test case id and its pre-v17 {@code prior_id}). */
+    public KeysetPage<Long> idsOfEntities(HistoryEntity entity, Collection<String> entityIds, long afterId,
+            MaxRows maxRows) {
+        if (entityIds == null || entityIds.isEmpty()) {
+            return new KeysetPage<>(List.of(), false);
+        }
+        return KeysetPage.of(jdbc.sql(sqlBuilder.applyLimit("SELECT id FROM history WHERE entity = :entity "
+                + "AND entity_id IN (:entityIds) AND id > :after ORDER BY id", ":row_count"))
+                .param("entity", entity.name())
+                .param("entityIds", List.copyOf(entityIds))
+                .param("after", afterId)
+                .param("row_count", maxRows.value() + 1)
+                .query(Long.class).list(), maxRows.value());
+    }
+
     /** The ids matching the filter in id order, after {@code afterId} (use 0 for the first page). */
     public KeysetPage<Long> page(Filter filter, long afterId, MaxRows maxRows) {
         var page = positions(filter, maxRows, DateQuery.NONE, new Position(afterId, null));
@@ -1153,7 +1170,12 @@ public class HistoryQueryRepository {
             sql.append(" AND h.entity = :entity");
         }
         if (filter.entityId() != null) {
-            sql.append(" AND h.entity_id = :entityId");
+            if (filter.entity() == HistoryEntity.TEST_CASE) {
+                sql.append(" AND (h.entity_id = :entityId OR h.entity_id IN "
+                        + "(SELECT tc.prior_id FROM test_case tc WHERE tc.id = :entityId AND tc.prior_id IS NOT NULL))");
+            } else {
+                sql.append(" AND h.entity_id = :entityId");
+            }
         }
         if (milestoneId != null) {
             sql.append(" AND ").append(IN_MILESTONE);

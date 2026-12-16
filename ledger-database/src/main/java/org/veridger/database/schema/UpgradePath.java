@@ -33,8 +33,8 @@ import org.veridger.domain.value.Sha256;
  */
 public record UpgradePath(int minimumVersion, String minimumRelease, boolean requireReleaseMark) {
 
-    /** 16.x upgrades from 15.0.4, the last release of 15.x, whose schema version is V41. */
-    public static final UpgradePath CURRENT = new UpgradePath(41, "15.0.4", false);
+    /** 17.x upgrades from 16.1.0, the last release of 16.x, whose schema version is V55. */
+    public static final UpgradePath CURRENT = new UpgradePath(55, "16.1.0", false);
 
     public UpgradePath(int minimumVersion, String minimumRelease) {
         this(minimumVersion, minimumRelease, true);

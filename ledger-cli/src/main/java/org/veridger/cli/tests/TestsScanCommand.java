@@ -49,6 +49,7 @@ import org.veridger.cli.attachment.CiUploadClient;
 import org.veridger.cli.tests.ScannedTestCase.SourceScanLanguage;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.rule.TestIngestFormat;
+import org.veridger.domain.value.TestCaseText;
 import org.veridger.files.PrivateTemp;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -69,6 +70,7 @@ public class TestsScanCommand implements Command {
     static final String OUT = "out";
     static final String LANG = "lang";
     static final String FRAMEWORK = "framework";
+    static final String DEFAULT_KIND = "default-kind";
     static final String EXCLUDE = "exclude";
     static final String CI = "ci";
     static final String PROJECT = "project";
@@ -124,7 +126,7 @@ public class TestsScanCommand implements Command {
 
     @Override
     public Set<String> options() {
-        return Set.of(ROOT, OUT, LANG, FRAMEWORK, EXCLUDE, CI, PROJECT, MILESTONE, MILESTONE_ID,
+        return Set.of(ROOT, OUT, LANG, FRAMEWORK, DEFAULT_KIND, EXCLUDE, CI, PROJECT, MILESTONE, MILESTONE_ID,
                 OIDC, OIDC_TOKEN_FILE, URL);
     }
 
@@ -141,6 +143,15 @@ public class TestsScanCommand implements Command {
         String framework = CliOptions.valueOrNull(arguments, FRAMEWORK);
         if (framework != null && !FRAMEWORK_NAME.matcher(framework).matches()) {
             throw new UsageException(ErrorCode.TESTS_FRAMEWORK_INVALID, framework);
+        }
+        String defaultKindRaw = CliOptions.valueOrNull(arguments, DEFAULT_KIND);
+        String defaultKind = null;
+        if (defaultKindRaw != null) {
+            try {
+                defaultKind = TestCaseText.requiredKindCode(defaultKindRaw, DEFAULT_KIND);
+            } catch (ValidationException invalid) {
+                throw new UsageException(ErrorCode.INVALID_OPTION_VALUE, invalid);
+            }
         }
 
         Set<SourceScanLanguage> languages = parseLanguages(CliOptions.valueOrNull(arguments, LANG));
@@ -175,7 +186,7 @@ public class TestsScanCommand implements Command {
             ciClient.validateUrl(url);
         }
 
-        ScanOutcome scanned = scanInputs(operands, projectRoot, languages, excludes, framework);
+        ScanOutcome scanned = scanInputs(operands, projectRoot, languages, excludes, framework, defaultKind);
 
         if (ci) {
             if (scanned.cases.isEmpty()) {
@@ -196,7 +207,7 @@ public class TestsScanCommand implements Command {
                     uploadFile = tempFile;
                 }
                 String response = ciClient.upload(new CiUploadClient.Request(uploadFile,
-                        TestIngestFormat.TEST_NDJSON.name(), projectId, milestone, milestoneId,
+                        TestIngestFormat.MANIFEST_NDJSON.name(), projectId, milestone, milestoneId,
                         null, null, true, oidc, oidcTokenFile, url));
                 output.info(response);
             } catch (IOException io) {
@@ -216,7 +227,7 @@ public class TestsScanCommand implements Command {
     }
 
     private ScanOutcome scanInputs(List<String> operands, Path projectRoot, Set<SourceScanLanguage> languages,
-            List<PathMatcher> excludes, String frameworkOverride) {
+            List<PathMatcher> excludes, String frameworkOverride, String defaultKindOverride) {
         List<FileToScan> files = collectSourceFiles(operands, projectRoot, languages, excludes);
         if (files.isEmpty()) {
             throw new UsageException(ErrorCode.TESTS_NO_FILES, String.join(", ", operands));
@@ -252,18 +263,19 @@ public class TestsScanCommand implements Command {
             for (ScannedTestCase raw : discovered) {
                 CaseLine line;
                 try {
-                    line = raw.toCaseLine(frameworkOverride, byKey.size() + 2L);
+                    line = raw.toCaseLine(frameworkOverride, defaultKindOverride, byKey.size() + 2L);
                 } catch (ValidationException | IllegalArgumentException invalid) {
                     throw new FailureException(ErrorCode.TESTS_FILE_INVALID, invalid, item.path.toString(),
                             messages.get("tests.problem." + IngestProblem.BAD_KEY.name()), "0");
                 }
-                CaseLine existing = byKey.get(line.key().value());
+                String refKey = line.testRef().value();
+                CaseLine existing = byKey.get(refKey);
                 if (existing == null) {
                     if (byKey.size() >= maxCases) {
                         throw new FailureException(ErrorCode.TESTS_FILE_INVALID, item.path.toString(),
                                 messages.get("tests.problem." + IngestProblem.TOO_MANY_CASES.name()), "0");
                     }
-                    byKey.put(line.key().value(), line);
+                    byKey.put(refKey, line);
                     byLanguage.merge(raw.language(), 1, Integer::sum);
                 } else {
                     // Merge tags and preserve disabled=true across duplicate occurrences
@@ -278,8 +290,10 @@ public class TestsScanCommand implements Command {
                             throw new FailureException(ErrorCode.TESTS_FILE_INVALID, invalid, item.path.toString(),
                                     messages.get("tests.problem." + IngestProblem.BAD_FIELD.name()), "0");
                         }
-                        byKey.put(line.key().value(), new CaseLine(existing.key(), existing.framework(),
-                                existing.name(), existing.path(), validatedTags, disabled, existing.line()));
+                        byKey.put(refKey, new CaseLine(existing.caseKind(), existing.testRef(), existing.title(),
+                                existing.purpose(), existing.preconditions(), existing.steps(),
+                                existing.expectedResult(), existing.priority(), existing.framework(), existing.path(),
+                                validatedTags, disabled, existing.line()));
                     }
                 }
             }
@@ -688,7 +702,7 @@ public class TestsScanCommand implements Command {
                     langCounts.put(lang.token(), count);
                 }
             }
-            List<String> firstKeys = cases.stream().limit(PREVIEW_KEYS).map(c -> c.key().value()).toList();
+            List<String> firstKeys = cases.stream().limit(PREVIEW_KEYS).map(c -> c.testRef().value()).toList();
             return new Summary(filesScanned, skippedLargeFiles, cases.size(), disabled, langCounts, firstKeys,
                     out == null ? null : out.toString());
         }

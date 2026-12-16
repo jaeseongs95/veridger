@@ -24,6 +24,7 @@ import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
+import org.veridger.application.write.TestCaseSaveCommand;
 import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestResultsCommand.ResultInput;
 import org.veridger.application.write.TestSyncCommand;
@@ -64,9 +65,11 @@ class TestAttentionTest {
 
     private static void sync(Scenario s, String milestone, String... keys) {
         s.bean(TestSyncService.class).sync(Scenario.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(),
-                s.projectId(), null, milestone, List.of(keys).stream()
-                        .map(k -> new CaseInput(k, "junit", null, null, null, null)).toList(), List.of(),
-                "commit abc", Scenario.REASON));
+                s.projectId(), null, milestone, null, null, null, List.of(keys).stream()
+                        .map(k -> new CaseInput("UNIT", k, k, "Verify " + k, null, null, null, null, "junit", null,
+                                null, null))
+                        .toList(),
+                List.of(), "commit abc", Scenario.REASON));
     }
 
     private static void publish(Scenario s, String outcome, String... keys) {
@@ -181,12 +184,15 @@ class TestAttentionTest {
     }
 
     @Test
-    @DisplayName("TCM-APP-15: the history of a milestone holds the revisions of its plan, its runs, its case waivers and the scope changes of its items, and not those of another milestone")
+    @DisplayName("TCM-APP-15: the history of a milestone holds its linked test cases, its runs, its case waivers and the scope changes of its items, and not those of another milestone")
     void milestoneHistory(Scenario s) {
         enable(s);
         s.ensureMilestone(OTHER);
         sync(s, MILESTONE, "a::one");
         sync(s, OTHER, "z::one");
+        String otherManual = s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), s.projectId(), null, null, "MANUAL", "Other manual case", "Verify other milestone",
+                null, null, null, null, null, null, null, null, null, null, List.of(OTHER), Scenario.REASON)).id();
         publish(s, "PASS", "a::one");
         String task = itemIn(s, "task", MILESTONE);
         scope(s, "task", task, "a::");
@@ -198,13 +204,17 @@ class TestAttentionTest {
         List<HistoryService.HistoryView> rows = s.bean(HistoryService.class).history(new HistoryQuery(null, null, null,
                 null, null, s.projectId(), null, null, null, null, null, 200, null, MILESTONE)).items();
         assertThat(rows).extracting(HistoryService.HistoryView::entity)
-                .contains("test_plan", "test_run", "test_case", "test_scope");
+                .contains("test_run", "test_case", "test_scope");
         assertThat(rows).filteredOn(r -> "test_scope".equals(r.entity()))
                 .extracting(HistoryService.HistoryView::entityId).containsOnly(task);
+        assertThat(rows).filteredOn(r -> "test_case".equals(r.entity()))
+                .extracting(HistoryService.HistoryView::entityId).doesNotContain(otherManual);
         List<HistoryService.HistoryView> other = s.bean(HistoryService.class).history(new HistoryQuery(null, null,
                 null, null, null, s.projectId(), null, null, null, null, null, 200, null, OTHER)).items();
         assertThat(other).filteredOn(r -> r.entity().startsWith("test_"))
-                .extracting(HistoryService.HistoryView::entity).containsOnly("test_plan", "test_scope");
+                .extracting(HistoryService.HistoryView::entity).containsOnly("test_case", "test_scope");
+        assertThat(other).filteredOn(r -> "test_case".equals(r.entity()))
+                .extracting(HistoryService.HistoryView::entityId).containsOnly(otherManual);
         assertThat(other).filteredOn(r -> "test_scope".equals(r.entity()))
                 .extracting(HistoryService.HistoryView::entityId).containsOnly(elsewhere);
     }

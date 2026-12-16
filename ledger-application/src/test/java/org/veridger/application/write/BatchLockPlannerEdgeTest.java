@@ -22,7 +22,11 @@ import org.veridger.application.write.WriteResult.MilestoneResult;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.EntityLookupRepository;
+import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectRepository;
+import org.veridger.database.repository.TestCaseRepository;
+import org.veridger.database.repository.TestMilestonePin;
+import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.model.Criterion;
@@ -111,7 +115,9 @@ class BatchLockPlannerEdgeTest {
 
     private BatchLockPlanner plannerWith(Scenario s, Rows customRows) {
         return new BatchLockPlanner(customRows, s.bean(ProjectRepository.class), s.bean(CorrectOperation.class),
-                s.bean(WriteGate.class), s.bean(CommonCodeRepository.class), s.bean(EntityLookupRepository.class));
+                s.bean(WriteGate.class), s.bean(CommonCodeRepository.class), s.bean(EntityLookupRepository.class),
+                s.bean(TestCaseRepository.class), s.bean(TestScopeRepository.class),
+                s.bean(MilestoneRepository.class), s.bean(TestMilestonePin.class));
     }
 
     @Test
@@ -186,7 +192,22 @@ class BatchLockPlannerEdgeTest {
                 new BatchOpInput.Correct(999_999_999L, Scenario.REASON, null),
                 // Milestone with null/invalid projectId
                 new BatchOpInput.Milestone(null, "1.0", Scenario.REASON, true, null, null, null),
-                new BatchOpInput.Milestone("bad project!", "1.0", Scenario.REASON, true, null, null, null));
+                new BatchOpInput.Milestone("bad project!", "1.0", Scenario.REASON, true, null, null, null),
+                // v17 test_case_milestone link, TestCaseSave, TestScope, and TestWaiver defensive cases
+                new BatchOpInput.Link("test_case_milestone", " ", " ", Scenario.REASON, false),
+                new BatchOpInput.Link("test_case_milestone", s.code() + "-TC-UNIT-0001", "M1", Scenario.REASON, false),
+                new BatchOpInput.TestCaseSave(s.projectId(), null, null, "UNIT", "Title", "Purpose", null, null, null,
+                        null, null, null, null, null, null, List.of("M1"), List.of("1.0"), Scenario.REASON),
+                new BatchOpInput.TestCaseSave(s.projectId(), s.code() + "-TC-UNIT-0001", 1L, null, "Title", null, null,
+                        null, null, null, null, null, null, null, null, null, null, Scenario.REASON),
+                new BatchOpInput.TestScope(s.projectId(), "task", task.id(), "add", null, "M1", "include", "glob", "*",
+                        null, Scenario.REASON),
+                new BatchOpInput.TestScope(s.projectId(), "task", task.id(), "remove", null, null, null, null, null, 1,
+                        Scenario.REASON),
+                new BatchOpInput.TestWaiver(s.projectId(), "request", "M1", null, null, "k", "FLAKY", null, null,
+                        Scenario.REASON),
+                new BatchOpInput.TestWaiver(s.projectId(), "request", null, "M1", null, "k", "FLAKY", null, null,
+                        Scenario.REASON));
 
         BatchBuffer buffer = s.ctx().tx(() -> planner.acquireLocks(author, ops));
 

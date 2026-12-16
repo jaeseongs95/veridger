@@ -16,13 +16,14 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Pure-JDK merger for multiple Veridger test manifest v1 NDJSON files produced across forked JVM workers or build
+ * Pure-JDK merger for multiple Veridger test manifest v2 NDJSON files produced across forked JVM workers or build
  * sub-tasks (for example Maven Surefire multi-fork or Gradle parallel test tasks).
  *
- * <p>In {@code manifest} mode, deduplicates case keys while merging tags and preserving {@code disabled=true}.
- * In {@code results} mode, folds repeated attempts for the same key into one deterministic result (marking
- * fail-then-pass retries as {@code PASS}, {@code flaky=true}, {@code attempts>=2}). Refuses missing/unknown
- * {@code format_version}, duplicate JSON fields, project fields, and ledger IDs in keys.
+ * <p>In {@code manifest} mode, deduplicates {@code test_ref} entries while filling missing optional QA metadata,
+ * merging tags, and preserving {@code disabled=true}. In {@code results} mode, folds repeated attempts for the same
+ * {@code test_ref} into one deterministic result (marking fail-then-pass retries as {@code PASS}, {@code flaky=true},
+ * {@code attempts>=2}). Refuses missing/unknown {@code format_version}, duplicate JSON fields, project fields, and
+ * ledger IDs in {@code test_ref} or {@code tags}.
  */
 public final class VeridgerNdjsonMerger {
 
@@ -79,7 +80,7 @@ public final class VeridgerNdjsonMerger {
         throw new IllegalArgumentException("--mode must be 'manifest' or 'results'");
     }
 
-    /** Merges multiple manifest v1 NDJSON files into one deduplicated manifest file. */
+    /** Merges multiple manifest v2 NDJSON files into one deduplicated manifest file. */
     public static int mergeManifests(List<Path> inputs, String out, String tool, String toolVersion)
             throws IOException {
         Map<String, ManifestFormat.CaseEntry> cases = new LinkedHashMap<>();
@@ -95,7 +96,7 @@ public final class VeridgerNdjsonMerger {
         return cases.size();
     }
 
-    /** Merges multiple results v1 NDJSON files into one folded results file. */
+    /** Merges multiple results v2 NDJSON files into one folded results file. */
     public static int mergeResults(List<Path> inputs, String out, String tool, String toolVersion)
             throws IOException {
         Map<String, ManifestFormat.ResultFold> folds = new LinkedHashMap<>();
@@ -177,23 +178,37 @@ public final class VeridgerNdjsonMerger {
     }
 
     private static void mergeCase(Map<String, ManifestFormat.CaseEntry> cases, Map<String, Object> obj, long lineNo) {
-        String key = ManifestFormat.normalizeKey(requireString(obj, "key", lineNo));
+        String caseKind = ManifestFormat.normalizeCaseKind(requireString(obj, "case_kind", lineNo));
+        String testRef = ManifestFormat.normalizeTestRef(requireString(obj, "test_ref", lineNo));
+        String title = requireString(obj, "title", lineNo);
+        String purpose = requireString(obj, "purpose", lineNo);
+        String preconditions = optionalString(obj, "preconditions", lineNo);
+        String steps = optionalString(obj, "steps", lineNo);
+        String expectedResult = optionalString(obj, "expected_result", lineNo);
+        String priority = optionalString(obj, "priority", lineNo);
         String framework = optionalString(obj, "framework", lineNo);
-        String name = optionalString(obj, "name", lineNo);
         String path = optionalString(obj, "path", lineNo);
         List<String> tags = optionalStringList(obj, "tags", lineNo);
         boolean disabled = optionalBoolean(obj, "disabled", lineNo);
 
-        ManifestFormat.CaseEntry existing = cases.get(key);
+        ManifestFormat.CaseEntry existing = cases.get(testRef);
         if (existing == null) {
-            cases.put(key, new ManifestFormat.CaseEntry(key, framework, name, path, tags, disabled));
+            cases.put(testRef, new ManifestFormat.CaseEntry(
+                    caseKind, testRef, title, purpose, preconditions, steps, expectedResult, priority,
+                    framework, path, tags, disabled));
         } else {
             List<String> mergedTags = new ArrayList<>(existing.tags());
             mergedTags.addAll(tags);
-            cases.put(key, new ManifestFormat.CaseEntry(
-                    key,
+            cases.put(testRef, new ManifestFormat.CaseEntry(
+                    existing.caseKind(),
+                    testRef,
+                    existing.title(),
+                    existing.purpose(),
+                    existing.preconditions() != null ? existing.preconditions() : preconditions,
+                    existing.steps() != null ? existing.steps() : steps,
+                    existing.expectedResult() != null ? existing.expectedResult() : expectedResult,
+                    existing.priority() != null ? existing.priority() : priority,
                     existing.framework() != null ? existing.framework() : framework,
-                    existing.name() != null ? existing.name() : name,
                     existing.path() != null ? existing.path() : path,
                     mergedTags,
                     existing.disabled() || disabled));
@@ -202,7 +217,7 @@ public final class VeridgerNdjsonMerger {
 
     private static void mergeResult(Map<String, ManifestFormat.ResultFold> folds, Map<String, Object> obj,
             long lineNo) {
-        String key = ManifestFormat.normalizeKey(requireString(obj, "key", lineNo));
+        String testRef = ManifestFormat.normalizeTestRef(requireString(obj, "test_ref", lineNo));
         String outcomeText = requireString(obj, "outcome", lineNo);
         ManifestFormat.Outcome outcome = parseOutcome(outcomeText, lineNo);
         boolean flaky = optionalBoolean(obj, "flaky", lineNo);
@@ -221,10 +236,10 @@ public final class VeridgerNdjsonMerger {
         }
         String message = optionalString(obj, "message", lineNo);
 
-        ManifestFormat.ResultFold fold = folds.get(key);
+        ManifestFormat.ResultFold fold = folds.get(testRef);
         if (fold == null) {
-            fold = new ManifestFormat.ResultFold(key);
-            folds.put(key, fold);
+            fold = new ManifestFormat.ResultFold(testRef);
+            folds.put(testRef, fold);
         }
         fold.addAggregated(outcome, flaky, attempts, durationMs, message);
     }

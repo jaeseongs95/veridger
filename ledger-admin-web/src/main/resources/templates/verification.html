@@ -59,7 +59,7 @@
 
   <section class="card" aria-labelledby="verification-method-heading">
     <h2 id="verification-method-heading" th:text="#{verification.method}">Method</h2>
-    <p class="pre-wrap" th:text="${v.methodSummary()}">method</p>
+    <div class="md-prose" th:utext="${markdown.render(v.methodSummary())}">method</div>
   </section>
 
   <section class="card" aria-labelledby="verification-items-heading"

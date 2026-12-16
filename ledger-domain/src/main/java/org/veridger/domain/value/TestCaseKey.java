@@ -20,9 +20,9 @@ public record TestCaseKey(String value) {
     /** The most bytes of UTF-8 of a normalized key. */
     public static final int MAX_BYTES = 512;
 
-    /** An id of the ledger anywhere in a text: an issue, defect, spec, task, decision record, verification or test id. */
+    /** An id of the ledger anywhere in a text: an issue, defect, spec, task, decision record, verification or test id (both pre-v17 and v17 kind-coded TC IDs). */
     private static final Pattern LEDGER_ID = Pattern.compile(
-            "(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TC|TP|TR)-[0-9]{1,18}(?![0-9])");
+            "(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])");
 
     public TestCaseKey {
         if (value == null || value.isEmpty() || !Objects.equals(value, normalized(value))) {

@@ -78,7 +78,7 @@ public class CiTestsController {
 
     public record ResultItem(
             @JsonProperty("case_id") String caseId,
-            @JsonProperty("key") String key,
+            @JsonProperty("test_ref") String testRef,
             @JsonProperty("outcome") String outcome,
             @JsonProperty("flaky") Boolean flaky,
             @JsonProperty("attempts") Integer attempts,
@@ -103,7 +103,6 @@ public class CiTestsController {
             @JsonProperty("milestone_id") String milestoneId,
             @JsonProperty("run_id") String runId,
             @JsonProperty("run_key") String runKey,
-            @JsonProperty("plan_rev_id") String planRevId,
             @JsonProperty("replayed") boolean replayed,
             @JsonProperty("pass") int pass,
             @JsonProperty("fail") int fail,
@@ -115,9 +114,15 @@ public class CiTestsController {
     }
 
     public record CaseItem(
-            @JsonProperty("key") String key,
+            @JsonProperty("kind") String kind,
+            @JsonProperty("test_ref") String testRef,
+            @JsonProperty("title") String title,
+            @JsonProperty("purpose") String purpose,
+            @JsonProperty("preconditions") String preconditions,
+            @JsonProperty("steps") String steps,
+            @JsonProperty("expected_result") String expectedResult,
+            @JsonProperty("priority") String priority,
             @JsonProperty("framework") String framework,
-            @JsonProperty("name") String name,
             @JsonProperty("path") String path,
             @JsonProperty("tags") List<String> tags,
             @JsonProperty("disabled") Boolean disabled) {
@@ -132,6 +137,9 @@ public class CiTestsController {
             @JsonProperty("project_id") String projectId,
             @JsonProperty("milestone_id") String milestoneId,
             @JsonProperty("milestone") String milestone,
+            @JsonProperty("milestone_ids") List<String> milestoneIds,
+            @JsonProperty("milestones") List<String> milestones,
+            @JsonProperty("unlink_missing") Boolean unlinkMissing,
             @JsonProperty("ingest_id") String ingestId,
             @JsonProperty("source_ref") String sourceRef,
             @JsonProperty("cases") List<CaseItem> cases,
@@ -142,12 +150,14 @@ public class CiTestsController {
 
     public record SyncResponse(
             @JsonProperty("project_id") String projectId,
-            @JsonProperty("milestone_id") String milestoneId,
-            @JsonProperty("plan_rev_id") String planRevId,
-            @JsonProperty("state") String state,
-            @JsonProperty("members") int members,
-            @JsonProperty("added") int added,
-            @JsonProperty("removed") int removed,
+            @JsonProperty("milestone_ids") List<String> milestoneIds,
+            @JsonProperty("total_cases") int totalCases,
+            @JsonProperty("new_cases") int newCases,
+            @JsonProperty("updated_cases") int updatedCases,
+            @JsonProperty("linked") int linked,
+            @JsonProperty("unlinked") int unlinked,
+            @JsonProperty("renamed") int renamed,
+            @JsonProperty("disabled") int disabled,
             @JsonProperty("author") String author) {
     }
 
@@ -190,12 +200,12 @@ public class CiTestsController {
         return switch (kind) {
             case MANIFEST -> {
                 TestSyncCommand cmd = new TestSyncCommand(opKey, projectId, req.milestoneId(), req.milestone(), null,
-                        null, upload, null, null, reason);
+                        null, null, null, null, upload, null, null, reason);
                 WriteResult.TestSyncResult staged = syncService.syncAsCi(caller, cmd);
+                String msId = staged.milestoneIds().isEmpty() ? null : staged.milestoneIds().getFirst();
                 yield ResponseEntity.ok()
                         .header(HttpHeaders.CACHE_CONTROL, "no-store")
-                        .body(toIngestResponse(caller, staged.projectId(), staged.milestoneId(), null,
-                                staged.upload()));
+                        .body(toIngestResponse(caller, staged.projectId(), msId, null, staged.upload()));
             }
             case RESULTS -> {
                 TestResultsCommand cmd = new TestResultsCommand(opKey, projectId, req.milestoneId(), req.milestone(),
@@ -237,8 +247,8 @@ public class CiTestsController {
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
                 .body(new ResultsResponse(res.projectId(), res.milestoneId(), res.runId(), res.runKey(),
-                        res.revisionId(), res.replayed(), res.pass(), res.fail(), res.error(), res.skip(),
-                        res.flaky(), res.state(), res.author()));
+                        res.replayed(), res.pass(), res.fail(), res.error(), res.skip(), res.flaky(), res.state(),
+                        res.author()));
     }
 
     @PostMapping(path = CiApiSecurityConfiguration.TESTS_SYNC_PATH,
@@ -255,8 +265,9 @@ public class CiTestsController {
         String reason = defaultReason(req.reason());
         List<TestSyncCommand.CaseInput> cases = mapCases(req.cases());
         List<TestSyncCommand.RenameInput> renames = mapRenames(req.renames());
-        TestSyncCommand cmd = new TestSyncCommand(opKey, projectId, req.milestoneId(), req.milestone(), cases, renames,
-                null, req.ingestId(), req.sourceRef(), reason);
+        TestSyncCommand cmd = new TestSyncCommand(opKey, projectId, req.milestoneId(), req.milestone(),
+                req.milestoneIds(), req.milestones(), req.unlinkMissing(), cases, renames, null, req.ingestId(),
+                req.sourceRef(), reason);
         WriteResult.TestSyncResult res;
         if (req.ingestId() != null && !req.ingestId().isBlank()) {
             TestManifestService manifest = manifestService.getIfAvailable();
@@ -269,8 +280,8 @@ public class CiTestsController {
         }
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
-                .body(new SyncResponse(res.projectId(), res.milestoneId(), res.revisionId(), res.state(),
-                        res.members(), res.added(), res.removed(), res.author()));
+                .body(new SyncResponse(res.projectId(), res.milestoneIds(), res.totalCases(), res.newCases(),
+                        res.updatedCases(), res.linked(), res.unlinked(), res.renamed(), res.disabled(), res.author()));
     }
 
     @ExceptionHandler(LedgerException.class)
@@ -311,7 +322,7 @@ public class CiTestsController {
             if (r == null) {
                 throw ValidationException.invalid("results[" + i + "]", ValidationReason.REQUIRED);
             }
-            out.add(new TestResultsCommand.ResultInput(r.caseId(), r.key(), r.outcome(), r.flaky(), r.attempts(),
+            out.add(new TestResultsCommand.ResultInput(r.caseId(), r.testRef(), r.outcome(), r.flaky(), r.attempts(),
                     r.durationMs(), r.message()));
         }
         return List.copyOf(out);
@@ -327,7 +338,8 @@ public class CiTestsController {
             if (c == null) {
                 throw ValidationException.invalid("cases[" + i + "]", ValidationReason.REQUIRED);
             }
-            out.add(new TestSyncCommand.CaseInput(c.key(), c.framework(), c.name(), c.path(), c.tags(), c.disabled()));
+            out.add(new TestSyncCommand.CaseInput(c.kind(), c.testRef(), c.title(), c.purpose(), c.preconditions(),
+                    c.steps(), c.expectedResult(), c.priority(), c.framework(), c.path(), c.tags(), c.disabled()));
         }
         return List.copyOf(out);
     }

@@ -25,7 +25,8 @@ final class PythonSourceTestScanner {
     private record ClassFrame(String name, int indent, boolean testContainer, boolean disabled, List<String> tags) {
     }
 
-    private record DecoratorMeta(String key, String name, List<String> tags, boolean disabled) {
+    private record DecoratorMeta(String kind, String testRef, String title, String purpose, String preconditions,
+            String steps, String expectedResult, String priority, List<String> tags, boolean disabled) {
     }
 
     private PythonSourceTestScanner() {
@@ -56,6 +57,7 @@ final class PythonSourceTestScanner {
         Deque<ClassFrame> classStack = new ArrayDeque<>();
         List<String> pendingDecorators = new ArrayList<>();
         int activeDefIndent = -1;
+        int awaitingDocstringIndex = -1;
 
         for (String line : lines) {
             if (line.isBlank()) {
@@ -66,9 +68,21 @@ final class PythonSourceTestScanner {
 
             if (activeDefIndent >= 0) {
                 if (indent > activeDefIndent) {
+                    if (awaitingDocstringIndex >= 0) {
+                        String doc = parsePyStringSlice(trimmed, 0, trimmed.length());
+                        if (doc != null && !doc.isBlank()) {
+                            ScannedTestCase prev = cases.get(awaitingDocstringIndex);
+                            cases.set(awaitingDocstringIndex, new ScannedTestCase(prev.language(), prev.explicitKind(),
+                                    prev.rawTestRef(), prev.framework(), prev.title(), doc.strip(),
+                                    prev.preconditions(), prev.steps(), prev.expectedResult(), prev.priority(),
+                                    prev.relativePath(), prev.tags(), prev.disabled()));
+                        }
+                        awaitingDocstringIndex = -1;
+                    }
                     continue;
                 }
                 activeDefIndent = -1;
+                awaitingDocstringIndex = -1;
             }
 
             while (!classStack.isEmpty() && indent <= classStack.peek().indent) {
@@ -128,16 +142,20 @@ final class PythonSourceTestScanner {
                         }
                     }
                     defaultKey.append(funcName);
-                    String key = meta.key != null && !meta.key.isBlank() ? meta.key : defaultKey.toString();
-                    String name = meta.name != null && !meta.name.isBlank() ? meta.name : funcName;
+                    String testRef = meta.testRef != null && !meta.testRef.isBlank() ? meta.testRef
+                            : defaultKey.toString();
+                    String title = meta.title != null && !meta.title.isBlank() ? meta.title : funcName;
+                    String purpose = meta.purpose != null && !meta.purpose.isBlank() ? meta.purpose : null;
                     boolean disabled = meta.disabled || (!classStack.isEmpty() && classStack.peek().disabled);
                     List<String> tags = new ArrayList<>();
                     if (!classStack.isEmpty()) {
                         tags.addAll(classStack.peek().tags);
                     }
                     tags.addAll(meta.tags);
-                    cases.add(new ScannedTestCase(SourceScanLanguage.PYTHON, key, defaultFramework, name,
+                    cases.add(new ScannedTestCase(SourceScanLanguage.PYTHON, meta.kind, testRef, defaultFramework,
+                            title, purpose, meta.preconditions, meta.steps, meta.expectedResult, meta.priority,
                             relativePath, tags, disabled));
+                    awaitingDocstringIndex = purpose == null ? cases.size() - 1 : -1;
                 }
                 continue;
             }
@@ -163,8 +181,14 @@ final class PythonSourceTestScanner {
     }
 
     private static DecoratorMeta parseDecorators(List<String> decorators) {
-        String key = null;
-        String name = null;
+        String kind = null;
+        String testRef = null;
+        String title = null;
+        String purpose = null;
+        String preconditions = null;
+        String steps = null;
+        String expectedResult = null;
+        String priority = null;
         List<String> tags = new ArrayList<>();
         boolean disabled = false;
 
@@ -175,20 +199,21 @@ final class PythonSourceTestScanner {
             String args = lparen >= 0 && expr.endsWith(")") ? expr.substring(lparen + 1, expr.length() - 1) : "";
 
             if ("veridger_case".equals(callee) || callee.endsWith(".veridger_case")) {
-                String k = extractKeywordString(args, "key");
-                if (k != null && !k.isBlank()) {
-                    key = k;
-                }
-                String n = extractKeywordString(args, "name");
-                if (n != null && !n.isBlank()) {
-                    name = n;
-                }
+                kind = nonBlankOr(extractKeywordString(args, "kind"), kind);
+                testRef = nonBlankOr(extractKeywordString(args, "test_ref"), testRef);
+                title = nonBlankOr(extractKeywordString(args, "title"), title);
+                purpose = nonBlankOr(extractKeywordString(args, "purpose"), purpose);
+                preconditions = nonBlankOr(extractKeywordString(args, "preconditions"), preconditions);
+                steps = nonBlankOr(extractKeywordString(args, "steps"), steps);
+                expectedResult = nonBlankOr(extractKeywordString(args, "expected_result"), expectedResult);
+                priority = nonBlankOr(extractKeywordString(args, "priority"), priority);
                 tags.addAll(extractKeywordStringList(args, "tags"));
             } else if ("pytest.mark.skip".equals(callee) || "unittest.skip".equals(callee) || "skip".equals(callee)) {
                 disabled = true;
             } else if ("pytest.mark.skipif".equals(callee) || "unittest.skipIf".equals(callee)) {
                 String trimmedArgs = args.strip();
-                if ("True".equals(trimmedArgs) || trimmedArgs.startsWith("True,") || trimmedArgs.startsWith("True ")) {
+                if ("True".equals(trimmedArgs) || trimmedArgs.startsWith("True,") || trimmedArgs.startsWith("True ")
+                        || trimmedArgs.startsWith("condition=True") || trimmedArgs.startsWith("condition = True")) {
                     disabled = true;
                 }
             } else if (callee.startsWith("pytest.mark.")) {
@@ -198,7 +223,12 @@ final class PythonSourceTestScanner {
                 }
             }
         }
-        return new DecoratorMeta(key, name, tags, disabled);
+        return new DecoratorMeta(kind, testRef, title, purpose, preconditions, steps, expectedResult, priority, tags,
+                disabled);
+    }
+
+    private static String nonBlankOr(String preferred, String fallback) {
+        return preferred != null && !preferred.isBlank() ? preferred : fallback;
     }
 
     private static String extractKeywordString(String args, String keyword) {
@@ -467,7 +497,7 @@ final class PythonSourceTestScanner {
                     int end = skipTripleQuoted(source, i, tripleMark);
                     // Preserve triple-quoted strings inside parenthesized expressions (e.g. decorators),
                     // replace standalone docstrings with a space to keep indentation clean
-                    if (parenDepth > 0) {
+                    if (parenDepth > 0 || isBlankPrefix(current)) {
                         current.append(source, i, end);
                     } else {
                         current.append(' ');
@@ -552,6 +582,16 @@ final class PythonSourceTestScanner {
             }
         }
         return len;
+    }
+
+    private static boolean isBlankPrefix(StringBuilder sb) {
+        for (int idx = 0; idx < sb.length(); idx++) {
+            char ch = sb.charAt(idx);
+            if (ch != ' ' && ch != '\t') {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static int leadingSpaces(String line) {

@@ -25,7 +25,8 @@ import org.veridger.domain.rule.VerificationVerdict;
     @JsonSubTypes.Type(value = BatchOp.Milestone.class, name = "milestone"),
     @JsonSubTypes.Type(value = BatchOp.RecordVerification.class, name = "record_verification"),
     @JsonSubTypes.Type(value = BatchOp.TestScope.class, name = "test_scope"),
-    @JsonSubTypes.Type(value = BatchOp.TestWaiver.class, name = "test_waiver")
+    @JsonSubTypes.Type(value = BatchOp.TestWaiver.class, name = "test_waiver"),
+    @JsonSubTypes.Type(value = BatchOp.TestCaseSave.class, name = "test_case_save")
 })
 public sealed interface BatchOp {
 
@@ -130,15 +131,36 @@ public sealed interface BatchOp {
     record TestWaiver(@JsonProperty("project_id") String projectId,
             @JsonProperty("action") String action,
             @JsonProperty("milestone_id") String milestoneId, @JsonProperty("milestone") String milestone,
-            @JsonProperty("case_id") String caseId, @JsonProperty("key") String key,
+            @JsonProperty("case_id") String caseId, @JsonProperty("test_ref") String testRef,
             @JsonProperty("kind") String kind,
             @JsonProperty("waiver_id") String waiverId, @JsonProperty("expected_version") Long expectedVersion,
             @JsonProperty("reason") String reason) implements BatchOp {
 
         @Override
         public BatchOpInput toInput(String defaultReason) {
-            return new BatchOpInput.TestWaiver(projectId, action, milestoneId, milestone, caseId, key, kind, waiverId,
-                    expectedVersion, reasonOr(defaultReason));
+            return new BatchOpInput.TestWaiver(projectId, action, milestoneId, milestone, caseId, testRef, kind,
+                    waiverId, expectedVersion, reasonOr(defaultReason));
+        }
+    }
+
+    /** A single test case created or updated inside a batch ({@code ledger_test_case_save}). */
+    record TestCaseSave(@JsonProperty("project_id") String projectId,
+            @JsonProperty("id") String id, @JsonProperty("expected_version") Long expectedVersion,
+            @JsonProperty("kind") String kind, @JsonProperty("title") String title,
+            @JsonProperty("purpose") String purpose, @JsonProperty("preconditions") String preconditions,
+            @JsonProperty("steps") String steps, @JsonProperty("expected_result") String expectedResult,
+            @JsonProperty("priority") String priority, @JsonProperty("test_ref") String testRef,
+            @JsonProperty("framework") String framework, @JsonProperty("source_path") String sourcePath,
+            @JsonProperty("tags") List<String> tags, @JsonProperty("state") String state,
+            @JsonProperty("milestone_ids") List<String> milestoneIds,
+            @JsonProperty("milestones") List<String> milestones,
+            @JsonProperty("reason") String reason) implements BatchOp {
+
+        @Override
+        public BatchOpInput toInput(String defaultReason) {
+            return new BatchOpInput.TestCaseSave(projectId, id, expectedVersion, kind, title, purpose, preconditions,
+                    steps, expectedResult, priority, testRef, framework, sourcePath, tags, state, milestoneIds,
+                    milestones, reasonOr(defaultReason));
         }
     }
 

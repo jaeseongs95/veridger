@@ -3,6 +3,7 @@
 package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -27,14 +28,17 @@ public class Pages {
     };
 
     private final SessionNames sessionNames;
+    private final SafeMarkdown markdown;
 
-    public Pages(SessionNames sessionNames) {
+    public Pages(SessionNames sessionNames, SafeMarkdown markdown) {
         this.sessionNames = sessionNames;
+        this.markdown = markdown;
     }
 
     /** Puts the page into the model of the template. */
     public void fill(Model model, PageModel page) {
         sessionNames.use(page.sessions());
+        model.addAttribute("markdown", markdown);
         model.addAllAttributes(page.attributes());
     }
 
@@ -88,7 +92,9 @@ public class Pages {
             Supplier<Map<String, Object>> model = () -> {
                 PageModel shown = present.apply(page.get());
                 sessionNames.use(shown.sessions());
-                return shown.attributes();
+                Map<String, Object> attrs = new LinkedHashMap<>(shown.attributes());
+                attrs.putIfAbsent("markdown", markdown);
+                return attrs;
             };
             if (inputs == null) {
                 AdminHttpExceptionAdvice.recoverHtml(request, view, model);

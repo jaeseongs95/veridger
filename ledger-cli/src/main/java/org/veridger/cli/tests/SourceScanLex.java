@@ -74,4 +74,36 @@ final class SourceScanLex {
     static boolean isAsciiDigit(char c) {
         return c >= '0' && c <= '9';
     }
+
+    /**
+     * Extracts plain prose from a Javadoc/JSDoc block comment body (without opening {@code /**} and closing
+     * {@code *\/}), stopping at block tags such as {@code @param}/{@code @return}.
+     */
+    static String cleanDocComment(String rawBody) {
+        if (rawBody == null || rawBody.isBlank()) {
+            return null;
+        }
+        StringBuilder out = new StringBuilder();
+        for (String line : rawBody.split("\r?\n")) {
+            String s = line.strip();
+            while (s.startsWith("*")) {
+                s = s.substring(1).stripLeading();
+            }
+            if (s.startsWith("@")) {
+                break;
+            }
+            if (s.isEmpty()) {
+                if (!out.isEmpty() && out.charAt(out.length() - 1) != '\n') {
+                    out.append('\n');
+                }
+                continue;
+            }
+            if (!out.isEmpty() && out.charAt(out.length() - 1) != '\n') {
+                out.append(' ');
+            }
+            out.append(s);
+        }
+        String cleaned = out.toString().strip();
+        return cleaned.isEmpty() ? null : cleaned;
+    }
 }

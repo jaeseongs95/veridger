@@ -31,6 +31,7 @@ Run `./gradlew generateLicenseReport` to generate the machine-readable dependenc
 | `com.google.crypto.tink`, `com.google.gson`, `com.google.errorprone` | Google Tink / Gson / Error Prone Annotations (if resolved transitively) | Apache-2.0 |
 | `com.h2database` | H2 Database Engine (`ledger-seed` and `ledger-cli` seed bundle reader only) | MPL-2.0 OR EPL-1.0 |
 | `net.java.dev.jna` | Java Native Access (JNA) | Apache-2.0 OR LGPL-2.1-or-later |
+| `org.commonmark` | CommonMark Java (`commonmark`, `commonmark-ext-gfm-tables`, `commonmark-ext-gfm-strikethrough`, `commonmark-ext-task-list-items`) | BSD-2-Clause |
 
 ## Frontend Bundled Libraries
 

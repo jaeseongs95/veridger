@@ -3,6 +3,7 @@
 package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.List;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -12,44 +13,44 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.application.admin.TestScreens;
+import org.veridger.application.admin.TestScreens.BulkLinkView;
+import org.veridger.application.admin.TestScreens.CaseDetailResult;
 import org.veridger.application.admin.TestScreens.CaseListRequest;
+import org.veridger.application.admin.TestScreens.EditCaseForm;
 import org.veridger.application.admin.TestScreens.NewCaseForm;
-import org.veridger.application.admin.TestScreens.PlanDecisionForm;
-import org.veridger.application.admin.TestScreens.PlanDecisionOutcome;
-import org.veridger.application.admin.TestScreens.PlanListRequest;
 import org.veridger.application.admin.TestScreens.RunDetailRequest;
 import org.veridger.application.admin.TestScreens.RunListRequest;
 import org.veridger.application.admin.TestScreens.WaiverDecisionForm;
 import org.veridger.application.admin.TestScreens.WaiverDecisionOutcome;
+import org.veridger.application.admin.TestScreens.WaiversListRequest;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
- * The test tabs of the "Tests & Verifications" area: test case catalog ({@code /tests}, {@code /tests/{id}},
- * {@code /tests/new}), milestone plans and waivers ({@code /tests/plans}, {@code /tests/revisions/{id}}), and test
- * runs ({@code /tests/runs}, {@code /tests/runs/{id}}). Each handler calls one {@link TestScreens} method and contains
- * no branching.
+ * The test tabs of the "Tests & Verifications" area: project-owned test cases ({@code /tests}, {@code /tests/{id}},
+ * {@code /tests/new}), test runs ({@code /tests/runs}, {@code /tests/runs/{id}}), and milestone coverage &amp; waivers
+ * ({@code /tests/waivers}).
  */
 @Controller
 public class TestsController {
 
     /** Filter and cursor parameters for {@code GET /tests}. */
-    public record CasesFilter(String project, String q, String state, String framework, Integer limit, String cursor,
-            String back) {
+    public record CasesFilter(String project, String milestoneId, String kind, String state, String priority,
+            String framework, String q, Integer limit, String cursor, String back) {
         CaseListRequest request() {
-            return new CaseListRequest(project, q, state, framework, Paging.limitOf(limit), cursor);
+            return new CaseListRequest(project, milestoneId, kind, state, priority, framework, q,
+                    Paging.limitOf(limit), cursor);
         }
     }
 
-    /** Filter and dual-cursor parameters for {@code GET /tests/plans}. */
-    public record PlansFilter(String project, String milestoneId, String revState, String waiverState, Integer limit,
-            String revCursor, String revBack, String waiverCursor, String waiverBack) {
-        PlanListRequest request() {
-            return new PlanListRequest(project, milestoneId, revState, waiverState, Paging.limitOf(limit), revCursor,
-                    waiverCursor);
+    /** Filter and cursor parameters for {@code GET /tests/waivers}. */
+    public record WaiversFilter(String project, String milestoneId, String waiverState, Integer limit,
+            String waiverCursor, String waiverBack) {
+        WaiversListRequest request() {
+            return new WaiversListRequest(project, milestoneId, waiverState, Paging.limitOf(limit), waiverCursor);
         }
 
-        static PlansFilter forReturn(String project, String milestoneId) {
-            return new PlansFilter(project, milestoneId, null, null, null, null, null, null, null);
+        static WaiversFilter forReturn(String project, String milestoneId) {
+            return new WaiversFilter(project, milestoneId, null, null, null, null);
         }
     }
 
@@ -70,10 +71,22 @@ public class TestsController {
     }
 
     /** Form binding for {@code POST /tests}. */
-    public record NewCaseInput(String project, String caseKey, String framework, String displayName, String sourcePath,
-            String tags, String milestoneId) {
+    public record NewCaseInput(String project, String kind, String title, String purpose, String preconditions,
+            String steps, String expectedResult, String priority, String testRef, String framework, String sourcePath,
+            String tags, List<String> milestoneIds) {
         NewCaseForm toForm() {
-            return new NewCaseForm(project, caseKey, framework, displayName, sourcePath, tags, milestoneId);
+            return new NewCaseForm(project, kind, title, purpose, preconditions, steps, expectedResult, priority,
+                    testRef, framework, sourcePath, tags, milestoneIds);
+        }
+    }
+
+    /** Form binding for {@code POST /tests/{id}/edit}. */
+    public record EditCaseInput(String projectId, Long expectedVersion, String title, String purpose,
+            String preconditions, String steps, String expectedResult, String priority, String testRef,
+            String framework, String sourcePath, String tags, String state, String reason) {
+        EditCaseForm toForm(String id) {
+            return new EditCaseForm(projectId, id, expectedVersion, title, purpose, preconditions, steps,
+                    expectedResult, priority, testRef, framework, sourcePath, tags, state, reason);
         }
     }
 
@@ -108,42 +121,41 @@ public class TestsController {
         return "redirect:/tests/{id}";
     }
 
-    @GetMapping("/tests/{id}")
+    @GetMapping("/tests/{id:[A-Za-z0-9_]+-TC-[A-Za-z0-9_-]+}")
     String caseDetail(@PathVariable("id") String id, @RequestParam(required = false) Integer limit,
             @RequestParam(required = false) String cursor, @RequestParam(required = false) String back,
-            @RequestParam(required = false) String from, Model model) {
-        pages.fill(model, testPages.caseDetail(id, screens.caseDetail(id, Paging.limitOf(limit), cursor), limit,
-                cursor, back, from));
-        return "tests-case";
+            @RequestParam(required = false) String from, Model model, RedirectAttributes redirect) {
+        CaseDetailResult resolved = screens.caseDetail(id, Paging.limitOf(limit), cursor);
+        return testPages.caseDetailView(id, resolved, limit, cursor, back, from, model, redirect, pages);
     }
 
-    @GetMapping("/tests/plans")
-    String plans(@ModelAttribute("filter") PlansFilter filter, Model model) {
-        pages.fill(model, testPages.plans(filter, screens.plans(filter.request())));
-        return "tests-plans";
+    @PostMapping("/tests/{id:[A-Za-z0-9_]+-TC-[A-Za-z0-9_-]+}/edit")
+    String editCase(@PathVariable("id") String id, @ModelAttribute("editForm") EditCaseInput input,
+            OwnerIdentity owner, HttpServletRequest request, RedirectAttributes flash) {
+        String caseId = screens.editCase(owner, input.toForm(id),
+                pages.failureFrom(request, "tests-case",
+                        page -> testPages.caseDetail(id, page, null, null, null, null)));
+        flash.addFlashAttribute("flashKey", "tests.cases.updated");
+        flash.addAttribute("id", caseId);
+        return "redirect:/tests/{id}";
     }
 
-    @GetMapping("/tests/revisions/{id}")
-    String revision(@PathVariable("id") String id, @RequestParam(required = false) Integer limit,
-            @RequestParam(required = false) String cursor, @RequestParam(required = false) String back,
-            @RequestParam(required = false) String from, Model model) {
-        pages.fill(model, testPages.revision(id, screens.revision(id, Paging.limitOf(limit), cursor), limit, cursor,
-                back, from));
-        return "tests-revision";
-    }
-
-    @PostMapping("/tests/revisions/{id}/decision")
-    String decidePlan(@PathVariable("id") String id, @RequestParam(required = false) String decision,
-            @RequestParam(required = false) Long expectedVersion, @RequestParam(required = false) String reason,
-            @RequestParam(required = false) String operationKey, OwnerIdentity owner, HttpServletRequest request,
+    @PostMapping("/tests/{id:[A-Za-z0-9_]+-TC-[A-Za-z0-9_-]+}/milestones")
+    String changeCaseMilestone(@PathVariable("id") String id, @RequestParam String milestoneId,
+            @RequestParam(defaultValue = "false") boolean remove, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
-        PlanDecisionOutcome outcome = screens.decidePlan(owner,
-                new PlanDecisionForm(id, decision, expectedVersion, reason, operationKey),
-                pages.failureFrom(request, "tests-revision",
-                        page -> testPages.revision(id, page, null, null, null, null)));
-        flash.addFlashAttribute("flashKey", testPages.planDecisionFlashKey(outcome.decision()));
-        flash.addAttribute("id", outcome.revId());
-        return "redirect:/tests/revisions/{id}";
+        screens.changeCaseMilestone(owner, id, milestoneId, remove,
+                pages.failureFrom(request, "tests-case",
+                        page -> testPages.caseDetail(id, page, null, null, null, null)));
+        flash.addFlashAttribute("flashKey", testPages.caseMilestoneFlashKey(remove));
+        flash.addAttribute("id", id);
+        return "redirect:/tests/{id}";
+    }
+
+    @GetMapping("/tests/waivers")
+    String waivers(@ModelAttribute("filter") WaiversFilter filter, Model model) {
+        pages.fill(model, testPages.waivers(filter, screens.waivers(filter.request())));
+        return "tests-waivers";
     }
 
     @PostMapping("/tests/waivers/{id}/decision")
@@ -155,10 +167,35 @@ public class TestsController {
         WaiverDecisionOutcome outcome = screens.decideWaiver(owner,
                 new WaiverDecisionForm(id, decision, expectedVersion, reason, operationKey, returnProject,
                         returnMilestoneId),
-                pages.failureFrom(request, "tests-plans",
-                        view -> testPages.plans(PlansFilter.forReturn(returnProject, returnMilestoneId), view)));
+                Paging.limitOf(null),
+                pages.failureFrom(request, "tests-waivers",
+                        view -> testPages.waivers(WaiversFilter.forReturn(returnProject, returnMilestoneId), view)));
         flash.addFlashAttribute("flashKey", testPages.waiverDecisionFlashKey(outcome.decision()));
-        return testPages.plansRedirect(outcome);
+        return testPages.waiversRedirect(outcome.projectId(), outcome.milestoneId(), true);
+    }
+
+    @PostMapping("/tests/waivers/bulk-link")
+    String bulkLinkActiveCases(@RequestParam String project, @RequestParam String milestoneId, OwnerIdentity owner,
+            HttpServletRequest request, RedirectAttributes flash) {
+        BulkLinkView result = screens.bulkLinkActiveCases(owner, project, milestoneId, Paging.limitOf(null),
+                pages.failureFrom(request, "tests-waivers",
+                        view -> testPages.waivers(WaiversFilter.forReturn(project, milestoneId), view)));
+        flash.addFlashAttribute("flashKey", "tests.waivers.bulkLinked");
+        flash.addFlashAttribute("flashArgs", new Object[] {result.linkedCount(), result.skippedCount()});
+        return testPages.waiversRedirect(result.projectId(), result.milestoneId(), false);
+    }
+
+    @PostMapping("/tests/waivers/carry-over")
+    String carryOverCases(@RequestParam String project, @RequestParam String fromMilestoneId,
+            @RequestParam String toMilestoneId, OwnerIdentity owner, HttpServletRequest request,
+            RedirectAttributes flash) {
+        BulkLinkView result = screens.carryOverCases(owner, project, fromMilestoneId, toMilestoneId,
+                Paging.limitOf(null),
+                pages.failureFrom(request, "tests-waivers",
+                        view -> testPages.waivers(WaiversFilter.forReturn(project, toMilestoneId), view)));
+        flash.addFlashAttribute("flashKey", "tests.waivers.carriedOver");
+        flash.addFlashAttribute("flashArgs", new Object[] {result.linkedCount(), result.skippedCount()});
+        return testPages.waiversRedirect(result.projectId(), result.milestoneId(), false);
     }
 
     @GetMapping("/tests/runs")

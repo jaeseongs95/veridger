@@ -298,6 +298,14 @@ class AdminCssArchitectureTest {
         Set<String> tabulatorClasses = extractTabulatorClasses(JS_DIR.resolve("vendor").resolve("tabulator.min.js"));
         assertThat(tabulatorClasses).as("Tabulator classes extracted from vendor/tabulator.min.js").isNotEmpty();
 
+        // Classes emitted programmatically by SafeMarkdown.java (GFM table wrapper and alignment classes).
+        String safeMarkdownSource = read(Path.of("src", "main", "java", "org", "veridger", "admin", "console",
+                "SafeMarkdown.java"));
+        Matcher mdClassMatcher = Pattern.compile("\"(md-[a-z0-9-]+)\"").matcher(safeMarkdownSource);
+        while (mdClassMatcher.find()) {
+            used.add(mdClassMatcher.group(1));
+        }
+
         Set<String> undefined = new TreeSet<>(used);
         undefined.removeAll(defined);
 

@@ -1,10 +1,10 @@
 {
-  "description": "Contract vectors of the MCP tool names: 22 write/signed tools, 5 snake_case attachment tools (aligned with Sennard ArtifactTools), and 21 read tools that the client hook signs (48 total), plus 1 download tool authorized by the ticket of artifact_read instead of the hook. Every write tool except ledger_whoami and ledger_rule_drafts takes a required operationKey.",
+  "description": "Contract vectors of the MCP tool names: 23 write/signed tools, 5 snake_case attachment tools (aligned with Sennard ArtifactTools), and 21 read tools that the client hook signs (49 total), plus 1 download tool authorized by the ticket of artifact_read instead of the hook. Every write tool except ledger_whoami and ledger_rule_drafts takes a required operationKey.",
   "write": [
     "ledger_issue_save", "ledger_spec_save", "ledger_task_save", "ledger_criterion_save",
     "ledger_transition", "ledger_record_deliverable", "ledger_record_case", "ledger_record_verification", "ledger_link",
     "ledger_correct", "ledger_batch", "ledger_review", "ledger_review_correct", "ledger_whoami",
-    "ledger_adr_save", "ledger_test_sync", "ledger_test_results",
+    "ledger_adr_save", "ledger_test_case_save", "ledger_test_sync", "ledger_test_results",
     "ledger_rule_propose", "ledger_rules_ack", "ledger_rule_drafts", "ledger_rule_decide", "ledger_rules_publish"
   ],
   "attachment": [
@@ -16,14 +16,14 @@
   "operationKeyClaim": [
     "ledger_issue_save", "ledger_spec_save", "ledger_task_save", "ledger_criterion_save",
     "ledger_transition", "ledger_record_deliverable", "ledger_record_case", "ledger_record_verification", "ledger_link",
-    "ledger_correct", "ledger_batch", "ledger_review", "ledger_review_correct", "ledger_adr_save", "ledger_test_sync",
+    "ledger_correct", "ledger_batch", "ledger_review", "ledger_review_correct", "ledger_adr_save", "ledger_test_case_save", "ledger_test_sync",
     "ledger_test_results",
     "ledger_rule_propose", "ledger_rules_ack", "ledger_rule_decide", "ledger_rules_publish"
   ],
   "operationKeyArgument": [
     "ledger_issue_save", "ledger_spec_save", "ledger_task_save", "ledger_criterion_save",
     "ledger_transition", "ledger_record_deliverable", "ledger_record_case", "ledger_record_verification", "ledger_link",
-    "ledger_correct", "ledger_batch", "ledger_review", "ledger_review_correct", "ledger_adr_save", "ledger_test_sync",
+    "ledger_correct", "ledger_batch", "ledger_review", "ledger_review_correct", "ledger_adr_save", "ledger_test_case_save", "ledger_test_sync",
     "ledger_test_results",
     "ledger_rule_propose", "ledger_rules_ack", "ledger_rule_decide", "ledger_rules_publish",
     "artifact_begin"

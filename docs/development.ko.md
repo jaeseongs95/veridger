@@ -46,7 +46,7 @@ JVM이 인식하는 프로세서 수를 제한할 수 있습니다. 속성은 �
 숫자가 아니거나 1보다 작은 값을 주면 빌드가 설정 단계에서 실패합니다.
 
 ```sh
-./gradlew test -Pledger.test.forks=1 -Pledger.test.maxHeapSize=1g -Pledger.test.activeProcessorCount=1
+./gradlew test -Pledger.test.forks=1 -Pledger.test.dbParallel=1 -Pledger.test.maxHeapSize=1g -Pledger.test.activeProcessorCount=1
 ```
 
 ### 빌드 속도
@@ -55,8 +55,7 @@ JVM이 인식하는 프로세서 수를 제한할 수 있습니다. 속성은 �
 `org.gradle.parallel`). Gradle 데몬과 파일 감시는 기본값을 그대로 씁니다. 아무것도 바꾸지 않고 `./gradlew build`를 두 번째로 실행하면
 구성을 다시 쓰고, 입력이 바뀐 태스크만 실행합니다. 시험 데이터베이스를 쓰는 모듈(`ledger-database`, `ledger-application`, `ledger-mcp-server`,
 `ledger-admin-web`, `ledger-cli`, `ledger-migrate-1x`, `ledger-system-test`)의 시험은 예외입니다. 데이터베이스의 상태는 Gradle이 볼 수 없는 입력이므로 이 시험은
-매번 실행하며, 빌드 캐시에서 가져오지도 않고 캐시에 저장하지도 않습니다. 병렬 실행에서도 이 시험은 하나씩 차례로 실행합니다. 시험 데이터베이스 역할에는 연결 수 제한이 있어,
-시험 JVM 여러 개가 동시에 연결하면 그 제한을 넘기 때문입니다. 다른 모듈의 시험은 캐시에서 가져올 수 있습니다. 기계의 제한(워커 수,
+매번 실행하며, 빌드 캐시에서 가져오지도 않고 캐시에 저장하지도 않습니다. 각 시험 클래스와 Spring 컨텍스트는 독립 PostgreSQL 스키마로 격리되고 JVM당 연결을 10개 이내로 유지하므로, 기본값으로 최대 2개의 데이터베이스 시험 태스크가 동시에 실행되며(역할 연결 수 제한이 좁은 환경에서는 `-Pledger.test.dbParallel=1`로 제한), 테스트 연결은 세션 수준 `synchronous_commit = off`로 빠른 DDL·쓰기 검증을 수행합니다. 데이터베이스를 쓰지 않는 태스크(`scriptTest`, `serverTest` 및 기타 모듈)는 함께 병렬 실행되며 빌드 캐시에서 가져올 수 있습니다. 기계의 제한(워커 수,
 시험 JVM, 힙, 프로세서)은 저장소 설정이 아니므로, 위 속성과 함께 예를 들어 `--max-workers=1`처럼 명령 인자로 줍니다.
 
 ### README 스크린숏

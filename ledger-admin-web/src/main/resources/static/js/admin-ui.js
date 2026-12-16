@@ -145,7 +145,7 @@ function initializeAdminPage() {
     const summary = info.querySelector("[data-rules-enforce-summary]");
     if (summary && info.dataset.msgPattern) {
       summary.textContent = info.dataset.msgPattern
-        .replace("{0}", info.dataset.minHook || "16.0.0")
+        .replace("{0}", info.dataset.minHook || "17.0.0")
         .replace("{1}", unacked);
     }
     info.hidden = select.value !== "ACK" && select.value !== "CHECK" && verifyRequired;
@@ -1810,6 +1810,17 @@ function initializeAdminPage() {
   }
 
   document.querySelectorAll("select[data-milestone-source]").forEach(initializeMilestoneFilter);
+
+  document.querySelectorAll("select[data-project-reload]").forEach((select) => {
+    select.addEventListener("change", () => {
+      const target = select.dataset.projectReload;
+      if (!target || !select.value) { return; }
+      const url = new URL(target, window.location.href);
+      if (url.origin !== window.location.origin) { return; }
+      url.searchParams.set("project", select.value);
+      window.location.assign(url.toString());
+    }, { signal: pageListeners.signal });
+  });
 
   const oauthConsentForm = document.getElementById("oauth-consent-form");
   if (oauthConsentForm) {

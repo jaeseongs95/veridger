@@ -6,38 +6,28 @@ import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.veridger.application.write.ConsoleTestCaseOperation.ManualCaseCommand;
-import org.veridger.application.write.ConsoleTestCaseOperation.ManualCaseResult;
+import org.veridger.application.write.ConsoleTestCaseOperation.BulkLinkResult;
+import org.veridger.application.write.ConsoleTestCaseOperation.CreateCaseCommand;
+import org.veridger.application.write.ConsoleTestCaseOperation.EditCaseCommand;
+import org.veridger.application.write.WriteResult.TestCaseSaveResult;
 import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
- * Console mutations for test cases, held test plan revisions, and test case waivers. Decisions on held revisions and
- * waivers go through {@link TestReviewOperation#runAsConsole} (reviewer channel); manual case addition goes through
- * {@link ConsoleTestCaseOperation} under the Tier-1 lock of the project.
+ * Console mutations for test cases, milestone links, bulk linking/carry-over, and test case waiver decisions.
  */
 @Service
 @Transactional
 public class ConsoleTestService {
 
     private final TestReviewOperation review;
-    private final ConsoleTestCaseOperation manualCases;
+    private final ConsoleTestCaseOperation cases;
 
-    public ConsoleTestService(TestReviewOperation review, ConsoleTestCaseOperation manualCases) {
+    public ConsoleTestService(TestReviewOperation review, ConsoleTestCaseOperation cases) {
         this.review = review;
-        this.manualCases = manualCases;
-    }
-
-    /** Publishes or abandons a held test plan revision as the signed-in owner (reviewer channel). */
-    public TransitionResult decidePlan(OwnerIdentity owner, String operationKey, String revId, String decision,
-            Long expectedVersion, String reason) {
-        Objects.requireNonNull(owner);
-        requireDecisionInputs(decision, reason);
-        String key = keyOf(operationKey);
-        return review.runAsConsole(new TransitionCommand(key, TestReviewOperation.PLAN, revId, expectedVersion,
-                decision, reason, ConsoleTransitionService.EVIDENCE_PREFIX + owner.value(), null, null, null));
+        this.cases = cases;
     }
 
     /** Approves or rejects a requested test case waiver as the signed-in owner (reviewer channel). */
@@ -50,9 +40,30 @@ public class ConsoleTestService {
                 decision, reason, ConsoleTransitionService.EVIDENCE_PREFIX + owner.value(), null, null, null));
     }
 
-    /** Adds a manual test case to a project's catalog (and optionally to an active milestone's plan). */
-    public ManualCaseResult addManualCase(OwnerIdentity owner, ManualCaseCommand command) {
-        return manualCases.add(owner, command);
+    /** Creates a new test case in a project's catalog (and optionally links it to active milestones). */
+    public TestCaseSaveResult createCase(OwnerIdentity owner, CreateCaseCommand command) {
+        return cases.create(owner, command);
+    }
+
+    /** Updates an existing test case from the admin console. */
+    public TestCaseSaveResult editCase(OwnerIdentity owner, EditCaseCommand command) {
+        return cases.edit(owner, command);
+    }
+
+    /** Links or unlinks a test case and a milestone. */
+    public void changeCaseMilestone(OwnerIdentity owner, String caseId, String milestoneId, boolean remove) {
+        cases.changeMilestoneLink(owner, caseId, milestoneId, remove);
+    }
+
+    /** Links all active test cases of a project to an active milestone. */
+    public BulkLinkResult bulkLinkActiveCases(OwnerIdentity owner, String projectId, String milestoneId) {
+        return cases.bulkLinkActiveCases(owner, projectId, milestoneId);
+    }
+
+    /** Carries over active enabled test cases from one milestone to another active milestone. */
+    public BulkLinkResult carryOverCases(OwnerIdentity owner, String projectId, String fromMilestoneId,
+            String toMilestoneId) {
+        return cases.carryOverCases(owner, projectId, fromMilestoneId, toMilestoneId);
     }
 
     private static void requireDecisionInputs(String decision, String reason) {

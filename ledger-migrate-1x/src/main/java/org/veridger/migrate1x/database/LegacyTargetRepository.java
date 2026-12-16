@@ -87,12 +87,9 @@ public class LegacyTargetRepository {
         names.add("attachment");
         names.add("attachment_file");
         names.add("project_attr");
+        names.add("test_case_seq");
         names.add("test_case");
-        names.add("test_plan_rev");
-        names.add("test_plan_decision");
-        names.add("test_plan_head");
-        names.add("test_plan_member");
-        names.add("test_plan_diff");
+        names.add("test_case_milestone");
         names.add("test_case_alias");
         names.add("test_selector");
         names.add("test_scope_member");

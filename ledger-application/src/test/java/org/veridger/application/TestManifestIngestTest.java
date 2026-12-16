@@ -46,7 +46,7 @@ import org.veridger.testing.TestOwners;
 class TestManifestIngestTest {
 
     private static final String MILESTONE = "15.1.0";
-    private static final String HEADER = "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"acme-discovery\"}\n";
+    private static final String HEADER = "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"acme-discovery\"}\n";
 
     private static void enable(Scenario s) {
         s.bean(ProjectAttributeService.class).set(s.projectId(),
@@ -55,8 +55,8 @@ class TestManifestIngestTest {
     }
 
     private static String testCase(String key) {
-        return "{\"format_version\":1,\"kind\":\"case\",\"key\":\"" + key + "\",\"framework\":\"junit\",\"name\":\"" + key
-                + "\"}";
+        return "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"" + key
+                + "\",\"title\":\"" + key + "\",\"purpose\":\"Verify " + key + "\",\"framework\":\"junit\"}";
     }
 
     private static byte[] manifest(List<String> lines) {
@@ -71,8 +71,8 @@ class TestManifestIngestTest {
 
     private static TestSyncResult stage(Scenario s, String actor, byte[] bytes) {
         return s.bean(TestSyncFlow.class).sync(actor, new TestSyncCommand(UUID.randomUUID().toString(), s.projectId(),
-                null, MILESTONE, null, null, new UploadInput((long) bytes.length, Sha256.ofBytes(bytes).hex(), null), null,
-                null, Scenario.REASON));
+                null, MILESTONE, null, null, null, null, null,
+                new UploadInput((long) bytes.length, Sha256.ofBytes(bytes).hex(), null), null, null, Scenario.REASON));
     }
 
     private static void send(Scenario s, String actor, String ingestId, long sequence, byte[] chunk) {
@@ -81,7 +81,7 @@ class TestManifestIngestTest {
 
     private static TestSyncResult sync(Scenario s, String actor, String ingestId, List<RenameInput> renames) {
         return s.bean(TestSyncFlow.class).sync(actor, new TestSyncCommand(UUID.randomUUID().toString(), s.projectId(),
-                null, null, null, renames, null, ingestId, "commit abc", Scenario.REASON));
+                null, null, null, null, null, null, renames, null, ingestId, "commit abc", Scenario.REASON));
     }
 
     /** Stages the manifest and sends it whole in one chunk; answers the ingest id. */
@@ -97,21 +97,23 @@ class TestManifestIngestTest {
     }
 
     @Test
-    @DisplayName("TCM-UPL-11: a manifest of more than 200 cases is staged, sent under test_sync alone and synced into one revision with its renames; staging it again answers the staged file, and syncing it again answers the same revision")
+    @DisplayName("TCM-UPL-11: a manifest of more than 200 cases is staged, sent under test_sync alone and synced into the catalog with its renames; staging it again answers the staged file, and syncing it again creates no duplicates")
     void aLargeManifestComesAsAFile(Scenario s) {
         enable(s);
         String author = s.actorWith("test_sync");
         s.bean(TestSyncFlow.class).sync(author, new TestSyncCommand(UUID.randomUUID().toString(), s.projectId(), null,
-                MILESTONE, List.of(new CaseInput("acme::old", "junit", null, null, null, null)), List.of(), "commit 0",
-                Scenario.REASON));
+                MILESTONE, null, null, null,
+                List.of(new CaseInput("UNIT", "acme::old", "acme::old", "Verify acme::old", null, null, null, null,
+                        "junit", null, null, null)),
+                List.of(), "commit 0", Scenario.REASON));
         List<String> lines = new java.util.ArrayList<>(IntStream.rangeClosed(1, 250).mapToObj(i -> testCase("acme::c" + i))
                 .toList());
         lines.add(testCase("acme::new"));
         byte[] bytes = manifest(lines);
 
         TestSyncResult begun = stage(s, author, bytes);
-        assertThat(begun.revisionId()).isNull();
-        assertThat(begun.state()).isNull();
+        assertThat(begun.totalCases()).isZero();
+        assertThat(begun.historyId()).isNull();
         assertThat(begun.upload().state()).isEqualTo("STAGED");
         assertThat(begun.upload().format()).isEqualTo("MANIFEST_NDJSON");
         assertThat(begun.upload().stagedUntil()).isEqualTo(s.ctx().clock().instant().plus(Duration.ofHours(24)));
@@ -124,22 +126,26 @@ class TestManifestIngestTest {
         send(s, author, ingestId, 1, Arrays.copyOfRange(bytes, 100, bytes.length));
 
         TestSyncResult synced = sync(s, author, ingestId, List.of(new RenameInput("acme::old", "acme::new")));
-        assertThat(synced.state()).isEqualTo("PUBLISHED");
-        assertThat(synced.unchanged()).isFalse();
-        assertThat(synced.members()).isEqualTo(251);
-        assertThat(synced.added()).isEqualTo(250);
+        assertThat(synced.totalCases()).isEqualTo(251);
+        assertThat(synced.newCases()).isEqualTo(251);
+        assertThat(synced.linked()).isEqualTo(251);
+        assertThat(synced.unlinked()).isEqualTo(1);
         assertThat(synced.renamed()).isEqualTo(1);
-        assertThat(synced.removed()).isZero();
-        assertThat(synced.headRevisionId()).isEqualTo(synced.revisionId());
+        assertThat(synced.milestoneIds()).hasSize(1);
         assertThat(synced.historyId()).isNotNull();
         assertThat(synced.upload().ingestId()).isEqualTo(ingestId);
         assertThat(synced.upload().state()).isEqualTo("PARSED");
         assertThat(column(s, "state", ingestId)).isEqualTo("PARSED");
 
         TestSyncResult again = sync(s, author, ingestId, List.of(new RenameInput("acme::old", "acme::new")));
-        assertThat(again.unchanged()).isTrue();
-        assertThat(again.revisionId()).isEqualTo(synced.revisionId());
-        assertThat(s.count("SELECT COUNT(*) FROM test_plan_rev WHERE project_id = ?", s.projectId())).isEqualTo(2);
+        assertThat(again.totalCases()).isEqualTo(251);
+        assertThat(again.newCases()).isZero();
+        assertThat(again.linked()).isZero();
+        assertThat(again.unlinked()).isZero();
+        assertThat(again.upload().state()).isEqualTo("PARSED");
+        assertThat(s.count("SELECT COUNT(*) FROM test_case WHERE project_id = ?", s.projectId())).isEqualTo(252);
+        assertThat(s.count("SELECT COUNT(*) FROM test_case_milestone WHERE project_id = ?", s.projectId()))
+                .isEqualTo(251);
     }
 
     @Test
@@ -148,7 +154,7 @@ class TestManifestIngestTest {
         enable(s);
         String author = s.actorWith("test_sync", "test_upload");
         byte[] bad = manifest(List.of(testCase("acme::one"),
-                "{\"format_version\":1,\"kind\":\"result\",\"key\":\"acme::one\",\"outcome\":\"PASS\"}"));
+                "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"acme::one\",\"outcome\":\"PASS\"}"));
         String ingestId = staged(s, author, bad);
 
         var refused = Expect.failure(() -> sync(s, author, ingestId, null), ValidationCode.VALIDATION_FAILED);
@@ -156,15 +162,15 @@ class TestManifestIngestTest {
         assertThat(Expect.firstIssue(refused).reasonArgs()).containsExactly("NOT_MANIFEST", "3");
         assertThat(column(s, "state", ingestId)).isEqualTo("FAILED");
         assertThat(column(s, "error_text", ingestId)).isEqualTo("NOT_MANIFEST");
-        assertThat(s.count("SELECT COUNT(*) FROM test_plan_rev WHERE project_id = ?", s.projectId())).isZero();
         assertThat(s.count("SELECT COUNT(*) FROM test_case WHERE project_id = ?", s.projectId())).isZero();
+        assertThat(s.count("SELECT COUNT(*) FROM test_case_milestone WHERE project_id = ?", s.projectId())).isZero();
         var again = Expect.failure(() -> sync(s, author, ingestId, null), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(again).reason()).isEqualTo(ValidationReason.TEST_INGEST_STATE);
 
         byte[] declared = manifest(1, "acme::d");
         byte[] sent = manifest(1, "acme::e");
         String mismatch = s.bean(TestSyncFlow.class).sync(author, new TestSyncCommand(UUID.randomUUID().toString(),
-                s.projectId(), null, MILESTONE, null, null,
+                s.projectId(), null, MILESTONE, null, null, null, null, null,
                 new UploadInput((long) sent.length, Sha256.ofBytes(declared).hex(), "MANIFEST_NDJSON"), null, null,
                 Scenario.REASON)).upload().ingestId();
         send(s, author, mismatch, 0, sent);
@@ -178,28 +184,31 @@ class TestManifestIngestTest {
                 Scenario.REASON)), LookupCode.NOT_FOUND);
         byte[] good = manifest(1, "acme::g");
         var renames = Expect.failure(() -> s.bean(TestSyncFlow.class).sync(author, new TestSyncCommand(
-                UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, null,
+                UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, null, null, null, null,
                 List.of(new RenameInput("acme::a", "acme::g1")),
                 new UploadInput((long) good.length, Sha256.ofBytes(good).hex(), null), null, null, Scenario.REASON)),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(renames).reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR);
         var format = Expect.failure(() -> s.bean(TestSyncFlow.class).sync(author, new TestSyncCommand(
-                UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, null, null,
+                UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, null, null, null, null, null,
                 new UploadInput((long) good.length, Sha256.ofBytes(good).hex(), "TEST_NDJSON"), null, null,
                 Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(format).path()).isEqualTo("upload.format");
         var both = Expect.failure(() -> s.bean(TestSyncFlow.class).sync(author, new TestSyncCommand(
-                UUID.randomUUID().toString(), s.projectId(), null, MILESTONE,
-                List.of(new CaseInput("acme::x", null, null, null, null, null)), null, null, mismatch, null,
-                Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
+                UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, null, null, null,
+                List.of(new CaseInput("UNIT", "acme::x", "acme::x", "Verify acme::x", null, null, null, null, null,
+                        null, null, null)),
+                null, null, mismatch, null, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(both).reason()).isEqualTo(ValidationReason.MUST_BE_EXACTLY_ONE_OF);
 
         // a file of results is not read as a manifest
         s.bean(TestSyncFlow.class).sync(author, new TestSyncCommand(UUID.randomUUID().toString(), s.projectId(), null,
-                MILESTONE, List.of(new CaseInput("acme::one", "junit", null, null, null, null)), List.of(), null,
-                Scenario.REASON));
+                MILESTONE, null, null, null,
+                List.of(new CaseInput("UNIT", "acme::one", "acme::one", "Verify acme::one", null, null, null, null,
+                        "junit", null, null, null)),
+                List.of(), null, Scenario.REASON));
         byte[] results = manifest(List.of(
-                "{\"format_version\":1,\"kind\":\"result\",\"key\":\"acme::one\",\"outcome\":\"PASS\"}"));
+                "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"acme::one\",\"outcome\":\"PASS\"}"));
         String resultsFile = s.bean(TestResultsFlow.class).record(author, new TestResultsCommand(
                 UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, "ci-m", null, null,
                 new UploadInput((long) results.length, Sha256.ofBytes(results).hex(), "TEST_NDJSON"), null,
@@ -227,7 +236,7 @@ class TestManifestIngestTest {
             assertThat(column(s, "state", ingestId)).isEqualTo("PURGED");
             assertThat(column(s, "error_text", ingestId)).isEqualTo("ABANDONED");
             assertThat(s.count("SELECT COUNT(*) FROM test_ingest_file WHERE ingest_id = ?", ingestId)).isZero();
-            assertThat(s.count("SELECT COUNT(*) FROM test_plan_rev WHERE project_id = ?", s.projectId())).isZero();
+            assertThat(s.count("SELECT COUNT(*) FROM test_case WHERE project_id = ?", s.projectId())).isZero();
         } finally {
             s.ctx().clock().set(TestClock.START);
         }

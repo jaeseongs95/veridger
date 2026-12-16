@@ -24,7 +24,9 @@ public enum CodeGroup implements Token {
     /** Display categories of project work rules (PROCESS, QUALITY, SECURITY, DOCS, RELEASE, COMMS, ENV). */
     WORK_RULE_KIND(false),
     /** Closed set of project work-rule enforcement modes (NONE, ACK, CHECK). */
-    RULES_ENFORCEMENT(true);
+    RULES_ENFORCEMENT(true),
+    /** Uppercase test case kinds used for structured PK numbering (<PROJECT_CODE>-TC-<KIND_CODE>-<NNNN>). */
+    TEST_CASE_KIND(false);
 
     /** The slot of {@link #PROJECT_KIND} that suggests turning test cases on. */
     public static final int TEST_CASES_SUGGESTION_SLOT = 1;

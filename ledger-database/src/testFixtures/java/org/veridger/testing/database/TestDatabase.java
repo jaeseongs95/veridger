@@ -151,7 +151,7 @@ public final class TestDatabase {
         }
         config.setMaximumPoolSize(size);
         config.setMinimumIdle(0);
-        config.setConnectionInitSql("SET TIME ZONE '" + zone + "'");
+        config.setConnectionInitSql("SET TIME ZONE '" + zone + "'; SET synchronous_commit = off");
         config.setPoolName("ledger-test-" + account);
         return config;
     }

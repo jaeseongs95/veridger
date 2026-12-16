@@ -55,7 +55,7 @@ class SchemaCatalogTest {
             "oauth_setting", "oauth_key_request", "oauth_pending_consent",
             "verification", "verification_target", "verification_item", "verification_evidence", "verification_retraction",
             "verification_waiver", "criterion_version_link", "project_attr_def", "project_attr",
-            "test_case", "test_plan_rev", "test_plan_decision", "test_plan_head", "test_plan_member", "test_plan_diff", "test_case_alias", "test_selector", "test_scope_member", "test_run", "test_run_shard", "test_result", "test_case_state", "test_ms_summary", "test_case_waiver", "test_ingest", "test_ingest_file", "test_completion_waiver",
+            "test_case_seq", "test_case", "test_case_milestone", "test_case_alias", "test_selector", "test_scope_member", "test_run", "test_run_shard", "test_result", "test_case_state", "test_ms_summary", "test_case_waiver", "test_ingest", "test_ingest_file", "test_completion_waiver",
             "test_ci_token", "test_oidc_trust", "test_oidc_jti", "test_ci_exchange",
             "work_rule_lock", "code_namespace", "work_rule_set", "work_rule_set_project", "work_rule",
             "work_rule_ver", "work_rule_ver_phase", "work_rule_rev", "work_rule_rev_item",
@@ -91,7 +91,7 @@ class SchemaCatalogTest {
             "oauth_pending_consent.created_at", "oauth_pending_consent.expires_at", "oauth_pending_consent.consumed_at",
             "verification.performed_at", "verification.recorded_at", "verification_retraction.retracted_at",
             "verification_waiver.waived_at", "criterion_version_link.restored_at",
-            "test_case.created_at", "test_plan_rev.created_at", "test_plan_decision.decided_at", "test_selector.created_at", "test_run.created_at", "test_run.published_at", "test_run_shard.created_at", "test_case_state.result_at", "test_case_waiver.requested_at", "test_case_waiver.decided_at", "test_ingest.created_at", "test_ingest.purge_after", "test_ingest_file.created_at", "test_completion_waiver.waived_at",
+            "test_case.created_at", "test_case.updated_at", "test_case_milestone.linked_at", "test_case_alias.recorded_at", "test_selector.created_at", "test_run.created_at", "test_run.published_at", "test_run_shard.created_at", "test_case_state.result_at", "test_case_waiver.requested_at", "test_case_waiver.decided_at", "test_ingest.created_at", "test_ingest.purge_after", "test_ingest_file.created_at", "test_completion_waiver.waived_at",
             "test_ci_token.created_at", "test_ci_token.expires_at", "test_ci_token.last_used_at", "test_ci_token.revoked_at",
             "test_oidc_trust.created_at", "test_oidc_trust.updated_at",
             "test_oidc_jti.expires_at", "test_oidc_jti.created_at",
@@ -361,7 +361,7 @@ class SchemaCatalogTest {
                 .query(Integer.class).single()).isZero();
         assertThat(jdbc.sql("SELECT DISTINCT code_group FROM common_code").query(String.class).list())
                 .containsExactlyInAnyOrder("ISSUE_SEVERITY", "DELIVERABLE_KIND", "RELATION_KIND", "PROJECT_KIND",
-                        "WORK_RULE_KIND", "RULES_ENFORCEMENT");
+                        "WORK_RULE_KIND", "RULES_ENFORCEMENT", "TEST_CASE_KIND");
         assertThat(jdbc.sql("SELECT code FROM common_code WHERE code_group = 'PROJECT_KIND' AND atrb01 = 'Y'")
                 .query(String.class).list()).containsExactly("software");
     }

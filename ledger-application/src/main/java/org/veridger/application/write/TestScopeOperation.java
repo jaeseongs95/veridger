@@ -20,7 +20,8 @@ import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.WriteResult.TestScopeResult;
 import org.veridger.database.repository.MilestoneRepository;
-import org.veridger.database.repository.TestPlanRepository;
+import org.veridger.database.repository.TestMilestonePin;
+import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
@@ -41,6 +42,7 @@ import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TaskId;
 import org.veridger.domain.value.TestCaseKey;
+import org.veridger.domain.value.TestCaseText;
 import org.veridger.domain.value.Token;
 import org.veridger.domain.value.Tokens;
 import org.springframework.stereotype.Component;
@@ -70,13 +72,15 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
     private final MilestoneRepository milestoneRows;
     private final TestScopeRepository scopes;
     private final TestScopes scoping;
+    private final TestRunRepository runs;
+    private final TestMilestonePin milestonePin;
     private final TestStandings standings;
     private final HistoryWriter history;
     private final Clock clock;
 
     public TestScopeOperation(WriteGate gate, ReceiptService receipts, Rows rows, TestMilestones milestones,
-            MilestoneRepository milestoneRows, TestScopeRepository scopes, TestScopes scoping, TestStandings standings,
-            HistoryWriter history, Clock clock) {
+            MilestoneRepository milestoneRows, TestScopeRepository scopes, TestScopes scoping, TestRunRepository runs,
+            TestMilestonePin milestonePin, TestStandings standings, HistoryWriter history, Clock clock) {
         super(gate, receipts, ReceiptOperation.BATCH, TestScopeResult.class);
         this.gate = gate;
         this.rows = rows;
@@ -84,6 +88,8 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
         this.milestoneRows = milestoneRows;
         this.scopes = scopes;
         this.scoping = scoping;
+        this.runs = runs;
+        this.milestonePin = milestonePin;
         this.standings = standings;
         this.history = history;
         this.clock = clock;
@@ -162,10 +168,10 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
             after.remove(touched);
         }
 
-        TestPlanRepository.Head head = scoping.head(project.value(), milestone.id());
-        String headRevId = head == null ? null : head.headRevId();
+        runs.ensureSummary(project.value(), milestone.id());
+        milestonePin.pin(project.value(), milestone.id());
         Set<String> before = scopes.members(owner);
-        Set<String> members = scoping.select(TestScopes.rules(after), scoping.members(headRevId));
+        Set<String> members = scoping.select(TestScopes.rules(after), project.value(), milestone.id());
         if (!before.isEmpty() && !scoping.openOwners(List.of(owner)).isEmpty()) {
             Map<String, TestStanding> standing = standings.of(project.value(), milestone.id());
             long unmet = before.stream().filter(id -> !members.contains(id))
@@ -181,9 +187,7 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
         } else {
             scopes.deleteSelector(owner, touched.selectorNo());
         }
-        if (headRevId != null) {
-            scopes.replaceMembers(owner, project.value(), milestone.id(), headRevId, members);
-        }
+        scopes.replaceMembers(owner, project.value(), milestone.id(), members);
         int left = (int) before.stream().filter(id -> !members.contains(id)).count();
         String text = describe(touched);
         ChangeSet changes = ChangeSet.empty()
@@ -230,7 +234,9 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
                     throw ValidationException.invalid("kind", ValidationReason.REQUIRED);
                 }
                 TestPatternKind kind = Tokens.parse("kind", c.kind(), TestPatternKind.values());
-                String pattern = TestCaseKey.check(c.pattern(), "pattern");
+                String pattern = kind == TestPatternKind.KIND
+                        ? TestCaseText.requiredKindCode(c.pattern(), "pattern")
+                        : TestCaseKey.check(c.pattern(), "pattern");
                 if (pattern.codePointCount(0, pattern.length()) > TestSelector.MAX_PATTERN) {
                     throw ValidationException.invalid("pattern", ValidationReason.MUST_BE_AT_MOST_CHARS,
                             Integer.toString(TestSelector.MAX_PATTERN));

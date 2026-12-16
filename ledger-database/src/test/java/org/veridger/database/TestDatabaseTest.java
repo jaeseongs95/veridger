@@ -88,13 +88,13 @@ class TestDatabaseTest {
     }
 
     @Test
-    @DisplayName("TDB-002 the sweep drops a schema of the name pattern older than one hour and keeps a younger one")
+    @DisplayName("TDB-002 the sweep drops a schema of the name pattern older than the cutoff and keeps a younger one")
     void theSweepDropsOnlyTheOldLeftovers(Databases databases) {
         TestDatabase database = databases.database();
-        TestSchema old = database.newSchema(Instant.now().minus(Duration.ofHours(2)));
+        TestSchema old = database.newSchema(Instant.now().minus(Duration.ofMinutes(40)));
         TestSchema young = databases.newSchema();
 
-        List<String> dropped = database.sweep(Duration.ofHours(1));
+        List<String> dropped = database.sweep(Duration.ofMinutes(30));
 
         assertThat(dropped).contains(old.name()).doesNotContain(young.name());
         assertThat(database.exists(old.name())).isFalse();
@@ -169,7 +169,7 @@ class TestDatabaseTest {
     @DisplayName("TDB-005 a drop of a schema that another session drops at the same time ends without an error: two test JVMs sweep the same leftover")
     void aDropRacingAnotherDropOfTheSameSchemaEndsQuietly(Databases databases) throws Exception {
         TestDatabase database = databases.database();
-        String name = database.newSchema(Instant.now().minus(Duration.ofHours(2))).name();
+        String name = database.newSchema(Instant.now().minus(Duration.ofMinutes(40))).name();
         try (Connection other = database.pool().getConnection()) {
             other.setAutoCommit(false);
             try (Statement statement = other.createStatement()) {

@@ -24,8 +24,11 @@ import org.veridger.application.tests.ingest.TestRecord.ResultLine;
 import org.veridger.application.write.TestResultsOperation;
 import org.veridger.application.write.TestSyncOperation;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestOutcome;
+import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.value.TestCaseKey;
+import org.veridger.domain.value.TestCaseText;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
@@ -35,25 +38,30 @@ import tools.jackson.core.exc.StreamConstraintsException;
 import tools.jackson.core.json.JsonFactory;
 
 /**
- * Reads a file of the Veridger test manifest v1: newline-delimited JSON objects, each with {@code format_version} 1 and a
- * {@code kind}: first one {@code header}, then {@code case} and {@code result} lines. Each line is read on its own with a strict
- * UTF-8 decoder and a JSON parser bounded to {@link IngestLimits#MAX_JSON_DEPTH} levels and
- * {@link IngestLimits#MAX_JSON_STRING} characters a string; an object that names a field twice, a line of a missing or unknown
- * format version, a field that names a project and a key listed twice are refused. A field the version does not know is
- * skipped, so a later minor addition still reads. A refusal names the line, never its text.
+ * Reads a file of the Veridger test manifest v2: newline-delimited JSON objects, each with {@code format_version} 2 and
+ * a {@code kind}: first one {@code header}, then {@code case} or {@code result} lines. Unknown fields are skipped for
+ * forward compatibility; duplicate fields, project fields, duplicate case refs, and format versions other than 2 are
+ * refused. A refusal names the line, never its text.
  */
 public final class TestNdjsonReader {
 
-    /** The one format version this reader knows. */
-    public static final int FORMAT_VERSION = 1;
+    /** The one format version this v17 reader accepts. */
+    public static final int FORMAT_VERSION = 2;
 
     static final String FORMAT_VERSION_FIELD = "format_version";
     static final String KIND = "kind";
     static final String TOOL = "tool";
     static final String TOOL_VERSION = "tool_version";
-    static final String KEY = "key";
+    static final String CASE_KIND = "case_kind";
+    static final String TEST_REF = "test_ref";
+    static final String CASE_ID = "case_id";
+    static final String TITLE = "title";
+    static final String PURPOSE = "purpose";
+    static final String PRECONDITIONS = "preconditions";
+    static final String STEPS = "steps";
+    static final String EXPECTED_RESULT = "expected_result";
+    static final String PRIORITY = "priority";
     static final String FRAMEWORK = "framework";
-    static final String NAME = "name";
     static final String PATH = "path";
     static final String TAGS = "tags";
     static final String DISABLED = "disabled";
@@ -82,13 +90,13 @@ public final class TestNdjsonReader {
     }
 
     /**
-     * Reads every line of {@code content} into {@code sink}, in the order of the file; returns how many case and result lines
-     * there were.
+     * Reads every line of {@code content} into {@code sink}, in the order of the file; returns how many case and result
+     * lines there were.
      */
     public static int read(InputStream content, Consumer<TestRecord> sink) throws IOException {
         Lines lines = new Lines(content);
-        Set<String> caseKeys = new HashSet<>();
-        Set<String> resultKeys = new HashSet<>();
+        Set<String> caseRefs = new HashSet<>();
+        Set<String> resultRefs = new HashSet<>();
         boolean header = false;
         int records = 0;
         for (String text = lines.next(); text != null; text = lines.next()) {
@@ -110,9 +118,16 @@ public final class TestNdjsonReader {
                 if (++records > IngestLimits.MAX_CASES) {
                     throw new IngestFormatException(IngestProblem.TOO_MANY_CASES, line);
                 }
-                String key = record instanceof CaseLine c ? c.key().value() : ((ResultLine) record).key().value();
-                if (!(record instanceof CaseLine ? caseKeys : resultKeys).add(key)) {
-                    throw new IngestFormatException(IngestProblem.KEY_TWICE, line, KEY);
+                if (record instanceof CaseLine c) {
+                    if (!caseRefs.add(c.testRef().value())) {
+                        throw new IngestFormatException(IngestProblem.KEY_TWICE, line, TEST_REF);
+                    }
+                } else {
+                    ResultLine r = (ResultLine) record;
+                    if (!resultRefs.add(r.refKey())) {
+                        throw new IngestFormatException(IngestProblem.KEY_TWICE, line,
+                                r.caseId() != null ? CASE_ID : TEST_REF);
+                    }
                 }
             }
             sink.accept(record);
@@ -136,9 +151,7 @@ public final class TestNdjsonReader {
             return new Header(free(fields, TOOL, line, MAX_TOOL), free(fields, TOOL_VERSION, line, MAX_TOOL), line);
         }
         if (CASE.equals(kind)) {
-            return new CaseLine(key(fields, line), free(fields, FRAMEWORK, line, TestSyncOperation.MAX_FRAMEWORK),
-                    free(fields, NAME, line, TestSyncOperation.MAX_NAME), free(fields, PATH, line, TestSyncOperation.MAX_PATH),
-                    tags(fields, line), flag(fields, DISABLED, line), line);
+            return caseLine(fields, line);
         }
         if (RESULT.equals(kind)) {
             return result(fields, line);
@@ -146,7 +159,44 @@ public final class TestNdjsonReader {
         throw new IngestFormatException(IngestProblem.UNKNOWN_KIND, line, KIND);
     }
 
+    private static CaseLine caseLine(Map<String, Object> fields, long line) {
+        String caseKind = caseKind(fields, line);
+        TestCaseKey ref = testRef(fields, line);
+        String title = requiredQaSingleLine(fields, TITLE, line);
+        String purpose = requiredQaProse(fields, PURPOSE, line);
+        String preconditions = optionalQaProse(fields, PRECONDITIONS, TestCaseText.MAX_PRECONDITIONS, line);
+        String steps = optionalQaProse(fields, STEPS, TestCaseText.MAX_STEPS, line);
+        String expectedResult = optionalQaProse(fields, EXPECTED_RESULT, TestCaseText.MAX_EXPECTED_RESULT, line);
+        TestCasePriority priority = priority(fields, line);
+        return new CaseLine(caseKind, ref, title, purpose, preconditions, steps, expectedResult, priority,
+                free(fields, FRAMEWORK, line, TestSyncOperation.MAX_FRAMEWORK),
+                free(fields, PATH, line, TestSyncOperation.MAX_PATH),
+                tags(fields, line), flag(fields, DISABLED, line), line);
+    }
+
     private static ResultLine result(Map<String, Object> fields, long line) {
+        String rawRef = optionalText(fields, TEST_REF, line);
+        String rawCaseId = optionalText(fields, CASE_ID, line);
+        boolean hasRef = rawRef != null && !rawRef.isBlank();
+        boolean hasCaseId = rawCaseId != null && !rawCaseId.isBlank();
+        if (hasRef == hasCaseId) {
+            throw new IngestFormatException(IngestProblem.BAD_KEY, line, hasCaseId ? CASE_ID : TEST_REF);
+        }
+        TestCaseKey ref = null;
+        String caseId = null;
+        if (hasRef) {
+            try {
+                ref = TestCaseKey.of(rawRef, TEST_REF);
+            } catch (ValidationException | IllegalArgumentException refused) {
+                throw new IngestFormatException(IngestProblem.BAD_KEY, line, TEST_REF);
+            }
+        } else {
+            try {
+                caseId = TestCaseId.of(rawCaseId.strip()).value();
+            } catch (ValidationException | IllegalArgumentException refused) {
+                throw new IngestFormatException(IngestProblem.BAD_KEY, line, CASE_ID);
+            }
+        }
         TestOutcome outcome = outcome(text(fields, OUTCOME, line, 16), line);
         boolean flaky = flag(fields, FLAKY, line);
         if (flaky && outcome != TestOutcome.PASS) {
@@ -161,9 +211,59 @@ public final class TestNdjsonReader {
         if (duration != null && duration < 0) {
             throw new IngestFormatException(IngestProblem.BAD_FIELD, line, DURATION_MS);
         }
-        return new ResultLine(key(fields, line), outcome, flaky, tries, duration,
+        return new ResultLine(ref, caseId, outcome, flaky, tries, duration,
                 JUnitXmlReader.clipped(TestCaseKey.withoutLedgerIds(optionalText(fields, MESSAGE, line)),
                         TestResultsOperation.MAX_MESSAGE), line);
+    }
+
+    private static String caseKind(Map<String, Object> fields, long line) {
+        String raw = optionalText(fields, CASE_KIND, line);
+        try {
+            return TestCaseText.requiredKindCode(raw, CASE_KIND);
+        } catch (ValidationException refused) {
+            throw new IngestFormatException(IngestProblem.BAD_FIELD, line, CASE_KIND);
+        }
+    }
+
+    private static TestCasePriority priority(Map<String, Object> fields, long line) {
+        String raw = optionalText(fields, PRIORITY, line);
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String trimmed = raw.strip();
+        for (TestCasePriority p : TestCasePriority.values()) {
+            if (Objects.equals(p.token(), trimmed)) {
+                return p;
+            }
+        }
+        throw new IngestFormatException(IngestProblem.BAD_FIELD, line, PRIORITY);
+    }
+
+    private static String requiredQaSingleLine(Map<String, Object> fields, String name, long line) {
+        String raw = optionalText(fields, name, line);
+        try {
+            return TestCaseText.requiredTitle(raw, name);
+        } catch (ValidationException refused) {
+            throw new IngestFormatException(IngestProblem.BAD_FIELD, line, name);
+        }
+    }
+
+    private static String requiredQaProse(Map<String, Object> fields, String name, long line) {
+        String raw = optionalText(fields, name, line);
+        try {
+            return TestCaseText.requiredPurpose(raw, name);
+        } catch (ValidationException refused) {
+            throw new IngestFormatException(IngestProblem.BAD_FIELD, line, name);
+        }
+    }
+
+    private static String optionalQaProse(Map<String, Object> fields, String name, int max, long line) {
+        String raw = optionalText(fields, name, line);
+        try {
+            return TestCaseText.optionalMultiLine(raw, name, max);
+        } catch (ValidationException refused) {
+            throw new IngestFormatException(IngestProblem.BAD_FIELD, line, name);
+        }
     }
 
     private static TestOutcome outcome(String value, long line) {
@@ -175,12 +275,12 @@ public final class TestNdjsonReader {
         throw new IngestFormatException(IngestProblem.BAD_FIELD, line, OUTCOME);
     }
 
-    private static TestCaseKey key(Map<String, Object> fields, long line) {
-        String raw = optionalText(fields, KEY, line);
+    private static TestCaseKey testRef(Map<String, Object> fields, long line) {
+        String raw = optionalText(fields, TEST_REF, line);
         try {
-            return TestCaseKey.of(raw, KEY);
+            return TestCaseKey.of(raw, TEST_REF);
         } catch (ValidationException | IllegalArgumentException refused) {
-            throw new IngestFormatException(IngestProblem.BAD_KEY, line, KEY);
+            throw new IngestFormatException(IngestProblem.BAD_KEY, line, TEST_REF);
         }
     }
 
@@ -251,90 +351,109 @@ public final class TestNdjsonReader {
         throw new IngestFormatException(IngestProblem.BAD_FIELD, line, name);
     }
 
-    /**
-     * The fields of one line: strings, whole numbers, booleans and lists of strings are kept; any other value (an object, a
-     * fraction, a list of other values) is walked for its limits and duplicates and kept as a marker that no field accepts.
-     */
     private static Map<String, Object> object(String text, long line) {
         try (JsonParser parser = JSON.createParser(ObjectReadContext.empty(), text)) {
             if (parser.nextToken() != JsonToken.START_OBJECT) {
                 throw new IngestFormatException(IngestProblem.BAD_JSON, line);
             }
             Map<String, Object> fields = new HashMap<>();
-            for (JsonToken token = parser.nextToken(); token != JsonToken.END_OBJECT; token = parser.nextToken()) {
+            while (parser.nextToken() != JsonToken.END_OBJECT) {
+                if (parser.currentToken() != JsonToken.PROPERTY_NAME) {
+                    throw new IngestFormatException(IngestProblem.BAD_JSON, line);
+                }
                 String name = parser.currentName();
                 if (PROJECT_FIELDS.contains(name)) {
-                    throw new IngestFormatException(IngestProblem.PROJECT_FIELD, line);
+                    throw new IngestFormatException(IngestProblem.PROJECT_FIELD, line, name);
                 }
+                parser.nextToken();
+                Object value = value(parser, line);
                 if (fields.containsKey(name)) {
-                    throw new IngestFormatException(IngestProblem.DUPLICATE_FIELD, line);
+                    throw new IngestFormatException(IngestProblem.DUPLICATE_FIELD, line, name);
                 }
-                fields.put(name, value(parser, parser.nextToken(), line));
+                fields.put(name, value);
             }
             if (parser.nextToken() != null) {
                 throw new IngestFormatException(IngestProblem.BAD_JSON, line);
             }
             return fields;
-        } catch (StreamConstraintsException limit) {
+        } catch (StreamConstraintsException tooDeep) {
             throw new IngestFormatException(IngestProblem.JSON_LIMIT, line);
-        } catch (JacksonException broken) {
+        } catch (JacksonException bad) {
             throw new IngestFormatException(IngestProblem.BAD_JSON, line);
         }
     }
 
-    private static final Object OTHER = new Object();
-
-    private static Object value(JsonParser parser, JsonToken token, long line) {
-        return switch (token) {
-            case VALUE_STRING -> parser.getString();
-            case VALUE_NUMBER_INT -> parser.getNumberType() == JsonParser.NumberType.INT
-                    || parser.getNumberType() == JsonParser.NumberType.LONG ? (Object) parser.getLongValue() : OTHER;
-            case VALUE_TRUE -> Boolean.TRUE;
-            case VALUE_FALSE -> Boolean.FALSE;
-            case VALUE_NULL -> null;
-            case START_ARRAY -> array(parser, line);
-            case START_OBJECT -> {
-                skipObject(parser, line);
-                yield OTHER;
-            }
-            default -> OTHER;
-        };
-    }
-
-    private static Object array(JsonParser parser, long line) {
-        List<String> strings = new ArrayList<>();
-        boolean onlyStrings = true;
-        for (JsonToken token = parser.nextToken(); token != JsonToken.END_ARRAY; token = parser.nextToken()) {
-            Object item = value(parser, token, line);
-            if (item instanceof String s) {
-                strings.add(s);
-            } else {
-                onlyStrings = false;
-            }
+    private static Object value(JsonParser parser, long line) {
+        JsonToken token = parser.currentToken();
+        if (token == JsonToken.VALUE_STRING) {
+            return parser.getString();
         }
-        return onlyStrings ? strings : OTHER;
+        if (token == JsonToken.VALUE_NUMBER_INT) {
+            Number num = parser.getNumberValue();
+            if (num instanceof Integer || num instanceof Long) {
+                return num.longValue();
+            }
+            return num;
+        }
+        if (token == JsonToken.VALUE_TRUE) {
+            return Boolean.TRUE;
+        }
+        if (token == JsonToken.VALUE_FALSE) {
+            return Boolean.FALSE;
+        }
+        if (token == JsonToken.VALUE_NULL) {
+            return null;
+        }
+        if (token == JsonToken.START_ARRAY) {
+            List<Object> items = new ArrayList<>();
+            while (parser.nextToken() != JsonToken.END_ARRAY) {
+                items.add(value(parser, line));
+            }
+            return items;
+        }
+        if (token == JsonToken.START_OBJECT) {
+            skipObject(parser, line);
+            return Map.of();
+        }
+        if (token == JsonToken.VALUE_NUMBER_FLOAT) {
+            return parser.getDoubleValue();
+        }
+        throw new IngestFormatException(IngestProblem.BAD_JSON, line);
     }
 
-    /** Walks a nested object to its end, refusing a field named twice in it. */
     private static void skipObject(JsonParser parser, long line) {
-        Set<String> names = new HashSet<>();
-        for (JsonToken token = parser.nextToken(); token != JsonToken.END_OBJECT; token = parser.nextToken()) {
-            if (!names.add(parser.currentName())) {
-                throw new IngestFormatException(IngestProblem.DUPLICATE_FIELD, line);
+        Set<String> seen = new HashSet<>();
+        while (parser.nextToken() != JsonToken.END_OBJECT) {
+            if (parser.currentToken() == JsonToken.PROPERTY_NAME) {
+                String name = parser.currentName();
+                if (!seen.add(name)) {
+                    throw new IngestFormatException(IngestProblem.DUPLICATE_FIELD, line, name);
+                }
+                parser.nextToken();
+                skipValue(parser, line);
             }
-            value(parser, parser.nextToken(), line);
         }
     }
 
-    /** The lines of a stream, each decoded as strict UTF-8 and at most {@link IngestLimits#MAX_LINE_BYTES} long. */
+    private static void skipValue(JsonParser parser, long line) {
+        if (parser.currentToken() == JsonToken.START_OBJECT) {
+            skipObject(parser, line);
+        } else if (parser.currentToken() == JsonToken.START_ARRAY) {
+            while (parser.nextToken() != JsonToken.END_ARRAY) {
+                skipValue(parser, line);
+            }
+        }
+    }
+
+    /** Reads UTF-8 lines bounded to {@link IngestLimits#MAX_LINE_BYTES} bytes, refusing malformed UTF-8. */
     private static final class Lines {
 
         private final InputStream in;
-        private final CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder()
+        private final ByteArrayOutputStream buffer = new ByteArrayOutputStream(256);
+        private final CharsetDecoder utf8 = StandardCharsets.UTF_8.newDecoder()
                 .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT);
-        private final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         private long number;
-        private boolean ended;
+        private boolean eof;
 
         Lines(InputStream in) {
             this.in = in;
@@ -345,34 +464,47 @@ public final class TestNdjsonReader {
         }
 
         String next() throws IOException {
-            if (ended) {
+            if (eof) {
                 return null;
             }
             buffer.reset();
-            for (int b = in.read(); ; b = in.read()) {
-                if (b < 0) {
-                    ended = true;
-                    if (buffer.size() == 0) {
-                        return null;
-                    }
-                    break;
-                }
+            int b;
+            while ((b = in.read()) != -1) {
                 if (b == '\n') {
-                    break;
+                    number++;
+                    return decode(stripCr(buffer.toByteArray()));
                 }
                 if (buffer.size() >= IngestLimits.MAX_LINE_BYTES) {
                     throw new IngestFormatException(IngestProblem.LINE_TOO_LONG, number + 1);
                 }
                 buffer.write(b);
             }
+            eof = true;
+            if (buffer.size() == 0) {
+                return null;
+            }
             number++;
-            byte[] bytes = buffer.toByteArray();
-            int start = number == 1 && bytes.length >= 3 && (bytes[0] & 0xFF) == 0xEF && (bytes[1] & 0xFF) == 0xBB
-                    && (bytes[2] & 0xFF) == 0xBF ? 3 : 0;
-            int end = bytes.length > start && bytes[bytes.length - 1] == '\r' ? bytes.length - 1 : bytes.length;
+            return decode(stripCr(buffer.toByteArray()));
+        }
+
+        private byte[] stripCr(byte[] bytes) {
+            if (bytes.length > 0 && bytes[bytes.length - 1] == '\r') {
+                byte[] trimmed = new byte[bytes.length - 1];
+                System.arraycopy(bytes, 0, trimmed, 0, trimmed.length);
+                return trimmed;
+            }
+            return bytes;
+        }
+
+        private String decode(byte[] bytes) {
             try {
-                return decoder.reset().decode(ByteBuffer.wrap(bytes, start, end - start)).toString();
-            } catch (CharacterCodingException malformed) {
+                utf8.reset();
+                String decoded = utf8.decode(ByteBuffer.wrap(bytes)).toString();
+                if (number == 1 && !decoded.isEmpty() && decoded.charAt(0) == '\uFEFF') {
+                    return decoded.substring(1);
+                }
+                return decoded;
+            } catch (CharacterCodingException bad) {
                 throw new IngestFormatException(IngestProblem.BAD_ENCODING, number);
             }
         }

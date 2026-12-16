@@ -94,7 +94,7 @@ class ConsolePresentersTest {
     @DisplayName("a page is put into the model with the sessions it carries (a page without sessions leaves the labels to read every session); the page of a refusal is registered, and an input failure that was found before is raised after the registration")
     void pages() {
         SessionNames names = new SessionNames(null);
-        Pages pages = new Pages(names);
+        Pages pages = new Pages(names, new SafeMarkdown());
         ExtendedModelMap model = new ExtendedModelMap();
         LedgerSession session = new LedgerSession("claude:pages09", 1, "Pages nine", Flag.YES, Flag.NO, 0,
                 Instant.parse("2026-11-30T00:00:00Z"));

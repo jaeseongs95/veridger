@@ -25,8 +25,8 @@ import org.veridger.application.workrule.WorkRuleModels.MissingRule;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
 import org.veridger.application.write.TestGate;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
-import org.veridger.database.repository.TestPlanRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.model.AttachmentFile;
 import org.veridger.domain.model.ProjectAttributes;
@@ -69,17 +69,17 @@ public class DetailScreens {
     }
 
     /** One unmet case shown in the preview list of the tests card. */
-    public record UnmetScopeCaseView(String caseId, String key, String standing) {
+    public record UnmetScopeCaseView(String caseId, String title, String testRef, String standing) {
     }
 
     /** One recorded test gate completion waiver shown on the tests card. */
-    public record TestCompletionWaiverView(long historyId, String toState, String planRevId, int members, int unmet,
+    public record TestCompletionWaiverView(long historyId, String toState, int members, int unmet,
             String reason, String waivedBy, Instant waivedAt) {
     }
 
     /** Test scope, standings tally, and completion waivers rendered in the detail page tests-card. */
     public record TestsCardView(boolean enabled, boolean supported, boolean gateEnabled, boolean hasScope,
-            String projectId, String milestoneId, String milestoneName, String planRevId, int members, int met,
+            String projectId, String milestoneId, String milestoneName, int members, int met,
             int waived, int unmet, boolean blocks, List<ScopeSelectorView> selectors,
             List<UnmetScopeCaseView> unmetPreview, boolean hasMoreUnmet,
             List<TestCompletionWaiverView> completionWaivers) {
@@ -97,7 +97,7 @@ public class DetailScreens {
     private final VerificationReadService verifications;
     private final ProjectAttributeService attributes;
     private final TestScopeRepository testScopes;
-    private final TestPlanRepository testPlans;
+    private final TestCaseRepository testCases;
     private final TestStandings testStandings;
     private final TestCompletionWaiverRepository testCompletionWaivers;
     private final TestGate testGate;
@@ -105,7 +105,7 @@ public class DetailScreens {
 
     public DetailScreens(DetailService details, MilestoneService milestones, ItemStatusService transitions,
             PageSessions pageSessions, AttachmentPanels attachmentPanels, VerificationReadService verifications,
-            ProjectAttributeService attributes, TestScopeRepository testScopes, TestPlanRepository testPlans,
+            ProjectAttributeService attributes, TestScopeRepository testScopes, TestCaseRepository testCases,
             TestStandings testStandings, TestCompletionWaiverRepository testCompletionWaivers, TestGate testGate,
             MilestoneRepository milestoneRepo) {
         this.details = details;
@@ -116,7 +116,7 @@ public class DetailScreens {
         this.verifications = verifications;
         this.attributes = attributes;
         this.testScopes = testScopes;
-        this.testPlans = testPlans;
+        this.testCases = testCases;
         this.testStandings = testStandings;
         this.testCompletionWaivers = testCompletionWaivers;
         this.testGate = testGate;
@@ -204,7 +204,7 @@ public class DetailScreens {
             choices = choices.withVerification(completion, blocks ? state.status() : null);
         }
         if (page.attributes().get("testsCard") instanceof TestsCardView tc && tc.blocks()) {
-            choices = choices.withTests(completion, true, tc.unmet(), tc.members(), tc.planRevId());
+            choices = choices.withTests(completion, true, tc.unmet(), tc.members(), tc.milestoneId());
         }
         model.put("statusChoices", choices);
         if (entity == HistoryEntity.ISSUE || entity == HistoryEntity.TASK) {
@@ -301,18 +301,18 @@ public class DetailScreens {
             return null;
         }
         if (entity == HistoryEntity.SPEC) {
-            return new TestsCardView(true, false, attrs.testGate(), false, projectId, null, null, null, 0, 0, 0, 0,
+            return new TestsCardView(true, false, attrs.testGate(), false, projectId, null, null, 0, 0, 0, 0,
                     false, List.of(), List.of(), false, List.of());
         }
         TestScopeRepository.Owner owner = new TestScopeRepository.Owner(entity.name(), id);
         List<TestScopeRepository.Selector> selectors = testScopes.selectors(owner);
         List<TestCompletionWaiverView> completionWaivers = testCompletionWaivers
                 .ofTarget(DeliverableTarget.of(entity), id).stream()
-                .map(w -> new TestCompletionWaiverView(w.historyId(), w.toState(), w.planRevId(), w.members(),
+                .map(w -> new TestCompletionWaiverView(w.historyId(), w.toState(), w.members(),
                         w.unmet(), w.reason(), w.waivedBy(), w.waivedAt()))
                 .toList();
         if (selectors.isEmpty()) {
-            return new TestsCardView(true, true, attrs.testGate(), false, projectId, null, null, null, 0, 0, 0, 0,
+            return new TestsCardView(true, true, attrs.testGate(), false, projectId, null, null, 0, 0, 0, 0,
                     false, List.of(), List.of(), false, completionWaivers);
         }
         List<ScopeSelectorView> selectorViews = selectors.stream()
@@ -320,12 +320,10 @@ public class DetailScreens {
         String milestoneId = selectors.getFirst().milestoneId();
         String milestoneName = milestoneRepo.findById(projectId, milestoneId)
                 .map(MilestoneRepository.Stored::name).orElse(milestoneId);
-        Optional<String> head = testStandings.headRevision(projectId, milestoneId);
-        String planRevId = head.isPresent() ? head.orElseThrow() : null;
         Set<String> members = testScopes.members(owner);
-        if (planRevId == null || members.isEmpty()) {
+        if (members.isEmpty()) {
             return new TestsCardView(true, true, attrs.testGate(), true, projectId, milestoneId, milestoneName,
-                    planRevId, 0, 0, 0, 0, attrs.testGate(), selectorViews, List.of(), false, completionWaivers);
+                    0, 0, 0, 0, attrs.testGate(), selectorViews, List.of(), false, completionWaivers);
         }
         Optional<Instant> returned = testGate.returnedAt(entity, id);
         Map<String, TestStanding> scoped = testStandings.ofScope(projectId, milestoneId, members,
@@ -343,15 +341,15 @@ public class DetailScreens {
                 }
             }
         }
-        Map<String, TestPlanRepository.Case> cases = unmetEntries.isEmpty() ? Map.of()
-                : testPlans.cases(unmetEntries.stream().map(Map.Entry::getKey).toList());
+        Map<String, TestCaseRepository.Case> cases = unmetEntries.isEmpty() ? Map.of()
+                : testCases.cases(unmetEntries.stream().map(Map.Entry::getKey).toList());
         List<UnmetScopeCaseView> preview = unmetEntries.stream().map(e -> {
-            TestPlanRepository.Case found = cases.get(e.getKey());
-            return new UnmetScopeCaseView(e.getKey(), found == null ? e.getKey() : found.caseKey(),
-                    e.getValue().name());
+            TestCaseRepository.Case found = cases.get(e.getKey());
+            return new UnmetScopeCaseView(e.getKey(), found == null ? e.getKey() : found.title(),
+                    found == null ? null : found.testRef(), e.getValue().name());
         }).toList();
         boolean blocks = attrs.testGate() && !tally.satisfied();
-        return new TestsCardView(true, true, attrs.testGate(), true, projectId, milestoneId, milestoneName, planRevId,
+        return new TestsCardView(true, true, attrs.testGate(), true, projectId, milestoneId, milestoneName,
                 tally.members(), tally.met(), tally.waived(), tally.unmet(), blocks, selectorViews, preview, hasMore,
                 completionWaivers);
     }

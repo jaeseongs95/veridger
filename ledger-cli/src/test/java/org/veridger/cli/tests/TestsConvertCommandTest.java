@@ -37,7 +37,7 @@ import org.veridger.application.tests.ingest.XmlCaseMerger;
 
 /**
  * {@code tests-convert} on the real wiring of the command line tool: JUnit XML of four reporters in, one file of the Veridger test
- * manifest v1 out, with no server, no database and no project.
+ * manifest v2 out, with no server, no database and no project.
  */
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class TestsConvertCommandTest {
@@ -99,13 +99,13 @@ class TestsConvertCommandTest {
         assertThat(outcome.exitCode()).isZero();
         List<String> lines = Files.readAllLines(out, StandardCharsets.UTF_8);
         assertThat(lines).hasSize(6);
-        assertThat(lines.getFirst()).startsWith("{\"format_version\":1,\"kind\":\"header\",\"tool\":\"ledger-cli tests-convert\"");
+        assertThat(lines.getFirst()).startsWith("{\"format_version\":2,\"kind\":\"header\",\"tool\":\"ledger-cli tests-convert\"");
         assertThat(lines.subList(1, 6)).containsExactlyInAnyOrder(
-                "{\"format_version\":1,\"kind\":\"result\",\"key\":\"org.example.OrderTest.places()\",\"outcome\":\"FAIL\",\"duration_ms\":200,\"message\":\"see [id]\"}",
-                "{\"format_version\":1,\"kind\":\"result\",\"key\":\"Cart totals\",\"outcome\":\"PASS\",\"duration_ms\":10}",
-                "{\"format_version\":1,\"kind\":\"result\",\"key\":\"org.example.CartTest.addsItem\",\"outcome\":\"PASS\",\"duration_ms\":12}",
-                "{\"format_version\":1,\"kind\":\"result\",\"key\":\"org.example.CartTest.removesItem\",\"outcome\":\"PASS\",\"flaky\":true,\"attempts\":2,\"duration_ms\":100,\"message\":\"expected 1 but was 2\"}",
-                "{\"format_version\":1,\"kind\":\"result\",\"key\":\"tests.test_cart.test_skip\",\"outcome\":\"SKIP\",\"message\":\"no db\"}");
+                "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"org.example.OrderTest.places()\",\"outcome\":\"FAIL\",\"duration_ms\":200,\"message\":\"see [id]\"}",
+                "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"Cart totals\",\"outcome\":\"PASS\",\"duration_ms\":10}",
+                "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"org.example.CartTest.addsItem\",\"outcome\":\"PASS\",\"duration_ms\":12}",
+                "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"org.example.CartTest.removesItem\",\"outcome\":\"PASS\",\"flaky\":true,\"attempts\":2,\"duration_ms\":100,\"message\":\"expected 1 but was 2\"}",
+                "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"tests.test_cart.test_skip\",\"outcome\":\"SKIP\",\"message\":\"no db\"}");
         String written = Files.readString(out);
         assertThat(written).doesNotContain(SECRET, "ACME", "project");
         assertThat(output.info()).contains("\"files\":4", "\"cases\":5", "\"pass\":3", "\"fail\":1", "\"skip\":1", "\"flaky\":1");
@@ -123,7 +123,13 @@ class TestsConvertCommandTest {
         assertThat(run(cli, new RecordingOutput(), "tests-convert", xml.toString(), "--manifest", "--framework=jest",
                 "--out=" + out).exitCode()).isZero();
         assertThat(Files.readAllLines(out, StandardCharsets.UTF_8).get(1)).isEqualTo(
-                "{\"format_version\":1,\"kind\":\"case\",\"key\":\"Cart totals\",\"framework\":\"jest\",\"name\":\"Cart totals\",\"path\":\"src/cart.test.ts\"}");
+                "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"Cart totals\",\"title\":\"Cart totals\",\"purpose\":\"Cart totals\",\"framework\":\"jest\",\"path\":\"src/cart.test.ts\"}");
+
+        Path e2eOut = tmp.resolve("manifest-e2e.ndjson");
+        assertThat(run(cli, new RecordingOutput(), "tests-convert", xml.toString(), "--manifest", "--framework=jest",
+                "--default-kind=E2E", "--out=" + e2eOut).exitCode()).isZero();
+        assertThat(Files.readAllLines(e2eOut, StandardCharsets.UTF_8).get(1)).isEqualTo(
+                "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"E2E\",\"test_ref\":\"Cart totals\",\"title\":\"Cart totals\",\"purpose\":\"Cart totals\",\"framework\":\"jest\",\"path\":\"src/cart.test.ts\"}");
 
         RecordingOutput preview = new RecordingOutput();
         try (var before = Files.list(tmp)) {
@@ -158,7 +164,7 @@ class TestsConvertCommandTest {
             assertThat(left.map(p -> p.getFileName().toString())).noneMatch(name -> name.endsWith(".part"));
         }
 
-        Path manifest = write("m.ndjson", "{\"format_version\":1,\"kind\":\"header\"}\n");
+        Path manifest = write("m.ndjson", "{\"format_version\":2,\"kind\":\"header\"}\n");
         assertThat(run(cli, new RecordingOutput(), "tests-convert", manifest.toString()).failure())
                 .isInstanceOfSatisfying(CliException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_FILE_INVALID));
 
@@ -171,6 +177,10 @@ class TestsConvertCommandTest {
                 .isInstanceOfSatisfying(CliException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES));
         assertThat(run(cli, new RecordingOutput(), "tests-convert", good.toString(), "--framework=../x").exitCode())
                 .isEqualTo(ExitStatus.USAGE.code());
+        Outcome badKind = run(cli, new RecordingOutput(), "tests-convert", good.toString(), "--manifest",
+                "--default-kind=bad-kind");
+        assertThat(badKind.exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(badKind.code()).contains(ErrorCode.INVALID_OPTION_VALUE);
         assertThat(run(cli, new RecordingOutput(), "tests-convert").exitCode()).isEqualTo(ExitStatus.USAGE.code());
     }
 

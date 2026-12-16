@@ -4,7 +4,7 @@
 // Apply in a Java/JUnit 5 Gradle project:
 //   apply from: 'path/to/adapters/gradle/veridger-tests.gradle'
 //
-// Produces Veridger test manifest v1 (NDJSON) and result files locally with zero network calls.
+// Produces Veridger test manifest v2 (NDJSON) and result files locally with zero network calls.
 
 class VeridgerTestsExtension {
     boolean enabled = true
@@ -13,6 +13,7 @@ class VeridgerTestsExtension {
     String manifestFile = 'manifest.ndjson'
     String resultsFile = 'results.ndjson'
     String framework = 'junit5'
+    String defaultKind = null
     String sourceRoots = null
     String includeTags = null
     String excludeTags = null
@@ -41,6 +42,10 @@ afterEvaluate {
         testTask.systemProperty('veridger.project.root', rootPath)
         testTask.systemProperty('veridger.framework', veridgerExt.framework)
         testTask.systemProperty('veridger.tool.name', 'veridger-gradle-adapter')
+        def defaultKindProp = veridgerExt.defaultKind ?: findProperty('veridger.defaultKind')?.toString()?.trim()
+        if (defaultKindProp) {
+            testTask.systemProperty('veridger.defaultKind', defaultKindProp)
+        }
         if (veridgerExt.sourceRoots) {
             testTask.systemProperty('veridger.source.roots', veridgerExt.sourceRoots)
         }
@@ -48,7 +53,7 @@ afterEvaluate {
 
     tasks.register('veridgerDiscoverTests', JavaExec) { discoverTask ->
         discoverTask.group = 'verification'
-        discoverTask.description = 'Discovers JUnit 5 tests without running them and writes a Veridger manifest v1 NDJSON file.'
+        discoverTask.description = 'Discovers JUnit 5 tests without running them and writes a Veridger manifest v2 NDJSON file.'
         discoverTask.dependsOn(tasks.named('testClasses'))
         discoverTask.mainClass.set('org.veridger.adapter.junit5.VeridgerJUnitDiscovery')
         def testSourceSet = sourceSets.named('test').get()
@@ -59,6 +64,10 @@ afterEvaluate {
             "--framework=${veridgerExt.framework}",
             "--tool=veridger-gradle-discovery"
         ]
+        def discoverDefaultKind = veridgerExt.defaultKind ?: findProperty('veridger.defaultKind')?.toString()?.trim()
+        if (discoverDefaultKind) {
+            cliArgs.add("--default-kind=${discoverDefaultKind}")
+        }
         if (veridgerExt.sourceRoots) {
             cliArgs.add("--source-roots=${veridgerExt.sourceRoots}")
         }
@@ -112,7 +121,7 @@ afterEvaluate {
 
     tasks.register('veridgerMergeTestResults', JavaExec) { mergeTask ->
         mergeTask.group = 'verification'
-        mergeTask.description = 'Merges multiple Veridger results v1 NDJSON files into a single folded results file.'
+        mergeTask.description = 'Merges multiple Veridger results v2 NDJSON files into a single folded results file.'
         mergeTask.mainClass.set('org.veridger.adapter.junit5.VeridgerNdjsonMerger')
         mergeTask.classpath = sourceSets.named('test').get().runtimeClasspath
         def inputsProp = findProperty('veridger.merge.inputs')?.toString()?.trim()

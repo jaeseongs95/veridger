@@ -305,12 +305,12 @@ class HostDatabaseUpdateTest {
             List<String> historyBefore = jdbc.sql("SELECT version || '/' || outcome FROM schema_history ORDER BY version, attempt")
                     .query(String.class).list();
             assertThat(run("migrate", installed, candidate, backup)).isOne();
-            assertThat(backup.resolve("migration.log")).content().contains("V15").contains("15.0.4");
+            assertThat(backup.resolve("migration.log")).content().contains("V15").contains("16.1.0");
             assertThat(jdbc.sql("SELECT version || '/' || outcome FROM schema_history ORDER BY version, attempt")
                     .query(String.class).list()).isEqualTo(historyBefore);
 
-            // the step through 15.0.4 (its files up to V41), then the candidate of this major version
-            stepTo(schema, 41);
+            // the step through 16.1.0 (its files up to V55), then the candidate of this major version
+            stepTo(schema, 55);
             int result = run("migrate", installed, candidate, backup);
             assertThat(result).as("candidate migration exit code (see the migration log)").isZero();
             assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")

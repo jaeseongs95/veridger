@@ -323,9 +323,12 @@ final class BatchBuffer {
             case WriteResult.MilestoneResult r -> r;
             // ledger_adr_save is no operation of a batch: its result never holds a deferred history id
             case WriteResult.AdrResult r -> r;
-            // the test case writes are no operations of a batch
+            // bulk test sync / results are not operations of a batch
             case WriteResult.TestSyncResult r -> r;
             case WriteResult.TestResultsResult r -> r;
+            case WriteResult.TestCaseSaveResult r -> new WriteResult.TestCaseSaveResult(r.status(), r.projectId(),
+                    r.id(), r.kind(), r.title(), r.state(), r.version(), r.milestoneIds(),
+                    resolve(r.historyId(), historyIds), r.author(), r.login());
             case WriteResult.TestScopeResult r -> new WriteResult.TestScopeResult(r.status(), r.projectId(), r.entity(),
                     r.id(), r.milestoneId(), r.action(), r.selectorNo(), r.members(), r.left(),
                     resolve(r.historyId(), historyIds), r.author(), r.login());

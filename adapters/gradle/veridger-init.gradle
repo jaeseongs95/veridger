@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Gradle init script wrapper for the Veridger JUnit 5 test client adapter.
-// Writes Veridger test manifest v1 (NDJSON) and result files locally with zero network calls.
+// Writes Veridger test manifest v2 (NDJSON) and result files locally with zero network calls.
 //
 // Usage:
 //   ./gradlew --init-script path/to/veridger-init.gradle test \
@@ -20,6 +20,7 @@ gradle.allprojects { proj ->
         def manifestOutProp = proj.findProperty('veridger.manifest.out')?.toString()?.trim()
         def resultsOutProp = proj.findProperty('veridger.results.out')?.toString()?.trim()
         def frameworkProp = proj.findProperty('veridger.framework')?.toString()?.trim() ?: 'junit5'
+        def defaultKindProp = proj.findProperty('veridger.defaultKind')?.toString()?.trim()
         def sourceRootsProp = proj.findProperty('veridger.source.roots')?.toString()?.trim()
         def includeTagsProp = proj.findProperty('veridger.include.tags')?.toString()?.trim()
         def excludeTagsProp = proj.findProperty('veridger.exclude.tags')?.toString()?.trim()
@@ -55,6 +56,9 @@ gradle.allprojects { proj ->
                 testTask.systemProperty('veridger.project.root', projectRootDir)
                 testTask.systemProperty('veridger.framework', frameworkProp)
                 testTask.systemProperty('veridger.tool.name', 'veridger-gradle-adapter')
+                if (defaultKindProp) {
+                    testTask.systemProperty('veridger.defaultKind', defaultKindProp)
+                }
                 if (sourceRootsProp) {
                     testTask.systemProperty('veridger.source.roots', sourceRootsProp)
                 }
@@ -63,7 +67,7 @@ gradle.allprojects { proj ->
 
         proj.tasks.register('veridgerDiscoverTests', JavaExec) { discoverTask ->
             discoverTask.group = 'verification'
-            discoverTask.description = 'Discovers JUnit 5 tests without running them and writes a Veridger manifest v1 NDJSON file.'
+            discoverTask.description = 'Discovers JUnit 5 tests without running them and writes a Veridger manifest v2 NDJSON file.'
             discoverTask.dependsOn(proj.tasks.named('testClasses'))
             discoverTask.mainClass.set('org.veridger.adapter.junit5.VeridgerJUnitDiscovery')
             def testSourceSet = proj.extensions.getByName('sourceSets').getByName('test')
@@ -79,6 +83,9 @@ gradle.allprojects { proj ->
                 "--framework=${frameworkProp}",
                 "--tool=veridger-gradle-discovery"
             ]
+            if (defaultKindProp) {
+                cliArgs.add("--default-kind=${defaultKindProp}")
+            }
             if (sourceRootsProp) {
                 cliArgs.add("--source-roots=${sourceRootsProp}")
             }

@@ -56,13 +56,13 @@
     <div class="detail-main">
       <section class="card">
         <h2 th:text="#{task.purpose}">Purpose</h2>
-        <p th:if="${task.purpose() != null and !#strings.isEmpty(task.purpose())}" class="prewrap" th:text="${task.purpose()}">purpose</p>
+        <div th:if="${task.purpose() != null and !#strings.isEmpty(task.purpose())}" class="md-prose" th:utext="${markdown.render(task.purpose())}">purpose</div>
         <p th:unless="${task.purpose() != null and !#strings.isEmpty(task.purpose())}" class="hint" th:text="#{item.noContent}">Not recorded.</p>
       </section>
 
       <section class="card">
         <h2 th:text="#{task.successCondition}">Success criterion</h2>
-        <p th:if="${task.successCondition() != null and !#strings.isEmpty(task.successCondition())}" class="prewrap" th:text="${task.successCondition()}">criterion</p>
+        <div th:if="${task.successCondition() != null and !#strings.isEmpty(task.successCondition())}" class="md-prose" th:utext="${markdown.render(task.successCondition())}">criterion</div>
         <p th:unless="${task.successCondition() != null and !#strings.isEmpty(task.successCondition())}" class="hint" th:text="#{item.noContent}">Not recorded.</p>
       </section>
 

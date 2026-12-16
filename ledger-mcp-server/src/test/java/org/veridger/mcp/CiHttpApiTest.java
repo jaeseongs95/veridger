@@ -93,7 +93,8 @@ class CiHttpApiTest {
         Map<String, Object> syncArgs = new LinkedHashMap<>();
         syncArgs.put("project_id", scenario.projectId());
         syncArgs.put("milestone_id", msId);
-        syncArgs.put("cases", List.of(Map.of("key", "ci.http-case-1", "framework", "junit")));
+        syncArgs.put("cases", List.of(Map.of("kind", "UNIT", "test_ref", "ci.http-case-1", "title", "CI HTTP case 1",
+                "purpose", "Verify CI HTTP upload flow", "framework", "junit")));
         syncArgs.put("reason", Scenario.REASON);
         syncArgs.put("operationKey", Calls.freshKey());
         syncArgs.put("_hostAttestation", alice);
@@ -112,7 +113,8 @@ class CiHttpApiTest {
         HttpResponse<String> syncRefused = postJson("/api/ci/tests/sync", bearer, Map.of(
                 "project_id", scenario.projectId(),
                 "milestone_id", msId,
-                "cases", List.of(Map.of("key", "ci::new-case", "framework", "junit"))));
+                "cases", List.of(Map.of("kind", "UNIT", "test_ref", "ci::new-case", "title", "CI new case",
+                        "purpose", "Verify sync scope refusal", "framework", "junit"))));
         assertThat(syncRefused.statusCode()).isEqualTo(403);
         assertThat(syncRefused.body()).contains("CI_SCOPE_FORBIDDEN");
 
@@ -189,7 +191,8 @@ class CiHttpApiTest {
         Map<String, Object> syncArgs = new LinkedHashMap<>();
         syncArgs.put("project_id", scenario.projectId());
         syncArgs.put("milestone_id", msId);
-        syncArgs.put("cases", List.of(Map.of("key", "ci.val-case-1", "framework", "junit")));
+        syncArgs.put("cases", List.of(Map.of("kind", "UNIT", "test_ref", "ci.val-case-1", "title", "CI validation case 1",
+                "purpose", "Verify CI validation flow", "framework", "junit")));
         syncArgs.put("reason", Scenario.REASON);
         syncArgs.put("operationKey", Calls.freshKey());
         syncArgs.put("_hostAttestation", alice);
@@ -215,7 +218,7 @@ class CiHttpApiTest {
 
         HttpResponse<String> nullRename = postRawJson("/api/ci/tests/sync", bearer,
                 "{\"project_id\":\"" + projectId + "\",\"milestone_id\":\"" + msId
-                        + "\",\"cases\":[{\"key\":\"ci.val-case-1\",\"framework\":\"junit\"}],\"renames\":[null]}");
+                        + "\",\"cases\":[{\"kind\":\"UNIT\",\"test_ref\":\"ci.val-case-1\",\"title\":\"CI validation case 1\",\"purpose\":\"Verify CI validation flow\",\"framework\":\"junit\"}],\"renames\":[null]}");
         assertThat(nullRename.statusCode()).isEqualTo(400);
         assertThat(nullRename.headers().firstValue("Cache-Control")).contains("no-store");
         assertThat(nullRename.body()).contains("VALIDATION_FAILED");

@@ -35,7 +35,7 @@ import tools.jackson.databind.json.JsonMapper;
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
 class TestsCliCommandsBoundaryTest {
 
-    private static final String HEADER = "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"runner\"}\n";
+    private static final String HEADER = "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"runner\"}\n";
     private static final String VALID_ID = UUID.randomUUID().toString();
     private static final String VALID_SHA = Sha256.ofText("payload").hex();
     private static final String VALID_TICKET = "ticket-body.signature";
@@ -188,7 +188,7 @@ class TestsCliCommandsBoundaryTest {
         Path emptyXml = Files.writeString(tmp.resolve("TEST-empty.xml"),
                 "<testsuite name=\"acme.Empty\"/>", StandardCharsets.UTF_8);
         Path manifestWithResult = Files.writeString(tmp.resolve("res-as-manifest.ndjson"),
-                HEADER + "{\"format_version\":1,\"kind\":\"result\",\"key\":\"a.b\",\"outcome\":\"PASS\"}\n",
+                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a.b\",\"outcome\":\"PASS\"}\n",
                 StandardCharsets.UTF_8);
         Path emptyManifest = Files.writeString(tmp.resolve("empty-manifest.ndjson"), HEADER, StandardCharsets.UTF_8);
 

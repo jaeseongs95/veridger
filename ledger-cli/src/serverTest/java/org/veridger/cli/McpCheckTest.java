@@ -35,8 +35,8 @@ class McpCheckTest {
 
     private static final String TOKEN = "Bearer-Token-0123456789-unique-value";
     private static final String WRONG_TOKEN = "Wrong-Token-9876543210-unique-value";
-    /** How many tools the contract names: 22 write/signed tools (with ledger_whoami and ledger_rule_drafts), 5 attachment, 1 download, 21 read. */
-    private static final int CONTRACT_SIZE = 49;
+    /** How many tools the contract names: 23 write/signed tools (with ledger_whoami, ledger_rule_drafts, and ledger_test_case_save), 5 attachment, 1 download, 21 read. */
+    private static final int CONTRACT_SIZE = 50;
 
     @TempDir
     Path tmp;
@@ -80,10 +80,10 @@ class McpCheckTest {
     }
 
     @Test
-    @DisplayName("CLI-010 the list the command expects is the 49 names of the contract")
+    @DisplayName("CLI-010 the list the command expects is the 50 names of the contract")
     void theExpectedListIsTheContract() {
         assertThat(ToolContract.all()).hasSize(CONTRACT_SIZE).doesNotHaveDuplicates();
-        assertThat(ToolContract.WRITE).hasSize(22);
+        assertThat(ToolContract.WRITE).hasSize(23);
         assertThat(ToolContract.ATTACHMENT).containsExactly("artifact_begin", "artifact_chunk", "artifact_finish",
                 "artifact_status", "artifact_read");
         assertThat(ToolContract.DOWNLOAD).containsExactly("artifact_download_chunk");

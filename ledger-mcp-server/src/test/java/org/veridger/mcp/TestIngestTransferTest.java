@@ -108,15 +108,15 @@ class TestIngestTransferTest {
     }
 
     private static byte[] file(String... results) {
-        StringBuilder text = new StringBuilder("{\"format_version\":1,\"kind\":\"header\",\"tool\":\"acme-runner\"}\n");
+        StringBuilder text = new StringBuilder("{\"format_version\":2,\"kind\":\"header\",\"tool\":\"acme-runner\"}\n");
         for (String result : results) {
             text.append(result).append('\n');
         }
         return text.toString().getBytes(StandardCharsets.UTF_8);
     }
 
-    private static String result(String key, String outcome) {
-        return "{\"format_version\":1,\"kind\":\"result\",\"key\":\"" + key + "\",\"outcome\":\"" + outcome + "\"}";
+    private static String result(String testRef, String outcome) {
+        return "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"" + testRef + "\",\"outcome\":\"" + outcome + "\"}";
     }
 
     private static WriteOutputs.TestResultsRecorded stage(McpSession session, String author, String project,
@@ -136,8 +136,11 @@ class TestIngestTransferTest {
                 List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
         String author = scenario.actorWith("ingest", "test_sync", "test_upload");
         session.ok("ledger_test_sync", call(author, "project_id", project, "milestone", MILESTONE, "cases",
-                List.of(Map.of("key", "acme::one", "framework", "junit"), Map.of("key", "acme::two", "framework",
-                        "junit"))), WriteOutputs.TestSynced.class);
+                List.of(Map.of("kind", "UNIT", "test_ref", "acme::one", "title", "Acme one", "purpose", "Verify one",
+                                "framework", "junit"),
+                        Map.of("kind", "UNIT", "test_ref", "acme::two", "title", "Acme two", "purpose", "Verify two",
+                                "framework", "junit"))),
+                WriteOutputs.TestSynced.class);
         byte[] bytes = file(result("acme::one", "PASS"), result("acme::two", "FAIL"));
 
         WriteOutputs.TestResultsRecorded staged = stage(session, author, project, "ci-1", bytes);
@@ -179,7 +182,8 @@ class TestIngestTransferTest {
         scenario.bean(ProjectAttributeService.class).set(other,
                 List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
         session.ok("ledger_test_sync", call(author, "project_id", other, "milestone", MILESTONE, "cases",
-                List.of(Map.of("key", "acme::one", "framework", "junit"))), WriteOutputs.TestSynced.class);
+                List.of(Map.of("kind", "UNIT", "test_ref", "acme::one", "title", "Acme one", "purpose", "Verify one",
+                        "framework", "junit"))), WriteOutputs.TestSynced.class);
         String foreign = stage(session, author, other, "ci-1", bytes).upload().ingestId();
         assertThat(post(environment, upload.ticket(), foreign, 0, bytes).statusCode()).isEqualTo(403);
 
@@ -202,9 +206,9 @@ class TestIngestTransferTest {
         scenario.bean(ProjectAttributeService.class).set(project,
                 List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
         String author = scenario.actorWith("ingest", "test_sync", "test_upload");
-        byte[] bytes = ("{\"format_version\":1,\"kind\":\"header\",\"tool\":\"acme-discovery\"}\n"
-                + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"acme::one\",\"framework\":\"junit\"}\n"
-                + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"acme::two\",\"framework\":\"junit\"}\n")
+        byte[] bytes = ("{\"format_version\":2,\"kind\":\"header\",\"tool\":\"acme-discovery\"}\n"
+                + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"acme::one\",\"title\":\"Acme one\",\"purpose\":\"Verify one\",\"framework\":\"junit\"}\n"
+                + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"acme::two\",\"title\":\"Acme two\",\"purpose\":\"Verify two\",\"framework\":\"junit\"}\n")
                 .getBytes(StandardCharsets.UTF_8);
 
         WriteOutputs.TestSynced staged = session.ok("ledger_test_sync", call(author, "project_id", project, "milestone",
@@ -215,17 +219,20 @@ class TestIngestTransferTest {
         assertThat(upload.ticket()).isNotBlank();
         assertThat(upload.chunkBytes()).isPositive();
         assertThat(upload.toString()).doesNotContain(upload.ticket());
-        // nothing is synced yet: the plan waits for the file
-        assertThat(staged.revisionId()).isNull();
+        // nothing is synced yet: the catalog waits for the file
+        assertThat(staged.historyId()).isNull();
+        assertThat(staged.totalCases()).isZero();
 
         assertThat(post(environment, null, upload.ingestId(), 0, bytes).statusCode()).isEqualTo(403);
         assertThat(post(environment, upload.ticket(), upload.ingestId(), 0, bytes).statusCode()).isEqualTo(200);
 
         WriteOutputs.TestSynced synced = session.ok("ledger_test_sync", call(author, "project_id", project, "ingest_id",
                 upload.ingestId()), WriteOutputs.TestSynced.class);
-        assertThat(synced.revisionId()).isNotNull();
-        assertThat(synced.members()).isEqualTo(2);
-        assertThat(synced.added()).isEqualTo(2);
+        assertThat(synced.historyId()).isNotNull();
+        assertThat(synced.totalCases()).isEqualTo(2);
+        assertThat(synced.newCases()).isEqualTo(2);
+        assertThat(synced.linked()).isEqualTo(2);
+        assertThat(synced.milestoneIds()).hasSize(1);
         assertThat(synced.upload().state()).isEqualTo("PARSED");
         assertThat(synced.upload().ticket()).isNull();
     }

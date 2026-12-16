@@ -104,6 +104,7 @@ class WorkRuleSchemaTest {
     @DisplayName("Existing projects receive code_namespace, PROJECT set, and rev-0 head on V52 upgrade, and existing issue_rule RELATION_KIND fails V52 migration")
     void upgradeBackfillAndIssueRuleConflict() throws IOException {
         Path throughV51 = shippedFilesUpTo(51);
+        Path throughV52 = shippedFilesUpTo(52);
 
         // 1. Upgrade path with an existing project before V52
         try (TestSchema schema = TestDatabase.shared().newSchema()) {
@@ -115,7 +116,7 @@ class WorkRuleSchemaTest {
                     + "version, created_by) VALUES ('legacy-1', 'LEGACY', 'Legacy', 'Legacy Project', 0, 0, 0, 0, 'user:owner')")
                     .update();
 
-            TestSchemaServices.migrator(ds, new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema.name()),
+            TestSchemaServices.migrator(ds, new SchemaProperties(throughV52.toUri().toString(), true, schema.name()),
                     Clock.systemUTC()).migrate();
 
             assertThat(jdbc.sql("SELECT kind FROM code_namespace WHERE code = 'LEGACY'").query(String.class).single())
@@ -139,7 +140,7 @@ class WorkRuleSchemaTest {
                     .update();
 
             SchemaMigrator migrator = TestSchemaServices.migrator(ds,
-                    new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema.name()), Clock.systemUTC());
+                    new SchemaProperties(throughV52.toUri().toString(), true, schema.name()), Clock.systemUTC());
             Throwable failed = catchThrowable(migrator::migrate);
             assertThat(failed).isNotNull();
         }

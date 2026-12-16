@@ -10,6 +10,7 @@ import org.veridger.application.tests.ingest.JUnitXmlReader.XmlCase;
 import org.veridger.application.tests.ingest.TestRecord.CaseLine;
 import org.veridger.application.tests.ingest.TestRecord.ResultLine;
 import org.veridger.domain.rule.TestOutcome;
+import org.veridger.domain.value.TestCaseText;
 
 /**
  * Folds the cases of one or more JUnit XML files into one result per key. A key that a file lists more than once (a retry
@@ -50,12 +51,31 @@ public final class XmlCaseMerger {
         return out;
     }
 
-    /** One case of a manifest for each key, in the order the keys came first; {@code framework} may be null. */
+    /** One case of a v2 manifest for each key, in the order the keys came first; {@code framework} may be null. */
     public List<CaseLine> cases(String framework) {
+        return cases(framework, "UNIT");
+    }
+
+    /** One case of a v2 manifest for each key with explicit {@code defaultKind}. */
+    public List<CaseLine> cases(String framework, String defaultKind) {
+        String kind = TestCaseText.requiredKindCode(defaultKind, "kind");
         List<CaseLine> out = new ArrayList<>(byKey.size());
         for (Folded folded : byKey.values()) {
             XmlCase first = folded.first;
-            out.add(new CaseLine(first.key(), framework, first.name(), first.file(), List.of(), false, first.line()));
+            String rawLabel = first.name() != null && !first.name().isBlank() ? first.name() : first.key().value();
+            String purpose = TestCaseText.clipPurpose(rawLabel);
+            if (purpose.isEmpty()) {
+                purpose = TestCaseText.clipPurpose(first.key().value());
+            }
+            if (purpose.isEmpty()) {
+                purpose = first.key().value();
+            }
+            String title = TestCaseText.clipTitle(purpose);
+            if (title.isEmpty()) {
+                title = TestCaseText.clipTitle(first.key().value());
+            }
+            out.add(new CaseLine(kind, first.key(), title, purpose, null, null, null, null, framework, first.file(),
+                    List.of(), false, first.line()));
         }
         return out;
     }
@@ -103,10 +123,10 @@ public final class XmlCaseMerger {
             int tries = Math.min(attempts, MAX_ATTEMPTS);
             if (passed) {
                 boolean flaky = failed;
-                return new ResultLine(first.key(), TestOutcome.PASS, flaky, flaky ? Math.max(2, tries) : tries, durationMs,
-                        flaky ? failMessage : null, first.line());
+                return new ResultLine(first.key(), null, TestOutcome.PASS, flaky, flaky ? Math.max(2, tries) : tries,
+                        durationMs, flaky ? failMessage : null, first.line());
             }
-            return new ResultLine(first.key(), worst, false, tries, durationMs, worstMessage, first.line());
+            return new ResultLine(first.key(), null, worst, false, tries, durationMs, worstMessage, first.line());
         }
 
         private static long saturated(long a, long b) {

@@ -20,12 +20,11 @@ import org.veridger.domain.model.ProjectAttrValue;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.domain.rule.TestIngestState;
 import org.veridger.domain.rule.TestOutcome;
-import org.veridger.domain.rule.TestPlanChange;
-import org.veridger.domain.rule.TestPlanState;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestWaiverKind;
@@ -49,7 +48,7 @@ class TestRepositoriesBoundaryTest {
     }
 
     @Test
-    void testPlanRunScopeWaiverIngestAndHeadPinRepositoriesCoverAllQueryAndGuardBranches() {
+    void testCaseRunScopeWaiverIngestAndMilestonePinRepositoriesCoverAllQueryAndGuardBranches() {
         Project project = seed.project();
         String pid = project.id().value();
         String code = project.code().value();
@@ -62,82 +61,75 @@ class TestRepositoriesBoundaryTest {
             return null;
         });
 
-        TestPlanRepository plans = ctx.bean(TestPlanRepository.class);
+        TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
         TestRunRepository runs = ctx.bean(TestRunRepository.class);
         TestScopeRepository scopes = ctx.bean(TestScopeRepository.class);
         TestWaiverRepository waivers = ctx.bean(TestWaiverRepository.class);
         TestIngestRepository ingests = ctx.bean(TestIngestRepository.class);
-        TestPlanHeadPin headPin = ctx.bean(TestPlanHeadPin.class);
+        TestMilestonePin milestonePin = ctx.bean(TestMilestonePin.class);
 
-        String c1 = code + "-TC-000001";
-        String c2 = code + "-TC-000002";
-        String c3 = code + "-TC-000003";
-        String c4 = code + "-TC-000004";
-        String rev1 = code + "-TP-0001";
-        String rev2 = code + "-TP-0002";
+        String c1 = code + "-TC-UNIT-0001";
+        String c2 = code + "-TC-UNIT-0002";
+        String c3 = code + "-TC-SEC-0001";
+        String c4 = code + "-TC-MANUAL-0001";
         String sha = Sha256.ofText("manifest").hex();
 
         ctx.tx(() -> {
-            plans.insertCases(List.of(
-                    new TestPlanRepository.Case(c1, pid, 1, "pkg.A.t1()", Sha256.ofText("pkg.A.t1()").hex(),
-                            "junit5", "T1", "src/A.java", "smoke", rev1, TestCaseState.ACTIVE, Seed.ALICE.value(), T0),
-                    new TestPlanRepository.Case(c2, pid, 2, "pkg.A.t2()", Sha256.ofText("pkg.A.t2()").hex(),
-                            "junit5", "T2", "src/A.java", null, rev1, TestCaseState.ACTIVE, Seed.ALICE.value(), T0),
-                    new TestPlanRepository.Case(c3, pid, 3, "pkg.A.t3()", Sha256.ofText("pkg.A.t3()").hex(),
-                            "pytest", "T3", "src/A.py", null, rev1, TestCaseState.RETIRED, Seed.ALICE.value(), T0),
-                    new TestPlanRepository.Case(c4, pid, 4, "pkg.A.t4()", Sha256.ofText("pkg.A.t4()").hex(),
-                            "junit5", "T4", "src/A.java", null, rev2, TestCaseState.ACTIVE, Seed.ALICE.value(), T0)));
-            plans.insertRevision(new TestPlanRepository.Revision(rev1, pid, msId, 1, null, sha, "ref1",
-                    3, 3, 0, 0, 1, TestPlanState.PUBLISHED, null, Seed.ALICE.value(), T0));
-            plans.insertMembers(rev1, List.of(
-                    new TestPlanRepository.Member(c1, false),
-                    new TestPlanRepository.Member(c2, false),
-                    new TestPlanRepository.Member(c3, true)));
-            plans.insertRevision(new TestPlanRepository.Revision(rev2, pid, msId, 2, rev1, sha, "ref2",
-                    3, 1, 0, 1, 1, TestPlanState.PUBLISHED, null, Seed.ALICE.value(), T0.plusSeconds(5)));
-            plans.insertMembers(rev2, List.of(
-                    new TestPlanRepository.Member(c1, false),
-                    new TestPlanRepository.Member(c2, false),
-                    new TestPlanRepository.Member(c3, true),
-                    new TestPlanRepository.Member(c4, false)));
-            plans.insertDiffs(rev2, List.of(new TestPlanRepository.Diff(c4, TestPlanChange.ADDED)));
-            plans.insertAliases(pid, rev2, List.of(new TestPlanRepository.Alias(c1, c4)));
-            TestPlanRepository.Head h0 = plans.headOrCreate(pid, msId);
-            plans.moveHead(h0, rev2);
+            String h1 = Sha256.ofText("pkg.A.t1()").hex();
+            String h2 = Sha256.ofText("pkg.A.t2()").hex();
+            String h3 = Sha256.ofText("pkg.A.t3()").hex();
+            cases.insertCases(List.of(
+                    new TestCaseRepository.Case(c1, pid, "UNIT", 1, 1, "T1", "Verify T1", null, null, null,
+                            TestCasePriority.P1, "pkg.A.t1()", h1, h1, "junit5", "src/A.java", "smoke", null,
+                            TestCaseState.ACTIVE, 0, Seed.ALICE.value(), T0, Seed.ALICE.value(), T0),
+                    new TestCaseRepository.Case(c2, pid, "UNIT", 2, 2, "T2", "Verify T2", null, null, null,
+                            TestCasePriority.P2, "pkg.A.t2()", h2, h2, "junit5", "src/A.java", null, null,
+                            TestCaseState.ACTIVE, 0, Seed.ALICE.value(), T0, Seed.ALICE.value(), T0),
+                    new TestCaseRepository.Case(c3, pid, "SEC", 1, 3, "T3", "Verify T3", null, null, null,
+                            TestCasePriority.P1, "pkg.A.t3()", h3, h3, "pytest", "src/A.py", null, null,
+                            TestCaseState.RETIRED, 0, Seed.ALICE.value(), T0, Seed.ALICE.value(), T0),
+                    new TestCaseRepository.Case(c4, pid, "MANUAL", 1, 4, "T4", "Manual check T4", "pre", "step",
+                            "expected", TestCasePriority.P3, null, null, "manual:" + c4, null, null, null, null,
+                            TestCaseState.ACTIVE, 0, Seed.ALICE.value(), T0, Seed.ALICE.value(), T0)));
+            TestRunRepository.Summary s0 = runs.ensureSummary(pid, msId);
+            cases.linkCases(List.of(
+                    new TestCaseRepository.MilestoneLink(pid, c1, msId, false, s0.publishSeq(), Seed.ALICE.value(), T0),
+                    new TestCaseRepository.MilestoneLink(pid, c2, msId, false, s0.publishSeq(), Seed.ALICE.value(), T0),
+                    new TestCaseRepository.MilestoneLink(pid, c3, msId, true, s0.publishSeq(), Seed.ALICE.value(), T0),
+                    new TestCaseRepository.MilestoneLink(pid, c4, msId, false, s0.publishSeq(), Seed.ALICE.value(), T0)));
+            cases.insertAliases(pid, List.of(new TestCaseRepository.Alias(c1, c4)), Seed.ALICE.value(), T0);
             return null;
         });
 
-        // TestPlanRepository uncovered methods & branches:
-        assertThat(plans.casePage(pid, "pkg", TestCaseState.RETIRED, "pytest", 0, 10))
-                .extracting(TestPlanRepository.Case::id)
+        // TestCaseRepository queries & branches:
+        assertThat(cases.casePage(pid, msId, "SEC", TestCaseState.RETIRED, TestCasePriority.P1, "pytest", "pkg", 0, 10))
+                .extracting(TestCaseRepository.Case::id)
                 .containsExactly(c3);
-        assertThat(plans.findCase(pid, c1)).isPresent();
-        assertThat(plans.findCase(pid, code + "-TC-999999")).isEmpty();
-        assertThat(plans.revisions(pid, msId, 5)).extracting(TestPlanRepository.Revision::id).containsExactly(rev2, rev1);
-        assertThat(plans.membersAmong(rev2, List.of(c1, c3))).containsEntry(c3, new TestPlanRepository.Member(c3, true));
-        assertThat(plans.aliasesOf(pid, List.of(c1))).containsEntry(c1, c4);
-        assertThat(plans.aliasesByCase(pid, c4)).singleElement()
+        assertThat(cases.findCase(pid, c1)).isPresent();
+        assertThat(cases.findCase(pid, code + "-TC-UNIT-9999")).isEmpty();
+        assertThat(cases.milestoneLinksAmong(pid, msId, List.of(c1, c3))).containsKey(c3);
+        assertThat(cases.aliasesOf(pid, List.of(c1))).containsEntry(c1, c4);
+        assertThat(cases.aliasesByCase(pid, c4)).singleElement()
                 .satisfies(a -> assertThat(a.oldCaseId()).isEqualTo(c1));
-        assertThat(plans.caseMilestones(pid, c3)).singleElement().satisfies(cm -> assertThat(cm.disabled()).isTrue());
-        assertThat(TestPlanRepository.ids(plans.casePage(pid, null, null, null, 0, 10)))
+        assertThat(cases.caseMilestones(pid, c3)).singleElement().satisfies(cm -> assertThat(cm.disabled()).isTrue());
+        assertThat(TestCaseRepository.ids(cases.casePage(pid, null, null, null, null, null, null, 0, 10)))
                 .containsExactly(c1, c2, c3, c4);
 
-        // Head stale version guards on moveHead and nextPublishSeq, plus TestPlanHeadPin true/false.
-        TestPlanRepository.Head currentHead = plans.head(pid, msId).orElseThrow();
-        TestPlanRepository.Head staleHead = new TestPlanRepository.Head(pid, msId, rev2, currentHead.headSeq(),
-                currentHead.publishSeq(), currentHead.version() + 99);
-        assertThatThrownBy(() -> ctx.tx(() -> plans.moveHead(staleHead, rev1))).isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> ctx.tx(() -> plans.nextPublishSeq(staleHead))).isInstanceOf(IllegalStateException.class);
-        assertThat(ctx.tx(() -> headPin.pin(pid, msId))).isTrue();
-        assertThat(ctx.tx(() -> headPin.pin(pid, "no-such-ms"))).isFalse();
+        // Summary stale version guard & TestMilestonePin true/false:
+        TestRunRepository.Summary currentSummary = runs.summary(pid, msId).orElseThrow();
+        TestRunRepository.Summary staleSummary = new TestRunRepository.Summary(pid, msId, 0, 0, 0, 0, 0,
+                currentSummary.publishSeq(), currentSummary.version() + 99);
+        assertThatThrownBy(() -> ctx.tx(() -> runs.nextPublishSeq(staleSummary))).isInstanceOf(IllegalStateException.class);
+        assertThat(ctx.tx(() -> milestonePin.pin(pid, msId))).isTrue();
+        assertThat(ctx.tx(() -> milestonePin.pin(pid, "no-such-ms"))).isFalse();
 
-        // TestRunRepository uncovered methods & branches + static SQL flakyInWindow (both includeCi=true and includeCi=false!).
+        // TestRunRepository uncovered methods & branches + static SQL flakyInWindow:
         String runLocal = code + "-TR-0001";
         String runCi = code + "-TR-0002";
         String runFailed = code + "-TR-0003";
         String runOpen = code + "-TR-0004";
         ctx.tx(() -> {
-            TestRunRepository.Run r1 = new TestRunRepository.Run(runLocal, pid, msId, 1, rev2, "rk-local", sha, "local",
+            TestRunRepository.Run r1 = new TestRunRepository.Run(runLocal, pid, msId, 1, "rk-local", sha, "local",
                     TestRunSource.LOCAL, null, null, null, 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0,
                     Seed.ALICE.value(), T0, null, 0);
             runs.insertRun(r1);
@@ -147,41 +139,37 @@ class TestRepositoriesBoundaryTest {
                     new TestRunRepository.Result(c1, 1, TestOutcome.PASS, true, 2, null, null),
                     new TestRunRepository.Result(c2, 1, TestOutcome.FAIL, false, 1, 15L, "boom"));
             runs.insertResults(runLocal, r1Results);
-            long seq1 = plans.nextPublishSeq(plans.head(pid, msId).orElseThrow());
+            long seq1 = runs.nextPublishSeq(runs.summary(pid, msId).orElseThrow());
             runs.publish(r1, seq1, 1, 1, 0, 0, 1, T0.plusSeconds(10));
             runs.applyResults(pid, msId, r1, r1Results, seq1, T0.plusSeconds(10));
 
-            // Second run (CI) updates c1 (higher publishSeq) and skips stale publishSeq when re-applied with older seq.
-            TestRunRepository.Run r2 = new TestRunRepository.Run(runCi, pid, msId, 2, rev2, "rk-ci", sha, "ci",
+            TestRunRepository.Run r2 = new TestRunRepository.Run(runCi, pid, msId, 2, "rk-ci", sha, "ci",
                     TestRunSource.CI, "sub", "ref", "sha", 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0,
                     "ci:1", T0.plusSeconds(20), null, 0);
             runs.insertRun(r2);
             List<TestRunRepository.Result> r2Results = List.of(
                     new TestRunRepository.Result(c1, 1, TestOutcome.PASS, true, 2, 12L, null));
             runs.insertResults(runCi, r2Results);
-            long seq2 = plans.nextPublishSeq(plans.head(pid, msId).orElseThrow());
+            long seq2 = runs.nextPublishSeq(runs.summary(pid, msId).orElseThrow());
             runs.publish(r2, seq2, 1, 0, 0, 0, 1, T0.plusSeconds(25));
             runs.applyResults(pid, msId, r2, r2Results, seq2, T0.plusSeconds(25));
-            // Applying with an older seq skips update branch cleanly.
             runs.applyResults(pid, msId, r1, r1Results, seq1, T0.plusSeconds(10));
 
-            // FAILED_IMPORT run with 0 shards -> reopen succeeds; OPEN run -> unfinishedBefore finds it.
-            TestRunRepository.Run r3 = new TestRunRepository.Run(runFailed, pid, msId, 3, rev2, "rk-fail", sha, "env",
+            TestRunRepository.Run r3 = new TestRunRepository.Run(runFailed, pid, msId, 3, "rk-fail", sha, "env",
                     TestRunSource.LOCAL, null, null, null, 1, TestRunState.FAILED_IMPORT, null, 0, 0, 0, 0, 0,
                     Seed.ALICE.value(), T0.plusSeconds(30), null, 0);
             runs.insertRun(r3);
-            assertThat(runs.reopen(r3, rev2, sha, "env2")).isTrue();
-            assertThat(runs.reopen(r3, rev2, sha, "env2")).isFalse();
+            assertThat(runs.reopen(r3, sha, "env2")).isTrue();
+            assertThat(runs.reopen(r3, sha, "env2")).isFalse();
 
-            TestRunRepository.Run r4 = new TestRunRepository.Run(runOpen, pid, msId, 4, rev2, "rk-open", sha, "env",
+            TestRunRepository.Run r4 = new TestRunRepository.Run(runOpen, pid, msId, 4, "rk-open", sha, "env",
                     TestRunSource.LOCAL, null, null, null, 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0,
                     Seed.ALICE.value(), T0.plusSeconds(40), null, 0);
             runs.insertRun(r4);
-            runs.putSummary(new TestRunRepository.Summary(pid, msId, rev2, 3, 1, 1, 1, 0, seq2));
+            runs.putSummary(new TestRunRepository.Summary(pid, msId, 3, 1, 1, 1, 0, seq2, 0));
             return null;
         });
 
-        // Verify TestRunRepository read & guard methods:
         assertThat(runs.runs(pid, msId, 10)).hasSize(4);
         assertThat(runs.results(runLocal)).hasSize(2).anySatisfy(r -> {
             assertThat(r.flaky()).isTrue();
@@ -190,26 +178,24 @@ class TestRepositoriesBoundaryTest {
         assertThat(runs.tally(runLocal).flaky()).isEqualTo(1);
         assertThat(runs.unfinishedBefore(T0.plusSeconds(50), 10)).extracting(TestRunRepository.Run::id)
                 .contains(runFailed, runOpen);
-        assertThat(runs.countedStates(pid, msId, rev2, currentHead.headSeq())).containsKeys(c1, c2);
-        assertThat(runs.countedStatesAmong(pid, msId, rev2, currentHead.headSeq(), List.of(c1, c2))).containsKeys(c1, c2);
-        // flakyInWindow: with includeCi=true -> 2 flaky runs (LOCAL + CI); with includeCi=false -> 1 flaky run (LOCAL only)!
-        assertThat(runs.flakyInWindow(pid, msId, rev2, currentHead.headSeq(), List.of(c1), 5)).containsEntry(c1, 2);
-        assertThat(runs.flakyInWindow(pid, msId, rev2, currentHead.headSeq(), List.of(c1), 5, false)).containsEntry(c1, 1);
+        assertThat(runs.countedStates(pid, msId)).containsKeys(c1, c2);
+        assertThat(runs.countedStatesAmong(pid, msId, List.of(c1, c2))).containsKeys(c1, c2);
+        assertThat(runs.flakyInWindow(pid, msId, List.of(c1), 5)).containsEntry(c1, 2);
+        assertThat(runs.flakyInWindow(pid, msId, List.of(c1), 5, false)).containsEntry(c1, 1);
         assertThat(runs.summaries(pid)).containsKey(msId);
         assertThat(runs.caseResults(pid, msId, c1, 5)).hasSize(2);
 
-        // unmetCandidatesPage returns c1 (flaky PASS), c2 (FAIL), c4 (NOT_RUN / outcome=null), skipping disabled c3.
-        List<TestPlanRepository.UnmetCandidate> unmet = plans.unmetCandidatesPage(pid, msId, rev2,
-                currentHead.headSeq(), "", 10);
-        assertThat(unmet).extracting(TestPlanRepository.UnmetCandidate::caseId, TestPlanRepository.UnmetCandidate::outcome)
+        // unmetCandidatesPage returns c4 (MANUAL, NOT_RUN), c1 (flaky PASS), c2 (FAIL), skipping retired/disabled c3.
+        List<TestCaseRepository.UnmetCandidate> unmet = cases.unmetCandidatesPage(pid, msId, "", 10);
+        assertThat(unmet).extracting(TestCaseRepository.UnmetCandidate::caseId, TestCaseRepository.UnmetCandidate::outcome)
                 .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(c4, null),
                         org.assertj.core.groups.Tuple.tuple(c1, TestOutcome.PASS),
-                        org.assertj.core.groups.Tuple.tuple(c2, TestOutcome.FAIL),
-                        org.assertj.core.groups.Tuple.tuple(c4, null));
+                        org.assertj.core.groups.Tuple.tuple(c2, TestOutcome.FAIL));
 
         // Guard exceptions on publish, move, reopen:
         TestRunRepository.Run loadedOpen = runs.run(runOpen).orElseThrow();
-        TestRunRepository.Run staleOpen = new TestRunRepository.Run(runOpen, pid, msId, 4, rev2, "rk-open", sha, "env",
+        TestRunRepository.Run staleOpen = new TestRunRepository.Run(runOpen, pid, msId, 4, "rk-open", sha, "env",
                 TestRunSource.LOCAL, null, null, null, 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0,
                 Seed.ALICE.value(), T0.plusSeconds(40), null, 99);
         assertThatThrownBy(() -> ctx.tx(() -> {
@@ -219,13 +205,13 @@ class TestRepositoriesBoundaryTest {
         assertThatThrownBy(() -> runs.move(loadedOpen, TestRunState.PUBLISHED, 1))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(ctx.tx(() -> runs.move(staleOpen, TestRunState.ABANDONED, 1))).isFalse();
-        assertThatThrownBy(() -> runs.reopen(loadedOpen, rev2, sha, null))
+        assertThatThrownBy(() -> runs.reopen(loadedOpen, sha, null))
                 .isInstanceOf(IllegalArgumentException.class);
 
         // TestScopeRepository uncovered methods:
         TestScopeRepository.Owner owner = new TestScopeRepository.Owner("ISSUE", code + "-I-0001");
         ctx.tx(() -> {
-            scopes.replaceMembers(owner, pid, msId, rev2, List.of(c1, c2));
+            scopes.replaceMembers(owner, pid, msId, List.of(c1, c2));
             return null;
         });
         assertThat(scopes.memberCount(owner)).isEqualTo(2);
@@ -233,18 +219,18 @@ class TestRepositoriesBoundaryTest {
         assertThat(scopes.memberPage(owner, c1, 5)).containsExactly(c2);
         assertThat(ctx.tx(() -> scopes.deleteSelector(owner, 999))).isFalse();
         ctx.tx(() -> {
-            scopes.replaceMembers(owner, pid, msId, null, List.of(c1));
+            scopes.replaceMembers(owner, pid, msId, List.of());
             return null;
         });
         assertThat(scopes.memberCount(owner)).isZero();
 
-        // TestWaiverRepository uncovered methods (keyset pagination with beforeAt + beforeId, decide false on stale version):
+        // TestWaiverRepository uncovered methods:
         String w1 = UUID.randomUUID().toString();
         String w2 = UUID.randomUUID().toString();
         ctx.tx(() -> {
-            waivers.insert(new TestWaiverRepository.Waiver(w1, pid, msId, c1, rev2, TestWaiverKind.FLAKY, "r1",
+            waivers.insert(new TestWaiverRepository.Waiver(w1, pid, msId, c1, TestWaiverKind.FLAKY, "r1",
                     TestWaiverState.REQUESTED, Seed.ALICE.value(), T0, null, null, null, 0));
-            waivers.insert(new TestWaiverRepository.Waiver(w2, pid, msId, c2, rev2, TestWaiverKind.FLAKY, "r2",
+            waivers.insert(new TestWaiverRepository.Waiver(w2, pid, msId, c2, TestWaiverKind.FLAKY, "r2",
                     TestWaiverState.REQUESTED, Seed.ALICE.value(), T0.plusSeconds(10), null, null, null, 0));
             return null;
         });
@@ -252,27 +238,28 @@ class TestRepositoriesBoundaryTest {
                 .extracting(TestWaiverRepository.Waiver::id).containsExactly(w1);
         assertThat(ctx.tx(() -> waivers.decide(w1, 99L, TestWaiverState.APPROVED, Seed.BOB.value(), T0, "stale"))).isFalse();
 
-        // TestIngestRepository uncovered methods (duplicate chunk returning false, markParsed/markFailed on non-STAGED throwing):
+        // TestIngestRepository (including nullable milestone_id for project-only MANIFEST_NDJSON):
         String ingId = UUID.randomUUID().toString();
         TestIngestRepository.Chunk chunk = new TestIngestRepository.Chunk(0, "a".repeat(32), "k1", 10, sha);
         ctx.tx(() -> {
-            ingests.insert(new TestIngestRepository.Ingest(ingId, pid, msId, null, sha, 10,
-                    TestIngestFormat.MANIFEST_NDJSON, "1", TestIngestState.STAGED, null, null,
+            ingests.insert(new TestIngestRepository.Ingest(ingId, pid, null, null, sha, 10,
+                    TestIngestFormat.MANIFEST_NDJSON, "2", TestIngestState.STAGED, null, null,
                     Seed.ALICE.value(), T0, T0.plusSeconds(60)));
             assertThat(ingests.insertChunk(ingId, chunk, T0)).isTrue();
             return null;
         });
+        assertThat(ingests.stagedManifest(pid, null, Seed.ALICE.value(), sha, 10)).isPresent();
         assertThat(ctx.tx(() -> ingests.insertChunk(ingId, chunk, T0))).isFalse();
         ctx.tx(() -> {
-            ingests.markParsed(ingId, "1", T0.plusSeconds(60));
+            ingests.markParsed(ingId, "2", T0.plusSeconds(60));
             return null;
         });
         assertThatThrownBy(() -> ctx.tx(() -> {
-            ingests.markParsed(ingId, "1", T0.plusSeconds(60));
+            ingests.markParsed(ingId, "2", T0.plusSeconds(60));
             return null;
         })).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> ctx.tx(() -> {
-            ingests.markFailed(ingId, "1", T0.plusSeconds(60), 1L, "BAD");
+            ingests.markFailed(ingId, "2", T0.plusSeconds(60), 1L, "BAD");
             return null;
         })).isInstanceOf(IllegalStateException.class);
     }
@@ -301,12 +288,10 @@ class TestRepositoriesBoundaryTest {
         });
         assertThat(repo.inUse(attrName)).isTrue();
 
-        // Empty allowedProjects returns {null: 0}.
         Map<String, Long> emptyCounts = repo.countByMainCode(attrName, List.of());
         assertThat(emptyCounts).hasSize(1);
         assertThat(emptyCounts.get(null)).isZero();
 
-        // Non-empty allowedProjects counts both projects with a main code (p1) and without one (p2).
         Map<String, Long> scopedCounts = repo.countByMainCode(attrName, List.of(p1.id(), p2.id()));
         assertThat(scopedCounts.get("software")).isEqualTo(1L);
         assertThat(scopedCounts.get(null)).isEqualTo(1L);

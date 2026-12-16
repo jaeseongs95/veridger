@@ -65,6 +65,16 @@ class TestManagementDomainBoundaryTest {
 
         TestSelector trailingLiteralAfterStar = new TestSelector(TestSelectorMode.INCLUDE, TestPatternKind.GLOB, "pkg.A*Z");
         assertThat(trailingLiteralAfterStar.matches(new TestSelector.Candidate("pkg.A", null, List.of()))).isFalse();
+
+        // Manual test cases have null test_ref (key) and can be matched by KIND or TAG without NPE
+        TestSelector.Candidate manual = new TestSelector.Candidate(null, null, List.of("release"), "MANUAL");
+        assertThat(new TestSelector(TestSelectorMode.INCLUDE, TestPatternKind.KEY, "pkg.A").matches(manual)).isFalse();
+        assertThat(new TestSelector(TestSelectorMode.INCLUDE, TestPatternKind.PREFIX, "pkg.").matches(manual)).isFalse();
+        assertThat(new TestSelector(TestSelectorMode.INCLUDE, TestPatternKind.GLOB, "*").matches(manual)).isFalse();
+        assertThat(new TestSelector(TestSelectorMode.INCLUDE, TestPatternKind.KIND, "MANUAL").matches(manual)).isTrue();
+        assertThat(new TestSelector(TestSelectorMode.INCLUDE, TestPatternKind.KIND, "UNIT").matches(manual)).isFalse();
+        assertThat(new TestSelector(TestSelectorMode.INCLUDE, TestPatternKind.KIND, "MANUAL")
+                .matches(new TestSelector.Candidate("pkg.A", null, List.of(), null))).isFalse();
     }
 
     @Test
@@ -72,11 +82,9 @@ class TestManagementDomainBoundaryTest {
         assertThatThrownBy(() -> TestRunId.of(null)).isInstanceOf(ValidationException.class);
         assertThat(TestRunId.of(ProjectCode.of("ACME"), 7).projectCode()).isEqualTo("ACME");
 
-        assertThatThrownBy(() -> TestPlanRevId.of(null)).isInstanceOf(ValidationException.class);
-        assertThat(TestPlanRevId.of(ProjectCode.of("ACME"), 3).projectCode()).isEqualTo("ACME");
-
         assertThatThrownBy(() -> TestCaseId.of(null)).isInstanceOf(ValidationException.class);
-        assertThat(TestCaseId.of(ProjectCode.of("ACME"), 42).projectCode()).isEqualTo("ACME");
+        assertThat(TestCaseId.of(ProjectCode.of("ACME"), "UNIT", 42).projectCode()).isEqualTo("ACME");
+        assertThat(TestCaseId.of(ProjectCode.of("ACME"), "UNIT", 42).kindCode()).isEqualTo("UNIT");
 
         for (TestIngestState state : TestIngestState.values()) {
             assertThat(state.token()).isEqualTo(state.name());

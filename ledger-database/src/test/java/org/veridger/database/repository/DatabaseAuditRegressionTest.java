@@ -39,7 +39,6 @@ import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
-import org.veridger.domain.rule.TestPlanState;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestWaiverKind;
@@ -76,60 +75,8 @@ class DatabaseAuditRegressionTest {
     }
 
     @Test
-    @DisplayName("TestPlanRepository.revisionToReuse skips ABANDONED HELD revisions while reusing undecided HELD and published head")
-    void revisionToReuseExcludesAbandonedHeldRevisions() {
-        Project project = seed.project();
-        String pid = project.id().value();
-        String code = project.code().value();
-        String msId = "ms-" + UUID.randomUUID().toString().substring(0, 8);
-        ctx.tx(() -> {
-            ctx.bean(MilestoneRepository.class).insert(pid, msId, "1.0", "first");
-            return null;
-        });
-        TestPlanRepository plans = ctx.bean(TestPlanRepository.class);
-
-        String revHead = code + "-TP-0001";
-        String revAbandoned = code + "-TP-0002";
-        String revPending = code + "-TP-0003";
-        String shaHead = Sha256.ofText("head-manifest").hex();
-        String shaHeld = Sha256.ofText("held-manifest").hex();
-
-        ctx.tx(() -> {
-            // Head revision that was originally HELD and approved to PUBLISHED via decision
-            plans.insertRevision(new TestPlanRepository.Revision(revHead, pid, msId, 1, null, shaHead, "r1",
-                    1, 1, 0, 0, 0, TestPlanState.HELD, "initial hold", Seed.ALICE.value(), T0));
-            plans.insertDecision(new TestPlanRepository.Decision(revHead, TestPlanState.PUBLISHED, "approved",
-                    AuthorId.OWNER.value(), T0.plusSeconds(1)));
-            TestPlanRepository.Head h0 = plans.headOrCreate(pid, msId);
-            plans.moveHead(h0, revHead);
-
-            // Child HELD revision that was ABANDONED
-            plans.insertRevision(new TestPlanRepository.Revision(revAbandoned, pid, msId, 2, revHead, shaHeld, "r2",
-                    1, 0, 1, 0, 0, TestPlanState.HELD, "dropped case", Seed.ALICE.value(), T0.plusSeconds(2)));
-            plans.insertDecision(new TestPlanRepository.Decision(revAbandoned, TestPlanState.ABANDONED, "rejected",
-                    AuthorId.OWNER.value(), T0.plusSeconds(3)));
-            return null;
-        });
-
-        // Published head is still reused even though it has a PUBLISHED decision
-        assertThat(plans.revisionToReuse(pid, msId, shaHead, revHead))
-                .map(TestPlanRepository.Revision::id).contains(revHead);
-        // ABANDONED child HELD revision must NOT be reused
-        assertThat(plans.revisionToReuse(pid, msId, shaHeld, revHead)).isEmpty();
-
-        // New undecided HELD revision with the same manifest sha IS reused
-        ctx.tx(() -> {
-            plans.insertRevision(new TestPlanRepository.Revision(revPending, pid, msId, 3, revHead, shaHeld, "r3",
-                    1, 0, 1, 0, 0, TestPlanState.HELD, "dropped case again", Seed.ALICE.value(), T0.plusSeconds(4)));
-            return null;
-        });
-        assertThat(plans.revisionToReuse(pid, msId, shaHeld, revHead))
-                .map(TestPlanRepository.Revision::id).contains(revPending);
-    }
-
-    @Test
-    @DisplayName("AttentionSql enforces head plan_rev_id on waivers and keeps local failures visible after CI runs when test_ci_gate=N")
-    void attentionSqlChecksWaiverRevisionAndNonCiLatestOutcome() {
+    @DisplayName("AttentionSql enforces linked_seq on relinked cases, honors waivers, and keeps local failures visible after CI runs when test_ci_gate=N")
+    void attentionSqlChecksLinkedSeqWaiversAndNonCiLatestOutcome() {
         Project project = seed.project();
         String pid = project.id().value();
         String code = project.code().value();
@@ -140,7 +87,7 @@ class DatabaseAuditRegressionTest {
         });
         Issue issue = seed.issue(project, 1, "completed issue", T0);
 
-        TestPlanRepository plans = ctx.bean(TestPlanRepository.class);
+        TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
         TestScopeRepository scopes = ctx.bean(TestScopeRepository.class);
         TestRunRepository runs = ctx.bean(TestRunRepository.class);
         TestWaiverRepository waivers = ctx.bean(TestWaiverRepository.class);
@@ -150,9 +97,7 @@ class DatabaseAuditRegressionTest {
         ProjectAttrRepository attrs = ctx.bean(ProjectAttrRepository.class);
         AttentionQueryRepository attention = ctx.bean(AttentionQueryRepository.class);
 
-        String caseId = code + "-TC-000001";
-        String rev1 = code + "-TP-0001";
-        String rev2 = code + "-TP-0002";
+        String caseId = code + "-TC-UNIT-0001";
 
         LedgerTestContext.as(Seed.ALICE, () -> ctx.tx(() -> {
             // Resolve the issue at T0 + 10s
@@ -163,37 +108,20 @@ class DatabaseAuditRegressionTest {
                     JsonDocument.EMPTY_OBJECT, null, "resolved before failure", null, null, null,
                     OperationKey.parse(UUID.randomUUID().toString()), null, null));
 
-            plans.insertCases(List.of(new TestPlanRepository.Case(caseId, pid, 1, "pkg.A.t1()",
-                    Sha256.ofText("pkg.A.t1()").hex(), "junit5", "T1", null, null, rev1, TestCaseState.ACTIVE,
+            String refHash = Sha256.ofText("pkg.A.t1()").hex();
+            cases.insertCases(List.of(new TestCaseRepository.Case(caseId, pid, "UNIT", 1, 1, "T1",
+                    "Verify T1 failure tracking", null, null, null, null, "pkg.A.t1()", refHash, refHash,
+                    "junit5", null, null, null, TestCaseState.ACTIVE, 0, Seed.ALICE.value(), T0,
                     Seed.ALICE.value(), T0)));
-            plans.insertRevision(new TestPlanRepository.Revision(rev1, pid, msId, 1, null,
-                    Sha256.ofText("m1").hex(), "r1", 1, 1, 0, 0, 0, TestPlanState.PUBLISHED, null,
-                    Seed.ALICE.value(), T0));
-            plans.insertMembers(rev1, List.of(new TestPlanRepository.Member(caseId, false)));
-            plans.insertRevision(new TestPlanRepository.Revision(rev2, pid, msId, 2, rev1,
-                    Sha256.ofText("m2").hex(), "r2", 1, 0, 0, 0, 0, TestPlanState.PUBLISHED, null,
-                    Seed.ALICE.value(), T0.plusSeconds(5)));
-            plans.insertMembers(rev2, List.of(new TestPlanRepository.Member(caseId, false)));
-
-            TestPlanRepository.Head h0 = plans.headOrCreate(pid, msId);
-            TestPlanRepository.Head h1 = plans.moveHead(h0, rev1);
-            TestPlanRepository.Head h2 = plans.moveHead(h1, rev2);
-
-            // Scope owner points to current head rev2
-            scopes.replaceMembers(new TestScopeRepository.Owner("ISSUE", issue.id().value()), pid, msId, rev2,
+            TestRunRepository.Summary s0 = runs.ensureSummary(pid, msId);
+            cases.linkCases(List.of(new TestCaseRepository.MilestoneLink(pid, caseId, msId, false, s0.publishSeq(),
+                    Seed.ALICE.value(), T0)));
+            scopes.replaceMembers(new TestScopeRepository.Owner("ISSUE", issue.id().value()), pid, msId,
                     List.of(caseId));
 
-            // Stale APPROVED waiver from rev1 (must NOT hide failure on head rev2)
-            String staleWaiverId = "w-stale-" + code;
-            waivers.insert(new TestWaiverRepository.Waiver(staleWaiverId, pid, msId, caseId, rev1,
-                    TestWaiverKind.FAIL, "old waiver", TestWaiverState.REQUESTED, Seed.ALICE.value(), T0.plusSeconds(1),
-                    null, null, null, 0));
-            assertThat(waivers.decide(staleWaiverId, 0L, TestWaiverState.APPROVED, AuthorId.OWNER.value(),
-                    T0.plusSeconds(2), "approved on rev1")).isTrue();
-
-            // 1) Local FAIL after completion (publish_seq = h2.publishSeq + 1)
-            long seq1 = plans.nextPublishSeq(h2);
-            TestRunRepository.Run localFail = new TestRunRepository.Run(code + "-TR-0001", pid, msId, 1, rev2,
+            // 1) Local FAIL after completion
+            long seq1 = runs.nextPublishSeq(s0);
+            TestRunRepository.Run localFail = new TestRunRepository.Run(code + "-TR-0001", pid, msId, 1,
                     "rk-local-fail", Sha256.ofText("rk1").hex(), "local", TestRunSource.LOCAL, null, null, null, 1,
                     TestRunState.OPEN, null, 0, 0, 0, 0, 0, Seed.ALICE.value(), T0.plusSeconds(20), null, 0);
             runs.insertRun(localFail);
@@ -204,9 +132,9 @@ class DatabaseAuditRegressionTest {
             runs.applyResults(pid, msId, localFail, failRes, seq1, T0.plusSeconds(20));
 
             // 2) Subsequent CI PASS overwrites test_case_state, while test_ci_gate='N' (default)
-            TestPlanRepository.Head h3 = plans.head(pid, msId).orElseThrow();
-            long seq2 = plans.nextPublishSeq(h3);
-            TestRunRepository.Run ciPass = new TestRunRepository.Run(code + "-TR-0002", pid, msId, 2, rev2,
+            TestRunRepository.Summary s1 = runs.summary(pid, msId).orElseThrow();
+            long seq2 = runs.nextPublishSeq(s1);
+            TestRunRepository.Run ciPass = new TestRunRepository.Run(code + "-TR-0002", pid, msId, 2,
                     "rk-ci-pass", Sha256.ofText("rk2").hex(), "ci", TestRunSource.CI, "sub", "main", "deadbeef", 1,
                     TestRunState.OPEN, null, 0, 0, 0, 0, 0, "ci:bot", T0.plusSeconds(30), null, 0);
             runs.insertRun(ciPass);
@@ -218,7 +146,7 @@ class DatabaseAuditRegressionTest {
             return null;
         }));
 
-        // With test_ci_gate='N', stale rev1 waiver does NOT hide failure AND CI PASS does NOT overwrite local FAIL
+        // With test_ci_gate='N', CI PASS does NOT overwrite local FAIL
         assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
                 .extracting(AttentionQueryRepository.Item::id)
                 .containsExactly(issue.id().value());
@@ -232,7 +160,7 @@ class DatabaseAuditRegressionTest {
         assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
                 .isEmpty();
 
-        // Back to test_ci_gate='N' -> alert returns; adding APPROVED waiver on current rev2 hides it
+        // Back to test_ci_gate='N' -> alert returns; adding APPROVED waiver hides it
         ctx.tx(() -> {
             attrs.replace(pid, ProjectAttrDef.TEST_CI_GATE,
                     List.of(ProjectAttrValue.ofText(ProjectAttrDef.TEST_CI_GATE, "N")), AuthorId.OWNER, T0.plusSeconds(36));
@@ -244,11 +172,11 @@ class DatabaseAuditRegressionTest {
 
         ctx.tx(() -> {
             String currWaiverId = "w-curr-" + code;
-            waivers.insert(new TestWaiverRepository.Waiver(currWaiverId, pid, msId, caseId, rev2,
-                    TestWaiverKind.FAIL, "current rev waiver", TestWaiverState.REQUESTED, Seed.ALICE.value(),
+            waivers.insert(new TestWaiverRepository.Waiver(currWaiverId, pid, msId, caseId,
+                    TestWaiverKind.FAIL, "current waiver", TestWaiverState.REQUESTED, Seed.ALICE.value(),
                     T0.plusSeconds(40), null, null, null, 0));
             assertThat(waivers.decide(currWaiverId, 0L, TestWaiverState.APPROVED, AuthorId.OWNER.value(),
-                    T0.plusSeconds(41), "approved on rev2")).isTrue();
+                    T0.plusSeconds(41), "approved")).isTrue();
             return null;
         });
         assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
@@ -269,7 +197,7 @@ class DatabaseAuditRegressionTest {
         Issue issue = seed.issue(project, 1, "completed issue", T0);
         Task task = seed.task(project, 1, "completed task");
 
-        TestPlanRepository plans = ctx.bean(TestPlanRepository.class);
+        TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
         TestScopeRepository scopes = ctx.bean(TestScopeRepository.class);
         TestRunRepository runs = ctx.bean(TestRunRepository.class);
         IssueRepository issues = ctx.bean(IssueRepository.class);
@@ -279,8 +207,7 @@ class DatabaseAuditRegressionTest {
         ProjectAttrRepository attrs = ctx.bean(ProjectAttrRepository.class);
         AttentionQueryRepository attention = ctx.bean(AttentionQueryRepository.class);
 
-        String caseId = code + "-TC-000001";
-        String rev1 = code + "-TP-0001";
+        String caseId = code + "-TC-UNIT-0001";
 
         LedgerTestContext.as(Seed.ALICE, () -> ctx.tx(() -> {
             issues.save(issue.transitioned(IssueStatus.RESOLVED, null, T0.plusSeconds(10)));
@@ -297,25 +224,23 @@ class DatabaseAuditRegressionTest {
                     JsonDocument.EMPTY_OBJECT, null, "completed before CI failure", null, null, null,
                     OperationKey.parse(UUID.randomUUID().toString()), null, null));
 
-            plans.insertCases(List.of(new TestPlanRepository.Case(caseId, pid, 1, "pkg.B.t1()",
-                    Sha256.ofText("pkg.B.t1()").hex(), "junit5", "B1", null, null, rev1, TestCaseState.ACTIVE,
+            String refHash = Sha256.ofText("pkg.B.t1()").hex();
+            cases.insertCases(List.of(new TestCaseRepository.Case(caseId, pid, "UNIT", 1, 1, "B1",
+                    "Verify B1 CI gate isolation", null, null, null, null, "pkg.B.t1()", refHash, refHash,
+                    "junit5", null, null, null, TestCaseState.ACTIVE, 0, Seed.ALICE.value(), T0,
                     Seed.ALICE.value(), T0)));
-            plans.insertRevision(new TestPlanRepository.Revision(rev1, pid, msId, 1, null,
-                    Sha256.ofText("ci-gate-m1").hex(), "r1", 1, 1, 0, 0, 0, TestPlanState.PUBLISHED, null,
-                    Seed.ALICE.value(), T0));
-            plans.insertMembers(rev1, List.of(new TestPlanRepository.Member(caseId, false)));
+            TestRunRepository.Summary s0 = runs.ensureSummary(pid, msId);
+            cases.linkCases(List.of(new TestCaseRepository.MilestoneLink(pid, caseId, msId, false, s0.publishSeq(),
+                    Seed.ALICE.value(), T0)));
 
-            TestPlanRepository.Head h0 = plans.headOrCreate(pid, msId);
-            TestPlanRepository.Head h1 = plans.moveHead(h0, rev1);
-
-            scopes.replaceMembers(new TestScopeRepository.Owner("ISSUE", issue.id().value()), pid, msId, rev1,
+            scopes.replaceMembers(new TestScopeRepository.Owner("ISSUE", issue.id().value()), pid, msId,
                     List.of(caseId));
-            scopes.replaceMembers(new TestScopeRepository.Owner("TASK", task.id().value()), pid, msId, rev1,
+            scopes.replaceMembers(new TestScopeRepository.Owner("TASK", task.id().value()), pid, msId,
                     List.of(caseId));
 
             // 1) Local PASS after completion
-            long seq1 = plans.nextPublishSeq(h1);
-            TestRunRepository.Run localPass = new TestRunRepository.Run(code + "-TR-0001", pid, msId, 1, rev1,
+            long seq1 = runs.nextPublishSeq(s0);
+            TestRunRepository.Run localPass = new TestRunRepository.Run(code + "-TR-0001", pid, msId, 1,
                     "rk-local-pass", Sha256.ofText("rk-lp").hex(), "local", TestRunSource.LOCAL, null, null, null, 1,
                     TestRunState.OPEN, null, 0, 0, 0, 0, 0, Seed.ALICE.value(), T0.plusSeconds(20), null, 0);
             runs.insertRun(localPass);
@@ -326,9 +251,9 @@ class DatabaseAuditRegressionTest {
             runs.applyResults(pid, msId, localPass, passRes, seq1, T0.plusSeconds(20));
 
             // 2) Subsequent CI FAIL after completion while test_ci_gate='N' (default)
-            TestPlanRepository.Head h2 = plans.head(pid, msId).orElseThrow();
-            long seq2 = plans.nextPublishSeq(h2);
-            TestRunRepository.Run ciFail = new TestRunRepository.Run(code + "-TR-0002", pid, msId, 2, rev1,
+            TestRunRepository.Summary s1 = runs.summary(pid, msId).orElseThrow();
+            long seq2 = runs.nextPublishSeq(s1);
+            TestRunRepository.Run ciFail = new TestRunRepository.Run(code + "-TR-0002", pid, msId, 2,
                     "rk-ci-fail", Sha256.ofText("rk-cf").hex(), "ci", TestRunSource.CI, "sub", "main", "cafebabe", 1,
                     TestRunState.OPEN, null, 0, 0, 0, 0, 0, "ci:bot", T0.plusSeconds(30), null, 0);
             runs.insertRun(ciFail);

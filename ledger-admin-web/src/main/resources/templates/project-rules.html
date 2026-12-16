@@ -85,7 +85,7 @@
               </div>
             </div>
             <h4 th:text="${r.title()}">Rule title</h4>
-            <p class="prewrap" th:text="${r.body()}">Rule body</p>
+            <div class="md-prose" th:utext="${markdown.render(r.body())}">Rule body</div>
             <p th:if="${r.overridesRuleId() != null}" class="hint">
               <span th:text="#{rules.field.overrides}">Overrides</span>:
               <code th:text="${r.overridesRuleId()}">OTHER-1</code>

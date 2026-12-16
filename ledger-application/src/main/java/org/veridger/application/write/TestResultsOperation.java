@@ -14,6 +14,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.stereotype.Component;
 import org.veridger.application.gate.Lookup;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
@@ -21,14 +23,15 @@ import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.tests.TestStandings;
-import org.veridger.application.workrule.WorkRuleAckGate;
 import org.veridger.application.tests.ingest.IngestLimits;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
+import org.veridger.application.workrule.WorkRuleAckGate;
 import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.database.repository.IdAllocator;
+import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
-import org.veridger.database.repository.TestPlanRepository;
+import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
@@ -39,6 +42,7 @@ import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.Scope;
+import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.domain.rule.TestIngestState;
 import org.veridger.domain.rule.TestOutcome;
@@ -53,19 +57,12 @@ import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.value.TestCaseKey;
 import org.veridger.domain.value.TestRunId;
 import org.veridger.domain.value.Tokens;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.stereotype.Component;
 
 /**
- * Records a run of test cases. With its results written inline it publishes the run at once. With {@code upload} it begins a
- * run whose results come as a file over HTTP: the run is OPEN, the file is STAGED and the answer names it. With
- * {@code ingestId} it publishes a run whose file was read into shards ({@code TestIngestService} reads it before, outside any
- * transaction, and leaves the run SEALED). The run is bound to the head revision of the plan of the milestone; every case must be
- * a member of it. Publishing takes the next publication sequence of the milestone, moves the state of each case of the run
- * (unless a later publication wrote it), counts the summary of the milestone again and writes one history row of entity
- * {@code test_run}.
- *
- * <p>Locks: the row of the project, then the grant {@code test_upload} of the project.
+ * Records a run of test cases for a milestone (inline results, staged file upload, or publishing a sealed ingest).
+ * Every reported case must be active and linked to the milestone in {@code test_case_milestone}. Publishing allocates
+ * the next monotonic {@code publish_seq} on {@code test_ms_summary}, advances {@code test_case_state}, refreshes the
+ * eager milestone summary, and records one {@code test_run} history entry.
  */
 @Component
 public class TestResultsOperation extends WriteOperation<TestResultsCommand, TestResultsResult> {
@@ -82,8 +79,9 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
     private final Rows rows;
     private final IdAllocator ids;
     private final TestMilestones milestones;
-    private final TestPlanRepository plans;
+    private final TestCaseRepository caseRepo;
     private final TestRunRepository runs;
+    private final TestMilestonePin milestonePin;
     private final TestStandings standings;
     private final HistoryWriter history;
     private final Clock clock;
@@ -94,16 +92,18 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
     private final WorkRuleAckGate workRuleAckGate;
 
     public TestResultsOperation(WriteGate gate, ReceiptService receipts, Rows rows, IdAllocator ids,
-            TestMilestones milestones, TestPlanRepository plans, TestRunRepository runs, TestStandings standings,
-            HistoryWriter history, Clock clock, TestIngestRepository ingests, ObjectProvider<TestIngestStore> store,
-            TestIngestProperties limits, TestIngestRoom room, WorkRuleAckGate workRuleAckGate) {
+            TestMilestones milestones, TestCaseRepository caseRepo, TestRunRepository runs,
+            TestMilestonePin milestonePin, TestStandings standings, HistoryWriter history, Clock clock,
+            TestIngestRepository ingests, ObjectProvider<TestIngestStore> store, TestIngestProperties limits,
+            TestIngestRoom room, WorkRuleAckGate workRuleAckGate) {
         super(gate, receipts, ReceiptOperation.TEST_RESULTS, TestResultsResult.class);
         this.gate = gate;
         this.rows = rows;
         this.ids = ids;
         this.milestones = milestones;
-        this.plans = plans;
+        this.caseRepo = caseRepo;
         this.runs = runs;
+        this.milestonePin = milestonePin;
         this.standings = standings;
         this.history = history;
         this.clock = clock;
@@ -131,12 +131,12 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
     record Upload(long size, Sha256 sha256, TestIngestFormat format) {
     }
 
-    /** One result as validated: the case named by id or by key. */
-    record Entry(String caseId, TestCaseKey key, TestOutcome outcome, boolean flaky, int attempts, Long durationMs,
+    /** One result as validated: the case named by id or by {@code test_ref}. */
+    record Entry(String caseId, TestCaseKey testRef, TestOutcome outcome, boolean flaky, int attempts, Long durationMs,
             String message) {
 
         String ref() {
-            return caseId != null ? caseId : key.value();
+            return caseId != null ? caseId : testRef.value();
         }
     }
 
@@ -198,9 +198,12 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
                 return result(ctx, project, milestone, run, true, tally, null);
             }
         }
-        TestPlanRepository.Head head = plans.head(project.value(), milestone.id()).filter(h -> h.headRevId() != null)
-                .orElseThrow(() -> ValidationException.invalid("milestone_id", ValidationReason.TEST_PLAN_MISSING));
-        List<TestRunRepository.Result> results = resolve(project.value(), head.headRevId(), entries);
+        TestRunRepository.Summary summary = runs.ensureSummary(project.value(), milestone.id());
+        milestonePin.pin(project.value(), milestone.id());
+        if (caseRepo.milestoneLinks(project.value(), milestone.id()).isEmpty()) {
+            throw ValidationException.invalid("milestone_id", ValidationReason.TEST_MILESTONE_EMPTY);
+        }
+        List<TestRunRepository.Result> results = resolve(project.value(), milestone.id(), entries);
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         long runNo = ids.nextTestRunNo(row.code());
         String runId = TestRunId.of(row.code(), runNo).value();
@@ -213,18 +216,17 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         String ciRef = ctx.ci() == null ? null : ctx.ci().ciRef();
         String ciCommit = ctx.ci() == null ? null : ctx.ci().ciCommit();
         TestRunRepository.Run open = new TestRunRepository.Run(runId, project.value(), milestone.id(), runNo,
-                head.headRevId(), runKey, params, environment, source(ctx.author()), ciSubject, ciRef, ciCommit, 1,
+                runKey, params, environment, source(ctx.author()), ciSubject, ciRef, ciCommit, 1,
                 TestRunState.OPEN, null, 0, 0, 0, 0, 0, ctx.author().value(), now, null, 0);
         runs.insertRun(open);
         runs.insertShard(runId, 1, params, results.size(), ctx.author().value(), now);
         runs.insertResults(runId, results);
-        long seq = plans.nextPublishSeq(head);
+        long seq = runs.nextPublishSeq(summary);
         runs.publish(open, seq, pass, fail, error, skip, flaky, now);
         runs.applyResults(project.value(), milestone.id(), open, results, seq, now);
         TestTally tally = standings.refreshSummary(project.value(), milestone.id());
         ChangeSet changes = ChangeSet.empty()
                 .with("milestone", null, milestone.name())
-                .with("revision", null, head.headRevId())
                 .with("run_key", null, runKey)
                 .with("environment", null, environment)
                 .with("results", null, Integer.toString(results.size()))
@@ -236,7 +238,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_RUN, runId, HistoryOp.CREATE,
                 changes).withOwner(runId).withProject(project.value()));
         TestRunRepository.Run published = new TestRunRepository.Run(runId, project.value(), milestone.id(), runNo,
-                head.headRevId(), runKey, params, environment, open.source(), ciSubject, ciRef, ciCommit, 1, TestRunState.PUBLISHED,
+                runKey, params, environment, open.source(), ciSubject, ciRef, ciCommit, 1, TestRunState.PUBLISHED,
                 seq, pass, fail, error, skip, flaky, ctx.author().value(), now, now, 1);
         return result(ctx, project, milestone, published, false, tally, historyId);
     }
@@ -250,16 +252,11 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
             TestRunRepository.Run run, boolean replayed, TestTally tally, Long historyId,
             TestResultsResult.Upload upload) {
         return new TestResultsResult(WriteStatus.COMMITTED, project.value(), milestone.id(), run.id(), run.runKey(),
-                run.planRevId(), replayed, run.pass(), run.fail(), run.error(), run.skip(), run.flaky(), tally.members(),
+                replayed, run.pass(), run.fail(), run.error(), run.skip(), run.flaky(), tally.members(),
                 tally.met() + tally.waived(), tally.unmet(), historyId, ctx.author().value(), ctx.login(),
                 run.state().name(), upload);
     }
 
-    /**
-     * Begins a run whose results come as a file: the run is OPEN and bound to the head revision, the file is STAGED and waits for
-     * its bytes. The same run key with the same file answers the staged file again, so a client that lost the answer goes on where
-     * the transfer stands; a run key whose file was refused, or whose run was given up, opens its run again with the new file.
-     */
     private TestResultsResult begin(WriteContext ctx, ProjectId project, TestResultsCommand c, Upload upload,
             String givenKey, String environment, String params) {
         ctx.pinProject(rows, project);
@@ -273,8 +270,11 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         if (ctx.ci() != null) {
             ctx.ci().requireMilestone(milestone.id());
         }
-        TestPlanRepository.Head head = plans.head(project.value(), milestone.id()).filter(h -> h.headRevId() != null)
-                .orElseThrow(() -> ValidationException.invalid("milestone_id", ValidationReason.TEST_PLAN_MISSING));
+        runs.ensureSummary(project.value(), milestone.id());
+        milestonePin.pin(project.value(), milestone.id());
+        if (caseRepo.milestoneLinks(project.value(), milestone.id()).isEmpty()) {
+            throw ValidationException.invalid("milestone_id", ValidationReason.TEST_MILESTONE_EMPTY);
+        }
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         String runKey = givenKey != null ? givenKey : UUID.randomUUID().toString();
         TestRunRepository.Run reopened = null;
@@ -299,7 +299,6 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
                         return result(ctx, project, milestone, run, true, tally, null, room.answer(file.orElseThrow()));
                     }
                     case FAILED_IMPORT, ABANDONED -> {
-                        // shards and results are written once and kept: a run that holds some spends its run key
                         if (runs.shards(run.id()) > 0) {
                             throw ValidationException.invalid("run_key", ValidationReason.TEST_RUN_KEY_REUSED, run.id());
                         }
@@ -311,14 +310,14 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         room.require(project.value(), ctx.author().value(), upload.size());
         TestRunRepository.Run open;
         if (reopened != null) {
-            if (!runs.reopen(reopened, head.headRevId(), params, environment)) {
+            if (!runs.reopen(reopened, params, environment)) {
                 throw new IllegalStateException("the run changed under its project lock: " + reopened.id());
             }
             open = runs.run(reopened.id()).orElseThrow();
         } else {
             long runNo = ids.nextTestRunNo(row.code());
             String runId = TestRunId.of(row.code(), runNo).value();
-            open = new TestRunRepository.Run(runId, project.value(), milestone.id(), runNo, head.headRevId(), runKey, params,
+            open = new TestRunRepository.Run(runId, project.value(), milestone.id(), runNo, runKey, params,
                     environment, source(ctx.author()),
                     ctx.ci() == null ? null : ctx.ci().ciSubject(),
                     ctx.ci() == null ? null : ctx.ci().ciRef(),
@@ -336,10 +335,6 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         return result(ctx, project, milestone, open, false, tally, null, room.answer(file));
     }
 
-    /**
-     * Publishes a run whose file was read: the run is SEALED with all its shards, and the head of the plan is still the revision
-     * it began on. A run that is published already answers again.
-     */
     private TestResultsResult publishIngest(WriteContext ctx, ProjectId project, TestResultsCommand c, String ingestId) {
         ctx.pinProject(rows, project);
         authorizeUpload(ctx, project);
@@ -364,20 +359,17 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         if (runs.shards(run.id()) != run.expectedShards()) {
             throw new IllegalStateException("a sealed run lacks shards: " + run.id());
         }
-        TestPlanRepository.Head head = plans.head(project.value(), milestone.id()).orElseThrow();
-        if (!Objects.equals(head.headRevId(), run.planRevId())) {
-            throw ValidationException.invalid("ingest_id", ValidationReason.TEST_RUN_STALE, head.headRevId());
-        }
+        TestRunRepository.Summary summary = runs.ensureSummary(project.value(), milestone.id());
+        milestonePin.pin(project.value(), milestone.id());
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         TestRunRepository.Tally counts = runs.tally(run.id());
-        long seq = plans.nextPublishSeq(head);
+        long seq = runs.nextPublishSeq(summary);
         runs.publish(run, seq, counts.pass(), counts.fail(), counts.error(), counts.skip(), counts.flaky(), now);
         runs.applyRun(project.value(), milestone.id(), run, seq, now);
         ingests.markParsed(file.id(), IngestLimits.PARSER_VERSION, now.plus(limits.retention()));
         TestTally tally = standings.refreshSummary(project.value(), milestone.id());
         ChangeSet changes = ChangeSet.empty()
                 .with("milestone", null, milestone.name())
-                .with("revision", null, run.planRevId())
                 .with("run_key", null, run.runKey())
                 .with("environment", null, run.environment())
                 .with("file_sha256", null, file.fileSha256())
@@ -388,10 +380,10 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
                 .with("error", null, Integer.toString(counts.error()))
                 .with("skip", null, Integer.toString(counts.skip()))
                 .with("flaky", null, Integer.toString(counts.flaky()));
-        long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_RUN, run.id(), HistoryOp.CREATE,
-                changes).withOwner(run.id()).withProject(project.value()));
+        long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_RUN, run.id(),
+                HistoryOp.CREATE, changes).withOwner(run.id()).withProject(project.value()));
         TestRunRepository.Run published = new TestRunRepository.Run(run.id(), run.projectId(), run.milestoneId(),
-                run.runNo(), run.planRevId(), run.runKey(), run.paramsSha256(), run.environment(), run.source(),
+                run.runNo(), run.runKey(), run.paramsSha256(), run.environment(), run.source(),
                 run.ciSubject(), run.ciRef(), run.ciCommit(), run.expectedShards(), TestRunState.PUBLISHED, seq,
                 counts.pass(), counts.fail(), counts.error(), counts.skip(), counts.flaky(), run.createdBy(),
                 run.createdAt(), now, run.version() + 1);
@@ -426,29 +418,49 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
                 + upload.sha256().hex() + "\nenvironment\u0000" + Objects.toString(environment, "")).hex();
     }
 
-    /** The results with their cases resolved against the members of the head revision. */
-    private List<TestRunRepository.Result> resolve(String project, String headRevId, List<Entry> entries) {
-        Map<String, String> byKey = new HashMap<>();
-        List<String> hashes = entries.stream().filter(e -> e.caseId() == null).map(e -> e.key().hash()).toList();
-        plans.casesByHash(project, hashes).values().forEach(k -> byKey.put(k.caseKey(), k.id()));
-        List<String> caseIds = new ArrayList<>(entries.size());
+    /** Resolves inline results against active cases linked to the milestone, verifying exact {@code test_ref} match. */
+    private List<TestRunRepository.Result> resolve(String project, String milestoneId, List<Entry> entries) {
+        Map<String, TestCaseRepository.Case> byRef = new HashMap<>();
+        List<String> hashes = entries.stream().filter(e -> e.caseId() == null).map(e -> e.testRef().hash()).toList();
+        caseRepo.casesByRefHash(project, hashes).values().forEach(c -> {
+            if (c.testRef() != null) {
+                byRef.put(c.testRef(), c);
+            }
+        });
+        List<String> directIds = entries.stream().map(Entry::caseId).filter(Objects::nonNull).toList();
+        Map<String, TestCaseRepository.Case> byId = directIds.isEmpty() ? Map.of() : caseRepo.cases(directIds);
+        List<String> resolvedIds = new ArrayList<>(entries.size());
         for (Entry e : entries) {
-            caseIds.add(e.caseId() != null ? e.caseId() : byKey.get(e.key().value()));
+            TestCaseRepository.Case found;
+            if (e.caseId() != null) {
+                found = byId.get(e.caseId());
+                if (found != null && !Objects.equals(found.projectId(), project)) {
+                    found = null;
+                }
+            } else {
+                found = byRef.get(e.testRef().value());
+                if (found != null && !Objects.equals(found.testRef(), e.testRef().value())) {
+                    found = null;
+                }
+            }
+            resolvedIds.add(found != null && found.state() == TestCaseState.ACTIVE ? found.id() : null);
         }
-        Map<String, TestPlanRepository.Member> members = plans.membersAmong(headRevId,
-                caseIds.stream().filter(Objects::nonNull).toList());
+        Map<String, TestCaseRepository.MilestoneLink> links = caseRepo.milestoneLinksAmong(project, milestoneId,
+                resolvedIds.stream().filter(Objects::nonNull).toList());
         List<TestRunRepository.Result> out = new ArrayList<>(entries.size());
         Set<String> seen = new HashSet<>();
         for (int i = 0; i < entries.size(); i++) {
             Entry e = entries.get(i);
-            String id = caseIds.get(i);
-            if (id == null || !members.containsKey(id)) {
-                throw ValidationException.invalid("results[" + i + "]", ValidationReason.TEST_CASE_NOT_IN_PLAN, e.ref());
+            String id = resolvedIds.get(i);
+            if (id == null || !links.containsKey(id)) {
+                throw ValidationException.invalid("results[" + i + "]", ValidationReason.TEST_CASE_NOT_IN_MILESTONE,
+                        e.ref());
             }
             if (!seen.add(id)) {
                 throw ValidationException.invalid("results", ValidationReason.LISTED_TWICE, id);
             }
-            out.add(new TestRunRepository.Result(id, 1, e.outcome(), e.flaky(), e.attempts(), e.durationMs(), e.message()));
+            out.add(new TestRunRepository.Result(id, 1, e.outcome(), e.flaky(), e.attempts(), e.durationMs(),
+                    e.message()));
         }
         out.sort(Comparator.comparing(TestRunRepository.Result::caseId));
         return out;
@@ -490,11 +502,11 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
                 throw ValidationException.invalid(path, ValidationReason.REQUIRED);
             }
             String caseId = null;
-            TestCaseKey key = null;
+            TestCaseKey ref = null;
             if (r.caseId() != null && !r.caseId().isBlank()) {
                 caseId = TestCaseId.of(r.caseId().strip()).value();
             } else {
-                key = TestCaseKey.of(r.key(), path + ".key");
+                ref = TestCaseKey.of(r.testRef(), path + ".test_ref");
             }
             TestOutcome outcome = Tokens.parse(path + ".outcome", r.outcome(), TestOutcome.values());
             boolean flaky = Boolean.TRUE.equals(r.flaky());
@@ -512,7 +524,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
                         Long.toString(Long.MAX_VALUE));
             }
             String message = TestSyncOperation.limited(path + ".message", r.message(), MAX_MESSAGE);
-            out.add(new Entry(caseId, key, outcome, flaky, attempts, duration, message));
+            out.add(new Entry(caseId, ref, outcome, flaky, attempts, duration, message));
         }
         return List.copyOf(out);
     }

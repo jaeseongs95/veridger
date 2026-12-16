@@ -25,18 +25,22 @@ public record TestSelector(TestSelectorMode mode, TestPatternKind kind, String p
         Objects.requireNonNull(pattern, "pattern");
     }
 
-    /** The facts of a case that a selector reads. */
-    public record Candidate(String key, String path, Collection<String> tags) {
+    /** The facts of a case that a selector reads ({@code key} is {@code test_ref}, nullable for manual cases). */
+    public record Candidate(String key, String path, Collection<String> tags, String kind) {
+        public Candidate(String key, String path, Collection<String> tags) {
+            this(key, path, tags, null);
+        }
     }
 
     /** Whether the selector matches {@code candidate} (its mode aside). */
     public boolean matches(Candidate candidate) {
         return switch (kind) {
-            case KEY -> Objects.equals(pattern, candidate.key());
-            case PREFIX -> candidate.key().startsWith(pattern);
-            case GLOB -> glob(pattern, candidate.key());
+            case KEY -> candidate.key() != null && Objects.equals(pattern, candidate.key());
+            case PREFIX -> candidate.key() != null && candidate.key().startsWith(pattern);
+            case GLOB -> candidate.key() != null && glob(pattern, candidate.key());
             case TAG -> candidate.tags() != null && candidate.tags().contains(pattern);
             case PATH -> candidate.path() != null && candidate.path().startsWith(pattern);
+            case KIND -> candidate.kind() != null && Objects.equals(pattern, candidate.kind());
         };
     }
 

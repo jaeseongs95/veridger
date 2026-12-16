@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.ProjectPinner;
@@ -24,6 +25,7 @@ import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.TestRunRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
@@ -189,15 +191,24 @@ public class MilestoneService {
     private final SaveService saves;
     private final OwnerAuditWriter audit;
     private final ConsoleMilestoneHistory linkHistory;
+    private final TestRunRepository testRuns;
 
     public MilestoneService(ProjectPinner projectPinner, MilestoneRepository milestones,
             EntityLookupRepository lookup, SaveService saves, OwnerAuditWriter audit, ConsoleMilestoneHistory linkHistory) {
+        this(projectPinner, milestones, lookup, saves, audit, linkHistory, null);
+    }
+
+    @Autowired
+    public MilestoneService(ProjectPinner projectPinner, MilestoneRepository milestones,
+            EntityLookupRepository lookup, SaveService saves, OwnerAuditWriter audit, ConsoleMilestoneHistory linkHistory,
+            TestRunRepository testRuns) {
         this.projectPinner = projectPinner;
         this.milestones = milestones;
         this.lookup = lookup;
         this.saves = saves;
         this.audit = audit;
         this.linkHistory = linkHistory;
+        this.testRuns = testRuns;
     }
 
     @Transactional(readOnly = true)
@@ -321,6 +332,9 @@ public class MilestoneService {
         requireAvailableName(project, name);
         String id = UUID.randomUUID().toString();
         long sortOrder = milestones.insert(project.value(), id, name, description);
+        if (testRuns != null) {
+            testRuns.ensureSummary(project.value(), id);
+        }
         linkHistory.recordMilestone(project.value(), id, HistoryOp.CREATE, ChangeSet.empty().with("name", null, name)
                 .withIfChanged("description", null, description).with("sort_order", null, Long.toString(sortOrder)));
     }
@@ -433,6 +447,9 @@ public class MilestoneService {
             requireAvailableName(project, name);
             String id = UUID.randomUUID().toString();
             long sortOrder = milestones.insert(project.value(), id, name, description);
+        if (testRuns != null) {
+            testRuns.ensureSummary(project.value(), id);
+        }
             current = new MilestoneRepository.Stored(id, name, description, MilestoneStatus.ACTIVE, sortOrder);
             changes = changes.with("name", null, name).withIfChanged("description", null, description)
                     .with("sort_order", null, Long.toString(sortOrder));

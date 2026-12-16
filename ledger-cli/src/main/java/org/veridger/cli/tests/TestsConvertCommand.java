@@ -37,7 +37,9 @@ import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.TemporaryFile;
 import org.veridger.cli.UsageException;
+import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.rule.TestOutcome;
+import org.veridger.domain.value.TestCaseText;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -55,6 +57,7 @@ public class TestsConvertCommand implements Command {
     static final String OUT = "out";
     static final String MANIFEST = "manifest";
     static final String FRAMEWORK = "framework";
+    static final String DEFAULT_KIND = "default-kind";
 
     static final String TOOL = "ledger-cli tests-convert";
     private static final int PREVIEW_KEYS = 5;
@@ -77,7 +80,7 @@ public class TestsConvertCommand implements Command {
 
     @Override
     public Set<String> options() {
-        return Set.of(OUT, MANIFEST, FRAMEWORK);
+        return Set.of(OUT, MANIFEST, FRAMEWORK, DEFAULT_KIND);
     }
 
     @Override
@@ -90,6 +93,15 @@ public class TestsConvertCommand implements Command {
         if (framework != null && !FRAMEWORK_NAME.matcher(framework).matches()) {
             throw new UsageException(ErrorCode.TESTS_FRAMEWORK_INVALID, framework);
         }
+        String defaultKindRaw = CliOptions.valueOrNull(arguments, DEFAULT_KIND);
+        String defaultKind = "UNIT";
+        if (defaultKindRaw != null) {
+            try {
+                defaultKind = TestCaseText.requiredKindCode(defaultKindRaw, DEFAULT_KIND);
+            } catch (ValidationException invalid) {
+                throw new UsageException(ErrorCode.INVALID_OPTION_VALUE, invalid);
+            }
+        }
         String outOption = CliOptions.valueOrNull(arguments, OUT);
         Path target = outOption == null ? null : target(outOption);
         List<Path> files = TestFileSet.expand(operands);
@@ -99,7 +111,7 @@ public class TestsConvertCommand implements Command {
             read(file, merger, messages);
         }
         List<ResultLine> results = merger.results();
-        List<? extends TestRecord> lines = manifest ? merger.cases(framework) : results;
+        List<? extends TestRecord> lines = manifest ? merger.cases(framework, defaultKind) : results;
         if (target != null) {
             write(target, lines);
         }
@@ -168,7 +180,8 @@ public class TestsConvertCommand implements Command {
             outcomes.merge(result.outcome(), 1, Integer::sum);
             flaky += result.flaky() ? 1 : 0;
         }
-        List<String> preview = results.stream().limit(PREVIEW_KEYS).map(r -> r.key().value()).toList();
+        List<String> preview = results.stream().limit(PREVIEW_KEYS)
+                .map(r -> r.testRef() != null ? r.testRef().value() : r.caseId()).toList();
         return new Summary(files, results.size(), outcomes.getOrDefault(TestOutcome.PASS, 0),
                 outcomes.getOrDefault(TestOutcome.FAIL, 0), outcomes.getOrDefault(TestOutcome.ERROR, 0),
                 outcomes.getOrDefault(TestOutcome.SKIP, 0), flaky, preview, target == null ? null : target.toString());

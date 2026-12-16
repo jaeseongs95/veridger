@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.admin.console;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/**
+ * Security and rendering contract tests for {@link SafeMarkdown} plus static template audit ensuring every
+ * {@code th:utext} usage across all admin templates routes exclusively through {@code markdown.render(...)}.
+ */
+class MarkdownSecurityTest {
+
+    private static final Path TEMPLATES_DIR = Path.of("src", "main", "resources", "templates");
+    private static final Pattern TH_UTEXT = Pattern.compile("th:utext=\"([^\"]+)\"");
+    private static final Pattern SAFE_MARKDOWN_EXPR = Pattern.compile(
+            "^\\$\\{markdown\\.render\\([A-Za-z0-9_.()]+\\)\\}$");
+    private static final Pattern LIVE_UNSAFE_ATTR = Pattern.compile(
+            "<[^>]*(?:onerror|onload|style)\\s*=", Pattern.CASE_INSENSITIVE);
+
+    private final SafeMarkdown markdown = new SafeMarkdown();
+
+    @Test
+    @DisplayName("Null and blank text render to empty string")
+    void nullAndBlankRenderEmpty() {
+        assertThat(markdown.render(null)).isEmpty();
+        assertThat(markdown.render("")).isEmpty();
+        assertThat(markdown.render("   \n\t  ")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Single newline becomes <br /> (softbreak) and blank lines separate paragraphs")
+    void lineBreaksAndParagraphs() {
+        String html = markdown.render("First line\nSecond line\n\nSecond paragraph");
+        assertThat(html).contains("<p>First line<br />");
+        assertThat(html).contains("Second line</p>");
+        assertThat(html).contains("<p>Second paragraph</p>");
+    }
+
+    @Test
+    @DisplayName("Headings shift down by 2 levels (# -> h3, ## -> h4, ### -> h5, ####..###### -> h6)")
+    void headingsAreShiftedIntoCardHierarchy() {
+        String html = markdown.render("# H1\n\n## H2\n\n### H3\n\n#### H4\n\n##### H5\n\n###### H6");
+        assertThat(html).contains("<h3>H1</h3>", "<h4>H2</h4>", "<h5>H3</h5>", "<h6>H4</h6>",
+                "<h6>H5</h6>", "<h6>H6</h6>");
+        assertThat(html).doesNotContain("<h1", "<h2");
+    }
+
+    @Test
+    @DisplayName("GFM tables wrap in .md-table-wrap and convert alignment style to CSS classes without inline style")
+    void gfmTablesUseClassesWithoutInlineStyles() {
+        String md = """
+                | Left | Center | Right |
+                | :--- | :---: | ---: |
+                | a | b | c |
+                """;
+        String html = markdown.render(md);
+        assertThat(html).contains("<div class=\"md-table-wrap\"><table>", "</table></div>");
+        assertThat(html).contains("class=\"md-align-left\"", "class=\"md-align-center\"", "class=\"md-align-right\"");
+        assertThat(html).doesNotContain("style=");
+    }
+
+    @Test
+    @DisplayName("GFM strikethrough, task lists, lists, blockquote, and fenced code blocks render cleanly")
+    void gfmExtensionsRenderCleanly() {
+        String md = """
+                ~~old~~ **bold** *italic* `code`
+
+                - [x] Done item
+                - [ ] Todo item
+
+                > Quoted note
+
+                ```java
+                int x = 1 < 2 ? 1 : 0;
+                ```
+                """;
+        String html = markdown.render(md);
+        assertThat(html).contains("<del>old</del>", "<strong>bold</strong>", "<em>italic</em>", "<code>code</code>");
+        assertThat(html).contains("type=\"checkbox\"", "disabled=\"\"");
+        assertThat(html).contains("<blockquote>");
+        assertThat(html).contains("<pre><code", "1 &lt; 2");
+        assertThat(html).doesNotContain("style=");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "<script>alert(1)</script>",
+        "<img src=x onerror=alert(1)>",
+        "<svg onload=alert(1)></svg>",
+        "<iframe src=\"https://evil.example\"></iframe>",
+        "<a href=\"javascript:alert(1)\">click</a>",
+        "<div style=\"position:fixed;inset:0\">overlay</div>"
+    })
+    @DisplayName("Raw HTML tags and XSS payloads are escaped and never emitted as live markup")
+    void rawHtmlIsEscaped(String payload) {
+        String html = markdown.render(payload);
+        assertThat(html).doesNotContain("<script", "<img", "<svg", "<iframe", "<div", "<a ");
+        assertThat(LIVE_UNSAFE_ATTR.matcher(html).find()).isFalse();
+        assertThat(html).contains("&lt;");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "[bad](javascript:alert(1))",
+        "[bad](JAVASCRIPT:alert(1))",
+        "[bad](java\tscript:alert(1))",
+        "[bad](data:text/html,<script>alert(1)</script>)",
+        "[bad](vbscript:msgbox(1))",
+        "[bad](//evil.example/phish)",
+        "[bad](/\\evil.example/phish)",
+        "[bad](ftp://files.example/a)"
+    })
+    @DisplayName("Unsafe link protocols and protocol-relative URLs are stripped to plain text without <a>")
+    void unsafeLinkProtocolsAreStripped(String md) {
+        String html = markdown.render(md);
+        assertThat(html).contains("bad");
+        assertThat(html).doesNotContain("<a ", "href=", "javascript:", "data:", "vbscript:", "ftp:");
+    }
+
+    @Test
+    @DisplayName("Allowed http/https links receive rel=\"noopener noreferrer\" and preserve optional title; bare or control-char URLs are rejected")
+    void safeLinksRenderWithNoopener() {
+        String html = markdown.render("[docs](https://example.org/docs \"API Docs\") and [issue](/issues/P-I-0001) and [http](http://example.org)");
+        assertThat(html).contains("<a href=\"https://example.org/docs\" title=\"API Docs\" rel=\"noopener noreferrer\">docs</a>");
+        assertThat(html).contains("<a href=\"/issues/P-I-0001\">issue</a>");
+        assertThat(html).contains("<a href=\"http://example.org\" rel=\"noopener noreferrer\">http</a>");
+        assertThat(html).doesNotContain("target=");
+
+        assertThat(SafeMarkdown.isAllowedHref(null)).isFalse();
+        assertThat(SafeMarkdown.isAllowedHref("   ")).isFalse();
+        assertThat(SafeMarkdown.isAllowedHref("http://")).isFalse();
+        assertThat(SafeMarkdown.isAllowedHref("https://")).isFalse();
+        assertThat(SafeMarkdown.isAllowedHref("/path\u0007bell")).isFalse();
+        assertThat(SafeMarkdown.isAllowedHref("/path\u007fdel")).isFalse();
+        assertThat(SafeMarkdown.isAllowedHref("/path\\back")).isFalse();
+        assertThat(SafeMarkdown.isAllowedHref("relative/no-slash")).isFalse();
+    }
+
+    @Test
+    @DisplayName("Markdown image syntax never emits <img> tags and falls back to escaped alt or title text")
+    void markdownImagesDoNotEmitImgTags() {
+        String html = markdown.render("![Tracker pixel <script>](https://tracker.example/p.png)");
+        assertThat(html).doesNotContain("<img", "tracker.example", "<script>");
+        assertThat(html).contains("Tracker pixel");
+
+        String nested = markdown.render("![Status `ok` **bold**](https://tracker.example/s.png)");
+        assertThat(nested).doesNotContain("<img", "tracker.example").contains("Status ok bold");
+
+        String titleOnly = markdown.render("![](https://tracker.example/t.png \"Fallback Title\")");
+        assertThat(titleOnly).doesNotContain("<img", "tracker.example").contains("Fallback Title");
+
+        String empty = markdown.render("![](https://tracker.example/e.png)");
+        assertThat(empty).doesNotContain("<img", "tracker.example");
+    }
+
+    @Test
+    @DisplayName("Every th:utext across all admin templates routes exclusively through markdown.render(...)")
+    void everyTemplateUtextUsesSafeMarkdown() throws IOException {
+        List<String> violations = new ArrayList<>();
+        int checked = 0;
+        try (Stream<Path> files = Files.list(TEMPLATES_DIR)) {
+            for (Path file : files.filter(p -> p.toString().endsWith(".html")).sorted().toList()) {
+                String content = Files.readString(file, StandardCharsets.UTF_8);
+                Matcher matcher = TH_UTEXT.matcher(content);
+                while (matcher.find()) {
+                    checked++;
+                    String expr = matcher.group(1).strip();
+                    if (!SAFE_MARKDOWN_EXPR.matcher(expr).matches()) {
+                        violations.add(file.getFileName() + ": th:utext=\"" + expr + "\"");
+                    }
+                }
+            }
+        }
+        assertThat(checked).as("th:utext usages audited across admin templates").isPositive();
+        assertThat(violations).as("th:utext expressions bypassing markdown.render(...)").isEmpty();
+    }
+}

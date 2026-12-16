@@ -64,7 +64,8 @@ class EnumsAndCodesTest {
         assertThat(Tokens.allowed(DeliverableTarget.values())).containsExactly("issue", "spec", "task");
         assertThat(Tokens.allowed(CodeState.values())).containsExactly("ACTIVE", "INACTIVE");
         assertThat(Tokens.allowed(CodeGroup.values())).containsExactly("ISSUE_CATEGORY", "ISSUE_SEVERITY",
-                "DELIVERABLE_KIND", "RELATION_KIND", "PROJECT_KIND", "WORK_RULE_KIND", "RULES_ENFORCEMENT");
+                "DELIVERABLE_KIND", "RELATION_KIND", "PROJECT_KIND", "WORK_RULE_KIND", "RULES_ENFORCEMENT",
+                "TEST_CASE_KIND");
         assertThat(Tokens.parse("scope", "verify", Scope.values())).isEqualTo(Scope.VERIFY);
         assertThat(Tokens.parse("check_result", "passed", CheckResult.values())).isEqualTo(CheckResult.PASSED);
     }

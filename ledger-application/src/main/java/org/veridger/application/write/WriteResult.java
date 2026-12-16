@@ -66,30 +66,44 @@ public sealed interface WriteResult {
     }
 
     /**
-     * A sync of the plan of test cases of a milestone: the revision it made (or the one that the same manifest made before),
-     * whether it is published or held for a reviewer and why, its counts, and the head of the plan after it. When the manifest
-     * comes as a file, that file: a call that stages it answers no revision (its revision, state and counts are empty) and the
-     * file STAGED; the call that reads it answers the revision and the file PARSED.
+     * A single test case created or updated via {@code ledger_test_case_save} or {@code ledger_batch(op="test_case_save")}.
      */
-    record TestSyncResult(WriteStatus status, String projectId, String milestoneId, String revisionId, String state,
-            String heldReason, boolean unchanged, int members, int added, int removed, int renamed, int disabled,
-            int newCases, String headRevisionId, Long historyId, String author, String login,
-            TestResultsResult.Upload upload) implements WriteResult {
+    record TestCaseSaveResult(WriteStatus status, String projectId, String id, String kind, String title, String state,
+            long version, List<String> milestoneIds, long historyId, String author, String login)
+            implements WriteResult {
 
-        /** The same sync with the file of its manifest. */
-        public TestSyncResult withUpload(TestResultsResult.Upload file) {
-            return new TestSyncResult(status, projectId, milestoneId, revisionId, state, heldReason, unchanged, members, added,
-                    removed, renamed, disabled, newCases, headRevisionId, historyId, author, login, file);
+        public TestCaseSaveResult {
+            milestoneIds = milestoneIds == null ? List.of() : List.copyOf(milestoneIds);
         }
     }
 
     /**
-     * A run of test cases: its counts and where the milestone stands after it, its state, and for a run whose results come as a
-     * file, that file.
+     * A sync of automated test cases into a project's catalog (and optionally linked to one or more active milestones).
+     * When the manifest comes as a file, staging answers zero counts and the file STAGED; reading it answers the sync
+     * counts and the file PARSED.
+     */
+    record TestSyncResult(WriteStatus status, String projectId, List<String> milestoneIds, int totalCases, int newCases,
+            int updatedCases, int linked, int unlinked, int renamed, int disabled, Long historyId, String author,
+            String login, TestResultsResult.Upload upload) implements WriteResult {
+
+        public TestSyncResult {
+            milestoneIds = milestoneIds == null ? List.of() : List.copyOf(milestoneIds);
+        }
+
+        /** The same sync with the file of its manifest. */
+        public TestSyncResult withUpload(TestResultsResult.Upload file) {
+            return new TestSyncResult(status, projectId, milestoneIds, totalCases, newCases, updatedCases, linked,
+                    unlinked, renamed, disabled, historyId, author, login, file);
+        }
+    }
+
+    /**
+     * A run of test cases: its counts and where the milestone stands after it, its state, and for a run whose results
+     * come as a file, that file.
      */
     record TestResultsResult(WriteStatus status, String projectId, String milestoneId, String runId, String runKey,
-            String revisionId, boolean replayed, int pass, int fail, int error, int skip, int flaky, int members, int met,
-            int unmet, Long historyId, String author, String login, String state, Upload upload) implements WriteResult {
+            boolean replayed, int pass, int fail, int error, int skip, int flaky, int members, int met, int unmet,
+            Long historyId, String author, String login, String state, Upload upload) implements WriteResult {
 
         /**
          * A test file that comes over HTTP, the results of a run or a manifest: its id, size and SHA-256, how many of its bytes are in, and whether it

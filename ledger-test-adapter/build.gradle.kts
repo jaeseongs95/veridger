@@ -1,4 +1,4 @@
-// File-only JUnit 5 / JUnit Platform test client adapter: writes Veridger test manifest v1 (NDJSON) and result files
+// File-only JUnit 5 / JUnit Platform test client adapter: writes Veridger test manifest v2 (NDJSON) and result files
 // with zero network calls and zero runtime dependencies outside the user's test classpath.
 // Production classes are compiled to Java 17 bytecode using Java 11 source syntax so projects on Java 17+ can load
 // the jar directly and Java 11 builds can compile the same sources against JUnit Platform 1.x.

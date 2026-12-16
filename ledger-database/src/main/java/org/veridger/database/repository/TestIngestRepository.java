@@ -57,8 +57,8 @@ public class TestIngestRepository {
     public void insert(Ingest i) {
         jdbc.sql("INSERT INTO test_ingest (" + COLUMNS + ") VALUES (:id, :project, :milestone, :run, :sha, :size, :format, "
                 + ":parser, :state, :line, :text, :by, :at, :purge)")
-                .param("id", i.id()).param("project", i.projectId()).param("milestone", i.milestoneId())
-                .param("run", i.runId()).param("sha", i.fileSha256()).param("size", i.byteSize())
+                .param("id", i.id()).param("project", i.projectId()).param("milestone", i.milestoneId(), Types.VARCHAR)
+                .param("run", i.runId(), Types.VARCHAR).param("sha", i.fileSha256()).param("size", i.byteSize())
                 .param("format", i.format().name()).param("parser", i.parserVersion()).param("state", i.state().name())
                 .param("line", i.errorLine(), Types.BIGINT).param("text", i.errorText(), Types.VARCHAR)
                 .param("by", i.createdBy()).param("at", UtcTime.toDb(i.createdAt()))
@@ -89,10 +89,18 @@ public class TestIngestRepository {
     }
 
     /**
-     * The latest staged file of a manifest of the author for the milestone with that SHA-256 and size: a manifest staged again
-     * answers it.
+     * The latest staged file of a manifest of the author for the project (and optional milestone) with that SHA-256 and
+     * size: a manifest staged again answers it.
      */
     public Optional<Ingest> stagedManifest(String project, String milestone, String author, String sha256, long size) {
+        if (milestone == null) {
+            return jdbc.sql(sqlBuilder.applyLimit("SELECT " + COLUMNS + " FROM test_ingest WHERE project_id = :project "
+                    + "AND milestone_id IS NULL AND created_by = :by AND file_sha256 = :sha AND byte_size = :size "
+                    + "AND file_format = 'MANIFEST_NDJSON' AND run_id IS NULL AND state = 'STAGED' "
+                    + "ORDER BY created_at DESC, id DESC", ":row_count")).param("project", project)
+                    .param("by", author).param("sha", sha256).param("size", size).param("row_count", 1)
+                    .query(TestIngestRepository::row).optional();
+        }
         return jdbc.sql(sqlBuilder.applyLimit("SELECT " + COLUMNS + " FROM test_ingest WHERE project_id = :project "
                 + "AND milestone_id = :milestone AND created_by = :by AND file_sha256 = :sha AND byte_size = :size "
                 + "AND file_format = 'MANIFEST_NDJSON' AND run_id IS NULL AND state = 'STAGED' "

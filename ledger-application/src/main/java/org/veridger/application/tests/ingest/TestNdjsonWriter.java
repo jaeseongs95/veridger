@@ -13,8 +13,8 @@ import tools.jackson.core.ObjectWriteContext;
 import tools.jackson.core.json.JsonFactory;
 
 /**
- * Writes the Veridger test manifest v1: one JSON object a line, each with {@code format_version} 1 and its {@code kind}, the
- * fields in a fixed order and an empty field left out, so that the same records always make the same bytes.
+ * Writes the Veridger test manifest v2: one JSON object a line, each with {@code format_version} 2 and its
+ * {@code kind}, fields in a fixed deterministic order with empty optional fields omitted.
  */
 public final class TestNdjsonWriter {
 
@@ -39,9 +39,15 @@ public final class TestNdjsonWriter {
                 }
                 case CaseLine c -> {
                     json.writeStringProperty(TestNdjsonReader.KIND, TestNdjsonReader.CASE);
-                    json.writeStringProperty(TestNdjsonReader.KEY, c.key().value());
+                    json.writeStringProperty(TestNdjsonReader.CASE_KIND, c.caseKind());
+                    json.writeStringProperty(TestNdjsonReader.TEST_REF, c.testRef().value());
+                    json.writeStringProperty(TestNdjsonReader.TITLE, c.title());
+                    json.writeStringProperty(TestNdjsonReader.PURPOSE, c.purpose());
+                    text(json, TestNdjsonReader.PRECONDITIONS, c.preconditions());
+                    text(json, TestNdjsonReader.STEPS, c.steps());
+                    text(json, TestNdjsonReader.EXPECTED_RESULT, c.expectedResult());
+                    text(json, TestNdjsonReader.PRIORITY, c.priority() == null ? null : c.priority().token());
                     text(json, TestNdjsonReader.FRAMEWORK, c.framework());
-                    text(json, TestNdjsonReader.NAME, c.name());
                     text(json, TestNdjsonReader.PATH, c.path());
                     if (!c.tags().isEmpty()) {
                         json.writeArrayPropertyStart(TestNdjsonReader.TAGS);
@@ -56,7 +62,11 @@ public final class TestNdjsonWriter {
                 }
                 case ResultLine r -> {
                     json.writeStringProperty(TestNdjsonReader.KIND, TestNdjsonReader.RESULT);
-                    json.writeStringProperty(TestNdjsonReader.KEY, r.key().value());
+                    if (r.caseId() != null) {
+                        json.writeStringProperty(TestNdjsonReader.CASE_ID, r.caseId());
+                    } else {
+                        json.writeStringProperty(TestNdjsonReader.TEST_REF, r.testRef().value());
+                    }
                     json.writeStringProperty(TestNdjsonReader.OUTCOME, r.outcome().name());
                     if (r.flaky()) {
                         json.writeBooleanProperty(TestNdjsonReader.FLAKY, true);

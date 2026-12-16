@@ -62,21 +62,28 @@ final class JavaSourceTestScanner {
             return List.of();
         }
         String content = SourceScanLex.stripBom(source);
-        List<Tok> tokens = tokenize(content);
+        Map<Integer, String> docsBeforeToken = new LinkedHashMap<>();
+        List<Tok> tokens = tokenize(content, docsBeforeToken);
         List<ScannedTestCase> cases = new ArrayList<>();
         String packageName = "";
         boolean testNgImported = false;
         Deque<TypeFrame> typeStack = new ArrayDeque<>();
         List<AnnotationInfo> pendingAnnotations = new ArrayList<>();
+        String pendingDoc = null;
         int braceDepth = 0;
 
         int i = 0;
         while (i < tokens.size()) {
+            String docHere = docsBeforeToken.get(i);
+            if (docHere != null) {
+                pendingDoc = docHere;
+            }
             Tok tok = tokens.get(i);
 
             if (tok.isPunct("{")) {
                 braceDepth++;
                 pendingAnnotations.clear();
+                pendingDoc = null;
                 i++;
                 continue;
             }
@@ -86,11 +93,13 @@ final class JavaSourceTestScanner {
                     typeStack.pop();
                 }
                 pendingAnnotations.clear();
+                pendingDoc = null;
                 i++;
                 continue;
             }
             if (tok.isPunct(";")) {
                 pendingAnnotations.clear();
+                pendingDoc = null;
                 i++;
                 continue;
             }
@@ -104,6 +113,7 @@ final class JavaSourceTestScanner {
                 }
                 packageName = pkg.toString().strip();
                 pendingAnnotations.clear();
+                pendingDoc = null;
                 i = Math.min(tokens.size(), j + 1);
                 continue;
             }
@@ -119,6 +129,7 @@ final class JavaSourceTestScanner {
                     testNgImported = true;
                 }
                 pendingAnnotations.clear();
+                pendingDoc = null;
                 i = Math.min(tokens.size(), j + 1);
                 continue;
             }
@@ -127,6 +138,7 @@ final class JavaSourceTestScanner {
                 // Skip "@interface" annotation type declarations cleanly
                 if (i + 1 < tokens.size() && tokens.get(i + 1).isIdent("interface")) {
                     pendingAnnotations.clear();
+                    pendingDoc = null;
                     i += 2;
                     continue;
                 }
@@ -158,6 +170,7 @@ final class JavaSourceTestScanner {
                     typeStack.push(new TypeFrame(
                             binaryName, braceDepth + 1, parentDisabled || hasDisabled(pendingAnnotations), tags));
                     pendingAnnotations.clear();
+                    pendingDoc = null;
                     braceDepth++;
                     i = openBrace + 1;
                     continue;
@@ -178,9 +191,10 @@ final class JavaSourceTestScanner {
                         TypeFrame enclosing = typeStack.peek();
                         String framework = testNgImported ? "testng" : "junit";
                         ScannedTestCase found = buildCase(enclosing, methodName, paramList, pendingAnnotations,
-                                framework, relativePath);
+                                pendingDoc, framework, relativePath);
                         cases.add(found);
                         pendingAnnotations.clear();
+                        pendingDoc = null;
                         if (tokens.get(afterParams).isPunct("{")) {
                             int bodyEnd = findMatching(tokens, afterParams, "{", "}");
                             i = bodyEnd > afterParams ? bodyEnd + 1 : afterParams + 1;
@@ -198,9 +212,15 @@ final class JavaSourceTestScanner {
     }
 
     private static ScannedTestCase buildCase(TypeFrame enclosing, String methodName, String paramList,
-            List<AnnotationInfo> annotations, String framework, String relativePath) {
-        String customKey = null;
-        String customName = null;
+            List<AnnotationInfo> annotations, String javadoc, String framework, String relativePath) {
+        String customKind = null;
+        String customTestRef = null;
+        String customTitle = null;
+        String customPurpose = null;
+        String preconditions = null;
+        String steps = null;
+        String expectedResult = null;
+        String priority = null;
         String displayName = null;
         boolean disabled = enclosing.disabled || hasDisabled(annotations);
         List<String> tags = new ArrayList<>(enclosing.tags);
@@ -208,19 +228,29 @@ final class JavaSourceTestScanner {
 
         for (AnnotationInfo ann : annotations) {
             if ("VeridgerCase".equals(ann.simpleName)) {
-                customKey = firstString(ann, "key", customKey);
-                customName = firstString(ann, "name", customName);
+                customKind = firstString(ann, "kind", customKind);
+                customTestRef = firstString(ann, "testRef", customTestRef);
+                customTitle = firstString(ann, "title", customTitle);
+                customPurpose = firstString(ann, "purpose", customPurpose);
+                preconditions = firstString(ann, "preconditions", preconditions);
+                steps = firstString(ann, "steps", steps);
+                expectedResult = firstString(ann, "expectedResult", expectedResult);
+                priority = firstString(ann, "priority", priority);
             } else if ("DisplayName".equals(ann.simpleName)) {
                 displayName = firstString(ann, "value", displayName);
             } else if ("Test".equals(ann.simpleName) && Boolean.FALSE.equals(ann.boolValues.get("enabled"))) {
                 disabled = true;
             }
         }
-        String defaultKey = enclosing.binaryName + "." + methodName + "(" + paramList + ")";
-        String key = customKey != null && !customKey.isBlank() ? customKey : defaultKey;
-        String name = customName != null && !customName.isBlank() ? customName
+        String defaultRef = enclosing.binaryName + "." + methodName + "(" + paramList + ")";
+        String testRef = customTestRef != null && !customTestRef.isBlank() ? customTestRef : defaultRef;
+        String title = customTitle != null && !customTitle.isBlank() ? customTitle
                 : (displayName != null && !displayName.isBlank() ? displayName : methodName + "(" + paramList + ")");
-        return new ScannedTestCase(SourceScanLanguage.JAVA, key, framework, name, relativePath, tags, disabled);
+        String purpose = customPurpose != null && !customPurpose.isBlank() ? customPurpose
+                : (javadoc != null && !javadoc.isBlank() ? javadoc
+                        : (displayName != null && !displayName.isBlank() ? displayName : title));
+        return new ScannedTestCase(SourceScanLanguage.JAVA, customKind, testRef, framework, title, purpose,
+                preconditions, steps, expectedResult, priority, relativePath, tags, disabled);
     }
 
     private static String firstString(AnnotationInfo ann, String attr, String fallback) {
@@ -556,7 +586,7 @@ final class JavaSourceTestScanner {
         return -1;
     }
 
-    private static List<Tok> tokenize(String source) {
+    private static List<Tok> tokenize(String source, Map<Integer, String> docsBeforeToken) {
         List<Tok> out = new ArrayList<>();
         int len = source.length();
         int i = 0;
@@ -571,7 +601,14 @@ final class JavaSourceTestScanner {
                 continue;
             }
             if (source.startsWith("/*", i)) {
-                i = SourceScanLex.skipBlockComment(source, i + 2);
+                int end = SourceScanLex.skipBlockComment(source, i + 2);
+                if (source.startsWith("/**", i) && !source.startsWith("/**/", i) && end >= i + 5) {
+                    String cleaned = SourceScanLex.cleanDocComment(source.substring(i + 3, end - 2));
+                    if (cleaned != null) {
+                        docsBeforeToken.put(out.size(), cleaned);
+                    }
+                }
+                i = end;
                 continue;
             }
             if (source.startsWith("\"\"\"", i)) {

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
+import org.springframework.stereotype.Component;
 import org.veridger.application.gate.Lookup;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
@@ -17,7 +18,9 @@ import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.WriteResult.TransitionResult;
-import org.veridger.database.repository.TestPlanRepository;
+import org.veridger.database.repository.TestCaseRepository;
+import org.veridger.database.repository.TestMilestonePin;
+import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
@@ -29,29 +32,20 @@ import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.Scope;
-import org.veridger.domain.rule.TestPlanState;
+import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.Evidence;
 import org.veridger.domain.value.ProjectId;
-import org.veridger.domain.value.TestPlanRevId;
-import org.springframework.stereotype.Component;
 
 /**
- * The decisions of a reviewer on test cases, through {@code ledger_review}: a held revision of a plan is published (it becomes
- * the head, the scopes are counted again and the waivers of the cases that left it end) or abandoned, and a requested waiver
- * of a case is approved (the case counts as met while it stays in the plan) or rejected. The session that made the revision
- * or asked for the waiver cannot decide it. A held revision is published only while the head it was made from is still the
- * head; {@code expected_version} is the version of the head of the plan for a revision and of the waiver for a waiver.
- *
- * <p>Locks: the row of the project, then the grant {@code test_review} of the project. One history row records the decision:
- * entity {@code test_plan} on the revision, or {@code test_case} on the case of the waiver.
+ * Reviewer decisions on requested test case waivers via {@code ledger_review(entity="test_waiver")}. Approving a waiver
+ * re-verifies that the target case is still {@code ACTIVE} and enabled in {@code test_case_milestone} for that
+ * milestone; a session cannot approve its own waiver request.
  */
 @Component
 public class TestReviewOperation extends WriteOperation<TransitionCommand, TransitionResult> {
 
-    /** The entity of a held revision of a plan as {@code ledger_review} names it. */
-    public static final String PLAN = "test_plan";
     /** The entity of a waiver of a case as {@code ledger_review} names it. */
     public static final String WAIVER = "test_waiver";
     /** The most characters of the reason of a decision. */
@@ -60,39 +54,40 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
     private final WriteGate gate;
     private final Rows rows;
     private final TestMilestones milestones;
-    private final TestPlanRepository plans;
+    private final TestCaseRepository caseRepo;
     private final TestWaiverRepository waivers;
-    private final TestScopes scopes;
+    private final TestRunRepository runs;
+    private final TestMilestonePin milestonePin;
     private final TestStandings standings;
     private final HistoryWriter history;
     private final Clock clock;
 
     public TestReviewOperation(WriteGate gate, ReceiptService receipts, Rows rows, TestMilestones milestones,
-            TestPlanRepository plans, TestWaiverRepository waivers, TestScopes scopes, TestStandings standings,
-            HistoryWriter history, Clock clock) {
+            TestCaseRepository caseRepo, TestWaiverRepository waivers, TestRunRepository runs,
+            TestMilestonePin milestonePin, TestStandings standings, HistoryWriter history, Clock clock) {
         super(gate, receipts, ReceiptOperation.TRANSITION, TransitionResult.class);
         this.gate = gate;
         this.rows = rows;
         this.milestones = milestones;
-        this.plans = plans;
+        this.caseRepo = caseRepo;
         this.waivers = waivers;
-        this.scopes = scopes;
+        this.runs = runs;
+        this.milestonePin = milestonePin;
         this.standings = standings;
         this.history = history;
         this.clock = clock;
     }
 
-    /** Whether {@code entity} names a decision of this operation rather than of a record of the ledger. */
+    /** Whether {@code entity} names a test waiver decision handled by this operation. */
     public static boolean handles(String entity) {
         if (entity == null) {
             return false;
         }
-        String token = entity.strip().toLowerCase(Locale.ROOT);
-        return PLAN.equals(token) || WAIVER.equals(token);
+        return WAIVER.equals(entity.strip().toLowerCase(Locale.ROOT));
     }
 
     /** The decision as read. */
-    record Decision(boolean plan, String id, String to, long expectedVersion, String reason, String evidenceUri) {
+    record Decision(String id, String to, long expectedVersion, String reason, String evidenceUri) {
     }
 
     @Override
@@ -104,75 +99,14 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
     @Override
     protected Prepared<TransitionResult> prepare(TransitionCommand c) {
         Decision d = decision(c);
-        CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty().text("entity", d.plan() ? PLAN : WAIVER)
+        CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty().text("entity", WAIVER)
                 .text("id", d.id()).text("expected_version", Long.toString(d.expectedVersion())).text("to", d.to())
                 .text("reason", d.reason());
-        return new Prepared<>(payload, ctx -> d.plan() ? plan(ctx, d) : waiver(ctx, d));
+        return new Prepared<>(payload, ctx -> waiver(ctx, d));
     }
 
     private ProjectId project(Decision d) {
-        String project = d.plan()
-                ? plans.revision(d.id()).orElseThrow(() -> Rows.notFound(PLAN, d.id())).projectId()
-                : waivers.find(d.id()).orElseThrow(() -> Rows.notFound(WAIVER, d.id())).projectId();
-        return ProjectId.of(project);
-    }
-
-    private TransitionResult plan(WriteContext ctx, Decision d) {
-        if (!ctx.session().channel().mayVerify()) {
-            throw new TrustException(TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN, List.of());
-        }
-        ProjectId project = project(d);
-        ctx.pinProject(rows, project);
-        if (!ctx.session().console()) {
-            ctx.authorize(gate, List.of(new Target(project, Scope.TEST_REVIEW)));
-        }
-        milestones.requireEnabled(project.value());
-        TestPlanRepository.Revision rev = plans.revision(d.id()).orElseThrow(() -> Rows.notFound(PLAN, d.id()));
-        TestPlanState to = Objects.equals(TestPlanState.PUBLISHED.name(), d.to()) ? TestPlanState.PUBLISHED
-                : Objects.equals(TestPlanState.ABANDONED.name(), d.to()) ? TestPlanState.ABANDONED : null;
-        if (to == null) {
-            throw new TransitionException(TransitionCode.TRANSITION_INVALID, List.of(TestPlanState.HELD.name(), d.to()));
-        }
-        TestPlanRepository.Head head = plans.headOrCreate(project.value(), rev.milestoneId());
-        if (rev.state() != TestPlanState.HELD || plans.decision(rev.id()).isPresent()) {
-            throw ValidationException.invalid("id", ValidationReason.TEST_PLAN_NOT_HELD,
-                    Objects.toString(head.headRevId(), "-"));
-        }
-        if (head.version() != d.expectedVersion()) {
-            throw Rows.versionConflict(PLAN, rev.id(), d.expectedVersion(), head.version());
-        }
-        if (!ctx.session().console() && Objects.equals(rev.createdBy(), ctx.author().value())) {
-            throw new TransitionException(TransitionCode.SAME_SESSION, List.of());
-        }
-        if (to == TestPlanState.PUBLISHED) {
-            milestones.activeMilestone(project.value(), rev.milestoneId(), null);
-            if (!Objects.equals(rev.parentRevId(), head.headRevId())) {
-                throw ValidationException.invalid("id", ValidationReason.TEST_PLAN_STALE,
-                        Objects.toString(head.headRevId(), "-"));
-            }
-        }
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        plans.insertDecision(new TestPlanRepository.Decision(rev.id(), to, d.reason(), ctx.author().value(), now));
-        TestPlanRepository.Head after = head;
-        int ended = 0;
-        if (to == TestPlanState.PUBLISHED) {
-            after = plans.moveHead(head, rev.id());
-            ended = scopes.followHead(project.value(), rev.milestoneId(), rev.id(), ctx.author().value(), now);
-            standings.refreshSummary(project.value(), rev.milestoneId());
-        }
-        ChangeSet changes = ChangeSet.empty()
-                .with("state", TestPlanState.HELD.name(), to.name())
-                .with("head", head.headRevId(), after.headRevId())
-                .withIfChanged("waivers_ended", null, ended == 0 ? null : Integer.toString(ended))
-                .with("reason", null, d.reason());
-        HistoryWriter.Entry entry = HistoryWriter.Entry.of(HistoryEntity.TEST_PLAN, rev.id(), HistoryOp.TRANSITION, changes)
-                .withStates(TestPlanState.HELD.name(), to.name()).withOwner(rev.id()).withProject(project.value());
-        if (ctx.session().console() && d.evidenceUri() != null) {
-            entry = entry.withEvidence(Evidence.of(d.evidenceUri(), null, null));
-        }
-        long historyId = ctx.appendHistory(history, entry);
-        return new TransitionResult(WriteStatus.COMMITTED, PLAN, rev.id(), TestPlanState.HELD.name(), to.name(),
-                after.version(), historyId, ctx.author().value(), ctx.login(), null, null);
+        return ProjectId.of(waivers.find(d.id()).orElseThrow(() -> Rows.notFound(WAIVER, d.id())).projectId());
     }
 
     private TransitionResult waiver(WriteContext ctx, Decision d) {
@@ -200,12 +134,14 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
         if (!ctx.session().console() && Objects.equals(w.requestedBy(), ctx.author().value())) {
             throw new TransitionException(TransitionCode.SAME_SESSION, List.of());
         }
+        runs.ensureSummary(project.value(), w.milestoneId());
+        milestonePin.pin(project.value(), w.milestoneId());
         if (to == TestWaiverState.APPROVED) {
-            // a waiver holds for the revision it was asked on: one asked on an earlier head is not approved for this one
-            String headRevId = plans.head(project.value(), w.milestoneId()).map(TestPlanRepository.Head::headRevId)
-                    .orElse("");
-            if (!Objects.equals(w.planRevId(), headRevId)) {
-                throw ValidationException.invalid("id", ValidationReason.TEST_WAIVER_STALE, headRevId.isEmpty() ? "-" : headRevId);
+            var kase = caseRepo.findCase(project.value(), w.caseId());
+            var link = caseRepo.findMilestoneLink(project.value(), w.caseId(), w.milestoneId());
+            if (kase.isEmpty() || kase.orElseThrow().state() != TestCaseState.ACTIVE
+                    || link.isEmpty() || link.orElseThrow().disabled()) {
+                throw ValidationException.invalid("id", ValidationReason.TEST_WAIVER_CASE_INACTIVE, w.caseId());
             }
         }
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
@@ -231,22 +167,17 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
 
     private static Decision decision(TransitionCommand c) {
         String entity = c.entity() == null ? "" : c.entity().strip().toLowerCase(Locale.ROOT);
-        boolean plan = PLAN.equals(entity);
-        if (!plan && !WAIVER.equals(entity)) {
+        if (!WAIVER.equals(entity)) {
             throw ValidationException.invalid("entity", ValidationReason.UNKNOWN_VALUE, entity);
         }
         if (c.id() == null || c.id().isBlank()) {
             throw ValidationException.invalid("id", ValidationReason.REQUIRED);
         }
         String id = c.id().strip();
-        if (plan) {
-            id = TestPlanRevId.of(id).value();
-        } else {
-            try {
-                id = UUID.fromString(id).toString();
-            } catch (IllegalArgumentException e) {
-                throw ValidationException.invalid("id", ValidationReason.MUST_BE_UUID, e);
-            }
+        try {
+            id = UUID.fromString(id).toString();
+        } catch (IllegalArgumentException e) {
+            throw ValidationException.invalid("id", ValidationReason.MUST_BE_UUID, e);
         }
         if (c.expectedVersion() == null) {
             throw ValidationException.invalid("expected_version", ValidationReason.REQUIRED);
@@ -260,6 +191,6 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
         }
         String reason = TestWaiverOperation.reason(c.reason());
         String evidenceUri = c.evidenceUri() == null || c.evidenceUri().isBlank() ? null : c.evidenceUri().strip();
-        return new Decision(plan, id, c.to().strip().toUpperCase(Locale.ROOT), c.expectedVersion(), reason, evidenceUri);
+        return new Decision(id, c.to().strip().toUpperCase(Locale.ROOT), c.expectedVersion(), reason, evidenceUri);
     }
 }

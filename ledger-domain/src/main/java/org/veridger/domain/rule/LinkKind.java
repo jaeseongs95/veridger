@@ -18,6 +18,7 @@ public enum LinkKind implements Token {
     CRITERION_ISSUE("criterion_issue"),
     CRITERION_SPEC("criterion_spec"),
     ISSUE_RULE("issue_rule"),
+    TEST_CASE_MILESTONE("test_case_milestone"),
     RELATION("relation");
 
     private final String token;

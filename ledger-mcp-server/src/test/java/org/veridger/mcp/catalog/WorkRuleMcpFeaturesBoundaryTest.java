@@ -75,7 +75,7 @@ class WorkRuleMcpFeaturesBoundaryTest {
         McpSyncServer server = mock(McpSyncServer.class);
         McpCatalogReadService reads = mock(McpCatalogReadService.class);
         MessageSourceAccessor messages = new MessageSourceAccessor(new StaticMessageSource(), Locale.ROOT);
-        DescriptionVersions versions = new DescriptionVersions("16.0.0", new Deprecations(List.of()), messages);
+        DescriptionVersions versions = new DescriptionVersions("17.0.0", new Deprecations(List.of()), messages);
 
         WorkRuleMcpFeatures features = new WorkRuleMcpFeatures(server, reads, messages, versions);
         features.afterSingletonsInstantiated();

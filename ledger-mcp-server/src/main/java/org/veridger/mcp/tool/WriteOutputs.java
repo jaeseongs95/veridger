@@ -29,7 +29,8 @@ public final class WriteOutputs {
 
     /** One result of a write; a batch lists one per operation. */
     public sealed interface Result permits Saved, Transitioned, DeliverableRecorded, CaseRecorded, Linked, Corrected,
-            MilestoneChanged, VerificationRecorded, TestSynced, TestResultsRecorded, TestScopeChanged, TestWaiverChanged {
+            MilestoneChanged, VerificationRecorded, TestCaseSaved, TestSynced, TestResultsRecorded, TestScopeChanged,
+            TestWaiverChanged {
     }
 
     /**
@@ -52,55 +53,79 @@ public final class WriteOutputs {
             @JsonProperty("version") long version, @JsonProperty("history_id") Long historyId) implements Result {
     }
 
+    /** A single test case created or updated via {@code ledger_test_case_save} or {@code ledger_batch}. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record TestCaseSaved(@JsonProperty("status") WriteStatus status, @JsonProperty("project_id") String projectId,
+            @JsonProperty("id") String id, @JsonProperty("kind") String kind, @JsonProperty("title") String title,
+            @JsonProperty("state") String state, @JsonProperty("version") long version,
+            @JsonProperty("milestone_ids") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> milestoneIds,
+            @JsonProperty("history_id") long historyId, @JsonProperty("author") String author,
+            @JsonProperty("login") String login,
+            @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
+            List<WorkRuleOutputs.RuleNotice> rulesNotice)
+            implements Result, WorkRuleOutputs.Noticeable<TestCaseSaved> {
+
+        public TestCaseSaved {
+            milestoneIds = milestoneIds == null ? List.of() : List.copyOf(milestoneIds);
+        }
+
+        @Override
+        public TestCaseSaved withRulesNotice(List<WorkRuleOutputs.RuleNotice> notices) {
+            return new TestCaseSaved(status, projectId, id, kind, title, state, version, milestoneIds, historyId,
+                    author, login, notices);
+        }
+    }
+
     /**
-     * A plan of test cases synced: the revision (new, or the one the same manifest made, {@code unchanged}), whether it is
-     * published or held for a reviewer and why, its counts, and the head of the milestone after the call. A manifest sent as a
-     * file names that file in {@code upload}: the call that stages it answers no revision and the file with its ticket.
+     * Automated test cases synced into a project catalog (and optionally linked to active milestones). A manifest sent as
+     * a file names that file in {@code upload}: the call that stages it answers zero counts and the file with its ticket.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record TestSynced(@JsonProperty("status") WriteStatus status, @JsonProperty("project_id") String projectId,
-            @JsonProperty("milestone_id") String milestoneId, @JsonProperty("revision_id") String revisionId,
-            @JsonProperty("state") String state, @JsonProperty("held_reason") String heldReason,
-            @JsonProperty("unchanged") boolean unchanged, @JsonProperty("members") int members,
-            @JsonProperty("added") int added, @JsonProperty("removed") int removed, @JsonProperty("renamed") int renamed,
-            @JsonProperty("disabled") int disabled, @JsonProperty("new_cases") int newCases,
-            @JsonProperty("head_revision_id") String headRevisionId, @JsonProperty("history_id") Long historyId,
+            @JsonProperty("milestone_ids") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> milestoneIds,
+            @JsonProperty("total_cases") int totalCases, @JsonProperty("new_cases") int newCases,
+            @JsonProperty("updated_cases") int updatedCases, @JsonProperty("linked") int linked,
+            @JsonProperty("unlinked") int unlinked, @JsonProperty("renamed") int renamed,
+            @JsonProperty("disabled") int disabled, @JsonProperty("history_id") Long historyId,
             @JsonProperty("author") String author, @JsonProperty("login") String login,
             @JsonProperty("upload") TestUpload upload,
             @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
             List<WorkRuleOutputs.RuleNotice> rulesNotice)
             implements Result, WorkRuleOutputs.Noticeable<TestSynced> {
 
+        public TestSynced {
+            milestoneIds = milestoneIds == null ? List.of() : List.copyOf(milestoneIds);
+        }
+
         @Override
         public TestSynced withRulesNotice(List<WorkRuleOutputs.RuleNotice> notices) {
-            return new TestSynced(status, projectId, milestoneId, revisionId, state, heldReason, unchanged, members,
-                    added, removed, renamed, disabled, newCases, headRevisionId, historyId, author, login, upload,
-                    notices);
+            return new TestSynced(status, projectId, milestoneIds, totalCases, newCases, updatedCases, linked,
+                    unlinked, renamed, disabled, historyId, author, login, upload, notices);
         }
     }
 
     /**
-     * A run of test cases recorded and published (or the same run answered again, {@code replayed}): its counts and where the
-     * milestone stands after it ({@code met} of {@code members} enabled cases of the head count).
+     * A run of test cases recorded and published (or the same run answered again, {@code replayed}): its counts and where
+     * the milestone stands after it ({@code met} of {@code members} enabled linked cases count).
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record TestResultsRecorded(@JsonProperty("status") WriteStatus status,
             @JsonProperty("project_id") String projectId, @JsonProperty("milestone_id") String milestoneId,
             @JsonProperty("run_id") String runId, @JsonProperty("run_key") String runKey,
-            @JsonProperty("revision_id") String revisionId, @JsonProperty("replayed") boolean replayed,
-            @JsonProperty("pass") int pass, @JsonProperty("fail") int fail, @JsonProperty("error") int error,
-            @JsonProperty("skip") int skip, @JsonProperty("flaky") int flaky, @JsonProperty("members") int members,
-            @JsonProperty("met") int met, @JsonProperty("unmet") int unmet, @JsonProperty("history_id") Long historyId,
-            @JsonProperty("author") String author, @JsonProperty("login") String login,
-            @JsonProperty("state") String state, @JsonProperty("upload") TestUpload upload,
+            @JsonProperty("replayed") boolean replayed, @JsonProperty("pass") int pass, @JsonProperty("fail") int fail,
+            @JsonProperty("error") int error, @JsonProperty("skip") int skip, @JsonProperty("flaky") int flaky,
+            @JsonProperty("members") int members, @JsonProperty("met") int met, @JsonProperty("unmet") int unmet,
+            @JsonProperty("history_id") Long historyId, @JsonProperty("author") String author,
+            @JsonProperty("login") String login, @JsonProperty("state") String state,
+            @JsonProperty("upload") TestUpload upload,
             @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
             List<WorkRuleOutputs.RuleNotice> rulesNotice)
             implements Result, WorkRuleOutputs.Noticeable<TestResultsRecorded> {
 
         @Override
         public TestResultsRecorded withRulesNotice(List<WorkRuleOutputs.RuleNotice> notices) {
-            return new TestResultsRecorded(status, projectId, milestoneId, runId, runKey, revisionId, replayed, pass,
-                    fail, error, skip, flaky, members, met, unmet, historyId, author, login, state, upload, notices);
+            return new TestResultsRecorded(status, projectId, milestoneId, runId, runKey, replayed, pass, fail, error,
+                    skip, flaky, members, met, unmet, historyId, author, login, state, upload, notices);
         }
     }
 
@@ -314,15 +339,20 @@ public final class WriteOutputs {
                 r.author(), r.login(), null);
     }
 
+    public static TestCaseSaved testCaseSaved(WriteResult.TestCaseSaveResult r) {
+        return new TestCaseSaved(r.status(), r.projectId(), r.id(), r.kind(), r.title(), r.state(), r.version(),
+                r.milestoneIds(), r.historyId(), r.author(), r.login(), null);
+    }
+
     public static TestSynced testSynced(WriteResult.TestSyncResult r) {
         return testSynced(r, null);
     }
 
     /** The answer with the file of the manifest as {@code upload} gives it (its ticket while it is staged), or none. */
     public static TestSynced testSynced(WriteResult.TestSyncResult r, TestUpload upload) {
-        return new TestSynced(r.status(), r.projectId(), r.milestoneId(), r.revisionId(), r.state(), r.heldReason(),
-                r.unchanged(), r.members(), r.added(), r.removed(), r.renamed(), r.disabled(), r.newCases(),
-                r.headRevisionId(), r.historyId(), r.author(), r.login(), upload, null);
+        return new TestSynced(r.status(), r.projectId(), r.milestoneIds(), r.totalCases(), r.newCases(),
+                r.updatedCases(), r.linked(), r.unlinked(), r.renamed(), r.disabled(), r.historyId(), r.author(),
+                r.login(), upload, null);
     }
 
     public static TestResultsRecorded testResultsRecorded(WriteResult.TestResultsResult r) {
@@ -331,7 +361,7 @@ public final class WriteOutputs {
 
     /** The answer with the file of the run as {@code upload} gives it (its ticket while it is staged), or none. */
     public static TestResultsRecorded testResultsRecorded(WriteResult.TestResultsResult r, TestUpload upload) {
-        return new TestResultsRecorded(r.status(), r.projectId(), r.milestoneId(), r.runId(), r.runKey(), r.revisionId(),
+        return new TestResultsRecorded(r.status(), r.projectId(), r.milestoneId(), r.runId(), r.runKey(),
                 r.replayed(), r.pass(), r.fail(), r.error(), r.skip(), r.flaky(), r.members(), r.met(), r.unmet(),
                 r.historyId(), r.author(), r.login(), r.state(), upload, null);
     }
@@ -361,11 +391,13 @@ public final class WriteOutputs {
                     null);
             case WriteResult.RecordVerificationResult r -> new VerificationRecorded(null, r.id(), r.projectId(), r.result(),
                     r.targets(), r.historyId(), null, null, null);
-            case WriteResult.TestSyncResult r -> new TestSynced(null, r.projectId(), r.milestoneId(), r.revisionId(),
-                    r.state(), r.heldReason(), r.unchanged(), r.members(), r.added(), r.removed(), r.renamed(),
-                    r.disabled(), r.newCases(), r.headRevisionId(), r.historyId(), null, null, null, null);
-            case WriteResult.TestResultsResult r -> new TestResultsRecorded(null, r.projectId(), r.milestoneId(), r.runId(),
-                    r.runKey(), r.revisionId(), r.replayed(), r.pass(), r.fail(), r.error(), r.skip(), r.flaky(),
+            case WriteResult.TestCaseSaveResult r -> new TestCaseSaved(null, r.projectId(), r.id(), r.kind(), r.title(),
+                    r.state(), r.version(), r.milestoneIds(), r.historyId(), null, null, null);
+            case WriteResult.TestSyncResult r -> new TestSynced(null, r.projectId(), r.milestoneIds(), r.totalCases(),
+                    r.newCases(), r.updatedCases(), r.linked(), r.unlinked(), r.renamed(), r.disabled(), r.historyId(),
+                    null, null, null, null);
+            case WriteResult.TestResultsResult r -> new TestResultsRecorded(null, r.projectId(), r.milestoneId(),
+                    r.runId(), r.runKey(), r.replayed(), r.pass(), r.fail(), r.error(), r.skip(), r.flaky(),
                     r.members(), r.met(), r.unmet(), r.historyId(), null, null, r.state(), null, null);
             case WriteResult.TestScopeResult r -> new TestScopeChanged(r.projectId(), r.entity(), r.id(), r.milestoneId(),
                     r.action(), r.selectorNo(), r.members(), r.left(), r.historyId());
@@ -393,6 +425,7 @@ public final class WriteOutputs {
             case WriteResult.MilestoneResult r -> r.author();
             case WriteResult.AdrResult r -> r.author();
             case WriteResult.RecordVerificationResult r -> r.author();
+            case WriteResult.TestCaseSaveResult r -> r.author();
             case WriteResult.TestSyncResult r -> r.author();
             case WriteResult.TestResultsResult r -> r.author();
             case WriteResult.TestScopeResult r -> r.author();
@@ -415,6 +448,7 @@ public final class WriteOutputs {
             case WriteResult.MilestoneResult ignored -> null;
             case WriteResult.AdrResult r -> r.login();
             case WriteResult.RecordVerificationResult r -> r.login();
+            case WriteResult.TestCaseSaveResult r -> r.login();
             case WriteResult.TestSyncResult r -> r.login();
             case WriteResult.TestResultsResult r -> r.login();
             case WriteResult.TestScopeResult r -> r.login();

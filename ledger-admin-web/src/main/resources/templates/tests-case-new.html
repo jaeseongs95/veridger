@@ -7,13 +7,13 @@
   <nav class="breadcrumb" th:attr="aria-label=#{tests.cases.title}">
     <a th:href="@{/tests(project=${choice.selected()})}" th:text="#{tests.cases.back}">Back to test cases</a>
     <span class="breadcrumb-sep" aria-hidden="true">/</span>
-    <span th:text="#{tests.cases.add}">Add manual case</span>
+    <span th:text="#{tests.cases.add}">Add test case</span>
   </nav>
 
   <div class="page-header">
     <div class="page-header-text">
-      <h1 th:text="#{tests.cases.add}">Add manual case</h1>
-      <p class="hint" th:text="#{tests.cases.addIntro}">Register a test case directly in the catalog and optionally add it to an active milestone plan.</p>
+      <h1 th:text="#{tests.cases.add}">Add test case</h1>
+      <p class="hint" th:text="#{tests.cases.addIntro}">Register a project test case with its purpose and link it to zero or more active milestones.</p>
     </div>
   </div>
 
@@ -21,7 +21,7 @@
 
   <section th:if="${!testsEnabled}" id="tests-disabled-state" class="card empty-state">
     <h2 class="empty-state-title" th:text="#{tests.disabled.title}">Test cases are turned off for this project</h2>
-    <p class="hint" th:text="#{tests.disabled.body}">Turn on the Test cases attribute in Projects to track test plans, runs, and gates.</p>
+    <p class="hint" th:text="#{tests.disabled.body}">Turn on the Test cases attribute in Projects to manage test cases, runs, and gates.</p>
     <a class="button secondary btn-sm" th:href="@{/projects}" th:text="#{tests.disabled.enableLink}">Enable test cases in Projects</a>
   </section>
 
@@ -30,28 +30,62 @@
       <div class="form-grid">
         <div class="form-field">
           <label for="case-project" th:text="#{common.project}">Project</label>
-          <select id="case-project" name="project" required>
+          <select id="case-project" name="project" required data-project-reload="/tests/new">
             <option th:each="p : ${enabledProjects}" th:value="${p.id()}" th:text="${p.displayName()}"
                     th:selected="${p.id() == caseForm.project()}">p1</option>
           </select>
         </div>
         <div class="form-field">
-          <label for="case-milestone" th:text="#{tests.cases.includeMilestone}">Include in milestone plan (optional)</label>
-          <select id="case-milestone" name="milestoneId">
-            <option value="" th:text="#{tests.cases.catalogOnly}">Catalog only (no milestone plan)</option>
-            <option th:each="m : ${activeMilestones}" th:value="${m.id()}" th:text="${m.name()}"
-                    th:selected="${m.id() == caseForm.milestoneId()}">1.0.0</option>
+          <label for="case-kind" th:text="#{tests.cases.kind}">Kind</label>
+          <select id="case-kind" name="kind" required>
+            <option th:each="k : ${caseKinds}" th:value="${k.code()}" th:text="${@labels.code(k) + ' (' + k.code() + ')'}"
+                    th:selected="${k.code() == caseForm.kind()}">Manual (MANUAL)</option>
           </select>
-          <p class="hint" th:text="#{tests.cases.includeMilestoneHelp}">When selected, publishes a new plan revision adding this case to the milestone.</p>
-        </div>
-        <div class="form-field form-field-full">
-          <label for="case-key" th:text="#{tests.cases.key}">Case key</label>
-          <input id="case-key" name="caseKey" type="text" required maxlength="512" th:value="${caseForm.caseKey()}">
-          <p class="hint" th:text="#{tests.cases.keyHelp}">Normalized stable key unique within the project (no ledger IDs or control characters).</p>
         </div>
         <div class="form-field">
-          <label for="case-displayName" th:text="#{tests.cases.displayName}">Display name</label>
-          <input id="case-displayName" name="displayName" type="text" maxlength="500" th:value="${caseForm.displayName()}">
+          <label for="case-priority" th:text="#{tests.cases.priority}">Priority</label>
+          <select id="case-priority" name="priority">
+            <option value="" th:text="#{common.noneValue}">—</option>
+            <option th:each="pr : ${priorities}" th:value="${pr.token()}" th:text="${@labels.testCasePriority(pr.token())}"
+                    th:selected="${pr.token() == caseForm.priority()}">P1</option>
+          </select>
+        </div>
+        <div class="form-field form-field-full">
+          <label for="case-title" th:text="#{col.title}">Title</label>
+          <input id="case-title" name="title" type="text" required maxlength="300" th:value="${caseForm.title()}">
+        </div>
+        <div class="form-field form-field-full">
+          <label for="case-purpose" th:text="#{tests.cases.purpose}">Purpose</label>
+          <textarea id="case-purpose" name="purpose" required maxlength="2000" rows="3" th:text="${caseForm.purpose()}"></textarea>
+          <p class="hint" th:text="#{tests.cases.purposeHelp}">Explain what requirement, invariant, or risk this test case verifies.</p>
+        </div>
+        <div class="form-field form-field-full">
+          <label for="case-preconditions" th:text="#{tests.cases.preconditions}">Preconditions (optional)</label>
+          <textarea id="case-preconditions" name="preconditions" maxlength="2000" rows="2" th:text="${caseForm.preconditions()}"></textarea>
+        </div>
+        <div class="form-field form-field-full">
+          <label for="case-steps" th:text="#{tests.cases.steps}">Test steps (optional)</label>
+          <textarea id="case-steps" name="steps" maxlength="4000" rows="4" th:text="${caseForm.steps()}"></textarea>
+        </div>
+        <div class="form-field form-field-full">
+          <label for="case-expectedResult" th:text="#{tests.cases.expectedResult}">Expected result (optional)</label>
+          <textarea id="case-expectedResult" name="expectedResult" maxlength="2000" rows="2" th:text="${caseForm.expectedResult()}"></textarea>
+        </div>
+        <fieldset class="form-field form-field-full" th:if="${!#lists.isEmpty(activeMilestones)}">
+          <legend th:text="#{tests.cases.includeMilestones}">Link to active milestones (optional)</legend>
+          <div class="filter-field-check">
+            <div th:each="m : ${activeMilestones}" class="filter-check-row">
+              <input th:id="${'case-ms-' + m.id()}" name="milestoneIds" type="checkbox" th:value="${m.id()}"
+                     th:checked="${caseForm.milestoneIds().contains(m.id())}">
+              <label th:for="${'case-ms-' + m.id()}" th:text="${m.name()}">1.0.0</label>
+            </div>
+          </div>
+          <p class="hint" th:text="#{tests.cases.includeMilestoneHelp}">Leave unchecked to register in the project catalog only.</p>
+        </fieldset>
+        <div class="form-field form-field-full">
+          <label for="case-testRef" th:text="#{tests.cases.testRef}">Runner reference / test_ref (optional — omit for manual)</label>
+          <input id="case-testRef" name="testRef" type="text" maxlength="2000" th:value="${caseForm.testRef()}">
+          <p class="hint" th:text="#{tests.cases.testRefHelp}">Stable automated test runner identifier unique in this project (no ledger IDs or control characters).</p>
         </div>
         <div class="form-field">
           <label for="case-framework" th:text="#{tests.cases.framework}">Framework</label>
@@ -61,7 +95,7 @@
           <label for="case-sourcePath" th:text="#{tests.cases.sourcePath}">Source path</label>
           <input id="case-sourcePath" name="sourcePath" type="text" maxlength="1000" th:value="${caseForm.sourcePath()}">
         </div>
-        <div class="form-field">
+        <div class="form-field form-field-full">
           <label for="case-tags" th:text="#{tests.cases.tags}">Tags</label>
           <input id="case-tags" name="tags" type="text" maxlength="1000" th:value="${caseForm.tags()}">
           <p class="hint" th:text="#{tests.cases.tagsHelp}">Comma-separated tags (e.g. smoke, regression).</p>

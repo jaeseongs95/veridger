@@ -41,7 +41,7 @@ public final class IngestLimits {
      * The version of the reading of uploaded files, kept with each file read on the server: it changes whenever a file could be
      * read differently.
      */
-    public static final String PARSER_VERSION = "1";
+    public static final String PARSER_VERSION = "2";
 
     private IngestLimits() {
     }

@@ -31,8 +31,8 @@ public final class WorkRuleText {
     /** Maximum canonical size in UTF-8 bytes of one effective project ruleset. */
     public static final int MAX_CANONICAL_BYTES = 65_536;
 
-    /** Minimum client hook release required for work-rule acknowledgement and delegated rule tools. */
-    public static final String MIN_HOOK_VERSION = "16.0.0";
+    /** Minimum client hook release required for work-rule acknowledgement and delegated rule tools (v17.x major line). */
+    public static final String MIN_HOOK_VERSION = "17.0.0";
 
     private WorkRuleText() {
     }

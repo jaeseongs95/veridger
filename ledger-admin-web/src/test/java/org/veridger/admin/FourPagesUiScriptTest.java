@@ -250,7 +250,7 @@ class FourPagesUiScriptTest {
                     """);
             assertThat(res.get("gridMounted").asBoolean()).as("width %d Tabulator mounted", size[0]).isTrue();
             assertThat(res.get("overflow").asInt()).as("width %d", size[0]).isLessThanOrEqualTo(0);
-            assertThat(res.get("headerCount").asInt()).isEqualTo(7);
+            assertThat(res.get("headerCount").asInt()).isEqualTo(6);
             assertThat(res.get("hasSeparateVerifyCells").asBoolean()).isTrue();
             assertThat(res.get("maxToggleHeight").asInt()).isLessThanOrEqualTo(40);
             assertThat(res.get("detailsBorderTop").asString()).isEqualTo("0px");

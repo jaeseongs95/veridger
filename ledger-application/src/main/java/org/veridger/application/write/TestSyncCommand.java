@@ -5,40 +5,42 @@ package org.veridger.application.write;
 import java.util.List;
 
 /**
- * Syncs the plan of test cases of a milestone from a manifest: every case that the test sources hold, each with its key and
- * whether its source turns it off, and the renames that the author declares. The milestone is named by its id or, failing that,
- * its name. The manifest comes in one of three ways: written inline in {@code cases} (1 to {@value TestSyncOperation#MAX_CASES});
- * with {@code upload}, which stages a file of the manifest whose bytes come over HTTP; or with {@code ingestId}, which reads that
- * file and syncs the plan from it. The renames are written inline, with {@code cases} or with {@code ingestId}.
- *
- * <p>{@code fileCases} is never given by a caller: it holds the cases read from the file of {@code ingestId}, which
- * {@code TestManifestService} reads outside any transaction before it syncs.
+ * Syncs automated test cases into a project's catalog and optionally links them to one or more active milestones.
+ * Milestones are optional: omitting them updates only the project catalog without modifying any milestone links;
+ * specifying milestones links synced cases while preserving other milestones' links, and unlinks omitted cases from the
+ * specified milestone(s) only when {@code unlinkMissing} is explicitly {@code true} (blocked for CI OIDC callers).
  */
 public record TestSyncCommand(String operationKey, String projectId, String milestoneId, String milestone,
-        List<CaseInput> cases, List<RenameInput> renames, TestResultsCommand.UploadInput upload, String ingestId,
-        String sourceRef, String reason, List<CaseInput> fileCases) implements WriteCommand {
+        List<String> milestoneIds, List<String> milestones, Boolean unlinkMissing, List<CaseInput> cases,
+        List<RenameInput> renames, TestResultsCommand.UploadInput upload, String ingestId, String sourceRef,
+        String reason, List<CaseInput> fileCases) implements WriteCommand {
 
-    /** A manifest written inline, as the tools wrote it before files could be uploaded. */
+    /** Inline sync without file upload. */
     public TestSyncCommand(String operationKey, String projectId, String milestoneId, String milestone,
-            List<CaseInput> cases, List<RenameInput> renames, String sourceRef, String reason) {
-        this(operationKey, projectId, milestoneId, milestone, cases, renames, null, null, sourceRef, reason, null);
+            List<String> milestoneIds, List<String> milestones, Boolean unlinkMissing, List<CaseInput> cases,
+            List<RenameInput> renames, String sourceRef, String reason) {
+        this(operationKey, projectId, milestoneId, milestone, milestoneIds, milestones, unlinkMissing, cases, renames,
+                null, null, sourceRef, reason, null);
     }
 
-    /** A manifest written inline, staged as a file, or read from the staged file, as a caller writes it. */
+    /** Caller-supplied inline, staged upload, or ingest sync. */
     public TestSyncCommand(String operationKey, String projectId, String milestoneId, String milestone,
-            List<CaseInput> cases, List<RenameInput> renames, TestResultsCommand.UploadInput upload, String ingestId,
-            String sourceRef, String reason) {
-        this(operationKey, projectId, milestoneId, milestone, cases, renames, upload, ingestId, sourceRef, reason, null);
+            List<String> milestoneIds, List<String> milestones, Boolean unlinkMissing, List<CaseInput> cases,
+            List<RenameInput> renames, TestResultsCommand.UploadInput upload, String ingestId, String sourceRef,
+            String reason) {
+        this(operationKey, projectId, milestoneId, milestone, milestoneIds, milestones, unlinkMissing, cases, renames,
+                upload, ingestId, sourceRef, reason, null);
     }
 
     /** The same call with the cases read from the file of {@code ingestId}. */
     TestSyncCommand withFileCases(List<CaseInput> read) {
-        return new TestSyncCommand(operationKey, projectId, milestoneId, milestone, cases, renames, upload, ingestId,
-                sourceRef, reason, List.copyOf(read));
+        return new TestSyncCommand(operationKey, projectId, milestoneId, milestone, milestoneIds, milestones,
+                unlinkMissing, cases, renames, upload, ingestId, sourceRef, reason, List.copyOf(read));
     }
 
-    /** One case of the manifest. */
-    public record CaseInput(String key, String framework, String name, String path, List<String> tags,
+    /** One automated case of the v2 manifest. */
+    public record CaseInput(String kind, String testRef, String title, String purpose, String preconditions,
+            String steps, String expectedResult, String priority, String framework, String path, List<String> tags,
             Boolean disabled) {
     }
 

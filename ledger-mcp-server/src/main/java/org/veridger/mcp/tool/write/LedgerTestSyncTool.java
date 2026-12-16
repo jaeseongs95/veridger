@@ -37,6 +37,9 @@ public class LedgerTestSyncTool implements ToolAdapter {
             @McpToolParam(description = "param.test_project_id", required = true) String project_id,
             @McpToolParam(description = "param.test_milestone_id", required = false) String milestone_id,
             @McpToolParam(description = "param.test_milestone", required = false) String milestone,
+            @McpToolParam(description = "param.tc_milestone_ids", required = false) List<String> milestone_ids,
+            @McpToolParam(description = "param.tc_milestones", required = false) List<String> milestones,
+            @McpToolParam(description = "param.test_unlink_missing", required = false) Boolean unlink_missing,
             @McpToolParam(description = "param.test_cases", required = false) List<TestCaseInput> cases,
             @McpToolParam(description = "param.test_renames", required = false) List<TestRenameInput> renames,
             @McpToolParam(description = "param.test_manifest_upload", required = false) TestManifestUploadInput upload,
@@ -46,7 +49,8 @@ public class LedgerTestSyncTool implements ToolAdapter {
             @McpToolParam(description = "param.operation_key", required = true) String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return answers.answer(tests.sync(_hostAttestation, new TestSyncCommand(operationKey, project_id, milestone_id,
-                milestone, TestCaseInput.inputs(cases), TestRenameInput.inputs(renames), TestManifestUploadInput.input(upload),
-                ingest_id, source_ref, reason)));
+                milestone, milestone_ids, milestones, unlink_missing, TestCaseInput.inputs(cases),
+                TestRenameInput.inputs(renames), TestManifestUploadInput.input(upload), ingest_id, source_ref,
+                reason)));
     }
 }

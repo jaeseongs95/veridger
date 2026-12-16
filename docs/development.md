@@ -52,7 +52,7 @@ passed on the command line and are not set in the repository, so they do not aff
 number, or is smaller than 1, fails the build at configuration time.
 
 ```sh
-./gradlew test -Pledger.test.forks=1 -Pledger.test.maxHeapSize=1g -Pledger.test.activeProcessorCount=1
+./gradlew test -Pledger.test.forks=1 -Pledger.test.dbParallel=1 -Pledger.test.maxHeapSize=1g -Pledger.test.activeProcessorCount=1
 ```
 
 ### Build speed
@@ -62,8 +62,7 @@ number, or is smaller than 1, fails the build at configuration time.
 nothing changed reuses the configuration and runs only the tasks whose inputs changed. The tests of the modules that use the test
 database (`ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`, `ledger-cli`, `ledger-migrate-1x` and `ledger-system-test`) are the
 exception: the state of the database is an input that Gradle cannot see, so they run every time and are never taken from the build
-cache or stored in it. They also run one after the other, even with parallel execution: the test database role has a connection
-limit that several test JVMs at once would exceed. The tests of the other modules can be taken from the cache. The limits of a machine (the number of workers, the
+cache or stored in it. Because each test class or Spring context isolates itself in its own PostgreSQL schema and stays within 10 connections per JVM, up to 2 database test tasks run concurrently by default (set `-Pledger.test.dbParallel=1` if your test database role has a tight connection limit), and test connections enable session-level `synchronous_commit = off` for fast DDL and write tests. Non-database tasks (`scriptTest`, `serverTest`, and the other modules) run alongside them and can be taken from the cache. The limits of a machine (the number of workers, the
 test JVMs, the heap, the processors) are not repository settings: give them as command arguments, for example `--max-workers=1`
 together with the properties above.
 

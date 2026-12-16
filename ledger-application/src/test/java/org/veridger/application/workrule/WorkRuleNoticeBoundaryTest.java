@@ -43,6 +43,7 @@ import org.veridger.application.write.WriteResult.RecordDeliverableResult;
 import org.veridger.application.write.WriteResult.RecordVerificationResult;
 import org.veridger.application.write.WriteResult.RuleDecideResult;
 import org.veridger.application.write.WriteResult.RuleProposeResult;
+import org.veridger.application.write.WriteResult.TestCaseSaveResult;
 import org.veridger.application.write.WriteResult.RulesAckResult;
 import org.veridger.application.write.WriteResult.RulesPublishResult;
 import org.veridger.application.write.WriteResult.SaveResult;
@@ -140,9 +141,11 @@ class WorkRuleNoticeBoundaryTest {
         List<WriteResult> directProject = List.of(
                 new AdrResult(WriteStatus.COMMITTED, "adr", "A-1", p1, 1L, "PROPOSED", List.of(), hid, author, null),
                 new RecordVerificationResult(WriteStatus.COMMITTED, "V-1", p1, "PASS", List.of(), hid, author, null),
-                new TestSyncResult(WriteStatus.COMMITTED, p1, "M1", "R1", "PUBLISHED", null, false, 1, 1, 0, 0, 0, 1,
-                        "R1", hid, author, null, null),
-                new TestResultsResult(WriteStatus.COMMITTED, p1, "M1", "RUN1", "k", "R1", false, 1, 0, 0, 0, 0, 1, 1,
+                new TestCaseSaveResult(WriteStatus.COMMITTED, p1, "P-TC-UNIT-0001", "UNIT", "Title", "ACTIVE", 1L,
+                        List.of("M1"), hid, author, null),
+                new TestSyncResult(WriteStatus.COMMITTED, p1, List.of("M1"), 1, 1, 0, 1, 0, 0, 0, hid, author, null,
+                        null),
+                new TestResultsResult(WriteStatus.COMMITTED, p1, "M1", "RUN1", "k", false, 1, 0, 0, 0, 0, 1, 1,
                         0, hid, author, null, "COMPLETE", null),
                 new TestScopeResult(WriteStatus.COMMITTED, p1, "task", saved.id(), "M1", "ADD", 1, 1, 0, hid, author,
                         null),

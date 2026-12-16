@@ -18,9 +18,9 @@ import org.veridger.application.support.Scenario;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
-import org.veridger.application.write.ConsoleTestCaseOperation;
-import org.veridger.application.write.ConsoleTestCaseOperation.ManualCaseCommand;
-import org.veridger.application.write.ConsoleTestCaseOperation.ManualCaseResult;
+import org.veridger.application.write.ConsoleTestCaseOperation.BulkLinkResult;
+import org.veridger.application.write.ConsoleTestCaseOperation.CreateCaseCommand;
+import org.veridger.application.write.ConsoleTestCaseOperation.EditCaseCommand;
 import org.veridger.application.write.ConsoleTestService;
 import org.veridger.application.write.ConsoleTransitionService;
 import org.veridger.application.write.ReviewService;
@@ -32,11 +32,11 @@ import org.veridger.application.write.TestSyncCommand;
 import org.veridger.application.write.TestSyncCommand.CaseInput;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.TransitionCommand;
-import org.veridger.application.write.WriteResult.TestSyncResult;
+import org.veridger.application.write.WriteResult.TestCaseSaveResult;
 import org.veridger.application.write.WriteResult.TestWaiverResult;
 import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.database.repository.HistoryRepository;
-import org.veridger.database.repository.TestPlanRepository;
+import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.ConflictCode;
@@ -47,13 +47,14 @@ import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneStatus;
+import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.testing.TestOwners;
 
 /**
- * Console mutations and scoped standings for the "Tests & Verifications" console: manual test case creation
- * (catalog-only and milestone-included), owner reviewer decisions on HELD plan revisions and case waivers (while
+ * Console mutations and scoped standings for the v17 "Tests & Verifications" console: test case creation/editing,
+ * individual & bulk milestone linking/carry-over, owner Anti-Gaming overrides and case waiver decisions (while
  * preserving MCP agent SAME_SESSION and TEST_REVIEW enforcement), and keyset unmet preview including flaky/unstable
  * detection.
  */
@@ -74,130 +75,135 @@ class ConsoleTestServiceTest {
     }
 
     private static CaseInput tc(String key) {
-        return new CaseInput(key, "junit", null, null, null, null);
+        return new CaseInput("UNIT", key, key, "Verify " + key, null, null, null, null, "junit", null, null, null);
     }
 
     @Test
-    @DisplayName("Manual case creation supports catalog-only and milestone-plan modes, validates keys, and refuses duplicates or disabled projects")
-    void manualCaseCreation(Scenario s) {
+    @DisplayName("Console case creation, editing, multi-milestone linking, bulk link, and carry-over validate inputs and enforce project/milestone guards")
+    void consoleCaseCreationEditingAndBulkLink(Scenario s) {
         ConsoleTestService console = s.bean(ConsoleTestService.class);
-        TestPlanRepository plans = s.bean(TestPlanRepository.class);
+        TestCaseRepository caseRepo = s.bean(TestCaseRepository.class);
         HistoryRepository history = s.bean(HistoryRepository.class);
 
         // Disabled project is refused
-        Expect.failure(() -> console.addManualCase(TestOwners.OWNER,
-                new ManualCaseCommand(s.projectId(), "suite::disabled", "junit", null, null, null, null)),
+        Expect.failure(() -> console.createCase(TestOwners.OWNER,
+                new CreateCaseCommand(s.projectId(), "MANUAL", "Disabled Case", "Verify disabled guard", null, null,
+                        null, null, null, null, null, null, List.of())),
                 TransitionCode.TESTS_DISABLED);
 
         String milestoneId = enableWithMilestone(s);
+        s.ensureMilestone("15.2.0");
+        String secondMilestoneId = s.bean(MilestoneService.class).list(s.projectId(), true).stream()
+                .filter(m -> "15.2.0".equals(m.name())).findFirst().orElseThrow().id();
 
-        // Catalog-only registration sets firstRevId = MANUAL and normalizes/sorts tags
-        ManualCaseResult catalogOnly = console.addManualCase(TestOwners.OWNER,
-                new ManualCaseCommand(s.projectId(), "  manual::catalog_case  ", "junit", "Catalog Case",
-                        "src/test/ManualTest.java", "regression, smoke, smoke", null));
-        assertThat(catalogOnly.milestoneId()).isNull();
-        assertThat(catalogOnly.revId()).isNull();
-        TestPlanRepository.Case stored = plans.findCase(catalogOnly.caseId()).orElseThrow();
-        assertThat(stored.caseKey()).isEqualTo("manual::catalog_case");
-        assertThat(stored.firstRevId()).isEqualTo(ConsoleTestCaseOperation.MANUAL_FIRST_REV);
+        // Catalog-only automated case normalizes/sorts tags and assigns <CODE>-TC-UNIT-0001
+        TestCaseSaveResult catalogOnly = console.createCase(TestOwners.OWNER,
+                new CreateCaseCommand(s.projectId(), "UNIT", "Catalog Case", "Verify catalog registration",
+                        "Precondition A", "1. Step one", "Expected result", "P1", "  manual::catalog_case  ",
+                        "junit", "src/test/ManualTest.java", "regression, smoke, smoke", List.of()));
+        assertThat(catalogOnly.id()).isEqualTo(s.code() + "-TC-UNIT-0001");
+        assertThat(catalogOnly.milestoneIds()).isEmpty();
+        TestCaseRepository.Case stored = caseRepo.findCase(catalogOnly.id()).orElseThrow();
+        assertThat(stored.testRef()).isEqualTo("manual::catalog_case");
         assertThat(stored.tags()).isEqualTo("regression,smoke");
-        assertThat(history.findByEntityAndEntityIdOrderById(HistoryEntity.TEST_CASE, catalogOnly.caseId()))
-                .singleElement().satisfies(h -> assertThat(h.evidenceUri()).startsWith(ConsoleTransitionService.EVIDENCE_PREFIX));
+        assertThat(history.findByEntityAndEntityIdOrderById(HistoryEntity.TEST_CASE, catalogOnly.id())).hasSize(1);
 
-        // Duplicate key refused
-        Expect.failure(() -> console.addManualCase(TestOwners.OWNER,
-                new ManualCaseCommand(s.projectId(), "manual::catalog_case", "junit", null, null, null, null)),
+        // Duplicate testRef refused
+        Expect.failure(() -> console.createCase(TestOwners.OWNER,
+                new CreateCaseCommand(s.projectId(), "UNIT", "Dup Case", "Verify duplicate refusal", null, null, null,
+                        null, "manual::catalog_case", "junit", null, null, List.of())),
                 ConflictCode.DUPLICATE_KEY);
 
-        // Key naming a ledger id is refused
-        var ledgerIdErr = Expect.failure(() -> console.addManualCase(TestOwners.OWNER,
-                new ManualCaseCommand(s.projectId(), "manual::" + s.code() + "-I-0001", null, null, null, null, null)),
+        // testRef naming a ledger id is refused
+        var ledgerIdErr = Expect.failure(() -> console.createCase(TestOwners.OWNER,
+                new CreateCaseCommand(s.projectId(), "UNIT", "Bad Ref", "Verify ledger id rejection", null, null, null,
+                        null, "manual::" + s.code() + "-I-0001", null, null, null, List.of())),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(ledgerIdErr).reason()).isEqualTo(ValidationReason.TEST_KEY_LEDGER_ID);
 
-        // Registration with active milestone publishes a new head revision adding the case
-        ManualCaseResult planned = console.addManualCase(TestOwners.OWNER,
-                new ManualCaseCommand(s.projectId(), "manual::planned_case", "pytest", "Planned Case", null, null,
-                        milestoneId));
-        assertThat(planned.milestoneId()).isEqualTo(milestoneId);
-        assertThat(planned.revId()).isNotNull();
-        TestPlanRepository.Head head = plans.head(s.projectId(), milestoneId).orElseThrow();
-        assertThat(head.headRevId()).isEqualTo(planned.revId());
-        assertThat(plans.members(planned.revId())).containsOnlyKeys(planned.caseId());
+        // Registration with active milestone links case and refreshes summary
+        TestCaseSaveResult planned = console.createCase(TestOwners.OWNER,
+                new CreateCaseCommand(s.projectId(), "MANUAL", "Planned Manual Case", "Verify manual QA flow",
+                        "Logged in", "1. Click button", "Banner shown", "P1", null, null, null, null,
+                        List.of(milestoneId)));
+        assertThat(planned.id()).isEqualTo(s.code() + "-TC-MANUAL-0001");
+        assertThat(planned.milestoneIds()).containsExactly(milestoneId);
+        assertThat(caseRepo.findCase(planned.id()).orElseThrow().testRef()).isNull();
+        assertThat(caseRepo.milestoneLinks(s.projectId(), milestoneId)).containsOnlyKeys(planned.id());
         assertThat(s.bean(TestRunRepository.class).summary(s.projectId(), milestoneId).orElseThrow().notRun())
                 .isEqualTo(1);
 
-        // Second manual addition to the same milestone preserves prior members
-        ManualCaseResult second = console.addManualCase(TestOwners.OWNER,
-                new ManualCaseCommand(s.projectId(), "manual::planned_case_2", "pytest", null, null, null, milestoneId));
-        assertThat(plans.members(second.revId())).containsOnlyKeys(planned.caseId(), second.caseId());
+        // Edit case with optimistic locking
+        Expect.failure(() -> console.editCase(TestOwners.OWNER,
+                new EditCaseCommand(s.projectId(), planned.id(), planned.version() + 9, "Updated Title",
+                        "Updated purpose", null, null, null, "P1", null, null, null, null, "ACTIVE", OWNER_REASON)),
+                ConflictCode.VERSION_CONFLICT);
+        TestCaseSaveResult edited = console.editCase(TestOwners.OWNER,
+                new EditCaseCommand(s.projectId(), planned.id(), planned.version(), "Updated Title",
+                        "Updated purpose", null, "1. Revised step", "Banner hidden", "P2", null, null, null,
+                        "qa", "ACTIVE", OWNER_REASON));
+        assertThat(edited.version()).isEqualTo(planned.version() + 1);
+        assertThat(caseRepo.findCase(planned.id()).orElseThrow().title()).isEqualTo("Updated Title");
 
-        // Closed milestone refuses new manual plan revision
+        // Second addition to the same milestone preserves prior members
+        TestCaseSaveResult second = console.createCase(TestOwners.OWNER,
+                new CreateCaseCommand(s.projectId(), "UNIT", "Planned Case 2", "Verify second case", null, null, null,
+                        null, "manual::planned_case_2", "pytest", null, null, List.of(milestoneId)));
+        assertThat(caseRepo.milestoneLinks(s.projectId(), milestoneId)).containsOnlyKeys(planned.id(), second.id());
+
+        // Bulk link active cases to milestoneId links the catalog-only case and skips already-linked 2 cases
+        BulkLinkResult bulk = console.bulkLinkActiveCases(TestOwners.OWNER, s.projectId(), milestoneId);
+        assertThat(bulk.linkedCount()).isEqualTo(1);
+        assertThat(bulk.skippedCount()).isEqualTo(2);
+
+        // Carry over active enabled cases from milestoneId to secondMilestoneId
+        BulkLinkResult carried = console.carryOverCases(TestOwners.OWNER, s.projectId(), milestoneId, secondMilestoneId);
+        assertThat(carried.linkedCount()).isEqualTo(3);
+        assertThat(carried.skippedCount()).isZero();
+        assertThat(caseRepo.milestoneLinks(s.projectId(), secondMilestoneId))
+                .containsOnlyKeys(catalogOnly.id(), planned.id(), second.id());
+
+        // Closed milestone refuses new linked case creation
         s.bean(MilestoneService.class).changeStatus(s.projectId(), milestoneId, MilestoneStatus.CLOSED, true,
                 TestOwners.OWNER);
-        Expect.failure(() -> console.addManualCase(TestOwners.OWNER,
-                new ManualCaseCommand(s.projectId(), "manual::closed_case", null, null, null, null, milestoneId)),
+        Expect.failure(() -> console.createCase(TestOwners.OWNER,
+                new CreateCaseCommand(s.projectId(), "MANUAL", "Closed Case", "Verify closed milestone guard", null,
+                        null, null, null, null, null, null, null, List.of(milestoneId))),
                 TransitionCode.MILESTONE_NOT_ACTIVE);
     }
 
     @Test
-    @DisplayName("Console owner approves and abandons HELD revisions and decides case waivers while MCP agent rules stay enforced")
-    void consoleReviewDecisionsAndAgentEnforcement(Scenario s) {
+    @DisplayName("Console owner overrides Anti-Gaming unlinks/retires and decides case waivers while MCP agent rules stay enforced")
+    void consoleOwnerOverridesAndWaiverDecisions(Scenario s) {
         String milestoneId = enableWithMilestone(s);
         TestSyncService sync = s.bean(TestSyncService.class);
         ConsoleTestService console = s.bean(ConsoleTestService.class);
-        TestPlanRepository plans = s.bean(TestPlanRepository.class);
+        TestCaseRepository caseRepo = s.bean(TestCaseRepository.class);
         TestWaiverRepository waivers = s.bean(TestWaiverRepository.class);
         HistoryRepository history = s.bean(HistoryRepository.class);
 
         sync.sync(Scenario.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), s.projectId(), null, MILESTONE,
-                List.of(tc("s::a"), tc("s::b"), tc("s::c")), List.of(), "c1", Scenario.REASON));
-        // Turning off a case triggers HELD
-        TestSyncResult held = sync.sync(Scenario.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(),
-                s.projectId(), null, MILESTONE,
-                List.of(tc("s::a"), new CaseInput("s::b", "junit", null, null, null, true), tc("s::c")),
-                List.of(), "c2", Scenario.REASON));
-        assertThat(held.state()).isEqualTo("HELD");
-        assertThat(plans.pendingHeldCount(s.projectId(), milestoneId)).isEqualTo(1);
+                null, null, null, List.of(tc("s::a"), tc("s::b"), tc("s::c")), List.of(), "c1", Scenario.REASON));
 
-        long headVersion = plans.head(s.projectId(), milestoneId).orElseThrow().version();
+        // Author attempting to disable unmet s::b is hard-refused by v17 Anti-Gaming
+        var antiGaming = Expect.failure(() -> sync.sync(Scenario.AUTHOR, new TestSyncCommand(
+                UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, null, null, null,
+                List.of(tc("s::a"),
+                        new CaseInput("UNIT", "s::b", "s::b", "Verify s::b", null, null, null, null, "junit", null,
+                                null, true),
+                        tc("s::c")),
+                List.of(), "c2", Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(antiGaming).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
 
-        // Agent same-session review is still refused over MCP
-        s.grant(Scenario.AUTHOR, s.projectId(), "issue", "spec", "task", "deliverable", "verify",
-                "test_sync", "test_upload", "test_scope", "test_review");
-        Expect.failure(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR,
-                new TransitionCommand(UUID.randomUUID().toString(), "test_plan", held.revisionId(), headVersion,
-                        "PUBLISHED", Scenario.REASON, null, null, null)),
-                TransitionCode.SAME_SESSION);
+        // Owner at the admin console can unlink unmet s::b cleanly with console evidence recorded in history
+        String caseB = caseRepo.casePage(s.projectId(), milestoneId, null, null, null, null, "s::b", 0L, 10)
+                .getFirst().id();
+        console.changeCaseMilestone(TestOwners.OWNER, caseB, milestoneId, true);
+        assertThat(caseRepo.findMilestoneLink(s.projectId(), caseB, milestoneId)).isEmpty();
+        HistoryEntry unlinkHistory = history.findByEntityAndEntityIdOrderById(HistoryEntity.TEST_CASE, caseB).getLast();
+        assertThat(unlinkHistory.evidenceUri()).startsWith(ConsoleTransitionService.EVIDENCE_PREFIX);
 
-        // Stale version rejected on console too
-        Expect.failure(() -> console.decidePlan(TestOwners.OWNER, null, held.revisionId(), "PUBLISHED",
-                headVersion + 99, OWNER_REASON), ConflictCode.VERSION_CONFLICT);
-
-        // Owner approves & publishes HELD revision at the console
-        TransitionResult published = console.decidePlan(TestOwners.OWNER, null, held.revisionId(), "PUBLISHED",
-                headVersion, OWNER_REASON);
-        assertThat(published.to()).isEqualTo("PUBLISHED");
-        assertThat(published.login()).isEqualTo("ledger_reviewer");
-        assertThat(plans.head(s.projectId(), milestoneId).orElseThrow().headRevId()).isEqualTo(held.revisionId());
-        assertThat(plans.pendingHeldCount(s.projectId(), milestoneId)).isZero();
-        HistoryEntry planHistory = history.findByEntityAndEntityIdOrderById(HistoryEntity.TEST_PLAN, held.revisionId())
-                .getLast();
-        assertThat(planHistory.evidenceUri()).startsWith(ConsoleTransitionService.EVIDENCE_PREFIX);
-
-        // Second HELD revision abandoned by owner
-        TestSyncResult held2 = sync.sync(Scenario.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(),
-                s.projectId(), null, MILESTONE,
-                List.of(tc("s::a"), new CaseInput("s::b", "junit", null, null, null, true),
-                        new CaseInput("s::c", "junit", null, null, null, true)),
-                List.of(), "c3", Scenario.REASON));
-        long headVersion2 = plans.head(s.projectId(), milestoneId).orElseThrow().version();
-        TransitionResult abandoned = console.decidePlan(TestOwners.OWNER, null, held2.revisionId(), "ABANDONED",
-                headVersion2, OWNER_REASON);
-        assertThat(abandoned.to()).isEqualTo("ABANDONED");
-        assertThat(plans.head(s.projectId(), milestoneId).orElseThrow().headRevId()).isEqualTo(held.revisionId());
-
-        // Request case waivers and approve/reject via console
+        // Request case waivers for s::a and s::c
         TestWaiverResult w1 = (TestWaiverResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                 List.of(new BatchOpInput.TestWaiver(s.projectId(), "request", null, MILESTONE, null, "s::a", "NOT_RUN",
                         null, null, "waive a for now")))
@@ -207,15 +213,39 @@ class ConsoleTestServiceTest {
                         null, null, "waive c for now")))
                 .results().getFirst();
 
+        // Agent same-session waiver approval is still refused over MCP
+        s.grant(Scenario.AUTHOR, s.projectId(), "issue", "spec", "task", "deliverable", "verify",
+                "test_sync", "test_upload", "test_scope", "test_review");
+        Expect.failure(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR,
+                new TransitionCommand(UUID.randomUUID().toString(), "test_waiver", w1.waiverId(), w1.version(),
+                        "APPROVED", Scenario.REASON, null, null, null)),
+                TransitionCode.SAME_SESSION);
+
+        // Stale version rejected on console too
+        Expect.failure(() -> console.decideWaiver(TestOwners.OWNER, null, w1.waiverId(), "APPROVED",
+                w1.version() + 99, OWNER_REASON), ConflictCode.VERSION_CONFLICT);
+
+        // Owner approves w1 and rejects w2 at the admin console
         TransitionResult approvedW1 = console.decideWaiver(TestOwners.OWNER, null, w1.waiverId(), "APPROVED", w1.version(),
                 OWNER_REASON);
         assertThat(approvedW1.to()).isEqualTo("APPROVED");
+        assertThat(approvedW1.login()).isEqualTo("ledger_reviewer");
         assertThat(waivers.find(w1.waiverId()).orElseThrow().state()).isEqualTo(TestWaiverState.APPROVED);
+        HistoryEntry waiverHistory = history.findByEntityAndEntityIdOrderById(HistoryEntity.TEST_CASE, w1.caseId())
+                .getLast();
+        assertThat(waiverHistory.evidenceUri()).startsWith(ConsoleTransitionService.EVIDENCE_PREFIX);
 
         TransitionResult rejectedW2 = console.decideWaiver(TestOwners.OWNER, null, w2.waiverId(), "REJECTED", w2.version(),
                 OWNER_REASON);
         assertThat(rejectedW2.to()).isEqualTo("REJECTED");
         assertThat(waivers.find(w2.waiverId()).orElseThrow().state()).isEqualTo(TestWaiverState.REJECTED);
+
+        // Retiring s::a at the console expires its approved waiver
+        TestCaseRepository.Case caseA = caseRepo.findCase(s.projectId(), w1.caseId()).orElseThrow();
+        console.editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), caseA.id(), caseA.version(),
+                caseA.title(), caseA.purpose(), null, null, null, null, caseA.testRef(), caseA.framework(),
+                caseA.sourcePath(), caseA.tags(), TestCaseState.RETIRED.name(), OWNER_REASON));
+        assertThat(waivers.find(w1.waiverId()).orElseThrow().state()).isEqualTo(TestWaiverState.EXPIRED);
     }
 
     @Test
@@ -227,6 +257,7 @@ class ConsoleTestServiceTest {
         TestStandings standings = s.bean(TestStandings.class);
 
         sync.sync(Scenario.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), s.projectId(), null, MILESTONE,
+                null, null, null,
                 List.of(tc("k::pass"), tc("k::waived"), tc("k::fail"), tc("k::notrun"), tc("k::flaky_ok"),
                         tc("k::unstable")),
                 List.of(), "c1", Scenario.REASON));
@@ -250,7 +281,7 @@ class ConsoleTestServiceTest {
         }
 
         List<TestStandings.UnmetCase> unmet = standings.unmetPreview(s.projectId(), milestoneId, 10);
-        assertThat(unmet).extracting(TestStandings.UnmetCase::key, TestStandings.UnmetCase::standing)
+        assertThat(unmet).extracting(TestStandings.UnmetCase::testRef, TestStandings.UnmetCase::standing)
                 .containsExactlyInAnyOrder(
                         org.assertj.core.groups.Tuple.tuple("k::fail", TestStanding.FAIL),
                         org.assertj.core.groups.Tuple.tuple("k::notrun", TestStanding.NOT_RUN),
@@ -262,8 +293,9 @@ class ConsoleTestServiceTest {
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                 List.of(new BatchOpInput.TestScope(s.projectId(), "task", task, "add", null, null, "INCLUDE", "PREFIX",
                         "k::", null, Scenario.REASON)));
-        List<String> allIds = s.bean(TestPlanRepository.class).casePage(s.projectId(), null, 0L, 20).stream()
-                .map(TestPlanRepository.Case::id).toList();
+        List<String> allIds = s.bean(TestCaseRepository.class)
+                .casePage(s.projectId(), null, null, null, null, null, null, 0L, 20).stream()
+                .map(TestCaseRepository.Case::id).toList();
         Map<String, TestStanding> scoped = standings.ofScope(s.projectId(), milestoneId, allIds, null);
         assertThat(scoped).isEqualTo(standings.of(s.projectId(), milestoneId));
     }

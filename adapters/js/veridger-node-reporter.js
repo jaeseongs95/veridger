@@ -39,6 +39,9 @@ function createNodeTestCollector(options) {
   const opts = options || {};
   const projectRoot = opts.projectRoot || process.env.VERIDGER_PROJECT_ROOT || process.cwd();
   const framework = manifest.sanitizeFramework(opts.framework || process.env.VERIDGER_FRAMEWORK || DEFAULT_FRAMEWORK);
+  const defaultKind = manifest.normalizeCaseKind(
+    opts.defaultKind || process.env.VERIDGER_DEFAULT_KIND || manifest.DEFAULT_CASE_KIND
+  );
   const cases = new Map();
   const folds = new Map();
   const stacksByFile = new Map();
@@ -50,7 +53,7 @@ function createNodeTestCollector(options) {
     }
     let cached = fileMetaCache.get(rawFile);
     if (cached === undefined) {
-      cached = discover.loadFileCaseMetadata(rawFile, { projectRoot, framework });
+      cached = discover.loadFileCaseMetadata(rawFile, { projectRoot, framework, defaultKind });
       fileMetaCache.set(rawFile, cached);
     }
     return cached;
@@ -116,18 +119,20 @@ function createNodeTestCollector(options) {
 
     const rawFile = data.file || (frame && frame.file) || null;
     const relPath = manifest.sanitizePath(rawFile, projectRoot);
-    let title = typeof data.name === 'string' && data.name.trim().length > 0
+    let rawTitle = typeof data.name === 'string' && data.name.trim().length > 0
       ? data.name.trim()
       : (frame && frame.name ? frame.name : 'unnamed');
-    if (nesting === 0 && rawFile && title === rawFile && relPath) {
-      title = relPath;
+    if (nesting === 0 && rawFile && rawTitle === rawFile && relPath) {
+      rawTitle = relPath;
     }
     const ancestors = activeStack.map((f) => f.name).filter(Boolean);
-    const defaultFullName = manifest.normalizeKey([...ancestors, title].join(' '));
+    const defaultFullName = manifest.normalizeTestRef([...ancestors, rawTitle].join(' '));
     const fileMeta = getFileMeta(rawFile);
     const sdkMeta = fileMeta ? fileMeta.get(defaultFullName) : null;
-    const key = sdkMeta && sdkMeta.key ? sdkMeta.key : defaultFullName;
-    const displayName = sdkMeta && sdkMeta.name ? sdkMeta.name : title;
+    const testRef = sdkMeta && sdkMeta.testRef ? sdkMeta.testRef : defaultFullName;
+    const caseKind = manifest.normalizeCaseKind((sdkMeta && sdkMeta.kind) || defaultKind);
+    const title = (sdkMeta && sdkMeta.title) || rawTitle;
+    const purpose = (sdkMeta && sdkMeta.purpose) || title;
     const tags = sdkMeta && Array.isArray(sdkMeta.tags) ? sdkMeta.tags : [];
 
     const skipped = Boolean(data.skip) || Boolean(data.todo);
@@ -135,20 +140,26 @@ function createNodeTestCollector(options) {
       ? details.duration_ms
       : null;
 
-    if (!cases.has(key)) {
+    if (!cases.has(testRef)) {
       if (cases.size >= manifest.MAX_CASES) {
         throw new Error(`test case count exceeds limit ${manifest.MAX_CASES}`);
       }
-      cases.set(key, {
-        key,
+      cases.set(testRef, {
+        caseKind,
+        testRef,
+        title,
+        purpose,
+        preconditions: sdkMeta ? sdkMeta.preconditions : null,
+        steps: sdkMeta ? sdkMeta.steps : null,
+        expectedResult: sdkMeta ? sdkMeta.expectedResult : null,
+        priority: sdkMeta ? sdkMeta.priority : null,
         framework,
-        name: displayName,
         path: relPath,
         tags,
         disabled: skipped
       });
     } else {
-      const existing = cases.get(key);
+      const existing = cases.get(testRef);
       if (skipped) {
         existing.disabled = true;
       }
@@ -157,10 +168,10 @@ function createNodeTestCollector(options) {
       }
     }
 
-    let fold = folds.get(key);
+    let fold = folds.get(testRef);
     if (!fold) {
-      fold = manifest.createFold(key);
-      folds.set(key, fold);
+      fold = manifest.createFold(testRef);
+      folds.set(testRef, fold);
     }
 
     if (skipped) {
@@ -205,7 +216,7 @@ function createNodeTestCollector(options) {
 
 /**
  * Processes an iterable of Node.js `node:test` reporter events into Veridger manifest cases and folded results.
- * Leaf tests emit cases and results; parent suites contribute only their title to nested leaf test keys,
+ * Leaf tests emit cases and results; parent suites contribute only their title to nested leaf test references,
  * while hook failures and unexplained suite/file failures are preserved as failures.
  */
 function collectNodeTestEvents(events, options) {
@@ -225,8 +236,9 @@ async function* veridgerNodeReporter(source) {
   const resultsOut = process.env.VERIDGER_RESULTS_OUT || null;
   const projectRoot = process.env.VERIDGER_PROJECT_ROOT || process.cwd();
   const framework = manifest.sanitizeFramework(process.env.VERIDGER_FRAMEWORK || DEFAULT_FRAMEWORK);
+  const defaultKind = manifest.normalizeCaseKind(process.env.VERIDGER_DEFAULT_KIND || manifest.DEFAULT_CASE_KIND);
   const collector = (manifestOut || resultsOut)
-    ? createNodeTestCollector({ projectRoot, framework })
+    ? createNodeTestCollector({ projectRoot, framework, defaultKind })
     : null;
 
   for await (const event of source) {

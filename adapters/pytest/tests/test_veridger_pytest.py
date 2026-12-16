@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Unit and integration tests for the Veridger file-only pytest adapter."""
+"""Unit and integration tests for the Veridger v17 file-only pytest adapter."""
 
 from __future__ import annotations
 
@@ -27,27 +27,53 @@ def _read_ndjson(path: Path) -> list[dict]:
 
 
 def test_key_normalization_ledger_id_hygiene_and_sanitization() -> None:
-    assert vp.normalize_key("  cafe\u0301.test  ") == "caf\u00e9.test"
+    assert vp.FORMAT_VERSION == 2
+    assert vp.DEFAULT_TOOL_VERSION == "17.0.0"
+    assert vp.normalize_test_ref("  cafe\u0301.test  ") == "caf\u00e9.test"
     assert vp.nodeid_to_key("pkg/test_cart.py::TestCart::test_add[1-2]") == "pkg.test_cart.TestCart.test_add[1-2]"
     assert vp.nodeid_to_key("pkg/test_cart.py::test_simple") == "pkg.test_cart.test_simple"
 
-    assert len(vp.normalize_key("a" * 512)) == 512
+    assert len(vp.normalize_test_ref("a" * 512)) == 512
     with pytest.raises(ValueError):
-        vp.normalize_key("a" * 513)
+        vp.normalize_test_ref("a" * 513)
     with pytest.raises(ValueError):
-        vp.normalize_key("\u00e9" * 257)
+        vp.normalize_test_ref("\u00e9" * 257)
     with pytest.raises(ValueError):
-        vp.normalize_key("   ")
+        vp.normalize_test_ref("   ")
     with pytest.raises(ValueError):
-        vp.normalize_key("bad\u202ebidi")
+        vp.normalize_test_ref("bad\u202ebidi")
     with pytest.raises(ValueError):
-        vp.normalize_key("pkg.test_cart.ACME-T-0001")
+        vp.normalize_test_ref("pkg.test_cart.ACME-T-0001")
     with pytest.raises(ValueError):
-        vp.normalize_key("pkg.test_cart.test_case[ACME-T-0001]")
+        vp.normalize_test_ref("pkg.test_cart.test_case[ACME-T-0001]")
+    with pytest.raises(ValueError):
+        vp.normalize_test_ref("pkg.test_cart.ACME-TC-UNIT-0001")
+    with pytest.raises(ValueError):
+        vp.normalize_test_ref("pkg.test_cart.ACME-TC-0001")
 
-    assert vp.mask_ledger_ids("failed on ACME-I-0007 and STUDIO-ADR-0002") == "failed on [id] and [id]"
+    assert vp.normalize_case_kind(None) == "UNIT"
+    assert vp.normalize_case_kind(" IT_DB ") == "IT_DB"
+    with pytest.raises(ValueError):
+        vp.normalize_case_kind("unit")
+
+    assert vp.normalize_priority(None) is None
+    assert vp.normalize_priority("P1") == "P1"
+    with pytest.raises(ValueError):
+        vp.normalize_priority("P4")
+
+    # QA prose preserves ledger IDs while stripping disallowed control/Bidi chars
     assert (
-        vp.sanitize_message("\n\x1b[31mAssertionError: bad value ACME-I-0009\x1b[0m\ntraceback line")
+        vp.sanitize_qa_single_line("Check ACME-S-0001\nand\tACME-TC-UNIT-0002\u202e", 300)
+        == "Check ACME-S-0001 and ACME-TC-UNIT-0002"
+    )
+    assert vp.sanitize_qa_multi_line("Line 1 ACME-I-0005\r\n\tLine 2\u202e", 2000) == "Line 1 ACME-I-0005\n\tLine 2"
+
+    assert (
+        vp.mask_ledger_ids("failed on ACME-I-0007, STUDIO-ADR-0002, ACME-TC-SEC-0009")
+        == "failed on [id], [id], [id]"
+    )
+    assert (
+        vp.sanitize_message("\n\x1b[31mAssertionError: bad value ACME-TC-UNIT-0009\x1b[0m\ntraceback line")
         == "AssertionError: bad value [id]"
     )
     assert len(vp.sanitize_message("x" * 2500) or "") == 2000
@@ -56,6 +82,8 @@ def test_key_normalization_ledger_id_hygiene_and_sanitization() -> None:
         vp.normalize_tags(["a,b"])
     with pytest.raises(ValueError):
         vp.normalize_tags(["ACME-T-0005"])
+    with pytest.raises(ValueError):
+        vp.normalize_tags(["ACME-TC-SEC-0005"])
 
 
 def test_safe_atomic_writer_rejects_unc_reserved_names_and_links(tmp_path: Path) -> None:
@@ -147,20 +175,20 @@ def test_rerun_folding_and_failure_precedence(tmp_path: Path) -> None:
     plugin.pytest_sessionfinish(session, 1)
 
     rows = _read_ndjson(results_out)
-    by_key = {r["key"]: r for r in rows[1:]}
-    assert by_key["pkg.test_flaky.test_retries"] == {
-        "format_version": 1,
+    by_ref = {r["test_ref"]: r for r in rows[1:]}
+    assert by_ref["pkg.test_flaky.test_retries"] == {
+        "format_version": 2,
         "kind": "result",
-        "key": "pkg.test_flaky.test_retries",
+        "test_ref": "pkg.test_flaky.test_retries",
         "outcome": "PASS",
         "flaky": True,
         "attempts": 2,
         "duration_ms": 90,
         "message": "AssertionError: attempt 1 failed for [id]",
     }
-    assert by_key["pkg.test_flaky.test_always_fails"]["outcome"] == "FAIL"
-    assert "flaky" not in by_key["pkg.test_flaky.test_always_fails"]
-    assert by_key["pkg.test_flaky.test_always_fails"]["attempts"] == 2
+    assert by_ref["pkg.test_flaky.test_always_fails"]["outcome"] == "FAIL"
+    assert "flaky" not in by_ref["pkg.test_flaky.test_always_fails"]
+    assert by_ref["pkg.test_flaky.test_always_fails"]["attempts"] == 2
 
 
 def test_real_pytest_collect_only_and_execution(tmp_path: Path) -> None:
@@ -179,6 +207,7 @@ def test_real_pytest_collect_only_and_execution(tmp_path: Path) -> None:
                 "",
                 "@pytest.mark.smoke",
                 "def test_pass():",
+                "    '''Verify addition works for ACME-S-0001.'''",
                 f"    Path({str(marker_file)!r}).write_text('ran', encoding='utf-8')",
                 "    assert 1 + 1 == 2",
                 "",
@@ -226,6 +255,7 @@ def test_real_pytest_collect_only_and_execution(tmp_path: Path) -> None:
             f"--veridger-manifest={collect_manifest}",
             f"--veridger-results={collect_results}",
             f"--veridger-project-root={tmp_path}",
+            "--veridger-default-kind=IT",
             "-o",
             "markers=smoke: smoke tests",
             str(suite_dir),
@@ -242,19 +272,22 @@ def test_real_pytest_collect_only_and_execution(tmp_path: Path) -> None:
     assert not collect_results.exists(), "--collect-only must not emit results file"
 
     collected = _read_ndjson(collect_manifest)
-    assert collected[0]["format_version"] == 1
+    assert collected[0]["format_version"] == 2
     assert collected[0]["kind"] == "header"
     assert collected[0]["tool"] == "veridger-pytest-plugin"
     assert collected[0]["tool_version"] == vp.DEFAULT_TOOL_VERSION
-    c_by_key = {row["key"]: row for row in collected[1:]}
-    assert c_by_key["pkg.test_sample.test_pass"]["tags"] == ["smoke"]
-    assert c_by_key["pkg.test_sample.test_pass"]["path"] == "pkg/test_sample.py"
-    assert "disabled" not in c_by_key["pkg.test_sample.test_pass"]
-    assert c_by_key["pkg.test_sample.test_disabled"]["disabled"] is True
-    assert c_by_key["pkg.test_sample.test_static_skipif"]["disabled"] is True
-    assert "disabled" not in c_by_key["pkg.test_sample.test_runtime_skip"]
-    assert "pkg.test_sample.test_param[1]" in c_by_key
-    assert "pkg.test_sample.test_param[2]" in c_by_key
+    c_by_ref = {row["test_ref"]: row for row in collected[1:]}
+    assert c_by_ref["pkg.test_sample.test_pass"]["case_kind"] == "IT"
+    assert c_by_ref["pkg.test_sample.test_pass"]["title"] == "test_pass"
+    assert c_by_ref["pkg.test_sample.test_pass"]["purpose"] == "Verify addition works for ACME-S-0001."
+    assert c_by_ref["pkg.test_sample.test_pass"]["tags"] == ["smoke"]
+    assert c_by_ref["pkg.test_sample.test_pass"]["path"] == "pkg/test_sample.py"
+    assert "disabled" not in c_by_ref["pkg.test_sample.test_pass"]
+    assert c_by_ref["pkg.test_sample.test_disabled"]["disabled"] is True
+    assert c_by_ref["pkg.test_sample.test_static_skipif"]["disabled"] is True
+    assert "disabled" not in c_by_ref["pkg.test_sample.test_runtime_skip"]
+    assert "pkg.test_sample.test_param[1]" in c_by_ref
+    assert "pkg.test_sample.test_param[2]" in c_by_ref
 
     run_manifest = tmp_path / "run-manifest.ndjson"
     run_results = tmp_path / "run-results.ndjson"
@@ -285,15 +318,15 @@ def test_real_pytest_collect_only_and_execution(tmp_path: Path) -> None:
     assert "ACME-I-0044" not in raw_results
     assert "project_id" not in raw_results
 
-    r_by_key = {row["key"]: row for row in _read_ndjson(run_results)[1:]}
-    assert r_by_key["pkg.test_sample.test_pass"]["outcome"] == "PASS"
-    assert r_by_key["pkg.test_sample.test_fail"]["outcome"] == "FAIL"
-    assert "[id]" in r_by_key["pkg.test_sample.test_fail"]["message"]
-    assert r_by_key["pkg.test_sample.test_setup_error"]["outcome"] == "ERROR"
-    assert r_by_key["pkg.test_sample.test_disabled"]["outcome"] == "SKIP"
-    assert r_by_key["pkg.test_sample.test_runtime_skip"]["outcome"] == "SKIP"
-    assert r_by_key["pkg.test_sample.test_param[1]"]["outcome"] == "PASS"
-    assert r_by_key["pkg.test_sample.test_param[2]"]["outcome"] == "PASS"
+    r_by_ref = {row["test_ref"]: row for row in _read_ndjson(run_results)[1:]}
+    assert r_by_ref["pkg.test_sample.test_pass"]["outcome"] == "PASS"
+    assert r_by_ref["pkg.test_sample.test_fail"]["outcome"] == "FAIL"
+    assert "[id]" in r_by_ref["pkg.test_sample.test_fail"]["message"]
+    assert r_by_ref["pkg.test_sample.test_setup_error"]["outcome"] == "ERROR"
+    assert r_by_ref["pkg.test_sample.test_disabled"]["outcome"] == "SKIP"
+    assert r_by_ref["pkg.test_sample.test_runtime_skip"]["outcome"] == "SKIP"
+    assert r_by_ref["pkg.test_sample.test_param[1]"]["outcome"] == "PASS"
+    assert r_by_ref["pkg.test_sample.test_param[2]"]["outcome"] == "PASS"
 
 
 def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_error(
@@ -334,8 +367,15 @@ def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_e
 def test_veridger_sdk_decorator_integrates_with_pytest_and_rejects_ledger_ids(tmp_path: Path) -> None:
     import veridger_sdk
 
+    assert veridger_sdk.SDK_VERSION == "17.0.0"
     with pytest.raises(ValueError, match="ledger ID"):
-        veridger_sdk.veridger_case(key="PRJ-I-0001")
+        veridger_sdk.veridger_case(test_ref="PRJ-I-0001")
+    with pytest.raises(ValueError, match="ledger ID"):
+        veridger_sdk.veridger_case(test_ref="PRJ-TC-UNIT-0001")
+    with pytest.raises(ValueError, match="case_kind"):
+        veridger_sdk.veridger_case(kind="unit")
+    with pytest.raises(ValueError, match="priority"):
+        veridger_sdk.veridger_case(priority="P9")
 
     pkg = tmp_path / "pkg"
     pkg.mkdir()
@@ -344,17 +384,28 @@ def test_veridger_sdk_decorator_integrates_with_pytest_and_rejects_ledger_ids(tm
         "import unittest\n"
         "import pytest\n"
         "from veridger_sdk import veridger_case\n\n"
-        "@veridger_case(tags=['suite'])\n"
+        "@veridger_case(kind='SEC', priority='P2', tags=['suite'])\n"
         "class TestAuth:\n"
-        "    @veridger_case(key='auth.login.stable', name='Stable login', tags=['security'])\n"
+        "    @veridger_case(\n"
+        "        test_ref='auth.login.stable',\n"
+        "        title='Stable login (PRJ-S-0001)',\n"
+        "        purpose='Verify login flow for PRJ-S-0001',\n"
+        "        preconditions='User registered',\n"
+        "        steps='1. Submit credentials',\n"
+        "        expected_result='200 OK',\n"
+        "        priority='P1',\n"
+        "        tags=['security'],\n"
+        "    )\n"
         "    def test_renamed(self):\n"
+        "        '''Ignored docstring because explicit purpose wins.'''\n"
         "        assert True\n\n"
         "    @pytest.mark.parametrize('val', ['a', 'b'])\n"
-        "    @veridger_case(key='auth.matrix', tags=['param'])\n"
+        "    @veridger_case(kind='IT', test_ref='auth.matrix', tags=['param'])\n"
         "    def test_param(self, val):\n"
+        "        '''Docstring purpose for matrix case.'''\n"
         "        assert val in ('a', 'b')\n\n"
         "class TestUnittestCompat(unittest.TestCase):\n"
-        "    @veridger_case(key='unittest.compat.one', name='Unittest compat', tags=['unit'])\n"
+        "    @veridger_case(test_ref='unittest.compat.one', title='Unittest compat', tags=['unit'])\n"
         "    def test_ok(self):\n"
         "        self.assertEqual(1 + 1, 2)\n\n"
         "@veridger_case(tags=['outer-tag'])\n"
@@ -385,23 +436,34 @@ def test_veridger_sdk_decorator_integrates_with_pytest_and_rejects_ledger_ids(tm
 
     m_lines = [json.loads(line) for line in manifest_out.read_text(encoding="utf-8").splitlines()]
     r_lines = [json.loads(line) for line in results_out.read_text(encoding="utf-8").splitlines()]
-    m_by_key = {row["key"]: row for row in m_lines[1:]}
-    r_by_key = {row["key"]: row for row in r_lines[1:]}
+    m_by_ref = {row["test_ref"]: row for row in m_lines[1:]}
+    r_by_ref = {row["test_ref"]: row for row in r_lines[1:]}
 
-    assert m_by_key["auth.login.stable"]["name"] == "Stable login"
-    assert m_by_key["auth.login.stable"]["tags"] == ["security", "suite"]
-    assert r_by_key["auth.login.stable"]["outcome"] == "PASS"
+    login = m_by_ref["auth.login.stable"]
+    assert login["case_kind"] == "SEC"
+    assert login["title"] == "Stable login (PRJ-S-0001)"
+    assert login["purpose"] == "Verify login flow for PRJ-S-0001"
+    assert login["preconditions"] == "User registered"
+    assert login["steps"] == "1. Submit credentials"
+    assert login["expected_result"] == "200 OK"
+    assert login["priority"] == "P1"
+    assert login["tags"] == ["security", "suite"]
+    assert r_by_ref["auth.login.stable"]["outcome"] == "PASS"
 
-    assert "auth.matrix[a]" in m_by_key and "auth.matrix[b]" in m_by_key
-    assert m_by_key["auth.matrix[a]"]["tags"] == ["param", "suite"]
-    assert r_by_key["auth.matrix[a]"]["outcome"] == "PASS"
-    assert r_by_key["auth.matrix[b]"]["outcome"] == "PASS"
+    assert "auth.matrix[a]" in m_by_ref and "auth.matrix[b]" in m_by_ref
+    assert m_by_ref["auth.matrix[a]"]["case_kind"] == "IT"
+    assert m_by_ref["auth.matrix[a]"]["priority"] == "P2"
+    assert m_by_ref["auth.matrix[a]"]["purpose"] == "Docstring purpose for matrix case."
+    assert m_by_ref["auth.matrix[a]"]["tags"] == ["param", "suite"]
+    assert r_by_ref["auth.matrix[a]"]["outcome"] == "PASS"
+    assert r_by_ref["auth.matrix[b]"]["outcome"] == "PASS"
 
-    assert m_by_key["unittest.compat.one"]["name"] == "Unittest compat"
-    assert m_by_key["unittest.compat.one"]["tags"] == ["unit"]
-    assert r_by_key["unittest.compat.one"]["outcome"] == "PASS"
+    assert m_by_ref["unittest.compat.one"]["case_kind"] == "UNIT"
+    assert m_by_ref["unittest.compat.one"]["title"] == "Unittest compat"
+    assert m_by_ref["unittest.compat.one"]["purpose"] == "Unittest compat"
+    assert m_by_ref["unittest.compat.one"]["tags"] == ["unit"]
+    assert r_by_ref["unittest.compat.one"]["outcome"] == "PASS"
 
-    nested_key = "pkg.test_sdk_sample.TestOuter.TestInner.test_nested_tags"
-    assert m_by_key[nested_key]["tags"] == ["inner-tag", "leaf-tag", "outer-tag"]
-    assert r_by_key[nested_key]["outcome"] == "PASS"
-
+    nested_ref = "pkg.test_sdk_sample.TestOuter.TestInner.test_nested_tags"
+    assert m_by_ref[nested_ref]["tags"] == ["inner-tag", "leaf-tag", "outer-tag"]
+    assert r_by_ref[nested_ref]["outcome"] == "PASS"

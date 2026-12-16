@@ -5,14 +5,12 @@ package org.veridger.domain.rule;
 import org.veridger.domain.value.Token;
 
 /**
- * What a read of the test cases of a project shows: the catalog of its cases, a revision of the plan of a milestone (the head
- * when no id is given) with where the milestone stands, the differences of a revision, the runs of a milestone, one run with its
- * results, or the cases of the head that do not count yet.
+ * What a read of the test cases of a project shows: the project catalog, one test case detail, the runs of a milestone,
+ * one run with its results, the unmet gaps of a milestone, the scope of an issue/task, or the waivers of a milestone.
  */
 public enum TestView implements Token {
     CATALOG("catalog"),
-    REVISION("revision"),
-    DIFF("diff"),
+    CASE("case"),
     RUNS("runs"),
     RUN("run"),
     GAPS("gaps"),

@@ -28,7 +28,7 @@ plugins {
 }
 
 group = "org.veridger"
-version = "16.1.0"
+version = "17.0.0"
 
 spotless {
     java {
@@ -161,20 +161,21 @@ val databaseModules = setOf("ledger-database", "ledger-application", "ledger-mcp
 // Core pure-Java modules verified with PIT (Pitest) mutation testing in addition to JaCoCo line/branch coverage.
 val pitestModules = setOf("ledger-domain", "ledger-attestation", "ledger-files", "ledger-seed", "ledger-hook-client")
 
-// Test tasks of a database module that never open the test database: they run the shipped installer scripts in child
-// processes (cmd.exe, Windows PowerShell, sh) and touch no database. They get no database settings and do not hold the test
-// database service, so the database test tasks run beside them. On Windows these scripts start Windows PowerShell many times,
-// which takes most of the time of the module's tests; held in the database task, that time blocked every other database task.
-val databaseFreeTestTasks = setOf("scriptTest")
+// Test tasks of a database module that never open the test database: scriptTest runs the shipped installer scripts in
+// child processes and serverTest runs mcp-check against an in-process embedded Tomcat without a database. They get no
+// database settings and do not hold the test database service, so they run beside the database tasks and stay cacheable.
+val databaseFreeTestTasks = setOf("scriptTest", "serverTest")
 
-// The one test database is a shared external resource: each test JVM opens up to 10 connections to its role, which has a
-// connection limit. With parallel execution on, the test tasks of the database modules must not run at the same time.
-// Every such task uses this service, and the service allows one user at a time; no other task is held back by it, and it is
-// a correctness constraint of the resource, not a limit of the machine (workers stay a command argument).
+// Each test class or cached Spring context isolates itself in its own PostgreSQL schema and each test JVM stays within
+// a small connection budget (<= 10). Up to 2 database test tasks run concurrently by default (override via
+// -Pledger.test.dbParallel=N, e.g. 1 for a tightly connection-limited role).
 abstract class TestDatabaseService : BuildService<BuildServiceParameters.None>
 
+val defaultDbParallel = ledgerTestProperty("ledger.test.dbParallel")
+    ?.let { positiveInt("ledger.test.dbParallel", it) } ?: 2
+
 val testDatabaseService = gradle.sharedServices.registerIfAbsent("ledgerTestDatabase", TestDatabaseService::class.java) {
-    maxParallelUsages = 1
+    maxParallelUsages = defaultDbParallel
 }
 
 // Runtime classpath guard: no JDBC driver, JPA, migration tool, Lombok or CLI framework on any runtime classpath.
@@ -357,7 +358,7 @@ subprojects {
         jvmArgs("-Duser.timezone=UTC", "-Dfile.encoding=UTF-8")
         // Optional limits of the test JVMs for machines with few resources. Without a property nothing is limited
         // (Gradle defaults). Pass them on the command line, e.g.
-        // -Pledger.test.forks=1 -Pledger.test.maxHeapSize=1g -Pledger.test.activeProcessorCount=1
+        // -Pledger.test.forks=1 -Pledger.test.dbParallel=1 -Pledger.test.maxHeapSize=1g -Pledger.test.activeProcessorCount=1
         ledgerTestProperty("ledger.test.forks")?.let { maxParallelForks = positiveInt("ledger.test.forks", it) }
         ledgerTestProperty("ledger.test.maxHeapSize")?.let {
             require(Regex("[1-9][0-9]*[kKmMgG]?").matches(it)) {

@@ -65,18 +65,32 @@ public class IdAllocator {
                 .query(Long.class).single();
     }
 
-    /** The next revision number of the plans of test cases of a project (the first is 1). */
-    public long nextTestPlanRevNo(ProjectCode code) {
-        advance("UPDATE project SET next_tp_no = next_tp_no + 1 WHERE code = :code", code);
-        return jdbc.sql("SELECT next_tp_no FROM project WHERE code = :code").param("code", code.value())
-                .query(Long.class).single();
-    }
-
     /** The next run number of the test cases of a project (the first is 1). */
     public long nextTestRunNo(ProjectCode code) {
         advance("UPDATE project SET next_tr_no = next_tr_no + 1 WHERE code = :code", code);
         return jdbc.sql("SELECT next_tr_no FROM project WHERE code = :code").param("code", code.value())
                 .query(Long.class).single();
+    }
+
+    /**
+     * Takes {@code count} per-kind test case sequence numbers for {@code (projectId, kindCode)} using 3-step ANSI SQL
+     * (the caller holds the project row lock so concurrent allocations for the same project are serialized). Returns the
+     * first allocated number; subsequent numbers follow without a gap.
+     */
+    public long nextTestCaseKindNos(String projectId, String kindCode, int count) {
+        if (count < 1) {
+            throw new IllegalArgumentException("count must be at least 1: " + count);
+        }
+        int updated = jdbc.sql("UPDATE test_case_seq SET next_no = next_no + :count "
+                + "WHERE project_id = :project AND kind_code = :kind")
+                .param("count", count).param("project", projectId).param("kind", kindCode).update();
+        if (updated == 0) {
+            jdbc.sql("INSERT INTO test_case_seq (project_id, kind_code, next_no) VALUES (:project, :kind, :count)")
+                    .param("project", projectId).param("kind", kindCode).param("count", count).update();
+            return 1L;
+        }
+        return jdbc.sql("SELECT next_no FROM test_case_seq WHERE project_id = :project AND kind_code = :kind")
+                .param("project", projectId).param("kind", kindCode).query(Long.class).single() - count + 1L;
     }
 
     /**

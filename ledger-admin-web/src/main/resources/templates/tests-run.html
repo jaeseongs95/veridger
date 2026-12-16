@@ -40,8 +40,6 @@
           <dt th:text="#{milestones.column}">Milestone</dt>
           <dd><a th:href="@{/milestones/workspace(milestoneId=${run.milestoneId()}, project=${projectId})}"
                  th:text="${run.milestoneName()}">1.0.0</a></dd>
-          <dt th:text="#{tests.plans.revision}">Plan revision</dt>
-          <dd><a class="code" th:href="@{/tests/revisions/{id}(id=${run.planRevId()})}" th:text="${run.planRevId()}">TP</a></dd>
           <dt th:text="#{tests.runs.runKey}">Run key</dt>
           <dd><code th:text="${run.runKey()}">run-key</code></dd>
           <dt th:if="${run.environment() != null}" th:text="#{tests.runs.environment}">Environment</dt>
@@ -121,7 +119,7 @@
             <caption class="sr-only" th:text="#{tests.runs.results}">Results</caption>
             <thead role="rowgroup">
               <tr role="row">
-                <th scope="col" role="columnheader" class="col-p1" th:text="#{tests.cases.key}">Case key</th>
+                <th scope="col" role="columnheader" class="col-p1" th:text="#{col.title}">Title</th>
                 <th scope="col" role="columnheader" class="col-p1" th:text="#{tests.runs.outcome}">Outcome</th>
                 <th scope="col" role="columnheader" class="num col-p2" th:text="#{tests.runs.attempts}">Attempts</th>
                 <th scope="col" role="columnheader" class="num col-p3" th:text="#{tests.runs.duration}">Duration</th>
@@ -131,9 +129,10 @@
             <tbody role="rowgroup">
               <tr th:each="res : ${resultsPage.items()}" role="row">
                 <td class="cell-title col-p1" role="cell">
-                  <span class="cell-label" th:text="#{tests.cases.key}">Case key</span>
+                  <span class="cell-label" th:text="#{col.title}">Title</span>
                   <div>
-                    <a th:href="@{/tests/{id}(id=${res.caseId()})}"><code th:text="${res.key()}">key</code></a>
+                    <a th:href="@{/tests/{id}(id=${res.caseId()})}" th:text="${res.title()}">Title</a>
+                    <div th:if="${res.testRef() != null}" class="hint"><code th:text="${res.testRef()}">ref</code></div>
                     <div th:if="${res.message() != null}" class="hint prewrap" th:text="${res.message()}">failure message</div>
                   </div>
                 </td>

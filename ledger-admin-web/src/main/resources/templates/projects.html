@@ -54,7 +54,6 @@
           <th scope="col" role="columnheader" class="col-p2" th:text="#{projects.status}">Usage status</th>
           <th scope="col" role="columnheader" class="col-p2" th:text="#{projects.verifyColumn}">Verification</th>
           <th scope="col" role="columnheader" class="col-p3" th:text="#{projects.description}">Project description</th>
-          <th scope="col" role="columnheader" class="col-p3" th:text="#{col.id}">ID</th>
           <th scope="col" role="columnheader" class="col-actions col-p1" th:text="#{projects.actions}">Actions</th>
         </tr>
       </thead>
@@ -67,6 +66,7 @@
             <div>
               <a class="project-name-link" th:href="@{/(project=${p.id()})}" th:text="${p.displayName()}">P1</a>
               <span th:if="${p.defaultProject()}" class="badge badge-ACTIVE" th:text="#{projects.default.badge}">Default</span>
+              <div><code class="project-id-sub" th:text="${p.id()}">p1</code></div>
               <div class="pill-list" th:if="${p.testsEnabled() or !p.attributes().isEmpty()}">
                 <span th:each="def : ${attributeHeaders}" th:if="${p.attributes().containsKey(def.name())}" class="project-attr"
                       th:attr="data-attr=${def.name()}">
@@ -127,7 +127,6 @@
             </form>
           </td>
           <td class="project-description col-p3" role="cell"><span class="cell-label" th:text="#{projects.description}">Project description</span><span th:text="${p.title()}">Title</span></td>
-          <td class="code col-p3" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><span th:text="${p.id()}">p1</span></td>
           <td class="cell-actions col-p1" role="cell">
             <span class="cell-label" th:text="#{projects.actions}">Actions</span>
             <div class="project-actions">
@@ -136,10 +135,6 @@
                       th:text="#{projects.action.edit}">Edit</button>
               <a class="button secondary btn-sm" th:href="@{/projects/{id}/rules(id=${p.id()})}"
                  th:text="#{projects.quick.workRules}">Rules</a>
-              <a th:if="${p.testsEnabled()}" class="button secondary btn-sm" th:href="@{/tests(project=${p.id()})}"
-                 th:text="#{projects.quick.tests}">Tests</a>
-              <a class="button secondary btn-sm" th:href="@{/projects/{id}/ci(id=${p.id()})}"
-                 th:text="#{projects.quick.ci}">CI</a>
               <details class="disclosure project-links">
                 <summary class="button secondary btn-sm" th:text="#{projects.open}">Quick links</summary>
                 <div class="project-links-list">
@@ -150,6 +145,7 @@
                   <a class="button secondary btn-sm" th:href="@{/adrs(project=${p.id()})}" th:text="#{nav.adrs}">Decisions (ADR)</a>
                   <a class="button secondary btn-sm" th:href="@{/tasks(project=${p.id()})}" th:text="#{nav.tasks}">Tasks</a>
                   <a class="button secondary btn-sm" th:href="@{/criteria(project=${p.id()})}" th:text="#{nav.criteria}">Release gates</a>
+                  <a th:if="${p.testsEnabled()}" class="button secondary btn-sm" th:href="@{/tests(project=${p.id()})}" th:text="#{projects.quick.tests}">Tests</a>
                   <a class="button secondary btn-sm" th:href="@{/verifications(project=${p.id()})}" th:text="#{nav.verifications}">Verifications</a>
                   <a class="button secondary btn-sm" th:href="@{/projects/{id}/ci(id=${p.id()})}" th:text="#{nav.projectCi}">CI credentials</a>
                   <a class="button secondary btn-sm" th:href="@{/history(project=${p.id()})}" th:text="#{nav.history}">History</a>

@@ -37,7 +37,7 @@ class OAuthAgentGuidanceTest {
         YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
         yaml.setResources(new ClassPathResource("application.yml"));
         String instructions = yaml.getObject().getProperty("spring.ai.mcp.server.instructions");
-        assertThat(instructions).contains("_hostAttestation (auto-filled by client hook >=16.0.0; never set manually; OAuth clients "
+        assertThat(instructions).contains("_hostAttestation (auto-filled by client hook >=17.0.0; never set manually; OAuth clients "
                 + "omit it, their calls act as the oauth: author of the access token within its grants)");
     }
 }

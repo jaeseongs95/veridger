@@ -35,7 +35,7 @@ public record WriteCase(String tool, Class<?> output, String actor, BiFunction<S
         return arguments.apply(seed, null);
     }
 
-    /** The twenty-two write and signed-read tools of the contract. */
+    /** The twenty-three write and signed-read tools of the contract. */
     public static List<WriteCase> all() {
         return List.of(
                 new WriteCase("ledger_issue_save", WriteOutputs.Saved.class, Scenario.AUTHOR,
@@ -71,6 +71,9 @@ public record WriteCase(String tool, Class<?> output, String actor, BiFunction<S
                         (seed, actor) -> new Calls.Whoami(actor)),
                 new WriteCase("ledger_adr_save", AdrOutputs.AdrSaved.class, Scenario.AUTHOR,
                         (seed, actor) -> Calls.AdrSave.create(seed.project(), "another decision", actor)),
+                new WriteCase("ledger_test_case_save", WriteOutputs.TestCaseSaved.class, Scenario.AUTHOR,
+                        (seed, actor) -> Calls.TestCaseSave.create(seed.project(), "UNIT", "another test case",
+                                "Verify contract write call for test cases", actor)),
                 new WriteCase("ledger_test_sync", WriteOutputs.TestSynced.class, Scenario.AUTHOR,
                         (seed, actor) -> Calls.TestSync.of(seed.project(), Seed.TEST_MILESTONE, Seed.TEST_CASES, actor)),
                 new WriteCase("ledger_test_results", WriteOutputs.TestResultsRecorded.class, Scenario.AUTHOR,
@@ -88,7 +91,7 @@ public record WriteCase(String tool, Class<?> output, String actor, BiFunction<S
                         (seed, actor) -> Calls.RulesPublish.of(seed.project(), seed.draftRev(), actor)));
     }
 
-    /** The twenty write tools that carry a required {@code operationKey} (all except {@code ledger_whoami} and {@code ledger_rule_drafts}). */
+    /** The twenty-one write tools that carry a required {@code operationKey} (all except {@code ledger_whoami} and {@code ledger_rule_drafts}). */
     public static List<WriteCase> keyed() {
         return all().stream().filter(WriteCase::hasOperationKey).toList();
     }

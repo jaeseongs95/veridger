@@ -1414,7 +1414,7 @@
     justify-content: space-between;
     gap: var(--space-2);
     min-height: var(--control-h);
-    padding: var(--space-2) var(--space-3);
+    padding: var(--space-2) var(--space-2);
     background: var(--bg-surface-subtle);
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-md);
@@ -2348,7 +2348,7 @@
     font-weight: var(--weight-bold);
     text-transform: uppercase;
     letter-spacing: 0.03em;
-    white-space: nowrap;
+    white-space: normal;
     overflow: hidden;
     user-select: none;
   }
@@ -2370,7 +2370,7 @@
     flex-direction: column;
     justify-content: center;
     box-sizing: border-box;
-    padding: var(--space-2) var(--space-3);
+    padding: var(--space-2) var(--space-2);
     background: var(--bg-surface-subtle);
     border-right: 1px solid var(--border-subtle);
     vertical-align: middle;
@@ -2419,8 +2419,10 @@
 
   .veridger-grid .tabulator-col-title {
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
+    word-break: keep-all;
+    overflow-wrap: normal;
+    line-height: 1.25;
     min-width: 0;
   }
 
@@ -2515,11 +2517,27 @@
     display: inline-flex;
     align-items: center;
     box-sizing: border-box;
-    padding: var(--space-2) var(--space-3);
+    padding: var(--space-2) var(--space-2);
     vertical-align: middle;
     white-space: normal;
     overflow: visible;
     min-width: 0;
+  }
+
+  .veridger-grid.history-table .tabulator-col,
+  .veridger-grid.history-table .tabulator-cell {
+    padding-inline: 6px;
+  }
+
+  .veridger-grid.history-table .state-transition {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .veridger-grid .tabulator-cell .cell-time,
+  .veridger-grid .vg-cell-content.cell-time {
+    white-space: normal;
+    line-height: 1.35;
   }
 
   .vg-cell-content {
@@ -2754,5 +2772,144 @@
 
   .project-default-cell {
     white-space: nowrap;
+  }
+
+  .project-id-sub {
+    display: inline-block;
+    margin-top: 2px;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+  }
+
+  /* Safe server-side CommonMark (GFM) prose blocks */
+  .md-prose {
+    color: var(--text-primary);
+    line-height: 1.6;
+    overflow-wrap: break-word;
+    word-break: keep-all;
+  }
+
+  .md-prose > :first-child {
+    margin-top: 0;
+  }
+
+  .md-prose > :last-child {
+    margin-bottom: 0;
+  }
+
+  .md-prose p,
+  .md-prose ul,
+  .md-prose ol,
+  .md-prose blockquote,
+  .md-prose pre,
+  .md-prose .md-table-wrap {
+    margin: 0 0 var(--space-3);
+  }
+
+  .md-prose h3,
+  .md-prose h4,
+  .md-prose h5,
+  .md-prose h6 {
+    margin: var(--space-4) 0 var(--space-2);
+    font-weight: var(--weight-semibold);
+    line-height: 1.35;
+    color: var(--text-primary);
+  }
+
+  .md-prose h3 {
+    font-size: var(--text-base);
+  }
+
+  .md-prose h4 {
+    font-size: var(--text-body-sm);
+  }
+
+  .md-prose h5,
+  .md-prose h6 {
+    font-size: var(--text-md);
+  }
+
+  .md-prose ul,
+  .md-prose ol {
+    padding-inline-start: 1.4rem;
+  }
+
+  .md-prose li + li {
+    margin-top: 2px;
+  }
+
+  .md-prose blockquote {
+    padding: var(--space-2) var(--space-3);
+    border-left: 3px solid var(--accent-border);
+    background: var(--bg-surface-subtle);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    color: var(--text-secondary);
+  }
+
+  .md-prose code {
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+    padding: 1px 4px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface-subtle);
+    border: 1px solid var(--border-subtle);
+    overflow-wrap: anywhere;
+  }
+
+  .md-prose pre {
+    padding: var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface-subtle);
+    border: 1px solid var(--border-subtle);
+    overflow-x: auto;
+  }
+
+  .md-prose pre code {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    overflow-wrap: normal;
+  }
+
+  .md-prose hr {
+    border: 0;
+    border-top: 1px solid var(--border-default);
+    margin: var(--space-4) 0;
+  }
+
+  .md-table-wrap {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .md-prose table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--text-sm);
+  }
+
+  .md-prose th,
+  .md-prose td {
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--border-default);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  .md-prose th {
+    background: var(--bg-surface-subtle);
+    font-weight: var(--weight-semibold);
+  }
+
+  .md-align-left {
+    text-align: left;
+  }
+
+  .md-align-center {
+    text-align: center;
+  }
+
+  .md-align-right {
+    text-align: right;
   }
 }

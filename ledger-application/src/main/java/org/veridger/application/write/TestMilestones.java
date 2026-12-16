@@ -2,7 +2,13 @@
 
 package org.veridger.application.write;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.domain.error.LookupCode;
@@ -65,5 +71,68 @@ public class TestMilestones {
                     List.of(stored.name(), stored.status().name()));
         }
         return new Milestone(stored.id(), stored.name());
+    }
+
+    /**
+     * Resolves 0..N active milestones of {@code project} given optional single ({@code milestoneId}, {@code milestone})
+     * and/or list ({@code milestoneIds}, {@code milestones}) arguments, deduplicated and ordered by milestone id so
+     * callers always lock {@code test_ms_summary} in canonical ascending order.
+     */
+    public List<Milestone> activeMilestones(String project, String milestoneId, String milestone,
+            List<String> milestoneIds, List<String> milestoneNames) {
+        Map<String, Milestone> byId = new LinkedHashMap<>();
+        if (milestoneId != null && !milestoneId.isBlank()) {
+            Milestone m = activeMilestone(project, milestoneId, null);
+            byId.put(m.id(), m);
+        }
+        if (milestone != null && !milestone.isBlank()) {
+            Milestone m = activeMilestone(project, null, milestone);
+            byId.put(m.id(), m);
+        }
+        if (milestoneIds != null) {
+            for (String raw : milestoneIds) {
+                if (raw == null || raw.isBlank()) {
+                    throw ValidationException.invalid("milestone_ids", ValidationReason.REQUIRED);
+                }
+                Milestone m = activeMilestone(project, raw, null);
+                byId.put(m.id(), m);
+            }
+        }
+        if (milestoneNames != null) {
+            for (String raw : milestoneNames) {
+                if (raw == null || raw.isBlank()) {
+                    throw ValidationException.invalid("milestones", ValidationReason.REQUIRED);
+                }
+                Milestone m = activeMilestone(project, null, raw);
+                byId.put(m.id(), m);
+            }
+        }
+        List<Milestone> sorted = new ArrayList<>(byId.values());
+        sorted.sort(Comparator.comparing(Milestone::id));
+        return List.copyOf(sorted);
+    }
+
+    /**
+     * Resolves active milestones ({@code status().acceptsWork()}) matching {@code ids} in {@code project}, ignoring
+     * closed or missing ids and returning them in canonical ascending milestone id order.
+     */
+    public List<Milestone> activeMilestonesByIds(String project, Collection<String> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        Map<String, Milestone> byId = new LinkedHashMap<>();
+        for (String id : ids) {
+            if (id == null || id.isBlank() || byId.containsKey(id)) {
+                continue;
+            }
+            Optional<MilestoneRepository.Stored> found = milestones.findById(project, id);
+            if (found.isPresent() && found.orElseThrow().status().acceptsWork()) {
+                MilestoneRepository.Stored ms = found.orElseThrow();
+                byId.put(ms.id(), new Milestone(ms.id(), ms.name()));
+            }
+        }
+        List<Milestone> sorted = new ArrayList<>(byId.values());
+        sorted.sort(Comparator.comparing(Milestone::id));
+        return List.copyOf(sorted);
     }
 }

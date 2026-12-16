@@ -27,7 +27,7 @@ import org.veridger.mcp.tool.ReadOutputs.CodeRow;
 class WriteSchemaTest {
 
     private static final List<String> FIXED_LINK_KINDS = List.of("issue_task", "issue_spec", "spec_task",
-            "criterion_task", "criterion_issue", "criterion_spec", "issue_rule");
+            "criterion_task", "criterion_issue", "criterion_spec", "issue_rule", "test_case_milestone");
 
     private static SchemaView input(McpSession session, String tool) {
         return SchemaView.of(session.mapper(), session.tool(tool).inputSchema());
@@ -153,7 +153,7 @@ class WriteSchemaTest {
         assertThat(input(session, "ledger_transition").properties().get("entity").allowed())
                 .containsExactly("issue", "spec", "task", "criterion");
         assertThat(input(session, "ledger_review").properties().get("entity").allowed())
-                .containsExactly("test_waiver", "issue", "spec", "task", "criterion", "test_plan");
+                .containsExactly("test_waiver", "issue", "spec", "task", "criterion");
         assertThat(input(session, "ledger_record_deliverable").properties().get("target_entity").allowed())
                 .containsExactly("issue", "spec", "task");
         assertThat(input(session, "ledger_record_deliverable").properties().get("kind").allowed())
@@ -163,6 +163,15 @@ class WriteSchemaTest {
         assertThat(input(session, "ledger_link").properties().get("kind").allowed())
                 .containsExactlyElementsOf(java.util.stream.Stream.concat(FIXED_LINK_KINDS.stream(),
                         activeRelationKinds.stream()).toList());
+        List<String> activeTestCaseKinds = CodeListing.codes(CodeListing.active(session, "TEST_CASE_KIND"));
+        assertThat(activeTestCaseKinds).hasSize(8)
+                .containsExactly("UNIT", "INT", "E2E", "SEC", "UI", "CLI", "MIG", "MANUAL");
+        assertThat(input(session, "ledger_test_case_save").properties().get("kind").allowed())
+                .isEqualTo(activeTestCaseKinds);
+        assertThat(input(session, "ledger_test_case_save").properties().get("priority").allowed())
+                .containsExactly("P1", "P2", "P3");
+        assertThat(input(session, "ledger_test_case_save").properties().get("state").allowed())
+                .containsExactly("ACTIVE", "RETIRED");
     }
 
     @Test

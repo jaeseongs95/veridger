@@ -26,7 +26,35 @@ function isIdentPart(ch) {
   return isIdentStart(ch) || (ch >= '0' && ch <= '9');
 }
 
-function tokenize(source) {
+function cleanDocComment(rawBody) {
+  if (typeof rawBody !== 'string' || rawBody.trim().length === 0) {
+    return null;
+  }
+  let out = '';
+  for (const line of rawBody.split(/\r?\n/)) {
+    let s = line.trim();
+    while (s.startsWith('*')) {
+      s = s.slice(1).trimStart();
+    }
+    if (s.startsWith('@')) {
+      break;
+    }
+    if (s.length === 0) {
+      if (out.length > 0 && out[out.length - 1] !== '\n') {
+        out += '\n';
+      }
+      continue;
+    }
+    if (out.length > 0 && out[out.length - 1] !== '\n') {
+      out += ' ';
+    }
+    out += s;
+  }
+  const cleaned = out.trim();
+  return cleaned.length === 0 ? null : cleaned;
+}
+
+function tokenize(source, docsBeforeToken) {
   const tokens = [];
   const text = source && source.charCodeAt(0) === 0xFEFF ? source.slice(1) : (source || '');
   const len = text.length;
@@ -46,11 +74,19 @@ function tokenize(source) {
       continue;
     }
     if (ch === '/' && i + 1 < len && text[i + 1] === '*') {
+      const start = i;
       i += 2;
       while (i + 1 < len && !(text[i] === '*' && text[i + 1] === '/')) {
         i++;
       }
-      i = Math.min(len, i + 2);
+      const end = Math.min(len, i + 2);
+      if (docsBeforeToken && text.startsWith('/**', start) && !text.startsWith('/**/', start) && end >= start + 5) {
+        const cleaned = cleanDocComment(text.slice(start + 3, end - 2));
+        if (cleaned !== null) {
+          docsBeforeToken.set(tokens.length, cleaned);
+        }
+      }
+      i = end;
       continue;
     }
     if (ch === '\'' || ch === '"') {
@@ -478,16 +514,29 @@ function extractCallbackInfo(tokens, start, end) {
   return null;
 }
 
+function nonBlankStringProp(obj, prop, fallback) {
+  if (typeof obj[prop] === 'string' && obj[prop].trim().length > 0) {
+    return obj[prop].trim();
+  }
+  return fallback;
+}
+
 /**
  * Inspects a test(...) argument list for:
  *  1. node:test options object `{ skip: true }` / `{ todo: true }` ONLY when arg 1 begins with `{`
- *  2. veridgerCase({ key, name, tags }, callback) SDK wrapper metadata
+ *  2. veridgerCase({ kind, testRef, title, purpose, preconditions, steps, expectedResult, priority, tags }, callback)
  *  3. callback parameter and body range for node:test nested subtests (`t.test(...)`)
  */
 function parseTestCallExtras(tokens, openParenIndex, callEndIndex) {
   const result = {
-    key: null,
-    name: null,
+    kind: null,
+    testRef: null,
+    title: null,
+    purpose: null,
+    preconditions: null,
+    steps: null,
+    expectedResult: null,
+    priority: null,
     tags: [],
     disabled: false,
     callbackParam: null,
@@ -530,12 +579,14 @@ function parseTestCallExtras(tokens, openParenIndex, callEndIndex) {
           && tokens[vcArgs[0].start].type === 'punct' && tokens[vcArgs[0].start].value === '{') {
         const objEnd = skipBalanced(tokens, vcArgs[0].start, '{', '}');
         const meta = parseSimpleObjectLiteral(tokens, vcArgs[0].start, objEnd);
-        if (typeof meta.key === 'string' && meta.key.trim().length > 0) {
-          result.key = meta.key.trim();
-        }
-        if (typeof meta.name === 'string' && meta.name.trim().length > 0) {
-          result.name = meta.name.trim();
-        }
+        result.kind = nonBlankStringProp(meta, 'kind', result.kind);
+        result.testRef = nonBlankStringProp(meta, 'testRef', result.testRef);
+        result.title = nonBlankStringProp(meta, 'title', result.title);
+        result.purpose = nonBlankStringProp(meta, 'purpose', result.purpose);
+        result.preconditions = nonBlankStringProp(meta, 'preconditions', result.preconditions);
+        result.steps = nonBlankStringProp(meta, 'steps', result.steps);
+        result.expectedResult = nonBlankStringProp(meta, 'expectedResult', result.expectedResult);
+        result.priority = nonBlankStringProp(meta, 'priority', result.priority);
         if (Array.isArray(meta.tags)) {
           result.tags = meta.tags;
         }
@@ -560,15 +611,21 @@ function parseTestCallExtras(tokens, openParenIndex, callEndIndex) {
   return result;
 }
 
-function scanTokenRange(tokens, startIdx, endIdx, suiteStack, subtestReceiver, ctx, outCases) {
+function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, subtestReceiver, ctx, outCases) {
   let braceDepth = 0;
   let i = startIdx;
   const baseSuiteCount = suiteStack.length;
+  let pendingDoc = null;
 
   while (i < endIdx) {
+    const docHere = docsBeforeToken ? docsBeforeToken.get(i) : null;
+    if (docHere) {
+      pendingDoc = docHere;
+    }
     const tok = tokens[i];
     if (tok.type === 'punct' && tok.value === '{') {
       braceDepth++;
+      pendingDoc = null;
       i++;
       continue;
     }
@@ -577,6 +634,12 @@ function scanTokenRange(tokens, startIdx, endIdx, suiteStack, subtestReceiver, c
       while (suiteStack.length > baseSuiteCount && braceDepth < suiteStack[suiteStack.length - 1].bodyDepth) {
         suiteStack.pop();
       }
+      pendingDoc = null;
+      i++;
+      continue;
+    }
+    if (tok.type === 'punct' && tok.value === ';') {
+      pendingDoc = null;
       i++;
       continue;
     }
@@ -637,6 +700,7 @@ function scanTokenRange(tokens, startIdx, endIdx, suiteStack, subtestReceiver, c
                 tags: [],
                 bodyDepth: braceDepth + 1
               });
+              pendingDoc = null;
               i = suiteInfo.bodyOpenBrace;
               continue;
             }
@@ -662,6 +726,7 @@ function scanTokenRange(tokens, startIdx, endIdx, suiteStack, subtestReceiver, c
               });
               scanTokenRange(
                 tokens,
+                docsBeforeToken,
                 extra.callbackBodyOpenBrace + 1,
                 extra.callbackBodyEnd - 1,
                 suiteStack,
@@ -672,29 +737,44 @@ function scanTokenRange(tokens, startIdx, endIdx, suiteStack, subtestReceiver, c
               suiteStack.pop();
               if (nestedCases.length > 0) {
                 outCases.push(...nestedCases);
+                pendingDoc = null;
                 i = callEnd;
                 continue;
               }
             }
 
             const defaultFullName = [...suiteStack.map((s) => s.title), title].join(' ');
-            const finalKey = extra.key ? manifest.normalizeKey(extra.key) : manifest.normalizeKey(defaultFullName);
-            const finalName = extra.name || title;
+            const finalTestRef = extra.testRef
+              ? manifest.normalizeTestRef(extra.testRef)
+              : manifest.normalizeTestRef(defaultFullName);
+            const finalCaseKind = manifest.normalizeCaseKind(extra.kind || ctx.defaultKind);
+            const finalTitle = extra.title || title;
+            const finalPurpose = extra.purpose || pendingDoc || finalTitle;
+            const finalPriority = extra.priority ? manifest.normalizePriority(extra.priority) : null;
             const finalTags = manifest.normalizeTags(combinedTags);
             const entry = {
-              key: finalKey,
+              caseKind: finalCaseKind,
+              testRef: finalTestRef,
+              title: finalTitle,
+              purpose: finalPurpose,
+              preconditions: extra.preconditions,
+              steps: extra.steps,
+              expectedResult: extra.expectedResult,
+              priority: finalPriority,
               framework: ctx.framework,
-              name: finalName,
               path: ctx.relPath,
               tags: finalTags,
               disabled: effectiveDisabled
             };
             if (ctx.includeMeta) {
-              entry._defaultFullName = manifest.normalizeKey(defaultFullName);
-              entry._customKey = extra.key ? manifest.normalizeKey(extra.key) : null;
-              entry._customName = extra.name || null;
+              entry._defaultFullName = manifest.normalizeTestRef(defaultFullName);
+              entry._customKind = extra.kind ? manifest.normalizeCaseKind(extra.kind) : null;
+              entry._customTestRef = extra.testRef ? manifest.normalizeTestRef(extra.testRef) : null;
+              entry._customTitle = extra.title || null;
+              entry._customPurpose = extra.purpose || pendingDoc || null;
             }
             outCases.push(entry);
+            pendingDoc = null;
             i = callEnd;
             continue;
           }
@@ -709,16 +789,19 @@ function discoverInSource(source, filePath, options) {
   const opts = options || {};
   const projectRoot = opts.projectRoot || process.cwd();
   const relPath = manifest.sanitizePath(filePath, projectRoot);
-  const tokens = tokenize(source);
+  const docsBeforeToken = new Map();
+  const tokens = tokenize(source, docsBeforeToken);
   const framework = opts.framework || detectFrameworkFromTokens(tokens, 'jest');
+  const defaultKind = manifest.normalizeCaseKind(opts.defaultKind);
   const cases = [];
   scanTokenRange(
     tokens,
+    docsBeforeToken,
     0,
     tokens.length,
     [],
     null,
-    { framework, relPath, includeMeta: Boolean(opts.includeMeta) },
+    { framework, defaultKind, relPath, includeMeta: Boolean(opts.includeMeta) },
     cases
   );
   return cases;
@@ -727,8 +810,8 @@ function discoverInSource(source, filePath, options) {
 /**
  * Safely reads a single local test source file (rejecting symlinks, junctions, UNC/device paths,
  * and files larger than 2 MiB) and returns a Map from normalized default full title to
- * `veridgerCase` metadata (`{ key, name, tags }`). Returns an empty Map if the file is absent
- * or cannot be read safely, so unit tests with synthetic paths continue cleanly.
+ * `veridgerCase` / JSDoc metadata (`{ kind, testRef, title, purpose, preconditions, steps, expectedResult, priority, tags }`).
+ * Returns an empty Map if the file is absent or cannot be read safely, so unit tests with synthetic paths continue cleanly.
  */
 function loadFileCaseMetadata(filePath, options) {
   const empty = new Map();
@@ -767,6 +850,7 @@ function loadFileCaseMetadata(filePath, options) {
   try {
     discovered = discoverInSource(source, resolved, {
       framework: opts.framework,
+      defaultKind: opts.defaultKind,
       projectRoot,
       includeMeta: true
     });
@@ -778,21 +862,41 @@ function loadFileCaseMetadata(filePath, options) {
     if (!item._defaultFullName) {
       continue;
     }
-    const hasOverride = item._customKey !== null || item._customName !== null || (item.tags && item.tags.length > 0);
+    const hasOverride = item._customKind !== null
+      || item._customTestRef !== null
+      || item._customTitle !== null
+      || item._customPurpose !== null
+      || item.preconditions !== null
+      || item.steps !== null
+      || item.expectedResult !== null
+      || item.priority !== null
+      || (item.tags && item.tags.length > 0);
     if (!hasOverride) {
       continue;
     }
     const existing = byDefaultTitle.get(item._defaultFullName);
     if (!existing) {
       byDefaultTitle.set(item._defaultFullName, {
-        key: item._customKey,
-        name: item._customName,
+        kind: item._customKind,
+        testRef: item._customTestRef,
+        title: item._customTitle,
+        purpose: item._customPurpose,
+        preconditions: item.preconditions,
+        steps: item.steps,
+        expectedResult: item.expectedResult,
+        priority: item.priority,
         tags: item.tags || []
       });
     } else {
       existing.tags = manifest.normalizeTags([...existing.tags, ...(item.tags || [])]);
-      if (!existing.key && item._customKey) existing.key = item._customKey;
-      if (!existing.name && item._customName) existing.name = item._customName;
+      if (!existing.kind && item._customKind) existing.kind = item._customKind;
+      if (!existing.testRef && item._customTestRef) existing.testRef = item._customTestRef;
+      if (!existing.title && item._customTitle) existing.title = item._customTitle;
+      if (!existing.purpose && item._customPurpose) existing.purpose = item._customPurpose;
+      if (!existing.preconditions && item.preconditions) existing.preconditions = item.preconditions;
+      if (!existing.steps && item.steps) existing.steps = item.steps;
+      if (!existing.expectedResult && item.expectedResult) existing.expectedResult = item.expectedResult;
+      if (!existing.priority && item.priority) existing.priority = item.priority;
     }
   }
   return byDefaultTitle;
@@ -858,21 +962,22 @@ function matchesTestFileName(name, extensions) {
 function discoverFiles(fileInputs, options) {
   const opts = options || {};
   const framework = opts.framework || 'jest';
+  const defaultKind = manifest.normalizeCaseKind(opts.defaultKind);
   const projectRoot = opts.projectRoot || process.cwd();
   const extensions = opts.extensions || ['.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs', '.mts', '.cts'];
   const files = collectFiles(fileInputs, extensions);
-  const byKey = new Map();
+  const byRef = new Map();
 
   for (const file of files) {
     const source = fs.readFileSync(file, 'utf8');
-    const discovered = discoverInSource(source, file, { framework, projectRoot });
+    const discovered = discoverInSource(source, file, { framework, defaultKind, projectRoot });
     for (const item of discovered) {
-      const existing = byKey.get(item.key);
+      const existing = byRef.get(item.testRef);
       if (!existing) {
-        if (byKey.size >= manifest.MAX_CASES) {
+        if (byRef.size >= manifest.MAX_CASES) {
           throw new Error(`discovered test cases exceed limit ${manifest.MAX_CASES}`);
         }
-        byKey.set(item.key, item);
+        byRef.set(item.testRef, item);
       } else {
         if (item.disabled && !existing.disabled) {
           existing.disabled = true;
@@ -880,10 +985,14 @@ function discoverFiles(fileInputs, options) {
         if (item.tags && item.tags.length > 0) {
           existing.tags = manifest.normalizeTags([...existing.tags, ...item.tags]);
         }
+        if (!existing.preconditions && item.preconditions) existing.preconditions = item.preconditions;
+        if (!existing.steps && item.steps) existing.steps = item.steps;
+        if (!existing.expectedResult && item.expectedResult) existing.expectedResult = item.expectedResult;
+        if (!existing.priority && item.priority) existing.priority = item.priority;
       }
     }
   }
-  return Array.from(byKey.values());
+  return Array.from(byRef.values());
 }
 
 function writeDiscoveredManifest(fileInputs, options) {
@@ -907,6 +1016,7 @@ function runCli(argv, defaultFramework) {
   let out = null;
   let projectRoot = process.cwd();
   let framework = defaultFramework || 'jest';
+  let defaultKind = process.env.VERIDGER_DEFAULT_KIND || manifest.DEFAULT_CASE_KIND;
   let tool = null;
   let toolVersion = manifest.DEFAULT_TOOL_VERSION;
   let filesFrom = null;
@@ -921,6 +1031,8 @@ function runCli(argv, defaultFramework) {
       manifest.rejectLinksAlongPath(projectRoot);
     } else if (arg.startsWith('--framework=')) {
       framework = arg.slice('--framework='.length);
+    } else if (arg.startsWith('--default-kind=')) {
+      defaultKind = manifest.normalizeCaseKind(arg.slice('--default-kind='.length));
     } else if (arg.startsWith('--tool=')) {
       tool = arg.slice('--tool='.length);
     } else if (arg.startsWith('--tool-version=')) {
@@ -957,6 +1069,7 @@ function runCli(argv, defaultFramework) {
     out,
     projectRoot,
     framework,
+    defaultKind,
     tool: tool || `veridger-${framework}-discover`,
     toolVersion
   });

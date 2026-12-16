@@ -163,9 +163,20 @@
     }
   });
 
+  function scrollActiveNavIntoView() {
+    if (!sidebar) { return; }
+    const activeLink = sidebar.querySelector('a[aria-current="page"]');
+    if (activeLink && typeof activeLink.scrollIntoView === "function") {
+      activeLink.scrollIntoView({ block: "nearest", behavior: "auto" });
+    }
+  }
+
+  scrollActiveNavIntoView();
+
   document.addEventListener("veridger:before-page", () => {
     document.body.classList.remove("is-input-focused");
     setDrawer(false, false);
     document.documentElement.classList.remove("has-scroll-lock");
   });
+  document.addEventListener("veridger:page", scrollActiveNavIntoView);
 })();

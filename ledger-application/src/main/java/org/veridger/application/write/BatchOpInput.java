@@ -25,7 +25,8 @@ import org.veridger.domain.rule.HistoryEntity;
     @JsonSubTypes.Type(value = BatchOpInput.Milestone.class, name = "milestone"),
     @JsonSubTypes.Type(value = BatchOpInput.RecordVerification.class, name = "record_verification"),
     @JsonSubTypes.Type(value = BatchOpInput.TestScope.class, name = "test_scope"),
-    @JsonSubTypes.Type(value = BatchOpInput.TestWaiver.class, name = "test_waiver")
+    @JsonSubTypes.Type(value = BatchOpInput.TestWaiver.class, name = "test_waiver"),
+    @JsonSubTypes.Type(value = BatchOpInput.TestCaseSave.class, name = "test_case_save")
 })
 public sealed interface BatchOpInput {
 
@@ -148,8 +149,16 @@ public sealed interface BatchOpInput {
 
     /** A waiver of a test case asked or taken back ({@link TestWaiverCommand}). */
     record TestWaiver(@NotNull(message = REQUIRED) String projectId, @NotNull(message = REQUIRED) String action,
-            String milestoneId, String milestone, String caseId, String key, String kind, String waiverId,
+            String milestoneId, String milestone, String caseId, String testRef, String kind, String waiverId,
             Long expectedVersion, String reason) implements BatchOpInput {
+    }
+
+    /** A single test case created or updated inside a batch ({@link TestCaseSaveCommand}). */
+    record TestCaseSave(@NotNull(message = REQUIRED) String projectId, String id, Long expectedVersion, String kind,
+            String title, String purpose, String preconditions, String steps, String expectedResult, String priority,
+            String testRef, String framework, String sourcePath, List<String> tags, String state,
+            List<String> milestoneIds, List<String> milestones, @NotNull(message = REQUIRED) String reason)
+            implements BatchOpInput {
     }
 
     record MilestoneItems(List<String> issue, List<String> spec, List<String> task) {

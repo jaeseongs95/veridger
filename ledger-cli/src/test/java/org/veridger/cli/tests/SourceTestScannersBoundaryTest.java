@@ -44,7 +44,7 @@ class SourceTestScannersBoundaryTest {
                 + "@Tags({@Tag(\"outer\"), @Tag(\"   \")})\n"
                 + "class OuterDefaultPkg {\n"
                 + "    @Test(enabled = true, timeout = 100)\n"
-                + "    @VeridgerCase(key = \"\", name = \"   \", tags = {\"t1\", \"\"})\n"
+                + "    @VeridgerCase(testRef = \"\", title = \"   \", tags = {\"t1\", \"\"})\n"
                 + "    @DisplayName(\"   \")\n"
                 + "    void enabledButOuterDisabled(final String args[], String... more) throws Exception {\n"
                 + "        char a = 'x'; char b = '\\'';\n"
@@ -55,7 +55,7 @@ class SourceTestScannersBoundaryTest {
                 + "    @DisplayName(\"explicit display\")\n"
                 + "    void disabledExplicit(int) {}\n"
                 + "    @Test\n"
-                + "    @VeridgerCase(name = \"custom\" + \" name\")\n"
+                + "    @VeridgerCase(title = \"custom\" + \" name\")\n"
                 + "    void textBlockAndConcat(java.util.List<String> items) {\n"
                 + "        String s = \"line\\u0042\\u12\";\n"
                 + "    }\n"
@@ -70,7 +70,7 @@ class SourceTestScannersBoundaryTest {
                 + "    void neverClosed(String s) {\n";
 
         List<ScannedTestCase> cases = JavaSourceTestScanner.scan(source, "OuterDefaultPkg.java");
-        assertThat(cases).extracting(ScannedTestCase::rawKey).containsExactly(
+        assertThat(cases).extracting(ScannedTestCase::rawTestRef).containsExactly(
                 "OuterDefaultPkg.enabledButOuterDisabled(String[], String[])",
                 "OuterDefaultPkg.disabledExplicit()",
                 "OuterDefaultPkg.textBlockAndConcat(List)",
@@ -79,10 +79,11 @@ class SourceTestScannersBoundaryTest {
         assertThat(cases).allSatisfy(c -> assertThat(c.framework()).isEqualTo("testng"));
         assertThat(cases.get(0).disabled()).isTrue();
         assertThat(cases.get(0).tags()).containsExactly("outer", "t1");
-        assertThat(cases.get(0).name()).isEqualTo("enabledButOuterDisabled(String[], String[])");
+        assertThat(cases.get(0).title()).isEqualTo("enabledButOuterDisabled(String[], String[])");
         assertThat(cases.get(1).disabled()).isTrue();
-        assertThat(cases.get(1).name()).isEqualTo("explicit display");
-        assertThat(cases.get(2).name()).isEqualTo("custom name");
+        assertThat(cases.get(1).title()).isEqualTo("explicit display");
+        assertThat(cases.get(1).purpose()).isEqualTo("explicit display");
+        assertThat(cases.get(2).title()).isEqualTo("custom name");
         assertThat(cases.get(3).disabled()).isTrue();
         assertThat(cases.get(3).tags()).containsExactly("outer");
 
@@ -97,25 +98,25 @@ class SourceTestScannersBoundaryTest {
         assertThat(JavaSourceTestScanner.scan("package p;\nclass C { @Test void m(@Ann(x=1) String a) {} /* unclosed", "C.java"))
                 .hasSize(1);
         assertThat(JavaSourceTestScanner.scan("class C { @Test @ValueSource(ints = {1, 2}) void v(int[] a[]) {} }", "C.java"))
-                .extracting(ScannedTestCase::rawKey).containsExactly("C.v(int[][])");
+                .extracting(ScannedTestCase::rawTestRef).containsExactly("C.v(int[][])");
         assertThat(JavaSourceTestScanner.scan("class C { @Test void s() { String x = \"\"\"\nunclosed\\n; String y = \"open; char c = 'a; } }", "C.java"))
                 .hasSize(1);
         assertThat(JavaSourceTestScanner.scan("class C { @Tag(\"only\") void notATest() {} @Test void x(final) {} }", "C.java"))
-                .extracting(ScannedTestCase::rawKey).containsExactly("C.x()");
+                .extracting(ScannedTestCase::rawTestRef).containsExactly("C.x()");
         assertThat(JavaSourceTestScanner.scan("class C { @Test int field = 1; @Test void trailing() throws IOException", "C.java"))
                 .isEmpty();
         assertThat(JavaSourceTestScanner.scan("class UnterminatedHeader extends Base", "U.java")).isEmpty();
         assertThat(JavaSourceTestScanner.scan("class C { @Test void m(123 x) {} }", "C.java"))
-                .extracting(ScannedTestCase::rawKey).containsExactly("C.m()");
-        assertThat(JavaSourceTestScanner.scan("class C { @Ann(a = 1, stray) @Test @VeridgerCase(key = \"a\" + CONST) void m() {} }", "C.java"))
-                .extracting(ScannedTestCase::rawKey).containsExactly("C.m()");
-        assertThat(JavaSourceTestScanner.scan("class C { @Test @VeridgerCase(key = \"k.explicit\") void m() {} }", "C.java"))
-                .extracting(ScannedTestCase::rawKey).containsExactly("k.explicit");
+                .extracting(ScannedTestCase::rawTestRef).containsExactly("C.m()");
+        assertThat(JavaSourceTestScanner.scan("class C { @Ann(a = 1, stray) @Test @VeridgerCase(testRef = \"a\" + CONST) void m() {} }", "C.java"))
+                .extracting(ScannedTestCase::rawTestRef).containsExactly("C.m()");
+        assertThat(JavaSourceTestScanner.scan("class C { @Test @VeridgerCase(testRef = \"k.explicit\") void m() {} }", "C.java"))
+                .extracting(ScannedTestCase::rawTestRef).containsExactly("k.explicit");
         // Record headers, EOF-terminated strings/chars/text-blocks, malformed array annotations, and parameter arrays
         assertThat(JavaSourceTestScanner.scan("record R(int a) implements Comparable<R> { @Test void r() {} }", "R.java"))
-                .extracting(ScannedTestCase::rawKey).containsExactly("R.r()");
+                .extracting(ScannedTestCase::rawTestRef).containsExactly("R.r()");
         assertThat(JavaSourceTestScanner.scan("class C { @Test @Tag({unclosed) @Ann(a = 1, b) void m(String[] a, []) {} }", "C.java"))
-                .extracting(ScannedTestCase::rawKey).containsExactly("C.m(String[])");
+                .extracting(ScannedTestCase::rawTestRef).containsExactly("C.m(String[])");
         assertThat(JavaSourceTestScanner.scan("class C { String s = \"eof", "C.java")).isEmpty();
         assertThat(JavaSourceTestScanner.scan("class C { String s = \"nl\n\"; char c = 'a\n'; String tb = \"\"\"inline\"\"\"; String tbEof = \"\"\"", "C.java"))
                 .isEmpty();
@@ -123,11 +124,17 @@ class SourceTestScannersBoundaryTest {
         // Nested annotation equals, stray nested @, trailing dot, unbalanced headers, LF-only text block, EOF escapes
         assertThat(JavaSourceTestScanner.scan(
                 "class C { @Outer(inner = @Inner(v = \"1\")) @Tags({@}) @com. @Test void m() { String t = \"\"\"\nlf\"\"\"; } }",
-                "C.java")).extracting(ScannedTestCase::rawKey).containsExactly("C.m()");
+                "C.java")).extracting(ScannedTestCase::rawTestRef).containsExactly("C.m()");
         assertThat(JavaSourceTestScanner.scan("class Bad(int a; { }", "B.java")).isEmpty();
         assertThat(JavaSourceTestScanner.scan("class Bad<T { }", "B.java")).isEmpty();
         assertThat(JavaSourceTestScanner.scan("class C { @Test @Tag({\"a\") void m() {} String s = \"trail\\", "C.java"))
-                .extracting(ScannedTestCase::rawKey).containsExactly("C.m()");
+                .extracting(ScannedTestCase::rawTestRef).containsExactly("C.m()");
+        // Javadoc extraction ignores empty /**/ and stops before @param
+        List<ScannedTestCase> docCases = JavaSourceTestScanner.scan(
+                "class C { /**/ @Test void emptyDoc() {} /** First line.\n * Second line.\n *\n * Second para.\n * @param x ignored\n */ @Test void withDoc() {} }",
+                "C.java");
+        assertThat(docCases.get(0).purpose()).isEqualTo("emptyDoc()");
+        assertThat(docCases.get(1).purpose()).isEqualTo("First line. Second line.\nSecond para.");
     }
 
     @Test
@@ -143,7 +150,7 @@ class SourceTestScannersBoundaryTest {
                 + "  it.for([1, 2])('for row', () => {});\n"
                 + "  it.skipIf(cond)('cond skip', () => {});\n"
                 + "  it.runIf(cond)('cond run', () => {});\n"
-                + "  it('ns vc', ns.veridgerCase({ 'key': 'ns.k', name: 'ns.n', tags: ['a', ' ', 'b'], other: 1, shorthand }, async (t) => {\n"
+                + "  it('ns vc', ns.veridgerCase({ 'testRef': 'ns.k', title: 'ns.n', tags: ['a', ' ', 'b'], other: 1, shorthand }, async (t) => {\n"
                 + "    await t.test('nested sub', () => {});\n"
                 + "    obj.t.test('ignored prop chain', () => {});\n"
                 + "  }));\n"
@@ -164,7 +171,7 @@ class SourceTestScannersBoundaryTest {
 
         List<ScannedTestCase> cases = JsSourceTestScanner.scan(vitestSrc, "a.test.ts");
         assertThat(cases).allSatisfy(c -> assertThat(c.framework()).isEqualTo("vitest"));
-        assertThat(cases).extracting(ScannedTestCase::rawKey).contains(
+        assertThat(cases).extracting(ScannedTestCase::rawTestRef).contains(
                 "Suite tagged row",
                 "Suite for row",
                 "Suite cond skip",
@@ -178,9 +185,9 @@ class SourceTestScannersBoundaryTest {
                 "async only",
                 "empty arg")
                 .doesNotContain("ignored prop chain");
-        assertThat(cases.stream().filter(c -> "Suite tagged row".equals(c.rawKey())).findFirst().orElseThrow()
+        assertThat(cases.stream().filter(c -> "Suite tagged row".equals(c.rawTestRef())).findFirst().orElseThrow()
                 .disabled()).isTrue();
-        assertThat(cases.stream().filter(c -> "Suite ns vc nested sub".equals(c.rawKey())).findFirst().orElseThrow()
+        assertThat(cases.stream().filter(c -> "Suite ns vc nested sub".equals(c.rawTestRef())).findFirst().orElseThrow()
                 .tags()).containsExactly("a", "b");
 
         // Dynamic import('node:test') detection and deep nested template cap (> 64)
@@ -195,13 +202,13 @@ class SourceTestScannersBoundaryTest {
         deepTpl.append(";\ntest('after deep', () => {});\n");
         List<ScannedTestCase> deepCases = JsSourceTestScanner.scan(deepTpl.toString(), "deep.test.mjs");
         assertThat(deepCases).extracting(ScannedTestCase::framework).containsExactly("node-test");
-        assertThat(deepCases).extracting(ScannedTestCase::rawKey).containsExactly("after deep");
+        assertThat(deepCases).extracting(ScannedTestCase::rawTestRef).containsExactly("after deep");
 
         // Unclosed calls and trailing escapes at EOF never hang or throw
         assertThat(JsSourceTestScanner.scan("test('unclosed", "u.test.js"))
-                .extracting(ScannedTestCase::rawKey).containsExactly("unclosed");
+                .extracting(ScannedTestCase::rawTestRef).containsExactly("unclosed");
         assertThat(JsSourceTestScanner.scan("describe('u', { skip: true", "u.test.js")).isEmpty();
-        assertThat(JsSourceTestScanner.scan("it('x', veridgerCase({ key: 'k' ", "u.test.js")).hasSize(1);
+        assertThat(JsSourceTestScanner.scan("it('x', veridgerCase({ testRef: 'k' ", "u.test.js")).hasSize(1);
         assertThat(JsSourceTestScanner.scan("const s = 'trail\\", "u.test.js")).isEmpty();
         assertThat(JsSourceTestScanner.scan("const t = `trail\\", "u.test.js")).isEmpty();
 
@@ -215,9 +222,9 @@ class SourceTestScannersBoundaryTest {
                 + "it.each`${x}`('tpl each', () => {});\n"
                 + "it.each 1 ('num each', () => {});\n"
                 + "describe('S', , () => { it('inside', (t) => { return t; }); });\n"
-                + "test('vc single', veridgerCase({ key: 123, name: '', tags: 'bad' }));\n"
-                + "test('vc expr', veridgerCase({ key: 'vce' }, (t) => 1));\n"
-                + "test('vc nocb', veridgerCase({ key: 'vcnc' }, someVar));\n"
+                + "test('vc single', veridgerCase({ testRef: 123, title: '', tags: 'bad' }));\n"
+                + "test('vc expr', veridgerCase({ testRef: 'vce' }, (t) => 1));\n"
+                + "test('vc nocb', veridgerCase({ testRef: 'vcnc' }, someVar));\n"
                 + "test('vc empty', veridgerCase());\n"
                 + "test('vc var', veridgerCase(metaObj, () => {}));\n"
                 + "test('no param', () => { return 1; });\n"
@@ -227,7 +234,7 @@ class SourceTestScannersBoundaryTest {
                 + "const eofNum = 42";
         List<ScannedTestCase> extraCases = JsSourceTestScanner.scan(extraJs, "extra.test.js");
         assertThat(extraCases).allSatisfy(c -> assertThat(c.framework()).isEqualTo("vitest"));
-        assertThat(extraCases).extracting(ScannedTestCase::rawKey)
+        assertThat(extraCases).extracting(ScannedTestCase::rawTestRef)
                 .containsExactly("str each", "tpl each", "S inside", "vc single", "vce", "vcnc",
                         "vc empty", "vc var", "no param", "expr cb", "anon fn");
         assertThat(JsSourceTestScanner.scan("const t = `end$", "d.test.js")).isEmpty();
@@ -239,9 +246,15 @@ class SourceTestScannersBoundaryTest {
                 + "test('arr unclosed', veridgerCase({ tags: ['a' }));\n"
                 + "test('mixed tags', veridgerCase({ tags: ['valid', '   ', 123] }, () => {}));\n";
         List<ScannedTestCase> extraCases2 = JsSourceTestScanner.scan(extraJs2, "extra2.test.js");
-        assertThat(extraCases2).extracting(ScannedTestCase::rawKey)
+        assertThat(extraCases2).extracting(ScannedTestCase::rawTestRef)
                 .containsExactly("ns other", "bad fn", "ident eq", "arr unclosed", "mixed tags");
         assertThat(extraCases2.getLast().tags()).containsExactly("valid");
+        // JSDoc comment extracted as purpose and cleared across semicolons
+        List<ScannedTestCase> jsDocCases = JsSourceTestScanner.scan(
+                "/** Stale doc */ const x = 1;\n/** Real JSDoc purpose\n * @returns void\n */\ntest('with jsdoc', () => {});\n",
+                "jsdoc.test.js");
+        assertThat(jsDocCases).hasSize(1);
+        assertThat(jsDocCases.getFirst().purpose()).isEqualTo("Real JSDoc purpose");
     }
 
     @Test
@@ -258,7 +271,7 @@ class SourceTestScannersBoundaryTest {
                 + "\t@veridger_case(tags={'outer-tag'})\r\n"
                 + "\tclass TestInner:\r\n"
                 + "\t\t@unittest.skipIf(False, 'runs')\r\n"
-                + "\t\t@veridger_case(flag == 'x', key=u'uni.\\u0041', name=R'''raw\\nname''', tags=('t1', '  ', 't2'))\r\n"
+                + "\t\t@veridger_case(flag == 'x', test_ref=u'uni.\\u0041', title=R'''raw\\nname''', tags=('t1', '  ', 't2'))\r\n"
                 + "\t\tasync def test_nested_async(self):\r\n"
                 + "\t\t\tdef test_inner_ignored():\r\n"
                 + "\t\t\t\tpass\r\n"
@@ -269,23 +282,23 @@ class SourceTestScannersBoundaryTest {
                 + "class HelperNotTest:\r\n"
                 + "\tdef test_ignored_method(self):\r\n"
                 + "\t\tpass\r\n"
-                + "@veridger_case(key=(), name='', tags=())\r\n"
+                + "@veridger_case(test_ref=(), title='', tags=())\r\n"
                 + "def test_blank_overrides():\r\n"
                 + "    pass\r\n"
-                + "@veridger_case(key=123, tags=[123])\r\n"
+                + "@veridger_case(test_ref=123, tags=[123])\r\n"
                 + "def test_non_string_args():\r\n"
                 + "    pass";
 
         List<ScannedTestCase> cases = PythonSourceTestScanner.scan(unittestSrc, "./pkg/test_suite.py");
         assertThat(cases).allSatisfy(c -> assertThat(c.framework()).isEqualTo("unittest"));
-        assertThat(cases).extracting(ScannedTestCase::rawKey).containsExactly(
+        assertThat(cases).extracting(ScannedTestCase::rawTestRef).containsExactly(
                 "uni.A",
                 "pkg.test_suite.TestOuter.test_skipped_if",
                 "pkg.test_suite.test_blank_overrides",
                 "pkg.test_suite.test_non_string_args");
         assertThat(cases.get(0).disabled()).isTrue();
         assertThat(cases.get(0).tags()).containsExactly("outer-tag", "t1", "t2");
-        assertThat(cases.get(0).name()).isEqualTo("raw\\nname");
+        assertThat(cases.get(0).title()).isEqualTo("raw\\nname");
         assertThat(cases.get(1).disabled()).isTrue();
         assertThat(cases.get(2).disabled()).isFalse();
 
@@ -298,61 +311,67 @@ class SourceTestScannersBoundaryTest {
                 + "def test_edge():\n"
                 + "    \"\"\"doc\\n\"\"\"\n"
                 + "    pass\n"
-                + "@veridger_case(key='unclosed\n)\n"
+                + "@veridger_case(test_ref='unclosed\n)\n"
                 + "def test_unclosed_str():\n"
                 + "    pass\n";
         List<ScannedTestCase> noPath = PythonSourceTestScanner.scan(pytestSrc, null);
         assertThat(noPath).hasSize(2);
-        assertThat(noPath.getFirst().rawKey()).isEqualTo("test_edge");
+        assertThat(noPath.getFirst().rawTestRef()).isEqualTo("test_edge");
         assertThat(noPath.getFirst().framework()).isEqualTo("pytest");
         assertThat(noPath.getFirst().disabled()).isTrue();
+        assertThat(noPath.getFirst().purpose()).isEqualTo("doc");
         assertThat(noPath.getFirst().tags()).containsExactly("custom");
-        assertThat(noPath.get(1).rawKey()).isEqualTo("test_unclosed_str");
-        assertThat(PythonSourceTestScanner.scan("@veridger_case(key=\"\"\"unclosed_triple\ndef test_u():\n    pass\n", null))
+        assertThat(noPath.get(1).rawTestRef()).isEqualTo("test_unclosed_str");
+        assertThat(PythonSourceTestScanner.scan("@veridger_case(test_ref=\"\"\"unclosed_triple\ndef test_u():\n    pass\n", null))
                 .isEmpty();
 
         List<ScannedTestCase> nonPyPath = PythonSourceTestScanner.scan("def test_plain():\n    pass\n", "scripts/check");
-        assertThat(nonPyPath).extracting(ScannedTestCase::rawKey).containsExactly("scripts/check.test_plain");
+        assertThat(nonPyPath).extracting(ScannedTestCase::rawTestRef).containsExactly("scripts/check.test_plain");
 
         // Unclosed triple-quoted docstring at EOF and paren mismatch inside decorator
         assertThat(PythonSourceTestScanner.scan("'''unclosed doc", "test_x.py")).isEmpty();
-        assertThat(PythonSourceTestScanner.scan("@veridger_case(key=(('a') + 'b'), tags=)\ndef test_p():\n    pass\n", "test_p.py"))
-                .extracting(ScannedTestCase::rawKey).containsExactly("test_p.test_p");
+        assertThat(PythonSourceTestScanner.scan("@veridger_case(test_ref=(('a') + 'b'), tags=)\ndef test_p():\n    pass\n", "test_p.py"))
+                .extracting(ScannedTestCase::rawTestRef).containsExactly("test_p.test_p");
         String extraPy = "@pytest.mark.skipif(True and cond)\n"
-                + "@veridger_case(key = 'spaced.k' , name = '''tri\\nname''', tags = '  ')\n"
+                + "@veridger_case(test_ref = 'spaced.k' , title = '''tri\\nname''', tags = '  ')\n"
                 + "def test_spaced():\n"
                 + "    pass\n"
                 + "@skip\n"
-                + "@veridger_case(key =   , tags =   )\n"
+                + "@veridger_case(test_ref =   , tags =   )\n"
                 + "def test_empty_vals():\n"
+                + "    pass\n"
+                + "@pytest.mark.skipif(condition = True, reason='kw')\n"
+                + "def test_kw_skipif():\n"
                 + "    pass\n"
                 + "class TestActiveOuter:\n"
                 + "    class TestActiveInner:\n"
                 + "        def test_active(self):\n"
                 + "            pass\n";
         List<ScannedTestCase> extraPyCases = PythonSourceTestScanner.scan(extraPy, "test_extra.py");
-        assertThat(extraPyCases).extracting(ScannedTestCase::rawKey)
-                .containsExactly("spaced.k", "test_extra.test_empty_vals", "test_extra.TestActiveOuter.TestActiveInner.test_active");
+        assertThat(extraPyCases).extracting(ScannedTestCase::rawTestRef)
+                .containsExactly("spaced.k", "test_extra.test_empty_vals", "test_extra.test_kw_skipif",
+                        "test_extra.TestActiveOuter.TestActiveInner.test_active");
         assertThat(extraPyCases.get(0).disabled()).isTrue();
         assertThat(extraPyCases.get(1).disabled()).isTrue();
-        assertThat(extraPyCases.get(2).disabled()).isFalse();
+        assertThat(extraPyCases.get(2).disabled()).isTrue();
+        assertThat(extraPyCases.get(3).disabled()).isFalse();
         // Python raw/double-quote prefixes, keyword without '=', triple-quoted arg skip, EOF escapes and trailing spaces
-        String extraPy2 = "@veridger_case(other='''skip''', key=r\"raw.dq\", name=raw_ident)\n"
+        String extraPy2 = "@veridger_case(other='''skip''', test_ref=r\"raw.dq\", title=raw_ident)\n"
                 + "def test_dq():\n"
                 + "    pass\n"
-                + "@veridger_case(key)\n"
+                + "@veridger_case(test_ref)\n"
                 + "def test_no_eq():\n"
                 + "    pass\n"
-                + "@veridger_case(key   )\n"
+                + "@veridger_case(test_ref   )\n"
                 + "def test_spaced_no_eq():\n"
                 + "    pass\n"
                 + "   \n";
         List<ScannedTestCase> extraPy2Cases = PythonSourceTestScanner.scan(extraPy2, "test_p2.py");
-        assertThat(extraPy2Cases).extracting(ScannedTestCase::rawKey)
+        assertThat(extraPy2Cases).extracting(ScannedTestCase::rawTestRef)
                 .containsExactly("raw.dq", "test_p2.test_no_eq", "test_p2.test_spaced_no_eq");
-        assertThat(PythonSourceTestScanner.scan("@veridger_case(key='trail\\\n\n)\ndef test_e():\n    pass\n", "test_e.py"))
-                .extracting(ScannedTestCase::rawKey).containsExactly("test_e.test_e");
-        assertThat(PythonSourceTestScanner.scan("@veridger_case(key='''trail\\\n)\ndef test_t():\n    pass\n", "test_t.py"))
+        assertThat(PythonSourceTestScanner.scan("@veridger_case(test_ref='trail\\\n\n)\ndef test_e():\n    pass\n", "test_e.py"))
+                .extracting(ScannedTestCase::rawTestRef).containsExactly("test_e.test_e");
+        assertThat(PythonSourceTestScanner.scan("@veridger_case(test_ref='''trail\\\n)\ndef test_t():\n    pass\n", "test_t.py"))
                 .isEmpty();
     }
 
@@ -371,22 +390,37 @@ class SourceTestScannersBoundaryTest {
         assertThat(SourceScanLanguage.parse("   ")).isNull();
         assertThat(SourceScanLanguage.parse("rust")).isNull();
 
-        // Free text and path sanitization boundaries
-        assertThat(ScannedTestCase.sanitizeFreeText(null, 10)).isNull();
-        assertThat(ScannedTestCase.sanitizeFreeText("   ", 10)).isNull();
-        assertThat(ScannedTestCase.sanitizeFreeText("\u0000\u0007\u200B", 10)).isNull();
-        assertThat(ScannedTestCase.sanitizeFreeText("abcdef", 4)).isEqualTo("abcd");
+        // Prose, doc comment, and path sanitization boundaries
+        assertThat(ScannedTestCase.sanitizeSingleLineProse(null, 10)).isNull();
+        assertThat(ScannedTestCase.sanitizeSingleLineProse("   ", 10)).isNull();
+        assertThat(ScannedTestCase.sanitizeSingleLineProse("\u0000\u0007\u200B", 10)).isNull();
+        assertThat(ScannedTestCase.sanitizeSingleLineProse("abcdef", 4)).isEqualTo("abcd");
+        assertThat(ScannedTestCase.sanitizeMultiLineProse(null, 10)).isNull();
+        assertThat(ScannedTestCase.sanitizeMultiLineProse("   \r\n  ", 10)).isNull();
+        assertThat(ScannedTestCase.sanitizeMultiLineProse("\u0000\u200B", 10)).isNull();
+        assertThat(ScannedTestCase.sanitizeMultiLineProse("a\r\nb\tc\u200B", 20)).isEqualTo("a\nb\tc");
+        assertThat(SourceScanLex.cleanDocComment(null)).isNull();
+        assertThat(SourceScanLex.cleanDocComment("   \n *  ")).isNull();
+        assertThat(SourceScanLex.cleanDocComment(" * @param x only tag")).isNull();
+        assertThat(SourceScanLex.cleanDocComment(" ** Summary\n * more\n *\n * Next\n * @return ok"))
+                .isEqualTo("Summary more\nNext");
         assertThat(ScannedTestCase.sanitizePath(null)).isNull();
         assertThat(ScannedTestCase.sanitizePath("././a\\b.java")).isEqualTo("a/b.java");
         assertThat(ScannedTestCase.sanitizePath("x".repeat(ScannedTestCase.MAX_PATH_CHARS + 1))).isNull();
         assertThat(ScannedTestCase.sanitizePath("\u0000")).isNull();
 
-        // Control-only display name falls back to key
-        ScannedTestCase ctrlName = new ScannedTestCase(SourceScanLanguage.JAVA, "pkg.T.m()", "junit",
-                "\u0001\u0002", "a.java", List.of("", "  ", "tag1"), false);
-        CaseLine line = ctrlName.toCaseLine(null, 2L);
-        assertThat(line.name()).isEqualTo("pkg.T.m()");
+        // Control-only display title/purpose falls back to test_ref, and kind resolution follows explicit -> default -> infer
+        ScannedTestCase ctrlName = new ScannedTestCase(SourceScanLanguage.JAVA, null, "pkg.T.m()", "junit",
+                "\u0001\u0002", "\u0007", null, null, null, null, "a.java", List.of("", "  ", "tag1"), false);
+        CaseLine line = ctrlName.toCaseLine(null, null, 2L);
+        assertThat(line.caseKind()).isEqualTo("UNIT");
+        assertThat(line.title()).isEqualTo("pkg.T.m()");
+        assertThat(line.purpose()).isEqualTo("pkg.T.m()");
         assertThat(line.tags()).containsExactly("tag1");
+        assertThat(ctrlName.toCaseLine(null, "E2E", 2L).caseKind()).isEqualTo("E2E");
+        ScannedTestCase explicitKindCase = new ScannedTestCase(SourceScanLanguage.JAVA, "SEC", "pkg.T.m()", "junit",
+                "Title", "Purpose", null, null, null, "P1", "a.java", List.of(), false);
+        assertThat(explicitKindCase.toCaseLine(null, "E2E", 2L).caseKind()).isEqualTo("SEC");
 
         // normalizeTags boundaries
         assertThat(ScannedTestCase.normalizeTags(null)).isEmpty();
@@ -428,10 +462,10 @@ class SourceTestScannersBoundaryTest {
         Files.writeString(tree.resolve("notes.txt"), "ignored\n", StandardCharsets.UTF_8);
         Files.writeString(tree.resolve("DupTest.java"), """
                 class DupTest {
-                    @org.junit.jupiter.api.Test @VeridgerCase(key = "same.key", tags = {"a"}) void first() {}
-                    @org.junit.jupiter.api.Test @VeridgerCase(key = "same.key", tags = {"a"}) void noopDup() {}
+                    @org.junit.jupiter.api.Test @VeridgerCase(testRef = "same.key", tags = {"a"}) void first() {}
+                    @org.junit.jupiter.api.Test @VeridgerCase(testRef = "same.key", tags = {"a"}) void noopDup() {}
                     @org.junit.jupiter.api.Disabled
-                    @org.junit.jupiter.api.Test @VeridgerCase(key = "same.key", tags = {"a"}) void disableDup() {}
+                    @org.junit.jupiter.api.Test @VeridgerCase(testRef = "same.key", tags = {"a"}) void disableDup() {}
                 }
                 """, StandardCharsets.UTF_8);
 
@@ -575,6 +609,12 @@ class SourceTestScannersBoundaryTest {
         ciCmd.run(List.of(tree.resolve("sample_test.py").toString()),
                 new DefaultApplicationArguments("--root=" + tree, "--ci", "--project=P", "--oidc",
                         "--oidc-token-file=" + tmp.resolve("future.jwt"), "--url=https://example.test"));
-        org.mockito.Mockito.verify(mockCi, org.mockito.Mockito.times(2)).upload(org.mockito.ArgumentMatchers.any());
+        org.mockito.ArgumentCaptor<org.veridger.cli.attachment.CiUploadClient.Request> captor =
+                org.mockito.ArgumentCaptor.forClass(org.veridger.cli.attachment.CiUploadClient.Request.class);
+        org.mockito.Mockito.verify(mockCi, org.mockito.Mockito.times(2)).upload(captor.capture());
+        assertThat(captor.getAllValues()).allSatisfy(req -> {
+            assertThat(req.format()).isEqualTo("MANIFEST_NDJSON");
+            assertThat(req.sync()).isTrue();
+        });
     }
 }

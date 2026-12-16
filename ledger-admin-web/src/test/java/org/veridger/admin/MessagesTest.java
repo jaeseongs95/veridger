@@ -50,9 +50,8 @@ import org.veridger.domain.rule.RelationEnd;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
+import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestOutcome;
-import org.veridger.domain.rule.TestPlanChange;
-import org.veridger.domain.rule.TestPlanState;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestStanding;
@@ -203,11 +202,8 @@ class MessagesTest {
         }
         names.add("tests.caseState.ACTIVE");
         names.add("tests.caseState.RETIRED");
-        for (TestPlanState state : TestPlanState.values()) {
-            names.add("tests.planState." + state);
-        }
-        for (TestPlanChange change : TestPlanChange.values()) {
-            names.add("tests.change." + change);
+        for (TestCasePriority priority : TestCasePriority.values()) {
+            names.add("tests.priority." + priority);
         }
         for (TestRunState state : TestRunState.values()) {
             names.add("tests.runState." + state);

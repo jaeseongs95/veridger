@@ -257,13 +257,13 @@
        th:attr="aria-current=${activeTab == 'cases'} ? 'page'"
        th:text="#{tests.tab.cases}">Cases</a>
     <a class="button secondary btn-sm"
-       th:with="href=${@links.projectHref('/tests/plans', testsNavProject)}" th:href="${href}"
-       th:attr="aria-current=${activeTab == 'plans'} ? 'page'"
-       th:text="#{tests.tab.plans}">Milestone plans</a>
-    <a class="button secondary btn-sm"
        th:with="href=${@links.projectHref('/tests/runs', testsNavProject)}" th:href="${href}"
        th:attr="aria-current=${activeTab == 'runs'} ? 'page'"
        th:text="#{tests.tab.runs}">Runs</a>
+    <a class="button secondary btn-sm"
+       th:with="href=${@links.projectHref('/tests/waivers', testsNavProject)}" th:href="${href}"
+       th:attr="aria-current=${activeTab == 'waivers'} ? 'page'"
+       th:text="#{tests.tab.waivers}">Waivers</a>
   </th:block>
   <a class="button secondary btn-sm"
      th:with="href=${@links.projectHref('/verifications', testsNavProject)}" th:href="${href}"
@@ -472,8 +472,8 @@
                 th:selected="${values.contains(c.code().value())}">Code</option>
       </select>
       <div th:if="${name == 'rules_enforce'}" class="alert alert-info" data-rules-enforce-info hidden
-           th:attr="data-min-hook=${minWorkRuleHookVersion ?: '16.0.0'},data-msg-pattern=#{projects.rulesEnforce.info('{0}', '{1}')}">
-        <p data-rules-enforce-summary th:text="#{projects.rulesEnforce.info(${minWorkRuleHookVersion ?: '16.0.0'}, 0)}">Minimum hook 16.0.0.</p>
+           th:attr="data-min-hook=${minWorkRuleHookVersion ?: '17.0.0'},data-msg-pattern=#{projects.rulesEnforce.info('{0}', '{1}')}">
+        <p data-rules-enforce-summary th:text="#{projects.rulesEnforce.info(${minWorkRuleHookVersion ?: '17.0.0'}, 0)}">Minimum hook 17.0.0.</p>
         <p class="hint" data-rules-check-guard hidden th:text="#{projects.rulesEnforce.checkRequiresVerify}">
           CHECK mode requires verification records to be enabled on this project.
         </p>
@@ -535,7 +535,7 @@
         <th:block th:if="${d.at() != null}"><th:block th:replace="~{fragments :: time(${d.at()})}"></th:block></th:block>
       </div>
     </div>
-    <p th:if="${d.summary() != null and !#strings.isEmpty(d.summary())}" class="deliverable-card-summary prewrap" th:text="${d.summary()}">summary</p>
+    <div th:if="${d.summary() != null and !#strings.isEmpty(d.summary())}" class="deliverable-card-summary md-prose" th:utext="${markdown.render(d.summary())}">summary</div>
     <dl class="deliverable-facts">
       <dt th:text="#{deliverables.ref}">Reference</dt>
       <dd>

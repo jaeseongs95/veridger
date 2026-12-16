@@ -25,8 +25,8 @@ import org.veridger.application.tests.ingest.IngestProblem;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
 import org.veridger.application.tests.ingest.TestRecord;
+import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
-import org.veridger.database.repository.TestPlanRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -35,6 +35,7 @@ import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Scope;
+import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestIngestState;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.value.AuthorId;
@@ -65,18 +66,18 @@ class TestIngestSteps {
     private final Rows rows;
     private final TestIngestRepository ingests;
     private final TestRunRepository runs;
-    private final TestPlanRepository plans;
+    private final TestCaseRepository caseRepo;
     private final TestIngestProperties limits;
     private final Clock clock;
 
     public TestIngestSteps(WriteGate gate, CiAuthService ciAuth, Rows rows, TestIngestRepository ingests,
-            TestRunRepository runs, TestPlanRepository plans, TestIngestProperties limits, Clock clock) {
+            TestRunRepository runs, TestCaseRepository caseRepo, TestIngestProperties limits, Clock clock) {
         this.gate = gate;
         this.ciAuth = ciAuth;
         this.rows = rows;
         this.ingests = ingests;
         this.runs = runs;
-        this.plans = plans;
+        this.caseRepo = caseRepo;
         this.limits = limits;
         this.clock = clock;
     }
@@ -304,34 +305,53 @@ class TestIngestSteps {
         }
     }
 
-    /** The head revision of the milestone of the run, or an empty text when it has none. */
-    @Transactional(readOnly = true)
-    public String head(TestRunRepository.Run run) {
-        return plans.head(run.projectId(), run.milestoneId()).map(TestPlanRepository.Head::headRevId).orElse("");
-    }
-
     /** The stored chunks of the file, in order. */
     @Transactional(readOnly = true)
     public List<TestIngestRepository.Chunk> chunks(String ingestId) {
         return ingests.chunks(ingestId);
     }
 
-    /** The results with their cases resolved against the members of the revision the run is bound to, in the order of the cases. */
+    /** Resolves results (by {@code case_id} or {@code test_ref}) against active cases linked to the run's milestone. */
     @Transactional(readOnly = true)
     public List<TestRunRepository.Result> resolve(TestRunRepository.Run run, List<TestRecord.ResultLine> lines) {
-        Map<String, String> byKey = new HashMap<>();
-        plans.casesByHash(run.projectId(), lines.stream().map(l -> l.key().hash()).toList()).values()
-                .forEach(k -> byKey.put(k.caseKey(), k.id()));
-        Map<String, TestPlanRepository.Member> members = plans.membersAmong(run.planRevId(),
-                List.copyOf(new HashSet<>(byKey.values())));
-        List<TestRunRepository.Result> out = new ArrayList<>(lines.size());
+        Map<String, TestCaseRepository.Case> byRef = new HashMap<>();
+        List<String> hashes = lines.stream().filter(l -> l.caseId() == null).map(l -> l.testRef().hash()).toList();
+        if (!hashes.isEmpty()) {
+            caseRepo.casesByRefHash(run.projectId(), hashes).values().forEach(c -> {
+                if (c.testRef() != null) {
+                    byRef.put(c.testRef(), c);
+                }
+            });
+        }
+        List<String> directIds = lines.stream().map(TestRecord.ResultLine::caseId).filter(Objects::nonNull).toList();
+        Map<String, TestCaseRepository.Case> byId = directIds.isEmpty() ? Map.of() : caseRepo.cases(directIds);
+        List<String> resolvedIds = new ArrayList<>(lines.size());
         for (TestRecord.ResultLine line : lines) {
-            String id = byKey.get(line.key().value());
-            if (id == null || !members.containsKey(id)) {
+            TestCaseRepository.Case found;
+            if (line.caseId() != null) {
+                found = byId.get(line.caseId());
+                if (found != null && !Objects.equals(found.projectId(), run.projectId())) {
+                    found = null;
+                }
+            } else {
+                found = byRef.get(line.testRef().value());
+                if (found != null && !Objects.equals(found.testRef(), line.testRef().value())) {
+                    found = null;
+                }
+            }
+            resolvedIds.add(found != null && found.state() == TestCaseState.ACTIVE ? found.id() : null);
+        }
+        Map<String, TestCaseRepository.MilestoneLink> links = caseRepo.milestoneLinksAmong(run.projectId(),
+                run.milestoneId(), List.copyOf(new HashSet<>(resolvedIds.stream().filter(Objects::nonNull).toList())));
+        List<TestRunRepository.Result> out = new ArrayList<>(lines.size());
+        for (int i = 0; i < lines.size(); i++) {
+            TestRecord.ResultLine line = lines.get(i);
+            String id = resolvedIds.get(i);
+            if (id == null || !links.containsKey(id)) {
                 throw new IngestFormatException(IngestProblem.NOT_IN_PLAN, line.line());
             }
-            out.add(new TestRunRepository.Result(id, 1, line.outcome(), line.flaky(), line.attempts(), line.durationMs(),
-                    line.message()));
+            out.add(new TestRunRepository.Result(id, 1, line.outcome(), line.flaky(), line.attempts(),
+                    line.durationMs(), line.message()));
         }
         out.sort(Comparator.comparing(TestRunRepository.Result::caseId));
         return out;
@@ -407,15 +427,6 @@ class TestIngestSteps {
     /** The run failed to import and the file failed, with the problem and its line; nothing of the file is published. */
     public void fail(Start start, IngestProblem problem, long line) {
         end(start, TestRunState.FAILED_IMPORT, line > 0 ? line : null, problem.name());
-    }
-
-    /**
-     * The plan moved on since the run began: the run is given up and the file failed. The run key begins again on the new head
-     * while the run holds no shard; nothing is written before the plan is checked, so a run given up here holds none unless an
-     * earlier call of the same file wrote some.
-     */
-    public void abandon(Start start) {
-        end(start, TestRunState.ABANDONED, null, ValidationReason.TEST_RUN_STALE.name());
     }
 
     /**

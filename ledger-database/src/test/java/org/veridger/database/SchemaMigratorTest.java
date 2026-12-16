@@ -367,7 +367,7 @@ class SchemaMigratorTest {
                   (80, 'codex:closed', 'upgrade', 'ISSUE_CREATE', 'user:owner', :at, :at, 'revoked:80'),
                   (81, 'codex:active', 'upgrade', 'ISSUE_CREATE', 'user:owner', :at, NULL, 'codex:active|upgrade|issue_create')
                 """).param("at", java.time.LocalDateTime.of(2026, 11, 1, 0, 0)).update();
-        // the way an installation with a project came here: 14.2.2 (V35) -> 15.0.4 (V41) -> 16.0.0
+        // the way an installation with a project came here: 14.2.2 (V35) -> 15.0.4 (V41) -> 16.1.0 (V55) -> 17.0.0
         for (var file : shipped) {
             if (file.version() > 22 && file.version() <= 35) {
                 Files.writeString(dir.resolve(file.fileName()), file.text());
@@ -382,12 +382,19 @@ class SchemaMigratorTest {
         }
         assertThat(migrator(dir).migrate()).containsExactly(36, 37, 38, 39, 40, 41);
         for (var file : shipped) {
-            if (file.version() > 41) {
+            if (file.version() > 41 && file.version() <= 55) {
                 Files.writeString(dir.resolve(file.fileName()), file.text());
             }
         }
         assertThat(migrator(dir).migrate()).containsExactlyElementsOf(
-                shipped.stream().map(MigrationFile::version).filter(v -> v > 41).toList());
+                shipped.stream().map(MigrationFile::version).filter(v -> v > 41 && v <= 55).toList());
+        for (var file : shipped) {
+            if (file.version() > 55) {
+                Files.writeString(dir.resolve(file.fileName()), file.text());
+            }
+        }
+        assertThat(migrator(dir).migrate()).containsExactlyElementsOf(
+                shipped.stream().map(MigrationFile::version).filter(v -> v > 55).toList());
         assertThat(jdbc.sql("SELECT author_id, session_no, alias, use_yn, del_yn FROM ledger_session ORDER BY author_id")
                 .query().listOfRows()).satisfiesExactly(
                         row -> assertThat(row).containsEntry("author_id", "codex:active").containsEntry("use_yn", "Y")
@@ -1121,7 +1128,7 @@ class SchemaMigratorTest {
         assertThat(tableExists("issue")).isTrue();
         assertThat(tableExists("spec")).isTrue();
         assertThat(JdbcClient.create(pool).sql("SELECT COUNT(*) FROM common_code").query(Integer.class).single())
-                .isEqualTo(35);
+                .isEqualTo(43);
     }
 
     @Test

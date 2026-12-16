@@ -19,26 +19,33 @@ import org.junit.platform.engine.discovery.DiscoverySelectors;
 import org.junit.platform.launcher.Launcher;
 import org.junit.platform.launcher.LauncherDiscoveryRequest;
 import org.junit.platform.launcher.TestIdentifier;
-import org.junit.platform.launcher.TestPlan;
 import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
 import org.junit.platform.launcher.core.LauncherFactory;
 
 class VeridgerCaseSdkTest {
 
     @Tag("veridger-fixture")
-    @VeridgerCase(tags = {"suite-sdk", "core"})
+    @VeridgerCase(kind = "SEC", tags = {"suite-sdk", "core"})
     static class AnnotatedSampleSuite {
 
         @Test
         @Tag("junit-tag")
-        @VeridgerCase(key = "auth.login.stable_key", name = "Stable login contract", tags = {"security", "core"})
+        @VeridgerCase(
+                testRef = "auth.login.stable_ref",
+                title = "Stable login contract (PRJ-S-0001)",
+                purpose = "Verify login contract for PRJ-S-0001",
+                preconditions = "Active user account",
+                steps = "1. Submit credentials",
+                expectedResult = "Session issued",
+                priority = "P1",
+                tags = {"security", "core"})
         void renamedMethodKeepsKey() {
             assertThat(1 + 1).isEqualTo(2);
         }
 
         @ParameterizedTest
         @ValueSource(strings = {"alpha", "beta"})
-        @VeridgerCase(key = "auth.token.matrix", tags = {"matrix"})
+        @VeridgerCase(kind = "IT", testRef = "auth.token.matrix", tags = {"matrix"})
         void parameterizedWithCustomKey(String value) {
             assertThat(value).isNotBlank();
         }
@@ -46,14 +53,19 @@ class VeridgerCaseSdkTest {
 
     static final class InvalidKeyHolder {
 
-        @VeridgerCase(key = "PRJ-I-0001")
+        @VeridgerCase(testRef = "PRJ-I-0001")
         void forbiddenLedgerIdKey() {
+            // intentionally not annotated with @Test so package discovery does not scan an invalid fixture
+        }
+
+        @VeridgerCase(testRef = "PRJ-TC-UNIT-0001")
+        void forbiddenKindCodedTcKey() {
             // intentionally not annotated with @Test so package discovery does not scan an invalid fixture
         }
     }
 
     @Test
-    @DisplayName("@VeridgerCase overrides key and display name, merges class/method tags with @Tag, and runs identically in discovery and execution")
+    @DisplayName("@VeridgerCase emits v2 QA metadata, inherits class kind/tags, and runs identically in discovery and execution")
     void sdkAnnotationWorksInDiscoveryAndExecution(@TempDir Path tempDir) throws Exception {
         Launcher launcher = LauncherFactory.create();
         LauncherDiscoveryRequest req = LauncherDiscoveryRequestBuilder.request()
@@ -65,7 +77,7 @@ class VeridgerCaseSdkTest {
         Path manifestFile = tempDir.resolve("manifest.ndjson");
         Path resultsFile = tempDir.resolve("results.ndjson");
         VeridgerTestExecutionListener.Config config = new VeridgerTestExecutionListener.Config(
-                manifestFile.toString(), resultsFile.toString(), tempDir, "junit", "test-tool", "16.1.0", List.of());
+                manifestFile.toString(), resultsFile.toString(), tempDir, "junit", "test-tool", "17.0.0", List.of());
         VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener(config, System::nanoTime);
         launcher.registerTestExecutionListeners(listener);
         launcher.execute(req);
@@ -74,39 +86,50 @@ class VeridgerCaseSdkTest {
         List<String> resultLines = Files.readAllLines(resultsFile, StandardCharsets.UTF_8);
 
         assertThat(manifestLines).anySatisfy(line -> assertThat(line)
-                .contains("\"key\":\"auth.login.stable_key\"")
-                .contains("\"name\":\"Stable login contract\"")
+                .contains("\"format_version\":2")
+                .contains("\"case_kind\":\"SEC\"")
+                .contains("\"test_ref\":\"auth.login.stable_ref\"")
+                .contains("\"title\":\"Stable login contract (PRJ-S-0001)\"")
+                .contains("\"purpose\":\"Verify login contract for PRJ-S-0001\"")
+                .contains("\"preconditions\":\"Active user account\"")
+                .contains("\"steps\":\"1. Submit credentials\"")
+                .contains("\"expected_result\":\"Session issued\"")
+                .contains("\"priority\":\"P1\"")
                 .contains("\"tags\":[\"core\",\"junit-tag\",\"security\",\"suite-sdk\",\"veridger-fixture\"]"));
         assertThat(manifestLines).anySatisfy(line -> assertThat(line)
-                .contains("\"key\":\"auth.token.matrix[#1]\"")
+                .contains("\"case_kind\":\"IT\"")
+                .contains("\"test_ref\":\"auth.token.matrix[#1]\"")
                 .contains("\"tags\":[\"core\",\"matrix\",\"suite-sdk\",\"veridger-fixture\"]"));
         assertThat(manifestLines).anySatisfy(line -> assertThat(line)
-                .contains("\"key\":\"auth.token.matrix[#2]\""));
+                .contains("\"test_ref\":\"auth.token.matrix[#2]\""));
         assertThat(resultLines).anySatisfy(line -> assertThat(line)
-                .contains("\"key\":\"auth.login.stable_key\"")
+                .contains("\"format_version\":2")
+                .contains("\"test_ref\":\"auth.login.stable_ref\"")
                 .contains("\"outcome\":\"PASS\""));
         assertThat(resultLines).anySatisfy(line -> assertThat(line)
-                .contains("\"key\":\"auth.token.matrix[#1]\"")
+                .contains("\"test_ref\":\"auth.token.matrix[#1]\"")
                 .contains("\"outcome\":\"PASS\""));
     }
 
     @Test
-    @DisplayName("@VeridgerCase rejects ledger IDs embedded in custom key")
+    @DisplayName("@VeridgerCase rejects pre-v17 and v17 TC-<KIND>-<NNNN> ledger IDs embedded in testRef")
     void rejectsLedgerIdInCustomKey() throws Exception {
-        var method = InvalidKeyHolder.class.getDeclaredMethod("forbiddenLedgerIdKey");
-        var descriptor = new org.junit.platform.engine.support.descriptor.AbstractTestDescriptor(
-                org.junit.platform.engine.UniqueId.forEngine("junit-jupiter"),
-                "forbidden",
-                org.junit.platform.engine.support.descriptor.MethodSource.from(InvalidKeyHolder.class, method)) {
-            @Override
-            public Type getType() {
-                return Type.TEST;
-            }
-        };
-        TestIdentifier leaf = TestIdentifier.from(descriptor);
         JUnitKeyBuilder builder = new JUnitKeyBuilder(null, List.of());
-        assertThatThrownBy(() -> builder.keyOf(leaf))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("ledger ID");
+        for (String methodName : List.of("forbiddenLedgerIdKey", "forbiddenKindCodedTcKey")) {
+            var method = InvalidKeyHolder.class.getDeclaredMethod(methodName);
+            var descriptor = new org.junit.platform.engine.support.descriptor.AbstractTestDescriptor(
+                    org.junit.platform.engine.UniqueId.forEngine("junit-jupiter"),
+                    "forbidden",
+                    org.junit.platform.engine.support.descriptor.MethodSource.from(InvalidKeyHolder.class, method)) {
+                @Override
+                public Type getType() {
+                    return Type.TEST;
+                }
+            };
+            TestIdentifier leaf = TestIdentifier.from(descriptor);
+            assertThatThrownBy(() -> builder.keyOf(leaf))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("ledger ID");
+        }
     }
 }

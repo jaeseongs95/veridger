@@ -7,17 +7,26 @@
   <nav class="breadcrumb" th:attr="aria-label=#{tests.cases.title}">
     <a th:href="${backHref}" th:text="#{tests.cases.back}">Back to test cases</a>
     <span class="breadcrumb-sep" aria-hidden="true">/</span>
-    <span class="code" th:text="${testCase.id()}">PRJ-TC-000001</span>
+    <span class="code" th:text="${testCase.id()}">PRJ-TC-UNIT-0001</span>
   </nav>
 
   <div class="page-header">
     <div class="page-header-text">
-      <h1 th:text="${testCase.id()}">PRJ-TC-000001</h1>
+      <h1 th:text="${testCase.id() + ' — ' + testCase.title()}">PRJ-TC-UNIT-0001 — Title</h1>
       <div class="form-actions">
+        <span class="badge" th:title="${testCase.kindCode()}"
+              th:text="${@labels.codeName('TEST_CASE_KIND', testCase.kindCode())}">Unit</span>
         <span th:class="${@testPages.badgeClass(testCase.state())}" th:text="${@labels.testCaseState(testCase.state())}">Active</span>
-        <span th:if="${testCase.framework() != null}" class="badge" th:title="${testCase.framework()}" th:text="${@labels.testFramework(testCase.framework())}">JUnit</span>
-        <span th:if="${testCase.manualOrigin()}" class="badge" th:text="#{tests.cases.manual}">Manual</span>
+        <span th:if="${testCase.priority() != null}" th:class="${@testPages.badgeClass(testCase.priority())}"
+              th:text="${@labels.testCasePriority(testCase.priority())}">P1</span>
+        <span th:if="${testCase.framework() != null}" class="badge" th:title="${testCase.framework()}"
+              th:text="${@labels.testFramework(testCase.framework())}">JUnit</span>
+        <span th:if="${testCase.manualCase()}" class="badge" th:text="#{tests.cases.manual}">Manual</span>
       </div>
+    </div>
+    <div class="page-header-actions">
+      <button type="button" class="secondary btn-sm" data-modal-open="modal-test-case-edit"
+              th:text="#{tests.cases.edit}">Edit case</button>
     </div>
   </div>
 
@@ -28,29 +37,52 @@
         <dl class="facts">
           <dt th:text="#{common.project}">Project</dt>
           <dd><a th:href="@{/tests(project=${testsNavProject})}" th:text="${projectName}">p1</a></dd>
-          <dt th:text="#{tests.cases.firstRev}">First plan</dt>
-          <dd>
-            <span th:if="${testCase.manualOrigin()}" class="badge" th:text="#{tests.cases.manual}">Manual</span>
-            <a th:unless="${testCase.manualOrigin()}" class="code" th:href="@{/tests/revisions/{id}(id=${testCase.firstRevId()})}"
-               th:text="${testCase.firstRevId()}">PRJ-TP-0001</a>
-          </dd>
+          <dt th:text="#{tests.cases.kind}">Kind</dt>
+          <dd><span th:text="${@labels.codeName('TEST_CASE_KIND', testCase.kindCode())}">Unit</span> (<code th:text="${testCase.kindCode()}">UNIT</code>)</dd>
+          <dt th:if="${testCase.priority() != null}" th:text="#{tests.cases.priority}">Priority</dt>
+          <dd th:if="${testCase.priority() != null}"><span th:class="${@testPages.badgeClass(testCase.priority())}" th:text="${@labels.testCasePriority(testCase.priority())}">P1</span></dd>
+          <dt th:if="${testCase.priorId() != null}" th:text="#{tests.cases.priorId}">Previous ID</dt>
+          <dd th:if="${testCase.priorId() != null}"><code th:text="${testCase.priorId()}">PRJ-TC-000001</code></dd>
           <dt th:text="#{item.createdBy}">Created by</dt>
           <dd th:text="${@sessionNames.label(testCase.createdBy(), testCase.createdAt())}">owner</dd>
           <dt th:text="#{col.created}">Created</dt>
           <dd class="num"><th:block th:replace="~{fragments :: time(${testCase.createdAt()})}"></th:block></dd>
+          <dt th:text="#{col.updated}">Updated</dt>
+          <dd class="num"><th:block th:replace="~{fragments :: time(${testCase.updatedAt()})}"></th:block></dd>
+          <dt th:text="#{col.version}">Version</dt>
+          <dd class="num" th:text="${testCase.version()}">1</dd>
         </dl>
       </section>
 
-      <section class="card">
-        <h2 th:text="#{tests.cases.currentPlans}">Current milestone plans</h2>
-        <p th:if="${#lists.isEmpty(casePlans)}" class="hint" th:text="#{tests.cases.noPlans}">Not in any current milestone head plan.</p>
-        <ul th:unless="${#lists.isEmpty(casePlans)}" class="link-list">
-          <li th:each="p : ${casePlans}">
-            <a th:href="@{/tests/plans(project=${testsNavProject}, milestoneId=${p.milestoneId()})}" th:text="${p.milestoneName()}">1.0.0</a>
-            <a class="code" th:href="@{/tests/revisions/{id}(id=${p.revId()})}" th:text="${p.revId()}">PRJ-TP-0001</a>
-            <span th:if="${p.disabled()}" class="badge badge-PENDING" th:text="#{tests.change.DISABLED}">Disabled</span>
+      <section class="card" aria-labelledby="case-milestones-heading">
+        <h2 id="case-milestones-heading" th:text="#{tests.cases.milestones}">Linked milestones</h2>
+        <p th:if="${#lists.isEmpty(testCase.milestones())}" class="hint" th:text="#{tests.cases.noMilestones}">Not linked to any milestone yet.</p>
+        <ul th:unless="${#lists.isEmpty(testCase.milestones())}" class="version-links">
+          <li th:each="m : ${testCase.milestones()}" class="version-summary">
+            <div>
+              <a th:href="@{/tests(project=${testsNavProject}, milestoneId=${m.milestoneId()})}"
+                 th:text="${m.milestoneName()}">1.0.0</a>
+              <span th:if="${m.disabled()}" class="badge badge-PENDING" th:text="#{tests.cases.disabled}">Disabled</span>
+            </div>
+            <form method="post" th:action="@{/tests/{id}/milestones(id=${testCase.id()})}">
+              <input type="hidden" name="milestoneId" th:value="${m.milestoneId()}">
+              <input type="hidden" name="remove" value="true">
+              <button type="submit" class="secondary btn-sm" th:text="#{milestones.unlink}">Unlink</button>
+            </form>
           </li>
         </ul>
+        <form th:if="${!#lists.isEmpty(availableMilestones)}" method="post"
+              th:action="@{/tests/{id}/milestones(id=${testCase.id()})}" class="form-wide">
+          <div class="form-field">
+            <label for="link-milestone" th:text="#{tests.cases.addMilestone}">Link milestone</label>
+            <select id="link-milestone" name="milestoneId" required>
+              <option th:each="m : ${availableMilestones}" th:value="${m.id()}" th:text="${m.name()}">1.0.0</option>
+            </select>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="secondary btn-sm" th:text="#{milestones.link}">Link</button>
+          </div>
+        </form>
       </section>
 
       <section class="card" th:if="${!#lists.isEmpty(scopeOwners)}">
@@ -70,24 +102,46 @@
             <a class="code" th:href="@{/tests/{id}(id=${a.oldCaseId()})}" th:text="${a.oldCaseId()}">OLD</a>
             <span aria-hidden="true">&rarr;</span>
             <a class="code" th:href="@{/tests/{id}(id=${a.newCaseId()})}" th:text="${a.newCaseId()}">NEW</a>
-            <a class="code" th:href="@{/tests/revisions/{id}(id=${a.revId()})}" th:text="${a.revId()}">TP</a>
           </li>
         </ul>
       </section>
     </aside>
 
     <div class="detail-main">
-      <section class="card">
-        <h2 th:text="#{tests.cases.identity}">Case identity</h2>
+      <section class="card" aria-labelledby="case-spec-heading">
+        <h2 id="case-spec-heading" th:text="#{tests.cases.spec}">Test case specification</h2>
         <dl class="facts">
-          <dt th:text="#{tests.cases.key}">Case key</dt>
-          <dd><code th:text="${testCase.key()}">key</code></dd>
-          <dt th:if="${testCase.displayName() != null}" th:text="#{tests.cases.displayName}">Display name</dt>
-          <dd th:if="${testCase.displayName() != null}" th:text="${testCase.displayName()}">Display name</dd>
+          <dt th:text="#{tests.cases.purpose}">Purpose</dt>
+          <dd><div class="md-prose" th:utext="${markdown.render(testCase.purpose())}">Purpose</div></dd>
+          <dt th:if="${testCase.preconditions() != null}" th:text="#{tests.cases.preconditions}">Preconditions</dt>
+          <dd th:if="${testCase.preconditions() != null}"><div class="md-prose" th:utext="${markdown.render(testCase.preconditions())}">Preconditions</div></dd>
+          <dt th:if="${testCase.steps() != null}" th:text="#{tests.cases.steps}">Test steps</dt>
+          <dd th:if="${testCase.steps() != null}"><div class="md-prose" th:utext="${markdown.render(testCase.steps())}">Steps</div></dd>
+          <dt th:if="${testCase.expectedResult() != null}" th:text="#{tests.cases.expectedResult}">Expected result</dt>
+          <dd th:if="${testCase.expectedResult() != null}"><div class="md-prose" th:utext="${markdown.render(testCase.expectedResult())}">Expected</div></dd>
+        </dl>
+      </section>
+
+      <section class="card" aria-labelledby="case-automation-heading">
+        <h2 id="case-automation-heading" th:text="#{tests.cases.automation}">Automation binding</h2>
+        <p th:if="${testCase.manualCase()}" class="hint" th:text="#{tests.cases.manualHint}">Manual test case (no automated runner reference).</p>
+        <dl th:unless="${testCase.manualCase()}" class="facts">
+          <dt th:text="#{tests.cases.testRef}">Runner reference (test_ref)</dt>
+          <dd><code th:text="${testCase.testRef()}">ref</code></dd>
+          <dt th:if="${testCase.framework() != null}" th:text="#{tests.cases.framework}">Framework</dt>
+          <dd th:if="${testCase.framework() != null}" th:text="${@labels.testFramework(testCase.framework())}">JUnit</dd>
           <dt th:if="${testCase.sourcePath() != null}" th:text="#{tests.cases.sourcePath}">Source path</dt>
           <dd th:if="${testCase.sourcePath() != null}"><code th:text="${testCase.sourcePath()}">src/test</code></dd>
           <dt th:if="${!#lists.isEmpty(testCase.tags())}" th:text="#{tests.cases.tags}">Tags</dt>
           <dd th:if="${!#lists.isEmpty(testCase.tags())}">
+            <span class="version-tags">
+              <span th:each="tag : ${testCase.tags()}" class="version-tag" th:text="${tag}">tag</span>
+            </span>
+          </dd>
+        </dl>
+        <dl th:if="${testCase.manualCase() and !#lists.isEmpty(testCase.tags())}" class="facts">
+          <dt th:text="#{tests.cases.tags}">Tags</dt>
+          <dd>
             <span class="version-tags">
               <span th:each="tag : ${testCase.tags()}" class="version-tag" th:text="${tag}">tag</span>
             </span>
@@ -192,6 +246,96 @@
       </section>
     </div>
   </div>
+
+  <!-- Edit Test Case Modal -->
+  <dialog id="modal-test-case-edit" class="modal-dialog modal-dialog-wide"
+          th:attr="data-open-on-load=${editFormFailed}"
+          aria-labelledby="modal-test-case-edit-title">
+    <div class="modal-header">
+      <div class="modal-title-group">
+        <h2 id="modal-test-case-edit-title" th:text="#{tests.cases.edit}">Edit test case</h2>
+        <p class="hint" th:text="${testCase.id()}">PRJ-TC-UNIT-0001</p>
+      </div>
+      <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"></path>
+        </svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div th:if="${editFormFailed and formErrorDetail != null}" class="alert alert-danger" role="alert">
+        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
+        <p th:text="${formErrorDetail}">Validation failed.</p>
+      </div>
+      <form method="post" th:action="@{/tests/{id}/edit(id=${testCase.id()})}" class="form-wide">
+        <input type="hidden" name="projectId" th:value="${editForm.projectId()}">
+        <input type="hidden" name="expectedVersion" th:value="${editForm.expectedVersion()}">
+        <div class="form-grid">
+          <div class="form-field form-field-full">
+            <label for="edit-tc-title" th:text="#{col.title}">Title</label>
+            <input id="edit-tc-title" name="title" type="text" required maxlength="300" th:value="${editForm.title()}">
+          </div>
+          <div class="form-field form-field-full">
+            <label for="edit-tc-purpose" th:text="#{tests.cases.purpose}">Purpose</label>
+            <textarea id="edit-tc-purpose" name="purpose" required maxlength="2000" rows="3" th:text="${editForm.purpose()}"></textarea>
+          </div>
+          <div class="form-field form-field-full">
+            <label for="edit-tc-preconditions" th:text="#{tests.cases.preconditions}">Preconditions</label>
+            <textarea id="edit-tc-preconditions" name="preconditions" maxlength="2000" rows="2" th:text="${editForm.preconditions()}"></textarea>
+          </div>
+          <div class="form-field form-field-full">
+            <label for="edit-tc-steps" th:text="#{tests.cases.steps}">Test steps</label>
+            <textarea id="edit-tc-steps" name="steps" maxlength="4000" rows="4" th:text="${editForm.steps()}"></textarea>
+          </div>
+          <div class="form-field form-field-full">
+            <label for="edit-tc-expected" th:text="#{tests.cases.expectedResult}">Expected result</label>
+            <textarea id="edit-tc-expected" name="expectedResult" maxlength="2000" rows="2" th:text="${editForm.expectedResult()}"></textarea>
+          </div>
+          <div class="form-field">
+            <label for="edit-tc-priority" th:text="#{tests.cases.priority}">Priority</label>
+            <select id="edit-tc-priority" name="priority">
+              <option value="" th:text="#{common.noneValue}">—</option>
+              <option th:each="pr : ${priorities}" th:value="${pr.token()}" th:text="${@labels.testCasePriority(pr.token())}"
+                      th:selected="${pr.token() == editForm.priority()}">P1</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="edit-tc-state" th:text="#{common.state}">State</label>
+            <select id="edit-tc-state" name="state" required>
+              <option th:each="s : ${caseStates}" th:value="${s.token()}" th:text="${@labels.testCaseState(s.token())}"
+                      th:selected="${s.token() == editForm.state()}">Active</option>
+            </select>
+          </div>
+          <div class="form-field form-field-full">
+            <label for="edit-tc-testRef" th:text="#{tests.cases.testRef}">Runner reference (test_ref)</label>
+            <input id="edit-tc-testRef" name="testRef" type="text" maxlength="2000" th:value="${editForm.testRef()}">
+          </div>
+          <div class="form-field">
+            <label for="edit-tc-framework" th:text="#{tests.cases.framework}">Framework</label>
+            <input id="edit-tc-framework" name="framework" type="text" maxlength="32" th:value="${editForm.framework()}">
+          </div>
+          <div class="form-field">
+            <label for="edit-tc-sourcePath" th:text="#{tests.cases.sourcePath}">Source path</label>
+            <input id="edit-tc-sourcePath" name="sourcePath" type="text" maxlength="1000" th:value="${editForm.sourcePath()}">
+          </div>
+          <div class="form-field form-field-full">
+            <label for="edit-tc-tags" th:text="#{tests.cases.tags}">Tags</label>
+            <input id="edit-tc-tags" name="tags" type="text" maxlength="1000" th:value="${editForm.tags()}">
+          </div>
+          <div class="form-field form-field-full">
+            <label for="edit-tc-reason" th:text="#{history.reason}">Audit reason (optional)</label>
+            <input id="edit-tc-reason" name="reason" type="text" maxlength="1000" th:value="${editForm.reason()}">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <div class="modal-footer-actions">
+            <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
+            <button type="submit" th:text="#{common.save}">Save</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </dialog>
 </main>
 <th:block th:replace="~{fragments :: footer}"></th:block>
 </body>

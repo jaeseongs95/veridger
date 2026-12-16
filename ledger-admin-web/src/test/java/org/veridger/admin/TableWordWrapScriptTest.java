@@ -33,6 +33,8 @@ import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.write.AdrSaveCommand;
 import org.veridger.application.write.AdrService;
+import org.veridger.application.write.BatchOpInput;
+import org.veridger.application.write.BatchService;
 import org.veridger.application.write.FieldsInput;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
@@ -150,6 +152,8 @@ class TableWordWrapScriptTest {
     private ProjectAttributeService attributes;
     @Autowired
     private TestSyncService testSync;
+    @Autowired
+    private BatchService batch;
 
     @TempDir
     private Path work;
@@ -158,8 +162,8 @@ class TableWordWrapScriptTest {
     private Seeded project() {
         Seeded project = seeds.project();
         grants.grant(new GrantService.GrantCommand(Seeds.AUTHOR, project.project(),
-                List.of("verification_record", "adr_create", "adr_update", "test_sync", "test_upload"), null, null),
-                TestOwners.OWNER);
+                List.of("verification_record", "adr_create", "adr_update", "test_sync", "test_upload", "test_scope"),
+                null, null), TestOwners.OWNER);
         attributes.set(project.project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null,
                 TestOwners.OWNER);
         String issue = seeds.issue(project, "Communications checklist misses the acknowledgment");
@@ -190,19 +194,25 @@ class TableWordWrapScriptTest {
         decisions.save(Seeds.AUTHOR, new AdrSaveCommand(UUID.randomUUID().toString(), null, null, project.project(),
                 "Acknowledge every communications handoff", "Context", "Decision", null, null, null, null, null, null,
                 null, List.of(new AdrSaveCommand.LinkInput("spec", spec, null)), Seeds.REASON));
-        testSync.sync(Seeds.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), project.project(), null,
-                "Field drill", List.of(new CaseInput("comm::" + LONG_TOKEN, "junit", "Communications acknowledgment test",
-                        null, null, false)), List.of(), "commit-1", Seeds.REASON));
+        testSync.sync(Seeds.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), project.project(), null, null,
+                null, List.of("Field drill"), false,
+                List.of(new CaseInput("UNIT", "comm::" + LONG_TOKEN,
+                        "Communications acknowledgment test", "Verify communications handoff acknowledgment.",
+                        null, null, null, "P2", "junit", null, null, false)),
+                List.of(), "commit-1", Seeds.REASON));
         testSync.results(Seeds.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(), project.project(), null,
                 "Field drill", "run-1", "linux", List.of(new ResultInput(null, "comm::" + LONG_TOKEN, "PASS", false, 1,
                         12L, null)), Seeds.REASON));
+        batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(new BatchOpInput.TestWaiver(project.project(),
+                "request", null, "Field drill", null, "comm::" + LONG_TOKEN, "FLAKY", null, null,
+                "Communications acknowledgment waiver request for layout verification.")));
         return project;
     }
 
     private static List<String> pages(Seeded project) {
         String p = "?project=" + project.project();
         return List.of("/" + p, "/criteria" + p, "/issues" + p, "/specs" + p, "/tasks" + p, "/adrs" + p,
-                "/verifications" + p, "/tests" + p, "/tests/plans" + p, "/tests/runs" + p, "/history" + p,
+                "/verifications" + p, "/tests" + p, "/tests/waivers" + p, "/tests/runs" + p, "/history" + p,
                 "/deliverables" + p, "/grants", "/projects");
     }
 

@@ -35,9 +35,8 @@ import org.veridger.domain.error.AdminException;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestOutcome;
-import org.veridger.domain.rule.TestPlanChange;
-import org.veridger.domain.rule.TestPlanState;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestStanding;
@@ -175,8 +174,8 @@ class AdminConsoleReauthLabelsBoundaryTest {
     void labelsCoversTestEnumsAndHistoryStates() {
         StaticMessageSource messages = new StaticMessageSource();
         messages.addMessage("tests.caseState.ACTIVE", Locale.ENGLISH, "Active Case");
-        messages.addMessage("tests.planState." + TestPlanState.PUBLISHED.name(), Locale.ENGLISH, "Published Plan");
-        messages.addMessage("tests.change." + TestPlanChange.ADDED.name(), Locale.ENGLISH, "Added");
+        messages.addMessage("tests.priority." + TestCasePriority.P1.name(), Locale.ENGLISH, "P1 (Critical)");
+        messages.addMessage("tests.planState.PUBLISHED", Locale.ENGLISH, "Published Plan");
         messages.addMessage("tests.runState." + TestRunState.PUBLISHED.name(), Locale.ENGLISH, "Published Run");
         messages.addMessage("tests.runSource." + TestRunSource.LOCAL.name(), Locale.ENGLISH, "Local");
         messages.addMessage("tests.outcome." + TestOutcome.PASS.name(), Locale.ENGLISH, "Pass");
@@ -196,13 +195,14 @@ class AdminConsoleReauthLabelsBoundaryTest {
         assertThat(labels.testCaseState(null)).isEmpty();
         assertThat(labels.testCaseState("ACTIVE")).isEqualTo("Active Case");
 
-        assertThat(labels.testPlanState("")).isEmpty();
-        assertThat(labels.testPlanState(TestPlanState.PUBLISHED.name())).isEqualTo("Published Plan");
-        assertThat(labels.testPlanState("UNKNOWN")).isEqualTo("UNKNOWN");
+        assertThat(labels.testCasePriority(null)).isEmpty();
+        assertThat(labels.testCasePriority("   ")).isEmpty();
+        assertThat(labels.testCasePriority(TestCasePriority.P1.name())).isEqualTo("P1 (Critical)");
+        assertThat(labels.testCasePriority("UNKNOWN")).isEqualTo("UNKNOWN");
 
-        assertThat(labels.testPlanChange(" ")).isEmpty();
-        assertThat(labels.testPlanChange(TestPlanChange.ADDED.name())).isEqualTo("Added");
-        assertThat(labels.testPlanChange("UNKNOWN")).isEqualTo("UNKNOWN");
+        assertThat(labels.testPlanState("")).isEmpty();
+        assertThat(labels.testPlanState("PUBLISHED")).isEqualTo("Published Plan");
+        assertThat(labels.testPlanState("UNKNOWN")).isEqualTo("UNKNOWN");
 
         assertThat(labels.testRunState(null)).isEmpty();
         assertThat(labels.testRunState(TestRunState.PUBLISHED.name())).isEqualTo("Published Run");

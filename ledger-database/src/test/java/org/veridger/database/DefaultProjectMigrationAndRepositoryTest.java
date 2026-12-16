@@ -75,9 +75,12 @@ class DefaultProjectMigrationAndRepositoryTest {
         ownerJdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('p2', 'P2', 'Second', 1, 'user:owner')")
                 .update();
 
+        SchemaMigrator to55 = TestSchemaServices.migrator(schema.dataSource(),
+                new SchemaProperties(filesUpTo(55).toUri().toString(), true, schema.name()), new TestClock(T0));
+        assertThat(to55.migrate()).containsExactly(55);
         SchemaMigrator toLatest = TestSchemaServices.migrator(schema.dataSource(),
                 new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema.name()), new TestClock(T0));
-        assertThat(toLatest.migrate()).contains(55);
+        toLatest.migrate();
 
         String appAccount = TestDatabase.shared().settings().appUser();
         schema.allowUsage(appAccount);

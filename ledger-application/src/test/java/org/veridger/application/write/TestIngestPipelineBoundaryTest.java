@@ -45,8 +45,8 @@ import org.veridger.application.write.TestIngestSteps.ManifestStart;
 import org.veridger.application.write.TestIngestSteps.Start;
 import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.application.write.WriteResult.TestSyncResult;
+import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
-import org.veridger.database.repository.TestPlanRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.error.ConflictCode;
@@ -54,6 +54,7 @@ import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.domain.rule.TestIngestState;
@@ -73,16 +74,16 @@ class TestIngestPipelineBoundaryTest {
     private static final AuthorId AUTHOR = AuthorId.of("codex:author-a");
     private static final AuthorId CI_AUTHOR = AuthorId.of("ci-oidc:run-1");
     private static final CiCaller CI_CALLER = new CiCaller(CI_AUTHOR, "cred-1", "P1", "M1", true, "sub", "ref", "sha", true);
-    private static final String HEADER = "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"t\"}\n";
+    private static final String HEADER = "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"t\"}\n";
 
     private static TestIngestRepository.Ingest ingest(String id, String runId, TestIngestFormat fmt, TestIngestState state,
             long size, String sha, String createdBy, Instant purgeAfter) {
-        return new TestIngestRepository.Ingest(id, "P1", "M1", runId, sha, size, fmt, "1", state, null, null,
+        return new TestIngestRepository.Ingest(id, "P1", "M1", runId, sha, size, fmt, "2", state, null, null,
                 createdBy, NOW, purgeAfter);
     }
 
     private static TestRunRepository.Run run(String id, TestRunState state, int expectedShards) {
-        return new TestRunRepository.Run(id, "P1", "M1", 1, "ACME-TP-0001", "rk", "sha", "env",
+        return new TestRunRepository.Run(id, "P1", "M1", 1, "rk", "sha", "env",
                 TestRunSource.LOCAL, null, null, null, expectedShards, state, null, 0, 0, 0, 0, 0,
                 AUTHOR.value(), NOW, null, 0L);
     }
@@ -94,8 +95,8 @@ class TestIngestPipelineBoundaryTest {
         Rows rows = mock(Rows.class);
         TestIngestRepository ingests = mock(TestIngestRepository.class);
         TestRunRepository runs = mock(TestRunRepository.class);
-        TestPlanRepository plans = mock(TestPlanRepository.class);
-        TestIngestSteps steps = new TestIngestSteps(gate, ciAuth, rows, ingests, runs, plans,
+        TestCaseRepository cases = mock(TestCaseRepository.class);
+        TestIngestSteps steps = new TestIngestSteps(gate, ciAuth, rows, ingests, runs, cases,
                 TestIngestProperties.defaults(), CLOCK);
 
         String sha = Sha256.ofText("chunk").hex();
@@ -171,14 +172,24 @@ class TestIngestPipelineBoundaryTest {
         steps.failManifest(new ManifestStart(AUTHOR, parsedManifest), IngestProblem.NO_CASES, 1);
         verify(ingests, never()).markFailed(eq("ing-mp"), any(), any(), any(), any());
 
-        // resolve: case exists in catalog but not a member of planRevId -> NOT_IN_PLAN.
-        TestCaseKey key = TestCaseKey.of("pkg.A.t1()", "key");
-        when(plans.casesByHash(eq("P1"), any())).thenReturn(Map.of(key.hash(),
-                new TestPlanRepository.Case("ACME-TC-000001", "P1", 1, key.value(), key.hash(), "junit5", "t1",
-                        null, null, "ACME-TP-0001", TestCaseState.ACTIVE, AUTHOR.value(), NOW)));
-        when(plans.membersAmong(eq("ACME-TP-0001"), any())).thenReturn(Map.of());
+        // resolve: case exists in catalog but not linked to milestone -> NOT_IN_PLAN; caseId in another project -> NOT_IN_PLAN.
+        TestCaseKey key = TestCaseKey.of("pkg.A.t1()", "test_ref");
+        when(cases.casesByRefHash(eq("P1"), any())).thenReturn(Map.of(key.hash(),
+                new TestCaseRepository.Case("ACME-TC-UNIT-0001", "P1", "UNIT", 1, 1, "t1", "p1", null, null, null,
+                        TestCasePriority.P2, key.value(), key.hash(), key.hash(), "junit5", null, null, null,
+                        TestCaseState.ACTIVE, 1L, AUTHOR.value(), NOW, AUTHOR.value(), NOW)));
+        when(cases.milestoneLinksAmong(eq("P1"), eq("M1"), any())).thenReturn(Map.of());
         assertThatThrownBy(() -> steps.resolve(openRun,
-                List.of(new TestRecord.ResultLine(key, TestOutcome.PASS, false, 1, 1L, null, 2))))
+                List.of(new TestRecord.ResultLine(key, null, TestOutcome.PASS, false, 1, 1L, null, 2))))
+                .isInstanceOfSatisfying(IngestFormatException.class,
+                        e -> assertThat(e.problem()).isEqualTo(IngestProblem.NOT_IN_PLAN));
+
+        when(cases.cases(List.of("OTHER-TC-UNIT-0001"))).thenReturn(Map.of("OTHER-TC-UNIT-0001",
+                new TestCaseRepository.Case("OTHER-TC-UNIT-0001", "P2", "UNIT", 1, 1, "o1", "p1", null, null, null,
+                        null, null, null, "title:1", null, null, null, null, TestCaseState.ACTIVE, 1L, AUTHOR.value(),
+                        NOW, AUTHOR.value(), NOW)));
+        assertThatThrownBy(() -> steps.resolve(openRun,
+                List.of(new TestRecord.ResultLine(null, "OTHER-TC-UNIT-0001", TestOutcome.PASS, false, 1, 1L, null, 2))))
                 .isInstanceOfSatisfying(IngestFormatException.class,
                         e -> assertThat(e.problem()).isEqualTo(IngestProblem.NOT_IN_PLAN));
 
@@ -249,10 +260,11 @@ class TestIngestPipelineBoundaryTest {
         TestManifestService manifestSvc = new TestManifestService(steps, store, publisher);
 
         // 1. TestManifestService: invalid command args for sync & syncAsCi.
-        TestSyncCommand badNullId = new TestSyncCommand("op", "P1", "M1", null, null, null, null, null, null, "r");
-        TestSyncCommand badWithCases = new TestSyncCommand("op", "P1", "M1", null,
-                List.of(new TestSyncCommand.CaseInput("a", null, null, null, null, false)), null, null, "ing-1", null, "r");
-        TestSyncCommand badWithUpload = new TestSyncCommand("op", "P1", "M1", null, null, null,
+        TestSyncCommand badNullId = new TestSyncCommand("op", "P1", "M1", null, null, null, null, null, null, null, null, null, "r");
+        TestSyncCommand badWithCases = new TestSyncCommand("op", "P1", "M1", null, null, null, null,
+                List.of(new TestSyncCommand.CaseInput("UNIT", "a", "T", "P", null, null, null, null, null, null, null, false)),
+                null, null, "ing-1", null, "r");
+        TestSyncCommand badWithUpload = new TestSyncCommand("op", "P1", "M1", null, null, null, null, null, null,
                 new TestResultsCommand.UploadInput(10L, Sha256.ofText("x").hex(), "MANIFEST_NDJSON"), "ing-1", null, "r");
         for (TestSyncCommand bad : List.of(badNullId, badWithCases, badWithUpload)) {
             assertThatThrownBy(() -> manifestSvc.sync("actor", bad)).isInstanceOf(ValidationException.class);
@@ -261,8 +273,8 @@ class TestIngestPipelineBoundaryTest {
 
         // syncAsCi happy path + XML wrong-format failure + empty NO_CASES failure.
         byte[] validManifest = (HEADER
-                + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"pkg.A.t1()\",\"tags\":[\"smoke\"]}\n"
-                + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"pkg.A.t2()\"}\n").getBytes(StandardCharsets.UTF_8);
+                + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"pkg.A.t1()\",\"title\":\"T1\",\"purpose\":\"P1\",\"tags\":[\"smoke\"]}\n"
+                + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"pkg.A.t2()\",\"title\":\"T2\",\"purpose\":\"P2\"}\n").getBytes(StandardCharsets.UTF_8);
         TestIngestRepository.Ingest mIngest = ingest("ing-m", null, TestIngestFormat.MANIFEST_NDJSON,
                 TestIngestState.STAGED, validManifest.length, Sha256.ofBytes(validManifest).hex(), CI_AUTHOR.value(),
                 NOW.plusSeconds(60));
@@ -274,7 +286,7 @@ class TestIngestPipelineBoundaryTest {
         when(store.open(any())).thenAnswer(inv -> new ByteArrayInputStream(validManifest));
         TestSyncResult expectedSync = mock(TestSyncResult.class);
         when(publisher.syncAsCi(eq(CI_CALLER), any())).thenReturn(expectedSync);
-        TestSyncCommand ciSyncCmd = new TestSyncCommand("op", "P1", "M1", null, null, null, null, "ing-m", null, "r");
+        TestSyncCommand ciSyncCmd = new TestSyncCommand("op", "P1", "M1", null, null, null, null, null, null, null, "ing-m", null, "r");
         assertThat(manifestSvc.syncAsCi(CI_CALLER, ciSyncCmd)).isSameAs(expectedSync);
 
         // Wrong format (XML for manifest) -> failManifest + TEST_FILE_INVALID.
@@ -287,7 +299,7 @@ class TestIngestPipelineBoundaryTest {
         when(steps.chunks("ing-xml")).thenReturn(List.of());
         when(store.open(any())).thenAnswer(inv -> new ByteArrayInputStream(xmlBytes));
         assertThatThrownBy(() -> manifestSvc.syncAsCi(CI_CALLER,
-                new TestSyncCommand("op", "P1", "M1", null, null, null, null, "ing-xml", null, "r")))
+                new TestSyncCommand("op", "P1", "M1", null, null, null, null, null, null, null, "ing-xml", null, "r")))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_FILE_INVALID));
 
@@ -301,7 +313,7 @@ class TestIngestPipelineBoundaryTest {
         when(steps.chunks("ing-empty")).thenReturn(List.of());
         when(store.open(any())).thenAnswer(inv -> new ByteArrayInputStream(emptyManifest));
         assertThatThrownBy(() -> manifestSvc.syncAsCi(CI_CALLER,
-                new TestSyncCommand("op", "P1", "M1", null, null, null, null, "ing-empty", null, "r")))
+                new TestSyncCommand("op", "P1", "M1", null, null, null, null, null, null, null, "ing-empty", null, "r")))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_FILE_INVALID));
 
@@ -330,7 +342,6 @@ class TestIngestPipelineBoundaryTest {
 
         // parse errors in TestIngestService: JUNIT_XML given NDJSON, TEST_NDJSON given XML, TEST_NDJSON given CaseLine, header-only NO_RESULTS.
         TestRunRepository.Run openRun = run("ACME-TR-0001", TestRunState.OPEN, 1);
-        when(steps.head(openRun)).thenReturn("ACME-TP-0001");
         TestIngestRepository.Ingest xmlDeclared = ingest("ing-x", "ACME-TR-0001", TestIngestFormat.JUNIT_XML,
                 TestIngestState.STAGED, emptyManifest.length, Sha256.ofBytes(emptyManifest).hex(), AUTHOR.value(),
                 NOW.plusSeconds(60));
@@ -341,7 +352,9 @@ class TestIngestPipelineBoundaryTest {
                 new TestResultsCommand("op", "P1", "M1", null, null, null, null, null, "ing-x", "r")))
                 .isInstanceOf(ValidationException.class);
 
-        byte[] caseNdjson = (HEADER + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"a.b\"}\n").getBytes(StandardCharsets.UTF_8);
+        byte[] caseNdjson = (HEADER
+                + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"a.b\",\"title\":\"T\",\"purpose\":\"P\"}\n")
+                .getBytes(StandardCharsets.UTF_8);
         for (byte[] badBytes : List.of(xmlBytes, caseNdjson, emptyManifest)) {
             TestIngestRepository.Ingest ndjsonDeclared = ingest("ing-n", "ACME-TR-0001", TestIngestFormat.TEST_NDJSON,
                     TestIngestState.STAGED, badBytes.length, Sha256.ofBytes(badBytes).hex(), AUTHOR.value(),

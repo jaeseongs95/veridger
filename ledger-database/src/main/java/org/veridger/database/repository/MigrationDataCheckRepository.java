@@ -65,7 +65,9 @@ public class MigrationDataCheckRepository {
             "V32__unify_milestones.sql", List.of("milestone_archive", "milestone_criterion", "project", "project_version",
                     "project_version_item"),
             "V33__milestone_project_keys.sql", List.of("milestone", "milestone_criterion", "milestone_item"),
-            "V36__milestone_order_and_criterion_keys.sql", List.of("milestone", "milestone_criterion"));
+            "V36__milestone_order_and_criterion_keys.sql", List.of("milestone", "milestone_criterion"),
+            "V56__test_case_catalog_v17.sql", List.of("milestone", "project", "test_case", "test_case_waiver",
+                    "test_plan_head", "test_plan_member", "test_plan_rev", "test_run"));
 
     private static final Map<String, List<Check>> CHECKS = Map.of(
             "V36__milestone_order_and_criterion_keys.sql", List.of(
@@ -148,6 +150,33 @@ public class MigrationDataCheckRepository {
                             SELECT COUNT(*) FROM milestone_criterion c
                             WHERE c.milestone_id IS NOT NULL AND NOT EXISTS (
                               SELECT 1 FROM milestone m WHERE m.project_id = c.project_id AND m.id = c.milestone_id
+                            )
+                            """)),
+            "V56__test_case_catalog_v17.sql", List.of(
+                    new Check("test_case.blank_key", """
+                            SELECT COUNT(*) FROM test_case tc
+                            WHERE TRIM(tc.case_key) = ''
+                            """),
+                    new Check("test_case.unknown_project", """
+                            SELECT COUNT(*) FROM test_case tc
+                            WHERE NOT EXISTS (SELECT 1 FROM project p WHERE p.id = tc.project_id)
+                            """),
+                    new Check("test_plan_head.other_project", """
+                            SELECT COUNT(*) FROM test_plan_head h
+                            WHERE NOT EXISTS (
+                              SELECT 1 FROM milestone m WHERE m.project_id = h.project_id AND m.id = h.milestone_id
+                            )
+                            """),
+                    new Check("test_run.other_project", """
+                            SELECT COUNT(*) FROM test_run r
+                            WHERE NOT EXISTS (
+                              SELECT 1 FROM milestone m WHERE m.project_id = r.project_id AND m.id = r.milestone_id
+                            )
+                            """),
+                    new Check("test_case_waiver.other_project", """
+                            SELECT COUNT(*) FROM test_case_waiver w
+                            WHERE NOT EXISTS (
+                              SELECT 1 FROM milestone m WHERE m.project_id = w.project_id AND m.id = w.milestone_id
                             )
                             """)));
 

@@ -63,8 +63,9 @@ class VeridgerJUnitDiscoveryTest {
                 "--out=" + manifestOut,
                 "--root=" + Path.of("").toAbsolutePath(),
                 "--framework=junit5",
+                "--default-kind=IT",
                 "--tool=veridger-gradle-discovery",
-                "--tool-version=16.0.0",
+                "--tool-version=17.0.0",
                 "--source-roots=src/test/java",
                 "--select-class=" + DiscoverableSuite.class.getName()
         });
@@ -75,22 +76,25 @@ class VeridgerJUnitDiscoveryTest {
         List<TestRecord> parsed = VeridgerTestExecutionListenerTest.parseWithVeridger(manifestOut);
         assertThat(parsed.getFirst()).isInstanceOfSatisfying(Header.class, h -> {
             assertThat(h.tool()).isEqualTo("veridger-gradle-discovery");
-            assertThat(h.toolVersion()).isEqualTo("16.0.0");
+            assertThat(h.toolVersion()).isEqualTo("17.0.0");
         });
 
-        Map<String, CaseLine> byKey = parsed.stream()
+        Map<String, CaseLine> byRef = parsed.stream()
                 .filter(CaseLine.class::isInstance)
                 .map(CaseLine.class::cast)
-                .collect(Collectors.toMap(c -> c.key().value(), Function.identity()));
+                .collect(Collectors.toMap(c -> c.testRef().value(), Function.identity()));
 
         String prefix = DiscoverableSuite.class.getName() + ".";
-        assertThat(byKey.get(prefix + "activeTest()")).satisfies(c -> {
+        assertThat(byRef.get(prefix + "activeTest()")).satisfies(c -> {
+            assertThat(c.caseKind()).isEqualTo("IT");
+            assertThat(c.title()).isEqualTo("activeTest()");
+            assertThat(c.purpose()).isEqualTo("activeTest()");
             assertThat(c.disabled()).isFalse();
             assertThat(c.tags()).containsExactly("smoke", "unit", "veridger-fixture");
             assertThat(c.path()).endsWith("VeridgerJUnitDiscoveryTest.java");
         });
-        assertThat(byKey.get(prefix + "disabledTest()").disabled()).isTrue();
-        assertThat(byKey.get(prefix + "parameterizedTemplate(String)").disabled()).isFalse();
+        assertThat(byRef.get(prefix + "disabledTest()").disabled()).isTrue();
+        assertThat(byRef.get(prefix + "parameterizedTemplate(String)").disabled()).isFalse();
     }
 
     @Test
@@ -153,7 +157,7 @@ class VeridgerJUnitDiscoveryTest {
                 .filter(CaseLine.class::isInstance)
                 .map(CaseLine.class::cast)
                 .toList();
-        assertThat(includedCases).extracting(c -> c.key().value())
+        assertThat(includedCases).extracting(c -> c.testRef().value())
                 .containsExactly(DiscoverableSuite.class.getName() + ".activeTest()");
     }
 }

@@ -3,6 +3,8 @@
 
 const manifest = require('./veridger-manifest.js');
 
+const SDK_VERSION = manifest.DEFAULT_TOOL_VERSION;
+
 /** Symbol exported for compatibility with external metadata checks. */
 const VERIDGER_CASE_META = Symbol.for('veridger.case.meta');
 
@@ -13,25 +15,61 @@ function normalizeMeta(meta) {
   if (!meta || typeof meta !== 'object' || Array.isArray(meta)) {
     throw new TypeError('veridgerCase metadata must be a plain object');
   }
-  const key = meta.key != null && String(meta.key).trim().length > 0
-    ? manifest.normalizeKey(String(meta.key))
+  const kind = meta.kind != null && String(meta.kind).trim().length > 0
+    ? manifest.normalizeCaseKind(String(meta.kind))
     : null;
-  const name = meta.name != null && String(meta.name).trim().length > 0
-    ? String(meta.name).trim()
+  const testRef = meta.testRef != null && String(meta.testRef).trim().length > 0
+    ? manifest.normalizeTestRef(String(meta.testRef))
+    : null;
+  const title = meta.title != null && String(meta.title).trim().length > 0
+    ? manifest.sanitizeQaSingleLine(String(meta.title), manifest.MAX_TITLE_CHARS)
+    : null;
+  const purpose = meta.purpose != null && String(meta.purpose).trim().length > 0
+    ? manifest.sanitizeQaMultiLine(String(meta.purpose), manifest.MAX_PURPOSE_CHARS)
+    : null;
+  const preconditions = meta.preconditions != null && String(meta.preconditions).trim().length > 0
+    ? manifest.sanitizeQaMultiLine(String(meta.preconditions), manifest.MAX_PRECONDITIONS_CHARS)
+    : null;
+  const steps = meta.steps != null && String(meta.steps).trim().length > 0
+    ? manifest.sanitizeQaMultiLine(String(meta.steps), manifest.MAX_STEPS_CHARS)
+    : null;
+  const expectedResult = meta.expectedResult != null && String(meta.expectedResult).trim().length > 0
+    ? manifest.sanitizeQaMultiLine(String(meta.expectedResult), manifest.MAX_EXPECTED_RESULT_CHARS)
+    : null;
+  const priority = meta.priority != null && String(meta.priority).trim().length > 0
+    ? manifest.normalizePriority(String(meta.priority))
     : null;
   const rawTags = meta.tags == null ? [] : (Array.isArray(meta.tags) ? meta.tags : [meta.tags]);
   const tags = Object.freeze(manifest.normalizeTags(rawTags));
-  return Object.freeze({ key, name, tags });
+  return Object.freeze({
+    kind,
+    testRef,
+    title,
+    purpose,
+    preconditions,
+    steps,
+    expectedResult,
+    priority,
+    tags
+  });
 }
 
 /**
- * Attaches Veridger test case metadata (stable key, display name, tags) to a Jest, Vitest, or node:test
- * test callback with zero runtime network calls and zero external dependencies.
+ * Attaches Veridger v17 QA test case metadata (case kind, stable testRef, title, purpose, preconditions, steps,
+ * expectedResult, priority, tags) to a Jest, Vitest, or node:test callback with zero runtime network calls and
+ * zero external dependencies.
  *
  * Recognized identically by the JS/TS discovery scripts, reporters, and `ledger-cli tests-scan`.
  *
  * Example:
- *   test('rejects expired token', veridgerCase({ key: 'auth.expired', tags: ['security'] }, () => { ... }));
+ *   test('rejects expired token', veridgerCase({
+ *     kind: 'SEC',
+ *     testRef: 'auth.expired',
+ *     title: 'Reject expired token (PRJ-S-0001)',
+ *     purpose: 'Ensure expired tokens return HTTP 401',
+ *     priority: 'P1',
+ *     tags: ['security']
+ *   }, () => { ... }));
  */
 function veridgerCase(meta, fn) {
   const normalized = normalizeMeta(meta);
@@ -56,6 +94,7 @@ function getVeridgerCaseMeta(fn) {
 }
 
 module.exports = {
+  SDK_VERSION,
   VERIDGER_CASE_META,
   veridgerCase,
   getVeridgerCaseMeta

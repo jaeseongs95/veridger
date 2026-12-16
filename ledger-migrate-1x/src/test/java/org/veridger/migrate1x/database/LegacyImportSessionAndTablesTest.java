@@ -77,7 +77,10 @@ class LegacyImportSessionAndTablesTest {
 
             assertThat(actualDataTables)
                     .as("LegacyTargetRepository.dataTables() must cover every operational data table in the schema")
-                    .containsExactlyInAnyOrderElementsOf(expectedOperational);
+                    .containsExactlyInAnyOrderElementsOf(expectedOperational)
+                    .contains("test_case_seq", "test_case_milestone")
+                    .doesNotContain("test_plan_rev", "test_plan_decision", "test_plan_head", "test_plan_member",
+                            "test_plan_diff");
         }
     }
 

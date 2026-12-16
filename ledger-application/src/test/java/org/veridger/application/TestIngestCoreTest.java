@@ -21,6 +21,7 @@ import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.support.AttachmentContext;
 import org.veridger.application.support.Expect;
@@ -28,6 +29,7 @@ import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
+import org.veridger.application.write.ConsoleTestService;
 import org.veridger.application.write.TestIngestFlow;
 import org.veridger.application.write.TestIngestFlow.Progress;
 import org.veridger.application.write.TestIngestReaper;
@@ -58,7 +60,7 @@ import org.veridger.testing.TestOwners;
 class TestIngestCoreTest {
 
     private static final String MILESTONE = "15.1.0";
-    private static final String HEADER = "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"acme-runner\"}\n";
+    private static final String HEADER = "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"acme-runner\"}\n";
 
     private static void enable(Scenario s, String... keys) {
         s.bean(ProjectAttributeService.class).set(s.projectId(),
@@ -69,9 +71,11 @@ class TestIngestCoreTest {
     }
 
     private static void sync(Scenario s, String... keys) {
-        List<CaseInput> cases = Arrays.stream(keys).map(k -> new CaseInput(k, "junit", null, null, null, null)).toList();
+        List<CaseInput> cases = Arrays.stream(keys)
+                .map(k -> new CaseInput("UNIT", k, k, "Verify " + k, null, null, null, null, "junit", null, null, null))
+                .toList();
         s.bean(TestSyncService.class).sync(Scenario.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(),
-                s.projectId(), null, MILESTONE, cases, List.of(), "commit abc", Scenario.REASON));
+                s.projectId(), null, MILESTONE, null, null, null, cases, List.of(), "commit abc", Scenario.REASON));
     }
 
     private static byte[] file(String... lines) {
@@ -83,7 +87,8 @@ class TestIngestCoreTest {
     }
 
     private static String result(String key, String outcome) {
-        return "{\"format_version\":1,\"kind\":\"result\",\"key\":\"" + key + "\",\"outcome\":\"" + outcome + "\"}";
+        return "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"" + key + "\",\"outcome\":\"" + outcome
+                + "\"}";
     }
 
     private static TestResultsResult stage(Scenario s, String actor, String runKey, byte[] bytes) {
@@ -243,26 +248,42 @@ class TestIngestCoreTest {
     }
 
     @Test
-    @DisplayName("TCM-UPL-04: a plan that moved on after the file was staged gives the run up (ABANDONED) with TEST_RUN_STALE, and the run key begins again on the new head")
-    void aStaleRunIsGivenUp(Scenario s) {
+    @DisplayName("TCM-UPL-04: adding another case to the milestone after staging still publishes cleanly, while unlinking a reported case fails import so the run key can restart")
+    void milestoneChangesAfterStaging(Scenario s) {
         enable(s, "acme::one");
         String actor = s.actorWith("test_upload");
         byte[] bytes = file(result("acme::one", "PASS"));
         String ingestId = staged(s, actor, "ci-6", bytes);
         sync(s, "acme::one", "acme::two");
 
-        var stale = Expect.failure(() -> publish(s, actor, ingestId), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(stale).reason()).isEqualTo(ValidationReason.TEST_RUN_STALE);
-        String runId = s.ctx().jdbc().sql("SELECT run_id FROM test_ingest WHERE id = ?").param(ingestId)
-                .query(String.class).single();
-        assertThat(state(s, "test_run", runId)).isEqualTo("ABANDONED");
-        assertThat(state(s, "test_ingest", ingestId)).isEqualTo("FAILED");
-
-        String next = staged(s, actor, "ci-6", bytes);
-        TestResultsResult published = publish(s, actor, next);
-        assertThat(published.runId()).isEqualTo(runId);
+        TestResultsResult published = publish(s, actor, ingestId);
+        assertThat(published.state()).isEqualTo("PUBLISHED");
         assertThat(published.members()).isEqualTo(2);
         assertThat(published.met()).isEqualTo(1);
+        assertThat(published.unmet()).isEqualTo(1);
+
+        // If a case reported by a staged file is unlinked before publish, publish fails cleanly and the run key restarts
+        byte[] twoBytes = file(result("acme::two", "PASS"));
+        String unlinkedIngest = staged(s, actor, "ci-6b", twoBytes);
+        String runId = s.ctx().jdbc().sql("SELECT run_id FROM test_ingest WHERE id = ?").param(unlinkedIngest)
+                .query(String.class).single();
+        String milestoneId = s.bean(MilestoneService.class).list(s.projectId(), true).stream()
+                .filter(m -> MILESTONE.equals(m.name())).findFirst().orElseThrow().id();
+        String caseTwo = s.ctx().jdbc().sql("SELECT id FROM test_case WHERE project_id = ? AND test_ref = ?")
+                .params(s.projectId(), "acme::two").query(String.class).single();
+        s.bean(ConsoleTestService.class).changeCaseMilestone(TestOwners.OWNER, caseTwo, milestoneId, true);
+
+        var missing = Expect.failure(() -> publish(s, actor, unlinkedIngest), ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(missing).reason()).isEqualTo(ValidationReason.TEST_FILE_INVALID);
+        assertThat(Expect.firstIssue(missing).reasonArgs()).containsExactly("NOT_IN_PLAN", "2");
+        assertThat(state(s, "test_run", runId)).isEqualTo("FAILED_IMPORT");
+        assertThat(state(s, "test_ingest", unlinkedIngest)).isEqualTo("FAILED");
+
+        String restarted = staged(s, actor, "ci-6b", bytes);
+        TestResultsResult recovered = publish(s, actor, restarted);
+        assertThat(recovered.runId()).isEqualTo(runId);
+        assertThat(recovered.members()).isEqualTo(1);
+        assertThat(recovered.met()).isEqualTo(1);
     }
 
     @Test
@@ -404,7 +425,7 @@ class TestIngestCoreTest {
         String ingestId = staged(s, actor, "ci-11", bytes);
         String runId = s.ctx().jdbc().sql("SELECT run_id FROM test_ingest WHERE id = ?").param(ingestId)
                 .query(String.class).single();
-        String two = s.ctx().jdbc().sql("SELECT id FROM test_case WHERE project_id = ? AND case_key = ?")
+        String two = s.ctx().jdbc().sql("SELECT id FROM test_case WHERE project_id = ? AND test_ref = ?")
                 .params(s.projectId(), "acme::two").query(String.class).single();
         // an earlier call stopped after writing shard 1 with other rows and a shard 2 the file has no room for
         for (int no = 1; no <= 2; no++) {
@@ -439,7 +460,7 @@ class TestIngestCoreTest {
         String ingestId = staged(s, actor, "ci-13", bytes);
         String runId = s.ctx().jdbc().sql("SELECT run_id FROM test_ingest WHERE id = ?").param(ingestId)
                 .query(String.class).single();
-        String one = s.ctx().jdbc().sql("SELECT id FROM test_case WHERE project_id = ? AND case_key = ?")
+        String one = s.ctx().jdbc().sql("SELECT id FROM test_case WHERE project_id = ? AND test_ref = ?")
                 .params(s.projectId(), "acme::one").query(String.class).single();
         // the server stopped after it wrote the first shard of the file
         s.ctx().jdbc().sql("INSERT INTO test_run_shard (run_id, shard_no, payload_sha256, row_count, uploaded_by, "

@@ -35,7 +35,6 @@ import org.junit.platform.launcher.LauncherDiscoveryRequest;
 import org.junit.platform.launcher.TestIdentifier;
 import org.junit.platform.launcher.TestPlan;
 import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
-import org.junit.platform.launcher.core.LauncherFactory;
 import org.veridger.testing.DirectoryLinks;
 
 class TestAdapterBoundaryTest {
@@ -148,7 +147,7 @@ class TestAdapterBoundaryTest {
         // All 7 disallowed Unicode categories rejected by checkIdentifierText.
         for (String bad : List.of(
                 "x\u0007y", "x\u202Ey", "x\uD800y", "x\u0378y", "x\uE000y", "x\u2028y", "x\u2029y")) {
-            assertThatThrownBy(() -> ManifestFormat.checkIdentifierText(bad, "key"))
+            assertThatThrownBy(() -> ManifestFormat.checkIdentifierText(bad, "test_ref"))
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }
@@ -202,43 +201,48 @@ class TestAdapterBoundaryTest {
         assertThatThrownBy(() -> VeridgerNdjsonMerger.run(new String[] { "--mode=manifest", "--out=   ", out.toString() }))
                 .isInstanceOf(IllegalArgumentException.class);
 
-        // Wrong format_version type (string) and value (2).
+        // Wrong format_version type (string) and value (1).
         Path badVerStr = tmp.resolve("bad-ver-str.ndjson");
-        Files.writeString(badVerStr, "{\"format_version\":\"1\",\"kind\":\"header\"}\n", StandardCharsets.UTF_8);
-        assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeManifests(List.of(badVerStr), out.toString(), "t", "1"))
+        Files.writeString(badVerStr, "{\"format_version\":\"2\",\"kind\":\"header\"}\n", StandardCharsets.UTF_8);
+        assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeManifests(List.of(badVerStr), out.toString(), "t", "17.0.0"))
                 .isInstanceOf(IllegalArgumentException.class);
 
         Path badVerNum = tmp.resolve("bad-ver-num.ndjson");
-        Files.writeString(badVerNum, "{\"format_version\":2,\"kind\":\"header\"}\n", StandardCharsets.UTF_8);
-        assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeManifests(List.of(badVerNum), out.toString(), "t", "1"))
+        Files.writeString(badVerNum, "{\"format_version\":1,\"kind\":\"header\"}\n", StandardCharsets.UTF_8);
+        assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeManifests(List.of(badVerNum), out.toString(), "t", "17.0.0"))
                 .isInstanceOf(IllegalArgumentException.class);
 
-        // Merge manifests filling null name/path from second file and combining disabled flags both ways.
+        // Merge manifests filling null optional QA fields/path from second file and combining disabled flags both ways.
         Path m1 = tmp.resolve("m1.ndjson");
         Path m2 = tmp.resolve("m2.ndjson");
         Files.writeString(m1,
-                "{\"format_version\":1,\"kind\":\"header\"}\n"
-                        + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"pkg.A.t1()\",\"tags\":[\"a\"]}\n"
-                        + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"pkg.A.t2()\",\"disabled\":true}\n",
+                "{\"format_version\":2,\"kind\":\"header\"}\n"
+                        + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"pkg.A.t1()\",\"title\":\"T1\",\"purpose\":\"P1\",\"tags\":[\"a\"]}\n"
+                        + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"pkg.A.t2()\",\"title\":\"T2\",\"purpose\":\"P2\",\"disabled\":true}\n",
                 StandardCharsets.UTF_8);
         Files.writeString(m2,
-                "{\"format_version\":1,\"kind\":\"header\"}\n"
-                        + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"pkg.A.t1()\",\"name\":\"T1\",\"path\":\"src/A.java\",\"disabled\":true}\n"
-                        + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"pkg.A.t2()\",\"disabled\":false}\n",
+                "{\"format_version\":2,\"kind\":\"header\"}\n"
+                        + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"pkg.A.t1()\",\"title\":\"T1\",\"purpose\":\"P1\",\"preconditions\":\"Ready\",\"steps\":\"1. Go\",\"expected_result\":\"OK\",\"priority\":\"P2\",\"path\":\"src/A.java\",\"disabled\":true}\n"
+                        + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"pkg.A.t2()\",\"title\":\"T2\",\"purpose\":\"P2\",\"disabled\":false}\n",
                 StandardCharsets.UTF_8);
-        int mergedCount = VeridgerNdjsonMerger.mergeManifests(List.of(m1, m2), out.toString(), "t", "1");
+        int mergedCount = VeridgerNdjsonMerger.mergeManifests(List.of(m1, m2), out.toString(), "t", "17.0.0");
         assertThat(mergedCount).isEqualTo(2);
         String mergedText = Files.readString(out, StandardCharsets.UTF_8);
-        assertThat(mergedText).contains("\"name\":\"T1\"").contains("\"path\":\"src/A.java\"");
+        assertThat(mergedText)
+                .contains("\"preconditions\":\"Ready\"")
+                .contains("\"steps\":\"1. Go\"")
+                .contains("\"expected_result\":\"OK\"")
+                .contains("\"priority\":\"P2\"")
+                .contains("\"path\":\"src/A.java\"");
 
         // Merge results with flaky=true and omitted attempts (defaults to 2).
         Path r1 = tmp.resolve("r1.ndjson");
         Files.writeString(r1,
-                "{\"format_version\":1,\"kind\":\"header\"}\n"
-                        + "{\"format_version\":1,\"kind\":\"result\",\"key\":\"pkg.A.t1()\",\"outcome\":\"PASS\",\"flaky\":true}\n",
+                "{\"format_version\":2,\"kind\":\"header\"}\n"
+                        + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"pkg.A.t1()\",\"outcome\":\"PASS\",\"flaky\":true}\n",
                 StandardCharsets.UTF_8);
         Path outRes = tmp.resolve("merged-res.ndjson");
-        assertThat(VeridgerNdjsonMerger.mergeResults(List.of(r1), outRes.toString(), "t", "1")).isEqualTo(1);
+        assertThat(VeridgerNdjsonMerger.mergeResults(List.of(r1), outRes.toString(), "t", "17.0.0")).isEqualTo(1);
         assertThat(Files.readString(outRes, StandardCharsets.UTF_8)).contains("\"attempts\":2");
 
         // Strict JSON parser boundaries: truncated value, short unicode escape, scientific notation, EOF expect.
@@ -306,13 +310,16 @@ class TestAdapterBoundaryTest {
 
     @Test
     void listenerAndDiscoveryCoverConfigEdgeCasesNullThrowableNonPositiveClockAndContainerPaths() throws Exception {
-        // Config edge cases: null root, blank strings, sameOutputs comparison.
+        // Config edge cases: null root, blank strings, sameOutputs comparison, defaultKind.
         VeridgerTestExecutionListener.Config c1 = new VeridgerTestExecutionListener.Config(
                 "   ", tmp.resolve("r.ndjson").toString(), null, "   ", "   ", "   ", null);
         VeridgerTestExecutionListener.Config c2 = new VeridgerTestExecutionListener.Config(
-                tmp.resolve("m.ndjson").toString(), tmp.resolve("r.ndjson").toString(), tmp, "junit5", "t", "1", List.of());
+                tmp.resolve("m.ndjson").toString(), tmp.resolve("r.ndjson").toString(), tmp, "junit5", "t", "17.0.0",
+                List.of(), "IT");
         assertThat(c1.manifestOut()).isNull();
         assertThat(c1.projectRoot()).isNotNull();
+        assertThat(c1.defaultKind()).isEqualTo("UNIT");
+        assertThat(c2.defaultKind()).isEqualTo("IT");
         assertThat(c1.sameOutputs(null)).isFalse();
         assertThat(c1.sameOutputs(c2)).isFalse();
         assertThat(c1.sameOutputs(c1)).isTrue();
@@ -362,7 +369,7 @@ class TestAdapterBoundaryTest {
         AtomicLong nonIncreasingClock = new AtomicLong(1000L);
         VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener(
                 new VeridgerTestExecutionListener.Config(manifestOnly.toString(), resultsOut.toString(),
-                        Path.of("").toAbsolutePath(), "junit5", "t", "1", List.of("src/test/java")),
+                        Path.of("").toAbsolutePath(), "junit5", "t", "17.0.0", List.of("src/test/java")),
                 () -> nonIncreasingClock.getAndAdd(-5L));
 
         listener.testPlanExecutionStarted(plan);
@@ -389,7 +396,7 @@ class TestAdapterBoundaryTest {
         Path onlyManifestFile = tmp.resolve("only-manifest.ndjson");
         VeridgerTestExecutionListener manifestListener = new VeridgerTestExecutionListener(
                 new VeridgerTestExecutionListener.Config(onlyManifestFile.toString(), null,
-                        Path.of("").toAbsolutePath(), "junit5", "t", "1", List.of("src/test/java")),
+                        Path.of("").toAbsolutePath(), "junit5", "t", "17.0.0", List.of("src/test/java")),
                 () -> 0L);
         manifestListener.testPlanExecutionStarted(plan);
         manifestListener.testPlanExecutionFinished(plan);

@@ -29,6 +29,7 @@ import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.TestCaseText;
 import org.veridger.domain.value.Tokens;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
@@ -201,8 +202,12 @@ public class CommonCodeService {
         if (group.closed()) {
             throw ValidationException.invalid("code", ValidationReason.CLOSED_CODE_GROUP, group.name());
         }
-        if (group == CodeGroup.RELATION_KIND && "issue_rule".equals(code.value())) {
-            throw ValidationException.invalid("code", ValidationReason.RESERVED_LINK_TOKEN, "issue_rule");
+        if (group == CodeGroup.RELATION_KIND
+                && ("issue_rule".equals(code.value()) || "test_case_milestone".equals(code.value()))) {
+            throw ValidationException.invalid("code", ValidationReason.RESERVED_LINK_TOKEN, code.value());
+        }
+        if (group == CodeGroup.TEST_CASE_KIND && !TestCaseText.KIND_CODE_PATTERN.matcher(code.value()).matches()) {
+            throw ValidationException.invalid("code", ValidationReason.MUST_MATCH, TestCaseText.KIND_CODE_PATTERN.pattern());
         }
         int sort = command.sortOrder() != null ? command.sortOrder() : DEFAULT_SORT_ORDER;
         CommonCode created = new CommonCode(group, code, command.nameKo(), command.nameEn(), command.descriptionKo(),

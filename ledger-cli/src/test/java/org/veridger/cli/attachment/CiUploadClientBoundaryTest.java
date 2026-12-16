@@ -46,7 +46,7 @@ class CiUploadClientBoundaryTest {
     @DisplayName("Resolves credentials from fallback properties and skips chunk transfer when state != STAGED or upload_ticket is blank")
     void fallbackPropertiesAndSkippedChunkTransfer() throws Exception {
         Path payload = Files.writeString(tmp.resolve("results.ndjson"),
-                "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"junit\"}\n");
+                "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"junit\"}\n");
         TestUploadClient chunkUploader = mock(TestUploadClient.class);
 
         AtomicReference<String> ingestReply = new AtomicReference<>(

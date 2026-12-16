@@ -149,8 +149,9 @@ public class TestsUploadCommand implements Command {
             }
             Path manifest = Path.of(operands.getFirst()).toAbsolutePath().normalize();
             checkManifest(manifest);
-            String response = ciClient.upload(new CiUploadClient.Request(manifest, TestIngestFormat.TEST_NDJSON.name(),
-                    projectId, milestone, milestoneId, null, null, true, oidc, oidcTokenFile, url));
+            String response = ciClient.upload(new CiUploadClient.Request(manifest,
+                    TestIngestFormat.MANIFEST_NDJSON.name(), projectId, milestone, milestoneId, null, null, true, oidc,
+                    oidcTokenFile, url));
             output.info(response);
             return;
         }

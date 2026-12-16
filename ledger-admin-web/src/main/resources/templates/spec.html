@@ -58,13 +58,13 @@
     <div class="detail-main">
       <section class="card">
         <h2 th:text="#{spec.summary}">Summary</h2>
-        <p th:if="${spec.summary() != null and !#strings.isEmpty(spec.summary())}" class="prewrap" th:text="${spec.summary()}">summary</p>
+        <div th:if="${spec.summary() != null and !#strings.isEmpty(spec.summary())}" class="md-prose" th:utext="${markdown.render(spec.summary())}">summary</div>
         <p th:unless="${spec.summary() != null and !#strings.isEmpty(spec.summary())}" class="hint" th:text="#{item.noContent}">Not recorded.</p>
       </section>
 
       <section class="card">
         <h2 th:text="#{spec.acceptanceCriteria}">Acceptance criteria</h2>
-        <p th:if="${spec.acceptanceCriteria() != null and !#strings.isEmpty(spec.acceptanceCriteria())}" class="prewrap" th:text="${spec.acceptanceCriteria()}">criteria</p>
+        <div th:if="${spec.acceptanceCriteria() != null and !#strings.isEmpty(spec.acceptanceCriteria())}" class="md-prose" th:utext="${markdown.render(spec.acceptanceCriteria())}">criteria</div>
         <p th:unless="${spec.acceptanceCriteria() != null and !#strings.isEmpty(spec.acceptanceCriteria())}" class="hint" th:text="#{item.noContent}">Not recorded.</p>
       </section>
 

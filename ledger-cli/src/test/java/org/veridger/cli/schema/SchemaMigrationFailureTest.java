@@ -14,6 +14,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.veridger.application.admin.MilestoneNameRepairService;
+import org.veridger.application.admin.MilestoneOrderBackfill;
+import org.veridger.application.admin.TestCaseV17Backfill;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -57,8 +59,15 @@ class SchemaMigrationFailureTest {
 
     private static SchemaMigration migration(SchemaMigrator migrator, PendingDriverAudit pending,
             MilestoneNameRepairService repair, RecordingOutput output) {
-        return new SchemaMigration(provider(migrator), provider(mock(GrantApplier.class)), provider(pending), provider(repair),
-                provider(null), mock(CliActor.class), new LedgerRefusals(), output, mock(CliMessages.class));
+        return migration(migrator, pending, repair, null, null, output, mock(CliMessages.class));
+    }
+
+    private static SchemaMigration migration(SchemaMigrator migrator, PendingDriverAudit pending,
+            MilestoneNameRepairService repair, MilestoneOrderBackfill milestoneOrder,
+            TestCaseV17Backfill testCasesV17, RecordingOutput output, CliMessages messages) {
+        return new SchemaMigration(provider(migrator), provider(mock(GrantApplier.class)), provider(pending),
+                provider(repair), provider(milestoneOrder), provider(testCasesV17), mock(CliActor.class),
+                new LedgerRefusals(), output, messages);
     }
 
     @Test
@@ -104,6 +113,31 @@ class SchemaMigrationFailureTest {
 
         verify(migrator).migrate();
         assertThat(output.info()).isNotBlank();
+        assertThat(output.warnings()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("v17 test case backfill runs after milestone numbering and logs each renumbered project")
+    void v17TestCaseBackfillRunsAndLogsEachRenumberedProject() {
+        SchemaMigrator migrator = mock(SchemaMigrator.class);
+        when(migrator.migrate()).thenReturn(List.of(56));
+        MilestoneOrderBackfill milestoneOrder = mock(MilestoneOrderBackfill.class);
+        when(milestoneOrder.backfill()).thenReturn(List.of());
+        TestCaseV17Backfill testCasesV17 = mock(TestCaseV17Backfill.class);
+        when(testCasesV17.backfill()).thenReturn(List.of(
+                new TestCaseV17Backfill.Renumbered("DEMO", "DEMO", 4)));
+        CliMessages messages = mock(CliMessages.class);
+        when(messages.get("migrate.applied", "56")).thenReturn("applied 56");
+        when(messages.get("migrate.test-cases-backfilled", "DEMO", "DEMO", "4"))
+                .thenReturn("Renumbered 4 pre-v17 test case(s) of project DEMO (DEMO)");
+        RecordingOutput output = new RecordingOutput();
+
+        migration(migrator, null, null, milestoneOrder, testCasesV17, output, messages).migrate();
+
+        verify(migrator).migrate();
+        verify(milestoneOrder).backfill();
+        verify(testCasesV17).backfill();
+        assertThat(output.info()).contains("Renumbered 4 pre-v17 test case(s) of project DEMO (DEMO)");
         assertThat(output.warnings()).isEmpty();
     }
 }

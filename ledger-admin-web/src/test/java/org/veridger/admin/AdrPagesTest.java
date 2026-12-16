@@ -125,7 +125,8 @@ class AdrPagesTest {
 
         String html = page(browser, "/adrs/" + a);
         assertThat(html).contains("<h2>Context</h2>").contains("<h2>Decision</h2>").contains("<h2>Alternatives</h2>")
-                .contains("<h2>Consequences</h2>").contains("class=\"prewrap\">line one\nline &lt;b&gt;two&lt;/b&gt;")
+                .contains("<h2>Consequences</h2>").contains("class=\"md-prose\"")
+                .contains("<p>line one<br />\nline &lt;b&gt;two&lt;/b&gt;</p>")
                 .doesNotContain("<b>two</b>");
         assertThat(html).contains("This record is read-only here.");
         assertThat(html).contains("class=\"alert alert-warning adr-superseded\" role=\"note\"")
