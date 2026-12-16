@@ -91,7 +91,7 @@ class SchemaCatalogTest {
             "oauth_pending_consent.created_at", "oauth_pending_consent.expires_at", "oauth_pending_consent.consumed_at",
             "verification.performed_at", "verification.recorded_at", "verification_retraction.retracted_at",
             "verification_waiver.waived_at", "criterion_version_link.restored_at",
-            "test_case.created_at", "test_case.updated_at", "test_case_milestone.linked_at", "test_case_alias.recorded_at", "test_selector.created_at", "test_run.created_at", "test_run.published_at", "test_run_shard.created_at", "test_case_state.result_at", "test_case_waiver.requested_at", "test_case_waiver.decided_at", "test_ingest.created_at", "test_ingest.purge_after", "test_ingest_file.created_at", "test_completion_waiver.waived_at",
+            "test_case.created_at", "test_case.updated_at", "test_case_milestone.linked_at", "test_case_alias.recorded_at", "test_selector.created_at", "test_run.created_at", "test_run.published_at", "test_run_shard.created_at", "test_case_state.result_at", "test_case_state.non_ci_result_at", "test_case_waiver.requested_at", "test_case_waiver.decided_at", "test_ingest.created_at", "test_ingest.purge_after", "test_ingest_file.created_at", "test_completion_waiver.waived_at",
             "test_ci_token.created_at", "test_ci_token.expires_at", "test_ci_token.last_used_at", "test_ci_token.revoked_at",
             "test_oidc_trust.created_at", "test_oidc_trust.updated_at",
             "test_oidc_jti.expires_at", "test_oidc_jti.created_at",

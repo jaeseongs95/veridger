@@ -4,8 +4,6 @@ package org.veridger.database.repository;
 
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.TestCaseState;
-import org.veridger.domain.rule.TestWaiverState;
 
 /**
  * What each kind of attention means in SQL, in one place: the condition on the row of the issue, spec, task, or
@@ -45,12 +43,10 @@ final class AttentionSql {
         return "EXISTS (SELECT 1 FROM test_scope_member tm "
                 + "JOIN test_case_milestone tcm ON tcm.project_id = tm.project_id "
                 + "AND tcm.milestone_id = tm.milestone_id AND tcm.case_id = tm.case_id AND tcm.disabled_flag = 0 "
-                + "JOIN test_case tc ON tc.project_id = tm.project_id AND tc.id = tm.case_id AND tc.state = '"
-                + TestCaseState.ACTIVE.token() + "' "
+                + "JOIN test_case tc ON tc.project_id = tm.project_id AND tc.id = tm.case_id AND tc.state = 'ACTIVE' "
                 + "WHERE tm.owner_entity = " + entity + " AND tm.owner_id = " + table + ".id "
                 + "AND NOT EXISTS (SELECT 1 FROM test_case_waiver tcw WHERE tcw.project_id = tm.project_id "
-                + "AND tcw.milestone_id = tm.milestone_id AND tcw.case_id = tm.case_id AND tcw.state = '"
-                + TestWaiverState.APPROVED.token() + "') "
+                + "AND tcw.milestone_id = tm.milestone_id AND tcw.case_id = tm.case_id AND tcw.state = 'APPROVED') "
                 + "AND ((" + ciGateOn + " AND EXISTS (SELECT 1 FROM test_case_state ts "
                 + "WHERE ts.project_id = tm.project_id AND ts.milestone_id = tm.milestone_id "
                 + "AND ts.case_id = tm.case_id AND ts.publish_seq > tcm.linked_seq "

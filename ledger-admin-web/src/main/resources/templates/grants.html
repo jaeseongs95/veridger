@@ -140,25 +140,19 @@
             <tr th:each="row : ${rows}" class="session-row" th:classappend="${row.selected()} ? 'is-selected'"
                 th:attr="data-session-id=${row.author()},aria-current=${row.selected()} ? 'true'">
               <th scope="row" class="session-cell">
-                <a th:href="${row.href()}" class="session-link" data-session-link
-                   th:attr="data-author=${row.author()}">
-                  <span class="session-label" th:title="${row.label()}" th:text="${row.label()}">Session 3</span>
-                  <span th:if="${row.alias() != null}" class="session-id muted" th:title="${row.author()}" th:text="${row.author()}">claude:1a2b</span>
-                </a>
-                <div class="pill-list" th:if="${!row.card().host().isEmpty() or row.card().verify()}">
+                <div class="session-cell-row">
+                  <a th:href="${row.href()}" class="session-link" data-session-link
+                     th:attr="data-author=${row.author()}">
+                    <span class="session-label" th:title="${row.label()}" th:text="${row.label()}">Session 3</span>
+                    <span th:if="${row.alias() != null}" class="session-id muted" th:title="${row.author()}" th:text="${row.author()}">claude:1a2b</span>
+                  </a>
                   <span th:if="${!row.card().host().isEmpty()}" class="badge badge-host" th:attr="title=${row.card().host()}" th:text="${@labels.sessionHost(row.card().host())}">Claude Code</span>
-                  <span th:if="${row.card().verify()}" class="scope-pill scope-pill-sensitive" th:text="#{grants.col.verify}">Verify</span>
                 </div>
               </th>
               <td class="num" th:text="${row.card().projectCount()}">2</td>
               <td class="col-expiry">
-                <div>
-                  <th:block th:if="${row.earliestExpiry() != null}"><time th:replace="~{fragments :: time(${row.earliestExpiry()})}"></time></th:block>
-                  <span th:if="${row.earliestExpiry() == null}" class="muted" th:text="#{grants.never}">never</span>
-                </div>
-                <div class="hint" th:if="${row.lastUsedAt() != null}">
-                  <span th:text="|#{grants.col.lastUsed}: |">Last used: </span><time th:replace="~{fragments :: time(${row.lastUsedAt()})}"></time>
-                </div>
+                <th:block th:if="${row.earliestExpiry() != null}"><time th:replace="~{fragments :: time(${row.earliestExpiry()})}"></time></th:block>
+                <span th:if="${row.earliestExpiry() == null}" class="muted" th:text="#{grants.never}">never</span>
               </td>
             </tr>
           </tbody>

@@ -1291,6 +1291,24 @@
     white-space: normal;
   }
 
+  .session-cell-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+
+  .session-cell-row .session-link {
+    flex: 1 1 auto;
+  }
+
+  .session-cell-row .badge-host {
+    flex: 0 0 auto;
+    font-size: var(--text-xs);
+    padding: 1px var(--space-1);
+    line-height: 1.2;
+  }
+
   .session-link {
     display: flex;
     flex-direction: column;

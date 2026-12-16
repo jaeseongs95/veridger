@@ -132,14 +132,13 @@ class SchemaMigrationFailureTest {
 
     @Test
     @DisplayName("v17 test case backfill runs strictly after milestone numbering, streams real bundle progress per project, and preserves committed output on mid-run failure")
-    @SuppressWarnings("unchecked")
     void v17TestCaseBackfillRunsAndLogsEachRenumberedProject() {
         SchemaMigrator migrator = mock(SchemaMigrator.class);
         when(migrator.migrate()).thenReturn(List.of(56));
         MilestoneOrderBackfill milestoneOrder = mock(MilestoneOrderBackfill.class);
         when(milestoneOrder.backfill()).thenReturn(List.of());
         TestCaseV17Backfill testCasesV17 = mock(TestCaseV17Backfill.class);
-        when(testCasesV17.backfill(any(Consumer.class))).thenAnswer(inv -> {
+        when(testCasesV17.backfill(any())).thenAnswer(inv -> {
             Consumer<TestCaseV17Backfill.Renumbered> cb = inv.getArgument(0);
             TestCaseV17Backfill.Renumbered done = new TestCaseV17Backfill.Renumbered("DEMO", "DEMO", 4);
             cb.accept(done);
@@ -153,14 +152,14 @@ class SchemaMigrationFailureTest {
         InOrder order = inOrder(migrator, milestoneOrder, testCasesV17);
         order.verify(migrator).migrate();
         order.verify(milestoneOrder).backfill();
-        order.verify(testCasesV17).backfill(any(Consumer.class));
+        order.verify(testCasesV17).backfill(any());
         assertThat(output.info()).contains("DEMO").contains("4");
         assertThat(output.warnings()).isEmpty();
 
         // Mid-run failure after project 1 commits still leaves project 1 reported in output.
         TestCaseV17Backfill failingBackfill = mock(TestCaseV17Backfill.class);
         DataAccessResourceFailureException boom = new DataAccessResourceFailureException("project 2 failed");
-        when(failingBackfill.backfill(any(Consumer.class))).thenAnswer(inv -> {
+        when(failingBackfill.backfill(any())).thenAnswer(inv -> {
             Consumer<TestCaseV17Backfill.Renumbered> cb = inv.getArgument(0);
             cb.accept(new TestCaseV17Backfill.Renumbered("P_OK", "POK", 2));
             throw boom;

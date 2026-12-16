@@ -289,7 +289,7 @@ function initializeAdminPage() {
     if (!dialog) { return; }
     clearModalStatus(dialog);
     delete dialog.dataset.dirty;
-    if (triggerEl) { dialogTriggerMap.set(dialog, triggerEl); }
+    dialogTriggerMap.set(dialog, triggerEl || null);
     if (!dialog.open) {
       if (typeof dialog.showModal === "function") {
         dialog.showModal();
@@ -326,13 +326,14 @@ function initializeAdminPage() {
   }
 
   function focusTrigger(dialog) {
+    if (!dialogTriggerMap.has(dialog)) { return; }
     const trigger = dialogTriggerMap.get(dialog);
     dialogTriggerMap.delete(dialog);
     if (trigger && isFocusableElement(trigger)) {
       trigger.focus();
       return;
     }
-    if (dialog && dialog.id) {
+    if (!trigger && dialog && dialog.id) {
       const opener = document.querySelector('[data-modal-open="' + CSS.escape(dialog.id) + '"]');
       if (opener && isFocusableElement(opener)) {
         opener.focus();
@@ -1327,14 +1328,6 @@ function initializeAdminPage() {
     const firstInvalid = document.querySelector('main [aria-invalid="true"]');
     if (firstInvalid && typeof firstInvalid.focus === "function" && !firstInvalid.closest("dialog")) {
       firstInvalid.focus({ preventScroll: false });
-    } else {
-      const flashBanner = document.querySelector("[data-flash-banner]");
-      if (flashBanner && typeof flashBanner.getBoundingClientRect === "function") {
-        const rect = flashBanner.getBoundingClientRect();
-        if (rect.top < 0 || rect.bottom > window.innerHeight) {
-          flashBanner.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "nearest" });
-        }
-      }
     }
   }
 

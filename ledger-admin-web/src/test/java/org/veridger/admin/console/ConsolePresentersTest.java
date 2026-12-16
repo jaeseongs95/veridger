@@ -114,10 +114,11 @@ class ConsolePresentersTest {
         try {
             var modelMethod = recovery.getClass().getDeclaredMethod("model");
             modelMethod.setAccessible(true);
-            @SuppressWarnings("unchecked")
-            var supplier = (java.util.function.Supplier<Map<String, Object>>) modelMethod.invoke(recovery);
-            Map<String, Object> failureModel = supplier.get();
-            assertThat(failureModel).containsEntry("gamma", 3);
+            var supplier = (java.util.function.Supplier<?>) modelMethod.invoke(recovery);
+            Object failureModelObj = supplier.get();
+            assertThat(failureModelObj).isInstanceOf(Map.class);
+            Map<?, ?> failureModel = (Map<?, ?>) failureModelObj;
+            assertThat(failureModel.get("gamma")).isEqualTo(3);
             assertThat(failureModel.get("markdown")).isInstanceOf(SafeMarkdown.class);
         } catch (ReflectiveOperationException ex) {
             throw new AssertionError("Failed to inspect HtmlRecovery model supplier", ex);

@@ -1045,7 +1045,7 @@ public class HistoryQueryRepository {
                 .query((rs, n) -> {
                     String id = rs.getString(1);
                     String prior = rs.getString(2);
-                    if (id != null && (entityId.equals(id) || entityId.equals(prior))) {
+                    if (id != null && (Objects.equals(entityId, id) || Objects.equals(entityId, prior))) {
                         out.add(id);
                         if (prior != null) {
                             out.add(prior);

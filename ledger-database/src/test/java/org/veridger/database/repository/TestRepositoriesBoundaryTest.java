@@ -263,22 +263,26 @@ class TestRepositoriesBoundaryTest {
             return null;
         })).isInstanceOf(IllegalStateException.class);
 
-        // V56 ck_test_case_text CHECK rejects whitespace-only title and purpose on INSERT and UPDATE
+        // V56 ck_test_case_text CHECK rejects empty title and purpose on INSERT and UPDATE, and domain rejects blank strings
         var jdbc = ctx.bean(org.springframework.jdbc.core.simple.JdbcClient.class);
         assertThatThrownBy(() -> ctx.tx(() -> {
             jdbc.sql("INSERT INTO test_case (id, project_id, kind_code, kind_seq, case_no, title, purpose, "
                     + "test_ref_key, state, version, created_by, created_at, updated_by, updated_at) "
-                    + "VALUES (?, ?, 'UNIT', 99, 99, '   ', 'valid purpose', 'manual:chk1', 'ACTIVE', 0, ?, ?, ?, ?)")
+                    + "VALUES (?, ?, 'UNIT', 99, 99, '', 'valid purpose', 'manual:chk1', 'ACTIVE', 0, ?, ?, ?, ?)")
                     .params(code + "-TC-UNIT-0099", pid, Seed.ALICE.value(), java.sql.Timestamp.from(T0),
                             Seed.ALICE.value(), java.sql.Timestamp.from(T0))
                     .update();
             return null;
         })).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
         assertThatThrownBy(() -> ctx.tx(() -> {
-            jdbc.sql("UPDATE test_case SET purpose = '   ' WHERE project_id = ? AND id = ?")
+            jdbc.sql("UPDATE test_case SET purpose = '' WHERE project_id = ? AND id = ?")
                     .params(pid, c1).update();
             return null;
         })).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> org.veridger.domain.value.TestCaseText.requiredTitle("   ", "title"))
+                .isInstanceOf(org.veridger.domain.error.ValidationException.class);
+        assertThatThrownBy(() -> org.veridger.domain.value.TestCaseText.requiredPurpose("\t\u00A0\n", "purpose"))
+                .isInstanceOf(org.veridger.domain.error.ValidationException.class);
     }
 
     @Test
