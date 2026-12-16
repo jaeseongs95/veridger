@@ -93,6 +93,25 @@ class ReleaseSignatureScriptsTest {
         String workflow = Repository.read(".github/workflows/release-publish.yml");
         assertThat(workflow).contains("grep -qxF \"VERSION=$TAG\" deploy/install.sh", "grep -qxF \"VERSION=$TAG\" deploy/install-hook.sh",
                 "VI_VER=$TAG", "deploy/install.cmd", "VH_VER=$TAG", "deploy/install-hook.cmd");
+        // dynamic MIN_HOOK_VERSION, Python SDK_VERSION, and template fallback alignment with build version
+        String version = tag.substring(1);
+        String expectedMinHook = version.substring(0, version.indexOf('.')) + ".0.0";
+        assertThat(org.veridger.domain.workrule.WorkRuleText.MIN_HOOK_VERSION).isEqualTo(expectedMinHook);
+        assertThat(Repository.read("adapters/pytest/veridger_sdk.py"))
+                .contains("SDK_VERSION = \"" + version + "\"");
+        assertThat(Repository.read("ledger-admin-web/src/main/resources/templates/fragments.html"))
+                .doesNotContain("minWorkRuleHookVersion ?:");
+        // installer safety invariants: no OS-name branching, no empty catch, atomic JSON writes, quoted systemd ExecStart
+        String hookSh = Repository.read("deploy/install-hook.sh");
+        assertThat(hookSh).doesNotContain("uname -s").contains("command -v launchctl", "command -v systemctl",
+                "os.replace(", "expected top-level JSON object");
+        String hookCmd = Repository.read("deploy/install-hook.cmd");
+        assertThat(hookCmd).doesNotContain("catch {}", "catch { }")
+                .contains("Write-JsonAtomic", "expected top-level JSON object", "Contains('%')",
+                        "$releaseTag.TrimStart('v')");
+        String installCmd = Repository.read("deploy/install.cmd");
+        assertThat(installCmd).contains("if not defined MCPPORT", "failed to write updater metadata");
+        assertThat(Repository.read("deploy/install.sh")).contains("systemd_quote");
     }
 
     // ---- the pinned key ---------------------------------------------------------------------------------------------

@@ -410,6 +410,9 @@ if [ -n "$UPDATER_SRC" ]; then
   [ ! -L "$ETC" ] && [ ! -L "$ETC/update" ] || die "refused symbolic link at $ETC/update"
   install -m 0755 -o root -g root "$UPDATER_SRC" "$LIB/veridger-updater.sh"
   install -d -m 0700 -o "$SVC" -g "$SVC" "$ETC/update"
+  systemd_quote() {
+    printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/%/%%/g')"
+  }
   cat > "/etc/systemd/system/$UPDATER.service" <<EOF
 [Unit]
 Description=$NAME host updater with SHA-256 verification
@@ -418,7 +421,7 @@ After=network-online.target
 [Service]
 Type=oneshot
 TimeoutStartSec=30min
-ExecStart=$LIB/veridger-updater.sh --name=$NAME --mcp-port=$MCP_PORT_VAL --admin-port=$ADMIN_PORT_VAL --repo=$REPO --java=$JAVA
+ExecStart=$(systemd_quote "$LIB/veridger-updater.sh") --name=$NAME --mcp-port=$MCP_PORT_VAL --admin-port=$ADMIN_PORT_VAL --repo=$REPO $(systemd_quote "--java=$JAVA")
 EOF
   cat > "/etc/systemd/system/$UPDATER.path" <<EOF
 [Unit]

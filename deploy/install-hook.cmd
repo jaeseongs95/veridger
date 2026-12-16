@@ -423,14 +423,14 @@ try {
     $jars = $stage
   }
   # jars of your own (--jars) without a --version of a release are installed as 'local', not as the version of this script
-  $tag = if ($tmp) { if ($ver -eq 'latest') { 'latest' } else { $ver.TrimStart('v') } } elseif ($ver -eq 'latest' -or -not $env:VH_VER_GIVEN) { 'local' } else { $ver.TrimStart('v') }
+  $tag = if ($tmp) { $releaseTag.TrimStart('v') } elseif ($ver -eq 'latest' -or -not $env:VH_VER_GIVEN) { 'local' } else { $ver.TrimStart('v') }
   $dest = Join-Path (Join-Path $env:LOCALAPPDATA 'Programs\veridger-hook') $tag
   New-Item -ItemType Directory -Force -Path $dest | Out-Null
   $jarPath = Join-Path $dest 'ledger-client-hook.jar'
-  if (Test-Path -LiteralPath $jarPath) { try { & $java -jar $jarPath stop | Out-Null } catch {} }
+  if (Test-Path -LiteralPath $jarPath) { try { & $java -jar $jarPath stop | Out-Null } catch { Write-Warning ('install-hook.cmd: could not stop existing resident hook: ' + $_.Exception.Message) } }
   $srcClient = Join-Path $jars 'ledger-client-hook.jar'
   $srcResident = Join-Path $jars 'ledger-hook-resident.jar'
-  try { & $java -jar $srcClient stop | Out-Null } catch {}
+  try { & $java -jar $srcClient stop | Out-Null } catch { Write-Warning ('install-hook.cmd: could not stop resident hook before copy: ' + $_.Exception.Message) }
   Copy-Item -Force -LiteralPath $srcClient -Destination $jarPath
   Copy-Item -Force -LiteralPath $srcResident -Destination (Join-Path $dest 'ledger-hook-resident.jar')
 
@@ -444,21 +444,39 @@ try {
   function Set-JsonProp($obj, $key, $val) {
     if ($obj.PSObject.Properties[$key]) { $obj.$key = $val } else { $obj | Add-Member -NotePropertyName $key -NotePropertyValue $val }
   }
+  function Test-JsonObj($val) {
+    return ($null -ne $val) -and ($val.GetType().FullName -eq 'System.Management.Automation.PSCustomObject')
+  }
   function Load-JsonObj($file) {
     if (-not (Test-Path -LiteralPath $file)) { return [pscustomobject]@{} }
     $raw = [System.IO.File]::ReadAllText($file, [System.Text.Encoding]::UTF8)
     if ($raw.Length -gt 0 -and $raw[0] -eq [char]0xFEFF) { $raw = $raw.Substring(1) }
     if ([string]::IsNullOrWhiteSpace($raw)) { return [pscustomobject]@{} }
-    $parsed = $raw | ConvertFrom-Json
-    if ($parsed -is [pscustomobject]) { return $parsed }
-    return [pscustomobject]@{}
+    $parsed = ConvertFrom-Json -InputObject $raw
+    if (Test-JsonObj $parsed) { return $parsed }
+    throw ($file + ': expected top-level JSON object')
+  }
+  function Write-JsonAtomic($file, $doc) {
+    $dir = Split-Path $file -Parent
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+    $tmpFile = Join-Path $dir ((Split-Path $file -Leaf) + '.' + [guid]::NewGuid().ToString('N') + '.tmp')
+    try {
+      [System.IO.File]::WriteAllText($tmpFile, (($doc | ConvertTo-Json -Depth 12) + [Environment]::NewLine), $utf8NoBom)
+      if (Test-Path -LiteralPath $file) {
+        [System.IO.File]::Replace($tmpFile, $file, [NullString]::Value)
+      } else {
+        [System.IO.File]::Move($tmpFile, $file)
+      }
+    } finally {
+      if (Test-Path -LiteralPath $tmpFile) { Remove-Item -Force -LiteralPath $tmpFile -ErrorAction SilentlyContinue }
+    }
   }
   function Update-PreToolUse($file, $client, $cmdText) {
     $dir = Split-Path $file -Parent
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
-    if (Test-Path -LiteralPath $file) { Copy-Item -Force -LiteralPath $file -Destination ($file + '.bak') }
     $doc = Load-JsonObj $file
-    $hooksObj = if ($doc.PSObject.Properties['hooks'] -and ($doc.hooks -is [pscustomobject])) { $doc.hooks } else { [pscustomobject]@{} }
+    if (Test-Path -LiteralPath $file) { Copy-Item -Force -LiteralPath $file -Destination ($file + '.bak') }
+    $hooksObj = if ($doc.PSObject.Properties['hooks'] -and (Test-JsonObj $doc.hooks)) { $doc.hooks } else { [pscustomobject]@{} }
     $existing = if ($hooksObj.PSObject.Properties['PreToolUse'] -and $hooksObj.PreToolUse) { @($hooksObj.PreToolUse) } else { @() }
     $kept = @($existing | Where-Object {
       $keep = $true
@@ -467,7 +485,7 @@ try {
           if ($h -and $h.PSObject.Properties['command']) {
             $oldCommand = [string]$h.command
             if ($oldCommand -match '^(?:[A-Za-z]:\\[^\s"]+?\\)?powershell\.exe -NoProfile -NonInteractive -EncodedCommand ([A-Za-z0-9+/=]+)$') {
-              try { $oldCommand = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1])) } catch { }
+              try { $oldCommand = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1])) } catch { Write-Warning ('install-hook.cmd: skipped unreadable encoded hook command: ' + $_.Exception.Message) }
             }
             if ($oldCommand -like '*ledger-client-hook.jar*') { $keep = $false }
           }
@@ -478,7 +496,7 @@ try {
     $kept += [pscustomobject]@{ matcher = $flatMatcher; hooks = @([pscustomobject]@{ type = 'command'; command = $cmdText; timeout = 10 }) }
     Set-JsonProp $hooksObj 'PreToolUse' $kept
     Set-JsonProp $doc 'hooks' $hooksObj
-    [System.IO.File]::WriteAllText($file, (($doc | ConvertTo-Json -Depth 12) + [Environment]::NewLine), $utf8NoBom)
+    Write-JsonAtomic $file $doc
     Write-Host ('Updated ' + $client + ' hook config: ' + $file)
   }
 
@@ -559,19 +577,24 @@ try {
     $agyFile = Join-Path $env:USERPROFILE '.gemini\config\hooks.json'
     $dir = Split-Path $agyFile -Parent
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
-    if (Test-Path -LiteralPath $agyFile) { Copy-Item -Force -LiteralPath $agyFile -Destination ($agyFile + '.bak') }
     $doc = Load-JsonObj $agyFile
+    if (Test-Path -LiteralPath $agyFile) { Copy-Item -Force -LiteralPath $agyFile -Destination ($agyFile + '.bak') }
     foreach ($old in @('pg-ledger-host-attestation', 'agent-ledger-host-attestation')) {
       if ($doc.PSObject.Properties[$old]) { $doc.PSObject.Properties.Remove($old) }
+    }
+    $agyCommand = if ($javaFwd.Contains('%') -or $jarFwd.Contains('%')) {
+      New-PowerShellHookCommand 'antigravity'
+    } else {
+      '"' + $javaFwd + '" ' + $jvm + ' -jar "' + $jarFwd + '" antigravity'
     }
     Set-JsonProp $doc 'veridger-host-attestation' ([pscustomobject]@{
       enabled = $true
       PreToolUse = @([pscustomobject]@{
         matcher = $agyMatcher
-        hooks = @([pscustomobject]@{ type = 'command'; command = ('"' + $javaFwd + '" ' + $jvm + ' -jar "' + $jarFwd + '" antigravity'); timeout = 10 })
+        hooks = @([pscustomobject]@{ type = 'command'; command = $agyCommand; timeout = 10 })
       })
     })
-    [System.IO.File]::WriteAllText($agyFile, (($doc | ConvertTo-Json -Depth 12) + [Environment]::NewLine), $utf8NoBom)
+    Write-JsonAtomic $agyFile $doc
     Write-Host ('Updated antigravity hook config: ' + $agyFile)
     $configured += ('antigravity: ' + $agyFile)
   }
@@ -604,7 +627,9 @@ try {
     $saved = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try { $text = & $schtasksExe @schtasksArguments 2>&1 | Out-String } finally { $ErrorActionPreference = $saved }
-    return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Text = $text.Trim() }
+    $code = $LASTEXITCODE
+    $global:LASTEXITCODE = 0
+    return [pscustomobject]@{ ExitCode = $code; Text = $text.Trim() }
   }
   function Register-HookAutostart {
     $javaFull = (Resolve-Path -LiteralPath $java).ProviderPath
@@ -766,6 +791,7 @@ try {
   Write-Host 'install-hook.cmd: next, print the host key of this PC for the MCP server name of your host and give it to the owner of the ledger,'
   Write-Host ('  who registers it with host-key-register: "' + $java + '" -jar "' + $jarPath + '" host-key <server>')
   Write-Host 'install-hook.cmd: if you use Codex, open /hooks in Codex to review and trust the updated hook.'
+  $global:LASTEXITCODE = 0
 } catch {
   [Console]::Error.WriteLine($_.Exception.Message)
   exit 1

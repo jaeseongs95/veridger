@@ -45,7 +45,12 @@ final class FakeHookJar {
                         System.err.println("ledger: the hook program is not available: the resident hook program did not get ready in time");
                         System.exit(Integer.parseInt(startExit));
                     }
+                    String smokeExit = System.getenv("FAKE_HOOK_SMOKE_EXIT");
                     if (args.length == 1 && java.util.List.of("claude", "codex", "antigravity").contains(args[0])) {
+                        if (smokeExit != null) {
+                            System.err.println("fake smoke failure");
+                            System.exit(Integer.parseInt(smokeExit));
+                        }
                         System.in.readAllBytes();
                         String vendor = args[0].equals("antigravity") ? "gemini" : args[0];
                         String part = Base64.getUrlEncoder().withoutPadding()
