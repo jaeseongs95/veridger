@@ -153,4 +153,187 @@ class AdapterBoundaryCoverageTest {
         assertThatThrownBy(() -> VeridgerJUnitDiscovery.applySurefireTagsFromPom(badPom, new ArrayList<>(),
                 new ArrayList<>())).isInstanceOf(IOException.class);
     }
+
+    static final class ParamTitleSamples {
+        @DisplayName("Custom param method display name")
+        void withDisplayName(int x) {
+            assertThat(x).isPositive();
+        }
+
+        void withoutDisplayName(String a, int b) {
+            assertThat(a).isNotNull();
+            assertThat(b).isNotNegative();
+        }
+    }
+
+    @Test
+    @DisplayName("JUnitKeyBuilder resolves parameterized method titles from @DisplayName or signature fallback and handles unresolvable methods")
+    void keyBuilderParameterizedTitleAndUnresolvableMethodBoundaries() {
+        JUnitKeyBuilder kb = new JUnitKeyBuilder(tmp, List.of());
+
+        org.junit.platform.engine.UniqueId uidWithDisp = org.junit.platform.engine.UniqueId.forEngine("junit-jupiter")
+                .append("class", ParamTitleSamples.class.getName())
+                .append("test-template", "withDisplayName(int)")
+                .append("test-template-invocation", "#1");
+        org.junit.platform.engine.support.descriptor.AbstractTestDescriptor descWithDisp =
+                new org.junit.platform.engine.support.descriptor.AbstractTestDescriptor(
+                        uidWithDisp, "[1] x=1",
+                        org.junit.platform.engine.support.descriptor.MethodSource.from(
+                                ParamTitleSamples.class.getName(), "withDisplayName", "int")) {
+                    @Override
+                    public Type getType() {
+                        return Type.TEST;
+                    }
+                };
+        org.junit.platform.launcher.TestIdentifier idWithDisp = org.junit.platform.launcher.TestIdentifier.from(descWithDisp);
+        assertThat(kb.titleOf(idWithDisp)).isEqualTo("Custom param method display name");
+        assertThat(kb.invocationBucket(idWithDisp)).isEqualTo("#1");
+
+        org.junit.platform.engine.UniqueId uidNoDisp = org.junit.platform.engine.UniqueId.forEngine("junit-jupiter")
+                .append("class", ParamTitleSamples.class.getName())
+                .append("test-template", "withoutDisplayName(java.lang.String, int)")
+                .append("test-template-invocation", "#2");
+        org.junit.platform.engine.support.descriptor.AbstractTestDescriptor descNoDisp =
+                new org.junit.platform.engine.support.descriptor.AbstractTestDescriptor(
+                        uidNoDisp, "[2] a=hi, b=1",
+                        org.junit.platform.engine.support.descriptor.MethodSource.from(
+                                ParamTitleSamples.class.getName(), "withoutDisplayName", "java.lang.String, int")) {
+                    @Override
+                    public Type getType() {
+                        return Type.TEST;
+                    }
+                };
+        assertThat(kb.titleOf(org.junit.platform.launcher.TestIdentifier.from(descNoDisp)))
+                .isEqualTo("withoutDisplayName(String, int)");
+
+        org.junit.platform.engine.UniqueId uidMissing = org.junit.platform.engine.UniqueId.forEngine("junit-jupiter")
+                .append("class", "org.veridger.nonexistent.GhostTest")
+                .append("test-template", "ghost(int)")
+                .append("test-template-invocation", "#1");
+        org.junit.platform.engine.support.descriptor.AbstractTestDescriptor descMissing =
+                new org.junit.platform.engine.support.descriptor.AbstractTestDescriptor(
+                        uidMissing, "[1] 1",
+                        org.junit.platform.engine.support.descriptor.MethodSource.from(
+                                "org.veridger.nonexistent.GhostTest", "ghost", "int")) {
+                    @Override
+                    public Type getType() {
+                        return Type.TEST;
+                    }
+                };
+        org.junit.platform.launcher.TestIdentifier idMissing = org.junit.platform.launcher.TestIdentifier.from(descMissing);
+        assertThat(kb.titleOf(idMissing)).isEqualTo("ghost(int)");
+        assertThat(kb.keyOf(idMissing)).isEqualTo("org.veridger.nonexistent.GhostTest.ghost(int)");
+    }
+
+    @Test
+    @DisplayName("VeridgerTestExecutionListener handles disabled config, fatal dynamic/skip/finish cap errors, aborted method containers, and blank paths")
+    void listenerDisabledFatalAndMethodContainerBoundaries() throws IOException {
+        org.junit.platform.engine.support.descriptor.EngineDescriptor engine =
+                new org.junit.platform.engine.support.descriptor.EngineDescriptor(
+                        org.junit.platform.engine.UniqueId.forEngine("junit-jupiter"), "JUnit Jupiter");
+        org.junit.platform.engine.support.descriptor.AbstractTestDescriptor methodContainer =
+                new org.junit.platform.engine.support.descriptor.AbstractTestDescriptor(
+                        engine.getUniqueId().append("test-template", "m()"), "m()",
+                        org.junit.platform.engine.support.descriptor.MethodSource.from(
+                                ParamTitleSamples.class.getName(), "withDisplayName", "int")) {
+                    @Override
+                    public Type getType() {
+                        return Type.CONTAINER;
+                    }
+                };
+        engine.addChild(methodContainer);
+        org.junit.platform.engine.OutputDirectoryCreator noopOutput =
+                new org.junit.platform.engine.OutputDirectoryCreator() {
+                    @Override
+                    public Path getRootDirectory() {
+                        return tmp;
+                    }
+
+                    @Override
+                    public Path createOutputDirectory(org.junit.platform.engine.TestDescriptor td) {
+                        return tmp;
+                    }
+                };
+        org.junit.platform.launcher.TestPlan plan = org.junit.platform.launcher.TestPlan.from(
+                true, List.of(engine), new org.junit.platform.engine.ConfigurationParameters() {
+                    @Override
+                    public java.util.Optional<String> get(String key) {
+                        return java.util.Optional.empty();
+                    }
+
+                    @Override
+                    public java.util.Optional<Boolean> getBoolean(String key) {
+                        return java.util.Optional.empty();
+                    }
+
+                    @Override
+                    public java.util.Set<String> keySet() {
+                        return java.util.Set.of();
+                    }
+                }, noopOutput);
+
+        // 1. Disabled config (both outputs null) stays dormant across lifecycle callbacks
+        VeridgerTestExecutionListener.Config disabledCfg = new VeridgerTestExecutionListener.Config(
+                null, null, tmp, "junit5", "t", "17.0.0", List.of());
+        VeridgerTestExecutionListener disabled = new VeridgerTestExecutionListener(disabledCfg, () -> 1_000_000L);
+        disabled.testPlanExecutionStarted(plan);
+        org.junit.platform.launcher.TestIdentifier containerId = org.junit.platform.launcher.TestIdentifier.from(methodContainer);
+        disabled.dynamicTestRegistered(containerId);
+        disabled.executionStarted(containerId);
+        disabled.executionSkipped(containerId, "off");
+        disabled.executionFinished(containerId, org.junit.platform.engine.TestExecutionResult.successful());
+        disabled.testPlanExecutionFinished(plan);
+        assertThat(Files.list(tmp).filter(p -> p.getFileName().toString().endsWith(".ndjson"))).isEmpty();
+
+        // 2. Method-sourced container aborted records SKIP; blank manifestOut exercises blank-path cleanup branch
+        Path resOnly = tmp.resolve("container-abort-results.ndjson");
+        VeridgerTestExecutionListener.Config resOnlyCfg = new VeridgerTestExecutionListener.Config(
+                "  ", resOnly.toString(), tmp, "junit5", "t", "17.0.0", List.of());
+        VeridgerTestExecutionListener containerListener = new VeridgerTestExecutionListener(resOnlyCfg, () -> 1_000_000L);
+        containerListener.testPlanExecutionStarted(plan);
+        containerListener.executionFinished(containerId,
+                org.junit.platform.engine.TestExecutionResult.aborted(new RuntimeException("assumption failed")));
+        containerListener.testPlanExecutionFinished(plan);
+        assertThat(Files.readString(resOnly, StandardCharsets.UTF_8)).contains("\"outcome\":\"SKIP\"");
+
+        // 3. maxCases=1 triggers fatal error on dynamicTestRegistered, executionSkipped, and executionFinished
+        org.junit.platform.engine.support.descriptor.AbstractTestDescriptor extraTest =
+                new org.junit.platform.engine.support.descriptor.AbstractTestDescriptor(
+                        engine.getUniqueId().append("method", "withoutDisplayName(java.lang.String, int)"), "t2",
+                        org.junit.platform.engine.support.descriptor.MethodSource.from(
+                                ParamTitleSamples.class.getName(), "withoutDisplayName", "java.lang.String, int")) {
+                    @Override
+                    public Type getType() {
+                        return Type.TEST;
+                    }
+                };
+        org.junit.platform.launcher.TestIdentifier extraId = org.junit.platform.launcher.TestIdentifier.from(extraTest);
+        for (int mode = 0; mode < 3; mode++) {
+            Path rOut = tmp.resolve("cap-" + mode + ".ndjson");
+            VeridgerTestExecutionListener capped = new VeridgerTestExecutionListener(
+                    new VeridgerTestExecutionListener.Config(null, rOut.toString(), tmp, "junit5", "t", "17.0.0", List.of()),
+                    () -> 1_000_000L, 1);
+            capped.testPlanExecutionStarted(plan);
+            int m = mode;
+            assertThatThrownBy(() -> {
+                if (m == 0) {
+                    capped.dynamicTestRegistered(extraId);
+                } else if (m == 1) {
+                    capped.executionSkipped(extraId, "skip");
+                } else {
+                    capped.executionFinished(extraId, org.junit.platform.engine.TestExecutionResult.successful());
+                }
+            }).isInstanceOf(IllegalStateException.class);
+        }
+        // Write failure against a directory target exercises clearOutputsAttachingSuppressed IOException path
+        Path blockingDir = tmp.resolve("blocking-out-dir");
+        Files.createDirectories(blockingDir);
+        VeridgerTestExecutionListener.Config dirCfg = new VeridgerTestExecutionListener.Config(
+                blockingDir.toString(), "", tmp, "junit5", "t", "17.0.0", List.of());
+        VeridgerTestExecutionListener dirListener = new VeridgerTestExecutionListener(dirCfg, () -> 1_000_000L, 10);
+        dirListener.testPlanExecutionStarted(plan);
+        assertThatThrownBy(() -> dirListener.testPlanExecutionFinished(plan))
+                .isInstanceOf(java.io.UncheckedIOException.class);
+        assertThat(blockingDir).isDirectory();
+    }
 }

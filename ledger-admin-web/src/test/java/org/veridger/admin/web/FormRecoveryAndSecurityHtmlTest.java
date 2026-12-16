@@ -12,7 +12,6 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
-import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.support.ResourceBundleMessageSource;
@@ -86,14 +85,76 @@ class FormRecoveryAndSecurityHtmlTest {
     @DisplayName("Admin JS scripts contain zero empty catch blocks and zero parameterless catch blocks")
     void adminScriptsContainNoEmptyOrParameterlessCatch() throws IOException {
         Path jsDir = Path.of("src/main/resources/static/js");
-        Pattern emptyCatch = Pattern.compile("catch\\s*(?:\\([^)]*\\))?\\s*\\{\\s*(?:/\\*[^*]*\\*/\\s*)?\\}");
-        Pattern bareCatch = Pattern.compile("\\bcatch\\s*\\{");
         for (String name : List.of("admin-ui.js", "admin-navigation.js", "admin-shell.js", "theme-init.js",
                 "passkey.js")) {
             String src = Files.readString(jsDir.resolve(name), StandardCharsets.UTF_8);
-            assertThat(emptyCatch.matcher(src).find()).as("empty catch in " + name).isFalse();
-            assertThat(bareCatch.matcher(src).find()).as("parameterless catch in " + name).isFalse();
+            assertThat(hasEmptyCatch(src)).as("empty catch in " + name).isFalse();
+            assertThat(hasParameterlessCatch(src)).as("parameterless catch in " + name).isFalse();
         }
+    }
+
+    private static boolean hasParameterlessCatch(String src) {
+        int idx = 0;
+        while ((idx = src.indexOf("catch", idx)) >= 0) {
+            boolean leftBoundary = idx == 0 || !Character.isJavaIdentifierPart(src.charAt(idx - 1));
+            int after = idx + 5;
+            boolean rightBoundary = after >= src.length() || !Character.isJavaIdentifierPart(src.charAt(after));
+            if (leftBoundary && rightBoundary) {
+                int p = skipWhitespace(src, after);
+                if (p < src.length() && src.charAt(p) == '{') {
+                    return true;
+                }
+            }
+            idx = after;
+        }
+        return false;
+    }
+
+    private static boolean hasEmptyCatch(String src) {
+        int idx = 0;
+        while ((idx = src.indexOf("catch", idx)) >= 0) {
+            boolean leftBoundary = idx == 0 || !Character.isJavaIdentifierPart(src.charAt(idx - 1));
+            int after = idx + 5;
+            boolean rightBoundary = after >= src.length() || !Character.isJavaIdentifierPart(src.charAt(after));
+            if (leftBoundary && rightBoundary) {
+                int p = skipWhitespace(src, after);
+                if (p < src.length() && src.charAt(p) == '(') {
+                    int close = src.indexOf(')', p + 1);
+                    if (close < 0) {
+                        return false;
+                    }
+                    p = skipWhitespace(src, close + 1);
+                }
+                if (p < src.length() && src.charAt(p) == '{') {
+                    int body = skipWhitespaceAndComments(src, p + 1);
+                    if (body < src.length() && src.charAt(body) == '}') {
+                        return true;
+                    }
+                }
+            }
+            idx = after;
+        }
+        return false;
+    }
+
+    private static int skipWhitespace(String s, int pos) {
+        int i = pos;
+        while (i < s.length() && Character.isWhitespace(s.charAt(i))) {
+            i++;
+        }
+        return i;
+    }
+
+    private static int skipWhitespaceAndComments(String s, int pos) {
+        int i = skipWhitespace(s, pos);
+        while (i + 1 < s.length() && s.charAt(i) == '/' && s.charAt(i + 1) == '*') {
+            int end = s.indexOf("*/", i + 2);
+            if (end < 0) {
+                return s.length();
+            }
+            i = skipWhitespace(s, end + 2);
+        }
+        return i;
     }
 
     @Test

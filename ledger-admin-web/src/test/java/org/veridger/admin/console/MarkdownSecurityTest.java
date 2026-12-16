@@ -269,9 +269,13 @@ class MarkdownSecurityTest {
                 "|a|b|\n| -a- | --- |\n|1|2|",
                 "a | b\n:---: | :---\n1 | 2",
                 "a | b\n  \t---  \t |  :---: \n1 | 2",
+                "|a|b|\n| |\n|1|2|",
+                "|a|b|\n|- | -|\n|1|2|",
+                "|a|b|\n| :--: | --: | :-- |\n|1|2|",
+                "- [x] Verify `inlineCode` in task label",
                 "|\n|\n|");
         String renderedNonTables = markdown.render(nonTables);
-        assertThat(renderedNonTables).contains("<table>").doesNotContain("<script>");
+        assertThat(renderedNonTables).contains("<table>", "inlineCode").doesNotContain("<script>");
 
         // Plain-text fallback escapes &, <, >, ", ' and newlines
         String allChars = "a & b <c> \"d\" 'e'\n" + "z".repeat(SafeMarkdown.MAX_INPUT_CHARS + 5);
