@@ -29,11 +29,23 @@ public class LoginController {
     }
 
     @GetMapping("/login")
-    String page(@RequestParam(name = "error", required = false) AdminCode error,
+    String page(@RequestParam(name = "error", required = false) String rawError,
             HttpServletRequest request, Model model) {
+        AdminCode error = parseError(rawError);
         String logout = hasQueryFlag(request, "logout") ? "1" : null;
         model.addAllAttributes(page.model(error, logout));
         return "login";
+    }
+
+    private static AdminCode parseError(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return AdminCode.valueOf(raw.strip());
+        } catch (IllegalArgumentException ignored) {
+            return AdminCode.UNAUTHORIZED;
+        }
     }
 
     static boolean hasQueryFlag(HttpServletRequest request, String name) {

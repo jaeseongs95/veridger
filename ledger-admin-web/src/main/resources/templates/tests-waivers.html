@@ -157,9 +157,9 @@
                     <span> · </span>
                     <th:block th:replace="~{fragments :: time(${w.requestedAt()})}"></th:block>
                   </div>
-                  <div th:if="${w.decidedAt() != null}" class="hint prewrap">
+                  <div th:if="${w.decidedAt() != null}" class="hint">
                     <span th:text="${@sessionNames.label(w.decidedBy(), w.decidedAt())}">reviewer</span>:
-                    <span th:text="${w.decideReason()}">decision</span>
+                    <span class="prewrap" th:text="${w.decideReason()}">decision</span>
                   </div>
                 </div>
               </td>

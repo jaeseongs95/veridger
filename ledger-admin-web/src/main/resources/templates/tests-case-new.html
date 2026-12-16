@@ -85,8 +85,10 @@
         </fieldset>
         <div class="form-field form-field-full">
           <label for="case-testRef" th:text="#{tests.cases.testRef}">Runner reference / test_ref (optional — omit for manual)</label>
-          <input id="case-testRef" name="testRef" type="text" maxlength="2000" th:value="${caseForm.testRef()}">
-          <p class="hint" th:text="#{tests.cases.testRefHelp}">Stable automated test runner identifier unique in this project (no ledger IDs or control characters).</p>
+          <input id="case-testRef" name="testRef" type="text" maxlength="512"
+                 th:attr="data-max-utf8-bytes='512',data-max-utf8-msg=#{tests.cases.testRefBytesError}"
+                 aria-describedby="case-testRef-hint" th:value="${caseForm.testRef()}">
+          <p id="case-testRef-hint" class="hint" th:text="#{tests.cases.testRefHelp}">Stable automated test runner identifier unique in this project, up to 512 UTF-8 bytes (no ledger IDs or control characters).</p>
         </div>
         <div class="form-field">
           <label for="case-framework" th:text="#{tests.cases.framework}">Framework</label>

@@ -207,7 +207,7 @@
       <p th:text="${formErrorDetail}">Validation failed.</p>
     </div>
     <p id="passkey-status" class="alert alert-danger error" role="alert" tabindex="-1" hidden
-       th:attr="data-failed=#{passkey.failed},data-cancelled=#{passkey.cancelled},data-unsupported=#{passkey.unsupported},data-busy=#{passkey.busy},data-submitting=#{passkey.submitting}"></p>
+       th:attr="data-failed=#{passkey.failed},data-cancelled=#{passkey.cancelled},data-unsupported=#{passkey.unsupported},data-unauthorized=#{passkey.unauthorized},data-forbidden=#{passkey.forbidden},data-busy=#{passkey.busy},data-submitting=#{passkey.submitting}"></p>
   </div>
   <div id="ui-toast" class="toast-region" popover="manual" aria-live="polite" aria-atomic="true"
        th:attr="data-copied=#{common.copied},data-copy-failed=#{common.copyFailed},

@@ -138,7 +138,9 @@
         <div class="form-field">
           <label for="retract-reason" th:text="#{verification.retract.reason}">Reason</label>
           <textarea id="retract-reason" name="reason" required minlength="10" maxlength="1000" rows="3"
+                    aria-describedby="retract-reason-hint"
                     th:text="${retractReason != null ? retractReason : ''}"></textarea>
+          <p id="retract-reason-hint" class="hint" th:text="#{verification.retract.reasonHint}">At least 10 characters.</p>
         </div>
         <div class="modal-footer">
           <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>

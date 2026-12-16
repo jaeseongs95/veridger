@@ -47,10 +47,13 @@
     if (failure && (failure.name === "NotAllowedError" || failure.name === "AbortError")) {
       return (status && status.dataset.cancelled) || (status && status.dataset.failed) || "Cancelled";
     }
-    if (failure && failure.message) {
-      return failure.message;
+    if (failure && failure.httpStatus === 401) {
+      return (status && status.dataset.unauthorized) || (status && status.dataset.failed) || "Failed";
     }
-    return status ? status.dataset.failed : null;
+    if (failure && failure.httpStatus === 403) {
+      return (status && status.dataset.forbidden) || (status && status.dataset.failed) || "Failed";
+    }
+    return (status && status.dataset.failed) || "Failed";
   }
 
   async function post(url, body) {
@@ -63,9 +66,9 @@
       credentials: "same-origin"
     });
     if (!response.ok) {
-      let detail = null;
-      try { detail = (await response.json()).detail; } catch (ignored) { detail = null; }
-      throw new Error(detail || "HTTP " + response.status);
+      const err = new Error("Passkey request failed");
+      err.httpStatus = response.status;
+      throw err;
     }
     return response.json();
   }

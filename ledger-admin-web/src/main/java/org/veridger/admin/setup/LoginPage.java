@@ -54,7 +54,9 @@ public final class LoginPage {
         model.put("tokenSignIn", tokenSignIn);
         model.put("enrollment", enrollment);
         model.put("setupMode", setup);
-        model.put("errorKey", error == null ? null : error.messageKey());
+        String errorKey = (setup && error == AdminCode.UNAUTHORIZED) ? null
+                : (error == null ? null : error.messageKey());
+        model.put("errorKey", errorKey);
         model.put("loggedOut", logout != null);
         return model;
     }

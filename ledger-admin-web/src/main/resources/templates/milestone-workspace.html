@@ -137,7 +137,7 @@
       <li th:each="item : ${workspace.items()}" class="version-summary">
         <div>
           <a class="code" th:with="page=${@links.itemPage(kind)}" th:href="@{${page}(id=${item.id()})}" th:text="${item.id()}">Item ID</a>
-          <span class="badge" th:text="${item.state()}">STATE</span>
+          <span th:class="'badge badge-' + ${item.state()}" th:text="${@labels.historyState(kind, item.state())}">STATE</span>
           <p class="prewrap" th:text="${item.title()}">Title</p>
         </div>
         <form th:if="${kind != 'criterion'}" method="post" th:action="@{/milestones/workspace/relationships}">

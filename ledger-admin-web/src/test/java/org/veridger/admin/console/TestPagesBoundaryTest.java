@@ -39,15 +39,34 @@ class TestPagesBoundaryTest {
         assertThat(testPages.badgeClass("   ")).isEqualTo("badge badge-neutral");
         assertThat(testPages.badgeClass("UNKNOWN_STATE")).isEqualTo("badge badge-neutral");
         assertThat(testPages.badgeClass("PASS")).isEqualTo("badge badge-PASS");
-        assertThat(testPages.badgeClass("P1")).isEqualTo("badge badge-FAIL");
-        assertThat(testPages.badgeClass("P2")).isEqualTo("badge badge-PENDING");
-        assertThat(testPages.badgeClass("P3")).isEqualTo("badge badge-neutral");
+        assertThat(testPages.badgeClass("P1")).isEqualTo("badge badge-P1");
+        assertThat(testPages.badgeClass("P2")).isEqualTo("badge badge-P2");
+        assertThat(testPages.badgeClass("P3")).isEqualTo("badge badge-P3");
 
-        // textPreview: null/blank, short, and long strings with newlines/spaces collapsed at 80 code points.
+        // textPreview: strips Markdown syntax, collapses whitespace, and clips at 80 code points without splitting surrogates.
         assertThat(testPages.textPreview(null)).isEmpty();
         assertThat(testPages.textPreview("   ")).isEmpty();
         assertThat(testPages.textPreview("Line 1\n  Line 2")).isEqualTo("Line 1 Line 2");
+        assertThat(testPages.textPreview("## **Bold** and `code` [link](https://example.com)")).isEqualTo("Bold and code link");
         assertThat(testPages.textPreview("A".repeat(100))).isEqualTo("A".repeat(80) + "\u2026");
+        String emoji80 = "\uD83D\uDE00".repeat(80);
+        String emoji81 = "\uD83D\uDE00".repeat(81);
+        String emoji100 = "\uD83D\uDE00".repeat(100);
+        assertThat(testPages.textPreview(emoji80)).isEqualTo(emoji80);
+        assertThat(testPages.textPreview(emoji81)).isEqualTo(emoji80 + "\u2026");
+        String clipped100 = testPages.textPreview(emoji100);
+        assertThat(clipped100).isEqualTo(emoji80 + "\u2026");
+        assertThat(clipped100.codePointCount(0, clipped100.length())).isEqualTo(81);
+        for (int i = 0; i < clipped100.length(); i++) {
+            char c = clipped100.charAt(i);
+            if (Character.isHighSurrogate(c)) {
+                assertThat(i + 1).isLessThan(clipped100.length());
+                assertThat(Character.isLowSurrogate(clipped100.charAt(i + 1))).isTrue();
+                i++;
+            } else {
+                assertThat(Character.isLowSurrogate(c)).isFalse();
+            }
+        }
 
         // caseDetail: valid /tests?from vs invalid/missing from, non-String project, non-Page resultsPage.
         PageModel validCasePage = PageModel.of(Map.of("testsNavProject", "P1", "resultsPage",

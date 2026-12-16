@@ -136,7 +136,8 @@
                 <a th:if="${pid != null}" th:href="@{/history(project=${pid})}"
                    th:text="${projectNames[pid] != null ? projectNames[pid] : pid}">Project</a>
                 <span th:unless="${pid != null}" class="muted" th:text="#{common.noneValue}">—</span>
-                <div class="version-tags" th:if="${itemMilestones[h.id()] != null and !#lists.isEmpty(itemMilestones[h.id()])}">
+                <div class="version-tags" th:if="${itemMilestones[h.id()] != null and !#lists.isEmpty(itemMilestones[h.id()])}"
+                     th:title="#{history.milestone.help}" th:attr="aria-label=#{history.milestone.help}">
                   <span th:each="m : ${itemMilestones[h.id()]}" class="version-tag" th:text="${m}">1.0.0</span>
                 </div>
               </div>

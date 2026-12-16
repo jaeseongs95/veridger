@@ -202,6 +202,9 @@ class MessagesTest {
         }
         names.add("tests.caseState.ACTIVE");
         names.add("tests.caseState.RETIRED");
+        for (String legacyPlanState : List.of("STAGING", "PUBLISHED", "HELD", "ABANDONED")) {
+            names.add("tests.planState." + legacyPlanState);
+        }
         for (TestCasePriority priority : TestCasePriority.values()) {
             names.add("tests.priority." + priority);
         }
@@ -230,6 +233,17 @@ class MessagesTest {
                     .forEach(key -> missing.add(file + ": " + key));
         }
         assertThat(missing).isEmpty();
+
+        // Guard against known retired v16 orphan keys re-entering the message bundles.
+        List<String> retiredOrphans = List.of("tests.review.hint", "testsCard.status.noPlan",
+                "tests.change.ADDED", "tests.change.REMOVED", "tests.change.RENAMED_FROM",
+                "tests.change.RENAMED_TO", "tests.change.DISABLED", "tests.change.ENABLED");
+        for (String file : List.of("admin.properties", "admin_ko.properties")) {
+            Properties bundle = bundle(file);
+            for (String retired : retiredOrphans) {
+                assertThat(bundle.containsKey(retired)).as(file + " must not keep orphan key " + retired).isFalse();
+            }
+        }
     }
 
     @Test

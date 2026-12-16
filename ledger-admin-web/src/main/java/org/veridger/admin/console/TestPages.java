@@ -45,13 +45,12 @@ public class TestPages {
             Map.entry("LOCAL", "badge-APPROVED"),
             Map.entry("OAUTH", "badge-APPROVED"),
             Map.entry("CI", "badge-APPROVED"),
-            Map.entry("P1", "badge-FAIL"),
-            Map.entry("P2", "badge-PENDING"),
-            Map.entry("P3", "badge-neutral"),
+            Map.entry("P1", "badge-P1"),
+            Map.entry("P2", "badge-P2"),
+            Map.entry("P3", "badge-P3"),
             Map.entry("REQUESTED", "badge-PENDING"),
             Map.entry("OPEN", "badge-PENDING"),
             Map.entry("SEALED", "badge-PENDING"),
-            Map.entry("STAGING", "badge-PENDING"),
             Map.entry("NOT_RUN", "badge-PENDING"),
             Map.entry("SKIP", "badge-PENDING"),
             Map.entry("UNSTABLE", "badge-PENDING"),
@@ -80,12 +79,24 @@ public class TestPages {
         return "badge " + BADGES.getOrDefault(value, "badge-neutral");
     }
 
-    /** Single-line plain-text preview clipped to 80 code points for table cells (e.g. {@code purpose} in {@code /tests}). */
+    /** Single-line plain-text preview (Markdown syntax stripped) clipped to 80 code points for table cells. */
     public String textPreview(String raw) {
         if (!StringUtils.hasText(raw)) {
             return "";
         }
-        String collapsed = raw.replaceAll("\\s+", " ").strip();
+        String plain = raw
+                .replaceAll("(?m)^\\s{0,3}#{1,6}\\s+", "")
+                .replaceAll("(?m)^\\s{0,3}>\\s?", "")
+                .replaceAll("(?m)^\\s{0,3}(?:[-*+]|\\d+\\.)\\s+", "")
+                .replaceAll("!\\[([^\\]]*)\\]\\([^)]*\\)", "$1")
+                .replaceAll("\\[([^\\]]+)\\]\\([^)]*\\)", "$1")
+                .replaceAll("`{1,3}([^`]+)`{1,3}", "$1")
+                .replaceAll("(\\*\\*|__|~~)([^*_~]+)\\1", "$2")
+                .replaceAll("(?<!\\w)[*_]([^*_]+)[*_](?!\\w)", "$1");
+        String collapsed = plain.replaceAll("\\s+", " ").strip();
+        if (collapsed.isEmpty()) {
+            collapsed = raw.replaceAll("\\s+", " ").strip();
+        }
         if (collapsed.codePointCount(0, collapsed.length()) <= PURPOSE_PREVIEW_MAX) {
             return collapsed;
         }

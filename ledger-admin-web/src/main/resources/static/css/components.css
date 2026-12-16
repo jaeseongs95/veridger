@@ -1228,12 +1228,12 @@
   }
 
   /* Info badges */
-  .badge-IN_PROGRESS, .badge-APPROVED, .badge-RESOLVED, .badge-COMPLETED, .badge-DONE, .badge-PLANNED, .badge-PROPOSED {
+  .badge-APPROVED, .badge-RESOLVED, .badge-COMPLETED, .badge-PLANNED, .badge-PROPOSED {
     background: var(--info-bg);
     border-color: var(--info-border);
     color: var(--info-text);
   }
-  .badge-IN_PROGRESS::before, .badge-APPROVED::before, .badge-RESOLVED::before, .badge-COMPLETED::before, .badge-DONE::before, .badge-PLANNED::before, .badge-PROPOSED::before {
+  .badge-APPROVED::before, .badge-RESOLVED::before, .badge-COMPLETED::before, .badge-PLANNED::before, .badge-PROPOSED::before {
     background: var(--info-dot);
   }
 
@@ -1248,17 +1248,17 @@
   }
 
   /* Danger badges */
-  .badge-DISPUTED, .badge-BLOCKED, .badge-NOT_MET, .badge-DOWN, .badge-FAIL, .badge-FAILED, .badge-failed, .badge-P0, .badge-CRITICAL {
+  .badge-DISPUTED, .badge-BLOCKED, .badge-NOT_MET, .badge-DOWN, .badge-FAIL, .badge-FAILED, .badge-failed {
     background: var(--danger-bg);
     border-color: var(--danger-border);
     color: var(--danger-text);
   }
-  .badge-DISPUTED::before, .badge-BLOCKED::before, .badge-NOT_MET::before, .badge-DOWN::before, .badge-FAIL::before, .badge-FAILED::before, .badge-failed::before, .badge-P0::before, .badge-CRITICAL::before {
+  .badge-DISPUTED::before, .badge-BLOCKED::before, .badge-NOT_MET::before, .badge-DOWN::before, .badge-FAIL::before, .badge-FAILED::before, .badge-failed::before {
     background: var(--danger-dot);
   }
 
   /* Neutral badges */
-  .badge-INACTIVE, .badge-EMPTY, .badge-CLOSED, .badge-ARCHIVED, .badge-DUPLICATE, .badge-WONT_FIX, .badge-NOT_AN_ISSUE,
+  .badge-INACTIVE, .badge-EMPTY, .badge-CLOSED, .badge-ARCHIVED, .badge-NOT_AN_ISSUE,
   .badge-CANCELLED, .badge-cancelled, .badge-P2, .badge-P3, .badge-MERGED, .badge-REJECTED, .badge-SUPERSEDED, .badge-DEPRECATED {
     background: var(--neutral-bg);
     border-color: var(--neutral-border);

@@ -238,6 +238,7 @@ public class TestRunRepository {
         if (containsText != null) {
             sql.append(" AND (LOWER(c.id) LIKE LOWER(:contains) ESCAPE '\\'"
                     + " OR LOWER(c.title) LIKE LOWER(:contains) ESCAPE '\\'"
+                    + " OR LOWER(c.purpose) LIKE LOWER(:contains) ESCAPE '\\'"
                     + " OR (c.test_ref IS NOT NULL AND LOWER(c.test_ref) LIKE LOWER(:contains) ESCAPE '\\'))");
         }
         sql.append(" ORDER BY r.case_id");

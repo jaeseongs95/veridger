@@ -2351,7 +2351,8 @@ function initializeAdminPage() {
         }
         syncAttentionChips(data.kind || "");
         if (countDisplay) {
-          countDisplay.textContent = rowCountPattern.replace("{0}", String((data.items || []).length));
+          const itemCount = (data.items || []).length;
+          countDisplay.textContent = rowCountPattern.replace("{0}", String(itemCount) + (data.truncated ? "+" : ""));
         }
         if (toolbar) {
           toolbar.hidden = !data.kind;
@@ -2415,6 +2416,21 @@ function initializeAdminPage() {
     };
     document.addEventListener("veridger:before-page", abortPending, { once: true, signal: pageListeners.signal });
     syncAttentionChips(activeKind);
+  }
+
+  // Client-side UTF-8 byte length validation for inputs carrying data-max-utf8-bytes (e.g. test_ref <= 512 bytes)
+  if (typeof TextEncoder === "function") {
+    const utf8Encoder = new TextEncoder();
+    document.querySelectorAll("input[data-max-utf8-bytes], textarea[data-max-utf8-bytes]").forEach((input) => {
+      const limit = Number.parseInt(input.dataset.maxUtf8Bytes || "", 10);
+      if (!Number.isFinite(limit) || limit <= 0) { return; }
+      const validateBytes = () => {
+        const bytes = utf8Encoder.encode(input.value || "").length;
+        input.setCustomValidity(bytes > limit ? (input.dataset.maxUtf8Msg || ("Maximum " + limit + " UTF-8 bytes.")) : "");
+      };
+      input.addEventListener("input", validateBytes, { signal: pageListeners.signal });
+      validateBytes();
+    });
   }
 }
 
