@@ -333,6 +333,10 @@
   });
 
   window.addEventListener("popstate", (event) => {
+    if (pending?.write) {
+      window.history.pushState({ veridgerEntry: currentEntry }, "", displayed);
+      return;
+    }
     const url = new URL(window.location.href);
     if (!isPage(url)) { window.location.reload(); return; }
     let entry = event.state?.veridgerEntry;

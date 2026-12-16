@@ -1291,11 +1291,6 @@
     white-space: normal;
   }
 
-  .session-table .col-optional,
-  .session-table .col-recent {
-    display: none;
-  }
-
   .session-link {
     display: flex;
     flex-direction: column;
@@ -1373,22 +1368,6 @@
   @container (min-width: 72rem) {
     .grants-layout {
       grid-template-columns: minmax(22rem, 26.5rem) minmax(0, 1fr);
-    }
-  }
-
-  @container (min-width: 34rem) {
-    .session-table .col-optional {
-      display: table-cell;
-    }
-
-    .session-table .col-recent {
-      display: none;
-    }
-  }
-
-  @container (min-width: 44rem) {
-    .session-table .col-recent {
-      display: table-cell;
     }
   }
 

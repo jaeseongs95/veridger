@@ -374,7 +374,11 @@ public class TestScreens {
                     r.publishedAt() != null ? r.publishedAt() : r.createdAt());
         }).toList();
 
-        EditCaseForm editForm = failedEdit != null ? failedEdit
+        EditCaseForm editForm = failedEdit != null
+                ? new EditCaseForm(project, found.id(), found.version(), failedEdit.title(), failedEdit.purpose(),
+                        failedEdit.preconditions(), failedEdit.steps(), failedEdit.expectedResult(),
+                        failedEdit.priority(), failedEdit.testRef(), failedEdit.framework(),
+                        failedEdit.sourcePath(), failedEdit.tags(), failedEdit.state(), failedEdit.reason())
                 : new EditCaseForm(project, found.id(), found.version(), found.title(), found.purpose(),
                         found.preconditions(), found.steps(), found.expectedResult(),
                         found.priority() == null ? "" : found.priority().token(), found.testRef(), found.framework(),

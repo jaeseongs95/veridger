@@ -80,7 +80,8 @@
                     th:attr="data-confirm-title=#{confirm.passkeyRevoke.title},data-confirm-body=#{confirm.passkeyRevoke.body(${passkey.label()})},data-confirm-submit=#{confirm.passkeyRevoke.submit}">
                 <input type="hidden" name="credentialId" th:value="${passkey.credentialId()}">
                 <button type="submit" class="secondary btn-sm"
-                        th:attr="aria-label=#{confirm.passkeyRevoke.actionNamed(${passkey.label()})}"
+                        th:disabled="${#lists.size(passkeys) <= 1}"
+                        th:attr="title=${#lists.size(passkeys) <= 1} ? #{passkeys.revoke.lastBlocked} : null,aria-label=#{confirm.passkeyRevoke.actionNamed(${passkey.label()})}"
                         th:text="#{passkeys.revoke}">Close</button>
               </form>
             </td>

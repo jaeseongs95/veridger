@@ -170,26 +170,16 @@
               <td class="cell-actions col-p1" role="cell">
                 <span class="cell-label" th:text="#{tests.waivers.review}">Review</span>
                 <div>
-                  <details th:if="${w.awaitingDecision()}" class="disclosure"
-                           th:open="${failedWaiverId != null and failedWaiverId == w.id()}">
-                    <summary class="button secondary btn-sm" th:text="#{tests.waivers.decide}">Decide</summary>
-                    <form method="post" th:action="@{/tests/waivers/{id}/decision(id=${w.id()})}"
-                          data-spa-anchor="waivers-section">
-                      <input type="hidden" name="expectedVersion" th:value="${w.version()}">
-                      <input type="hidden" name="operationKey" th:value="${w.operationKey()}">
-                      <input type="hidden" name="returnProject" th:value="${choice.selected()}">
-                      <input type="hidden" name="returnMilestoneId" th:value="${filter.milestoneId()}">
-                      <div class="form-field">
-                        <label th:for="${'waiver-reason-' + w.id()}" th:text="#{tests.review.reason}">Decision reason</label>
-                        <textarea th:id="${'waiver-reason-' + w.id()}" name="reason" required minlength="10" maxlength="1000" rows="2"
-                                  th:text="${failedWaiverId != null and failedWaiverId == w.id() and failedWaiverForm != null} ? ${failedWaiverForm.reason()} : ''"></textarea>
-                      </div>
-                      <div class="form-actions">
-                        <button type="submit" name="decision" value="APPROVED" class="btn-sm" th:text="#{tests.waivers.approve}">Approve</button>
-                        <button type="submit" name="decision" value="REJECTED" class="secondary btn-sm" th:text="#{tests.waivers.reject}">Reject</button>
-                      </div>
-                    </form>
-                  </details>
+                  <button th:if="${w.awaitingDecision()}" type="button" class="secondary btn-sm"
+                          data-modal-open="modal-waiver-decide"
+                          th:attr="data-waiver-id=${w.id()},
+                                   data-waiver-case=${w.caseId()},
+                                   data-waiver-title=${w.caseTitle()},
+                                   data-waiver-version=${w.version()},
+                                   data-waiver-opkey=${w.operationKey()},
+                                   data-waiver-action=@{/tests/waivers/{id}/decision(id=${w.id()})},
+                                   aria-label=#{tests.waivers.decideFor(${w.caseId()})}"
+                          th:text="#{tests.waivers.decide}">Decide</button>
                   <span th:unless="${w.awaitingDecision()}" class="muted" th:text="#{common.noneValue}">—</span>
                 </div>
               </td>
@@ -202,6 +192,51 @@
         <nav th:replace="~{fragments :: pager(${waiverPaging})}"></nav>
       </th:block>
     </section>
+
+    <dialog id="modal-waiver-decide" class="modal-dialog"
+            th:attr="data-open-on-load=${failedWaiverId != null}"
+            aria-labelledby="modal-waiver-decide-title">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <h2 id="modal-waiver-decide-title" th:text="#{tests.waivers.decide}">Decide</h2>
+          <p id="modal-waiver-decide-subtitle" class="hint"
+             th:text="${failedWaiverId != null ? failedWaiverId : ''}"></p>
+        </div>
+        <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div th:if="${failedWaiverId != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
+          <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
+          <p th:text="${formErrorDetail}">Validation failed.</p>
+        </div>
+        <form id="waiver-decide-form" method="post"
+              th:action="${failedWaiverId != null} ? @{/tests/waivers/{id}/decision(id=${failedWaiverId})} : @{/tests/waivers}"
+              data-spa-anchor="waivers-section" class="form-wide">
+          <input type="hidden" id="waiver-decide-version" name="expectedVersion"
+                 th:value="${failedWaiverForm != null} ? ${failedWaiverForm.expectedVersion()} : '0'">
+          <input type="hidden" id="waiver-decide-opkey" name="operationKey"
+                 th:value="${failedWaiverForm != null} ? ${failedWaiverForm.operationKey()} : ''">
+          <input type="hidden" name="returnProject" th:value="${choice.selected()}">
+          <input type="hidden" name="returnMilestoneId" th:value="${filter.milestoneId()}">
+          <div class="form-field">
+            <label for="waiver-decide-reason" th:text="#{tests.review.reason}">Decision reason</label>
+            <textarea id="waiver-decide-reason" name="reason" required minlength="10" maxlength="1000" rows="3"
+                      th:text="${failedWaiverForm != null} ? ${failedWaiverForm.reason()} : ''"></textarea>
+          </div>
+          <div class="modal-footer">
+            <div class="modal-footer-actions">
+              <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
+              <button type="submit" name="decision" value="REJECTED" class="secondary" th:text="#{tests.waivers.reject}">Reject</button>
+              <button type="submit" name="decision" value="APPROVED" th:text="#{tests.waivers.approve}">Approve</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </dialog>
 
     <dialog th:if="${!#lists.isEmpty(activeMilestones)}" id="modal-tests-bulk-link" class="modal-dialog"
             aria-labelledby="modal-tests-bulk-link-title">

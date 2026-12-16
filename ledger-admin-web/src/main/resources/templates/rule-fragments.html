@@ -364,17 +364,13 @@
             <td class="code cell-id col-p3" role="cell"><span class="cell-label" th:text="#{rules.revisions.sha}">SHA-256</span><span th:text="${#strings.abbreviate(rev.sha256(), 18)}">sha</span></td>
             <td class="cell-actions col-p1" role="cell">
               <span class="cell-label" th:text="#{projects.actions}">Actions</span>
-              <details class="disclosure">
-                <summary class="button secondary btn-sm" th:text="#{rules.revisions.revertAction}">Revert drafts to this rev</summary>
-                <form method="post" th:action="${revertAction}" class="form-wide">
-                  <input type="hidden" name="revNo" th:value="${rev.revNo()}">
-                  <p class="alert alert-warning"
-                     th:text="#{rules.revisions.revertConfirm(${rev.revNo()}, ${draftCount})}">
-                    This replaces all staged drafts.
-                  </p>
-                  <button type="submit" class="danger btn-sm" th:text="#{rules.revisions.revertConfirmBtn}">Confirm revert drafts</button>
-                </form>
-              </details>
+              <form method="post" th:action="${revertAction}" class="form-inline"
+                    th:attr="data-confirm-title=#{rules.revisions.revertAction},
+                             data-confirm-body=#{rules.revisions.revertConfirm(${rev.revNo()}, ${draftCount})},
+                             data-confirm-submit=#{rules.revisions.revertConfirmBtn}">
+                <input type="hidden" name="revNo" th:value="${rev.revNo()}">
+                <button type="submit" class="secondary btn-sm" th:text="#{rules.revisions.revertAction}">Revert drafts to this rev</button>
+              </form>
             </td>
           </tr>
         </tbody>

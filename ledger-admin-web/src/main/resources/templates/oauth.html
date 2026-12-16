@@ -52,21 +52,21 @@
 
   <nav class="tab-list" th:attr="aria-label=#{oauth.sections}">
     <a class="tab-btn" th:href="${tabHrefs.get('all')}"
-       th:attr="aria-current=${activeTab == null} ? 'page', aria-selected=${activeTab == null} ? 'true'" th:text="#{oauth.tab.all}">All</a>
+       th:attr="aria-current=${activeTab == null} ? 'page'" th:text="#{oauth.tab.all}">All</a>
     <a class="tab-btn" th:href="${tabHrefs.get('status')}"
-       th:attr="aria-current=${activeTab == 'status'} ? 'page', aria-selected=${activeTab == 'status'} ? 'true'" th:text="#{oauth.tab.status}">Status</a>
+       th:attr="aria-current=${activeTab == 'status'} ? 'page'" th:text="#{oauth.tab.status}">Status</a>
     <a class="tab-btn" th:href="${tabHrefs.get('clients')}"
-       th:attr="aria-current=${activeTab == 'clients'} ? 'page', aria-selected=${activeTab == 'clients'} ? 'true'" th:text="#{oauth.sections.clients(${clientTotal})}">Clients (0)</a>
+       th:attr="aria-current=${activeTab == 'clients'} ? 'page'" th:text="#{oauth.sections.clients(${clientTotal})}">Clients (0)</a>
     <a class="tab-btn" th:href="${tabHrefs.get('connections')}"
-       th:attr="aria-current=${activeTab == 'connections'} ? 'page', aria-selected=${activeTab == 'connections'} ? 'true'" th:text="#{oauth.sections.connections(${familyTotal})}">Connections (0)</a>
+       th:attr="aria-current=${activeTab == 'connections'} ? 'page'" th:text="#{oauth.sections.connections(${familyTotal})}">Connections (0)</a>
     <a class="tab-btn" th:href="${tabHrefs.get('keys')}"
-       th:attr="aria-current=${activeTab == 'keys'} ? 'page', aria-selected=${activeTab == 'keys'} ? 'true'" th:text="#{oauth.tab.keys(${#lists.size(signingKeys)})}">Signing keys (0)</a>
+       th:attr="aria-current=${activeTab == 'keys'} ? 'page'" th:text="#{oauth.tab.keys(${#lists.size(signingKeys)})}">Signing keys (0)</a>
     <a class="tab-btn" th:href="${tabHrefs.get('settings')}"
-       th:attr="aria-current=${activeTab == 'settings'} ? 'page', aria-selected=${activeTab == 'settings'} ? 'true'" th:text="#{oauth.tab.settings}">Settings</a>
+       th:attr="aria-current=${activeTab == 'settings'} ? 'page'" th:text="#{oauth.tab.settings}">Settings</a>
     <a class="tab-btn" th:href="${tabHrefs.get('ci')}"
-       th:attr="aria-current=${activeTab == 'ci'} ? 'page', aria-selected=${activeTab == 'ci'} ? 'true'" th:text="#{oauth.tab.ci(${#lists.size(ciTokens) + #lists.size(ciTrustPolicies)})}">CI credentials (0)</a>
+       th:attr="aria-current=${activeTab == 'ci'} ? 'page'" th:text="#{oauth.tab.ci(${#lists.size(ciTokens) + #lists.size(ciTrustPolicies)})}">CI credentials (0)</a>
     <a class="tab-btn" th:href="${tabHrefs.get('audit')}"
-       th:attr="aria-current=${activeTab == 'audit'} ? 'page', aria-selected=${activeTab == 'audit'} ? 'true'" th:text="#{oauth.tab.audit}">Audit</a>
+       th:attr="aria-current=${activeTab == 'audit'} ? 'page'" th:text="#{oauth.tab.audit}">Audit</a>
   </nav>
 
   <section th:if="${activeTab == null or activeTab == 'clients' or activeTab == 'connections' or activeTab == 'settings' or activeTab == 'ci'}"

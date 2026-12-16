@@ -327,11 +327,17 @@ function initializeAdminPage() {
 
   function focusTrigger(dialog) {
     const trigger = dialogTriggerMap.get(dialog);
-    if (!trigger) { return; }
     dialogTriggerMap.delete(dialog);
-    if (isFocusableElement(trigger)) {
+    if (trigger && isFocusableElement(trigger)) {
       trigger.focus();
       return;
+    }
+    if (dialog && dialog.id) {
+      const opener = document.querySelector('[data-modal-open="' + CSS.escape(dialog.id) + '"]');
+      if (opener && isFocusableElement(opener)) {
+        opener.focus();
+        return;
+      }
     }
     const fallback = document.querySelector("#main h1, #main h2, #main");
     if (fallback) {
@@ -350,6 +356,10 @@ function initializeAdminPage() {
     }
     clearModalStatus(dialog);
     delete dialog.dataset.dirty;
+    if (dialog.id === "modal-test-case-edit") {
+      const editForm = dialog.querySelector("form");
+      if (editForm) { editForm.reset(); }
+    }
     if (typeof dialog.close === "function") {
       dialog.close();
     } else {
@@ -1317,6 +1327,14 @@ function initializeAdminPage() {
     const firstInvalid = document.querySelector('main [aria-invalid="true"]');
     if (firstInvalid && typeof firstInvalid.focus === "function" && !firstInvalid.closest("dialog")) {
       firstInvalid.focus({ preventScroll: false });
+    } else {
+      const flashBanner = document.querySelector("[data-flash-banner]");
+      if (flashBanner && typeof flashBanner.getBoundingClientRect === "function") {
+        const rect = flashBanner.getBoundingClientRect();
+        if (rect.top < 0 || rect.bottom > window.innerHeight) {
+          flashBanner.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "nearest" });
+        }
+      }
     }
   }
 
@@ -2572,22 +2590,66 @@ function initializeAdminPage() {
 
     if (acceptBtn) {
       acceptBtn.addEventListener("click", () => {
+        if (confirmActionDialog.dataset.modalLocked === "true") { return; }
         const targetForm = pendingConfirmForm;
         const targetSubmitter = pendingConfirmSubmitter;
         pendingConfirmForm = null;
         pendingConfirmSubmitter = null;
-        closeModal(confirmActionDialog);
+        confirmActionDialog.dataset.modalLocked = "true";
+        confirmActionDialog.querySelectorAll("[data-modal-close], [data-confirm-accept]").forEach((btn) => {
+          btn.disabled = true;
+        });
+        const unlock = () => {
+          delete confirmActionDialog.dataset.modalLocked;
+          confirmActionDialog.querySelectorAll("[data-modal-close], [data-confirm-accept]").forEach((btn) => {
+            btn.disabled = false;
+          });
+        };
         if (targetForm) {
+          targetForm.addEventListener("veridger:write-failed", unlock, { once: true, signal: pageListeners.signal });
+          unlock();
+          closeModal(confirmActionDialog, { force: true });
           targetForm.dataset.confirmAccepted = "1";
           if (targetSubmitter && targetForm.contains(targetSubmitter)) {
             targetForm.requestSubmit(targetSubmitter);
           } else {
             targetForm.requestSubmit();
           }
+        } else {
+          unlock();
+          closeModal(confirmActionDialog, { force: true });
         }
       }, { signal: pageListeners.signal });
     }
   }
+
+  // Waiver decision modal & carry-over distinct default milestone wiring
+  document.addEventListener("click", (event) => {
+    const waiverBtn = event.target.closest('[data-modal-open="modal-waiver-decide"]');
+    if (waiverBtn) {
+      const form = document.getElementById("waiver-decide-form");
+      const subtitle = document.getElementById("modal-waiver-decide-subtitle");
+      const versionInput = document.getElementById("waiver-decide-version");
+      const opKeyInput = document.getElementById("waiver-decide-opkey");
+      const reasonInput = document.getElementById("waiver-decide-reason");
+      if (form && waiverBtn.dataset.waiverAction) { form.action = waiverBtn.dataset.waiverAction; }
+      if (subtitle) {
+        subtitle.textContent = [waiverBtn.dataset.waiverCase, waiverBtn.dataset.waiverTitle].filter(Boolean).join(" — ");
+      }
+      if (versionInput && waiverBtn.dataset.waiverVersion != null) { versionInput.value = waiverBtn.dataset.waiverVersion; }
+      if (opKeyInput && waiverBtn.dataset.waiverOpkey != null) { opKeyInput.value = waiverBtn.dataset.waiverOpkey; }
+      if (reasonInput) { reasonInput.value = ""; }
+    }
+    const carryBtn = event.target.closest('[data-modal-open="modal-tests-carry-over"]');
+    if (carryBtn) {
+      const fromSel = document.getElementById("carry-from-ms");
+      const toSel = document.getElementById("carry-to-ms");
+      if (fromSel && toSel && fromSel.value === toSel.value && fromSel.options.length >= 2) {
+        const alt = Array.from(fromSel.options).find((opt) => opt.value !== toSel.value);
+        if (alt) { fromSel.value = alt.value; }
+      }
+    }
+  }, { capture: true, signal: pageListeners.signal });
 }
 
 function initializeMilestoneFilter(source) {

@@ -206,6 +206,9 @@
 
     if (!window.PublicKeyCredential) {
       if (needsPasskey) {
+        if (signInButton) { signInButton.disabled = true; }
+        if (registerButton) { registerButton.disabled = true; }
+        reauthButtons.forEach((btn) => { btn.disabled = true; });
         show(status ? (status.dataset.unsupported || status.dataset.failed) : null);
       }
       return;

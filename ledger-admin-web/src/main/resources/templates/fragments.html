@@ -198,11 +198,11 @@
 
   <div class="global-alerts">
     <p th:if="${@ui.setup() and active != 'login' and active != 'oauth-entry' and active != 'oauth-flow' and active != 'public'}" class="alert alert-warning notice" role="status" th:text="#{setup.notice}">Setup mode.</p>
-    <p th:if="${flashKey != null}" class="alert alert-success" role="status"
+    <p th:if="${flashKey != null}" class="alert alert-success" role="status" tabindex="-1" data-flash-banner
        th:text="${flashArgs != null} ? ${#messages.msgWithParams(flashKey, flashArgs)} : #{${flashKey}}">Saved.</p>
     <p th:if="${flashWarningKey != null}" class="alert alert-warning" role="status"
        th:text="${flashWarningArgs != null} ? ${#messages.msgWithParams(flashWarningKey, flashWarningArgs)} : #{${flashWarningKey}}">Warning.</p>
-    <div th:if="${formErrorDetail != null and projectForm == null and attrForm == null and codeForm == null and syncForm == null and authorGrantForm == null and revokeGrantForm == null and aliasForm == null and deleteSessionForm == null and presetForm == null and deletePresetForm == null and registerForm == null and editClientForm == null and revokeClientForm == null and revokeFamilyForm == null and revokeAllForm == null and retireKeyForm == null and !#bools.isTrue(editFormFailed) and !#bools.isTrue(retractFailed)}" class="alert alert-danger" role="alert">
+    <div th:if="${formErrorDetail != null and projectForm == null and attrForm == null and codeForm == null and syncForm == null and authorGrantForm == null and revokeGrantForm == null and aliasForm == null and deleteSessionForm == null and presetForm == null and deletePresetForm == null and registerForm == null and editClientForm == null and revokeClientForm == null and revokeFamilyForm == null and revokeAllForm == null and retireKeyForm == null and failedWaiverId == null and !#bools.isTrue(editFormFailed) and !#bools.isTrue(retractFailed)}" class="alert alert-danger" role="alert">
       <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
       <p th:text="${formErrorDetail}">Validation failed.</p>
     </div>

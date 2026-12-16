@@ -134,7 +134,6 @@
       || sampleCells.some((c) => c.classList.contains("num"));
     const isTime = th.classList.contains("col-time")
       || th.classList.contains("col-expiry")
-      || th.classList.contains("col-recent")
       || sampleCells.some((c) => c.classList.contains("cell-time") || c.querySelector("time[datetime]") !== null);
     const isWide = sampleCells.some((c) =>
       c.classList.contains("cell-title")
@@ -151,7 +150,7 @@
 
     let responsive = colIndex === 0 ? 0 : 1;
     if (colIndex > 0) {
-      if (th.classList.contains("col-p3") || th.classList.contains("col-optional")) {
+      if (th.classList.contains("col-p3")) {
         responsive = 3;
       } else if (th.classList.contains("col-p2")) {
         responsive = 2;
@@ -265,7 +264,7 @@
 
   function computeFittedMinWidths(specs, containerWidth) {
     const widths = specs.map((s) => s.baseMinWidth);
-    if (!isDesktopLayout() || !Number.isFinite(containerWidth) || containerWidth < 420) {
+    if (!isDesktopLayout() || !Number.isFinite(containerWidth) || containerWidth < 280) {
       return widths;
     }
     const target = Math.floor(containerWidth) - 12;
@@ -326,8 +325,36 @@
     return widths;
   }
 
+  function syncGridAria(host) {
+    if (!host) { return; }
+    host.setAttribute("role", "table");
+    host.querySelectorAll(".tabulator-header, .tabulator-table").forEach((el) => {
+      el.setAttribute("role", "rowgroup");
+    });
+    host.querySelectorAll(".tabulator-header > *, .tabulator-header-contents, .tabulator-col-resize-handle").forEach((el) => {
+      if (!el.classList.contains("tabulator-headers")) {
+        el.setAttribute("role", "none");
+      }
+    });
+    host.querySelectorAll(".tabulator-tableholder").forEach((el) => {
+      el.setAttribute("role", "none");
+      if (el.hasAttribute("tabindex")) {
+        el.removeAttribute("tabindex");
+      }
+    });
+    host.querySelectorAll(".tabulator-headers, .tabulator-row, .tabulator-placeholder").forEach((el) => {
+      el.setAttribute("role", "row");
+    });
+    host.querySelectorAll(".tabulator-col").forEach((el) => {
+      el.setAttribute("role", "columnheader");
+    });
+    host.querySelectorAll(".tabulator-cell, .tabulator-responsive-collapse, .waiver-inline-note, .tabulator-placeholder > *").forEach((el) => {
+      el.setAttribute("role", "cell");
+    });
+  }
+
   function applyFittedMinWidths(record) {
-    if (!record || record.destroyed || !record.built || record.isSessionTable) { return false; }
+    if (!record || record.destroyed || !record.built) { return false; }
     const hostWidth = Math.floor(record.host.getBoundingClientRect().width || record.wrap.getBoundingClientRect().width || 0);
     if (hostWidth <= 0) { return false; }
     const nextWidths = computeFittedMinWidths(record.specs, hostWidth);
@@ -366,6 +393,7 @@
     if (typeof record.enhanceSortableHeaders === "function") {
       record.enhanceSortableHeaders();
     }
+    syncGridAria(record.host);
     return true;
   }
 
@@ -373,7 +401,7 @@
     const holder = document.createElement("div");
     const classes = ["vg-cell-content"];
     cellEl.classList.forEach((cls) => {
-      if (cls !== "col-p1" && cls !== "col-p2" && cls !== "col-p3" && cls !== "col-optional") {
+      if (cls !== "col-p1" && cls !== "col-p2" && cls !== "col-p3") {
         classes.push(cls);
       }
     });
@@ -474,39 +502,35 @@
 
     const isSessionTable = tableEl.classList.contains("session-table");
     const initialHostWidth = Math.floor(host.getBoundingClientRect().width || wrap.getBoundingClientRect().width || 0);
-    const initialWidths = isSessionTable
-      ? specs.map((s) => s.baseMinWidth)
-      : computeFittedMinWidths(specs, initialHostWidth);
+    const initialWidths = computeFittedMinWidths(specs, initialHostWidth);
     specs.forEach((s, i) => { s.colDef.minWidth = initialWidths[i]; });
 
     const tabulator = new window.Tabulator(host, {
       data: rowsData,
       columns: specs.map((s) => s.colDef),
       layout: "fitColumns",
-      responsiveLayout: isSessionTable ? "hide" : "collapse",
+      responsiveLayout: "collapse",
       responsiveLayoutCollapseStartOpen: true,
       responsiveLayoutCollapseUseFormatters: true,
       responsiveLayoutCollapseFormatter: (data) => {
         if (!Array.isArray(data) || data.length === 0) { return ""; }
-        const table = document.createElement("table");
+        const list = document.createElement("dl");
+        list.className = "vg-collapse-list";
         data.forEach((item) => {
-          const tr = document.createElement("tr");
-          const tdLabel = document.createElement("td");
-          const strong = document.createElement("strong");
-          strong.textContent = item.title == null ? "" : String(item.title);
-          tdLabel.appendChild(strong);
-          const tdVal = document.createElement("td");
+          const row = document.createElement("div");
+          row.className = "vg-collapse-item";
+          const dt = document.createElement("dt");
+          dt.textContent = item.title == null ? "" : String(item.title);
+          const dd = document.createElement("dd");
           if (item.value instanceof Node) {
-            const box = document.createElement("div");
-            box.appendChild(item.value);
-            tdVal.appendChild(box);
+            dd.appendChild(item.value);
           } else {
-            tdVal.textContent = item.value == null ? "" : String(item.value);
+            dd.textContent = item.value == null ? "" : String(item.value);
           }
-          tr.append(tdLabel, tdVal);
-          table.appendChild(tr);
+          row.append(dt, dd);
+          list.appendChild(row);
         });
-        return table;
+        return list;
       },
       movableColumns: true,
       resizableColumnFit: true,
@@ -627,6 +651,7 @@
       }
       record.built = true;
       enhanceSortableHeaders();
+      syncGridAria(host);
       if (record.pendingAttentionItems !== null) {
         const queuedItems = record.pendingAttentionItems;
         record.pendingAttentionItems = null;
@@ -647,6 +672,8 @@
       settleBuild();
     });
     tabulator.on("dataSorted", syncAriaSort);
+    tabulator.on("renderComplete", () => syncGridAria(host));
+    tabulator.on("dataProcessed", () => syncGridAria(host));
     tabulator.on("columnVisibilityChanged", (column, visible) => {
       if (!visible) { return; }
       const field = column.getField();
