@@ -335,7 +335,7 @@ class TimeZoneTest {
             expected.put("project_attr_def.created_at", I.plusSeconds(30));
             expected.put("project_attr.created_at", I.plusSeconds(31));
             expected.put("test_case.created_at", I.plusSeconds(32));
-            expected.put("test_case.updated_at", I.plusSeconds(32));
+            expected.put("test_case.updated_at", I.plusSeconds(53));
             expected.put("test_case_milestone.linked_at", I.plusSeconds(33));
             expected.put("test_case_alias.recorded_at", I.plusSeconds(34));
             expected.put("test_run.created_at", I.plusSeconds(35));
@@ -378,10 +378,10 @@ class TimeZoneTest {
             cases.insertCases(List.of(
                     new TestCaseRepository.Case(caseId, p, "UNIT", 1, 1, "Case 1", "Verify case 1", null, null, null,
                             null, "k", "b".repeat(64), "b".repeat(64), null, null, null, null, TestCaseState.ACTIVE, 0,
-                            Seed.ALICE.value(), I.plusSeconds(32), Seed.ALICE.value(), I.plusSeconds(32)),
+                            Seed.ALICE.value(), I.plusSeconds(32), Seed.ALICE.value(), I.plusSeconds(53)),
                     new TestCaseRepository.Case(caseId2, p, "UNIT", 2, 2, "Case 2", "Verify case 2", null, null, null,
                             null, "k2", "a".repeat(64), "a".repeat(64), null, null, null, null, TestCaseState.ACTIVE, 0,
-                            Seed.ALICE.value(), I.plusSeconds(32), Seed.ALICE.value(), I.plusSeconds(32))));
+                            Seed.ALICE.value(), I.plusSeconds(32), Seed.ALICE.value(), I.plusSeconds(53))));
             cases.linkCases(List.of(new TestCaseRepository.MilestoneLink(p, caseId, milestone, false, 0,
                     Seed.ALICE.value(), I.plusSeconds(33))));
             cases.insertAliases(p, List.of(new TestCaseRepository.Alias(caseId, caseId2)),

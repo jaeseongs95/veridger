@@ -142,7 +142,18 @@ class WorkRuleSchemaTest {
             SchemaMigrator migrator = TestSchemaServices.migrator(ds,
                     new SchemaProperties(throughV52.toUri().toString(), true, schema.name()), Clock.systemUTC());
             Throwable failed = catchThrowable(migrator::migrate);
-            assertThat(failed).isNotNull();
+            assertThat(failed).isInstanceOfSatisfying(org.veridger.domain.error.InfrastructureException.class,
+                    e -> assertThat(e.code()).isEqualTo(org.veridger.domain.error.InfrastructureCode.SCHEMA_MIGRATION_FAILED));
+            Throwable root = failed;
+            while (root.getCause() != null) {
+                root = root.getCause();
+            }
+            assertThat(root).isInstanceOfSatisfying(java.sql.SQLException.class,
+                    sql -> assertThat(sql.getSQLState()).startsWith("23"));
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM schema_history WHERE version = 52 AND outcome = 'SUCCEEDED'")
+                    .query(Long.class).single()).isZero();
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM common_code WHERE code_group = 'RELATION_KIND' AND code = 'issue_rule'")
+                    .query(Long.class).single()).isOne();
         }
     }
 }

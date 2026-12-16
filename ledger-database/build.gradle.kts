@@ -45,7 +45,5 @@ dependencies {
 }
 
 tasks.test {
-    // Keep database schema/sweep tests single-forked so concurrent forks do not race schema cleanup assertions.
-    maxParallelForks = 1
     jvmArgs("--enable-native-access=ALL-UNNAMED")
 }

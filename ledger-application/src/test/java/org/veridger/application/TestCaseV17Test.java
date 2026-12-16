@@ -1104,4 +1104,197 @@ class TestCaseV17Test {
         assertThat(s.bean(org.veridger.database.repository.TestMilestonePin.class).pin(s.projectId(), "no-such-ms"))
                 .isFalse();
     }
+
+    @Test
+    @DisplayName("V17-09: real V55 seed -> V56 DDL -> TestCaseV17Backfill coordinator end-to-end with 1,000-case scale, negative classifications, seq sync, idempotency, and rollback on failure")
+    void v55ToV56ToBackfillCoordinatorEndToEndWithScaleAndRollback(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tempDir)
+            throws Exception {
+        var resolver = new org.springframework.core.io.support.PathMatchingResourcePatternResolver();
+        var files = org.veridger.database.schema.MigrationFile.load(resolver,
+                org.veridger.database.schema.SchemaProperties.DEFAULT_LOCATION);
+        java.nio.file.Path v55Dir = java.nio.file.Files.createDirectories(tempDir.resolve("v55"));
+        java.nio.file.Path allDir = java.nio.file.Files.createDirectories(tempDir.resolve("all"));
+        for (var file : files) {
+            java.nio.file.Files.writeString(allDir.resolve(file.fileName()), file.text());
+            if (file.version() <= 55) {
+                java.nio.file.Files.writeString(v55Dir.resolve(file.fileName()), file.text());
+            }
+        }
+        java.time.Instant t0 = java.time.Instant.parse("2026-12-16T00:00:00Z");
+        Timestamp ts = Timestamp.from(t0);
+        try (var schema = org.veridger.testing.database.TestDatabase.shared().newSchema()) {
+            javax.sql.DataSource ds = schema.dataSource();
+            var jdbc = org.springframework.jdbc.core.simple.JdbcClient.create(ds);
+            var clock = java.time.Clock.fixed(t0, java.time.ZoneOffset.UTC);
+            assertThat(org.veridger.testing.database.TestSchemaServices.migrator(ds,
+                    new org.veridger.database.schema.SchemaProperties(v55Dir.toUri().toString(), true, null), clock)
+                    .migrate()).endsWith(55);
+
+            // Seed two V55 projects: 'big' (1,000 cases covering all 8 kinds + negative cases + 6 child tables)
+            // and 'allsec' (1 automated case reclassified away from UNIT so UNIT seq must reset to 0)
+            jdbc.sql("INSERT INTO project (id, code, title, display_name, next_issue_no, next_tc_no, next_tp_no, next_tr_no, "
+                    + "version, created_by) VALUES "
+                    + "('big', 'BIG', 'Big Project', 'Big Project', 1, 1000, 1, 1, 1, 'user:owner'), "
+                    + "('allsec', 'SEC', 'Sec Project', 'Sec Project', 1, 1, 1, 1, 1, 'user:owner')").update();
+            jdbc.sql("INSERT INTO milestone (id, project_id, name, description, status, sort_order) VALUES "
+                    + "('ms-big', 'big', '16.1.0', NULL, 'ACTIVE', 1), ('ms-sec', 'allsec', '16.1.0', NULL, 'ACTIVE', 1)")
+                    .update();
+
+            // Batch insert 1,000 cases for 'big': 8 explicit kind cases + 4 negative-unit cases + 988 unit cases
+            var jdbcTemplate = new org.springframework.jdbc.core.JdbcTemplate(ds);
+            List<Object[]> bigRows = new java.util.ArrayList<>(1000);
+            String[][] explicit = {
+                    { "org.veridger.MathTest#add()", "junit5", "Math add", "src/test/MathTest.java", "unit" },
+                    { "org.veridger.DbIntegrationTest#save()", "junit5", "DB save", "src/test/DbIntegrationTest.java", "int" },
+                    { "org.veridger.CheckoutE2ETest#flow()", "junit5", "E2E flow", "src/test/CheckoutE2ETest.java", "e2e" },
+                    { "org.veridger.CsrfSecurityTest#block()", "junit5", "CSRF block", "src/test/CsrfSecurityTest.java", "sec" },
+                    { "org.veridger.ViewportUiTest#mobile()", "junit5", "Mobile UI", "src/test/ViewportUiTest.java", "ui" },
+                    { "org.veridger.MigrateCliTest#run()", "junit5", "CLI run", "ledger-cli/src/test/MigrateCliTest.java", "cli" },
+                    { "org.veridger.LegacyImportTest#v1x()", "junit5", "1x import", "ledger-migrate-1x/src/test/LegacyImportTest.java", "mig" },
+                    { "manual:smoke-check", null, "Manual smoke", null, null },
+                    { "UuidParserTest#parsesUuid", "junit5", "UUID parser", "ledger-domain/src/test/UuidParserTest.java", null },
+                    { "HttpClientTest#get", "junit5", "HTTP get", "ledger-domain/src/test/HttpClientTest.java", null },
+                    { "AuditLogTest#appends", "junit5", "Audit append", "ledger-domain/src/test/AuditLogTest.java", null },
+                    { "ClipHelperTest#includeClip", "junit5", "Clip helper", "ledger-domain/src/test/ClipHelperTest.java", null }
+            };
+            for (int i = 1; i <= 1000; i++) {
+                String id = String.format("BIG-TC-%06d", i);
+                String key;
+                String fw;
+                String name;
+                String src;
+                String tags;
+                if (i <= explicit.length) {
+                    key = explicit[i - 1][0];
+                    fw = explicit[i - 1][1];
+                    name = explicit[i - 1][2];
+                    src = explicit[i - 1][3];
+                    tags = explicit[i - 1][4];
+                } else {
+                    key = "org.veridger.domain.ScaleUnitTest#case" + i + "()";
+                    fw = "junit5";
+                    name = "Scale case " + i;
+                    src = "ledger-domain/src/test/ScaleUnitTest.java";
+                    tags = "unit";
+                }
+                bigRows.add(new Object[] { id, "big", i, key, Sha256.ofText(key).hex(), fw, name, src, tags,
+                        fw == null ? "MANUAL" : "BIG-TP-0001", "ACTIVE", "claude:a", ts });
+            }
+            jdbcTemplate.batchUpdate("INSERT INTO test_case (id, project_id, case_no, case_key, key_hash, framework, "
+                    + "display_name, source_path, case_tags, first_rev_id, state, created_by, created_at) "
+                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", bigRows);
+            jdbc.sql("INSERT INTO test_case (id, project_id, case_no, case_key, key_hash, framework, display_name, "
+                    + "source_path, case_tags, first_rev_id, state, created_by, created_at) VALUES "
+                    + "('SEC-TC-000001', 'allsec', 1, 'org.veridger.AuthSecurityTest#csrf()', :h, 'junit5', 'CSRF', "
+                    + "'src/test/AuthSecurityTest.java', 'sec', 'SEC-TP-0001', 'ACTIVE', 'claude:a', :ts)")
+                    .param("h", Sha256.ofText("org.veridger.AuthSecurityTest#csrf()").hex()).param("ts", ts).update();
+
+            // Seed all 6 child tables on BIG-TC-000004 (SEC) and BIG-TC-000001 (UNIT)
+            jdbc.sql("INSERT INTO test_plan_rev (id, project_id, milestone_id, rev_no, parent_rev_id, manifest_sha256, "
+                    + "source_ref, member_count, added_count, removed_count, renamed_count, disabled_count, state, "
+                    + "created_by, created_at) VALUES "
+                    + "('BIG-TP-0001', 'big', 'ms-big', 1, NULL, :s1, 'r1', 2, 2, 0, 0, 0, 'PUBLISHED', 'claude:a', :ts)")
+                    .param("s1", "1".repeat(64)).param("ts", ts).update();
+            jdbc.sql("INSERT INTO test_plan_member (rev_id, case_id, disabled_flag) VALUES "
+                    + "('BIG-TP-0001', 'BIG-TC-000001', 0), ('BIG-TP-0001', 'BIG-TC-000004', 0)").update();
+            jdbc.sql("INSERT INTO test_plan_head (project_id, milestone_id, head_rev_id, head_seq, publish_seq, version) "
+                    + "VALUES ('big', 'ms-big', 'BIG-TP-0001', 1, 2, 1)").update();
+            jdbc.sql("INSERT INTO test_run (id, project_id, milestone_id, run_no, plan_rev_id, run_key, params_sha256, "
+                    + "source, expected_shards, state, publish_seq, pass_count, fail_count, error_count, skip_count, "
+                    + "flaky_count, created_by, created_at, published_at, version) VALUES "
+                    + "('BIG-TR-0001', 'big', 'ms-big', 1, 'BIG-TP-0001', 'rk1', :s1, 'LOCAL', 1, 'PUBLISHED', 2, 1, 1, 0, 0, 0, 'claude:a', :ts, :ts, 1)")
+                    .param("s1", "2".repeat(64)).param("ts", ts).update();
+            jdbc.sql("INSERT INTO test_result (run_id, case_id, shard_no, outcome, flaky_flag, attempts) VALUES "
+                    + "('BIG-TR-0001', 'BIG-TC-000001', 1, 'PASS', 0, 1), ('BIG-TR-0001', 'BIG-TC-000004', 1, 'FAIL', 0, 1)")
+                    .update();
+            jdbc.sql("INSERT INTO test_case_state (project_id, milestone_id, case_id, plan_rev_id, outcome, flaky_flag, "
+                    + "last_run_id, publish_seq, result_at) VALUES "
+                    + "('big', 'ms-big', 'BIG-TC-000004', 'BIG-TP-0001', 'FAIL', 0, 'BIG-TR-0001', 2, :ts)")
+                    .param("ts", ts).update();
+            jdbc.sql("INSERT INTO test_case_waiver (id, project_id, milestone_id, case_id, plan_rev_id, waiver_kind, "
+                    + "reason, state, requested_by, requested_at, version) VALUES "
+                    + "('w-big', 'big', 'ms-big', 'BIG-TC-000004', 'BIG-TP-0001', 'FAIL', 'known', 'REQUESTED', 'claude:a', :ts, 0)")
+                    .param("ts", ts).update();
+            jdbc.sql("INSERT INTO test_scope_member (owner_entity, owner_id, case_id, project_id, milestone_id, rev_id) "
+                    + "VALUES ('ISSUE', 'BIG-I-0001', 'BIG-TC-000004', 'big', 'ms-big', 'BIG-TP-0001')").update();
+            jdbc.sql("INSERT INTO test_case_alias (project_id, old_case_id, new_case_id, rev_id) "
+                    + "VALUES ('big', 'BIG-TC-000004', 'BIG-TC-000001', 'BIG-TP-0001')").update();
+
+            // Apply V56 DDL
+            assertThat(org.veridger.testing.database.TestSchemaServices.migrator(ds,
+                    new org.veridger.database.schema.SchemaProperties(allDir.toUri().toString(), true, null), clock)
+                    .migrate()).containsExactly(56);
+
+            // Run real TestCaseV17Backfill coordinator with real Spring JDBC TransactionInterceptor
+            var txManager = new org.springframework.jdbc.datasource.DataSourceTransactionManager(ds);
+            var pinner = new org.veridger.application.gate.ProjectPinner(null) {
+                @Override
+                public void pin(org.veridger.domain.value.ProjectId projectId) {
+                    jdbc.sql("UPDATE project SET version = version WHERE id = ?").param(projectId.value()).update();
+                }
+            };
+            var repo = new org.veridger.database.repository.TestCaseV17BackfillRepository(jdbc);
+            java.util.function.Function<org.veridger.database.repository.TestCaseV17BackfillRepository, TestCaseV17Backfill> wireCoordinator = r -> {
+                var worker = new org.veridger.application.admin.TestCaseV17Renumbering(r, pinner);
+                var proxyFactory = new org.springframework.aop.framework.ProxyFactory(worker);
+                var txAttrSource = new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource();
+                proxyFactory.addAdvice(new org.springframework.transaction.interceptor.TransactionInterceptor(
+                        (org.springframework.transaction.TransactionManager) txManager, txAttrSource));
+                return new TestCaseV17Backfill((org.veridger.application.admin.TestCaseV17Renumbering) proxyFactory.getProxy());
+            };
+            var coordinator = wireCoordinator.apply(repo);
+
+            // First verify per-project rollback on an injected failure mid-project
+            var failingRepo = new org.veridger.database.repository.TestCaseV17BackfillRepository(jdbc) {
+                private int count;
+
+                @Override
+                public void renumberCase(TestCaseRepository.Case oldCase, String newId, String newKind,
+                        long newKindSeq, String newTitle, String newPurpose) {
+                    super.renumberCase(oldCase, newId, newKind, newKindSeq, newTitle, newPurpose);
+                    if ("big".equals(oldCase.projectId()) && ++count == 5) {
+                        throw new IllegalStateException("injected mid-project failure");
+                    }
+                }
+            };
+            var failingCoordinator = wireCoordinator.apply(failingRepo);
+            org.assertj.core.api.Assertions.assertThatThrownBy(failingCoordinator::backfill)
+                    .isInstanceOf(IllegalStateException.class).hasMessage("injected mid-project failure");
+            // 'allsec' (ordered before 'big') committed in its own transaction, while 'big' rolled back completely (1,000 intact)
+            assertThat(jdbc.sql("SELECT id FROM test_case WHERE project_id = 'allsec'").query(String.class).list())
+                    .containsExactly("SEC-TC-SEC-0001");
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM test_case WHERE project_id = 'big' AND id LIKE 'BIG-TC-00%'")
+                    .query(Long.class).single()).isEqualTo(1000L);
+
+            // Retry with real coordinator resumes cleanly and renumbers only remaining 'big' (1,000 cases)
+            List<TestCaseV17Backfill.Renumbered> done = coordinator.backfill();
+            assertThat(done).extracting(TestCaseV17Backfill.Renumbered::projectId, TestCaseV17Backfill.Renumbered::cases)
+                    .containsExactly(org.assertj.core.groups.Tuple.tuple("big", 1000));
+
+            // Verify all 8 kinds, negative unit cases stayed UNIT (1 + 4 + 988 = 993), and allseq UNIT reset to 0
+            assertThat(jdbc.sql("SELECT kind_code || '=' || next_no FROM test_case_seq WHERE project_id = 'big' ORDER BY kind_code")
+                    .query(String.class).list())
+                    .containsExactly("CLI=1", "E2E=1", "INT=1", "MANUAL=1", "MIG=1", "SEC=1", "UI=1", "UNIT=993");
+            assertThat(jdbc.sql("SELECT kind_code || '=' || next_no FROM test_case_seq WHERE project_id = 'allsec' ORDER BY kind_code")
+                    .query(String.class).list())
+                    .containsExactly("SEC=1", "UNIT=0");
+
+            // All 6 child tables repointed to BIG-TC-SEC-0001 and BIG-TC-UNIT-0001
+            assertThat(jdbc.sql("SELECT case_id FROM test_case_milestone WHERE project_id = 'big' ORDER BY case_id")
+                    .query(String.class).list()).containsExactly("BIG-TC-SEC-0001", "BIG-TC-UNIT-0001");
+            assertThat(jdbc.sql("SELECT case_id FROM test_result WHERE run_id = 'BIG-TR-0001' ORDER BY case_id")
+                    .query(String.class).list()).containsExactly("BIG-TC-SEC-0001", "BIG-TC-UNIT-0001");
+            assertThat(jdbc.sql("SELECT case_id FROM test_case_state WHERE project_id = 'big'")
+                    .query(String.class).list()).containsExactly("BIG-TC-SEC-0001");
+            assertThat(jdbc.sql("SELECT case_id FROM test_case_waiver WHERE id = 'w-big'")
+                    .query(String.class).single()).isEqualTo("BIG-TC-SEC-0001");
+            assertThat(jdbc.sql("SELECT case_id FROM test_scope_member WHERE owner_id = 'BIG-I-0001'")
+                    .query(String.class).single()).isEqualTo("BIG-TC-SEC-0001");
+            assertThat(jdbc.sql("SELECT old_case_id || '->' || new_case_id FROM test_case_alias WHERE project_id = 'big'")
+                    .query(String.class).single()).isEqualTo("BIG-TC-SEC-0001->BIG-TC-UNIT-0001");
+
+            // Second run is strictly idempotent
+            assertThat(coordinator.backfill()).isEmpty();
+        }
+    }
 }

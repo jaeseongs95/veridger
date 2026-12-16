@@ -2,6 +2,8 @@
 
 package org.veridger.database.repository;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -14,6 +16,8 @@ import org.springframework.stereotype.Repository;
  */
 @Repository
 public class TestMilestonePin {
+
+    private static final Logger LOG = LoggerFactory.getLogger(TestMilestonePin.class);
 
     private final JdbcClient jdbc;
 
@@ -40,8 +44,8 @@ public class TestMilestonePin {
                     + "not_run_count, waived_count, publish_seq, version) "
                     + "VALUES (:project, :milestone, 0, 0, 0, 0, 0, 0, 0)")
                     .param("project", project).param("milestone", milestone).update();
-        } catch (DuplicateKeyException ignored) {
-            // Concurrent transaction inserted the summary row first; lock it below.
+        } catch (DuplicateKeyException e) {
+            LOG.debug("concurrent transaction inserted test_ms_summary for {}/{}", project, milestone, e);
         }
         return lockRow(project, milestone);
     }

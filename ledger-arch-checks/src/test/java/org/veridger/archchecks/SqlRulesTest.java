@@ -117,9 +117,11 @@ class SqlRulesTest {
     }
 
     /**
-     * Only {@code SchemaHistoryRepository.succeed} legitimately runs {@code UPDATE schema_history} under the DDL owner
-     * account to mark an attempted migration row from {@code FAILED} to {@code SUCCEEDED}. Every other mutation,
-     * including {@code DELETE FROM schema_history} or any DML table mutation, is forbidden.
+     * Only two owner-DDL bookkeeping paths are allowed to {@code UPDATE} append-only tables:
+     * {@code SchemaHistoryRepository.succeed} ({@code UPDATE schema_history} from {@code FAILED} to {@code SUCCEEDED})
+     * and {@code TestCaseV17BackfillRepository} ({@code UPDATE test_result} and {@code UPDATE test_case_alias} during
+     * one-time v17 primary-key renumbering under the DDL owner account). Every other mutation, including any
+     * {@code DELETE} or mutation of other append-only tables or from any other file, is forbidden.
      */
     static boolean isAllowedOwnerDdlBookkeeping(String relativePath, Mutation mutation) {
         if (SCHEMA_HISTORY_REPO.equals(relativePath)
@@ -231,6 +233,23 @@ class SqlRulesTest {
         assertThat(isAllowedOwnerDdlBookkeeping(
                 "ledger-database/src/main/java/org/veridger/database/LedgerDatabaseConfiguration.java",
                 new Mutation("UPDATE", "schema_history"))).isFalse();
+
+        assertThat(isAllowedOwnerDdlBookkeeping(TEST_CASE_BACKFILL_REPO, new Mutation("UPDATE", "test_result")))
+                .isTrue();
+        assertThat(isAllowedOwnerDdlBookkeeping(TEST_CASE_BACKFILL_REPO, new Mutation("UPDATE", "test_case_alias")))
+                .isTrue();
+        assertThat(isAllowedOwnerDdlBookkeeping(TEST_CASE_BACKFILL_REPO, new Mutation("DELETE", "test_result")))
+                .isFalse();
+        assertThat(isAllowedOwnerDdlBookkeeping(TEST_CASE_BACKFILL_REPO, new Mutation("DELETE", "test_case_alias")))
+                .isFalse();
+        assertThat(isAllowedOwnerDdlBookkeeping(TEST_CASE_BACKFILL_REPO, new Mutation("UPDATE", "test_completion_waiver")))
+                .isFalse();
+        assertThat(isAllowedOwnerDdlBookkeeping(
+                "ledger-database/src/main/java/org/veridger/database/LedgerDatabaseConfiguration.java",
+                new Mutation("UPDATE", "test_result"))).isFalse();
+        assertThat(isAllowedOwnerDdlBookkeeping(
+                "ledger-database/src/main/java/org/veridger/database/LedgerDatabaseConfiguration.java",
+                new Mutation("UPDATE", "test_case_alias"))).isFalse();
 
         Files.writeString(dir.resolve("Good.java"), """
                 import java.util.Objects;

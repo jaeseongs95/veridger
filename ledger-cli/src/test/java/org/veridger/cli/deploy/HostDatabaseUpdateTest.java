@@ -281,6 +281,9 @@ class HostDatabaseUpdateTest {
         var database = TestDatabase.shared();
         var db = database.settings();
         var ownerPassword = db.ownerPassword();
+        if (ownerPassword.isEmpty() && System.getenv("CI") != null && !System.getenv("CI").isBlank()) {
+            org.assertj.core.api.Assertions.fail("CI must configure ledger.test.jdbc-password-file so candidate V56 migration is never skipped");
+        }
         assumeTrue(ownerPassword.isPresent(), "The candidate migration reads a test database password from stdin");
         String secret = ownerPassword.orElseThrow();
         try (var schema = database.newSchema()) {
@@ -317,6 +320,16 @@ class HostDatabaseUpdateTest {
                     .param("script", "V16__project_version_items.sql").query(String.class).single()).isEqualTo("SUCCEEDED");
             assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")
                     .param("script", "V32__unify_milestones.sql").query(String.class).single()).isEqualTo("SUCCEEDED");
+            assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")
+                    .param("script", "V56__test_case_catalog_v17.sql").query(String.class).single()).isEqualTo("SUCCEEDED");
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM information_schema.tables "
+                    + "WHERE table_schema = :schema AND table_name IN ('test_case_seq', 'test_case_milestone')")
+                    .param("schema", schema.name()).query(Long.class).single()).isEqualTo(2L);
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM information_schema.tables "
+                    + "WHERE table_schema = :schema AND table_name IN ('test_plan_rev', 'test_plan_head', 'test_plan_member', 'test_plan_diff', 'test_plan_decision')")
+                    .param("schema", schema.name()).query(Long.class).single()).isZero();
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM common_code WHERE code_group = 'TEST_CASE_KIND'")
+                    .query(Long.class).single()).isEqualTo(8L);
             assertThat(jdbc.sql("SELECT id, project_id, name, status FROM milestone")
                     .query().singleRow()).containsEntry("id", "version-1").containsEntry("project_id", "legacy")
                     .containsEntry("name", "1.0.0").containsEntry("status", "ACTIVE");

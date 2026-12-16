@@ -256,4 +256,137 @@ class TestCaseUpgradeTest {
             RIGHTS.forEach((table, expected) -> assertThat(granted.get(table)).as(table).containsExactlyElementsOf(expected));
         }
     }
+
+    @Test
+    @DisplayName("V56 pre-checks refuse every blank-key, unknown-project, and cross-project violation with SCHEMA_DATA_CONFLICT without altering schema_history or tables")
+    void v56PreChecksRefuseEveryCorruptedOrCrossProjectShapeWithoutTouchingSchema() throws IOException {
+        Path v55 = shippedFilesUpTo(55);
+        Path all = shippedFilesUpTo(Integer.MAX_VALUE);
+        try (TestSchema schema = TestDatabase.shared().newSchema()) {
+            DataSource owner = schema.dataSource();
+            JdbcClient jdbc = JdbcClient.create(owner);
+            assertThat(migrator(owner, v55).migrate()).endsWith(55);
+
+            Timestamp ts = Timestamp.from(T0);
+            jdbc.sql("INSERT INTO project (id, code, title, display_name, next_issue_no, next_tc_no, next_tp_no, next_tr_no, "
+                    + "version, created_by) VALUES "
+                    + "('p1', 'PONE', 'Project One', 'Project One', 1, 2, 1, 1, 1, 'user:owner'), "
+                    + "('p2', 'PTWO', 'Project Two', 'Project Two', 1, 1, 1, 1, 1, 'user:owner')").update();
+            jdbc.sql("INSERT INTO milestone (id, project_id, name, description, status, sort_order) VALUES "
+                    + "('m1', 'p1', '1.0', NULL, 'ACTIVE', 1), ('m2', 'p2', '1.0', NULL, 'ACTIVE', 1)").update();
+            String h1 = Sha256.ofText("p1::k1").hex();
+            String h2 = Sha256.ofText("p2::k2").hex();
+            jdbc.sql("INSERT INTO test_case (id, project_id, case_no, case_key, key_hash, framework, display_name, "
+                    + "first_rev_id, state, created_by, created_at) VALUES "
+                    + "('PONE-TC-000001', 'p1', 1, 'p1::k1', :h1, 'junit5', 'P1 Case', 'PONE-TP-0001', 'ACTIVE', 'claude:a', :ts), "
+                    + "('PTWO-TC-000001', 'p2', 1, 'p2::k2', :h2, 'junit5', 'P2 Case', 'PTWO-TP-0001', 'ACTIVE', 'claude:a', :ts)")
+                    .param("h1", h1).param("h2", h2).param("ts", ts).update();
+            jdbc.sql("INSERT INTO test_plan_rev (id, project_id, milestone_id, rev_no, parent_rev_id, manifest_sha256, "
+                    + "source_ref, member_count, added_count, removed_count, renamed_count, disabled_count, state, "
+                    + "created_by, created_at) VALUES "
+                    + "('PONE-TP-0001', 'p1', 'm1', 1, NULL, :s1, 'r1', 1, 1, 0, 0, 0, 'PUBLISHED', 'claude:a', :ts)")
+                    .param("s1", "1".repeat(64)).param("ts", ts).update();
+            jdbc.sql("INSERT INTO test_plan_head (project_id, milestone_id, head_rev_id, head_seq, publish_seq, version) "
+                    + "VALUES ('p1', 'm1', 'PONE-TP-0001', 1, 2, 1)").update();
+            jdbc.sql("INSERT INTO test_run (id, project_id, milestone_id, run_no, plan_rev_id, run_key, params_sha256, "
+                    + "source, expected_shards, state, publish_seq, pass_count, fail_count, error_count, skip_count, "
+                    + "flaky_count, created_by, created_at, published_at, version) VALUES "
+                    + "('PONE-TR-0001', 'p1', 'm1', 1, 'PONE-TP-0001', 'rk1', :s1, 'LOCAL', 1, 'PUBLISHED', 2, 1, 0, 0, 0, 0, 'claude:a', :ts, :ts, 1)")
+                    .param("s1", "2".repeat(64)).param("ts", ts).update();
+
+            List<Map.Entry<String, Runnable[]>> scenarios = List.of(
+                    Map.entry("test_case.blank_key", new Runnable[] {
+                            () -> jdbc.sql("UPDATE test_case SET case_key = '   ' WHERE id = 'PONE-TC-000001'").update(),
+                            () -> jdbc.sql("UPDATE test_case SET case_key = 'p1::k1' WHERE id = 'PONE-TC-000001'").update()
+                    }),
+                    Map.entry("test_plan_head.other_project", new Runnable[] {
+                            () -> jdbc.sql("INSERT INTO test_plan_head (project_id, milestone_id, head_rev_id, head_seq, publish_seq, version) "
+                                    + "VALUES ('p1', 'm2', NULL, 0, 0, 0)").update(),
+                            () -> jdbc.sql("DELETE FROM test_plan_head WHERE project_id = 'p1' AND milestone_id = 'm2'").update()
+                    }),
+                    Map.entry("test_run.other_project", new Runnable[] {
+                            () -> jdbc.sql("INSERT INTO test_run (id, project_id, milestone_id, run_no, plan_rev_id, run_key, params_sha256, "
+                                    + "source, expected_shards, state, publish_seq, pass_count, fail_count, error_count, skip_count, "
+                                    + "flaky_count, created_by, created_at, version) VALUES "
+                                    + "('PONE-TR-0099', 'p1', 'm2', 99, 'PONE-TP-0001', 'rk99', :s, 'LOCAL', 1, 'OPEN', NULL, 0, 0, 0, 0, 0, 'claude:a', :ts, 0)")
+                                    .param("s", "9".repeat(64)).param("ts", ts).update(),
+                            () -> jdbc.sql("DELETE FROM test_run WHERE id = 'PONE-TR-0099'").update()
+                    }),
+                    Map.entry("test_case_waiver.other_project", new Runnable[] {
+                            () -> jdbc.sql("INSERT INTO test_case_waiver (id, project_id, milestone_id, case_id, plan_rev_id, waiver_kind, "
+                                    + "reason, state, requested_by, requested_at, version) VALUES "
+                                    + "('w-other-ms', 'p1', 'm2', 'PONE-TC-000001', 'PONE-TP-0001', 'FAIL', 'r', 'REQUESTED', 'claude:a', :ts, 0)")
+                                    .param("ts", ts).update(),
+                            () -> jdbc.sql("DELETE FROM test_case_waiver WHERE id = 'w-other-ms'").update()
+                    }),
+                    Map.entry("test_plan_member.case_other_project", new Runnable[] {
+                            () -> jdbc.sql("INSERT INTO test_plan_member (rev_id, case_id, disabled_flag) VALUES ('PONE-TP-0001', 'PTWO-TC-000001', 0)").update(),
+                            () -> jdbc.sql("DELETE FROM test_plan_member WHERE rev_id = 'PONE-TP-0001' AND case_id = 'PTWO-TC-000001'").update()
+                    }),
+                    Map.entry("test_scope_member.case_other_project", new Runnable[] {
+                            () -> {
+                                jdbc.sql("INSERT INTO test_plan_member (rev_id, case_id, disabled_flag) VALUES ('PONE-TP-0001', 'PTWO-TC-000001', 0)").update();
+                                jdbc.sql("INSERT INTO test_scope_member (owner_entity, owner_id, case_id, project_id, milestone_id, rev_id) "
+                                        + "VALUES ('ISSUE', 'PONE-I-0001', 'PTWO-TC-000001', 'p1', 'm1', 'PONE-TP-0001')").update();
+                            },
+                            () -> {
+                                jdbc.sql("DELETE FROM test_scope_member WHERE owner_id = 'PONE-I-0001'").update();
+                                jdbc.sql("DELETE FROM test_plan_member WHERE rev_id = 'PONE-TP-0001' AND case_id = 'PTWO-TC-000001'").update();
+                            }
+                    }),
+                    Map.entry("test_case_state.case_other_project", new Runnable[] {
+                            () -> {
+                                jdbc.sql("INSERT INTO test_plan_member (rev_id, case_id, disabled_flag) VALUES ('PONE-TP-0001', 'PTWO-TC-000001', 0)").update();
+                                jdbc.sql("INSERT INTO test_case_state (project_id, milestone_id, case_id, plan_rev_id, outcome, flaky_flag, "
+                                        + "last_run_id, publish_seq, result_at) VALUES "
+                                        + "('p1', 'm1', 'PTWO-TC-000001', 'PONE-TP-0001', 'PASS', 0, 'PONE-TR-0001', 2, :ts)")
+                                        .param("ts", ts).update();
+                            },
+                            () -> {
+                                jdbc.sql("DELETE FROM test_case_state WHERE case_id = 'PTWO-TC-000001'").update();
+                                jdbc.sql("DELETE FROM test_plan_member WHERE rev_id = 'PONE-TP-0001' AND case_id = 'PTWO-TC-000001'").update();
+                            }
+                    }),
+                    Map.entry("test_case_waiver.case_other_project", new Runnable[] {
+                            () -> jdbc.sql("INSERT INTO test_case_waiver (id, project_id, milestone_id, case_id, plan_rev_id, waiver_kind, "
+                                    + "reason, state, requested_by, requested_at, version) VALUES "
+                                    + "('w-other-case', 'p1', 'm1', 'PTWO-TC-000001', 'PONE-TP-0001', 'FAIL', 'r', 'REQUESTED', 'claude:a', :ts, 0)")
+                                    .param("ts", ts).update(),
+                            () -> jdbc.sql("DELETE FROM test_case_waiver WHERE id = 'w-other-case'").update()
+                    }));
+
+            for (var scenario : scenarios) {
+                String checkName = scenario.getKey();
+                scenario.getValue()[0].run();
+                try {
+                    assertThatThrownBy(() -> migrator(owner, all).migrate())
+                            .as("V56 pre-check %s must refuse migration", checkName)
+                            .isInstanceOfSatisfying(org.veridger.domain.error.InfrastructureException.class, e -> {
+                                assertThat(e.code()).isEqualTo(org.veridger.domain.error.InfrastructureCode.SCHEMA_DATA_CONFLICT);
+                                assertThat(e.args()).anyMatch(arg -> arg.contains(checkName + "=1"));
+                            });
+                    assertThat(jdbc.sql("SELECT MAX(version) FROM schema_history WHERE outcome = 'SUCCEEDED'")
+                            .query(Integer.class).single()).isEqualTo(55);
+                    assertThat(jdbc.sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = :s AND table_name = 'test_plan_rev'")
+                            .param("s", schema.name()).query(Integer.class).single()).isOne();
+                } finally {
+                    scenario.getValue()[1].run();
+                }
+            }
+
+            // Also test test_case.unknown_project by dropping the V55 FK constraint as an unconstrained legacy table would allow
+            jdbc.sql("ALTER TABLE test_case DROP CONSTRAINT fk_test_case_project").update();
+            jdbc.sql("INSERT INTO test_case (id, project_id, case_no, case_key, key_hash, framework, display_name, "
+                    + "first_rev_id, state, created_by, created_at) VALUES "
+                    + "('ORPH-TC-000001', 'ghost-proj', 1, 'ghost::k1', :h, 'junit5', 'Ghost', 'ORPH-TP-0001', 'ACTIVE', 'claude:a', :ts)")
+                    .param("h", Sha256.ofText("ghost::k1").hex()).param("ts", ts).update();
+            assertThatThrownBy(() -> migrator(owner, all).migrate())
+                    .isInstanceOfSatisfying(org.veridger.domain.error.InfrastructureException.class, e -> {
+                        assertThat(e.code()).isEqualTo(org.veridger.domain.error.InfrastructureCode.SCHEMA_DATA_CONFLICT);
+                        assertThat(e.args()).anyMatch(arg -> arg.contains("test_case.unknown_project=1"));
+                    });
+            assertThat(jdbc.sql("SELECT MAX(version) FROM schema_history WHERE outcome = 'SUCCEEDED'")
+                    .query(Integer.class).single()).isEqualTo(55);
+        }
+    }
 }

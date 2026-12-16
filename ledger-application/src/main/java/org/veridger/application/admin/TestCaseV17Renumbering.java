@@ -37,7 +37,7 @@ public class TestCaseV17Renumbering {
 
     /** Projects that still contain pre-v17 test case rows where {@code id = prior_id}. */
     @Transactional(readOnly = true)
-    List<ProjectRef> projectsNeedingBackfill() {
+    public List<ProjectRef> projectsNeedingBackfill() {
         return repo.projectsNeedingBackfill();
     }
 
@@ -45,7 +45,7 @@ public class TestCaseV17Renumbering {
      * Renumbers all pre-v17 test cases of one project inside a single transaction, or returns {@code null} when none
      * remain (idempotent across partial reruns).
      */
-    TestCaseV17Backfill.Renumbered renumberProject(ProjectRef project) {
+    public TestCaseV17Backfill.Renumbered renumberProject(ProjectRef project) {
         projectPinner.pin(ProjectId.of(project.id()));
         List<TestCaseRepository.Case> pending = repo.unmigratedCases(project.id());
         if (pending.isEmpty()) {
