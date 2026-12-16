@@ -32,7 +32,14 @@ public class TestIngestRepository {
     /** One uploaded file. */
     public record Ingest(String id, String projectId, String milestoneId, String runId, String fileSha256, long byteSize,
             TestIngestFormat format, String parserVersion, TestIngestState state, Long errorLine, String errorText,
-            String createdBy, Instant createdAt, Instant purgeAfter) {
+            String createdBy, Instant createdAt, Instant purgeAfter, String targetMilestones, boolean unlinkMissing) {
+
+        public Ingest(String id, String projectId, String milestoneId, String runId, String fileSha256, long byteSize,
+                TestIngestFormat format, String parserVersion, TestIngestState state, Long errorLine, String errorText,
+                String createdBy, Instant createdAt, Instant purgeAfter) {
+            this(id, projectId, milestoneId, runId, fileSha256, byteSize, format, parserVersion, state, errorLine,
+                    errorText, createdBy, createdAt, purgeAfter, null, false);
+        }
     }
 
     /** One stored chunk of the bytes of a file. */
@@ -44,7 +51,8 @@ public class TestIngestRepository {
     }
 
     private static final String COLUMNS = "id, project_id, milestone_id, run_id, file_sha256, byte_size, file_format, "
-            + "parser_version, state, error_line, error_text, created_by, created_at, purge_after";
+            + "parser_version, state, error_line, error_text, created_by, created_at, purge_after, target_milestones, "
+            + "unlink_missing_flag";
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
@@ -56,13 +64,15 @@ public class TestIngestRepository {
 
     public void insert(Ingest i) {
         jdbc.sql("INSERT INTO test_ingest (" + COLUMNS + ") VALUES (:id, :project, :milestone, :run, :sha, :size, :format, "
-                + ":parser, :state, :line, :text, :by, :at, :purge)")
+                + ":parser, :state, :line, :text, :by, :at, :purge, :targets, :unlink)")
                 .param("id", i.id()).param("project", i.projectId()).param("milestone", i.milestoneId(), Types.VARCHAR)
                 .param("run", i.runId(), Types.VARCHAR).param("sha", i.fileSha256()).param("size", i.byteSize())
                 .param("format", i.format().name()).param("parser", i.parserVersion()).param("state", i.state().name())
                 .param("line", i.errorLine(), Types.BIGINT).param("text", i.errorText(), Types.VARCHAR)
                 .param("by", i.createdBy()).param("at", UtcTime.toDb(i.createdAt()))
-                .param("purge", UtcTime.toDb(i.purgeAfter())).update();
+                .param("purge", UtcTime.toDb(i.purgeAfter()))
+                .param("targets", i.targetMilestones(), Types.VARCHAR)
+                .param("unlink", i.unlinkMissing() ? 1 : 0).update();
     }
 
     public Optional<Ingest> find(String id) {
@@ -93,20 +103,40 @@ public class TestIngestRepository {
      * size: a manifest staged again answers it.
      */
     public Optional<Ingest> stagedManifest(String project, String milestone, String author, String sha256, long size) {
+        return stagedManifest(project, milestone, null, false, author, sha256, size);
+    }
+
+    /**
+     * The latest staged file of a manifest matching project, target milestones, unlink-missing flag, author, SHA-256,
+     * and size.
+     */
+    public Optional<Ingest> stagedManifest(String project, String milestone, String targetMilestones,
+            boolean unlinkMissing, String author, String sha256, long size) {
+        StringBuilder sql = new StringBuilder("SELECT ").append(COLUMNS)
+                .append(" FROM test_ingest WHERE project_id = :project AND created_by = :by AND file_sha256 = :sha ")
+                .append("AND byte_size = :size AND file_format = 'MANIFEST_NDJSON' AND run_id IS NULL ")
+                .append("AND state = 'STAGED' AND unlink_missing_flag = :unlink ");
         if (milestone == null) {
-            return jdbc.sql(sqlBuilder.applyLimit("SELECT " + COLUMNS + " FROM test_ingest WHERE project_id = :project "
-                    + "AND milestone_id IS NULL AND created_by = :by AND file_sha256 = :sha AND byte_size = :size "
-                    + "AND file_format = 'MANIFEST_NDJSON' AND run_id IS NULL AND state = 'STAGED' "
-                    + "ORDER BY created_at DESC, id DESC", ":row_count")).param("project", project)
-                    .param("by", author).param("sha", sha256).param("size", size).param("row_count", 1)
-                    .query(TestIngestRepository::row).optional();
+            sql.append("AND milestone_id IS NULL ");
+        } else {
+            sql.append("AND milestone_id = :milestone ");
         }
-        return jdbc.sql(sqlBuilder.applyLimit("SELECT " + COLUMNS + " FROM test_ingest WHERE project_id = :project "
-                + "AND milestone_id = :milestone AND created_by = :by AND file_sha256 = :sha AND byte_size = :size "
-                + "AND file_format = 'MANIFEST_NDJSON' AND run_id IS NULL AND state = 'STAGED' "
-                + "ORDER BY created_at DESC, id DESC", ":row_count")).param("project", project).param("milestone", milestone)
-                .param("by", author).param("sha", sha256).param("size", size).param("row_count", 1)
-                .query(TestIngestRepository::row).optional();
+        if (targetMilestones == null) {
+            sql.append("AND target_milestones IS NULL ");
+        } else {
+            sql.append("AND target_milestones = :targets ");
+        }
+        sql.append("ORDER BY created_at DESC, id DESC");
+        JdbcClient.StatementSpec spec = jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count"))
+                .param("project", project).param("by", author).param("sha", sha256).param("size", size)
+                .param("unlink", unlinkMissing ? 1 : 0).param("row_count", 1);
+        if (milestone != null) {
+            spec = spec.param("milestone", milestone);
+        }
+        if (targetMilestones != null) {
+            spec = spec.param("targets", targetMilestones);
+        }
+        return spec.query(TestIngestRepository::row).optional();
     }
 
     /** How many files of the project are staged: uploaded or being uploaded and not read yet. */
@@ -208,6 +238,7 @@ public class TestIngestRepository {
                 rs.getString("run_id"), rs.getString("file_sha256"), rs.getLong("byte_size"),
                 TestIngestFormat.valueOf(rs.getString("file_format")), rs.getString("parser_version"),
                 TestIngestState.valueOf(rs.getString("state")), errorLine, rs.getString("error_text"),
-                rs.getString("created_by"), UtcTime.read(rs, "created_at"), UtcTime.read(rs, "purge_after"));
+                rs.getString("created_by"), UtcTime.read(rs, "created_at"), UtcTime.read(rs, "purge_after"),
+                rs.getString("target_milestones"), rs.getInt("unlink_missing_flag") == 1);
     }
 }

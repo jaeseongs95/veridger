@@ -566,6 +566,26 @@ class TestCaseV17Test {
 
         // Second run of backfill is strictly idempotent (zero work)
         assertThat(backfill.backfill()).isEmpty();
+
+        // Token-boundary inferKind negative cases: embedded substrings must not misclassify pure unit tests
+        for (String pureUnitRef : List.of(
+                "UuidParserTest#parsesUuid",
+                "ValidatorTest#requiredFieldMissing",
+                "BuildInfoTest#version",
+                "GuidTest#parses",
+                "QuotaTest#requiresPositive",
+                "QuickSuiteTest#acquires",
+                "AttachmentRecordTest#ata012_notAUuid",
+                "HttpClientTest#get",
+                "ClipHelperTest#includeClip",
+                "SpecLifecycleTest#lifecycleGuards",
+                "AuditLogTest#appends",
+                "OwnerCommandsTest#rowsAreAudited")) {
+            assertThat(org.veridger.application.admin.TestCaseV17Renumbering.inferKind(
+                    "UNIT", pureUnitRef, "ledger-domain/src/test/java/PureTest.java", null))
+                    .as("pure unit test must not be misclassified: %s", pureUnitRef)
+                    .isEqualTo("UNIT");
+        }
     }
 
     @Test

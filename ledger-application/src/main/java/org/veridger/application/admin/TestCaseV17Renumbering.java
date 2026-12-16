@@ -88,7 +88,7 @@ public class TestCaseV17Renumbering {
     }
 
     /**
-     * Deterministic kind classification shared by Stage 2 backfill and {@code ledger-cli tests-scan}:
+     * Deterministic token-boundary kind classification for Stage 2 v17 migration backfill:
      * {@code MANUAL} -> {@code SEC} -> {@code UI} -> {@code CLI} -> {@code MIG} -> {@code E2E} -> {@code INT} ->
      * default {@code UNIT}.
      */
@@ -96,38 +96,71 @@ public class TestCaseV17Renumbering {
         if ("MANUAL".equals(existingKind) || testRef == null || testRef.isBlank()) {
             return "MANUAL";
         }
-        String combined = (nonNull(testRef) + " " + nonNull(sourcePath) + " " + nonNull(tags))
-                .toLowerCase(Locale.ROOT);
-        if (containsAny(combined, "security", "sec-", "xss", "csrf", "ssrf", "authz", "audit", "injection", "symlink")) {
+        java.util.Set<String> tokens = tokenize(testRef, sourcePath, tags);
+        if (containsAnyToken(tokens, "sec", "security", "xss", "csrf", "ssrf", "authz", "injection", "symlink")) {
             return "SEC";
         }
-        if (containsAny(combined, "screen", "viewport", "browser", "playwright", "css", "admin-web", "ui", "a11y",
-                "template")) {
+        if (containsAnyToken(tokens, "ui", "screen", "screens", "viewport", "browser", "playwright", "css", "a11y",
+                "accessibility")) {
             return "UI";
         }
-        if (containsAny(combined, "ledger-cli", "/cli/", "\\cli\\", "cli", "command")) {
+        if (containsAnyToken(tokens, "cli")) {
             return "CLI";
         }
-        if (containsAny(combined, "migrat", "upgrade", "schema")) {
+        if (containsAnyToken(tokens, "migrate", "migration", "migrations", "upgrade", "flyway", "backfill")) {
             return "MIG";
         }
-        if (containsAny(combined, "e2e", "endtoend", "end_to_end", "integration")) {
-            return combined.contains("e2e") || combined.contains("endtoend") || combined.contains("end_to_end")
-                    ? "E2E" : "INT";
+        if (containsAnyToken(tokens, "e2e", "endtoend")) {
+            return "E2E";
         }
-        if (containsAny(combined, "repository", "database", "postgres", "jdbc", "mcp", "controller")) {
+        if (containsAnyToken(tokens, "int", "integration", "repository", "repositories", "database", "postgres",
+                "postgresql", "jdbc", "mcp", "controller")) {
             return "INT";
         }
         return "UNIT";
     }
 
-    private static String nonNull(String s) {
-        return s == null ? "" : s;
+    private static java.util.Set<String> tokenize(String... inputs) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        StringBuilder cur = new StringBuilder();
+        for (String input : inputs) {
+            if (input == null || input.isEmpty()) {
+                continue;
+            }
+            for (int i = 0; i < input.length(); i++) {
+                char c = input.charAt(i);
+                if (!Character.isLetterOrDigit(c)) {
+                    flushToken(cur, out);
+                    continue;
+                }
+                if (cur.length() > 0 && isCamelBoundary(input, i, cur.charAt(cur.length() - 1), c)) {
+                    flushToken(cur, out);
+                }
+                cur.append(Character.toLowerCase(c));
+            }
+            flushToken(cur, out);
+        }
+        return out;
     }
 
-    private static boolean containsAny(String haystack, String... needles) {
+    private static boolean isCamelBoundary(String s, int i, char prev, char cur) {
+        if (Character.isLowerCase(prev) && Character.isUpperCase(cur)) {
+            return true;
+        }
+        return Character.isUpperCase(prev) && Character.isUpperCase(cur)
+                && i + 1 < s.length() && Character.isLowerCase(s.charAt(i + 1));
+    }
+
+    private static void flushToken(StringBuilder cur, java.util.Set<String> out) {
+        if (cur.length() > 0) {
+            out.add(cur.toString());
+            cur.setLength(0);
+        }
+    }
+
+    private static boolean containsAnyToken(java.util.Set<String> tokens, String... needles) {
         for (String needle : needles) {
-            if (haystack.contains(needle)) {
+            if (tokens.contains(needle)) {
                 return true;
             }
         }

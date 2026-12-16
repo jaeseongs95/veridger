@@ -241,4 +241,42 @@ class TestManifestIngestTest {
             s.ctx().clock().set(TestClock.START);
         }
     }
+
+    @Test
+    @DisplayName("TCM-UPL-14: staging a manifest with multiple milestones and unlink_missing preserves both through ingest_id sync")
+    void multiMilestoneAndUnlinkMissingPreservedThroughStagedIngest(Scenario s) {
+        enable(s);
+        s.ensureMilestone("15.2.0");
+        String author = s.actorWith("test_sync");
+        s.grant(author, s.projectId(), "test_upload");
+        byte[] firstBytes = manifest(2, "multi::keep");
+        TestSyncResult seedSync = s.bean(TestSyncFlow.class).sync(author, new TestSyncCommand(
+                UUID.randomUUID().toString(), s.projectId(), null, null, null, List.of(MILESTONE, "15.2.0"), false,
+                List.of(new CaseInput("UNIT", "multi::drop", "Drop me", "Will be unlinked", null, null, null, null,
+                        "junit", null, null, false)),
+                List.of(), null, Scenario.REASON));
+        assertThat(seedSync.milestoneIds()).hasSize(2);
+        for (String msId : seedSync.milestoneIds()) {
+            s.bean(org.veridger.application.write.TestSyncService.class).results(author, new TestResultsCommand(
+                    UUID.randomUUID().toString(), s.projectId(), msId, null, "pass-drop-" + msId, "linux",
+                    List.of(new TestResultsCommand.ResultInput(null, "multi::drop", "PASS", false, 1, 5L, null)),
+                    Scenario.REASON));
+        }
+
+        TestSyncResult staged = s.bean(TestSyncFlow.class).sync(author, new TestSyncCommand(
+                UUID.randomUUID().toString(), s.projectId(), null, null, null, List.of(MILESTONE, "15.2.0"), true,
+                null, null, new UploadInput((long) firstBytes.length, Sha256.ofBytes(firstBytes).hex(), "MANIFEST_NDJSON"),
+                null, null, Scenario.REASON));
+        assertThat(staged.milestoneIds()).hasSize(2);
+        String ingestId = staged.upload().ingestId();
+        send(s, author, ingestId, 0, firstBytes);
+
+        TestSyncResult synced = s.bean(TestSyncFlow.class).sync(author, new TestSyncCommand(
+                UUID.randomUUID().toString(), s.projectId(), null, null, null, null, null, null, null, null,
+                ingestId, "commit multi", Scenario.REASON));
+        assertThat(synced.milestoneIds()).containsExactlyInAnyOrderElementsOf(staged.milestoneIds());
+        assertThat(synced.newCases()).isEqualTo(2);
+        assertThat(synced.linked()).isEqualTo(4);
+        assertThat(synced.unlinked()).isEqualTo(2);
+    }
 }

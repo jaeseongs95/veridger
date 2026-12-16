@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
-import org.veridger.application.admin.TestCaseV17Renumbering;
 import org.veridger.application.tests.ingest.TestRecord.CaseLine;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.value.TestCaseKey;
@@ -101,21 +100,19 @@ record ScannedTestCase(
         String safeExpected = sanitizeMultiLineProse(expectedResult, TestCaseText.MAX_EXPECTED_RESULT);
         TestCasePriority parsedPriority = TestCaseText.optionalPriority(priority, "priority");
 
-        String kind = resolveKind(explicitKind, defaultKindOverride, ref.value(), safePath, safeTags);
+        String kind = resolveKind(explicitKind, defaultKindOverride);
         return new CaseLine(kind, ref, safeTitle, safePurpose, safePre, safeSteps, safeExpected, parsedPriority,
                 effectiveFramework, safePath, safeTags, disabled, lineNumber);
     }
 
-    private static String resolveKind(String explicitKind, String defaultKindOverride, String testRef, String path,
-            List<String> tags) {
+    private static String resolveKind(String explicitKind, String defaultKindOverride) {
         if (explicitKind != null && !explicitKind.isBlank()) {
             return TestCaseText.requiredKindCode(explicitKind, "kind");
         }
         if (defaultKindOverride != null && !defaultKindOverride.isBlank()) {
             return TestCaseText.requiredKindCode(defaultKindOverride, "default_kind");
         }
-        String joinedTags = tags == null || tags.isEmpty() ? null : String.join(",", tags);
-        return TestCaseV17Renumbering.inferKind("UNIT", testRef, path, joinedTags);
+        return "UNIT";
     }
 
     /** Sanitizes single-line QA prose (preserves ledger IDs for requirement traceability; strips control/Bidi). */

@@ -1274,7 +1274,7 @@ class TestsScanCommandTest {
                     pass
                 """);
 
-        // 1. Without --default-kind: explicit kind wins, otherwise deterministic kind inference applies
+        // 1. Without --default-kind: explicit kind wins, otherwise unified UNIT default applies (matching runtime SDKs)
         Path inferredOut = tmp.resolve("v17-inferred.ndjson");
         assertThat(run(cli, new RecordingOutput(), "tests-scan", repo.toString(),
                 "--root=" + repo, "--out=" + inferredOut).exitCode()).isZero();
@@ -1285,7 +1285,7 @@ class TestsScanCommandTest {
         CaseLine javaDoc = inferred.stream()
                 .filter(c -> "org.example.SecurityOrderTest.rejectsUnsigned()".equals(c.testRef().value()))
                 .findFirst().orElseThrow();
-        assertThat(javaDoc.caseKind()).isEqualTo("SEC");
+        assertThat(javaDoc.caseKind()).isEqualTo("UNIT");
         assertThat(javaDoc.title()).isEqualTo("Rejects unsigned order");
         assertThat(javaDoc.purpose()).isEqualTo("Verifies PRJ-S-0010 order rejection for unsigned requests.");
 

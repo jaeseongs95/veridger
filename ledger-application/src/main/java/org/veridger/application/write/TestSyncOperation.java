@@ -219,14 +219,25 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         }
         List<TestMilestones.Milestone> targets = milestones.activeMilestones(project.value(), c.milestoneId(),
                 c.milestone(), c.milestoneIds(), c.milestones());
-        String stagedMilestone = targets.size() == 1 ? targets.getFirst().id() : null;
-        if (ctx.ci() != null && stagedMilestone != null) {
-            ctx.ci().requireMilestone(stagedMilestone);
+        boolean unlinkMissing = Boolean.TRUE.equals(c.unlinkMissing());
+        if (unlinkMissing && targets.isEmpty()) {
+            throw ValidationException.invalid("unlink_missing", ValidationReason.EXISTS_ONLY_FOR, "milestone_id");
         }
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        var staged = ingests.stagedManifest(project.value(), stagedMilestone, ctx.author().value(),
-                upload.sha256().hex(), upload.size()).filter(f -> f.purgeAfter().isAfter(now));
+        if (unlinkMissing && ctx.ci() != null) {
+            throw ValidationException.invalid("unlink_missing", ValidationReason.TEST_CASE_UNMET_PROTECTED,
+                    "unlink_missing", "CI");
+        }
+        if (ctx.ci() != null) {
+            for (TestMilestones.Milestone m : targets) {
+                ctx.ci().requireMilestone(m.id());
+            }
+        }
+        String stagedMilestone = targets.size() == 1 ? targets.getFirst().id() : null;
         List<String> msIds = targets.stream().map(TestMilestones.Milestone::id).toList();
+        String encodedTargets = msIds.isEmpty() ? null : String.join(",", msIds);
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        var staged = ingests.stagedManifest(project.value(), stagedMilestone, encodedTargets, unlinkMissing,
+                ctx.author().value(), upload.sha256().hex(), upload.size()).filter(f -> f.purgeAfter().isAfter(now));
         if (staged.isPresent()) {
             return new TestSyncResult(WriteStatus.COMMITTED, project.value(), msIds, 0, 0, 0, 0, 0, 0, 0, null,
                     ctx.author().value(), ctx.login(), room.answer(staged.orElseThrow()));
@@ -235,7 +246,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         TestIngestRepository.Ingest file = new TestIngestRepository.Ingest(UUID.randomUUID().toString(), project.value(),
                 stagedMilestone, null, upload.sha256().hex(), upload.size(), TestIngestFormat.MANIFEST_NDJSON,
                 IngestLimits.PARSER_VERSION, TestIngestState.STAGED, null, null, ctx.author().value(), now,
-                now.plus(limits.abandonAfter()));
+                now.plus(limits.abandonAfter()), encodedTargets, unlinkMissing);
         ingests.insert(file);
         return new TestSyncResult(WriteStatus.COMMITTED, project.value(), msIds, 0, 0, 0, 0, 0, 0, 0, null,
                 ctx.author().value(), ctx.login(), room.answer(file));
@@ -258,10 +269,23 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         if (!file.purgeAfter().isAfter(now)) {
             throw new ConflictException(ConflictCode.ARTIFACT_EXPIRED, List.of(file.id()));
         }
-        List<TestMilestones.Milestone> targets = milestones.activeMilestones(project.value(),
-                c.milestoneId() != null ? c.milestoneId() : file.milestoneId(), c.milestone(), c.milestoneIds(),
-                c.milestones());
-        TestSyncResult synced = sync(ctx, project, row, targets, cases, renames, unlinkMissing, sourceRef, digest);
+        boolean callerSuppliedTargets = (c.milestoneId() != null && !c.milestoneId().isBlank())
+                || (c.milestone() != null && !c.milestone().isBlank())
+                || (c.milestoneIds() != null && !c.milestoneIds().isEmpty())
+                || (c.milestones() != null && !c.milestones().isEmpty());
+        List<TestMilestones.Milestone> targets;
+        if (callerSuppliedTargets) {
+            targets = milestones.activeMilestones(project.value(), c.milestoneId(), c.milestone(), c.milestoneIds(),
+                    c.milestones());
+        } else if (file.targetMilestones() != null && !file.targetMilestones().isBlank()) {
+            List<String> storedIds = java.util.Arrays.stream(file.targetMilestones().split(","))
+                    .map(String::strip).filter(s -> !s.isEmpty()).toList();
+            targets = milestones.activeMilestones(project.value(), null, null, storedIds, null);
+        } else {
+            targets = milestones.activeMilestones(project.value(), file.milestoneId(), null, null, null);
+        }
+        boolean effectiveUnlinkMissing = c.unlinkMissing() != null ? unlinkMissing : file.unlinkMissing();
+        TestSyncResult synced = sync(ctx, project, row, targets, cases, renames, effectiveUnlinkMissing, sourceRef, digest);
         if (file.state() == TestIngestState.STAGED) {
             ingests.markParsed(file.id(), IngestLimits.PARSER_VERSION, now.plus(limits.retention()));
         }

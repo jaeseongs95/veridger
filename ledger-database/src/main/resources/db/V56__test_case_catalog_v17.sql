@@ -641,6 +641,8 @@ CREATE TABLE test_ingest (
   created_by VARCHAR(200) NOT NULL,
   created_at TIMESTAMP NOT NULL,
   purge_after TIMESTAMP NOT NULL,
+  target_milestones VARCHAR(4000),
+  unlink_missing_flag SMALLINT DEFAULT 0 NOT NULL,
   CONSTRAINT pk_test_ingest PRIMARY KEY (id),
   CONSTRAINT fk_ting_project FOREIGN KEY (project_id) REFERENCES project (id),
   CONSTRAINT fk_ting_milestone FOREIGN KEY (milestone_id) REFERENCES milestone (id),
@@ -648,7 +650,8 @@ CREATE TABLE test_ingest (
   CONSTRAINT ck_ting_format CHECK (file_format IN ('JUNIT_XML', 'TEST_NDJSON', 'MANIFEST_NDJSON')),
   CONSTRAINT ck_ting_state CHECK (state IN ('STAGED', 'PARSED', 'FAILED', 'PURGED')),
   CONSTRAINT ck_ting_size CHECK (byte_size >= 0 AND (error_line IS NULL OR error_line > 0)),
-  CONSTRAINT ck_ting_ms CHECK (file_format = 'MANIFEST_NDJSON' OR milestone_id IS NOT NULL)
+  CONSTRAINT ck_ting_ms CHECK (file_format = 'MANIFEST_NDJSON' OR milestone_id IS NOT NULL),
+  CONSTRAINT ck_ting_unlink CHECK (unlink_missing_flag IN (0, 1))
 );
 
 INSERT INTO test_ingest (id, project_id, milestone_id, run_id, file_sha256, byte_size, file_format,
