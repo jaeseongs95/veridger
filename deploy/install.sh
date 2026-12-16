@@ -62,7 +62,14 @@ prompt_if_empty() {
   var_name=$1
   label=$2
   default_val=$3
-  eval "cur_val=\$$var_name"
+  case "$var_name" in
+    JDBC_URL) cur_val=$JDBC_URL ;;
+    DRIVER_JAR) cur_val=$DRIVER_JAR ;;
+    DRIVER_CLASS) cur_val=$DRIVER_CLASS ;;
+    OWNER) cur_val=$OWNER ;;
+    APP_ACCOUNT) cur_val=$APP_ACCOUNT ;;
+    *) die "unknown prompt variable: $var_name" ;;
+  esac
   [ -n "$cur_val" ] && return 0
   if [ -n "$STDIN" ] || [ ! -t 0 ]; then
     return 0
@@ -74,7 +81,13 @@ prompt_if_empty() {
   fi
   IFS= read -r answer
   [ -n "$answer" ] || answer=$default_val
-  eval "$var_name=\$answer"
+  case "$var_name" in
+    JDBC_URL) JDBC_URL=$answer ;;
+    DRIVER_JAR) DRIVER_JAR=$answer ;;
+    DRIVER_CLASS) DRIVER_CLASS=$answer ;;
+    OWNER) OWNER=$answer ;;
+    APP_ACCOUNT) APP_ACCOUNT=$answer ;;
+  esac
 }
 
 verify_sha256_entry() {

@@ -1041,21 +1041,25 @@ class ReleaseSignatureScriptsTest {
         assertThat(folder.resolve("ssh-keygen.err")).doesNotExist();
 
         // Local verification mode also succeeds without touching TEMP/TMP
-        ProcessBuilder localBuilder = new ProcessBuilder("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
-                "$s = [System.IO.File]::ReadAllText($env:VI_SELF, [System.Text.Encoding]::UTF8); $m = '#' + '__VERIDGER_INSTALL_PS__'; "
-                        + "& ([scriptblock]::Create($s.Substring($s.IndexOf($m) + $m.Length)))").redirectErrorStream(true);
-        ChildEnvironment.put(localBuilder.environment(), "VI_SELF", script.toString());
-        ChildEnvironment.put(localBuilder.environment(), "VI_MODE", "local");
-        ChildEnvironment.put(localBuilder.environment(), "VI_DIR", release.toString());
-        ChildEnvironment.put(localBuilder.environment(), "TEMP", tempAsFile.toString());
-        ChildEnvironment.put(localBuilder.environment(), "TMP", tempAsFile.toString());
-        ChildEnvironment.remove(localBuilder.environment(), "PSModulePath");
-        Process localProc = localBuilder.start();
-        String localOut = localProc.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n"));
-        assertThat(localProc.waitFor(120, TimeUnit.SECONDS)).as(localOut).isTrue();
-        assertThat(localProc.exitValue()).as(localOut).isEqualTo(10);
-        assertThat(localOut).contains("Signature and SHA-256 verification passed.");
-        assertThat(Files.readString(tempAsFile)).isEqualTo("not-a-directory");
+        Path localPs1 = extractInstallPs(script, "");
+        try {
+            ProcessBuilder localBuilder = new ProcessBuilder("powershell.exe", "-NoProfile", "-ExecutionPolicy",
+                    "Bypass", "-File", localPs1.toString()).redirectErrorStream(true);
+            ChildEnvironment.put(localBuilder.environment(), "VI_SELF", script.toString());
+            ChildEnvironment.put(localBuilder.environment(), "VI_MODE", "local");
+            ChildEnvironment.put(localBuilder.environment(), "VI_DIR", release.toString());
+            ChildEnvironment.put(localBuilder.environment(), "TEMP", tempAsFile.toString());
+            ChildEnvironment.put(localBuilder.environment(), "TMP", tempAsFile.toString());
+            ChildEnvironment.remove(localBuilder.environment(), "PSModulePath");
+            Process localProc = localBuilder.start();
+            String localOut = localProc.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n"));
+            assertThat(localProc.waitFor(120, TimeUnit.SECONDS)).as(localOut).isTrue();
+            assertThat(localProc.exitValue()).as(localOut).isEqualTo(10);
+            assertThat(localOut).contains("Signature and SHA-256 verification passed.");
+            assertThat(Files.readString(tempAsFile)).isEqualTo("not-a-directory");
+        } finally {
+            Files.deleteIfExists(localPs1);
+        }
 
         // Download mode also creates its download directory under ProgramData and never touches TEMP/TMP
         String override = "function Invoke-HttpsDownload($url, $dest) {\r\n"
@@ -1346,26 +1350,40 @@ class ReleaseSignatureScriptsTest {
         return text.substring(valueStart, end).strip();
     }
 
+    private static Path extractInstallPs(Path script, String preamble) throws IOException {
+        String content = Files.readString(script, StandardCharsets.UTF_8);
+        String marker = "#__VERIDGER_INSTALL_PS__";
+        int idx = content.indexOf(marker);
+        assertThat(idx).as("PowerShell marker in %s", script).isGreaterThanOrEqualTo(0);
+        Path ps1 = script.resolveSibling(script.getFileName() + "." + java.util.UUID.randomUUID() + ".ps1");
+        Files.writeString(ps1, preamble + content.substring(idx + marker.length()), StandardCharsets.UTF_8);
+        return ps1;
+    }
+
     /** The PowerShell part of a copy of install.cmd in its mode {@code stage}; the folder gets the account of the test as owner. */
     private static String installCmdStage(Path script, Path release, Path folder, Path scriptUpdater, Map<String, String> inputs)
             throws Exception {
-        ProcessBuilder builder = new ProcessBuilder("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
-                "$env:VI_STAGE_OWNER = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
-                        + "$s = [System.IO.File]::ReadAllText($env:VI_SELF, [System.Text.Encoding]::UTF8); $m = '#' + '__VERIDGER_INSTALL_PS__'; "
-                        + "& ([scriptblock]::Create($s.Substring($s.IndexOf($m) + $m.Length)))").redirectErrorStream(true);
-        ChildEnvironment.put(builder.environment(), "VI_SELF", script.toString());
-        ChildEnvironment.put(builder.environment(), "VI_MODE", "stage");
-        ChildEnvironment.put(builder.environment(), "VI_DIR", release.toString());
-        ChildEnvironment.put(builder.environment(), "VI_STAGE", folder.toString());
-        ChildEnvironment.putAll(builder.environment(), inputs);
-        if (scriptUpdater != null) {
-            ChildEnvironment.put(builder.environment(), "VI_UPDATER", scriptUpdater.toString());
+        Path ps1 = extractInstallPs(script,
+                "$env:VI_STAGE_OWNER = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value\r\n");
+        try {
+            ProcessBuilder builder = new ProcessBuilder("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                    "-File", ps1.toString()).redirectErrorStream(true);
+            ChildEnvironment.put(builder.environment(), "VI_SELF", script.toString());
+            ChildEnvironment.put(builder.environment(), "VI_MODE", "stage");
+            ChildEnvironment.put(builder.environment(), "VI_DIR", release.toString());
+            ChildEnvironment.put(builder.environment(), "VI_STAGE", folder.toString());
+            ChildEnvironment.putAll(builder.environment(), inputs);
+            if (scriptUpdater != null) {
+                ChildEnvironment.put(builder.environment(), "VI_UPDATER", scriptUpdater.toString());
+            }
+            ChildEnvironment.remove(builder.environment(), "PSModulePath");
+            Process process = builder.start();
+            String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n")).strip();
+            assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(out).isTrue();
+            return process.exitValue() + " " + out;
+        } finally {
+            Files.deleteIfExists(ps1);
         }
-        ChildEnvironment.remove(builder.environment(), "PSModulePath");
-        Process process = builder.start();
-        String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n")).strip();
-        assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(out).isTrue();
-        return process.exitValue() + " " + out;
     }
 
     /** Runs {@code install.cmd --download} with the fake release; stdin is empty, so that the prompts that follow do not wait. */
