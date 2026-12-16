@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.veridger.application.admin.ProjectService.ActiveCommand;
+import org.veridger.application.admin.ProjectService.DefaultCommand;
 import org.veridger.application.admin.ProjectService.EditCommand;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.admin.ProjectService.RenameCommand;
@@ -165,6 +166,12 @@ public class ProjectScreens {
     public void setActive(ActiveCommand command, OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> PageModel.of(model(null, null)));
         projects.setActive(command, actor);
+    }
+
+    /** Marks or unmarks the owner-selected default project of the console. */
+    public void setDefault(DefaultCommand command, OwnerIdentity actor, FailurePage<PageModel> failure) {
+        failure.show(() -> PageModel.of(model(null, null)));
+        projects.setDefault(command, actor);
     }
 
     /** Turns the verification rule of a project on or off as the owner; {@code failure} gets the list. */

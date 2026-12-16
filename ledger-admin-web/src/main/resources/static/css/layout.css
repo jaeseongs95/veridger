@@ -213,8 +213,17 @@
     border-bottom: 1px solid var(--border-subtle);
     display: flex;
     align-items: center;
+  }
+
+  .topbar-inner {
+    display: flex;
+    align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
+    width: 100%;
+    max-width: var(--content-max);
+    margin: 0 auto;
+    min-width: 0;
   }
 
   .topbar-left, .topbar-right {
@@ -591,6 +600,9 @@
   @media (min-width: 37.5rem) {
     .topbar {
       padding: 0 var(--space-5);
+    }
+
+    .topbar-inner {
       gap: var(--space-3);
     }
 
@@ -658,7 +670,7 @@
     }
   }
 
-  /* Large (>= 75rem / 1200px): fixed left sidebar */
+  /* Large (>= 75rem / 1200px): fixed left sidebar with compact spacing so all 18 menus fit above 720p */
   @media (min-width: 75rem) {
     body:has(.sidebar) {
       padding-left: var(--sidebar-width);
@@ -675,8 +687,8 @@
     }
 
     .sidebar-brand {
-      min-height: 82px;
-      padding: var(--space-3) var(--space-5);
+      min-height: 48px;
+      padding: 6px var(--space-4);
     }
 
     .sidebar-close,
@@ -686,7 +698,7 @@
     }
 
     .topbar {
-      padding: 0 var(--space-8);
+      padding: 0 var(--space-6);
     }
 
     .global-alerts {
@@ -694,7 +706,11 @@
     }
 
     main {
-      padding: var(--space-6) var(--space-6) var(--space-10);
+      padding: var(--space-5) var(--space-6) var(--space-8);
+    }
+
+    .page-header {
+      margin-bottom: var(--space-4);
     }
 
     .site-footer {
@@ -703,6 +719,58 @@
 
     .detail-layout {
       grid-template-columns: minmax(0, 1fr) 320px;
+    }
+
+    .sidebar .brand-link {
+      min-height: 36px;
+      gap: var(--space-2);
+    }
+
+    .sidebar .brand-mark {
+      width: 28px;
+      height: 28px;
+    }
+
+    .sidebar .brand-mark .icon {
+      width: 16px;
+      height: 16px;
+    }
+
+    .sidebar .brand-text {
+      gap: 1px;
+    }
+
+    .sidebar .brand-text strong {
+      font-size: var(--text-base);
+    }
+
+    .sidebar-nav {
+      padding: 6px var(--space-3);
+      gap: 6px;
+    }
+
+    .nav-group-label {
+      margin-bottom: 2px;
+      line-height: 1.15;
+    }
+
+    .nav-list {
+      gap: 1px;
+    }
+
+    .nav-list a {
+      min-height: 28px;
+      padding: 2px var(--space-3);
+      font-size: var(--text-sm);
+      line-height: 1.25;
+      gap: var(--space-2);
+    }
+  }
+
+  @media (pointer: coarse) {
+    .nav-list a {
+      min-height: var(--touch-min);
+      padding: var(--space-2) var(--space-3);
     }
   }
 

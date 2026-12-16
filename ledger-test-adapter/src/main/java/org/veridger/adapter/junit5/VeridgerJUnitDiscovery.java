@@ -19,6 +19,7 @@ import org.junit.platform.engine.discovery.DiscoverySelectors;
 import org.junit.platform.engine.support.descriptor.MethodSource;
 import org.junit.platform.launcher.Launcher;
 import org.junit.platform.launcher.LauncherDiscoveryRequest;
+import org.junit.platform.launcher.TagFilter;
 import org.junit.platform.launcher.TestIdentifier;
 import org.junit.platform.launcher.TestPlan;
 import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
@@ -39,7 +40,8 @@ public final class VeridgerJUnitDiscovery {
     /**
      * CLI entry point:
      * {@code --out=<file> [--root=<dir>] [--framework=<name>] [--tool=<name>] [--tool-version=<ver>]
-     * [--source-roots=<dir1,dir2>] [--select-package=<pkg>...] [--select-class=<fqcn>...] [--classpath-root=<path>...]}.
+     * [--source-roots=<dir1,dir2>] [--select-package=<pkg>...] [--select-class=<fqcn>...] [--classpath-root=<path>...]
+     * [--include-tag=<tag>...] [--exclude-tag=<tag>...]}.
      */
     public static void main(String[] args) throws IOException {
         run(args);
@@ -56,6 +58,8 @@ public final class VeridgerJUnitDiscovery {
         List<String> packages = new ArrayList<>();
         List<String> classes = new ArrayList<>();
         List<Path> classpathRoots = new ArrayList<>();
+        List<String> includeTags = new ArrayList<>();
+        List<String> excludeTags = new ArrayList<>();
 
         for (String arg : args) {
             if (arg.startsWith("--out=")) {
@@ -76,6 +80,18 @@ public final class VeridgerJUnitDiscovery {
                 classes.add(arg.substring("--select-class=".length()));
             } else if (arg.startsWith("--classpath-root=")) {
                 classpathRoots.add(Path.of(arg.substring("--classpath-root=".length())).toAbsolutePath().normalize());
+            } else if (arg.startsWith("--include-tag=")) {
+                String tag = arg.substring("--include-tag=".length()).strip();
+                if (tag.isEmpty()) {
+                    throw new IllegalArgumentException("--include-tag must not be blank");
+                }
+                includeTags.add(tag);
+            } else if (arg.startsWith("--exclude-tag=")) {
+                String tag = arg.substring("--exclude-tag=".length()).strip();
+                if (tag.isEmpty()) {
+                    throw new IllegalArgumentException("--exclude-tag must not be blank");
+                }
+                excludeTags.add(tag);
             } else {
                 throw new IllegalArgumentException("unknown option: " + arg);
             }
@@ -85,9 +101,15 @@ public final class VeridgerJUnitDiscovery {
         }
 
         List<DiscoverySelector> selectors = buildSelectors(packages, classes, classpathRoots);
-        LauncherDiscoveryRequest request = LauncherDiscoveryRequestBuilder.request()
-                .selectors(selectors)
-                .build();
+        LauncherDiscoveryRequestBuilder requestBuilder = LauncherDiscoveryRequestBuilder.request()
+                .selectors(selectors);
+        if (!includeTags.isEmpty()) {
+            requestBuilder.filters(TagFilter.includeTags(includeTags));
+        }
+        if (!excludeTags.isEmpty()) {
+            requestBuilder.filters(TagFilter.excludeTags(excludeTags));
+        }
+        LauncherDiscoveryRequest request = requestBuilder.build();
         List<ManifestFormat.CaseEntry> cases = discover(request, projectRoot, framework, sourceRoots);
         writeManifest(out, tool, toolVersion, cases);
         return cases.size();

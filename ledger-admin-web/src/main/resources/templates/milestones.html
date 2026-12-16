@@ -16,6 +16,7 @@
     <a class="button secondary btn-sm" th:href="@{/projects}" th:text="#{nav.projects}">Projects</a>
   </div>
   <th:block th:if="${choice.selected() != null}">
+    <nav th:replace="~{fragments :: projectQuickNav(${choice.selected()}, 'milestones')}"></nav>
     <form method="get" th:action="@{/milestones}" class="filters list-filters version-project-filter">
       <input type="hidden" name="status" th:value="${statusTab}">
       <div class="filter-grid">
@@ -26,7 +27,7 @@
                     th:text="${choice.selectedInactive()} ? |${choice.selectedLabel()} (#{projects.inactive})| : ${choice.selectedLabel()}"
                     selected>Project</option>
             <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
-                    th:text="${p.displayName()}"
+                    th:text="${p.defaultProject()} ? |${p.displayName()} (#{overview.defaultTag})| : ${p.displayName()}"
                     th:selected="${p.id() == choice.selected()}">Project</option>
           </select>
         </div>

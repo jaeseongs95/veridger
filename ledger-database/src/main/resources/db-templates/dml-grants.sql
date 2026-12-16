@@ -1,7 +1,7 @@
 -- Least-privilege grants for the application account, the one account of the MCP server, the admin web and the owner commands
 -- of ledger-cli (operator step: `ledger-cli migrate --app-account=<account>` applies it through the DDL account, after the
 -- schema and again after every upgrade). ${dml_account} is replaced by the account name. ANSI GRANT only. The account gets no DDL right, no UPDATE or
--- DELETE on history, attachment, attachment_file, attachment_storage, the verification tables, the written-once test tables (plan revisions, members, differences, shards, results) and schema_history, no DELETE except on link tables, project_attr (the values of an attribute are replaced), the selectors and scope members of test cases, the stored chunks of a test upload, upload_staging, and retention-pruned session and OAuth tables, and only SELECT on
+-- DELETE on history, attachment, attachment_file, attachment_storage, the verification tables, the written-once test tables (plan revisions, members, differences, shards, results) and schema_history, no DELETE except on link tables, project_attr (the values of an attribute are replaced), the selectors and scope members of test cases, the stored chunks of a test upload, upload_staging, retention-pruned session and OAuth tables, and owner-managed grant preset tables, and only SELECT on
 -- criterion_version_link (the archive of 12.x criterion links to other versions, written by the owner account).
 
 GRANT SELECT, INSERT, UPDATE ON project TO ${dml_account};
@@ -31,6 +31,8 @@ GRANT SELECT, INSERT ON verification_evidence TO ${dml_account};
 GRANT SELECT, INSERT ON verification_retraction TO ${dml_account};
 GRANT SELECT, INSERT ON verification_waiver TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON session_grant TO ${dml_account};
+GRANT SELECT, INSERT, UPDATE, DELETE ON grant_preset TO ${dml_account};
+GRANT SELECT, INSERT, DELETE ON grant_preset_scope TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON ledger_session TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON session_key TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON session_token TO ${dml_account};
@@ -103,4 +105,5 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON work_rule_draft TO ${dml_account};
 GRANT SELECT, INSERT ON work_rule_ack TO ${dml_account};
 GRANT SELECT, INSERT ON work_rule_waiver TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON issue_rule_link TO ${dml_account};
+GRANT SELECT, UPDATE ON default_project TO ${dml_account};
 GRANT SELECT ON schema_history TO ${dml_account};

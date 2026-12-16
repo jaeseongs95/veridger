@@ -21,28 +21,28 @@
       <caption class="sr-only" th:text="#{attrs.title}">Project attributes</caption>
       <thead role="rowgroup">
         <tr role="row">
-          <th scope="col" role="columnheader" class="col-p1" th:text="#{attrs.name}">Name</th>
           <th scope="col" role="columnheader" class="col-p1" th:text="#{attrs.label}">Label</th>
           <th scope="col" role="columnheader" class="col-p2" th:text="#{attrs.type}">Format</th>
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{common.state}">State</th>
           <th scope="col" role="columnheader" class="col-p2" th:text="#{attrs.rules}">Rules</th>
           <th scope="col" role="columnheader" class="col-p3" th:text="#{attrs.default}">Default</th>
           <th scope="col" role="columnheader" class="col-p3" th:text="#{attrs.showWhen}">Shown when</th>
           <th scope="col" role="columnheader" class="col-p3" th:text="#{attrs.sort}">Order</th>
-          <th scope="col" role="columnheader" class="col-p1" th:text="#{common.state}">State</th>
+          <th scope="col" role="columnheader" class="col-p1" th:text="#{attrs.name}">Name</th>
           <th scope="col" role="columnheader" class="col-p1" th:text="#{common.actions}">Actions</th>
         </tr>
       </thead>
       <tbody role="rowgroup">
         <tr th:each="d : ${definitions}" data-attr-def-row role="row">
-          <td class="cell-id col-p1" role="cell">
-            <span class="cell-label" th:text="#{attrs.name}">Name</span>
+          <td class="col-p1" role="cell">
+            <span class="cell-label" th:text="#{attrs.label}">Label</span>
             <span>
-              <span th:text="${d.name()}">kind</span>
+              <span th:text="${#locale.language == 'ko'} ? ${d.nameKo()} : ${d.nameEn()}">Kind</span>
               <span th:if="${d.system()}" class="badge" th:text="#{attrs.system}">system</span>
             </span>
           </td>
-          <td class="col-p1" role="cell"><span class="cell-label" th:text="#{attrs.label}">Label</span><span th:text="${#locale.language == 'ko'} ? ${d.nameKo()} : ${d.nameEn()}">Kind</span></td>
-          <td class="cell-nowrap col-p2" role="cell"><span class="cell-label" th:text="#{attrs.type}">Format</span><span th:text="${d.codeGroup() != null} ? ${d.type().name() + ' · ' + @labels.codeGroup(d.codeGroup().token())} : ${d.type().name()}">CODE</span></td>
+          <td class="cell-nowrap col-p2" role="cell" th:attr="title=${d.type().name()}"><span class="cell-label" th:text="#{attrs.type}">Format</span><span th:text="${d.codeGroup() != null} ? ${@labels.attrFormat(d.type()) + ' · ' + @labels.codeGroup(d.codeGroup().token())} : ${@labels.attrFormat(d.type())}">Code</span></td>
+          <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span th:class="'badge badge-' + ${d.state()}" th:text="${@labels.codeState(d.state().token())}">Active</span></td>
           <td class="col-p2" role="cell">
             <span class="cell-label" th:text="#{attrs.rules}">Rules</span>
             <div class="pill-list">
@@ -51,10 +51,10 @@
               <span th:if="${d.required()}" class="stat-pill" th:text="#{attrs.required}">required</span>
             </div>
           </td>
-          <td class="col-p3" role="cell"><span class="cell-label" th:text="#{attrs.default}">Default</span><span th:text="${d.defaultValue() != null} ? ${d.defaultValue()} : #{common.noneValue}">N</span></td>
-          <td class="col-p3" role="cell"><span class="cell-label" th:text="#{attrs.showWhen}">Shown when</span><span th:text="${d.showWhen() != null} ? ${d.showWhen() + ' = Y'} : #{common.noneValue}">—</span></td>
+          <td class="col-p3" role="cell"><span class="cell-label" th:text="#{attrs.default}">Default</span><span th:text="${d.defaultValue() != null} ? (${d.type().name() == 'FLAG'} ? ${@labels.flag(d.defaultValue())} : (${d.codeGroup() != null} ? ${@labels.codeName(d.codeGroup().token(), d.defaultValue())} : ${d.defaultValue()})) : #{common.noneValue}">No</span></td>
+          <td class="col-p3" role="cell" th:attr="title=${d.showWhen()}"><span class="cell-label" th:text="#{attrs.showWhen}">Shown when</span><span th:text="${d.showWhen() != null} ? ${@labels.attrDefLabel(definitions, d.showWhen()) + ' = ' + @labels.flag('Y')} : #{common.noneValue}">—</span></td>
           <td class="num col-p3" role="cell"><span class="cell-label" th:text="#{attrs.sort}">Order</span><span th:text="${d.sortOrder()}">10</span></td>
-          <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span th:class="'badge badge-' + ${d.state()}" th:text="${@labels.codeState(d.state().token())}">Active</span></td>
+          <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{attrs.name}">Name</span><span th:text="${d.name()}">kind</span></td>
           <td class="cell-actions col-p1" role="cell">
             <span class="cell-label" th:text="#{common.actions}">Actions</span>
             <button type="button" class="secondary btn-sm"
@@ -193,8 +193,8 @@
             <select id="attr-def-showWhen" name="showWhen"
                    th:aria-invalid="${attrErrors != null and attrErrors.containsKey('showWhen')} ? 'true'">
               <option value="" th:text="#{attrs.showWhen.always}">always</option>
-              <option th:each="f : ${flags}" th:value="${f.name()}" th:text="${f.name() + ' = Y'}"
-                      th:selected="${attrForm != null and attrForm.showWhen() == f.name()}">test_cases = Y</option>
+              <option th:each="f : ${flags}" th:value="${f.name()}" th:text="${@labels.attrDefLabel(flags, f.name()) + ' = ' + @labels.flag('Y')}"
+                      th:selected="${attrForm != null and attrForm.showWhen() == f.name()}">Test cases = Yes</option>
             </select>
             <p th:if="${attrErrors != null and attrErrors.containsKey('showWhen')}" id="attr-def-showWhen-error" class="field-error"
                th:text="${attrErrors.get('showWhen')}">Not valid.</p>

@@ -121,25 +121,21 @@
             <caption class="sr-only" th:text="#{tests.runs.results}">Results</caption>
             <thead role="rowgroup">
               <tr role="row">
-                <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
                 <th scope="col" role="columnheader" class="col-p1" th:text="#{tests.cases.key}">Case key</th>
                 <th scope="col" role="columnheader" class="col-p1" th:text="#{tests.runs.outcome}">Outcome</th>
                 <th scope="col" role="columnheader" class="num col-p2" th:text="#{tests.runs.attempts}">Attempts</th>
                 <th scope="col" role="columnheader" class="num col-p3" th:text="#{tests.runs.duration}">Duration</th>
+                <th scope="col" role="columnheader" class="col-p2" th:text="#{col.id}">ID</th>
               </tr>
             </thead>
             <tbody role="rowgroup">
               <tr th:each="res : ${resultsPage.items()}" role="row">
-                <td class="cell-id col-p1" role="cell">
-                  <span class="cell-label" th:text="#{col.id}">ID</span>
-                  <a class="code" th:href="@{/tests/{id}(id=${res.caseId()})}" th:text="${res.caseId()}">PRJ-TC-000001</a>
-                </td>
-                <td class="col-p1" role="cell">
+                <td class="cell-title col-p1" role="cell">
                   <span class="cell-label" th:text="#{tests.cases.key}">Case key</span>
-                  <span>
-                    <code th:text="${res.key()}">key</code>
+                  <div>
+                    <a th:href="@{/tests/{id}(id=${res.caseId()})}"><code th:text="${res.key()}">key</code></a>
                     <div th:if="${res.message() != null}" class="hint prewrap" th:text="${res.message()}">failure message</div>
-                  </span>
+                  </div>
                 </td>
                 <td class="cell-nowrap col-p1" role="cell">
                   <span class="cell-label" th:text="#{tests.runs.outcome}">Outcome</span>
@@ -155,6 +151,10 @@
                 <td class="num col-p3" role="cell">
                   <span class="cell-label" th:text="#{tests.runs.duration}">Duration</span>
                   <span th:text="${res.durationMs() != null} ? #{tests.runs.durationMs(${res.durationMs()})} : #{common.noneValue}">12 ms</span>
+                </td>
+                <td class="cell-id col-p2" role="cell">
+                  <span class="cell-label" th:text="#{col.id}">ID</span>
+                  <a class="code" th:href="@{/tests/{id}(id=${res.caseId()})}" th:text="${res.caseId()}">PRJ-TC-000001</a>
                 </td>
               </tr>
             </tbody>

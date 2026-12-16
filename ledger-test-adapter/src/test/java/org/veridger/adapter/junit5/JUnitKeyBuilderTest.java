@@ -41,6 +41,12 @@ class JUnitKeyBuilderTest {
         void normalMethod() {
             // fixture signature only
         }
+
+        void arrayAndNestedParams(String[] labels, int[][] matrix, byte[] raw, java.util.Map.Entry<String, Integer> entry,
+                java.util.Map.Entry<String, Integer>[] entries, boolean[] flags, char[] chars, double[] dbls,
+                float[] flts, long[] longs, short[] shorts) {
+            // fixture signature only
+        }
     }
 
     @Disabled("class disabled")
@@ -167,5 +173,16 @@ class JUnitKeyBuilderTest {
         assertThat(JUnitKeyBuilder.parseSourceRoots(" , ")).contains("src/test/java");
         assertThat(JUnitKeyBuilder.simpleParameterList("java.lang.String, int, com.example.Foo[]"))
                 .isEqualTo("String, int, Foo[]");
+
+        // JVM Class.getName() descriptors from real MethodSource.from(Class, Method) match Java source simple names
+        var arrayMethod = FixtureClass.class.getDeclaredMethod("arrayAndNestedParams",
+                String[].class, int[][].class, byte[].class, java.util.Map.Entry.class, java.util.Map.Entry[].class,
+                boolean[].class, char[].class, double[].class, float[].class, long[].class, short[].class);
+        TestIdentifier arrayIdent = TestIdentifier.from(new StubDescriptor(
+                UniqueId.forEngine("junit-jupiter").append("method", "arrayAndNestedParams"),
+                "arrayAndNestedParams", MethodSource.from(FixtureClass.class, arrayMethod),
+                TestDescriptor.Type.TEST, Set.of()));
+        assertThat(builder.keyOf(arrayIdent)).isEqualTo(FixtureClass.class.getName()
+                + ".arrayAndNestedParams(String[], int[][], byte[], Entry, Entry[], boolean[], char[], double[], float[], long[], short[])");
     }
 }

@@ -21,7 +21,7 @@ from typing import Any, Iterable, Sequence
 
 FORMAT_VERSION = 1
 DEFAULT_TOOL_NAME = "veridger-pytest-plugin"
-DEFAULT_TOOL_VERSION = "16.0.0"
+DEFAULT_TOOL_VERSION = "16.1.0"
 DEFAULT_FRAMEWORK = "pytest"
 
 MAX_KEY_BYTES = 512
@@ -395,7 +395,7 @@ def _is_drive_relative_path(raw: str) -> bool:
 
 def _is_reserved_windows_name(segment: str) -> bool:
     trimmed = segment.rstrip(". ")
-    base = trimmed.split(".", 1)[0]
+    base = trimmed.split(".", 1)[0].rstrip(". ")
     return base.upper() in _RESERVED_WINDOWS_NAMES
 
 
@@ -531,12 +531,74 @@ def _is_item_disabled_in_source(item: Any) -> bool:
     return False
 
 
+def _get_sdk_meta(target: Any) -> dict[str, Any] | None:
+    meta = getattr(target, "__veridger_case__", None)
+    return meta if isinstance(meta, dict) else None
+
+
+def _item_param_suffix(nodeid: str) -> str:
+    leaf = nodeid.split("::")[-1]
+    bracket = leaf.find("[")
+    if bracket >= 0 and leaf.endswith("]"):
+        return leaf[bracket:]
+    return ""
+
+
+def _resolve_item_key(item: Any) -> str:
+    obj = getattr(item, "obj", None)
+    meta = _get_sdk_meta(obj)
+    if meta and isinstance(meta.get("key"), str) and meta["key"].strip():
+        base = normalize_key(meta["key"])
+        suffix = _item_param_suffix(item.nodeid)
+        return normalize_key(base + suffix) if suffix else base
+    return nodeid_to_key(item.nodeid)
+
+
+def _resolve_item_name(item: Any, fallback_key: str) -> str:
+    obj = getattr(item, "obj", None)
+    meta = _get_sdk_meta(obj)
+    if meta and isinstance(meta.get("name"), str) and meta["name"].strip():
+        return meta["name"].strip()
+    return getattr(item, "name", fallback_key)
+
+
+def _iter_sdk_targets(item: Any) -> list[Any]:
+    targets: list[Any] = []
+    seen: set[int] = set()
+
+    def _add(obj: Any) -> None:
+        if obj is None:
+            return
+        obj_id = id(obj)
+        if obj_id not in seen:
+            seen.add(obj_id)
+            targets.append(obj)
+
+    chain: list[Any] = []
+    node = getattr(item, "parent", None)
+    while node is not None:
+        chain.append(node)
+        node = getattr(node, "parent", None)
+    for ancestor in reversed(chain):
+        _add(getattr(ancestor, "cls", None))
+        _add(getattr(ancestor, "obj", None))
+    _add(getattr(item, "cls", None))
+    _add(getattr(item, "obj", None))
+    return targets
+
+
 def _collect_item_tags(item: Any) -> list[str]:
     names: list[str] = []
     for marker in item.iter_markers():
         name = getattr(marker, "name", None)
         if isinstance(name, str) and name not in _BUILTIN_MARKERS:
             names.append(name)
+    for target in _iter_sdk_targets(item):
+        meta = _get_sdk_meta(target)
+        if meta and meta.get("tags"):
+            for tag in meta["tags"]:
+                if isinstance(tag, str) and tag.strip():
+                    names.append(tag)
     return normalize_tags(names)
 
 
@@ -570,6 +632,7 @@ class VeridgerPytestPlugin:
         self._cases: dict[str, CaseEntry] = {}
         self._folds: dict[str, ResultFold] = {}
         self._in_progress: dict[str, _AttemptState] = {}
+        self._nodeid_keys: dict[str, str] = {}
 
     @property
     def enabled(self) -> bool:
@@ -582,7 +645,8 @@ class VeridgerPytestPlugin:
             self._register_item(item)
 
     def _register_item(self, item: Any) -> str:
-        key = nodeid_to_key(item.nodeid)
+        key = _resolve_item_key(item)
+        self._nodeid_keys[item.nodeid] = key
         disabled = _is_item_disabled_in_source(item)
         existing = self._cases.get(key)
         if existing is None:
@@ -595,7 +659,7 @@ class VeridgerPytestPlugin:
             self._cases[key] = CaseEntry(
                 key=key,
                 framework=self.framework,
-                name=getattr(item, "name", key),
+                name=_resolve_item_name(item, key),
                 path=sanitize_path(item_path, self.project_root),
                 tags=_collect_item_tags(item),
                 disabled=disabled,
@@ -607,7 +671,7 @@ class VeridgerPytestPlugin:
     def pytest_runtest_logreport(self, report: Any) -> None:
         if not self.enabled:
             return
-        key = nodeid_to_key(report.nodeid)
+        key = self._nodeid_keys.get(report.nodeid) or nodeid_to_key(report.nodeid)
         if key not in self._cases:
             if len(self._cases) >= MAX_CASES:
                 raise RuntimeError(f"test case count exceeds limit {MAX_CASES}")

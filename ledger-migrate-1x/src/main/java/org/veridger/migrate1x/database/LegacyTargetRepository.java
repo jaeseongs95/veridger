@@ -130,6 +130,8 @@ public class LegacyTargetRepository {
         names.add("ledger_session");
         names.add("session_key");
         names.add("session_token");
+        names.add("grant_preset");
+        names.add("grant_preset_scope");
         names.add("host_key");
         names.add("oauth_client");
         names.add("oauth_auth_code");

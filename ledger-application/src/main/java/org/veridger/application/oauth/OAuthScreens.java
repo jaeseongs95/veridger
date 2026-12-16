@@ -23,6 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.FailurePage;
+import org.veridger.application.admin.GrantPresetService;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.PageSessions;
 import org.veridger.application.admin.StepUpState;
@@ -183,11 +184,21 @@ public class OAuthScreens {
     private final CiTokenService ciTokenService;
     private final OidcTrustService oidcTrustService;
     private final LedgerJson json;
+    private final GrantPresetService grantPresetService;
 
     public OAuthScreens(OAuthConsentService consentService, OAuthAdminService adminService,
             OAuthTokenPolicyService tokenPolicyService, ChoiceLists choices, PageSessions pageSessions, Clock clock) {
         this(consentService, adminService, tokenPolicyService, choices, pageSessions, clock, null, null, null, null,
-                null, null, null);
+                null, null, null, null);
+    }
+
+    public OAuthScreens(OAuthConsentService consentService, OAuthAdminService adminService,
+            OAuthTokenPolicyService tokenPolicyService, ChoiceLists choices, PageSessions pageSessions, Clock clock,
+            OAuthSettingService settingService, OAuthKeyAdminService keyAdminService,
+            OAuthKeyBootstrapService keyBootstrapService, OAuthKeyStore keyStore, CiTokenService ciTokenService,
+            OidcTrustService oidcTrustService, LedgerJson json) {
+        this(consentService, adminService, tokenPolicyService, choices, pageSessions, clock, settingService,
+                keyAdminService, keyBootstrapService, keyStore, ciTokenService, oidcTrustService, json, null);
     }
 
     @Autowired
@@ -195,7 +206,7 @@ public class OAuthScreens {
             OAuthTokenPolicyService tokenPolicyService, ChoiceLists choices, PageSessions pageSessions, Clock clock,
             OAuthSettingService settingService, OAuthKeyAdminService keyAdminService,
             OAuthKeyBootstrapService keyBootstrapService, OAuthKeyStore keyStore, CiTokenService ciTokenService,
-            OidcTrustService oidcTrustService, LedgerJson json) {
+            OidcTrustService oidcTrustService, LedgerJson json, GrantPresetService grantPresetService) {
         this.consentService = consentService;
         this.adminService = adminService;
         this.tokenPolicyService = tokenPolicyService;
@@ -209,6 +220,7 @@ public class OAuthScreens {
         this.ciTokenService = ciTokenService;
         this.oidcTrustService = oidcTrustService;
         this.json = json;
+        this.grantPresetService = grantPresetService;
     }
 
     /**
@@ -230,27 +242,18 @@ public class OAuthScreens {
      */
     public PageModel consentPage(AuthorizeQuery query, OwnerIdentity actor) {
         PendingConsentView pending = consentService.createPendingConsent(query, actor);
-        ConsentFormState form = new ConsentFormState(
-                query.clientId(),
-                query.redirectUri(),
-                query.responseType(),
-                query.state(),
-                query.codeChallenge(),
-                query.codeChallengeMethod(),
-                query.resource(),
-                query.scope(),
-                consentService.suggestDefaultAuthor().value(),
-                Set.of(),
-                "",
-                pending.consentId());
-        return PageModel.of(consentModel(pending.request(), form));
+        return PageModel.of(consentModel(pending.request(), initialConsentForm(query, pending.consentId())));
     }
 
     /** Read-only consent page rendering without pending consent creation (unit-test compatibility). */
     @Transactional(readOnly = true)
     public PageModel consentPage(AuthorizeQuery query) {
         ValidatedAuthorizeRequest checked = consentService.validateAuthorizeRequest(query);
-        ConsentFormState form = new ConsentFormState(
+        return PageModel.of(consentModel(checked, initialConsentForm(query, "")));
+    }
+
+    private ConsentFormState initialConsentForm(AuthorizeQuery query, String consentId) {
+        return new ConsentFormState(
                 query.clientId(),
                 query.redirectUri(),
                 query.responseType(),
@@ -262,8 +265,7 @@ public class OAuthScreens {
                 consentService.suggestDefaultAuthor().value(),
                 Set.of(),
                 "",
-                "");
-        return PageModel.of(consentModel(checked, form));
+                consentId);
     }
 
     /**
@@ -564,6 +566,7 @@ public class OAuthScreens {
         putRequestFacts(model, checked);
         model.put("projects", activeProjects);
         model.put("scopes", Scope.assignable());
+        model.put("presets", grantPresetService == null ? List.of() : grantPresetService.list());
         model.put("consentForm", form);
         return model;
     }
@@ -677,7 +680,8 @@ public class OAuthScreens {
         model.put("maxPendingConsentsPerClient", OAuthConsentService.MAX_PENDING_CONSENTS_PER_CLIENT);
         model.put("livePendingConsents", consentService == null ? 0L : consentService.countLivePendingConsents());
         model.put("liveDynamicClients", adminService.liveDynamicClientCount());
-        ChoiceLists.ProjectChoice projectChoice = choices == null ? null : choices.project(null);
+        List<ProjectView> allProjects = choices == null ? List.of() : choices.projects();
+        ChoiceLists.ProjectChoice projectChoice = choices == null ? null : ChoiceLists.activeOf(allProjects, null);
         model.put("oauthProjects", projectChoice == null ? List.of() : projectChoice.projects());
 
         OAuthSetting storedSetting = settingService == null ? OAuthSetting.defaults() : settingService.readStored();
@@ -721,6 +725,16 @@ public class OAuthScreens {
         List<OidcTrustPolicy> ciTrustPolicies = oidcTrustService == null ? List.of() : oidcTrustService.listAll(200);
         model.put("ciTokens", ciTokens);
         model.put("ciTrustPolicies", ciTrustPolicies);
+        Map<String, String> allProjectNames = ChoiceLists.projectNamesById(allProjects);
+        model.put("projectNames", allProjectNames);
+        Set<String> ciMilestoneProjects = new LinkedHashSet<>();
+        for (CiToken token : ciTokens) {
+            if (token.milestoneId() != null) {
+                ciMilestoneProjects.add(token.projectId());
+            }
+        }
+        model.put("milestoneNames", choices == null || ciMilestoneProjects.isEmpty() ? Map.of()
+                : choices.milestoneNamesById(ciMilestoneProjects));
 
         AuditPage auditPage = adminService.auditPage(query.auditAfterId(), query.limit());
         if (auditPage == null) {

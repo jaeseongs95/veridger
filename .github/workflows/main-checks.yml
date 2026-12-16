@@ -20,6 +20,7 @@ jobs:
     name: Check main
     if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/repository-checks.yml
+    secrets: inherit
 
   badges:
     name: refresh SonarQube README badges on develop

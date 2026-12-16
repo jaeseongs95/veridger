@@ -17,6 +17,7 @@
   </div>
 
   <th:block th:if="${choice.selected() != null}">
+    <nav th:replace="~{fragments :: projectQuickNav(${choice.selected()}, 'adrs')}"></nav>
     <form method="get" th:action="@{/adrs}" class="filters list-filters">
       <div class="filter-grid">
         <div class="filter-field">
@@ -26,7 +27,7 @@
                     th:text="${choice.selectedInactive()} ? |${choice.selectedLabel()} (#{projects.inactive})| : ${choice.selectedLabel()}"
                     selected>Project</option>
             <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
-                    th:text="${p.displayName()}"
+                    th:text="${p.defaultProject()} ? |${p.displayName()} (#{overview.defaultTag})| : ${p.displayName()}"
                     th:selected="${p.id() == choice.selected()}">p1</option>
           </select>
         </div>
@@ -64,16 +65,15 @@
         <caption class="sr-only" th:text="#{adrs.title}">Decision records</caption>
         <thead role="rowgroup">
           <tr role="row">
-            <th scope="col" role="columnheader" class="col-p1" th:text="#{adrs.col.number}">Number</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{col.title}">Title</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{common.status}">Status</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{adrs.col.number}">Number</th>
             <th scope="col" role="columnheader" class="col-p2" th:text="#{adrs.col.decided}">Decided</th>
           </tr>
         </thead>
         <tbody role="rowgroup">
           <tr th:each="a : ${page.items()}" th:classappend="${a.supersededBy() != null} ? 'muted-row'" role="row">
-            <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{adrs.col.number}">Number</span><a th:href="@{/adrs/{id}(id=${a.id()})}" th:text="${a.id()}">ID</a></td>
-            <td class="cell-title col-p1" role="cell"><span class="cell-label" th:text="#{col.title}">Title</span><span th:text="${a.title()}">Title</span></td>
+            <td class="cell-title col-p1" role="cell"><span class="cell-label" th:text="#{col.title}">Title</span><a th:href="@{/adrs/{id}(id=${a.id()})}" th:text="${a.title()}">Title</a></td>
             <td class="cell-nowrap col-p1" role="cell">
               <span class="cell-label" th:text="#{common.status}">Status</span>
               <span>
@@ -82,6 +82,7 @@
                    th:text="|&rarr; ${a.supersededBy()}|" th:attr="aria-label=#{adrs.supersededBy(${a.supersededBy()})}">&rarr; ID</a>
               </span>
             </td>
+            <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{adrs.col.number}">Number</span><span th:text="${a.id()}">ID</span></td>
             <td class="cell-time col-p2" role="cell">
               <span class="cell-label" th:text="#{adrs.col.decided}">Decided</span>
               <span>

@@ -15,7 +15,7 @@
       <h1 th:text="${testCase.id()}">PRJ-TC-000001</h1>
       <div class="form-actions">
         <span th:class="${@testPages.badgeClass(testCase.state())}" th:text="${@labels.testCaseState(testCase.state())}">Active</span>
-        <span th:if="${testCase.framework() != null}" class="badge" th:text="${testCase.framework()}">junit</span>
+        <span th:if="${testCase.framework() != null}" class="badge" th:title="${testCase.framework()}" th:text="${@labels.testFramework(testCase.framework())}">JUnit</span>
         <span th:if="${testCase.manualOrigin()}" class="badge" th:text="#{tests.cases.manual}">Manual</span>
       </div>
     </div>
@@ -103,34 +103,34 @@
             <caption class="sr-only" th:text="#{tests.cases.recentResults}">Published results</caption>
             <thead role="rowgroup">
               <tr role="row">
-                <th scope="col" role="columnheader" class="col-p1" th:text="#{tests.runs.run}">Run</th>
-                <th scope="col" role="columnheader" class="col-p2" th:text="#{milestones.column}">Milestone</th>
                 <th scope="col" role="columnheader" class="col-p1" th:text="#{tests.runs.outcome}">Outcome</th>
+                <th scope="col" role="columnheader" class="col-p2" th:text="#{milestones.column}">Milestone</th>
                 <th scope="col" role="columnheader" class="num col-p2" th:text="#{tests.runs.attempts}">Attempts</th>
+                <th scope="col" role="columnheader" class="col-p1" th:text="#{tests.runs.run}">Run</th>
                 <th scope="col" role="columnheader" class="col-p3" th:text="#{col.at}">At</th>
               </tr>
             </thead>
             <tbody role="rowgroup">
               <tr th:each="r : ${resultsPage.items()}" role="row">
-                <td class="cell-id col-p1" role="cell">
-                  <span class="cell-label" th:text="#{tests.runs.run}">Run</span>
-                  <a class="code" th:href="@{/tests/runs/{id}(id=${r.runId()})}" th:text="${r.runId()}">PRJ-TR-0001</a>
+                <td class="cell-nowrap col-p1" role="cell">
+                  <span class="cell-label" th:text="#{tests.runs.outcome}">Outcome</span>
+                  <div>
+                    <span th:class="${@testPages.badgeClass(r.outcome())}" th:text="${@labels.testOutcome(r.outcome())}">PASS</span>
+                    <span th:if="${r.flaky()}" class="badge badge-PENDING" th:text="#{tests.runs.flaky}">Flaky</span>
+                    <div th:if="${r.message() != null}" class="hint prewrap" th:text="${r.message()}">message</div>
+                  </div>
                 </td>
                 <td class="col-p2" role="cell">
                   <span class="cell-label" th:text="#{milestones.column}">Milestone</span>
                   <span th:text="${r.milestoneName()}">1.0.0</span>
                 </td>
-                <td class="cell-nowrap col-p1" role="cell">
-                  <span class="cell-label" th:text="#{tests.runs.outcome}">Outcome</span>
-                  <span>
-                    <span th:class="${@testPages.badgeClass(r.outcome())}" th:text="${@labels.testOutcome(r.outcome())}">PASS</span>
-                    <span th:if="${r.flaky()}" class="badge badge-PENDING" th:text="#{tests.runs.flaky}">Flaky</span>
-                    <div th:if="${r.message() != null}" class="hint prewrap" th:text="${r.message()}">message</div>
-                  </span>
-                </td>
                 <td class="num col-p2" role="cell">
                   <span class="cell-label" th:text="#{tests.runs.attempts}">Attempts</span>
                   <span th:text="${r.attempts()}">1</span>
+                </td>
+                <td class="cell-id col-p1" role="cell">
+                  <span class="cell-label" th:text="#{tests.runs.run}">Run</span>
+                  <a class="code" th:href="@{/tests/runs/{id}(id=${r.runId()})}" th:text="${r.runId()}">PRJ-TR-0001</a>
                 </td>
                 <td class="cell-time col-p3" role="cell">
                   <span class="cell-label" th:text="#{col.at}">At</span>
@@ -153,33 +153,33 @@
             <caption class="sr-only" th:text="#{tests.waivers.title}">Case waivers</caption>
             <thead role="rowgroup">
               <tr role="row">
-                <th scope="col" role="columnheader" class="col-p2" th:text="#{milestones.column}">Milestone</th>
-                <th scope="col" role="columnheader" class="col-p2" th:text="#{tests.waivers.kind}">Kind</th>
                 <th scope="col" role="columnheader" class="col-p1" th:text="#{common.state}">State</th>
+                <th scope="col" role="columnheader" class="col-p2" th:text="#{tests.waivers.kind}">Kind</th>
                 <th scope="col" role="columnheader" class="col-p1" th:text="#{history.reason}">Reason</th>
+                <th scope="col" role="columnheader" class="col-p2" th:text="#{milestones.column}">Milestone</th>
                 <th scope="col" role="columnheader" class="col-p3" th:text="#{col.at}">At</th>
               </tr>
             </thead>
             <tbody role="rowgroup">
               <tr th:each="w : ${caseWaivers}" role="row">
-                <td class="col-p2" role="cell">
-                  <span class="cell-label" th:text="#{milestones.column}">Milestone</span>
-                  <span th:text="${w.milestoneName()}">1.0.0</span>
+                <td class="cell-nowrap col-p1" role="cell">
+                  <span class="cell-label" th:text="#{common.state}">State</span>
+                  <span th:class="${@testPages.badgeClass(w.state())}" th:text="${@labels.testWaiverState(w.state())}">APPROVED</span>
                 </td>
                 <td class="cell-nowrap col-p2" role="cell">
                   <span class="cell-label" th:text="#{tests.waivers.kind}">Kind</span>
                   <span class="badge" th:text="${@labels.testWaiverKind(w.kind())}">FAIL</span>
                 </td>
-                <td class="cell-nowrap col-p1" role="cell">
-                  <span class="cell-label" th:text="#{common.state}">State</span>
-                  <span th:class="${@testPages.badgeClass(w.state())}" th:text="${@labels.testWaiverState(w.state())}">APPROVED</span>
-                </td>
-                <td class="col-p1" role="cell">
+                <td class="cell-reason col-p1" role="cell">
                   <span class="cell-label" th:text="#{history.reason}">Reason</span>
-                  <span>
+                  <div>
                     <div class="prewrap" th:text="${w.reason()}">reason</div>
                     <div th:if="${w.decideReason() != null}" class="hint prewrap" th:text="${w.decideReason()}">decision reason</div>
-                  </span>
+                  </div>
+                </td>
+                <td class="col-p2" role="cell">
+                  <span class="cell-label" th:text="#{milestones.column}">Milestone</span>
+                  <span th:text="${w.milestoneName()}">1.0.0</span>
                 </td>
                 <td class="cell-time col-p3" role="cell">
                   <span class="cell-label" th:text="#{col.at}">At</span>

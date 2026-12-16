@@ -25,8 +25,13 @@ import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.OwnerIdentity;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.veridger.application.admin.GrantPresetService.CreateCommand;
+import org.veridger.application.admin.GrantPresetService.DeleteCommand;
+import org.veridger.application.admin.GrantPresetService.UpdateCommand;
+import org.veridger.domain.model.GrantPreset;
 
 /**
  * The access screen of the console ({@code /grants}): one page of the sessions in the order asked for, with what the list shows
@@ -87,7 +92,16 @@ public class GrantScreens {
      */
     public record Access(ProjectChoice choice, List<ProjectView> allProjects, Map<String, String> projectNames,
             List<ListedSession> page, String nextCursor, List<SessionGrant> live, Map<String, Integer> hostCounts,
-            int matchingCount, int grantedCount, List<ListedSession> selection, List<LedgerSession> sessions) {
+            int matchingCount, int grantedCount, List<ListedSession> selection, List<LedgerSession> sessions,
+            List<GrantPreset> presets) {
+
+        /** Backward-compatible view without custom presets. */
+        public Access(ProjectChoice choice, List<ProjectView> allProjects, Map<String, String> projectNames,
+                List<ListedSession> page, String nextCursor, List<SessionGrant> live, Map<String, Integer> hostCounts,
+                int matchingCount, int grantedCount, List<ListedSession> selection, List<LedgerSession> sessions) {
+            this(choice, allProjects, projectNames, page, nextCursor, live, hostCounts, matchingCount, grantedCount,
+                    selection, sessions, List.of());
+        }
 
         /** The selected session when the narrowing lets it through. */
         public Optional<ListedSession> selected() {
@@ -99,13 +113,21 @@ public class GrantScreens {
     private final SessionAliasService aliases;
     private final ChoiceLists choices;
     private final PageSessions pageSessions;
+    private final GrantPresetService presets;
 
     public GrantScreens(GrantService grants, SessionAliasService aliases, ChoiceLists choices,
             PageSessions pageSessions) {
+        this(grants, aliases, choices, pageSessions, null);
+    }
+
+    @Autowired
+    public GrantScreens(GrantService grants, SessionAliasService aliases, ChoiceLists choices,
+            PageSessions pageSessions, GrantPresetService presets) {
         this.grants = grants;
         this.aliases = aliases;
         this.choices = choices;
         this.pageSessions = pageSessions;
+        this.presets = presets;
     }
 
     /** One page of the sessions, narrowed. */
@@ -156,6 +178,33 @@ public class GrantScreens {
         grants.deleteSession(author, sessionNo, actor);
     }
 
+    /** Creates a custom reusable permission preset as the owner; never modifies existing session grants. */
+    public GrantPreset createPreset(CreateCommand command, Narrowing shown, OwnerIdentity actor,
+            FailurePage<Access> failure) {
+        failure.show(() -> access(shown, null));
+        return requirePresets().create(command, actor);
+    }
+
+    /** Updates a custom reusable permission preset as the owner with optimistic version locking. */
+    public GrantPreset updatePreset(UpdateCommand command, Narrowing shown, OwnerIdentity actor,
+            FailurePage<Access> failure) {
+        failure.show(() -> access(shown, null));
+        return requirePresets().update(command, actor);
+    }
+
+    /** Deletes a custom reusable permission preset as the owner; never modifies existing session grants. */
+    public void deletePreset(DeleteCommand command, Narrowing shown, OwnerIdentity actor, FailurePage<Access> failure) {
+        failure.show(() -> access(shown, null));
+        requirePresets().delete(command, actor);
+    }
+
+    private GrantPresetService requirePresets() {
+        if (presets == null) {
+            throw new IllegalStateException("GrantPresetService is not configured");
+        }
+        return presets;
+    }
+
     /** The name the list shows for the session of the author: its alias, or the author where it has none. */
     private String nameOf(String author) {
         if (author == null) {
@@ -185,10 +234,11 @@ public class GrantScreens {
         List<LedgerSession> sessions = pageSessions.of(Stream.concat(authors.stream(), Stream.ofNullable(formAuthor)));
         int matchingCount = after.isEmpty() && page.next() == null ? page.sessions().size()
                 : grants.countSessions(query);
+        List<GrantPreset> presetList = presets == null ? List.of() : presets.list();
         return new Access(choice, allProjects, projectNames, page.sessions(),
                 page.next() == null ? null : SessionCursor.encode(narrowing.sort(), page.next()), grants.liveOf(authors),
                 grants.sessionCountsByHost(), matchingCount, grants.countSessions(SessionListFilter.ALL.withStatus(
-                        SessionListStatus.GRANTED)), selected, sessions);
+                        SessionListStatus.GRANTED)), selected, sessions, presetList);
     }
 
     private static Map<String, String> projectNames(List<ProjectView> projects) {

@@ -87,6 +87,15 @@
                 <button type="button" class="ghost btn-sm" data-scope-preset="readonly" th:text="#{grants.preset.readonly}">Read-only</button>
                 <button type="button" class="ghost btn-sm" data-scope-preset="none" th:text="#{grants.preset.none}">Clear all</button>
               </div>
+              <div th:if="${presets != null and !#lists.isEmpty(presets)}" class="custom-preset-strip">
+                <span class="custom-preset-label" th:text="#{grants.presets.customLabel}">Saved presets</span>
+                <button th:each="preset : ${presets}" type="button" class="secondary btn-sm custom-preset-btn"
+                        th:classappend="${preset.hasSensitiveScopes()} ? ' custom-preset-btn-sensitive'"
+                        th:attr="data-custom-preset-scopes=${preset.scopeTokensCsv()},data-custom-preset-name=${preset.name()},title=${preset.description()}">
+                  <span th:text="${preset.name()}">Preset</span>
+                  <span th:if="${preset.hasSensitiveScopes()}" class="sr-only" th:text="#{grants.presets.sensitiveBadge}">Sensitive</span>
+                </button>
+              </div>
               <div class="scope-chip-grid oauth-scope-grid">
                 <div th:each="s : ${scopes}" class="scope-chip"
                      th:classappend="${s.token() == 'verify' or s.token() == 'test_review' or s.token() == 'rule_publish' or s.token() == 'rule_propose'} ? ' scope-chip-sensitive' : ''">

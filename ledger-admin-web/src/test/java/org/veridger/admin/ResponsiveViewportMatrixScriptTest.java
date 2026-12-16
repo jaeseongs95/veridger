@@ -34,6 +34,9 @@ import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.DevToolsBrowser;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
+import org.veridger.application.admin.GrantPresetService;
+import org.veridger.application.admin.GrantPresetService.CreateCommand;
+import org.veridger.application.admin.GrantPresetService.DeleteCommand;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -83,11 +86,12 @@ import org.veridger.testing.database.TestSchemaInitializer;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Automated real-browser verification across all nine responsive viewports (Compact 360/390/412, Medium 768/820,
- * Expanded 1024, Large 1280/1440, XL 1920) and every admin screen: horizontal overflow, non-matrix table scroll,
- * coarse-pointer 44px touch targets, 16px form inputs, first-fold detail visibility, drawer/bottom-nav transitions,
- * full-screen compact dialogs, top-layer toasts, dirty-close & IME guards, 200% text zoom, focus non-obscuration,
- * and dark-theme first paint.
+ * Automated real-browser verification across thirteen responsive viewports (Compact 360/390/412, Medium 768/820,
+ * Expanded 1024, Desktop 1280x720, 1280x800, 1366x768, 1440x900, 1536x864, 1920x1080, 2560x1440) and every admin
+ * screen: horizontal overflow, non-matrix table scroll, desktop sidebar/topbar alignment, coarse-pointer 44px touch
+ * targets, 16px form inputs, first-fold detail visibility, drawer/bottom-nav transitions, full-screen compact dialogs,
+ * top-layer toasts, dirty-close & IME guards, 200% text zoom, focus non-obscuration, dark-theme first paint, strict
+ * CSP violation detection, and Tabulator v6 interactive behavior.
  */
 @ContextConfiguration(initializers = {TestSchemaInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -112,9 +116,13 @@ class ResponsiveViewportMatrixScriptTest {
             new Viewport("768x1024", 768, 1024, false),
             new Viewport("820x1180", 820, 1180, false),
             new Viewport("1024x768", 1024, 768, false),
+            new Viewport("1280x720", 1280, 720, false),
             new Viewport("1280x800", 1280, 800, false),
+            new Viewport("1366x768", 1366, 768, false),
             new Viewport("1440x900", 1440, 900, false),
-            new Viewport("1920x1080", 1920, 1080, false));
+            new Viewport("1536x864", 1536, 864, false),
+            new Viewport("1920x1080", 1920, 1080, false),
+            new Viewport("2560x1440", 2560, 1440, false));
 
     private static final String AUDIT_SCRIPT = """
             ((mobile, isDetail, isOverview) => {
@@ -150,11 +158,22 @@ class ResponsiveViewportMatrixScriptTest {
                   problems.push("non-adaptive-table: " + (tbl.className || "(no class)"));
                 }
                 if (wrap.clientWidth > 0 && wrap.scrollWidth > wrap.clientWidth + 1) {
-                  const cols = [...wrap.querySelectorAll("thead th")]
+                  const wr = wrap.getBoundingClientRect();
+                  const cols = [...wrap.querySelectorAll("thead th, .tabulator-col")]
                     .filter((th) => getComputedStyle(th).display !== "none")
                     .map((th) => th.textContent.trim() + "=" + Math.round(th.getBoundingClientRect().width));
+                  let culprit = "";
+                  for (const el of wrap.querySelectorAll("*")) {
+                    const st = getComputedStyle(el);
+                    if (st.display === "none" || st.visibility === "hidden") continue;
+                    const r = el.getBoundingClientRect();
+                    if (r.right > wr.right + 0.5) {
+                      culprit = el.tagName.toLowerCase() + "." + String(el.className || "").trim().replace(/\s+/g, ".")
+                        + "(w=" + Math.round(r.width) + ",over=" + Math.round(r.right - wr.right) + ")";
+                    }
+                  }
                   problems.push("table-wrap-scroll: scrollWidth=" + wrap.scrollWidth + " > clientWidth=" + wrap.clientWidth
-                      + " cols=[" + cols.join(", ") + "]");
+                      + " cols=[" + cols.join(", ") + "]" + (culprit ? " culprit=" + culprit : ""));
                 }
               }
 
@@ -241,6 +260,35 @@ class ResponsiveViewportMatrixScriptTest {
                 }
               }
 
+              // Desktop fixed sidebar fit and topbar-to-main alignment (>= 1200px)
+              if (vw >= 1200) {
+                const sidebar = document.getElementById("sidebar");
+                if (sidebar && getComputedStyle(sidebar).display !== "none"
+                    && getComputedStyle(sidebar).visibility !== "hidden") {
+                  const sidebarOverflow = sidebar.scrollHeight - sidebar.clientHeight;
+                  if (sidebarOverflow > 2) {
+                    problems.push("sidebar-overflow: " + sidebarOverflow + "px");
+                  }
+                }
+                const topbarInner = document.querySelector(".topbar-inner");
+                const mainEl = document.querySelector("main");
+                if (topbarInner && mainEl) {
+                  const ir = topbarInner.getBoundingClientRect();
+                  const mr = mainEl.getBoundingClientRect();
+                  if (ir.width > 0 && mr.width > 0) {
+                    const leftDiff = Math.abs(Math.round(ir.left - mr.left));
+                    const rightDiff = Math.abs(Math.round(ir.right - mr.right));
+                    if (mainEl.classList.contains("narrow")) {
+                      if (Math.abs(leftDiff - rightDiff) > 2) {
+                        problems.push("narrow-main-not-centered: leftDiff=" + leftDiff + " rightDiff=" + rightDiff);
+                      }
+                    } else if (leftDiff > 32 || rightDiff > 32) {
+                      problems.push("topbar-main-misaligned: leftDiff=" + leftDiff + " rightDiff=" + rightDiff);
+                    }
+                  }
+                }
+              }
+
               // Overview must have no nested vertical scroll regions
               if (isOverview) {
                 for (const sel of [".version-readiness-grid", ".rollup-grid"]) {
@@ -287,6 +335,9 @@ class ResponsiveViewportMatrixScriptTest {
     private GrantService grants;
 
     @Autowired
+    private GrantPresetService grantPresets;
+
+    @Autowired
     private ProjectAttributeService attributes;
 
     @Autowired
@@ -323,15 +374,18 @@ class ResponsiveViewportMatrixScriptTest {
     private Clock clock;
 
     @Test
-    @DisplayName("all admin screens pass the nine-viewport responsive, accessibility, zoom, and interaction checks")
-    void allScreensPassNineViewportMatrixAndInteractions(@TempDir Path work) throws Exception {
+    @DisplayName("all admin screens pass the thirteen-viewport responsive, CSP, accessibility, zoom, and Tabulator interaction checks")
+    void allScreensPassViewportMatrixCspAndInteractions(@TempDir Path work) throws Exception {
         SeededData data = seedAllScreens();
         String base = "http://127.0.0.1:" + port;
 
         try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1440, 900)) {
-            // 1. Check /login across all 9 viewports BEFORE signing in
+            // 1. Check /login across all 13 viewports BEFORE signing in
             List<String> failures = new ArrayList<>();
             auditPageAcrossViewports(browser, base, "/login", false, false, failures);
+            assertThat(browser.cspViolations()).as("/login CSP violations").isEmpty();
+            assertThat(browser.runtimeExceptions()).as("/login runtime exceptions").isEmpty();
+            assertThat(browser.consoleErrors()).as("/login console errors").isEmpty();
 
             // Sign in as owner
             browser.setViewport(1440, 900, false);
@@ -345,7 +399,7 @@ class ResponsiveViewportMatrixScriptTest {
                     })()""".formatted(quoted(AdminTestSettings.TOKEN)));
             assertThat(browser.evaluate("location.pathname").asString()).as("signed in").isNotEqualTo("/login");
 
-            // 2. Audit every authenticated screen across all 9 viewports
+            // 2. Audit every authenticated screen across all 13 viewports (7 desktop + 6 mobile/tablet)
             Map<String, String> screens = new LinkedHashMap<>();
             screens.put("overview", "/?project=" + data.project().project());
             screens.put("issues", "/issues?project=" + data.project().project());
@@ -395,7 +449,6 @@ class ResponsiveViewportMatrixScriptTest {
             screens.put("passkeys", "/passkeys");
             screens.put("sessions", "/sessions");
             screens.put("updates", "/updates");
-            screens.put("error", "/no-such-admin-page");
 
             for (Map.Entry<String, String> screen : screens.entrySet()) {
                 boolean isDetail = screen.getKey().endsWith("-detail")
@@ -405,7 +458,16 @@ class ResponsiveViewportMatrixScriptTest {
                 boolean isOverview = "overview".equals(screen.getKey());
                 auditPageAcrossViewports(browser, base, screen.getValue(), isDetail, isOverview, failures);
             }
-            assertThat(failures).as("9-viewport matrix layout/touch/input audit").isEmpty();
+            assertThat(browser.cspViolations()).as("authenticated screens CSP violations").isEmpty();
+            assertThat(browser.runtimeExceptions()).as("authenticated screens runtime exceptions").isEmpty();
+            assertThat(browser.consoleErrors()).as("authenticated screens console errors").isEmpty();
+
+            // Audit the 404 error page across all 13 viewports (network 404 log entry is expected on /no-such-admin-page)
+            auditPageAcrossViewports(browser, base, "/no-such-admin-page", false, false, failures);
+            assertThat(browser.cspViolations()).as("error page CSP violations").isEmpty();
+            assertThat(browser.runtimeExceptions()).as("error page runtime exceptions").isEmpty();
+            browser.clearObservedErrors();
+            assertThat(failures).as("13-viewport matrix layout/touch/input/alignment audit").isEmpty();
 
             // 2b. Verify live DOM invariants on /oauth (Step-Up), /projects (EN attributes), and /codes (impact confirm)
             verifyLiveDomControlsOnOAuthProjectsAndCodes(browser, base);
@@ -431,8 +493,586 @@ class ResponsiveViewportMatrixScriptTest {
             // 9. Dark theme first-paint without white flash (localStorage and system prefers-color-scheme)
             verifyDarkThemeFirstPaint(browser, base, data.project().project());
 
-            // 10. History 10-column table stays free of horizontal scroll at 1280x800 even under wider Linux font metrics
+            // 10. History Tabulator grid stays free of horizontal scroll and cell clipping under wider Linux font metrics
+            //     and opens the JSON diff modal from promoted cells
             verifyHistoryWideFontFitsAt1280(browser, base, data.project().project());
+
+            // 11. Desktop 720p modal footer visibility, ultrawide topbar alignment, promoted project Work rules action,
+            //     and custom Grant Preset interactive flows (/grants + OAuth consent)
+            verifyDesktop720pAndGrantPresets(browser, base, data);
+
+            // 12. Tabulator v6 interactions under strict CSP: sort row order & keyboard sort, column move & resize,
+            //     responsive collapse/re-show preserving live CSRF forms, hidden-grid unhide redraw, default project
+            //     selection, overview inline attention drilldown & error recovery, and safe internal href validation
+            verifyTabulatorDefaultProjectAndInlineAttention(browser, base, data);
+
+            assertThat(browser.cspViolations()).as("interaction phases CSP violations").isEmpty();
+            assertThat(browser.runtimeExceptions()).as("interaction phases runtime exceptions").isEmpty();
+            assertThat(browser.consoleErrors()).as("interaction phases console errors").isEmpty();
+
+            // 13. Positive control: prove the pre-load CSP violation detector catches an intentionally blocked inline script
+            verifyCspViolationDetectorCatchesBlockedScript(browser, base);
+        }
+    }
+
+    private void verifyTabulatorDefaultProjectAndInlineAttention(DevToolsBrowser browser, String base, SeededData data) {
+        browser.setViewport(1440, 900, false);
+
+        // 12a. Verify VeridgerGrid.isSafeInternalHref rejects unsafe URLs and accepts internal paths
+        browser.open(base + "/projects");
+        JsonNode hrefCheck = browser.evaluate("""
+                (() => ({
+                  backslashHost: window.VeridgerGrid.isSafeInternalHref("/\\\\evil.com"),
+                  controlCharTab: window.VeridgerGrid.isSafeInternalHref("/\\t/evil.com"),
+                  protocolRelative: window.VeridgerGrid.isSafeInternalHref("//evil.com"),
+                  javascriptScheme: window.VeridgerGrid.isSafeInternalHref("javascript:alert(1)"),
+                  externalOrigin: window.VeridgerGrid.isSafeInternalHref("https://evil.com/issues"),
+                  validIssuePath: window.VeridgerGrid.isSafeInternalHref("/issues/P-I-0001")
+                }))()""");
+        assertThat(hrefCheck.get("backslashHost").asBoolean()).as("reject /\\evil.com").isFalse();
+        assertThat(hrefCheck.get("controlCharTab").asBoolean()).as("reject /\\t/evil.com").isFalse();
+        assertThat(hrefCheck.get("protocolRelative").asBoolean()).as("reject //evil.com").isFalse();
+        assertThat(hrefCheck.get("javascriptScheme").asBoolean()).as("reject javascript: URL").isFalse();
+        assertThat(hrefCheck.get("externalOrigin").asBoolean()).as("reject external origin").isFalse();
+        assertThat(hrefCheck.get("validIssuePath").asBoolean()).as("accept internal path").isTrue();
+
+        // 12b. /projects Tabulator mount, hidden-grid unhide redraw, and responsive collapse/re-show preserving CSRF forms
+        JsonNode projCheck = browser.evaluate("""
+                (() => {
+                  const grid = document.querySelector(".table-wrap .veridger-grid.tabulator");
+                  const cols = grid ? grid.querySelectorAll(".tabulator-col").length : 0;
+                  const rows = grid ? grid.querySelectorAll(".tabulator-row").length : 0;
+                  const quickRuleLink = Boolean(document.querySelector(".project-actions a[href*='/rules']"));
+                  return { mounted: Boolean(grid), cols, rows, quickRuleLink };
+                })()""");
+        assertThat(projCheck.get("mounted").asBoolean()).as("Tabulator mounted on /projects").isTrue();
+        assertThat(projCheck.get("cols").asInt()).isEqualTo(7);
+        assertThat(projCheck.get("rows").asInt()).isPositive();
+        assertThat(projCheck.get("quickRuleLink").asBoolean()).isTrue();
+
+        // Filter /projects to 0 matches (hiding .table-wrap), then clear and verify Tabulator redraws non-zero widths
+        JsonNode unhideCheck = browser.evaluate("""
+                (async () => {
+                  const search = document.getElementById("project-search");
+                  const wrap = document.querySelector("[data-table-wrap='project-rows']");
+                  const empty = document.getElementById("project-rows-empty");
+                  const visibleColsOf = () => [...wrap.querySelectorAll(".tabulator-col")]
+                      .filter((c) => getComputedStyle(c).display !== "none");
+                  const visibleColsBefore = visibleColsOf().length;
+                  search.value = "__no_matching_project_sentinel__";
+                  search.dispatchEvent(new Event("input", { bubbles: true }));
+                  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+                  const hiddenWhileEmpty = Boolean(wrap.hidden);
+                  const emptyNoticeShown = Boolean(empty && !empty.hidden);
+                  search.value = "";
+                  search.dispatchEvent(new Event("input", { bubbles: true }));
+                  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+                  const shownAfterClear = !wrap.hidden;
+                  const rows = [...wrap.querySelectorAll(".tabulator-row")];
+                  const visibleCols = visibleColsOf();
+                  const allRowsWide = rows.length > 0 && rows.every((r) => r.getBoundingClientRect().width > 100);
+                  const allColsWide = visibleCols.length > 0
+                      && visibleCols.length === visibleColsBefore
+                      && visibleCols.every((c) => c.getBoundingClientRect().width > 0);
+                  return {
+                    hiddenWhileEmpty,
+                    emptyNoticeShown,
+                    shownAfterClear,
+                    rowCount: rows.length,
+                    visibleColsBefore,
+                    visibleColsAfter: visibleCols.length,
+                    allRowsWide,
+                    allColsWide
+                  };
+                })()""");
+        assertThat(unhideCheck.get("hiddenWhileEmpty").asBoolean()).as("/projects wrap hidden on 0 matches").isTrue();
+        assertThat(unhideCheck.get("emptyNoticeShown").asBoolean()).as("/projects empty state shown on 0 matches").isTrue();
+        assertThat(unhideCheck.get("shownAfterClear").asBoolean()).as("/projects wrap unhidden on clear").isTrue();
+        assertThat(unhideCheck.get("rowCount").asInt()).isPositive();
+        assertThat(unhideCheck.get("allRowsWide").asBoolean()).as("redrawn rows have non-zero width").isTrue();
+        assertThat(unhideCheck.get("allColsWide").asBoolean())
+                .as("redrawn visible columns (%s -> %s) have non-zero width",
+                        unhideCheck.get("visibleColsBefore"), unhideCheck.get("visibleColsAfter"))
+                .isTrue();
+
+        // Collapse columns at 390x844, verify live CSRF form survives inside .tabulator-responsive-collapse,
+        // then re-show at 1440x900 and submit the preserved CSRF form to set default project
+        browser.setViewport(390, 844, true);
+        JsonNode collapseCheck = browser.evaluate("""
+                ((projectId) => {
+                  const collapseRows = document.querySelectorAll(".projects-table.veridger-grid .tabulator-responsive-collapse");
+                  const forms = [...document.querySelectorAll(".projects-table.veridger-grid form[action='/projects/default']")];
+                  const target = forms.find((f) => f.querySelector("input[name='id']")?.value === projectId);
+                  const csrf = target ? (target.querySelector("input[name='_csrf']")?.value || "") : "";
+                  return {
+                    collapseCount: collapseRows.length,
+                    formFound: Boolean(target),
+                    inCollapse: Boolean(target && target.closest(".tabulator-responsive-collapse")),
+                    hasCsrf: csrf.length > 0
+                  };
+                })(%s)""".formatted(quoted(data.project().project())));
+        assertThat(collapseCheck.get("collapseCount").asInt()).as("responsive collapse rendered at 390px").isPositive();
+        assertThat(collapseCheck.get("formFound").asBoolean()).as("default-project form survives collapse").isTrue();
+        assertThat(collapseCheck.get("inCollapse").asBoolean()).as("collapsed default-project form inside collapse container").isTrue();
+        assertThat(collapseCheck.get("hasCsrf").asBoolean()).as("CSRF token preserved in collapsed form").isTrue();
+
+        browser.setViewport(1440, 900, false);
+        JsonNode restoredFormCheck = browser.evaluate("""
+                ((projectId) => {
+                  const forms = [...document.querySelectorAll(".projects-table.veridger-grid form[action='/projects/default']")];
+                  const target = forms.find((f) => f.querySelector("input[name='id']")?.value === projectId);
+                  const csrf = target ? (target.querySelector("input[name='_csrf']")?.value || "") : "";
+                  return {
+                    formFound: Boolean(target),
+                    inCell: Boolean(target && target.closest(".tabulator-cell")),
+                    hasCsrf: csrf.length > 0
+                  };
+                })(%s)""".formatted(quoted(data.project().project())));
+        assertThat(restoredFormCheck.get("formFound").asBoolean()).as("default-project form restored at 1440px").isTrue();
+        assertThat(restoredFormCheck.get("inCell").asBoolean()).as("restored form re-attached to .tabulator-cell").isTrue();
+        assertThat(restoredFormCheck.get("hasCsrf").asBoolean()).as("CSRF token preserved after re-show").isTrue();
+
+        // Submit the restored default-project CSRF form (submitted via SPA navigation)
+        browser.evaluate("""
+                new Promise((resolve, reject) => {
+                  const forms = [...document.querySelectorAll("form[action='/projects/default']")];
+                  const target = forms.find((f) => f.querySelector("input[name='id']")?.value === %s);
+                  if (!target) { reject(new Error("default project form not found")); return; }
+                  document.addEventListener("veridger:page", () => {
+                    (window.VeridgerGrid ? window.VeridgerGrid.ready() : Promise.resolve()).then(() => resolve(true));
+                  }, { once: true });
+                  target.requestSubmit();
+                })""".formatted(quoted(data.project().project())));
+        assertThat(browser.cspViolations()).as("/projects interactions CSP violations").isEmpty();
+
+        // 12c. Open / without ?project= and verify default project auto-selected, non-card notice under heading,
+        //      inline attention card drilldown matches clicked kind, reset link is <a href>, and error recovery works
+        browser.open(base + "/");
+        JsonNode overviewInit = browser.evaluate("""
+                (() => {
+                  const section = document.getElementById("attention");
+                  const heading = section?.querySelector("h2");
+                  const notice = section?.querySelector(".vg-attention-notice");
+                  const noticeStyle = notice ? getComputedStyle(notice) : null;
+                  const grid = document.querySelector("#attention-table-wrap .veridger-grid.tabulator");
+                  const select = document.getElementById("project");
+                  const quickNav = document.querySelector(".vg-quick-actions");
+                  const resetEl = document.getElementById("attention-filter-reset");
+                  return {
+                    selectedProject: select ? select.value : "",
+                    quickActionsCount: quickNav ? quickNav.querySelectorAll("a").length : 0,
+                    gridMounted: Boolean(grid),
+                    initialRows: grid ? grid.querySelectorAll(".tabulator-row").length : 0,
+                    noticeExists: Boolean(notice),
+                    noticeBelowHeading: Boolean(heading && notice
+                        && notice.getBoundingClientRect().top >= heading.getBoundingClientRect().bottom - 2),
+                    noticeBorderTop: noticeStyle ? noticeStyle.borderTopWidth : "",
+                    noticeBg: noticeStyle ? noticeStyle.backgroundColor : "",
+                    chipCount: section ? section.querySelectorAll("[data-attention-chip]").length : 0,
+                    resetTagName: resetEl ? resetEl.tagName : "",
+                    resetHref: resetEl ? (resetEl.getAttribute("href") || "") : ""
+                  };
+                })()""");
+        assertThat(overviewInit.get("selectedProject").asString()).isEqualTo(data.project().project());
+        assertThat(overviewInit.get("quickActionsCount").asInt()).isGreaterThanOrEqualTo(6);
+        assertThat(overviewInit.get("gridMounted").asBoolean()).isTrue();
+        assertThat(overviewInit.get("initialRows").asInt()).isPositive();
+        assertThat(overviewInit.get("noticeExists").asBoolean()).isTrue();
+        assertThat(overviewInit.get("noticeBelowHeading").asBoolean()).isTrue();
+        assertThat(overviewInit.get("noticeBorderTop").asString()).isEqualTo("0px");
+        assertThat(overviewInit.get("chipCount").asInt()).isPositive();
+        assertThat(overviewInit.get("resetTagName").asString()).as("#attention-filter-reset is a no-JS <a> link").isEqualTo("A");
+        assertThat(overviewInit.get("resetHref").asString()).contains("#attention");
+
+        // Click attention cards inline and verify every returned row's Kind column matches the clicked category
+        JsonNode inlineResult = browser.evaluate("""
+                (async () => {
+                  const chips = [...document.querySelectorAll("[data-attention-chip]")];
+                  const chip = chips[0];
+                  const kind = chip.dataset.attentionKind;
+                  const chipLabel = (chip.querySelector("span")?.textContent || "").trim();
+                  const beforePath = location.pathname;
+                  chip.click();
+                  for (let i = 0; i < 60; i++) {
+                    await new Promise((r) => setTimeout(r, 50));
+                    if (chip.getAttribute("aria-current") === "true"
+                        && !document.getElementById("attention-table-wrap").hasAttribute("aria-busy")) break;
+                  }
+                  const toolbar = document.getElementById("attention-filter-toolbar");
+                  const afterPath = location.pathname;
+                  const afterSearch = location.search;
+                  const currentAttr = chip.getAttribute("aria-current");
+                  const rowKinds = [...document.querySelectorAll("#attention-table-wrap .tabulator-row")]
+                      .map((r) => (r.querySelector(".tabulator-cell[tabulator-field='c0']")?.textContent || "").trim());
+                  const toolbarLabel = (document.getElementById("attention-filter-label")?.textContent || "").trim();
+                  const toolbarVisible = Boolean(toolbar && !toolbar.hidden);
+                  const openListHref = document.getElementById("attention-filter-open-list")?.getAttribute("href") || "";
+
+                  let secondChipChecked = false;
+                  let secondKindMatch = true;
+                  if (chips.length >= 2) {
+                    const chip2 = chips[1];
+                    const chip2Label = (chip2.querySelector("span")?.textContent || "").trim();
+                    chip2.click();
+                    for (let i = 0; i < 60; i++) {
+                      await new Promise((r) => setTimeout(r, 50));
+                      if (chip2.getAttribute("aria-current") === "true"
+                          && !document.getElementById("attention-table-wrap").hasAttribute("aria-busy")) break;
+                    }
+                    const rowKinds2 = [...document.querySelectorAll("#attention-table-wrap .tabulator-row")]
+                        .map((r) => (r.querySelector(".tabulator-cell[tabulator-field='c0']")?.textContent || "").trim());
+                    secondChipChecked = rowKinds2.length > 0;
+                    secondKindMatch = rowKinds2.every((k) => k === chip2Label);
+                  }
+
+                  // Click reset link to restore combined top-25 queue inline
+                  document.getElementById("attention-filter-reset").click();
+                  for (let i = 0; i < 60; i++) {
+                    await new Promise((r) => setTimeout(r, 50));
+                    if (toolbar.hidden
+                        && !document.getElementById("attention-table-wrap").hasAttribute("aria-busy")) break;
+                  }
+                  return {
+                    kind,
+                    chipLabel,
+                    toolbarLabel,
+                    beforePath,
+                    afterPath,
+                    afterSearch,
+                    currentAttr,
+                    rowKinds,
+                    allRowsMatchKind: rowKinds.length > 0 && rowKinds.every((k) => k === chipLabel),
+                    secondChipChecked,
+                    secondKindMatch,
+                    toolbarVisible,
+                    openListHref,
+                    resetToolbarHidden: Boolean(toolbar && toolbar.hidden),
+                    restoredRows: document.querySelectorAll("#attention-table-wrap .tabulator-row").length
+                  };
+                })()""");
+        assertThat(inlineResult.get("beforePath").asString()).isEqualTo("/");
+        assertThat(inlineResult.get("afterPath").asString()).isEqualTo("/");
+        assertThat(inlineResult.get("afterSearch").asString()).contains("attentionKind=" + inlineResult.get("kind").asString());
+        assertThat(inlineResult.get("currentAttr").asString()).isEqualTo("true");
+        assertThat(inlineResult.get("toolbarLabel").asString()).isEqualTo(inlineResult.get("chipLabel").asString());
+        assertThat(inlineResult.get("allRowsMatchKind").asBoolean())
+                .as("returned drilldown rows match clicked category %s (actual=%s)",
+                        inlineResult.get("chipLabel"), inlineResult.get("rowKinds"))
+                .isTrue();
+        if (inlineResult.get("secondChipChecked").asBoolean()) {
+            assertThat(inlineResult.get("secondKindMatch").asBoolean())
+                    .as("second clicked category returns matching rows").isTrue();
+        }
+        assertThat(inlineResult.get("toolbarVisible").asBoolean()).isTrue();
+        assertThat(inlineResult.get("openListHref").asString()).contains("project=" + data.project().project());
+        assertThat(inlineResult.get("resetToolbarHidden").asBoolean()).isTrue();
+        assertThat(inlineResult.get("restoredRows").asInt()).isPositive();
+
+        // Verify error recovery on overview attention drilldown (simulated HTTP 500 -> alert shown -> next click recovers)
+        assertThat(browser.consoleErrors()).as("no console errors before drilldown error-recovery probe").isEmpty();
+        JsonNode recoveryResult = browser.evaluate("""
+                (async () => {
+                  const section = document.getElementById("attention");
+                  const wrap = document.getElementById("attention-table-wrap");
+                  const chip = section.querySelector("[data-attention-chip]");
+                  const origFetch = window.fetch;
+                  window.fetch = () => Promise.resolve(new Response("", { status: 500 }));
+                  try {
+                    chip.click();
+                    for (let i = 0; i < 60; i++) {
+                      await new Promise((r) => setTimeout(r, 50));
+                      if (section.querySelector("[data-attention-error]") && !wrap.hasAttribute("aria-busy")) break;
+                    }
+                  } finally {
+                    window.fetch = origFetch;
+                  }
+                  const errorShown = Boolean(section.querySelector("[data-attention-error]"));
+                  const busyClearedAfterError = !wrap.hasAttribute("aria-busy");
+                  chip.click();
+                  for (let i = 0; i < 60; i++) {
+                    await new Promise((r) => setTimeout(r, 50));
+                    if (!section.querySelector("[data-attention-error]")
+                        && chip.getAttribute("aria-current") === "true"
+                        && !wrap.hasAttribute("aria-busy")) break;
+                  }
+                  return {
+                    errorShown,
+                    busyClearedAfterError,
+                    errorClearedOnRecovery: !section.querySelector("[data-attention-error]"),
+                    recoveredSelected: chip.getAttribute("aria-current") === "true",
+                    recoveredRows: wrap.querySelectorAll(".tabulator-row").length
+                  };
+                })()""");
+        assertThat(recoveryResult.get("errorShown").asBoolean()).as("attention error banner shown on HTTP 500").isTrue();
+        assertThat(recoveryResult.get("busyClearedAfterError").asBoolean()).as("aria-busy cleared on error").isTrue();
+        assertThat(recoveryResult.get("errorClearedOnRecovery").asBoolean()).as("error banner cleared on recovery").isTrue();
+        assertThat(recoveryResult.get("recoveredSelected").asBoolean()).as("chip selected after recovery").isTrue();
+        assertThat(recoveryResult.get("recoveredRows").asInt()).isPositive();
+        assertThat(browser.cspViolations()).as("drilldown recovery CSP violations").isEmpty();
+        assertThat(browser.runtimeExceptions()).as("drilldown recovery runtime exceptions").isEmpty();
+        browser.clearObservedErrors();
+
+        // 12d. Explicit ?project=* shows all projects
+        browser.open(base + "/?project=*");
+        assertThat(browser.evaluate("document.getElementById('project')?.value || ''").asString()).isEqualTo("*");
+
+        // 12e. Tabulator actual sort row order, keyboard Enter/Space sorting (tabindex=0), column resize, and column move on /issues
+        browser.open(base + "/issues?project=" + data.project().project());
+        JsonNode gridInteract = browser.evaluate("""
+                (async () => {
+                  const grid = document.querySelector(".veridger-grid.tabulator");
+                  const col = grid ? grid.querySelector(".tabulator-col[tabulator-field='c0']") : null;
+                  if (!grid || !col) return { found: false };
+                  const readOrder = () => [...grid.querySelectorAll(".tabulator-row")]
+                      .map((r) => (r.querySelector(".tabulator-cell[tabulator-field='c0']")?.textContent || "").trim());
+                  const tabindex = col.getAttribute("tabindex") || "";
+
+                  // 1. Click header to sort ascending and verify actual row order
+                  col.click();
+                  await new Promise((r) => requestAnimationFrame(r));
+                  const clickSort = col.getAttribute("aria-sort") || "";
+                  const afterClickOrder = readOrder();
+
+                  // 2. Keyboard Enter on focused header reverses sort order
+                  col.focus();
+                  col.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+                  await new Promise((r) => requestAnimationFrame(r));
+                  const enterSort = col.getAttribute("aria-sort") || "";
+                  const afterEnterOrder = readOrder();
+
+                  // 3. Keyboard Space toggles back to ascending order
+                  col.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+                  await new Promise((r) => requestAnimationFrame(r));
+                  const spaceSort = col.getAttribute("aria-sort") || "";
+                  const afterSpaceOrder = readOrder();
+
+                  // 4. Column resize via Tabulator sibling resize handle mouse drag
+                  const resizeHandle = col.nextElementSibling
+                      && col.nextElementSibling.classList.contains("tabulator-col-resize-handle")
+                      ? col.nextElementSibling : null;
+                  const colRectBefore = col.getBoundingClientRect();
+                  const widthBefore = Math.round(colRectBefore.width);
+                  let handleAligned = false;
+                  let widthAfter = widthBefore;
+                  if (resizeHandle) {
+                    const hr = resizeHandle.getBoundingClientRect();
+                    handleAligned = hr.width > 0 && Math.abs(Math.round(hr.right - colRectBefore.right)) <= 2;
+                    const startX = Math.round(hr.left + hr.width / 2);
+                    const startY = Math.round(hr.top + hr.height / 2);
+                    resizeHandle.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, clientX: startX, clientY: startY, button: 0 }));
+                    document.body.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, cancelable: true, clientX: startX + 36, clientY: startY, buttons: 1 }));
+                    document.body.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, clientX: startX + 36, clientY: startY, button: 0 }));
+                    await new Promise((r) => requestAnimationFrame(r));
+                    widthAfter = Math.round(col.getBoundingClientRect().width);
+                  }
+                  const wrap = grid.closest(".table-wrap");
+                  const scrollAfterResize = wrap ? wrap.scrollWidth - wrap.clientWidth : 0;
+
+                  // 5. Column move (movableColumns) updates rendered column header order
+                  const readFields = () => [...grid.querySelectorAll(".tabulator-col")]
+                      .filter((c) => getComputedStyle(c).display !== "none")
+                      .map((c) => c.getAttribute("tabulator-field") || "");
+                  const fieldsBeforeMove = readFields();
+                  const tableInstance = window.Tabulator.findTable(grid)?.[0];
+                  const movableEnabled = Boolean(tableInstance && tableInstance.options && tableInstance.options.movableColumns);
+                  const resizableFitEnabled = Boolean(tableInstance && tableInstance.options && tableInstance.options.resizableColumnFit);
+                  if (tableInstance && fieldsBeforeMove.length >= 2) {
+                    tableInstance.moveColumn(fieldsBeforeMove[0], fieldsBeforeMove[1], true);
+                    await new Promise((r) => requestAnimationFrame(r));
+                  }
+                  const fieldsAfterMove = readFields();
+
+                  return {
+                    found: true,
+                    tabindex,
+                    clickSort,
+                    afterClickOrder,
+                    enterSort,
+                    afterEnterOrder,
+                    spaceSort,
+                    afterSpaceOrder,
+                    hasResizeHandle: Boolean(resizeHandle),
+                    handleAligned,
+                    widthBefore,
+                    widthAfter,
+                    scrollAfterResize,
+                    movableEnabled,
+                    resizableFitEnabled,
+                    fieldsBeforeMove,
+                    fieldsAfterMove
+                  };
+                })()""");
+        assertThat(gridInteract.get("found").asBoolean()).isTrue();
+        assertThat(gridInteract.get("tabindex").asString()).as("sortable header is keyboard focusable").isEqualTo("0");
+        assertThat(gridInteract.get("clickSort").asString()).isEqualTo("ascending");
+        assertThat(gridInteract.get("enterSort").asString()).isEqualTo("descending");
+        assertThat(gridInteract.get("spaceSort").asString()).isEqualTo("ascending");
+        List<String> ascRows = new ArrayList<>();
+        gridInteract.get("afterClickOrder").forEach(n -> ascRows.add(n.asString()));
+        List<String> descRows = new ArrayList<>();
+        gridInteract.get("afterEnterOrder").forEach(n -> descRows.add(n.asString()));
+        List<String> spaceRows = new ArrayList<>();
+        gridInteract.get("afterSpaceOrder").forEach(n -> spaceRows.add(n.asString()));
+        assertThat(ascRows.size()).as("at least 2 issues for sort order proof").isGreaterThanOrEqualTo(2);
+        assertThat(ascRows.getFirst()).as("ascending order puts Alpha before Zeta")
+                .isLessThan(ascRows.getLast());
+        assertThat(descRows).as("Enter key reverses rendered row order").containsExactlyElementsOf(ascRows.reversed());
+        assertThat(spaceRows).as("Space key restores ascending row order").containsExactlyElementsOf(ascRows);
+        assertThat(gridInteract.get("movableEnabled").asBoolean()).as("movableColumns enabled").isTrue();
+        assertThat(gridInteract.get("resizableFitEnabled").asBoolean()).as("resizableColumnFit enabled").isTrue();
+        assertThat(gridInteract.get("hasResizeHandle").asBoolean()).as("column resize handle rendered").isTrue();
+        assertThat(gridInteract.get("handleAligned").asBoolean()).as("column resize handle positioned at column edge").isTrue();
+        assertThat(gridInteract.get("widthAfter").asInt()).as("dragging resize handle widens column")
+                .isGreaterThan(gridInteract.get("widthBefore").asInt());
+        assertThat(gridInteract.get("scrollAfterResize").asInt()).as("resizableColumnFit prevents horizontal scroll")
+                .isLessThanOrEqualTo(1);
+        assertThat(gridInteract.get("fieldsAfterMove").toString())
+                .as("column move reorders header fields")
+                .isNotEqualTo(gridInteract.get("fieldsBeforeMove").toString());
+        assertThat(browser.cspViolations()).as("/issues Tabulator interactions CSP violations").isEmpty();
+
+        // Clean up default project designation (submitted via SPA navigation)
+        browser.open(base + "/projects");
+        browser.evaluate("""
+                new Promise((resolve, reject) => {
+                  const forms = [...document.querySelectorAll("form[action='/projects/default']")];
+                  const target = forms.find((f) => f.querySelector("input[name='id']")?.value === %s);
+                  if (!target) { reject(new Error("default project unset form not found")); return; }
+                  document.addEventListener("veridger:page", () => {
+                    (window.VeridgerGrid ? window.VeridgerGrid.ready() : Promise.resolve()).then(() => resolve(true));
+                  }, { once: true });
+                  target.requestSubmit();
+                })""".formatted(quoted(data.project().project())));
+    }
+
+    private void verifyCspViolationDetectorCatchesBlockedScript(DevToolsBrowser browser, String base) {
+        browser.setViewport(1440, 900, false);
+        browser.open(base + "/projects");
+        assertThat(browser.cspViolations()).as("clean page has zero CSP violations before positive control").isEmpty();
+
+        boolean executed = browser.evaluate("""
+                (() => {
+                  window.__cspProbeExecuted = false;
+                  const script = document.createElement("script");
+                  script.textContent = "window.__cspProbeExecuted = true;";
+                  document.head.appendChild(script);
+                  script.remove();
+                  return Boolean(window.__cspProbeExecuted);
+                })()""").asBoolean();
+        assertThat(executed).as("strict CSP must block inline script execution").isFalse();
+
+        List<String> violations = browser.cspViolations();
+        assertThat(violations).as("CSP detector must capture blocked inline script violation").isNotEmpty();
+        assertThat(String.join(" | ", violations)).containsIgnoringCase("script-src");
+
+        browser.clearObservedErrors();
+        assertThat(browser.cspViolations()).as("CSP violations cleared after positive control").isEmpty();
+    }
+
+    private void verifyDesktop720pAndGrantPresets(DevToolsBrowser browser, String base, SeededData data) {
+        // 11a. Sidebar fits cleanly at 1280x720 without vertical clipping and excludes /codes
+        browser.setViewport(1280, 720, false);
+        browser.open(base + "/projects");
+        JsonNode projectsCheck = browser.evaluate("""
+                (() => {
+                  const sidebar = document.getElementById("sidebar");
+                  const hasCodes = Boolean(sidebar && sidebar.querySelector('a[href="/codes"]'));
+                  const sidebarOverflow = sidebar ? sidebar.scrollHeight - sidebar.clientHeight : 0;
+                  const actions = document.querySelector(".projects-table .project-actions");
+                  const rulesLink = actions ? actions.querySelector('a[href*="/rules"]') : null;
+                  const actionRects = actions ? [...actions.children].map((c) => Math.round(c.getBoundingClientRect().top)) : [];
+                  const allSameRow = actionRects.length >= 3 && Math.max(...actionRects) - Math.min(...actionRects) <= 4;
+                  const addBtn = document.querySelector('[data-modal-open="modal-project-add"]');
+                  addBtn.click();
+                  const dlg = document.getElementById("modal-project-add");
+                  const submit = dlg.querySelector('button[type="submit"]');
+                  const sr = submit.getBoundingClientRect();
+                  const submitVisible = sr.bottom <= window.innerHeight + 1 && sr.top >= 0;
+                  dlg.querySelector('[data-modal-close]').click();
+                  return { hasCodes, sidebarOverflow, hasRulesBtn: Boolean(rulesLink), allSameRow, submitVisible };
+                })()
+                """);
+        assertThat(projectsCheck.get("hasCodes").asBoolean()).as("sidebar excludes /codes").isFalse();
+        assertThat(projectsCheck.get("sidebarOverflow").asInt()).as("sidebar fits at 1280x720").isLessThanOrEqualTo(2);
+        assertThat(projectsCheck.get("hasRulesBtn").asBoolean()).as("promoted Work rules button").isTrue();
+        assertThat(projectsCheck.get("allSameRow").asBoolean()).as("project actions stay on one row").isTrue();
+        assertThat(projectsCheck.get("submitVisible").asBoolean()).as("modal-project-add footer visible at 720p").isTrue();
+
+        // 11b. Ultrawide 2560x1440 topbar inner aligns with main
+        browser.setViewport(2560, 1440, false);
+        browser.open(base + "/");
+        JsonNode ultrawide = browser.evaluate("""
+                (() => {
+                  const inner = document.querySelector(".topbar-inner");
+                  const main = document.querySelector("main");
+                  const ir = inner.getBoundingClientRect();
+                  const mr = main.getBoundingClientRect();
+                  return { leftDiff: Math.abs(Math.round(ir.left - mr.left)), rightDiff: Math.abs(Math.round(ir.right - mr.right)) };
+                })()
+                """);
+        assertThat(ultrawide.get("leftDiff").asInt()).as("topbar left aligns with main at 2560").isLessThanOrEqualTo(32);
+        assertThat(ultrawide.get("rightDiff").asInt()).as("topbar right aligns with main at 2560").isLessThanOrEqualTo(32);
+
+        // 11c. Custom Grant Presets interactive browser flow at 1280x720 (/grants + /oauth/authorize/consent)
+        String presetName = "BrowserPreset-" + UUID.randomUUID().toString().substring(0, 6);
+        var preset = grantPresets.create(
+                new CreateCommand(presetName, "Browser test preset", List.of("read", "issue_create", "rule_publish"), 30),
+                TestOwners.OWNER);
+        try {
+            browser.setViewport(1280, 720, false);
+            browser.open(base + "/grants?session=" + encode(Seeds.AUTHOR));
+            JsonNode grantsFlow = browser.evaluate("""
+                    ((presetName) => {
+                      // 1. Open Edit scopes modal, verify sticky footer visible at 720p, click custom preset
+                      const editBtn = document.querySelector('[data-modal-open="modal-edit-scopes"]');
+                      editBtn.click();
+                      const editDlg = document.getElementById("modal-edit-scopes");
+                      const editSubmitRect = editDlg.querySelector('button[type="submit"]').getBoundingClientRect();
+                      const editFooterVisible = editSubmitRect.bottom <= window.innerHeight + 1;
+                      const presetBtn = [...editDlg.querySelectorAll('[data-custom-preset-scopes]')]
+                          .find((b) => b.dataset.customPresetName === presetName);
+                      presetBtn.click();
+                      const checked = [...editDlg.querySelectorAll('input[name="scopes"]:checked')].map((i) => i.value);
+                      const expiryVal = document.getElementById("edit-scopes-expires").value;
+                      const rulePublishWarnShown = !editDlg.querySelector('[data-rule-publish-warning]').hidden;
+                      // 2. Click "Save current selection as preset" -> opens modal-preset-editor with same scopes
+                      editDlg.querySelector('[data-save-as-preset]').click();
+                      const editorDlg = document.getElementById("modal-preset-editor");
+                      const editorOpen = editorDlg.open;
+                      const editorChecked = [...editorDlg.querySelectorAll('input[name="scopes"]:checked')].map((i) => i.value);
+                      const editorFooterVisible = editorDlg.querySelector('button[type="submit"]').getBoundingClientRect().bottom
+                          <= window.innerHeight + 1;
+                      editorDlg.querySelector('.modal-footer [data-modal-close]').click();
+                      return { editFooterVisible, checked, expiryFilled: expiryVal.endsWith("Z"),
+                               rulePublishWarnShown, editorOpen, editorChecked, editorFooterVisible };
+                    })(%s)
+                    """.formatted(quoted(presetName)));
+            assertThat(grantsFlow.get("editFooterVisible").asBoolean()).as("modal-edit-scopes footer visible at 720p").isTrue();
+            assertThat(grantsFlow.get("checked").toString()).contains("read", "issue_create", "rule_publish");
+            assertThat(grantsFlow.get("expiryFilled").asBoolean()).as("preset defaultExpiryDays fills UTC expiry").isTrue();
+            assertThat(grantsFlow.get("rulePublishWarnShown").asBoolean()).as("sensitive rule_publish warning activates").isTrue();
+            assertThat(grantsFlow.get("editorOpen").asBoolean()).as("save-as-preset opens preset editor").isTrue();
+            assertThat(grantsFlow.get("editorChecked").toString()).contains("read", "issue_create", "rule_publish");
+            assertThat(grantsFlow.get("editorFooterVisible").asBoolean()).as("modal-preset-editor footer visible at 720p").isTrue();
+
+            // 11d. OAuth consent page custom preset click updates checkboxes & warning
+            browser.open(base + data.consentPath());
+            JsonNode consentFlow = browser.evaluate("""
+                    ((presetName) => {
+                      const details = document.querySelector(".oauth-project-scopes");
+                      details.open = true;
+                      const btn = [...details.querySelectorAll('[data-custom-preset-scopes]')]
+                          .find((b) => b.dataset.customPresetName === presetName);
+                      btn.click();
+                      const checked = [...details.querySelectorAll('input[name="projectScopes"]:checked')].map((i) => i.value);
+                      const warnShown = !document.querySelector('[data-rule-publish-warning]').hidden;
+                      return { count: checked.length, warnShown };
+                    })(%s)
+                    """.formatted(quoted(presetName)));
+            assertThat(consentFlow.get("count").asInt()).isEqualTo(3);
+            assertThat(consentFlow.get("warnShown").asBoolean()).isTrue();
+        } finally {
+            grantPresets.delete(new DeleteCommand(preset.id(), preset.version()), TestOwners.OWNER);
         }
     }
 
@@ -440,33 +1080,88 @@ class ResponsiveViewportMatrixScriptTest {
         browser.setViewport(1280, 800, false);
         browser.open(base + "/history?project=" + project);
         JsonNode result = browser.evaluate("""
-                (() => {
+                (async () => {
                   const root = document.documentElement;
                   const prev = root.style.getPropertyValue("--font-sans");
+                  const wrap = document.querySelector(".table-wrap");
+                  const grid = wrap ? wrap.querySelector(".veridger-grid.tabulator") : null;
                   root.style.setProperty("--font-sans", '"DejaVu Sans", "Liberation Sans", Verdana, sans-serif');
                   void document.body.offsetWidth;
-                  const wrap = document.querySelector(".table-wrap");
-                  const cols = [...wrap.querySelectorAll("thead th")]
-                    .filter((th) => getComputedStyle(th).display !== "none")
-                    .map((th) => th.textContent.trim() + "=" + Math.round(th.getBoundingClientRect().width));
+                  if (window.VeridgerGrid && wrap) {
+                    window.VeridgerGrid.redrawWrap(wrap);
+                  }
+                  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+                  const cols = grid ? [...grid.querySelectorAll(".tabulator-col")]
+                    .filter((c) => getComputedStyle(c).display !== "none")
+                    .map((c) => c.textContent.trim() + "=" + Math.round(c.getBoundingClientRect().width)) : [];
+                  const clippedCells = [];
+                  if (grid) {
+                    const tokens = ".cell-id, code, .code, .fingerprint, kbd, samp, pre";
+                    for (const cell of grid.querySelectorAll(".tabulator-cell")) {
+                      if (getComputedStyle(cell).display === "none") continue;
+                      const cr = cell.getBoundingClientRect();
+                      if (cr.width <= 0 || cr.height <= 0) continue;
+                      for (const child of cell.querySelectorAll("*")) {
+                        if (child.closest(tokens)) continue;
+                        const st = getComputedStyle(child);
+                        if (st.display === "none" || st.visibility === "hidden" || st.position === "absolute") continue;
+                        const r = child.getBoundingClientRect();
+                        if (r.width <= 0 || r.height <= 0) continue;
+                        if (r.right > cr.right + 1.5) {
+                          clippedCells.push((child.textContent || "").trim().slice(0, 32)
+                              + "(over=" + Math.round(r.right - cr.right) + ")");
+                        }
+                      }
+                    }
+                  }
+
+                  // Verify [data-open-history-json] modal button exists and opens JSON diff modal after Tabulator promotion
+                  const jsonBtn = grid ? grid.querySelector("[data-open-history-json]") : null;
+                  let modalOpened = false;
+                  let jsonHasContent = false;
+                  if (jsonBtn) {
+                    jsonBtn.click();
+                    const dlg = document.getElementById("modal-history-json");
+                    const pre = document.getElementById("history-json-pre");
+                    modalOpened = Boolean(dlg && dlg.open);
+                    jsonHasContent = Boolean(pre && pre.textContent.trim().length > 2);
+                    const closeBtn = dlg ? dlg.querySelector("[data-modal-close]") : null;
+                    if (closeBtn) { closeBtn.click(); }
+                  }
+
                   const metrics = {
-                    clientWidth: wrap.clientWidth,
-                    scrollWidth: wrap.scrollWidth,
-                    cols
+                    mounted: Boolean(grid),
+                    colCount: cols.length,
+                    clientWidth: wrap ? wrap.clientWidth : 0,
+                    scrollWidth: wrap ? wrap.scrollWidth : 0,
+                    cols,
+                    clippedCells,
+                    hasJsonBtn: Boolean(jsonBtn),
+                    modalOpened,
+                    jsonHasContent
                   };
                   if (prev) {
                     root.style.setProperty("--font-sans", prev);
                   } else {
                     root.style.removeProperty("--font-sans");
                   }
+                  if (window.VeridgerGrid && wrap) {
+                    window.VeridgerGrid.redrawWrap(wrap);
+                  }
                   return metrics;
                 })()""");
+        assertThat(result.path("mounted").asBoolean()).as("Tabulator mounted on /history").isTrue();
+        assertThat(result.path("colCount").asInt()).as("visible Tabulator columns on /history").isPositive();
         int clientWidth = result.path("clientWidth").asInt();
         int scrollWidth = result.path("scrollWidth").asInt();
         assertThat(scrollWidth)
                 .as("/history @ 1280x800 with wide Linux font metrics must not scroll horizontally (cols=%s)",
                         result.path("cols"))
                 .isLessThanOrEqualTo(clientWidth + 1);
+        assertThat(result.path("clippedCells")).as("zero clipped Tabulator cells under wide font metrics").isEmpty();
+        assertThat(result.path("hasJsonBtn").asBoolean()).as("[data-open-history-json] button rendered in promoted grid").isTrue();
+        assertThat(result.path("modalOpened").asBoolean()).as("#modal-history-json opens on button click").isTrue();
+        assertThat(result.path("jsonHasContent").asBoolean()).as("#modal-history-json displays formatted JSON payload").isTrue();
     }
 
     private void auditPageAcrossViewports(DevToolsBrowser browser, String base, String path, boolean isDetail,
@@ -474,8 +1169,11 @@ class ResponsiveViewportMatrixScriptTest {
         Viewport first = VIEWPORTS.getFirst();
         browser.setViewport(first.width(), first.height(), first.mobile());
         browser.open(base + path);
-        for (Viewport vp : VIEWPORTS) {
-            browser.setViewport(vp.width(), vp.height(), vp.mobile());
+        for (int i = 0; i < VIEWPORTS.size(); i++) {
+            Viewport vp = VIEWPORTS.get(i);
+            if (i > 0) {
+                browser.setViewport(vp.width(), vp.height(), vp.mobile());
+            }
             JsonNode problems = browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), isDetail, isOverview));
             for (JsonNode problem : problems) {
                 failures.add(path + " @ " + vp.name() + ": " + problem.asString());
@@ -835,7 +1533,8 @@ class ResponsiveViewportMatrixScriptTest {
                 null, null), TestOwners.OWNER);
         seeds.milestone(project, "1.0.0");
         String milestoneId = seeds.milestoneId(project, "1.0.0");
-        String issueId = seeds.issue(project, "Responsive viewport layout issue with a long descriptive title");
+        seeds.issue(project, "Alpha baseline responsive issue for sort verification");
+        String issueId = seeds.issue(project, "Zeta responsive viewport layout issue with a long descriptive title");
         String specId = seeds.spec(project, "Mobile-first responsive design specification");
         String taskId = seeds.task(project, "Verify adaptive list cards and detail layouts");
         String criterionId = seeds.criterion(project, "01", "1.0.0", "UI-01");

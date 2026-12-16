@@ -2,8 +2,8 @@
 
 [English](test-adapters.md) · [가이드 목차](guide.ko.md)
 
-Veridger는 JUnit 5, Maven, Gradle, Jest, Vitest, pytest용 파일 전용 테스트 클라이언트 어댑터를 제공합니다.
-모든 어댑터는 네트워크 호출 없이 로컬 디스크에 Veridger 테스트 매니페스트 v1 NDJSON 파일(매니페스트용 `kind: "case"`, 실행 결과용 `kind: "result"`)만 작성합니다.
+Veridger는 Java(JUnit 5, Maven, Gradle), JavaScript/TypeScript(Jest, Vitest, `node:test`), Python(pytest, `unittest`)용 파일 전용 테스트 클라이언트 어댑터·경량 SDK와 컴파일·실행이 필요 없는 정적 소스 스캐너(`ledger-cli tests-scan`)를 제공합니다.
+모든 어댑터와 SDK는 네트워크 호출 없이 로컬 디스크에 Veridger 테스트 매니페스트 v1 NDJSON 파일(매니페스트용 `kind: "case"`, 실행 결과용 `kind: "result"`)만 작성합니다.
 모든 어댑터 소스 파일은 `AGPL-3.0-or-later` 라이선스를 따릅니다.
 
 생성한 매니페스트를 동기화하거나 결과를 Veridger 서버로 올릴 때는 [테스트 결과 파일](administration.ko.md#테스트-결과-파일)에 설명된 대로 `ledger-cli tests-sync`와 `ledger-cli tests-upload`에 파일을 전달합니다.
@@ -34,7 +34,7 @@ JUnit 5 어댑터는 `ledger-test-adapter` 모듈(`ledger-test-adapter.jar`, Jav
 | `veridger.project.root` | `VERIDGER_PROJECT_ROOT` | 소스 경로를 상대 경로로 바꿀 기준 프로젝트 루트 |
 | `veridger.framework` | `VERIDGER_FRAMEWORK` | `case` 줄의 프레임워크 표시(기본값 `junit5`) |
 | `veridger.tool.name` | `VERIDGER_TOOL_NAME` | 헤더의 `tool` 값(기본값 `veridger-junit5-adapter`) |
-| `veridger.tool.version` | `VERIDGER_TOOL_VERSION` | 헤더의 `tool_version` 값(기본값 `16.0.0`) |
+| `veridger.tool.version` | `VERIDGER_TOOL_VERSION` | 헤더의 `tool_version` 값(기본값 `16.1.0`) |
 | `veridger.source.roots` | `VERIDGER_SOURCE_ROOTS` | 경로 탐색에 쓸 쉼표 구분 테스트 소스 루트 |
 
 ### 테스트 실행 없이 목록 수집
@@ -46,8 +46,12 @@ java -cp "build/classes/java/test:path/to/test-runtime/*:path/to/ledger-test-ada
   org.veridger.adapter.junit5.VeridgerJUnitDiscovery \
   --out=build/veridger/manifest.ndjson \
   --root=. \
-  --classpath-root=build/classes/java/test
+  --classpath-root=build/classes/java/test \
+  --include-tag=smoke \
+  --exclude-tag=slow
 ```
+
+반복 지정 가능한 `--include-tag=<tag>` 및 `--exclude-tag=<tag>` 옵션을 전달하면 매니페스트를 쓰기 전에 JUnit Platform 태그 필터로 수집 대상을 걸러냅니다.
 
 ### 다중 포크 출력 병합
 
@@ -61,6 +65,24 @@ java -cp path/to/ledger-test-adapter.jar \
   build/veridger/fork-1-results.ndjson \
   build/veridger/fork-2-results.ndjson
 ```
+
+### Java 어노테이션 SDK (`@VeridgerCase`)
+
+테스트 클래스나 메서드에 `org.veridger.adapter.junit5.VeridgerCase`(`ledger-test-adapter.jar` 포함, 런타임 의존성 없음)를 붙이면 장부 기록 ID를 포함하지 않고 안정적인 사용자 지정 키·표시 이름·태그를 선언할 수 있습니다.
+
+```java
+import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+
+@VeridgerCase(tags = {"billing"})
+class CartTest {
+    @Test
+    @VeridgerCase(key = "cart::adds-item", name = "Adds item to cart", tags = {"smoke"})
+    void addsItem() { }
+}
+```
+
+JUnit 5 런타임 어댑터(`VeridgerTestExecutionListener`, `VeridgerJUnitDiscovery`)와 `ledger-cli tests-scan` 모두 `@VeridgerCase`를 동일하게 읽습니다. 장부 기록 ID가 포함된 키는 거부합니다.
 
 ## Gradle 래퍼
 
@@ -83,8 +105,12 @@ init 스크립트로 테스트를 실행해 두 파일을 모두 생성합니다
 ```sh
 ./gradlew --init-script adapters/gradle/veridger-init.gradle veridgerDiscoverTests \
   -Pveridger.adapter.jar=path/to/ledger-test-adapter.jar \
-  -Pveridger.manifest.out=build/veridger/manifest.ndjson
+  -Pveridger.manifest.out=build/veridger/manifest.ndjson \
+  -Pveridger.include.tags=smoke \
+  -Pveridger.exclude.tags=slow
 ```
+
+`veridgerDiscoverTests`는 프로젝트 `test` 태스크의 `useJUnitPlatform`에 설정된 `includeTags`·`excludeTags`를 자동으로 전달하며, `-Pveridger.include.tags` / `-Pveridger.exclude.tags`(또는 `veridger-tests.gradle`의 `veridgerTests.includeTags` / `veridgerTests.excludeTags`)로 지정한 쉼표 구분 태그도 함께 병합합니다.
 
 ## Maven 래퍼
 
@@ -98,7 +124,7 @@ Maven 연동 파일은 `adapters/maven/`에 있습니다.
 ```sh
 mvn install:install-file -Dfile=path/to/ledger-test-adapter.jar \
   -DgroupId=org.veridger -DartifactId=ledger-test-adapter \
-  -Dversion=16.0.0 -Dpackaging=jar
+  -Dversion=16.1.0 -Dpackaging=jar
 
 mvn test -Pveridger-tests
 mvn test-compile exec:java@veridger-discover -Pveridger-tests
@@ -117,9 +143,11 @@ sh adapters/maven/veridger-maven.sh \
 외부 패키지 의존성이 없는 CommonJS `.js` 리포터와 정적 목록 수집 도구가 `adapters/js/`에 있습니다.
 
 - `adapters/js/veridger-manifest.js`: 공통 NDJSON 직렬화기, 키 정규화, 재시도 병합, 원자적 파일 쓰기 모듈입니다.
+- `adapters/js/veridger-sdk.js` 및 `adapters/js/veridger-sdk.d.ts`: 네트워크 호출 없는 경량 `veridgerCase({ key, name, tags }, fn)` 래퍼로, `veridger-js-discover.js`, 세 JS 런타임 리포터(`veridger-jest-reporter.js`, `veridger-vitest-reporter.js`, `veridger-node-reporter.js`), `ledger-cli tests-scan` 모두에서 동일하게 인식합니다.
 - `adapters/js/veridger-jest-reporter.js`: Jest 사용자 지정 리포터(`VeridgerJestReporter`)입니다.
 - `adapters/js/veridger-vitest-reporter.js`: Vitest 리포터(`VeridgerVitestReporter`, `onFinished`와 `onTestRunEnd` 모두 지원)입니다.
-- `adapters/js/veridger-jest-discover.js`와 `adapters/js/veridger-vitest-discover.js`: 사용자 코드를 실행하지 않고 정적으로 테스트 목록(`skip`, `xit`, `xtest`, `todo`, `describe.skip`, `xdescribe` 포함)을 수집하는 스크립트입니다.
+- `adapters/js/veridger-node-reporter.js`: `VERIDGER_MANIFEST_OUT` / `VERIDGER_RESULTS_OUT`으로 매니페스트와 결과 NDJSON을 기록하는 내장 `node:test` 리포터입니다. 중첩 `t.test()` 하위 테스트 키를 `veridger-js-discover.js` 및 `ledger-cli tests-scan`과 일치시키고, 훅(`before`/`after`) 실패와 원인 미상 스위트·파일 실패를 `ERROR`/`FAIL` 결과로 기록합니다.
+- `adapters/js/veridger-jest-discover.js`와 `adapters/js/veridger-vitest-discover.js`: 사용자 코드를 실행하지 않고 정적으로 테스트 목록(`skip`, `xit`, `xtest`, `todo`, `describe.skip`, `xdescribe`, `node:test` `{ skip: true }` / `{ todo: true }`, `veridgerCase` 포함)을 수집하는 스크립트입니다.
 
 ### Jest 설정
 
@@ -178,6 +206,24 @@ module.exports = {
   src
 ```
 
+### JS/TS SDK (`veridgerCase`) 및 `node:test` 리포터
+
+테스트 콜백을 `veridgerCase`로 감싸 안정적인 키·이름·태그를 선언하거나, 내장 `node:test` 리포터를 직접 실행할 수 있습니다.
+
+```js
+const { veridgerCase } = require('./adapters/js/veridger-sdk.js');
+
+test('adds item', veridgerCase({ key: 'cart::adds-item', tags: ['smoke'] }, () => {
+  // test body
+}));
+```
+
+```sh
+VERIDGER_MANIFEST_OUT=veridger/node-manifest.ndjson \
+VERIDGER_RESULTS_OUT=veridger/node-results.ndjson \
+node --test --test-reporter=./adapters/js/veridger-node-reporter.js
+```
+
 ## pytest 플러그인
 
 pytest 플러그인은 `adapters/pytest/`(`veridger_pytest.py`와 `pyproject.toml`)에 있으며 Python 표준 라이브러리와 pytest 훅만 사용합니다.
@@ -209,6 +255,31 @@ PYTHONPATH=adapters/pytest pytest -p veridger_pytest --collect-only \
   --veridger-manifest=veridger/pytest-manifest.ndjson \
   pkg
 ```
+
+### Python 데코레이터 SDK (`@veridger_case`)
+
+테스트 함수나 클래스에 `veridger_sdk.veridger_case`(`adapters/pytest/veridger_sdk.py` 제공, 표준 라이브러리만 사용)를 붙이면 `veridger_pytest`와 `ledger-cli tests-scan` 모두 동일한 사용자 지정 키·표시 이름·태그를 사용합니다.
+
+```python
+from veridger_sdk import veridger_case
+
+@veridger_case(key="cart::adds-item", name="Adds item to cart", tags=["smoke"])
+def test_adds_item():
+    assert True
+```
+
+## 정적 소스 스캐너 (`ledger-cli tests-scan`)
+
+빌드 환경이 없거나 Java, JS/TS, Python 테스트가 함께 있는 저장소에서는 `ledger-cli tests-scan`으로 사용자 코드를 컴파일·실행하지 않고 소스코드에서 바로 테스트케이스를 추출할 수 있습니다.
+
+```sh
+java -jar ledger-cli.jar tests-scan src/test adapters/pytest/tests \
+  --root=. \
+  --lang=java,js,python \
+  --out=veridger/scanned-manifest.ndjson
+```
+
+`--out`을 생략하면 파일을 쓰지 않고 파일 수, 언어별 건수, 앞쪽 추출 키를 미리 출력합니다. `--ci --project=<id> [--milestone=<name>|--milestone-id=<id>]`를 추가하면 CI 자격 증명(`VERIDGER_CI_TOKEN` 또는 `--oidc`)으로 추출된 매니페스트를 서버에 바로 동기화합니다. 스캐너는 `.git`, `node_modules`, `build`, `target`, `dist`, `out`, `coverage`, `.venv`, `venv`, `__pycache__`, `.tox`, `.pytest_cache`, `.gradle`, `.idea`, `.next`, `.nuxt`, `.mypy_cache` 및 `2 MiB`를 초과하는 소스 파일을 건너뛰고, 최대 디렉터리 탐색 깊이 `64`와 중복 키 병합 시 태그 수 상한을 강제하며, 입력·출력·`--root`·`--oidc-token-file` 및 모든 상위 디렉터리의 심볼릭 링크·정션과 UNC 경로·드라이브 상대 경로·Windows 예약 장치명을 거부하고, 위 언어별 어댑터와 일치하는 키를 생성합니다.
 
 ## 검증
 

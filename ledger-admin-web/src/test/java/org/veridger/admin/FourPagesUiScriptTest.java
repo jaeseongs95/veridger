@@ -56,8 +56,8 @@ import tools.jackson.databind.json.JsonMapper;
 @AdminTest
 class FourPagesUiScriptTest {
 
-    private static final List<String> SCRIPTS = List.of("theme-init.js", "local-time.js", "passkey.js", "admin-shell.js",
-            "admin-ui.js", "admin-navigation.js");
+    private static final List<String> SCRIPTS = List.of("theme-init.js", "vendor/tabulator.min.js", "local-time.js",
+            "passkey.js", "admin-shell.js", "admin-grid.js", "admin-ui.js", "admin-navigation.js");
     private static final List<String> STYLES = List.of("tokens.css", "base.css", "layout.css", "components.css", "pages.css",
             "utilities.css");
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"uip-results\">(.*?)</pre>", Pattern.DOTALL);
@@ -67,7 +67,15 @@ class FourPagesUiScriptTest {
     private static final String BEFORE = """
             "use strict";
             window.uip = { errors: [] };
-            window.addEventListener("error", (event) => { window.uip.errors.push(String(event.message)); });
+            window.addEventListener("error", (event) => {
+              if (event.target && event.target !== window
+                  && (event.target.tagName === "SCRIPT" || event.target.tagName === "LINK")) {
+                window.uip.errors.push("resource-load-failed: "
+                    + (event.target.src || event.target.href || event.target.tagName));
+              } else if (event.message) {
+                window.uip.errors.push(String(event.message));
+              }
+            }, true);
             window.fetch = () => new Promise(() => {});
             window.addEventListener("submit", (event) => { event.preventDefault(); });
             window.uip.done = (results) => {
@@ -133,8 +141,9 @@ class FourPagesUiScriptTest {
         for (int[] size : List.of(new int[] {1440, 900}, new int[] {390, 844})) {
             String html = render(owner, "/verifications?project=" + project.project(), "ko");
             JsonNode res = run(html, size[0], size[1], """
-                    const recordRows = [...document.querySelectorAll("tr[data-verification-row='verification']")];
-                    const waiverRows = [...document.querySelectorAll("tr[data-verification-row='waiver']")];
+                    const grid = document.querySelector(".verifications-table.veridger-grid.tabulator");
+                    const recordRows = grid ? [...grid.querySelectorAll(".tabulator-row[data-verification-row='verification']")] : [];
+                    const waiverRows = grid ? [...grid.querySelectorAll(".tabulator-row[data-verification-row='waiver']")] : [];
                     const wrap = document.querySelector(".table-wrap");
                     const tableScroll = wrap ? wrap.scrollWidth - wrap.clientWidth : 0;
                     const sheetTrigger = document.querySelector(".filter-sheet-trigger");
@@ -144,31 +153,41 @@ class FourPagesUiScriptTest {
                     const latestLabel = document.querySelector("label[for='latest']");
                     const lr = latestInput.getBoundingClientRect();
                     const lb = latestLabel.getBoundingClientRect();
+                    const targetCells = grid ? [...grid.querySelectorAll(".tabulator-row .cell-targets")] : [];
                     window.uip.done({
+                      gridMounted: Boolean(grid),
+                      colCount: grid ? grid.querySelectorAll(".tabulator-col").length : 0,
                       overflow: document.documentElement.scrollWidth - window.innerWidth,
                       tableScroll,
                       compactMode,
-                      recordTimeCounts: recordRows.map((tr) => tr.querySelectorAll("td.cell-time time").length),
-                      recordIds: recordRows.map((tr) => tr.querySelector(".verification-link .verification-id")?.textContent.trim()),
-                      waiverTimeCounts: waiverRows.map((tr) => tr.querySelectorAll("td.cell-time time").length),
-                      waiverHasLink: waiverRows.some((tr) => tr.querySelector("a.verification-link") !== null),
-                      targetCellDisplays: [...document.querySelectorAll("td.cell-targets")].map((td) => getComputedStyle(td).display),
+                      recordTimeCounts: recordRows.map((row) => row.querySelectorAll(".cell-time time").length),
+                      recordIds: recordRows.map((row) => row.querySelector(".verification-link .verification-id")?.textContent.trim()),
+                      waiverTimeCounts: waiverRows.map((row) => row.querySelectorAll(".cell-time time").length),
+                      waiverHasLink: waiverRows.some((row) => row.querySelector("a.verification-link") !== null),
+                      waiverHasInlineNote: waiverRows.every((row) => row.querySelector(".waiver-inline-note") !== null),
+                      targetCellCount: targetCells.length,
+                      targetCellsVisible: targetCells.length > 0 && targetCells.every((el) => {
+                        const r = el.getBoundingClientRect();
+                        return r.width > 0 && r.height > 0;
+                      }),
                       latestInControls: Boolean(latestInput.closest(".filter-controls")),
                       latestInGrid: Boolean(latestInput.closest(".filter-grid")),
                       latestHorizontal: Math.abs((lr.top + lr.height / 2) - (lb.top + lb.height / 2)) <= 6 && lb.left >= lr.right
                     });
                     """);
+            assertThat(res.get("gridMounted").asBoolean()).as("width %d Tabulator mounted", size[0]).isTrue();
+            assertThat(res.get("colCount").asInt()).as("width %d Tabulator columns", size[0]).isEqualTo(6);
             assertThat(res.get("overflow").asInt()).as("width %d", size[0]).isLessThanOrEqualTo(0);
             assertThat(res.get("tableScroll").asInt()).as("width %d table scroll", size[0]).isLessThanOrEqualTo(0);
             assertThat(ints(res.get("recordTimeCounts"))).containsOnly(1);
             assertThat(texts(res.get("recordIds"))).contains(verificationId);
             assertThat(ints(res.get("waiverTimeCounts"))).containsOnly(1);
             assertThat(res.get("waiverHasLink").asBoolean()).isFalse();
-            if (size[0] >= 600) {
-                assertThat(texts(res.get("targetCellDisplays"))).containsOnly("table-cell");
-            } else {
+            assertThat(res.get("waiverHasInlineNote").asBoolean()).isTrue();
+            assertThat(res.get("targetCellCount").asInt()).isPositive();
+            assertThat(res.get("targetCellsVisible").asBoolean()).isTrue();
+            if (size[0] < 600) {
                 assertThat(res.get("compactMode").asBoolean()).isTrue();
-                assertThat(texts(res.get("targetCellDisplays"))).containsOnly("flex");
             }
             assertThat(res.get("latestInControls").asBoolean()).isTrue();
             assertThat(res.get("latestInGrid").asBoolean()).isFalse();
@@ -200,12 +219,13 @@ class FourPagesUiScriptTest {
         for (int[] size : List.of(new int[] {1440, 900}, new int[] {390, 844})) {
             String html = render(owner, "/projects", "ko");
             JsonNode res = run(html, size[0], size[1], """
-                    const headers = [...document.querySelectorAll(".projects-table thead th")].map((th) => th.textContent.trim());
-                    const statusButtons = [...document.querySelectorAll(".project-status-cell .project-toggle-btn")];
-                    const verifyButtons = [...document.querySelectorAll(".project-verify-cell .project-toggle-btn")];
+                    const grid = document.querySelector(".projects-table.veridger-grid.tabulator");
+                    const headers = grid ? [...grid.querySelectorAll(".tabulator-col")].map((c) => c.textContent.trim()) : [];
+                    const statusButtons = grid ? [...grid.querySelectorAll(".project-status-cell .project-toggle-btn")] : [];
+                    const verifyButtons = grid ? [...grid.querySelectorAll(".project-verify-cell .project-toggle-btn")] : [];
                     const maxToggleHeight = Math.max(...statusButtons.concat(verifyButtons).map((b) => Math.round(b.getBoundingClientRect().height)));
-                    const editBtn = document.querySelector(".project-actions > button[data-modal-open='modal-project-edit']");
-                    const details = document.querySelector(".disclosure.project-links");
+                    const editBtn = grid ? grid.querySelector(".project-actions > button[data-modal-open='modal-project-edit']") : null;
+                    const details = grid ? grid.querySelector(".disclosure.project-links") : null;
                     const summary = details.querySelector("summary.button");
                     const quickLinks = [...details.querySelectorAll(".project-links-list a")].map((a) => a.getAttribute("href"));
                     const editCloseSvg = Boolean(document.querySelector("#modal-project-edit .modal-close svg"));
@@ -214,6 +234,7 @@ class FourPagesUiScriptTest {
                     const eRect = editBtn.getBoundingClientRect();
                     const sRect = summary.getBoundingClientRect();
                     window.uip.done({
+                      gridMounted: Boolean(grid),
                       overflow: document.documentElement.scrollWidth - window.innerWidth,
                       headerCount: headers.length,
                       hasSeparateVerifyCells: statusButtons.length > 0 && statusButtons.length === verifyButtons.length,
@@ -227,8 +248,9 @@ class FourPagesUiScriptTest {
                       editCloseSvg
                     });
                     """);
+            assertThat(res.get("gridMounted").asBoolean()).as("width %d Tabulator mounted", size[0]).isTrue();
             assertThat(res.get("overflow").asInt()).as("width %d", size[0]).isLessThanOrEqualTo(0);
-            assertThat(res.get("headerCount").asInt()).isEqualTo(6);
+            assertThat(res.get("headerCount").asInt()).isEqualTo(7);
             assertThat(res.get("hasSeparateVerifyCells").asBoolean()).isTrue();
             assertThat(res.get("maxToggleHeight").asInt()).isLessThanOrEqualTo(40);
             assertThat(res.get("detailsBorderTop").asString()).isEqualTo("0px");
@@ -498,7 +520,8 @@ class FourPagesUiScriptTest {
         Browser owner = Browser.signedIn(mvc);
         String html = render(owner, "/criteria?project=" + project.project(), "ko");
         JsonNode res = run(html, 1440, 900, """
-                const link = document.querySelector(".criteria-table tbody a.criterion-milestone-link");
+                const grid = document.querySelector(".criteria-table.veridger-grid.tabulator");
+                const link = grid ? grid.querySelector(".tabulator-row a.criterion-milestone-link") : null;
                 link.focus();
                 let clickedHref = null;
                 link.addEventListener("click", (event) => {
@@ -509,15 +532,17 @@ class FourPagesUiScriptTest {
                 const enterEvent = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
                 link.dispatchEvent(enterEvent);
                 window.uip.done({
+                  gridMounted: Boolean(grid),
                   nestedDetailsInAnchor: document.querySelectorAll("a details, a summary").length,
                   hasLink: Boolean(link),
                   focused: document.activeElement === link,
                   title: link ? link.getAttribute("title") : "",
                   text: link ? link.textContent.trim() : "",
                   clickedHref: clickedHref || "",
-                  detailsOpenCount: document.querySelectorAll(".criteria-table tbody details[open]").length
+                  detailsOpenCount: grid ? grid.querySelectorAll(".tabulator-row details[open]").length : -1
                 });
                 """);
+        assertThat(res.get("gridMounted").asBoolean()).isTrue();
         assertThat(res.get("nestedDetailsInAnchor").asInt()).isZero();
         assertThat(res.get("hasLink").asBoolean()).isTrue();
         assertThat(res.get("focused").asBoolean()).isTrue();
@@ -587,7 +612,9 @@ class FourPagesUiScriptTest {
             copy("static/css/" + style, dir.resolve("css").resolve(style));
         }
         Files.writeString(dir.resolve("before.js"), BEFORE);
-        Files.writeString(dir.resolve("scenario.js"), "\"use strict\";\nwindow.addEventListener(\"load\", () => {\ntry {\n"
+        Files.writeString(dir.resolve("scenario.js"), "\"use strict\";\nwindow.addEventListener(\"load\", async () => {\ntry {\n"
+                + "if (window.VeridgerGrid && typeof window.VeridgerGrid.ready === \"function\") { await window.VeridgerGrid.ready(); }\n"
+                + "void document.documentElement.offsetHeight;\n"
                 + scenario + """
                 } catch (failure) {
                   window.uip.done({ scenarioError: String((failure && failure.stack) || failure) });
@@ -620,6 +647,7 @@ class FourPagesUiScriptTest {
     }
 
     private static void copy(String resource, Path target) throws IOException {
+        Files.createDirectories(target.getParent());
         try (InputStream in = new ClassPathResource(resource).getInputStream()) {
             Files.copy(in, target);
         }

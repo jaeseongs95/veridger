@@ -37,7 +37,7 @@
     outline-offset: 2px;
   }
 
-  main h1[tabindex="-1"]:focus {
+  main :is(h1, h2)[tabindex="-1"]:focus {
     outline: none;
   }
 

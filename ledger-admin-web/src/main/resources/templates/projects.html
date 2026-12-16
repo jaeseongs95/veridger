@@ -49,34 +49,52 @@
       <caption class="sr-only" th:text="#{projects.title}">Projects</caption>
       <thead role="rowgroup">
         <tr role="row">
-          <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
           <th scope="col" role="columnheader" class="col-p1" th:text="#{projects.name}">Project name</th>
-          <th scope="col" role="columnheader" class="col-p1" th:text="#{projects.status}">Usage status</th>
+          <th scope="col" role="columnheader" class="col-p2" th:text="#{projects.default}">Default</th>
+          <th scope="col" role="columnheader" class="col-p2" th:text="#{projects.status}">Usage status</th>
           <th scope="col" role="columnheader" class="col-p2" th:text="#{projects.verifyColumn}">Verification</th>
           <th scope="col" role="columnheader" class="col-p3" th:text="#{projects.description}">Project description</th>
-          <th scope="col" role="columnheader" class="col-p1" th:text="#{projects.actions}">Actions</th>
+          <th scope="col" role="columnheader" class="col-p3" th:text="#{col.id}">ID</th>
+          <th scope="col" role="columnheader" class="col-actions col-p1" th:text="#{projects.actions}">Actions</th>
         </tr>
       </thead>
       <tbody id="project-rows" role="rowgroup">
         <tr th:each="p : ${projects}" data-search-item role="row"
             th:classappend="${!p.active()} ? 'project-row-inactive'"
             th:attr="data-search-text=${p.id() + ' ' + p.displayName() + ' ' + p.code() + ' ' + p.title()},data-project-active=${p.active()}">
-          <td class="code col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><span th:text="${p.id()}">p1</span></td>
-          <td class="col-p1" role="cell">
+          <td class="cell-title col-p1" role="cell">
             <span class="cell-label" th:text="#{projects.name}">Project name</span>
-            <span>
+            <div>
               <a class="project-name-link" th:href="@{/(project=${p.id()})}" th:text="${p.displayName()}">P1</a>
+              <span th:if="${p.defaultProject()}" class="badge badge-ACTIVE" th:text="#{projects.default.badge}">Default</span>
               <div class="pill-list" th:if="${p.testsEnabled() or !p.attributes().isEmpty()}">
                 <span th:each="def : ${attributeHeaders}" th:if="${p.attributes().containsKey(def.name())}" class="project-attr"
                       th:attr="data-attr=${def.name()}">
                   <span class="muted" th:text="${(#locale.language == 'ko' ? def.nameKo() : def.nameEn()) + ':'}">Kind:</span>
-                  <span th:text="${#strings.listJoin(p.attributes().get(def.name()), ', ')}">software</span>
+                  <span th:text="${@labels.attrValues(def, p.attributes().get(def.name()))}">Software</span>
                 </span>
                 <span th:if="${p.testsEnabled()}" class="badge badge-PASS" th:text="${p.testGate()} ? #{projects.tests.gate} : #{projects.tests.on}">Tests</span>
               </div>
-            </span>
+            </div>
           </td>
-          <td class="project-status-cell col-p1" role="cell">
+          <td class="project-default-cell col-p2" role="cell">
+            <span class="cell-label" th:text="#{projects.default}">Default</span>
+            <form method="post" th:action="@{/projects/default}" class="project-active-form">
+              <input type="hidden" name="id" th:value="${p.id()}">
+              <input type="hidden" name="version" th:value="${p.version()}">
+              <input type="hidden" name="primary" th:value="${!p.defaultProject()}">
+              <button type="submit" class="ghost btn-sm project-toggle-btn"
+                      th:disabled="${!p.active() and !p.defaultProject()}"
+                      th:attr="aria-pressed=${p.defaultProject()},title=${!p.active() and !p.defaultProject()} ? #{projects.default.inactiveHint} : (${p.defaultProject()} ? #{projects.default.clear} : #{projects.default.set}),aria-label=${p.displayName()} + ' ' + (${p.defaultProject()} ? #{projects.default.clear} : #{projects.default.set})">
+                <span th:class="'toggle-track toggle-track-sm' + (${p.defaultProject()} ? ' is-on' : '')" aria-hidden="true">
+                  <span class="toggle-thumb"></span>
+                </span>
+                <span th:class="${p.defaultProject()} ? 'badge badge-ACTIVE' : 'badge badge-INACTIVE'"
+                      th:text="${p.defaultProject()} ? #{projects.default.badge} : #{common.noneValue}">Default</span>
+              </button>
+            </form>
+          </td>
+          <td class="project-status-cell col-p2" role="cell">
             <span class="cell-label" th:text="#{projects.status}">Usage status</span>
             <form method="post" th:action="@{/projects/active}" class="project-active-form">
               <input type="hidden" name="id" th:value="${p.id()}">
@@ -109,17 +127,23 @@
             </form>
           </td>
           <td class="project-description col-p3" role="cell"><span class="cell-label" th:text="#{projects.description}">Project description</span><span th:text="${p.title()}">Title</span></td>
+          <td class="code col-p3" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><span th:text="${p.id()}">p1</span></td>
           <td class="cell-actions col-p1" role="cell">
             <span class="cell-label" th:text="#{projects.actions}">Actions</span>
             <div class="project-actions">
               <button type="button" class="secondary btn-sm" data-modal-open="modal-project-edit"
                       th:attr="data-project=${p.id()},data-name=${p.displayName()},data-description=${p.title()},data-active=${p.active()},data-version=${p.version()},data-attrs=${projectAttrJson.get(p.id())},data-verify-required=${!verificationOff.contains(p.id())},data-unacked-count=${projectUnackedCounts.getOrDefault(p.id(), 0)}"
                       th:text="#{projects.action.edit}">Edit</button>
+              <a class="button secondary btn-sm" th:href="@{/projects/{id}/rules(id=${p.id()})}"
+                 th:text="#{projects.quick.workRules}">Rules</a>
+              <a th:if="${p.testsEnabled()}" class="button secondary btn-sm" th:href="@{/tests(project=${p.id()})}"
+                 th:text="#{projects.quick.tests}">Tests</a>
+              <a class="button secondary btn-sm" th:href="@{/projects/{id}/ci(id=${p.id()})}"
+                 th:text="#{projects.quick.ci}">CI</a>
               <details class="disclosure project-links">
                 <summary class="button secondary btn-sm" th:text="#{projects.open}">Quick links</summary>
                 <div class="project-links-list">
                   <a class="button secondary btn-sm" th:href="@{/(project=${p.id()})}" th:text="#{nav.overview}">Overview</a>
-                  <a class="button secondary btn-sm" th:href="@{/projects/{id}/rules(id=${p.id()})}" th:text="#{rules.title}">Work rules</a>
                   <a class="button secondary btn-sm" th:href="@{/issues(project=${p.id()})}" th:text="#{nav.issues}">Issues</a>
                   <a class="button secondary btn-sm" th:href="@{/milestones(project=${p.id()})}" th:text="#{nav.milestones}">Milestones</a>
                   <a class="button secondary btn-sm" th:href="@{/specs(project=${p.id()})}" th:text="#{nav.specs}">Specs</a>

@@ -5,6 +5,9 @@ package org.veridger.admin.console;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import org.veridger.application.admin.FailurePage;
+import org.veridger.application.admin.GrantPresetService.CreateCommand;
+import org.veridger.application.admin.GrantPresetService.DeleteCommand;
+import org.veridger.application.admin.GrantPresetService.UpdateCommand;
 import org.veridger.application.admin.GrantScreens;
 import org.veridger.application.admin.GrantScreens.Access;
 import org.veridger.application.admin.GrantService.GrantCommand;
@@ -75,6 +78,27 @@ public class GrantsController {
 
     /** Deletes the latest generation of a session once {@code confirmName} is its name. */
     public record DeleteSessionForm(String author, long sessionNo, String confirmName, String returnTo) {
+    }
+
+    /** Creates or edits a reusable custom permission preset. */
+    public record PresetForm(String presetId, Long version, String name, String description, List<String> scopes,
+            Integer defaultExpiryDays, String returnTo) {
+
+        public boolean isEdit() {
+            return presetId != null && !presetId.isBlank();
+        }
+
+        public long expectedVersion() {
+            return version == null ? 0L : version;
+        }
+    }
+
+    /** Deletes a reusable custom permission preset with optimistic version check. */
+    public record DeletePresetForm(String presetId, Long version, String name, String returnTo) {
+
+        public long expectedVersion() {
+            return version == null ? 0L : version;
+        }
     }
 
     private final GrantScreens grants;
@@ -149,6 +173,45 @@ public class GrantsController {
         flash.addFlashAttribute("flashKey", "flash.sessionDeleted");
         flash.addFlashAttribute("focusTarget", GrantPages.LIST_HEADING);
         return redirect(shown.selecting(null));
+    }
+
+    /** Creates a custom reusable permission preset (copy-on-apply; never alters existing grants). */
+    @PostMapping("/grants/presets")
+    String createPreset(@ModelAttribute PresetForm form, OwnerIdentity actor, HttpServletRequest request,
+            RedirectAttributes flash) {
+        GrantsFilter shown = GrantsFilter.returnedTo(form.returnTo());
+        grants.createPreset(
+                new CreateCommand(form.name(), form.description(), form.scopes(), form.defaultExpiryDays()),
+                shown.narrowing(), actor, recovery(request, shown, "presetForm", form));
+        flash.addFlashAttribute("flashKey", "flash.presetCreated");
+        flash.addFlashAttribute("focusTarget", GrantPages.PRESETS_BUTTON);
+        return redirect(shown);
+    }
+
+    /** Edits an existing custom reusable permission preset with optimistic version locking. */
+    @PostMapping("/grants/presets/edit")
+    String updatePreset(@ModelAttribute PresetForm form, OwnerIdentity actor, HttpServletRequest request,
+            RedirectAttributes flash) {
+        GrantsFilter shown = GrantsFilter.returnedTo(form.returnTo());
+        grants.updatePreset(
+                new UpdateCommand(form.presetId(), form.expectedVersion(), form.name(), form.description(),
+                        form.scopes(), form.defaultExpiryDays()),
+                shown.narrowing(), actor, recovery(request, shown, "presetForm", form));
+        flash.addFlashAttribute("flashKey", "flash.presetUpdated");
+        flash.addFlashAttribute("focusTarget", GrantPages.PRESETS_BUTTON);
+        return redirect(shown);
+    }
+
+    /** Deletes an existing custom reusable permission preset without altering existing grants. */
+    @PostMapping("/grants/presets/delete")
+    String deletePreset(@ModelAttribute DeletePresetForm form, OwnerIdentity actor, HttpServletRequest request,
+            RedirectAttributes flash) {
+        GrantsFilter shown = GrantsFilter.returnedTo(form.returnTo());
+        grants.deletePreset(new DeleteCommand(form.presetId(), form.expectedVersion()), shown.narrowing(), actor,
+                recovery(request, shown, "deletePresetForm", form));
+        flash.addFlashAttribute("flashKey", "flash.presetDeleted");
+        flash.addFlashAttribute("focusTarget", GrantPages.PRESETS_BUTTON);
+        return redirect(shown);
     }
 
     private static String redirect(GrantsFilter shown) {

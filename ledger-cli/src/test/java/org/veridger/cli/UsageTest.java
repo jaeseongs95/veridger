@@ -196,7 +196,7 @@ class UsageTest {
                 "token-generate", "driver-register", "migrate", "setup", "criterion-version-links", "passkey-code", "project-add", "project-attr-set",
                 "code-set",
                 "codes", "grant", "revoke", "grants", "host-key-register", "host-key-revoke", "host-key-list", "oauth-client-add", "oauth-client-list", "oauth-grant-list", "oauth-client-revoke", "oauth-grant-revoke", "oauth-key-retire", "oauth-setting", "oauth-key-rotate", "attachments-check", "attachments-rekey", "attachments-key-create",
-                "attachments-prepare", "attachments-send", "attachments-upload", "attachments-download", "tests-convert", "tests-upload", "tests-status", "tests-sync",
+                "attachments-prepare", "attachments-send", "attachments-upload", "attachments-download", "tests-convert", "tests-scan", "tests-upload", "tests-status", "tests-sync",
                 "rules-publish", "rules-export", "rules-import", "rule-set",
                 "mcp-check", "render-deploy", "prepare-host", "install-default");
     }

@@ -319,7 +319,9 @@ class CiWorkflowTest {
         Map<?, ?> checks = job(main, "checks");
         assertThat(checks.get("uses")).isEqualTo("./.github/workflows/repository-checks.yml");
         assertThat(checks.get("if")).isEqualTo("github.ref == 'refs/heads/main'");
-        assertThat(checks.keySet().stream().map(String::valueOf).toList()).containsExactlyInAnyOrder("name", "if", "uses");
+        assertThat(checks.get("secrets")).isEqualTo("inherit");
+        assertThat(checks.keySet().stream().map(String::valueOf).toList())
+                .containsExactlyInAnyOrder("name", "if", "uses", "secrets");
         assertThat(((Map<?, ?>) root.get("jobs")).keySet().stream().map(String::valueOf).toList()).as("the checks, and the badges of RNC-05").containsExactlyInAnyOrder("checks", "badges");
     }
 

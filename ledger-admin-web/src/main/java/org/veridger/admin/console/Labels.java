@@ -3,18 +3,25 @@
 package org.veridger.admin.console;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.read.CatalogService.CodeView;
+import org.veridger.domain.model.ProjectAttrDef;
+import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CheckResult;
+import org.veridger.domain.rule.CodeAttributeSlot;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
+import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
@@ -43,6 +50,21 @@ import org.springframework.web.context.request.RequestContextHolder;
 public class Labels {
 
     private static final String CODE_MAP_ATTR = Labels.class.getName() + ".codeMap";
+    private static final Map<String, String> TEST_FRAMEWORKS = Map.ofEntries(
+            Map.entry("junit", "JUnit"),
+            Map.entry("junit4", "JUnit"),
+            Map.entry("junit5", "JUnit"),
+            Map.entry("testng", "TestNG"),
+            Map.entry("pytest", "pytest"),
+            Map.entry("unittest", "unittest"),
+            Map.entry("jest", "Jest"),
+            Map.entry("vitest", "Vitest"),
+            Map.entry("node-test", "Node.js Test"),
+            Map.entry("node:test", "Node.js Test"),
+            Map.entry("nodetest", "Node.js Test"),
+            Map.entry("mocha", "Mocha"),
+            Map.entry("playwright", "Playwright"),
+            Map.entry("cypress", "Cypress"));
 
     private final MessageSource messages;
     private final ChoiceLists choices;
@@ -260,6 +282,135 @@ public class Labels {
         }
         Optional<TestWaiverState> parsed = Tokens.find(value, TestWaiverState.values());
         return parsed.isPresent() ? message("tests.waiverState." + parsed.orElseThrow().name(), value) : value;
+    }
+
+    /** Localized label for a project attribute {@link AttributeFormat}. */
+    public String attrFormat(AttributeFormat format) {
+        if (format == null) {
+            return "";
+        }
+        return message("attrs.type." + format.name(), format.name());
+    }
+
+    /** Localized label for a Y/N flag value. */
+    public String flag(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        if (AttributeFormat.YES.equalsIgnoreCase(value)) {
+            return message("common.yes", value);
+        }
+        if (AttributeFormat.NO.equalsIgnoreCase(value)) {
+            return message("common.no", value);
+        }
+        return value;
+    }
+
+    /** Formats project attribute values using localized code names for CODE and yes/no labels for FLAG attributes. */
+    public String attrValues(ProjectAttrDef def, List<String> values) {
+        if (values == null || values.isEmpty()) {
+            return "";
+        }
+        if (def == null) {
+            return String.join(", ", values);
+        }
+        if (def.type() == AttributeFormat.CODE && def.codeGroup() != null) {
+            String group = def.codeGroup().token();
+            return values.stream().map(v -> codeName(group, v)).collect(Collectors.joining(", "));
+        }
+        if (def.type() == AttributeFormat.FLAG) {
+            return values.stream().map(this::flag).collect(Collectors.joining(", "));
+        }
+        return String.join(", ", values);
+    }
+
+    /** Localized display label for an attribute key (e.g. {@code showWhen}), falling back to the raw key. */
+    public String attrDefLabel(List<ProjectAttrDef> defs, String attrName) {
+        if (!StringUtils.hasText(attrName)) {
+            return "";
+        }
+        if (defs != null) {
+            for (ProjectAttrDef def : defs) {
+                if (Objects.equals(def.name(), attrName)) {
+                    return localizedCodeName(def.name(), def.nameKo(), def.nameEn());
+                }
+            }
+        }
+        return attrName;
+    }
+
+    /** Formats a common-code attribute slot value, localizing Y/N flags. */
+    public String codeAttrValue(CodeAttributeSlot meaning, String value) {
+        if (meaning != null && meaning.format() == AttributeFormat.FLAG) {
+            return flag(value);
+        }
+        return value == null ? "" : value;
+    }
+
+    /** Display label for a session host token resolved from the message bundles, falling back to the raw host. */
+    public String sessionHost(String host) {
+        if (!StringUtils.hasText(host)) {
+            return "";
+        }
+        return message("grants.hostName." + host.strip().toLowerCase(Locale.ROOT), host);
+    }
+
+    /** Canonical display name for a test framework token ({@code junit}, {@code pytest}, {@code node-test}, etc.). */
+    public String testFramework(String framework) {
+        if (!StringUtils.hasText(framework)) {
+            return "";
+        }
+        return TEST_FRAMEWORKS.getOrDefault(framework.strip().toLowerCase(Locale.ROOT), framework);
+    }
+
+    /** Localized label for an OAuth wire scope token (e.g. {@code mcp:tools}). */
+    public String oauthScope(String scope) {
+        if (!StringUtils.hasText(scope)) {
+            return "";
+        }
+        String key = "oauth.scopeName." + scope.strip().replace(':', '_');
+        return message(key, scope);
+    }
+
+    /** Localized label for a CI OIDC permission token ({@code test_upload}, {@code test_sync}). */
+    public String ciPermission(String permission) {
+        if (!StringUtils.hasText(permission)) {
+            return "";
+        }
+        return message("ci.oidc.perm." + permission.strip(), permission);
+    }
+
+    /** Localized label for an audit/session sign-in method token ({@code PASSKEY}, {@code OIDC}, {@code TOKEN}, {@code CLI}). */
+    public String signInMethod(String method) {
+        if (!StringUtils.hasText(method)) {
+            return "";
+        }
+        return message("sessions.method." + method.strip(), method);
+    }
+
+    /** Localized label for an {@link OwnerAction} audit operation. */
+    public String ownerAction(OwnerAction action) {
+        if (action == null) {
+            return "";
+        }
+        return message("owner.action." + action.name(), action.name());
+    }
+
+    /** Localized label for an owner audit subject (system singleton name or project name, else raw id). */
+    public String auditSubject(String subject, Map<String, String> projectNames) {
+        if (!StringUtils.hasText(subject)) {
+            return "";
+        }
+        String trimmed = subject.strip();
+        String key = "oauth.audit.subject." + trimmed.replace('-', '_');
+        String localized = message(key, "");
+        if (StringUtils.hasText(localized)) {
+            return localized;
+        }
+        if (projectNames != null && projectNames.containsKey(trimmed)) {
+            return projectNames.get(trimmed);
+        }
+        return trimmed;
     }
 
     /** Localized display name of a {@link CodeView} for the active locale, falling back to the other name or raw code. */

@@ -14,6 +14,9 @@ const CHAIN_MODIFIERS = new Set([
   'shuffle', 'fails', 'skipIf', 'runIf', 'extend', 'scoped'
 ]);
 const SKIPPED_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', 'coverage', '.next', '.nuxt']);
+const MAX_WALK_DEPTH = 64;
+const MAX_TEMPLATE_DEPTH = 64;
+const MAX_METADATA_FILE_BYTES = 2 * 1024 * 1024;
 
 function isIdentStart(ch) {
   return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch === '_' || ch === '$';
@@ -25,38 +28,39 @@ function isIdentPart(ch) {
 
 function tokenize(source) {
   const tokens = [];
-  const len = source.length;
+  const text = source && source.charCodeAt(0) === 0xFEFF ? source.slice(1) : (source || '');
+  const len = text.length;
   let i = 0;
 
   while (i < len) {
-    const ch = source[i];
+    const ch = text[i];
     if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') {
       i++;
       continue;
     }
-    if (ch === '/' && i + 1 < len && source[i + 1] === '/') {
+    if (ch === '/' && i + 1 < len && text[i + 1] === '/') {
       i += 2;
-      while (i < len && source[i] !== '\n') {
+      while (i < len && text[i] !== '\n') {
         i++;
       }
       continue;
     }
-    if (ch === '/' && i + 1 < len && source[i + 1] === '*') {
+    if (ch === '/' && i + 1 < len && text[i + 1] === '*') {
       i += 2;
-      while (i + 1 < len && !(source[i] === '*' && source[i + 1] === '/')) {
+      while (i + 1 < len && !(text[i] === '*' && text[i + 1] === '/')) {
         i++;
       }
       i = Math.min(len, i + 2);
       continue;
     }
     if (ch === '\'' || ch === '"') {
-      const parsed = readQuotedString(source, i, ch);
+      const parsed = readQuotedString(text, i, ch);
       tokens.push({ type: 'string', value: parsed.value });
       i = parsed.next;
       continue;
     }
     if (ch === '`') {
-      const parsed = readTemplateLiteral(source, i);
+      const parsed = readTemplateLiteral(text, i, 0);
       tokens.push({ type: parsed.dynamic ? 'template' : 'string', value: parsed.value });
       i = parsed.next;
       continue;
@@ -64,18 +68,27 @@ function tokenize(source) {
     if (isIdentStart(ch)) {
       const start = i;
       i++;
-      while (i < len && isIdentPart(source[i])) {
+      while (i < len && isIdentPart(text[i])) {
         i++;
       }
-      tokens.push({ type: 'ident', value: source.slice(start, i) });
+      tokens.push({ type: 'ident', value: text.slice(start, i) });
+      continue;
+    }
+    if (ch >= '0' && ch <= '9') {
+      const start = i;
+      i++;
+      while (i < len && (isIdentPart(text[i]) || text[i] === '.')) {
+        i++;
+      }
+      tokens.push({ type: 'number', value: text.slice(start, i) });
       continue;
     }
     if (ch === '/' && mayStartRegex(tokens)) {
-      i = skipRegexLiteral(source, i);
+      i = skipRegexLiteral(text, i);
       tokens.push({ type: 'regex', value: '' });
       continue;
     }
-    if (ch === '{' || ch === '}' || ch === '(' || ch === ')' || ch === '.' || ch === ',' || ch === ';' || ch === '[' || ch === ']') {
+    if ('{}().,;[]:=!&|^~+-*%<>?'.indexOf(ch) >= 0) {
       tokens.push({ type: 'punct', value: ch });
       i++;
       continue;
@@ -91,10 +104,12 @@ function mayStartRegex(tokens) {
   }
   const prev = tokens[tokens.length - 1];
   if (prev.type === 'punct') {
-    return prev.value === '(' || prev.value === ',' || prev.value === '{' || prev.value === '[' || prev.value === ';';
+    return prev.value !== '.' && prev.value !== ')' && prev.value !== ']' && prev.value !== '}';
   }
   if (prev.type === 'ident') {
-    return prev.value === 'return' || prev.value === 'throw' || prev.value === 'case' || prev.value === 'in' || prev.value === 'of';
+    return prev.value === 'return' || prev.value === 'throw' || prev.value === 'case' || prev.value === 'in'
+      || prev.value === 'of' || prev.value === 'typeof' || prev.value === 'void' || prev.value === 'delete'
+      || prev.value === 'await' || prev.value === 'yield';
   }
   return false;
 }
@@ -162,7 +177,7 @@ function readQuotedString(source, start, quote) {
   return { value: out, next: i };
 }
 
-function readTemplateLiteral(source, start) {
+function readTemplateLiteral(source, start, recursionDepth) {
   const len = source.length;
   let i = start + 1;
   let out = '';
@@ -181,15 +196,49 @@ function readTemplateLiteral(source, start) {
       i++;
       let depth = 1;
       while (i < len && depth > 0) {
-        const inner = source[i++];
+        const inner = source[i];
+        if (inner === '\'' || inner === '"') {
+          i = readQuotedString(source, i, inner).next;
+          continue;
+        }
+        if (inner === '`') {
+          if (recursionDepth < MAX_TEMPLATE_DEPTH) {
+            i = readTemplateLiteral(source, i, recursionDepth + 1).next;
+          } else {
+            i++;
+          }
+          continue;
+        }
+        if (inner === '/' && i + 1 < len && source[i + 1] === '/') {
+          i += 2;
+          while (i < len && source[i] !== '\n') {
+            i++;
+          }
+          continue;
+        }
+        if (inner === '/' && i + 1 < len && source[i + 1] === '*') {
+          i += 2;
+          while (i + 1 < len && !(source[i] === '*' && source[i + 1] === '/')) {
+            i++;
+          }
+          i = Math.min(len, i + 2);
+          continue;
+        }
         if (inner === '{') depth++;
         else if (inner === '}') depth--;
+        i++;
       }
       continue;
     }
     out += c;
   }
   return { value: out, dynamic, next: i };
+}
+
+function matchingClose(openChar) {
+  if (openChar === '(') return ')';
+  if (openChar === '[') return ']';
+  return '}';
 }
 
 function skipBalanced(tokens, index, openChar, closeChar) {
@@ -210,17 +259,313 @@ function skipBalanced(tokens, index, openChar, closeChar) {
   return i;
 }
 
-function discoverInSource(source, filePath, options) {
-  const framework = options.framework || 'jest';
-  const projectRoot = options.projectRoot || process.cwd();
-  const relPath = manifest.sanitizePath(filePath, projectRoot);
-  const tokens = tokenize(source);
-  const cases = [];
-  const suiteStack = [];
-  let braceDepth = 0;
-  let i = 0;
+function isTruthyOption(value) {
+  return value === true || (typeof value === 'string' && value.length > 0);
+}
 
-  while (i < tokens.length) {
+function isModuleImportTarget(tokens, stringIndex) {
+  if (stringIndex <= 0) {
+    return false;
+  }
+  const prev = tokens[stringIndex - 1];
+  if (prev.type === 'ident' && (prev.value === 'from' || prev.value === 'import')) {
+    return true;
+  }
+  if (stringIndex >= 2 && prev.type === 'punct' && prev.value === '(') {
+    const caller = tokens[stringIndex - 2];
+    if (caller.type === 'ident' && (caller.value === 'require' || caller.value === 'import')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function detectFrameworkFromTokens(tokens, fallback) {
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (tok.type === 'string' && isModuleImportTarget(tokens, i)) {
+      if (tok.value === 'vitest' || tok.value.startsWith('vitest/')) {
+        return 'vitest';
+      }
+      if (tok.value === 'node:test') {
+        return 'node-test';
+      }
+    }
+  }
+  return fallback || 'jest';
+}
+
+function splitTopLevelArgs(tokens, openParenIndex, callEndIndex) {
+  const args = [];
+  let parenDepth = 0;
+  let braceDepth = 0;
+  let bracketDepth = 0;
+  let start = openParenIndex + 1;
+  const limit = Math.max(start, callEndIndex - 1);
+  for (let k = start; k < limit; k++) {
+    const tok = tokens[k];
+    if (tok.type === 'punct') {
+      if (tok.value === '(') parenDepth++;
+      else if (tok.value === ')') parenDepth = Math.max(0, parenDepth - 1);
+      else if (tok.value === '{') braceDepth++;
+      else if (tok.value === '}') braceDepth = Math.max(0, braceDepth - 1);
+      else if (tok.value === '[') bracketDepth++;
+      else if (tok.value === ']') bracketDepth = Math.max(0, bracketDepth - 1);
+      else if (tok.value === ',' && parenDepth === 0 && braceDepth === 0 && bracketDepth === 0) {
+        args.push({ start, end: k });
+        start = k + 1;
+      }
+    }
+  }
+  if (start < limit) {
+    args.push({ start, end: limit });
+  }
+  return args;
+}
+
+function findNextPropertyComma(tokens, start, limit) {
+  let parenDepth = 0;
+  let braceDepth = 0;
+  let bracketDepth = 0;
+  for (let k = start; k < limit; k++) {
+    const tok = tokens[k];
+    if (tok.type === 'punct') {
+      if (tok.value === '(') parenDepth++;
+      else if (tok.value === ')') parenDepth = Math.max(0, parenDepth - 1);
+      else if (tok.value === '{') braceDepth++;
+      else if (tok.value === '}') braceDepth = Math.max(0, braceDepth - 1);
+      else if (tok.value === '[') bracketDepth++;
+      else if (tok.value === ']') bracketDepth = Math.max(0, bracketDepth - 1);
+      else if (tok.value === ',' && parenDepth === 0 && braceDepth === 0 && bracketDepth === 0) {
+        return k;
+      }
+    }
+  }
+  return limit;
+}
+
+function parseSimpleObjectLiteral(tokens, openBraceIndex, endIndex) {
+  const out = {};
+  let k = openBraceIndex + 1;
+  const limit = endIndex - 1;
+  while (k < limit) {
+    const keyTok = tokens[k];
+    if ((keyTok.type === 'ident' || keyTok.type === 'string')
+        && k + 2 < limit
+        && tokens[k + 1].type === 'punct' && tokens[k + 1].value === ':') {
+      const prop = keyTok.value;
+      const valStart = k + 2;
+      const valEnd = findNextPropertyComma(tokens, valStart, limit);
+      const valTok = tokens[valStart];
+      if (valEnd === valStart + 1 && valTok.type === 'string') {
+        out[prop] = valTok.value;
+      } else if (valEnd === valStart + 1 && valTok.type === 'ident'
+          && (valTok.value === 'true' || valTok.value === 'false')) {
+        out[prop] = valTok.value === 'true';
+      } else if (valTok.type === 'punct' && valTok.value === '[') {
+        const arrEnd = skipBalanced(tokens, valStart, '[', ']');
+        if (arrEnd <= valEnd) {
+          const items = [];
+          let m = valStart + 1;
+          while (m < arrEnd - 1) {
+            const elem = tokens[m];
+            if (elem.type === 'punct' && (elem.value === '{' || elem.value === '[' || elem.value === '(')) {
+              m = skipBalanced(tokens, m, elem.value, matchingClose(elem.value));
+              continue;
+            }
+            if (elem.type === 'string' && elem.value.trim().length > 0) {
+              items.push(elem.value.trim());
+            }
+            m++;
+          }
+          out[prop] = items;
+        }
+      }
+      k = valEnd + 1;
+      continue;
+    }
+    k = findNextPropertyComma(tokens, k, limit) + 1;
+  }
+  return out;
+}
+
+function parseSuiteCall(tokens, openParenIndex) {
+  const callEnd = skipBalanced(tokens, openParenIndex, '(', ')');
+  const args = splitTopLevelArgs(tokens, openParenIndex, callEnd);
+  let optionsDisabled = false;
+  for (let idx = 1; idx < args.length; idx++) {
+    const arg = args[idx];
+    if (arg.start >= arg.end) {
+      continue;
+    }
+    const first = tokens[arg.start];
+    if (idx === 1 && first.type === 'punct' && first.value === '{') {
+      const objEnd = skipBalanced(tokens, arg.start, '{', '}');
+      if (objEnd <= arg.end) {
+        const opts = parseSimpleObjectLiteral(tokens, arg.start, objEnd);
+        if (isTruthyOption(opts.skip) || isTruthyOption(opts.todo)) {
+          optionsDisabled = true;
+        }
+      }
+      continue;
+    }
+    const cb = extractCallbackInfo(tokens, arg.start, arg.end);
+    if (cb && cb.bodyOpenBrace >= 0) {
+      return { bodyOpenBrace: cb.bodyOpenBrace, optionsDisabled };
+    }
+  }
+  return { bodyOpenBrace: -1, optionsDisabled };
+}
+
+function extractCallbackInfo(tokens, start, end) {
+  if (start >= end) {
+    return null;
+  }
+  let k = start;
+  if (tokens[k].type === 'ident' && tokens[k].value === 'async') {
+    k++;
+    if (k >= end) {
+      return null;
+    }
+  }
+  // function [name](param, ...) { ... }
+  if (tokens[k].type === 'ident' && tokens[k].value === 'function') {
+    k++;
+    if (k < end && tokens[k].type === 'punct' && tokens[k].value === '*') {
+      k++;
+    }
+    if (k < end && tokens[k].type === 'ident') {
+      k++;
+    }
+    if (k < end && tokens[k].type === 'punct' && tokens[k].value === '(') {
+      const param = (k + 1 < end && tokens[k + 1].type === 'ident') ? tokens[k + 1].value : null;
+      const afterParams = skipBalanced(tokens, k, '(', ')');
+      for (let m = afterParams; m < end; m++) {
+        if (tokens[m].type === 'punct' && tokens[m].value === '{') {
+          return { param, bodyOpenBrace: m, bodyEnd: skipBalanced(tokens, m, '{', '}') };
+        }
+      }
+    }
+    return null;
+  }
+  // (param, ...) => { ... }
+  if (tokens[k].type === 'punct' && tokens[k].value === '(') {
+    const param = (k + 1 < end && tokens[k + 1].type === 'ident') ? tokens[k + 1].value : null;
+    const afterParams = skipBalanced(tokens, k, '(', ')');
+    for (let m = afterParams; m + 1 < end; m++) {
+      if (tokens[m].type === 'punct' && tokens[m].value === '='
+          && tokens[m + 1].type === 'punct' && tokens[m + 1].value === '>') {
+        const bodyIdx = m + 2;
+        if (bodyIdx < end && tokens[bodyIdx].type === 'punct' && tokens[bodyIdx].value === '{') {
+          return { param, bodyOpenBrace: bodyIdx, bodyEnd: skipBalanced(tokens, bodyIdx, '{', '}') };
+        }
+        return { param, bodyOpenBrace: -1, bodyEnd: -1 };
+      }
+    }
+    return null;
+  }
+  // param => { ... }
+  if (tokens[k].type === 'ident' && k + 2 < end
+      && tokens[k + 1].type === 'punct' && tokens[k + 1].value === '='
+      && tokens[k + 2].type === 'punct' && tokens[k + 2].value === '>') {
+    const param = tokens[k].value;
+    const bodyIdx = k + 3;
+    if (bodyIdx < end && tokens[bodyIdx].type === 'punct' && tokens[bodyIdx].value === '{') {
+      return { param, bodyOpenBrace: bodyIdx, bodyEnd: skipBalanced(tokens, bodyIdx, '{', '}') };
+    }
+    return { param, bodyOpenBrace: -1, bodyEnd: -1 };
+  }
+  return null;
+}
+
+/**
+ * Inspects a test(...) argument list for:
+ *  1. node:test options object `{ skip: true }` / `{ todo: true }` ONLY when arg 1 begins with `{`
+ *  2. veridgerCase({ key, name, tags }, callback) SDK wrapper metadata
+ *  3. callback parameter and body range for node:test nested subtests (`t.test(...)`)
+ */
+function parseTestCallExtras(tokens, openParenIndex, callEndIndex) {
+  const result = {
+    key: null,
+    name: null,
+    tags: [],
+    disabled: false,
+    callbackParam: null,
+    callbackBodyOpenBrace: -1,
+    callbackBodyEnd: -1
+  };
+  const args = splitTopLevelArgs(tokens, openParenIndex, callEndIndex);
+
+  for (let idx = 1; idx < args.length; idx++) {
+    const arg = args[idx];
+    if (arg.start >= arg.end) {
+      continue;
+    }
+    const first = tokens[arg.start];
+    if (idx === 1 && first.type === 'punct' && first.value === '{') {
+      const objEnd = skipBalanced(tokens, arg.start, '{', '}');
+      if (objEnd <= arg.end) {
+        const opts = parseSimpleObjectLiteral(tokens, arg.start, objEnd);
+        if (isTruthyOption(opts.skip) || isTruthyOption(opts.todo)) {
+          result.disabled = true;
+        }
+      }
+      continue;
+    }
+    // Check veridgerCase({ ... }, cb) or sdk.veridgerCase({ ... }, cb)
+    let vcIdx = -1;
+    if (first.type === 'ident' && first.value === 'veridgerCase') {
+      vcIdx = arg.start;
+    } else if (arg.start + 2 < arg.end
+        && first.type === 'ident'
+        && tokens[arg.start + 1].type === 'punct' && tokens[arg.start + 1].value === '.'
+        && tokens[arg.start + 2].type === 'ident' && tokens[arg.start + 2].value === 'veridgerCase') {
+      vcIdx = arg.start + 2;
+    }
+    if (vcIdx >= 0 && vcIdx + 1 < arg.end
+        && tokens[vcIdx + 1].type === 'punct' && tokens[vcIdx + 1].value === '(') {
+      const vcEnd = skipBalanced(tokens, vcIdx + 1, '(', ')');
+      const vcArgs = splitTopLevelArgs(tokens, vcIdx + 1, vcEnd);
+      if (vcArgs.length >= 1 && vcArgs[0].start < vcArgs[0].end
+          && tokens[vcArgs[0].start].type === 'punct' && tokens[vcArgs[0].start].value === '{') {
+        const objEnd = skipBalanced(tokens, vcArgs[0].start, '{', '}');
+        const meta = parseSimpleObjectLiteral(tokens, vcArgs[0].start, objEnd);
+        if (typeof meta.key === 'string' && meta.key.trim().length > 0) {
+          result.key = meta.key.trim();
+        }
+        if (typeof meta.name === 'string' && meta.name.trim().length > 0) {
+          result.name = meta.name.trim();
+        }
+        if (Array.isArray(meta.tags)) {
+          result.tags = meta.tags;
+        }
+      }
+      if (vcArgs.length >= 2) {
+        const cb = extractCallbackInfo(tokens, vcArgs[1].start, vcArgs[1].end);
+        if (cb && cb.bodyOpenBrace >= 0) {
+          result.callbackParam = cb.param;
+          result.callbackBodyOpenBrace = cb.bodyOpenBrace;
+          result.callbackBodyEnd = cb.bodyEnd;
+        }
+      }
+      continue;
+    }
+    const cb = extractCallbackInfo(tokens, arg.start, arg.end);
+    if (cb && cb.bodyOpenBrace >= 0 && result.callbackBodyOpenBrace < 0) {
+      result.callbackParam = cb.param;
+      result.callbackBodyOpenBrace = cb.bodyOpenBrace;
+      result.callbackBodyEnd = cb.bodyEnd;
+    }
+  }
+  return result;
+}
+
+function scanTokenRange(tokens, startIdx, endIdx, suiteStack, subtestReceiver, ctx, outCases) {
+  let braceDepth = 0;
+  let i = startIdx;
+  const baseSuiteCount = suiteStack.length;
+
+  while (i < endIdx) {
     const tok = tokens[i];
     if (tok.type === 'punct' && tok.value === '{') {
       braceDepth++;
@@ -229,21 +574,41 @@ function discoverInSource(source, filePath, options) {
     }
     if (tok.type === 'punct' && tok.value === '}') {
       braceDepth = Math.max(0, braceDepth - 1);
-      while (suiteStack.length > 0 && braceDepth < suiteStack[suiteStack.length - 1].bodyDepth) {
+      while (suiteStack.length > baseSuiteCount && braceDepth < suiteStack[suiteStack.length - 1].bodyDepth) {
         suiteStack.pop();
       }
       i++;
       continue;
     }
 
-    const prev = i > 0 ? tokens[i - 1] : null;
-    const isPropertyAccess = prev && prev.type === 'punct' && prev.value === '.';
-    if (!isPropertyAccess && tok.type === 'ident' && (SUITE_NAMES.has(tok.value) || TEST_NAMES.has(tok.value))) {
-      const isSuite = SUITE_NAMES.has(tok.value);
-      let disabled = DISABLED_CALLEES.has(tok.value);
-      let j = i + 1;
+    let matched = false;
+    let isSuite = false;
+    let disabled = false;
 
-      while (j + 1 < tokens.length && tokens[j].type === 'punct' && tokens[j].value === '.'
+    if (subtestReceiver) {
+      const hasReceiver = i >= startIdx + 2
+        && tokens[i - 2].type === 'ident' && tokens[i - 2].value === subtestReceiver
+        && tokens[i - 1].type === 'punct' && tokens[i - 1].value === '.'
+        && tok.type === 'ident' && tok.value === 'test';
+      const receiverIsProperty = i >= startIdx + 3
+        && tokens[i - 3].type === 'punct' && tokens[i - 3].value === '.';
+      if (hasReceiver && !receiverIsProperty) {
+        matched = true;
+        isSuite = false;
+      }
+    } else {
+      const prev = i > startIdx ? tokens[i - 1] : null;
+      const isPropertyAccess = prev && prev.type === 'punct' && prev.value === '.';
+      if (!isPropertyAccess && tok.type === 'ident' && (SUITE_NAMES.has(tok.value) || TEST_NAMES.has(tok.value))) {
+        matched = true;
+        isSuite = SUITE_NAMES.has(tok.value);
+        disabled = DISABLED_CALLEES.has(tok.value);
+      }
+    }
+
+    if (matched) {
+      let j = i + 1;
+      while (j + 1 < endIdx && tokens[j].type === 'punct' && tokens[j].value === '.'
              && tokens[j + 1].type === 'ident' && CHAIN_MODIFIERS.has(tokens[j + 1].value)) {
         const mod = tokens[j + 1].value;
         if (DISABLED_MODIFIERS.has(mod)) {
@@ -251,36 +616,86 @@ function discoverInSource(source, filePath, options) {
         }
         j += 2;
         if ((mod === 'each' || mod === 'for' || mod === 'skipIf' || mod === 'runIf')
-            && j < tokens.length && tokens[j].type === 'punct' && tokens[j].value === '(') {
+            && j < endIdx && tokens[j].type === 'punct' && tokens[j].value === '(') {
           j = skipBalanced(tokens, j, '(', ')');
-        } else if (mod === 'each' && j < tokens.length && (tokens[j].type === 'string' || tokens[j].type === 'template')) {
+        } else if (mod === 'each' && j < endIdx && (tokens[j].type === 'string' || tokens[j].type === 'template')) {
           j++;
         }
       }
 
-      if (j < tokens.length && tokens[j].type === 'punct' && tokens[j].value === '(') {
+      if (j < endIdx && tokens[j].type === 'punct' && tokens[j].value === '(') {
         const titleTok = tokens[j + 1];
         if (titleTok && titleTok.type === 'string' && titleTok.value.trim().length > 0) {
           const title = titleTok.value.trim();
           const inheritedDisabled = disabled || suiteStack.some((s) => s.disabled);
           if (isSuite) {
-            const openBrace = findSuiteBodyOpenBrace(tokens, j);
-            if (openBrace >= 0) {
-              suiteStack.push({ title, disabled: inheritedDisabled, bodyDepth: braceDepth + 1 });
-              i = openBrace;
+            const suiteInfo = parseSuiteCall(tokens, j);
+            if (suiteInfo.bodyOpenBrace >= 0 && suiteInfo.bodyOpenBrace < endIdx) {
+              suiteStack.push({
+                title,
+                disabled: inheritedDisabled || suiteInfo.optionsDisabled,
+                tags: [],
+                bodyDepth: braceDepth + 1
+              });
+              i = suiteInfo.bodyOpenBrace;
               continue;
             }
           } else {
-            const fullName = [...suiteStack.map((s) => s.title), title].join(' ');
-            cases.push({
-              key: manifest.normalizeKey(fullName),
-              framework,
-              name: title,
-              path: relPath,
-              tags: [],
-              disabled: inheritedDisabled
-            });
-            i = skipBalanced(tokens, j, '(', ')');
+            const callEnd = skipBalanced(tokens, j, '(', ')');
+            const extra = parseTestCallExtras(tokens, j, callEnd);
+            const inheritedTags = [];
+            for (const frame of suiteStack) {
+              if (frame.tags && frame.tags.length > 0) {
+                inheritedTags.push(...frame.tags);
+              }
+            }
+            const combinedTags = [...inheritedTags, ...extra.tags];
+            const effectiveDisabled = inheritedDisabled || extra.disabled;
+
+            if (extra.callbackParam && extra.callbackBodyOpenBrace >= 0 && extra.callbackBodyEnd <= callEnd) {
+              const nestedCases = [];
+              suiteStack.push({
+                title,
+                disabled: effectiveDisabled,
+                tags: extra.tags,
+                bodyDepth: -1
+              });
+              scanTokenRange(
+                tokens,
+                extra.callbackBodyOpenBrace + 1,
+                extra.callbackBodyEnd - 1,
+                suiteStack,
+                extra.callbackParam,
+                ctx,
+                nestedCases
+              );
+              suiteStack.pop();
+              if (nestedCases.length > 0) {
+                outCases.push(...nestedCases);
+                i = callEnd;
+                continue;
+              }
+            }
+
+            const defaultFullName = [...suiteStack.map((s) => s.title), title].join(' ');
+            const finalKey = extra.key ? manifest.normalizeKey(extra.key) : manifest.normalizeKey(defaultFullName);
+            const finalName = extra.name || title;
+            const finalTags = manifest.normalizeTags(combinedTags);
+            const entry = {
+              key: finalKey,
+              framework: ctx.framework,
+              name: finalName,
+              path: ctx.relPath,
+              tags: finalTags,
+              disabled: effectiveDisabled
+            };
+            if (ctx.includeMeta) {
+              entry._defaultFullName = manifest.normalizeKey(defaultFullName);
+              entry._customKey = extra.key ? manifest.normalizeKey(extra.key) : null;
+              entry._customName = extra.name || null;
+            }
+            outCases.push(entry);
+            i = callEnd;
             continue;
           }
         }
@@ -288,31 +703,106 @@ function discoverInSource(source, filePath, options) {
     }
     i++;
   }
+}
+
+function discoverInSource(source, filePath, options) {
+  const opts = options || {};
+  const projectRoot = opts.projectRoot || process.cwd();
+  const relPath = manifest.sanitizePath(filePath, projectRoot);
+  const tokens = tokenize(source);
+  const framework = opts.framework || detectFrameworkFromTokens(tokens, 'jest');
+  const cases = [];
+  scanTokenRange(
+    tokens,
+    0,
+    tokens.length,
+    [],
+    null,
+    { framework, relPath, includeMeta: Boolean(opts.includeMeta) },
+    cases
+  );
   return cases;
 }
 
-function findSuiteBodyOpenBrace(tokens, openParenIndex) {
-  let parenDepth = 0;
-  for (let k = openParenIndex; k < tokens.length; k++) {
-    const tok = tokens[k];
-    if (tok.type === 'punct' && tok.value === '(') {
-      parenDepth++;
-    } else if (tok.type === 'punct' && tok.value === ')') {
-      parenDepth--;
-      if (parenDepth === 0) {
-        return -1;
-      }
-    } else if (tok.type === 'punct' && tok.value === '{' && parenDepth === 1) {
-      return k;
+/**
+ * Safely reads a single local test source file (rejecting symlinks, junctions, UNC/device paths,
+ * and files larger than 2 MiB) and returns a Map from normalized default full title to
+ * `veridgerCase` metadata (`{ key, name, tags }`). Returns an empty Map if the file is absent
+ * or cannot be read safely, so unit tests with synthetic paths continue cleanly.
+ */
+function loadFileCaseMetadata(filePath, options) {
+  const empty = new Map();
+  if (typeof filePath !== 'string' || filePath.trim().length === 0) {
+    return empty;
+  }
+  const opts = options || {};
+  const projectRoot = opts.projectRoot || process.cwd();
+  let candidate = filePath.trim();
+  if (!path.isAbsolute(candidate)) {
+    candidate = path.resolve(projectRoot, candidate);
+  }
+  let resolved;
+  try {
+    resolved = manifest.validateSafePath(candidate, 'source file path');
+    manifest.rejectLinksAlongPath(resolved);
+  } catch (_unsafe) {
+    return empty;
+  }
+  let stat;
+  try {
+    stat = fs.lstatSync(resolved);
+  } catch (_missing) {
+    return empty;
+  }
+  if (stat.isSymbolicLink() || !stat.isFile() || stat.size > MAX_METADATA_FILE_BYTES) {
+    return empty;
+  }
+  let source;
+  try {
+    source = fs.readFileSync(resolved, 'utf8');
+  } catch (_unreadable) {
+    return empty;
+  }
+  let discovered;
+  try {
+    discovered = discoverInSource(source, resolved, {
+      framework: opts.framework,
+      projectRoot,
+      includeMeta: true
+    });
+  } catch (_invalidMeta) {
+    return empty;
+  }
+  const byDefaultTitle = new Map();
+  for (const item of discovered) {
+    if (!item._defaultFullName) {
+      continue;
+    }
+    const hasOverride = item._customKey !== null || item._customName !== null || (item.tags && item.tags.length > 0);
+    if (!hasOverride) {
+      continue;
+    }
+    const existing = byDefaultTitle.get(item._defaultFullName);
+    if (!existing) {
+      byDefaultTitle.set(item._defaultFullName, {
+        key: item._customKey,
+        name: item._customName,
+        tags: item.tags || []
+      });
+    } else {
+      existing.tags = manifest.normalizeTags([...existing.tags, ...(item.tags || [])]);
+      if (!existing.key && item._customKey) existing.key = item._customKey;
+      if (!existing.name && item._customName) existing.name = item._customName;
     }
   }
-  return -1;
+  return byDefaultTitle;
 }
 
 function collectFiles(inputs, extensions) {
   const found = [];
   for (const rawInput of inputs) {
-    const resolved = path.resolve(rawInput);
+    const resolved = manifest.validateSafePath(rawInput, 'input path');
+    manifest.rejectLinksAlongPath(resolved);
     const stat = fs.lstatSync(resolved);
     if (stat.isSymbolicLink()) {
       throw new Error(`refusing to traverse symlink input: ${resolved}`);
@@ -320,14 +810,17 @@ function collectFiles(inputs, extensions) {
     if (stat.isFile()) {
       found.push(resolved);
     } else if (stat.isDirectory()) {
-      walkDirectory(resolved, extensions, found);
+      walkDirectory(resolved, extensions, found, 0);
     }
   }
   found.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   return found;
 }
 
-function walkDirectory(dir, extensions, out) {
+function walkDirectory(dir, extensions, out, depth) {
+  if (depth > MAX_WALK_DEPTH) {
+    throw new Error(`directory recursion depth exceeds limit ${MAX_WALK_DEPTH}: ${dir}`);
+  }
   const entries = fs.readdirSync(dir, { withFileTypes: true });
   entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   for (const entry of entries) {
@@ -335,19 +828,27 @@ function walkDirectory(dir, extensions, out) {
       continue;
     }
     const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
+    const stat = fs.lstatSync(full);
+    if (stat.isSymbolicLink()) {
+      continue;
+    }
+    if (stat.isDirectory()) {
       if (!SKIPPED_DIRS.has(entry.name)) {
-        walkDirectory(full, extensions, out);
+        walkDirectory(full, extensions, out, depth + 1);
       }
-    } else if (entry.isFile() && matchesTestFileName(entry.name, extensions)) {
+    } else if (stat.isFile() && matchesTestFileName(entry.name, extensions)) {
       out.push(full);
     }
   }
 }
 
 function matchesTestFileName(name, extensions) {
+  const lower = name.toLowerCase();
   for (const ext of extensions) {
-    if (name.endsWith(`.test${ext}`) || name.endsWith(`.spec${ext}`)) {
+    const lowExt = ext.toLowerCase();
+    if (lower.endsWith(`.test${lowExt}`) || lower.endsWith(`.spec${lowExt}`)
+        || lower.endsWith(`_test${lowExt}`) || lower.endsWith(`-test${lowExt}`)
+        || ((lower.startsWith('test_') || lower.startsWith('test-')) && lower.endsWith(lowExt))) {
       return true;
     }
   }
@@ -358,7 +859,7 @@ function discoverFiles(fileInputs, options) {
   const opts = options || {};
   const framework = opts.framework || 'jest';
   const projectRoot = opts.projectRoot || process.cwd();
-  const extensions = opts.extensions || ['.js', '.ts', '.jsx', '.tsx'];
+  const extensions = opts.extensions || ['.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs', '.mts', '.cts'];
   const files = collectFiles(fileInputs, extensions);
   const byKey = new Map();
 
@@ -372,8 +873,13 @@ function discoverFiles(fileInputs, options) {
           throw new Error(`discovered test cases exceed limit ${manifest.MAX_CASES}`);
         }
         byKey.set(item.key, item);
-      } else if (item.disabled && !existing.disabled) {
-        existing.disabled = true;
+      } else {
+        if (item.disabled && !existing.disabled) {
+          existing.disabled = true;
+        }
+        if (item.tags && item.tags.length > 0) {
+          existing.tags = manifest.normalizeTags([...existing.tags, ...item.tags]);
+        }
       }
     }
   }
@@ -410,7 +916,9 @@ function runCli(argv, defaultFramework) {
     if (arg.startsWith('--out=')) {
       out = arg.slice('--out='.length);
     } else if (arg.startsWith('--root=')) {
-      projectRoot = path.resolve(arg.slice('--root='.length));
+      const rawRoot = arg.slice('--root='.length);
+      projectRoot = manifest.validateSafePath(rawRoot, 'root path');
+      manifest.rejectLinksAlongPath(projectRoot);
     } else if (arg.startsWith('--framework=')) {
       framework = arg.slice('--framework='.length);
     } else if (arg.startsWith('--tool=')) {
@@ -427,11 +935,13 @@ function runCli(argv, defaultFramework) {
   }
 
   if (filesFrom) {
-    const stat = fs.lstatSync(filesFrom);
+    const safeFilesFrom = manifest.validateSafePath(filesFrom, '--files-from path');
+    manifest.rejectLinksAlongPath(safeFilesFrom);
+    const stat = fs.lstatSync(safeFilesFrom);
     if (stat.isSymbolicLink() || !stat.isFile()) {
       throw new Error(`invalid --files-from path: ${filesFrom}`);
     }
-    const content = fs.readFileSync(filesFrom, 'utf8');
+    const content = fs.readFileSync(safeFilesFrom, 'utf8');
     for (const line of content.split(/\r?\n/)) {
       const trimmed = line.trim();
       if (trimmed.length > 0) {
@@ -455,6 +965,7 @@ function runCli(argv, defaultFramework) {
 module.exports = {
   discoverInSource,
   discoverFiles,
+  loadFileCaseMetadata,
   writeDiscoveredManifest,
   runCli
 };

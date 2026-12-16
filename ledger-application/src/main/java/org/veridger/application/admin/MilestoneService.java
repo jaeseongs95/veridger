@@ -3,6 +3,7 @@
 package org.veridger.application.admin;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -209,6 +210,28 @@ public class MilestoneService {
         return milestones.list(List.of(ProjectId.of(project).value()), includeInactive).stream()
                 .map(row -> new Milestone(row.id(), row.name(), row.description(), row.status(), row.sortOrder()))
                 .toList();
+    }
+
+    /** Milestone names indexed by milestone id across all valid projects in {@code projects} (batch query). */
+    @Transactional(readOnly = true)
+    public Map<String, String> namesByIdForProjects(Collection<String> projects, boolean includeInactive) {
+        if (projects == null || projects.isEmpty()) {
+            return Map.of();
+        }
+        Set<String> valid = new LinkedHashSet<>();
+        for (String project : projects) {
+            if (project != null && !project.isBlank()) {
+                valid.add(ProjectId.of(project).value());
+            }
+        }
+        if (valid.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> names = new LinkedHashMap<>();
+        for (MilestoneRepository.Entry row : milestones.list(valid, includeInactive)) {
+            names.put(row.id(), row.name());
+        }
+        return Map.copyOf(names);
     }
 
     @Transactional(readOnly = true)

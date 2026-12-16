@@ -23,6 +23,10 @@
   window.history.replaceState({ veridgerEntry: currentEntry }, "", displayed);
   window.history.scrollRestoration = "manual";
 
+  document.addEventListener("veridger:url-replaced", () => {
+    displayed = new URL(window.location.href);
+  });
+
   function isPage(url) {
     return url.origin === base.origin && (pages.has(url.pathname)
       || detailPrefixes.some((prefix) => url.pathname.startsWith(prefix)

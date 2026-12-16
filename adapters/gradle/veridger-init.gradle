@@ -21,6 +21,8 @@ gradle.allprojects { proj ->
         def resultsOutProp = proj.findProperty('veridger.results.out')?.toString()?.trim()
         def frameworkProp = proj.findProperty('veridger.framework')?.toString()?.trim() ?: 'junit5'
         def sourceRootsProp = proj.findProperty('veridger.source.roots')?.toString()?.trim()
+        def includeTagsProp = proj.findProperty('veridger.include.tags')?.toString()?.trim()
+        def excludeTagsProp = proj.findProperty('veridger.exclude.tags')?.toString()?.trim()
         def projectRootDir = proj.rootProject.projectDir.absolutePath
 
         if (adapterJarPath) {
@@ -84,6 +86,46 @@ gradle.allprojects { proj ->
                 cliArgs.add("--classpath-root=${dir.absolutePath}")
             }
             discoverTask.args(cliArgs)
+            discoverTask.doFirst {
+                def includeTags = new LinkedHashSet<String>()
+                def excludeTags = new LinkedHashSet<String>()
+                def testTask = proj.tasks.findByName('test')
+                if (testTask != null && testTask.options != null) {
+                    def opts = testTask.options
+                    if (opts.metaClass.respondsTo(opts, 'getIncludeTags')) {
+                        def inc = opts.includeTags
+                        if (inc != null) {
+                            inc.findAll { it != null && !it.toString().trim().isEmpty() }.sort().each { tag ->
+                                includeTags.add(tag.toString().trim())
+                            }
+                        }
+                    }
+                    if (opts.metaClass.respondsTo(opts, 'getExcludeTags')) {
+                        def exc = opts.excludeTags
+                        if (exc != null) {
+                            exc.findAll { it != null && !it.toString().trim().isEmpty() }.sort().each { tag ->
+                                excludeTags.add(tag.toString().trim())
+                            }
+                        }
+                    }
+                }
+                if (includeTagsProp) {
+                    includeTagsProp.split(',').collect { it.trim() }.findAll { !it.isEmpty() }.each { tag ->
+                        includeTags.add(tag)
+                    }
+                }
+                if (excludeTagsProp) {
+                    excludeTagsProp.split(',').collect { it.trim() }.findAll { !it.isEmpty() }.each { tag ->
+                        excludeTags.add(tag)
+                    }
+                }
+                def forwarded = []
+                includeTags.each { tag -> forwarded.add("--include-tag=${tag}") }
+                excludeTags.each { tag -> forwarded.add("--exclude-tag=${tag}") }
+                if (!forwarded.isEmpty()) {
+                    discoverTask.args(forwarded)
+                }
+            }
         }
     }
 }

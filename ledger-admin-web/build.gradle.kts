@@ -46,6 +46,10 @@ dependencies {
 }
 
 tasks.test {
+    // Admin web browser tests start embedded Spring Boot servers and headless Chromium/Edge multi-process trees:
+    // keep this module single-forked even when -Pledger.test.forks>1 is passed so concurrent browser trees do not
+    // contend for runner CPU or commit memory.
+    maxParallelForks = 1
     // Tests reach the Windows well-known account SID boundary via JNA, which Java 25 restricts unless native access is
     // enabled; the executable jar allows it with its manifest, while a test JVM receives the flag explicitly.
     jvmArgs("--enable-native-access=ALL-UNNAMED")

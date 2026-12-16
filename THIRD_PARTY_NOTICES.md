@@ -31,3 +31,9 @@ Run `./gradlew generateLicenseReport` to generate the machine-readable dependenc
 | `com.google.crypto.tink`, `com.google.gson`, `com.google.errorprone` | Google Tink / Gson / Error Prone Annotations (if resolved transitively) | Apache-2.0 |
 | `com.h2database` | H2 Database Engine (`ledger-seed` and `ledger-cli` seed bundle reader only) | MPL-2.0 OR EPL-1.0 |
 | `net.java.dev.jna` | Java Native Access (JNA) | Apache-2.0 OR LGPL-2.1-or-later |
+
+## Frontend Bundled Libraries
+
+| Package | Location in Repository / Jar | License |
+|---|---|---|
+| `tabulator-tables` `6.7.1` (SHA-256 `4e218e8d309e9b704089e7808f5484f5257ea645ba4e4808c0ae13969500d55c`) | `ledger-admin-web/src/main/resources/static/js/vendor/tabulator.min.js` (full license text in `tabulator.LICENSE.txt`) | MIT |

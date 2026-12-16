@@ -60,6 +60,8 @@ class AdminCssArchitectureTest {
     private static final Pattern JS_SELECTOR = Pattern.compile(
             "(?:querySelector(?:All)?|closest|matches)\\(\\s*\"([^\"]+)\"\\s*\\)");
     private static final Pattern JS_STRING = Pattern.compile("\"([^\"]+)\"");
+    private static final Pattern TABULATOR_CLASS_TOKEN = Pattern.compile(
+            "(?<![a-zA-Z0-9_-])(tabulator(?:-[a-zA-Z0-9_-]+)?)(?![a-zA-Z0-9_-])");
 
     @Test
     @DisplayName("the admin stylesheet is split into the six ordered @layer files and admin.css no longer exists")
@@ -104,7 +106,7 @@ class AdminCssArchitectureTest {
     }
 
     @Test
-    @DisplayName("sidebar organizes existing routes into five groups including /codes and bottom nav exposes five compact tabs")
+    @DisplayName("sidebar organizes existing routes into five groups without /codes (direct /codes URL stays active) and bottom nav exposes five compact tabs")
     void navigationGroupsAndBottomTabsPreserveRoutes() throws IOException {
         String fragments = read(TEMPLATES_DIR.resolve("fragments.html"));
         for (String groupKey : List.of("nav.group.work", "nav.group.quality", "nav.group.records",
@@ -113,10 +115,11 @@ class AdminCssArchitectureTest {
         }
         for (String route : List.of("@{/}", "@{/issues}", "@{/specs}", "@{/tasks}", "@{/milestones}",
                 "@{/criteria}", "@{/verifications}", "@{/deliverables}", "@{/adrs}", "@{/history}",
-                "@{/projects}", "@{/codes}", "@{/grants}", "@{/oauth}",
+                "@{/projects}", "@{/rule-sets}", "@{/grants}", "@{/oauth}",
                 "@{/attachments}", "@{/driver}", "@{/passkeys}", "@{/sessions}", "@{/updates}")) {
             assertThat(fragments).as("sidebar route " + route).contains(route);
         }
+        assertThat(fragments).as("/codes removed from sidebar navigation").doesNotContain("@{/codes}");
         int bottomNavStart = fragments.indexOf("id=\"bottom-nav\"");
         assertThat(bottomNavStart).as("compact bottom-nav").isGreaterThan(0);
         int bottomNavEnd = fragments.indexOf("</nav>", bottomNavStart);
@@ -292,18 +295,32 @@ class AdminCssArchitectureTest {
                 }
             }
         }
+        Set<String> tabulatorClasses = extractTabulatorClasses(JS_DIR.resolve("vendor").resolve("tabulator.min.js"));
+        assertThat(tabulatorClasses).as("Tabulator classes extracted from vendor/tabulator.min.js").isNotEmpty();
+
         Set<String> undefined = new TreeSet<>(used);
         undefined.removeAll(defined);
 
         Set<String> unused = new TreeSet<>();
         for (String cls : defined) {
-            if (!used.contains(cls) && !cls.startsWith("badge-") && !cls.startsWith("status-")) {
+            if (!used.contains(cls) && !cls.startsWith("badge-") && !cls.startsWith("status-")
+                    && !tabulatorClasses.contains(cls)) {
                 unused.add(cls);
             }
         }
 
         assertThat(undefined).as("classes used in templates/JS without CSS definition").isEmpty();
         assertThat(unused).as("CSS classes unused by templates/JS").isEmpty();
+    }
+
+    private static Set<String> extractTabulatorClasses(Path vendorBundle) throws IOException {
+        String source = read(vendorBundle);
+        Set<String> classes = new TreeSet<>();
+        Matcher matcher = TABULATOR_CLASS_TOKEN.matcher(source);
+        while (matcher.find()) {
+            classes.add(matcher.group(1));
+        }
+        return classes;
     }
 
     private static void verifyThemeContrast(String theme, Map<String, String> tokens, List<String> failures) {

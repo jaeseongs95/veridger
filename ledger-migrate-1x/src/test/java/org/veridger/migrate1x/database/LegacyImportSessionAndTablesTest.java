@@ -43,6 +43,7 @@ class LegacyImportSessionAndTablesTest {
             "owner_audit",
             "driver_audit_key",
             "admin_session_policy",
+            "default_project",
             "upload_quota_gate",
             "work_rule_lock",
             "attachment_storage",

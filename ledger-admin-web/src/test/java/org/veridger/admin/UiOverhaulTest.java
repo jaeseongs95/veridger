@@ -54,7 +54,10 @@ class UiOverhaulTest {
         assertThat(overview).contains("id=\"sidebar\"", "id=\"bottom-nav\"", "id=\"theme-toggle\"",
                         "/js/theme-init.js", "/css/tokens.css", "/css/base.css", "/css/layout.css",
                         "/css/components.css", "/css/pages.css", "/css/utilities.css", "/js/admin-ui.js")
-                .contains(">Work<", ">Quality<", ">Records<", ">Management<", ">System<", "href=\"/codes\"");
+                .contains(">Work<", ">Quality<", ">Records<", ">Management<", ">System<", "href=\"/rule-sets\"")
+                .doesNotContain("href=\"/codes\"");
+        // Direct /codes URL remains accessible for 16.1.0 minor compatibility
+        browser.perform(browser.get("/codes")).andExpect(status().isOk());
         assertThat(overview.indexOf("id=\"passkey-status\"")).isLessThan(overview.indexOf("<main id=\"main\""));
     }
 
@@ -142,8 +145,15 @@ class UiOverhaulTest {
                 .contains("href=\"/specs?project=" + project.project() + "\"")
                 .contains("href=\"/tasks?project=" + project.project() + "\"")
                 .contains("href=\"/criteria?project=" + project.project() + "\"")
-                .contains("href=\"/issues?project=" + project.project() + "&amp;attention=OPEN_NO_OWNER\"")
+                .contains("data-attention-kind=\"OPEN_NO_OWNER\"")
+                .contains("href=\"/?project=" + project.project() + "&amp;attentionKind=OPEN_NO_OWNER#attention\"")
                 .contains("href=\"/issues?project=" + project.project() + "&amp;status=OPEN\"");
+
+        String filtered = browser.perform(browser.get("/?project=" + project.project() + "&attentionKind=OPEN_NO_OWNER"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(filtered)
+                .contains("id=\"attention-filter-open-list\"")
+                .contains("href=\"/issues?project=" + project.project() + "&amp;attention=OPEN_NO_OWNER\"");
     }
 
     @Test

@@ -204,6 +204,9 @@ final class SafeFileWriter {
         }
         int dot = trimmed.indexOf('.');
         String base = dot >= 0 ? trimmed.substring(0, dot) : trimmed;
+        while (base.endsWith(" ") || base.endsWith(".")) {
+            base = base.substring(0, base.length() - 1);
+        }
         return RESERVED_WINDOWS_NAMES.contains(base.toUpperCase(Locale.ROOT));
     }
 }

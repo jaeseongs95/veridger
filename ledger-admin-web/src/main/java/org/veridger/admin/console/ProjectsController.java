@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 import org.veridger.application.admin.ProjectScreens;
 import org.veridger.application.admin.ProjectService.ActiveCommand;
+import org.veridger.application.admin.ProjectService.DefaultCommand;
 import org.veridger.application.admin.ProjectService.EditCommand;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.admin.ProjectService.RenameCommand;
@@ -82,6 +83,14 @@ public class ProjectsController {
             RedirectAttributes flash) {
         screens.setActive(command, actor, pages.failure(request, "projects"));
         flash.addFlashAttribute("flashKey", "flash.projectEdited");
+        return "redirect:/projects";
+    }
+
+    @PostMapping("/projects/default")
+    String setDefault(@ModelAttribute DefaultCommand command, OwnerIdentity actor, HttpServletRequest request,
+            RedirectAttributes flash) {
+        screens.setDefault(command, actor, pages.failure(request, "projects"));
+        flash.addFlashAttribute("flashKey", "flash.projectDefaultUpdated");
         return "redirect:/projects";
     }
 }

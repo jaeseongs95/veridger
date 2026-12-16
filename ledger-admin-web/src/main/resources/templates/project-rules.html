@@ -26,6 +26,8 @@
     </div>
   </div>
 
+  <th:block th:replace="~{fragments :: projectQuickNav(${project.id()}, 'rules')}"></th:block>
+
   <nav class="version-kinds" th:attr="aria-label=#{rules.tabs.label}">
     <a class="button secondary" th:href="@{/projects/{id}/rules(id=${project.id()},tab='rules')}"
        th:attr="aria-current=${activeTab == 'rules'} ? 'page'" th:text="#{rules.tab.rules}">Rules</a>
@@ -175,21 +177,21 @@
         <thead role="rowgroup">
           <tr role="row">
             <th scope="col" role="columnheader" class="col-p1" th:text="#{grants.author}">Session</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{common.status}">Status</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{rules.acks.rev}">Last acknowledged rev</th>
             <th scope="col" role="columnheader" class="col-p2" th:text="#{rules.acks.at}">Acknowledged at</th>
-            <th scope="col" role="columnheader" class="col-p1" th:text="#{common.status}">Status</th>
           </tr>
         </thead>
         <tbody role="rowgroup">
           <tr th:each="a : ${acks}" role="row">
             <td class="cell-owner col-p1" role="cell"><span class="cell-label" th:text="#{grants.author}">Session</span><span th:text="${@sessionNames.label(a.authorId(), a.ackedAt())}">author</span></td>
-            <td class="num col-p1" role="cell"><span class="cell-label" th:text="#{rules.acks.rev}">Last acknowledged rev</span><span th:text="${a.revNo()}">1</span></td>
-            <td class="cell-time col-p2" role="cell"><span class="cell-label" th:text="#{rules.acks.at}">Acknowledged at</span><time th:replace="~{fragments :: time(${a.ackedAt()})}">t</time></td>
             <td class="col-p1" role="cell">
               <span class="cell-label" th:text="#{common.status}">Status</span>
               <span th:if="${a.behind()}" class="badge badge-WARNING" th:text="#{rules.acks.behind}">Behind</span>
               <span th:unless="${a.behind()}" class="badge badge-PASS" th:text="#{rules.acks.upToDate}">Current</span>
             </td>
+            <td class="num col-p1" role="cell"><span class="cell-label" th:text="#{rules.acks.rev}">Last acknowledged rev</span><span th:text="${a.revNo()}">1</span></td>
+            <td class="cell-time col-p2" role="cell"><span class="cell-label" th:text="#{rules.acks.at}">Acknowledged at</span><time th:replace="~{fragments :: time(${a.ackedAt()})}">t</time></td>
           </tr>
         </tbody>
       </table>
@@ -205,15 +207,14 @@
         <caption class="sr-only" th:text="#{rules.violations.title}">Rule violations</caption>
         <thead role="rowgroup">
           <tr role="row">
-            <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">Rule ID</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{col.title}">Rule</th>
             <th scope="col" role="columnheader" class="col-p2" th:text="#{rules.violations.count}">Issues</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{nav.issues}">Linked issues</th>
+            <th scope="col" role="columnheader" class="col-p2" th:text="#{col.id}">Rule ID</th>
           </tr>
         </thead>
         <tbody role="rowgroup">
           <tr th:each="v : ${violations}" role="row">
-            <td class="code cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">Rule ID</span><span th:text="${v.ruleId()}">R-1</span></td>
             <td class="cell-title col-p1" role="cell"><span class="cell-label" th:text="#{col.title}">Rule</span><span th:text="${v.title()}">Rule title</span></td>
             <td class="num col-p2" role="cell"><span class="cell-label" th:text="#{rules.violations.count}">Issues</span><span th:text="${v.issueIds().size()}">1</span></td>
             <td class="cell-targets col-p1" role="cell">
@@ -223,6 +224,7 @@
                    th:href="@{/issues/{id}(id=${issueId})}" th:text="${issueId}">P1-I-0001</a>
               </div>
             </td>
+            <td class="code cell-id col-p2" role="cell"><span class="cell-label" th:text="#{col.id}">Rule ID</span><span th:text="${v.ruleId()}">R-1</span></td>
           </tr>
         </tbody>
       </table>

@@ -94,7 +94,8 @@ class InterruptedInstallTest {
             boolean without = command == CliCommand.SECRET_SET || command == CliCommand.TOKEN_GENERATE
                     || command == CliCommand.ATTACHMENTS_PREPARE || command == CliCommand.ATTACHMENTS_SEND
                     || command == CliCommand.ATTACHMENTS_UPLOAD || command == CliCommand.ATTACHMENTS_DOWNLOAD
-                    || command == CliCommand.TESTS_CONVERT || command == CliCommand.TESTS_UPLOAD
+                    || command == CliCommand.TESTS_CONVERT || command == CliCommand.TESTS_SCAN
+                    || command == CliCommand.TESTS_UPLOAD
                     || command == CliCommand.TESTS_STATUS || command == CliCommand.TESTS_SYNC
                     || command == CliCommand.MCP_CHECK
                     || command == CliCommand.RENDER_DEPLOY || command == CliCommand.PREPARE_HOST

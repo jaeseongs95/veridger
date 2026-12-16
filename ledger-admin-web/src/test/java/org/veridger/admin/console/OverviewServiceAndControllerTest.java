@@ -12,10 +12,13 @@ import static org.mockito.Mockito.when;
 import java.time.Instant;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.ui.ExtendedModelMap;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.MilestoneService;
@@ -160,7 +163,7 @@ class OverviewServiceAndControllerTest {
         SessionNames sessionNames = new SessionNames(aliasService);
         OverviewController controller = new OverviewController(scopedService, new Pages(sessionNames));
         ExtendedModelMap model = new ExtendedModelMap();
-        assertThat(controller.page("p1", model)).isEqualTo("overview");
+        assertThat(controller.page("p1", null, model)).isEqualTo("overview");
         assertThat(model.asMap()).containsKeys("console", "overview", "projectNames", "milestoneReadiness");
         assertThat(sessionNames.label("claude:s1")).isEqualTo("Worker One");
         verify(aliasService, never()).sessions();
@@ -168,7 +171,7 @@ class OverviewServiceAndControllerTest {
         // 1-arg backward-compatible OverviewController constructor still works
         OverviewController legacyController = new OverviewController(scopedService);
         ExtendedModelMap legacyModel = new ExtendedModelMap();
-        assertThat(legacyController.page(null, legacyModel)).isEqualTo("overview");
+        assertThat(legacyController.page(null, null, legacyModel)).isEqualTo("overview");
         assertThat(legacyModel.asMap()).containsEntry("milestoneReadiness", List.of());
     }
 
@@ -194,6 +197,110 @@ class OverviewServiceAndControllerTest {
         assertThat((List<?>) model.get("milestoneReadiness")).extracting(m -> ((MilestoneService.Readiness) m).name())
                 .containsExactly("b-blocked", "v1.0.10", "1.0.10", "v1.0.9", "10.0.0", "1.0.9");
         assertThat(model).containsEntry("totalActiveMilestones", 7).containsEntry("hiddenMilestoneCount", 1);
+    }
+
+    @Test
+    @DisplayName("OverviewService defaults blank project to configured defaultProjectId, supports explicit all-projects sentinel without colliding with valid project IDs, filters attentionKind without wasted queries, and serves localized inline attentionDrilldown")
+    void overviewDefaultProjectAllTokenAndInlineAttentionDrilldown() {
+        McpHealthClient mcp = mock(McpHealthClient.class);
+        ChoiceLists choices = mock(ChoiceLists.class);
+        MilestoneService milestones = mock(MilestoneService.class);
+        StatsService stats = mock(StatsService.class);
+        AttentionService attention = mock(AttentionService.class);
+        PageSessions pageSessions = mock(PageSessions.class);
+        SessionAliasService aliasService = mock(SessionAliasService.class);
+
+        ResourceBundleMessageSource bundle = new ResourceBundleMessageSource();
+        bundle.setBasename("messages/admin");
+        bundle.setDefaultEncoding("UTF-8");
+        Labels labels = new Labels(bundle, choices);
+        Links links = new Links();
+        SessionNames sessionNames = new SessionNames(aliasService);
+
+        OverviewService service = new OverviewService(mcp, choices, milestones, stats, attention, pageSessions,
+                labels, links, sessionNames, bundle);
+
+        when(mcp.status()).thenReturn(new McpStatus(McpStatus.State.UP, McpStatus.Reason.NONE));
+        ProjectView p1 = new ProjectView("p1", "P1", "Primary Project", "Primary Project", true, 1L, true, Map.of(),
+                false, false, 0L, null, "NONE", true);
+        when(choices.orderedProjects()).thenReturn(List.of(p1));
+        when(choices.defaultProjectId()).thenReturn("p1");
+        when(milestones.readiness("p1", false)).thenReturn(List.of());
+        when(stats.stats(new StatsQuery("p1", null))).thenReturn(
+                new Stats(2, 0, 0, 0, Map.of("OPEN", 2L), Map.of(), Map.of(), Map.of(), Map.of(), List.of()));
+        when(stats.stats(new StatsQuery(null, null))).thenReturn(
+                new Stats(2, 0, 0, 0, Map.of("OPEN", 2L), Map.of(), Map.of(), Map.of(), Map.of(), List.of()));
+        when(attention.counts("p1", 1000, QUERIED_KINDS))
+                .thenReturn(Map.of(AttentionKind.OPEN_NO_OWNER, new BoundedCount(1, false)));
+        when(attention.counts(null, 1000, QUERIED_KINDS))
+                .thenReturn(Map.of(AttentionKind.OPEN_NO_OWNER, new BoundedCount(1, false)));
+        AttentionService.Item item = new AttentionService.Item("OPEN_NO_OWNER", "issue", "P1-I-0001", "p1");
+        HydratedItem hydrated = new HydratedItem("OPEN_NO_OWNER", "issue", "P1-I-0001", "p1",
+                "Unassigned bug", "codex:worker", NOW);
+        when(attention.attention(new AttentionQuery("p1", null, 25, null)))
+                .thenReturn(new Page<>(List.of(item), false, null));
+        when(attention.attention(new AttentionQuery("p1", "OPEN_NO_OWNER", 200, null)))
+                .thenReturn(new Page<>(List.of(item), false, null));
+        when(attention.attention(new AttentionQuery(null, null, 25, null)))
+                .thenReturn(new Page<>(List.of(item), false, null));
+        when(attention.hydrate(List.of(item))).thenReturn(List.of(hydrated));
+        when(pageSessions.of(any())).thenReturn(List.of(
+                new LedgerSession("codex:worker", 1L, "Worker Alpha", Flag.YES, Flag.NO, 0L, NOW)));
+
+        try {
+            LocaleContextHolder.setLocale(Locale.KOREAN);
+
+            // Blank project resolves to defaultProjectId ("p1")
+            PageModel defaultPage = service.page(null, null);
+            OverviewService.Overview ovDefault = (OverviewService.Overview) defaultPage.attributes().get("overview");
+            assertThat(ovDefault.project()).isEqualTo("p1");
+            assertThat(defaultPage.attributes()).containsEntry("defaultProjectId", "p1")
+                    .containsEntry("allProjectsToken", OverviewService.ALL_PROJECTS);
+
+            // Explicit ALL_PROJECTS ("*") overrides defaultProjectId to show all projects
+            assertThat(OverviewService.ALL_PROJECTS).isEqualTo("*");
+            PageModel allPage = service.page(OverviewService.ALL_PROJECTS, null);
+            OverviewService.Overview ovAll = (OverviewService.Overview) allPage.attributes().get("overview");
+            assertThat(ovAll.project()).isNull();
+
+            // A valid ProjectId named "__all__" is treated as a real project, not coerced to all-projects
+            when(stats.stats(new StatsQuery("__all__", null))).thenReturn(
+                    new Stats(0, 0, 0, 0, Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), List.of()));
+            when(attention.counts("__all__", 1000, QUERIED_KINDS)).thenReturn(Map.of());
+            assertThat(service.overview("__all__").project()).isEqualTo("__all__");
+
+            // No-JS fallback with attentionKind filters displayed items inline without wasting a top-25 query
+            org.mockito.Mockito.clearInvocations(attention, choices);
+            PageModel filteredPage = service.page("p1", "OPEN_NO_OWNER");
+            assertThat(filteredPage.attributes()).containsEntry("selectedAttentionKind", "OPEN_NO_OWNER");
+            assertThat((String) filteredPage.attributes().get("selectedAttentionAllHref"))
+                    .isEqualTo("/issues?project=p1&attention=OPEN_NO_OWNER");
+            verify(attention, never()).attention(new AttentionQuery("p1", null, 25, null));
+            verify(choices, org.mockito.Mockito.times(1)).orderedProjects();
+            verify(choices, never()).defaultProjectId();
+
+            // Inline JSON drilldown returns localized labels, hrefs, and session alias
+            OverviewService.AttentionDrilldown drilldown = service.attentionDrilldown(null, "OPEN_NO_OWNER");
+            assertThat(drilldown.project()).isEqualTo("p1");
+            assertThat(drilldown.kind()).isEqualTo("OPEN_NO_OWNER");
+            assertThat(drilldown.kindLabel()).isEqualTo("담당 없는 열린 이슈");
+            assertThat(drilldown.allHref()).isEqualTo("/issues?project=p1&attention=OPEN_NO_OWNER");
+            assertThat(drilldown.items()).hasSize(1);
+            OverviewService.AttentionRow row = drilldown.items().getFirst();
+            assertThat(row.itemHref()).isEqualTo("/issues/P1-I-0001");
+            assertThat(row.entityLabel()).isEqualTo("이슈");
+            assertThat(row.ownerLabel()).isEqualTo("Worker Alpha");
+            assertThat(row.projectName()).isEqualTo("Primary Project");
+
+            // Unknown or blank kind falls back to combined top-25 queue
+            OverviewService.AttentionDrilldown fallback = service.attentionDrilldown(OverviewService.ALL_PROJECTS, "NO_SUCH");
+            assertThat(fallback.project()).isNull();
+            assertThat(fallback.kind()).isNull();
+            assertThat(fallback.allHref()).isNull();
+            assertThat(fallback.items()).hasSize(1);
+        } finally {
+            LocaleContextHolder.resetLocaleContext();
+        }
     }
 
     private static MilestoneService.Readiness ready(String name, long sortOrder) {

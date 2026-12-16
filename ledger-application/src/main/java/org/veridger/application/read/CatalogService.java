@@ -14,6 +14,7 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import org.veridger.database.repository.CommonCodeRepository;
+import org.veridger.database.repository.DefaultProjectRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.ProjectRepository;
@@ -35,6 +36,7 @@ import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -62,7 +64,7 @@ public class CatalogService {
             @JsonIgnore boolean active, @JsonIgnore long version, @JsonIgnore boolean verificationRequired,
             @JsonIgnore Map<String, List<String>> attributes, @JsonIgnore boolean testsEnabled,
             @JsonIgnore boolean testGate, @JsonIgnore long rulesRev, @JsonIgnore String rulesSha256,
-            @JsonIgnore String rulesEnforce) {
+            @JsonIgnore String rulesEnforce, @JsonIgnore boolean defaultProject) {
 
         public ProjectView {
             attributes = attributes == null ? Map.of() : attributes;
@@ -70,15 +72,22 @@ public class CatalogService {
 
         public ProjectView(String id, String code, String title, String displayName, boolean active, long version,
                 boolean verificationRequired, Map<String, List<String>> attributes, boolean testsEnabled,
+                boolean testGate, long rulesRev, String rulesSha256, String rulesEnforce) {
+            this(id, code, title, displayName, active, version, verificationRequired, attributes, testsEnabled,
+                    testGate, rulesRev, rulesSha256, rulesEnforce, false);
+        }
+
+        public ProjectView(String id, String code, String title, String displayName, boolean active, long version,
+                boolean verificationRequired, Map<String, List<String>> attributes, boolean testsEnabled,
                 boolean testGate) {
             this(id, code, title, displayName, active, version, verificationRequired, attributes, testsEnabled,
-                    testGate, 0L, null, "NONE");
+                    testGate, 0L, null, "NONE", false);
         }
 
         public ProjectView(String id, String code, String title, String displayName, boolean active, long version,
                 boolean verificationRequired) {
             this(id, code, title, displayName, active, version, verificationRequired, Map.of(), false, false, 0L, null,
-                    "NONE");
+                    "NONE", false);
         }
 
         public ProjectView(String id, String code, String title, String displayName, boolean active, long version) {
@@ -123,10 +132,18 @@ public class CatalogService {
     private final VerificationRepository verifications;
     private final ProjectAttrRepository attributes;
     private final WorkRuleReadRepository workRules;
+    private final DefaultProjectRepository defaultProject;
 
     public CatalogService(ProjectRepository projects, CommonCodeRepository codes, Cursors cursors,
             MilestoneRepository milestones, VerificationRepository verifications, ProjectAttrRepository attributes,
             WorkRuleReadRepository workRules) {
+        this(projects, codes, cursors, milestones, verifications, attributes, workRules, null);
+    }
+
+    @Autowired
+    public CatalogService(ProjectRepository projects, CommonCodeRepository codes, Cursors cursors,
+            MilestoneRepository milestones, VerificationRepository verifications, ProjectAttrRepository attributes,
+            WorkRuleReadRepository workRules, DefaultProjectRepository defaultProject) {
         this.projects = projects;
         this.codes = codes;
         this.cursors = cursors;
@@ -134,6 +151,7 @@ public class CatalogService {
         this.verifications = verifications;
         this.attributes = attributes;
         this.workRules = workRules;
+        this.defaultProject = defaultProject;
     }
 
     /** The definitions of the project attributes, in the order of display. */
@@ -229,15 +247,18 @@ public class CatalogService {
         List<ProjectAttrDef> definitions = attributes.definitions();
         Map<String, List<ProjectAttrValue>> stored = attributes.allValues();
         Map<String, HeadRow> heads = workRules.findAllHeads();
+        java.util.Optional<String> defaultId = defaultProject == null ? java.util.Optional.empty()
+                : defaultProject.findDefaultProjectId();
         return slice(listed, start, maxRows, PageCursor.Kind.PROJECTS, criteria, key, p -> {
             ProjectAttributes attrs = new ProjectAttributes(p.id().value(), definitions,
                     stored.getOrDefault(p.id().value(), List.of()));
             HeadRow head = heads.get(p.id().value());
             long rulesRev = head == null ? 0L : head.revNo();
             String rulesSha = head == null ? null : head.sha256();
+            boolean isDefault = p.isActive() && defaultId.filter(p.id().value()::equals).isPresent();
             return new ProjectView(p.id().value(), p.code().value(), p.title(), p.displayName(), p.isActive(),
                     p.version(), !withoutVerification.contains(p.id().value()), attrs.effective(), attrs.testsEnabled(),
-                    attrs.testGate(), rulesRev, rulesSha, attrs.rulesEnforce().name());
+                    attrs.testGate(), rulesRev, rulesSha, attrs.rulesEnforce().name(), isDefault);
         });
     }
 
