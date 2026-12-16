@@ -465,6 +465,7 @@ SELECT owner_entity, owner_id, case_id, project_id, milestone_id
 FROM tsm_rebuild;
 DROP TABLE tsm_rebuild;
 CREATE INDEX ix_tsm_milestone ON test_scope_member (milestone_id, case_id);
+CREATE INDEX ix_tsm_proj_case ON test_scope_member (project_id, case_id);
 
 CREATE TABLE test_run (
   id VARCHAR(120) NOT NULL,
@@ -522,19 +523,34 @@ CREATE TABLE test_case_state (
   last_run_id VARCHAR(120) NOT NULL,
   publish_seq BIGINT NOT NULL,
   result_at TIMESTAMP NOT NULL,
+  non_ci_outcome VARCHAR(5),
+  non_ci_flaky_flag INTEGER,
+  non_ci_run_id VARCHAR(120),
+  non_ci_publish_seq BIGINT,
+  non_ci_result_at TIMESTAMP,
   CONSTRAINT pk_test_case_state PRIMARY KEY (project_id, milestone_id, case_id),
   CONSTRAINT fk_tcs_case FOREIGN KEY (project_id, case_id) REFERENCES test_case (project_id, id),
   CONSTRAINT fk_tcs_milestone FOREIGN KEY (project_id, milestone_id) REFERENCES milestone (project_id, id),
   CONSTRAINT fk_tcs_run FOREIGN KEY (last_run_id) REFERENCES test_run (id),
   CONSTRAINT ck_tcs_outcome CHECK (outcome IN ('PASS', 'FAIL', 'ERROR', 'SKIP')),
-  CONSTRAINT ck_tcs_flaky CHECK (flaky_flag IN (0, 1))
+  CONSTRAINT ck_tcs_flaky CHECK (flaky_flag IN (0, 1)),
+  CONSTRAINT ck_tcs_non_ci_outcome CHECK (non_ci_outcome IS NULL OR non_ci_outcome IN ('PASS', 'FAIL', 'ERROR', 'SKIP')),
+  CONSTRAINT ck_tcs_non_ci_flaky CHECK (non_ci_flaky_flag IS NULL OR non_ci_flaky_flag IN (0, 1))
 );
 
-INSERT INTO test_case_state (project_id, milestone_id, case_id, outcome, flaky_flag, last_run_id, publish_seq, result_at)
-SELECT project_id, milestone_id, case_id, outcome, flaky_flag, last_run_id, publish_seq, result_at
-FROM tcs_rebuild;
+INSERT INTO test_case_state (project_id, milestone_id, case_id, outcome, flaky_flag, last_run_id, publish_seq,
+  result_at, non_ci_outcome, non_ci_flaky_flag, non_ci_run_id, non_ci_publish_seq, non_ci_result_at)
+SELECT s.project_id, s.milestone_id, s.case_id, s.outcome, s.flaky_flag, s.last_run_id, s.publish_seq, s.result_at,
+  CASE WHEN u.source <> 'CI' THEN s.outcome ELSE NULL END,
+  CASE WHEN u.source <> 'CI' THEN s.flaky_flag ELSE NULL END,
+  CASE WHEN u.source <> 'CI' THEN s.last_run_id ELSE NULL END,
+  CASE WHEN u.source <> 'CI' THEN s.publish_seq ELSE NULL END,
+  CASE WHEN u.source <> 'CI' THEN s.result_at ELSE NULL END
+FROM tcs_rebuild s
+LEFT JOIN test_run u ON u.id = s.last_run_id;
 DROP TABLE tcs_rebuild;
 CREATE INDEX ix_tcs_milestone ON test_case_state (milestone_id, case_id);
+CREATE INDEX ix_tcs_proj_case ON test_case_state (project_id, case_id);
 
 CREATE TABLE test_ms_summary (
   project_id VARCHAR(64) NOT NULL,
@@ -591,6 +607,7 @@ SELECT id, project_id, milestone_id, case_id, waiver_kind, reason, state, reques
 FROM tcw_rebuild;
 DROP TABLE tcw_rebuild;
 CREATE INDEX ix_tcw_milestone ON test_case_waiver (milestone_id, case_id, state);
+CREATE INDEX ix_tcw_proj_case ON test_case_waiver (project_id, case_id);
 
 CREATE TABLE test_completion_waiver (
   history_id BIGINT NOT NULL,

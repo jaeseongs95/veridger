@@ -313,4 +313,99 @@ class TestRepositoriesBoundaryTest {
         assertThat(scopedCounts.get("software")).isEqualTo(1L);
         assertThat(scopedCounts.get(null)).isEqualTo(1L);
     }
+
+    @Test
+    void bulkEnabledCasesNonCiStateTrackingAndLinkedSeqBoundariesWorkCleanly() {
+        Project project = seed.project();
+        String pid = project.id().value();
+        String code = project.code().value();
+        String msId = "ms-scale-" + UUID.randomUUID().toString().substring(0, 8);
+        TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
+        TestRunRepository runs = ctx.bean(TestRunRepository.class);
+        TestWaiverRepository waivers = ctx.bean(TestWaiverRepository.class);
+        String sha = Sha256.ofText("scale").hex();
+
+        // 1. Insert 1,050 cases in a single unanalyzed tx -> exercises bulk non-join enabledCasesOfMilestone path
+        int total = 1050;
+        java.util.List<TestCaseRepository.Case> batchCases = new java.util.ArrayList<>(total);
+        java.util.List<TestCaseRepository.MilestoneLink> batchLinks = new java.util.ArrayList<>(total);
+        for (int i = 1; i <= total; i++) {
+            String cid = String.format("%s-TC-UNIT-%04d", code, i);
+            String ref = "scale::c" + i;
+            String hash = Sha256.ofText(ref).hex();
+            batchCases.add(new TestCaseRepository.Case(cid, pid, "UNIT", i, i, "Case " + i, "Purpose " + i,
+                    null, null, null, null, ref, hash, hash, "junit", null, null, null,
+                    TestCaseState.ACTIVE, 0L, Seed.ALICE.value(), T0, Seed.ALICE.value(), T0));
+            batchLinks.add(new TestCaseRepository.MilestoneLink(pid, cid, msId, i == total, 0L, Seed.ALICE.value(), T0));
+        }
+        ctx.tx(() -> {
+            ctx.bean(MilestoneRepository.class).insert(pid, msId, "scale-1.0", "scale");
+            cases.insertCases(batchCases);
+            cases.linkCases(batchLinks);
+            return null;
+        });
+        List<TestCaseRepository.Case> enabled = cases.enabledCasesOfMilestone(pid, msId);
+        assertThat(enabled).hasSize(total - 1);
+        assertThat(enabled.getFirst().id()).isEqualTo(code + "-TC-UNIT-0001");
+
+        // 2. Mixed LOCAL + CI runs: non-CI state stays isolated in test_case_state and respects publish_seq > linked_seq
+        String c1 = code + "-TC-UNIT-0001";
+        String c2 = code + "-TC-UNIT-0002";
+        String rLocal1 = code + "-TR-0001";
+        String rCi2 = code + "-TR-0002";
+        TestRunRepository.Run localRun = new TestRunRepository.Run(rLocal1, pid, msId, 1, "local-1", sha, "linux",
+                TestRunSource.LOCAL, null, null, null, 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0,
+                Seed.ALICE.value(), T0, null, 0);
+        TestRunRepository.Run ciRun = new TestRunRepository.Run(rCi2, pid, msId, 2, "ci-2", sha, "linux",
+                TestRunSource.CI, "sub", "main", "abc", 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0,
+                Seed.ALICE.value(), T0.plusSeconds(10), null, 0);
+        ctx.tx(() -> {
+            runs.insertRun(localRun);
+            runs.insertShard(rLocal1, 1, sha, 2, Seed.ALICE.value(), T0);
+            runs.insertResults(rLocal1, List.of(
+                    new TestRunRepository.Result(c1, 1, TestOutcome.PASS, false, 1, 5L, null),
+                    new TestRunRepository.Result(c2, 1, TestOutcome.FAIL, false, 1, 5L, "bad")));
+            runs.publish(localRun, 1L, 1, 1, 0, 0, 0, T0);
+            runs.applyRun(pid, msId, localRun, 1L, T0);
+
+            runs.insertRun(ciRun);
+            runs.insertShard(rCi2, 1, sha, 1, Seed.ALICE.value(), T0.plusSeconds(10));
+            runs.insertResults(rCi2, List.of(
+                    new TestRunRepository.Result(c1, 1, TestOutcome.FAIL, false, 1, 5L, "ci fail")));
+            runs.publish(ciRun, 2L, 0, 1, 0, 0, 0, T0.plusSeconds(10));
+            runs.applyRun(pid, msId, ciRun, 2L, T0.plusSeconds(10));
+            return null;
+        });
+
+        // CI-included sees seq=2 FAIL for c1; non-CI sees seq=1 PASS for c1 (O(|cases|) from test_case_state)
+        assertThat(runs.countedStates(pid, msId, true).get(c1).outcome()).isEqualTo(TestOutcome.FAIL);
+        assertThat(runs.countedStates(pid, msId, false).get(c1).outcome()).isEqualTo(TestOutcome.PASS);
+        assertThat(runs.countedStatesAmong(pid, msId, List.of(c1, c2), false).get(c1).outcome())
+                .isEqualTo(TestOutcome.PASS);
+
+        // Strict publish_seq > linked_seq boundary: when linked_seq == publish_seq (2), neither CI nor non-CI counts
+        ctx.tx(() -> {
+            cases.updateMilestoneLink(pid, c1, msId, false, 2L, Seed.ALICE.value(), T0.plusSeconds(20));
+            return null;
+        });
+        assertThat(runs.countedStates(pid, msId, true)).doesNotContainKey(c1);
+        assertThat(runs.countedStates(pid, msId, false)).doesNotContainKey(c1);
+        assertThat(cases.unmetCandidatesPage(pid, msId, "", 10))
+                .extracting(TestCaseRepository.UnmetCandidate::caseId).contains(c1, c2);
+
+        // APPROVED waiver excludes c2 from unmetCandidatesPage while REQUESTED keeps c1
+        String wApproved = UUID.randomUUID().toString();
+        String wRequested = UUID.randomUUID().toString();
+        ctx.tx(() -> {
+            waivers.insert(new TestWaiverRepository.Waiver(wApproved, pid, msId, c2, TestWaiverKind.FAIL, "approved",
+                    TestWaiverState.REQUESTED, Seed.ALICE.value(), T0, null, null, null, 0));
+            assertThat(waivers.decide(wApproved, 0L, TestWaiverState.APPROVED, Seed.BOB.value(), T0, "ok")).isTrue();
+            waivers.insert(new TestWaiverRepository.Waiver(wRequested, pid, msId, c1, TestWaiverKind.NOT_RUN, "pending",
+                    TestWaiverState.REQUESTED, Seed.ALICE.value(), T0, null, null, null, 0));
+            return null;
+        });
+        List<String> unmetAfterWaiver = cases.unmetCandidatesPage(pid, msId, "", 10).stream()
+                .map(TestCaseRepository.UnmetCandidate::caseId).toList();
+        assertThat(unmetAfterWaiver).contains(c1).doesNotContain(c2);
+    }
 }

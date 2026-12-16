@@ -303,14 +303,32 @@ public class TestCaseRepository {
                 .query(TestCaseRepository::linkRow).optional();
     }
 
-    /** Active, enabled test cases linked to a milestone, ordered by {@code case_id}. */
+    /**
+     * Active, enabled test cases linked to a milestone, ordered by {@code case_id}.
+     *
+     * <p>Uses two single-table index lookups merged in memory rather than joining {@code test_case_milestone} to
+     * {@code test_case}, guaranteeing linear O(N) execution even inside a first bulk-sync transaction where optimizer
+     * statistics have not yet been collected.
+     */
     public List<Case> enabledCasesOfMilestone(String project, String milestoneId) {
-        return jdbc.sql("SELECT " + TC_CASE_COLUMNS + " FROM test_case_milestone tcm "
-                + "JOIN test_case tc ON tc.project_id = tcm.project_id AND tc.id = tcm.case_id "
-                + "WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone "
-                + "AND tcm.disabled_flag = 0 AND tc.state = :activeState ORDER BY tc.id")
-                .param("project", project).param("milestone", milestoneId)
-                .param("activeState", TestCaseState.ACTIVE.token()).query(TestCaseRepository::caseRow).list();
+        List<String> linkedIds = jdbc.sql("SELECT case_id FROM test_case_milestone "
+                + "WHERE project_id = :project AND milestone_id = :milestone AND disabled_flag = 0 ORDER BY case_id")
+                .param("project", project).param("milestone", milestoneId).query(String.class).list();
+        if (linkedIds.isEmpty()) {
+            return List.of();
+        }
+        if (linkedIds.size() <= BATCH) {
+            return jdbc.sql("SELECT " + CASE_COLUMNS + " FROM test_case "
+                    + "WHERE project_id = :project AND id IN (:ids) AND state = :activeState ORDER BY id")
+                    .param("project", project).param("ids", linkedIds)
+                    .param("activeState", TestCaseState.ACTIVE.token()).query(TestCaseRepository::caseRow).list();
+        }
+        java.util.Set<String> enabled = new java.util.HashSet<>(linkedIds);
+        return jdbc.sql("SELECT " + CASE_COLUMNS + " FROM test_case "
+                + "WHERE project_id = :project AND state = :activeState ORDER BY id")
+                .param("project", project).param("activeState", TestCaseState.ACTIVE.token())
+                .query(TestCaseRepository::caseRow).list().stream()
+                .filter(c -> enabled.contains(c.id())).toList();
     }
 
     /** Milestones linked to one case, ordered by {@code milestone_id}. */
