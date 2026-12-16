@@ -281,8 +281,37 @@ class ResponsiveViewportMatrixScriptTest {
                       problems.push("sidebar-item-short: height=" + Math.round(navH));
                     }
                   }
+                  if (vh >= 1080 && sidebar.scrollHeight > sidebar.clientHeight + 2) {
+                    problems.push("sidebar-scrolls-at-1080p: scrollH=" + sidebar.scrollHeight + " clientH=" + sidebar.clientHeight);
+                  }
+                  const activeNav = sidebar.querySelector('.nav-list a[aria-current="page"]');
+                  if (activeNav) {
+                    const sr = sidebar.getBoundingClientRect();
+                    const ar = activeNav.getBoundingClientRect();
+                    if (ar.height > 0 && (ar.top < sr.top - 2 || ar.bottom > sr.bottom + 2)) {
+                      problems.push("sidebar-active-item-clipped: top=" + Math.round(ar.top) + " bottom=" + Math.round(ar.bottom));
+                    }
+                  }
+                }
+                for (const grid of document.querySelectorAll(".veridger-grid")) {
+                  if (grid.getAttribute("role") !== "table") {
+                    problems.push("grid-role-not-table: " + grid.getAttribute("role"));
+                  }
+                  const badHolder = grid.querySelector(".tabulator-tableholder[tabindex]");
+                  if (badHolder) {
+                    problems.push("grid-tableholder-has-tabindex");
+                  }
+                  for (const col of grid.querySelectorAll(".tabulator-col")) {
+                    if (getComputedStyle(col).display === "none") {
+                      problems.push("desktop-tabulator-hidden-col: " + (col.textContent || "").trim().slice(0, 40));
+                      break;
+                    }
+                  }
                 }
                 for (const collapse of document.querySelectorAll(".tabulator-responsive-collapse")) {
+                  if (collapse.querySelector("table")) {
+                    problems.push("collapse-contains-nested-table");
+                  }
                   if (collapse.textContent && collapse.textContent.trim().length > 0
                       && getComputedStyle(collapse).display !== "none") {
                     problems.push("desktop-tabulator-collapse: " + collapse.textContent.trim().slice(0, 60));

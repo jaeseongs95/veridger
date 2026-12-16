@@ -186,6 +186,7 @@
   }
 
   scrollActiveNavIntoView();
+  window.addEventListener("resize", scrollActiveNavIntoView);
 
   document.addEventListener("veridger:before-page", () => {
     document.body.classList.remove("is-input-focused");

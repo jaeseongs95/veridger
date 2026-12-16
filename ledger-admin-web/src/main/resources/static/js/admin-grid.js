@@ -379,7 +379,6 @@
       const field = typeof col.getField === "function" ? col.getField() : null;
       const def = field ? specByField.get(field) : null;
       if (def) {
-        def.visible = typeof col.isVisible === "function" ? col.isVisible() : true;
         orderedDefs.push(def);
         seenFields.add(field);
       }

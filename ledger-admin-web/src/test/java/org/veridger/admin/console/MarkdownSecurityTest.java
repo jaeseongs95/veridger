@@ -70,7 +70,7 @@ class MarkdownSecurityTest {
         String html = markdown.render(md);
         assertThat(html).contains("<div class=\"md-table-wrap\"><table>", "</table></div>");
         assertThat(html).contains("class=\"md-align-left\"", "class=\"md-align-center\"", "class=\"md-align-right\"");
-        assertThat(html).doesNotContain("style=");
+        assertThat(html).doesNotContain("style=", "align=");
     }
 
     @Test
@@ -127,13 +127,32 @@ class MarkdownSecurityTest {
         "[bad](vbscript:msgbox(1))",
         "[bad](//evil.example/phish)",
         "[bad](/\\evil.example/phish)",
-        "[bad](ftp://files.example/a)"
+        "[bad](ftp://files.example/a)",
+        "[bad](&#106;avascript:alert(1))",
+        "[bad](&#x6a;avascript:alert(1))",
+        "[bad][ref]\n\n[ref]: javascript:alert(1)"
     })
-    @DisplayName("Unsafe link protocols and protocol-relative URLs are stripped to plain text without <a>")
+    @DisplayName("Unsafe link protocols, entity-encoded schemes, reference links, and protocol-relative URLs are stripped")
     void unsafeLinkProtocolsAreStripped(String md) {
         String html = markdown.render(md);
         assertThat(html).contains("bad");
         assertThat(html).doesNotContain("<a ", "href=", "javascript:", "data:", "vbscript:", "ftp:");
+    }
+
+    @Test
+    @DisplayName("Unsafe autolink schemes are stripped to plain text without <a> or href")
+    void unsafeAutolinksAreStrippedToPlainText() {
+        String html = markdown.render("<javascript:alert(1)> and <data:text/html,hi>");
+        assertThat(html).doesNotContain("<a ", "href=");
+    }
+
+    @Test
+    @DisplayName("Link href and title attributes escape quotes and angle brackets to prevent attribute injection")
+    void linkTitleAndHrefAttributesAreEscaped() {
+        String html = markdown.render("[docs](https://example.org/docs?a=1&b=2 \"say \\\"hi\\\" & <script>\")");
+        assertThat(html).contains("href=\"https://example.org/docs?a=1&amp;b=2\"");
+        assertThat(html).contains("title=\"say &quot;hi&quot; &amp; &lt;script&gt;\"");
+        assertThat(html).doesNotContain("<script>", "onmouseover=");
     }
 
     @Test

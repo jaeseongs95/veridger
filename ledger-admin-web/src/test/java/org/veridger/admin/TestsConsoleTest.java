@@ -3,6 +3,7 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -16,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.util.MultiValueMap;
 import org.veridger.admin.console.Links;
 import org.veridger.admin.support.AdminTest;
@@ -98,6 +100,8 @@ class TestsConsoleTest {
     private IdAllocator ids;
     @Autowired
     private EnrolmentCodes enrolmentCodes;
+    @Autowired
+    private org.springframework.jdbc.core.simple.JdbcClient jdbc;
 
     private Seeded testsProject(boolean gateOn) {
         Seeded project = seeds.project();
@@ -487,5 +491,114 @@ class TestsConsoleTest {
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
             assertThat(pageHtml).contains("data-project-reload=\"" + path + "\"");
         }
+    }
+
+    @Test
+    @DisplayName("Legacy prior_id redirects 302, historical test_plan renders non-link in /history, edit 409 recovers with refreshed version, tampered projectId and missing CSRF are refused, and bulk-link is idempotent")
+    void legacyPriorIdRedirectHistoryNonLinkEditConflictBulkIdempotencyAndCsrf() throws Exception {
+        Seeded project = testsProject(false);
+        Seeded otherProject = testsProject(false);
+        String msId = addMilestone(project, MILESTONE);
+        Browser owner = Browser.signedIn(mvc);
+
+        // Register a test case via console
+        String newCsrf = owner.csrfOf("/tests/new?project=" + project.project());
+        MvcResult created = owner.perform(owner.form("/tests", Form.of(
+                "project", project.project(),
+                "kind", "UNIT",
+                "title", "Legacy redirect & conflict case",
+                "purpose", "Verify v17 web boundary invariants",
+                "operationKey", UUID.randomUUID().toString()), newCsrf))
+                .andExpect(status().is3xxRedirection()).andReturn();
+        String caseLocation = created.getResponse().getRedirectedUrl();
+        assertThat(caseLocation).startsWith("/tests/" + project.code() + "-TC-UNIT-");
+        String canonicalId = caseLocation.substring("/tests/".length());
+
+        // 1. Legacy prior_id 302 redirect & unknown legacy ID 404
+        String legacyId = project.code() + "-TC-000777";
+        jdbc.sql("UPDATE test_case SET prior_id = :prior WHERE id = :id")
+                .param("prior", legacyId).param("id", canonicalId).update();
+        owner.perform(owner.get("/tests/" + legacyId))
+                .andExpect(status().isFound())
+                .andExpect(header().string("Location", "/tests/" + canonicalId));
+        owner.perform(owner.get("/tests/" + project.code() + "-TC-999999"))
+                .andExpect(status().isNotFound());
+
+        // 2. Historical test_plan row in history renders as non-link span (never /tests/plans or /tests/revisions)
+        String planId = project.code() + "-TP-0001";
+        assertThat(links.historyItemHref("test_plan", planId)).isNull();
+        jdbc.sql("""
+                INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, changes, reason, operation_key, project_id)
+                VALUES (:hid, CURRENT_TIMESTAMP, :author, 'ledger_author', 'DECLARED', 'TEST_PLAN', :eid, 'CREATE', '{}', 'historical plan record', :opk, :pid)
+                """).param("hid", ids.next(org.veridger.database.repository.Counter.HISTORY)).param("eid", planId)
+                .param("author", Seeds.AUTHOR).param("opk", UUID.randomUUID().toString())
+                .param("pid", project.project()).update();
+        String historyHtml = owner.perform(owner.get("/history?entity=test_plan"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(historyHtml).contains("<span class=\"code muted\">" + planId + "</span>")
+                .doesNotContain("/tests/plans", "/tests/revisions");
+
+        // 3. Edit 409 optimistic-lock conflict reopens modal with preserved inputs AND refreshed expectedVersion
+        String editCsrf = owner.csrfOf(caseLocation);
+        owner.perform(owner.form(caseLocation + "/edit", Form.of(
+                "projectId", project.project(),
+                "expectedVersion", "0",
+                "title", "First edit bumps version to 1",
+                "purpose", "Updated purpose v1",
+                "state", "ACTIVE"), editCsrf))
+                .andExpect(status().is3xxRedirection());
+        String conflictHtml = owner.perform(owner.form(caseLocation + "/edit", Form.of(
+                "projectId", project.project(),
+                "expectedVersion", "0",
+                "title", "Stale edit preserving user text",
+                "purpose", "Preserved purpose text",
+                "state", "ACTIVE"), editCsrf))
+                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
+        assertThat(conflictHtml).contains("data-open-on-load=\"true\"")
+                .contains("Stale edit preserving user text")
+                .contains("name=\"expectedVersion\" value=\"1\"");
+        // Retrying with the refreshed version succeeds
+        owner.perform(owner.form(caseLocation + "/edit", Form.of(
+                "projectId", project.project(),
+                "expectedVersion", "1",
+                "title", "Stale edit preserving user text",
+                "purpose", "Preserved purpose text",
+                "state", "ACTIVE"), editCsrf))
+                .andExpect(status().is3xxRedirection());
+
+        // 4. Tampered projectId on edit is refused
+        owner.perform(owner.form(caseLocation + "/edit", Form.of(
+                "projectId", otherProject.project(),
+                "expectedVersion", "2",
+                "title", "Cross-project tamper",
+                "purpose", "Must be rejected",
+                "state", "ACTIVE"), editCsrf))
+                .andExpect(status().is4xxClientError());
+
+        // 5. Bulk-link second run is idempotent (linked=0, skipped=1)
+        String waiversCsrf = owner.csrfOf("/tests/waivers?project=" + project.project());
+        MvcResult firstBulk = owner.perform(owner.form("/tests/waivers/bulk-link", Form.of(
+                "project", project.project(), "milestoneId", msId), waiversCsrf))
+                .andExpect(status().is3xxRedirection()).andReturn();
+        assertThat((Object[]) firstBulk.getFlashMap().get("flashArgs")).containsExactly(1, 0);
+        MvcResult secondBulk = owner.perform(owner.form("/tests/waivers/bulk-link", Form.of(
+                "project", project.project(), "milestoneId", msId), waiversCsrf))
+                .andExpect(status().is3xxRedirection()).andReturn();
+        assertThat((Object[]) secondBulk.getFlashMap().get("flashArgs")).containsExactly(0, 1);
+
+        // 6. Missing CSRF on all v17 test POST endpoints is refused 403
+        owner.perform(owner.form("/tests", Form.of(
+                "project", project.project(), "kind", "UNIT", "title", "t", "purpose", "p",
+                "operationKey", UUID.randomUUID().toString()), null)).andExpect(status().isForbidden());
+        owner.perform(owner.form(caseLocation + "/edit", Form.of(
+                "projectId", project.project(), "expectedVersion", "2", "title", "t", "purpose", "p",
+                "state", "ACTIVE"), null)).andExpect(status().isForbidden());
+        owner.perform(owner.form(caseLocation + "/milestones", Form.of(
+                "milestoneId", msId), null)).andExpect(status().isForbidden());
+        owner.perform(owner.form("/tests/waivers/bulk-link", Form.of(
+                "project", project.project(), "milestoneId", msId), null)).andExpect(status().isForbidden());
+        owner.perform(owner.form("/tests/waivers/carry-over", Form.of(
+                "project", project.project(), "fromMilestoneId", msId, "toMilestoneId", msId), null))
+                .andExpect(status().isForbidden());
     }
 }

@@ -111,7 +111,7 @@ class AdrPagesTest {
     }
 
     @Test
-    @DisplayName("ADR-31: the detail shows the four parts as escaped plain text with line breaks kept, the read-only notice, the warning of a superseded record with a link to its successor, the chain with the record itself marked, the links and the milestones; an unknown record is 404")
+    @DisplayName("ADR-31: the detail shows the four parts as safe Markdown with raw HTML escaped and line breaks kept, the read-only notice, the warning of a superseded record with a link to its successor, the chain with the record itself marked, the links and the milestones; an unknown record is 404")
     void theDetailIsReadOnlyAndShowsTheChain() throws Exception {
         Seeded project = seeds.project();
         String a = adr(project, "Old", "ACCEPTED", null, "line one\nline <b>two</b>");
