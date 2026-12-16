@@ -119,10 +119,11 @@ class HeadlessBrowserTest {
         AtomicReference<Throwable> failure = new AtomicReference<>();
         Set<ProcessHandle> before = descendants();
         Instant start = Instant.now();
-        // Until it is stopped, the shell starts a child that lives for a minute in the background, waits for a short ping and
-        // starts the next one, so a child is being started while the tree is read and stopped.
-        List<String> command = List.of(systemTool("cmd.exe"), "/d", "/c", "for", "/l", "%i", "in", "(1,0,2)", "do", "@(",
-                "start", "/b", systemTool("PING.EXE"), "-n", "60", "127.0.0.1", "&", systemTool("PING.EXE"), "-n", "1",
+        // Until it is stopped (bounded to 30 iterations with a 1-second ping interval via -n 2 so the loop never
+        // fork-bombs the host), the shell starts a child that lives for a minute in the background, pauses briefly, and
+        // starts the next one, so children are still being spawned while the tree is read and stopped.
+        List<String> command = List.of(systemTool("cmd.exe"), "/d", "/c", "for", "/l", "%i", "in", "(1,1,30)", "do", "@(",
+                "start", "/b", systemTool("PING.EXE"), "-n", "60", "127.0.0.1", "&", systemTool("PING.EXE"), "-n", "2",
                 "127.0.0.1", "1>nul", ")");
         Thread runner = runner(command, profile, Duration.ofSeconds(120), failure);
         awaitChildren(runner, before, 5, failure);

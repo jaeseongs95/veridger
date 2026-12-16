@@ -24,11 +24,30 @@ final class JsSourceTestScanner {
     private static final Set<String> CHAIN_MODIFIERS = Set.of(
             "skip", "only", "todo", "each", "for", "concurrent", "sequential",
             "shuffle", "fails", "skipIf", "runIf", "extend", "scoped");
+    private static final Set<String> CHAIN_CALL_MODIFIERS = Set.of("each", "for", "skipIf", "runIf");
+    private static final Set<String> NON_REGEX_PUNCT = Set.of(".", ")", "]", "}");
+    private static final Set<String> REGEX_PREFIX_KEYWORDS = Set.of(
+            "return", "throw", "case", "in", "of", "typeof", "void", "delete", "await", "yield");
     private static final int MAX_TEMPLATE_DEPTH = 64;
 
     private enum TokType { IDENT, NUMBER, STRING, TEMPLATE, REGEX, PUNCT }
 
     private record Tok(TokType type, String value) {
+        boolean isPunct(String v) {
+            return type == TokType.PUNCT && Objects.equals(v, value);
+        }
+
+        boolean isIdent(String v) {
+            return type == TokType.IDENT && Objects.equals(v, value);
+        }
+    }
+
+    private static boolean isPunctAt(List<Tok> tokens, int index, int limit, String v) {
+        return index < limit && tokens.get(index).isPunct(v);
+    }
+
+    private static boolean isIdentAt(List<Tok> tokens, int index, int limit) {
+        return index < limit && tokens.get(index).type == TokType.IDENT;
     }
 
     private record ArgSlice(int start, int end) {
@@ -60,7 +79,7 @@ final class JsSourceTestScanner {
         if (source == null || source.isEmpty()) {
             return List.of();
         }
-        String content = source.charAt(0) == '\uFEFF' ? source.substring(1) : source;
+        String content = SourceScanLex.stripBom(source);
         List<Tok> tokens = tokenize(content);
         String framework = detectFramework(tokens);
         List<ScannedTestCase> cases = new ArrayList<>();
@@ -77,12 +96,12 @@ final class JsSourceTestScanner {
 
         while (i < endIdx) {
             Tok tok = tokens.get(i);
-            if (tok.type == TokType.PUNCT && "{".equals(tok.value)) {
+            if (tok.isPunct("{")) {
                 braceDepth++;
                 i++;
                 continue;
             }
-            if (tok.type == TokType.PUNCT && "}".equals(tok.value)) {
+            if (tok.isPunct("}")) {
                 braceDepth = Math.max(0, braceDepth - 1);
                 while (suiteStack.size() > baseSuiteCount && braceDepth < suiteStack.getLast().bodyDepth) {
                     suiteStack.removeLast();
@@ -97,18 +116,15 @@ final class JsSourceTestScanner {
 
             if (subtestReceiver != null) {
                 boolean hasReceiver = i >= startIdx + 2
-                        && tokens.get(i - 2).type == TokType.IDENT
-                        && Objects.equals(subtestReceiver, tokens.get(i - 2).value)
-                        && tokens.get(i - 1).type == TokType.PUNCT && ".".equals(tokens.get(i - 1).value)
-                        && tok.type == TokType.IDENT && "test".equals(tok.value);
-                boolean receiverIsProperty = i >= startIdx + 3
-                        && tokens.get(i - 3).type == TokType.PUNCT && ".".equals(tokens.get(i - 3).value);
+                        && tokens.get(i - 2).isIdent(subtestReceiver)
+                        && tokens.get(i - 1).isPunct(".")
+                        && tok.isIdent("test");
+                boolean receiverIsProperty = i >= startIdx + 3 && tokens.get(i - 3).isPunct(".");
                 if (hasReceiver && !receiverIsProperty) {
                     matched = true;
                 }
             } else {
-                Tok prev = i > startIdx ? tokens.get(i - 1) : null;
-                boolean isPropertyAccess = prev != null && prev.type == TokType.PUNCT && ".".equals(prev.value);
+                boolean isPropertyAccess = i > startIdx && tokens.get(i - 1).isPunct(".");
                 if (!isPropertyAccess && tok.type == TokType.IDENT
                         && (SUITE_NAMES.contains(tok.value) || TEST_NAMES.contains(tok.value))) {
                     matched = true;
@@ -119,16 +135,15 @@ final class JsSourceTestScanner {
 
             if (matched) {
                 int j = i + 1;
-                while (j + 1 < endIdx
-                        && tokens.get(j).type == TokType.PUNCT && ".".equals(tokens.get(j).value)
-                        && tokens.get(j + 1).type == TokType.IDENT && CHAIN_MODIFIERS.contains(tokens.get(j + 1).value)) {
+                while (isPunctAt(tokens, j, endIdx, ".")
+                        && isIdentAt(tokens, j + 1, endIdx)
+                        && CHAIN_MODIFIERS.contains(tokens.get(j + 1).value)) {
                     String mod = tokens.get(j + 1).value;
                     if (DISABLED_MODIFIERS.contains(mod)) {
                         disabled = true;
                     }
                     j += 2;
-                    if (("each".equals(mod) || "for".equals(mod) || "skipIf".equals(mod) || "runIf".equals(mod))
-                            && j < endIdx && tokens.get(j).type == TokType.PUNCT && "(".equals(tokens.get(j).value)) {
+                    if (CHAIN_CALL_MODIFIERS.contains(mod) && isPunctAt(tokens, j, endIdx, "(")) {
                         j = skipBalanced(tokens, j, "(", ")");
                     } else if ("each".equals(mod) && j < endIdx
                             && (tokens.get(j).type == TokType.STRING || tokens.get(j).type == TokType.TEMPLATE)) {
@@ -136,9 +151,9 @@ final class JsSourceTestScanner {
                     }
                 }
 
-                if (j < endIdx && tokens.get(j).type == TokType.PUNCT && "(".equals(tokens.get(j).value)) {
-                    Tok titleTok = j + 1 < endIdx ? tokens.get(j + 1) : null;
-                    if (titleTok != null && titleTok.type == TokType.STRING && !titleTok.value.isBlank()) {
+                if (isPunctAt(tokens, j, endIdx, "(") && j + 1 < endIdx) {
+                    Tok titleTok = tokens.get(j + 1);
+                    if (titleTok.type == TokType.STRING && !titleTok.value.isBlank()) {
                         String title = titleTok.value.strip();
                         boolean inheritedDisabled = disabled || suiteStack.stream().anyMatch(s -> s.disabled);
                         if (isSuite) {
@@ -181,8 +196,8 @@ final class JsSourceTestScanner {
                                 full.append(s.title).append(' ');
                             }
                             full.append(title);
-                            String key = extras.key != null && !extras.key.isBlank() ? extras.key : full.toString();
-                            String name = extras.name != null && !extras.name.isBlank() ? extras.name : title;
+                            String key = nonBlankOr(extras.key, full.toString());
+                            String name = nonBlankOr(extras.name, title);
                             outCases.add(new ScannedTestCase(SourceScanLanguage.JS, key, framework, name, relativePath,
                                     List.copyOf(combinedTags), effectiveDisabled));
                             i = callEnd;
@@ -193,6 +208,10 @@ final class JsSourceTestScanner {
             }
             i++;
         }
+    }
+
+    private static String nonBlankOr(String preferred, String fallback) {
+        return preferred != null && !preferred.isBlank() ? preferred : fallback;
     }
 
     private static String detectFramework(List<Tok> tokens) {
@@ -215,48 +234,35 @@ final class JsSourceTestScanner {
             return false;
         }
         Tok prev = tokens.get(stringIndex - 1);
-        if (prev.type == TokType.IDENT && ("from".equals(prev.value) || "import".equals(prev.value))) {
+        if (prev.isIdent("from") || prev.isIdent("import")) {
             return true;
         }
-        if (stringIndex >= 2 && prev.type == TokType.PUNCT && "(".equals(prev.value)) {
+        if (stringIndex >= 2 && prev.isPunct("(")) {
             Tok caller = tokens.get(stringIndex - 2);
-            return caller.type == TokType.IDENT && ("require".equals(caller.value) || "import".equals(caller.value));
+            return caller.isIdent("require") || caller.isIdent("import");
         }
         return false;
     }
 
     private static List<ArgSlice> splitTopLevelArgs(List<Tok> tokens, int openParenIndex, int callEndIndex) {
         List<ArgSlice> args = new ArrayList<>();
-        int parenDepth = 0;
-        int braceDepth = 0;
-        int bracketDepth = 0;
         int start = openParenIndex + 1;
         int limit = Math.max(start, callEndIndex - 1);
-        for (int k = start; k < limit; k++) {
-            Tok tok = tokens.get(k);
-            if (tok.type == TokType.PUNCT) {
-                if ("(".equals(tok.value)) {
-                    parenDepth++;
-                } else if (")".equals(tok.value)) {
-                    parenDepth = Math.max(0, parenDepth - 1);
-                } else if ("{".equals(tok.value)) {
-                    braceDepth++;
-                } else if ("}".equals(tok.value)) {
-                    braceDepth = Math.max(0, braceDepth - 1);
-                } else if ("[".equals(tok.value)) {
-                    bracketDepth++;
-                } else if ("]".equals(tok.value)) {
-                    bracketDepth = Math.max(0, bracketDepth - 1);
-                } else if (",".equals(tok.value) && parenDepth == 0 && braceDepth == 0 && bracketDepth == 0) {
-                    args.add(new ArgSlice(start, k));
-                    start = k + 1;
-                }
-            }
-        }
-        if (start < limit) {
-            args.add(new ArgSlice(start, limit));
+        while (start < limit) {
+            int comma = findNextTopLevelComma(tokens, start, limit);
+            args.add(new ArgSlice(start, comma));
+            start = comma + 1;
         }
         return args;
+    }
+
+    private static boolean hasDisabledOption(List<Tok> tokens, int openBrace, int argEnd) {
+        int objEnd = skipBalanced(tokens, openBrace, "{", "}");
+        if (objEnd > argEnd) {
+            return false;
+        }
+        Map<String, Object> opts = parseSimpleObjectLiteral(tokens, openBrace, objEnd);
+        return isTruthyOption(opts.get("skip")) || isTruthyOption(opts.get("todo"));
     }
 
     private static SuiteCallInfo parseSuiteCall(List<Tok> tokens, int openParenIndex) {
@@ -270,13 +276,7 @@ final class JsSourceTestScanner {
             }
             Tok first = tokens.get(arg.start);
             if (idx == 1 && first.type == TokType.PUNCT && "{".equals(first.value)) {
-                int objEnd = skipBalanced(tokens, arg.start, "{", "}");
-                if (objEnd <= arg.end) {
-                    Map<String, Object> opts = parseSimpleObjectLiteral(tokens, arg.start, objEnd);
-                    if (isTruthyOption(opts.get("skip")) || isTruthyOption(opts.get("todo"))) {
-                        optionsDisabled = true;
-                    }
-                }
+                optionsDisabled = hasDisabledOption(tokens, arg.start, arg.end);
                 continue;
             }
             CallbackInfo cb = extractCallbackInfo(tokens, arg.start, arg.end);
@@ -292,57 +292,54 @@ final class JsSourceTestScanner {
             return null;
         }
         int k = start;
-        if (tokens.get(k).type == TokType.IDENT && "async".equals(tokens.get(k).value)) {
+        if (tokens.get(k).isIdent("async")) {
             k++;
             if (k >= end) {
                 return null;
             }
         }
-        if (tokens.get(k).type == TokType.IDENT && "function".equals(tokens.get(k).value)) {
+        if (tokens.get(k).isIdent("function")) {
             k++;
-            if (k < end && tokens.get(k).type == TokType.PUNCT && "*".equals(tokens.get(k).value)) {
+            if (isPunctAt(tokens, k, end, "*")) {
                 k++;
             }
-            if (k < end && tokens.get(k).type == TokType.IDENT) {
+            if (isIdentAt(tokens, k, end)) {
                 k++;
             }
-            if (k < end && tokens.get(k).type == TokType.PUNCT && "(".equals(tokens.get(k).value)) {
-                String param = (k + 1 < end && tokens.get(k + 1).type == TokType.IDENT) ? tokens.get(k + 1).value : null;
+            if (isPunctAt(tokens, k, end, "(")) {
+                String param = isIdentAt(tokens, k + 1, end) ? tokens.get(k + 1).value : null;
                 int afterParams = skipBalanced(tokens, k, "(", ")");
                 for (int m = afterParams; m < end; m++) {
-                    if (tokens.get(m).type == TokType.PUNCT && "{".equals(tokens.get(m).value)) {
+                    if (tokens.get(m).isPunct("{")) {
                         return new CallbackInfo(param, m, skipBalanced(tokens, m, "{", "}"));
                     }
                 }
             }
             return null;
         }
-        if (tokens.get(k).type == TokType.PUNCT && "(".equals(tokens.get(k).value)) {
-            String param = (k + 1 < end && tokens.get(k + 1).type == TokType.IDENT) ? tokens.get(k + 1).value : null;
+        if (tokens.get(k).isPunct("(")) {
+            String param = isIdentAt(tokens, k + 1, end) ? tokens.get(k + 1).value : null;
             int afterParams = skipBalanced(tokens, k, "(", ")");
             for (int m = afterParams; m + 1 < end; m++) {
-                if (tokens.get(m).type == TokType.PUNCT && "=".equals(tokens.get(m).value)
-                        && tokens.get(m + 1).type == TokType.PUNCT && ">".equals(tokens.get(m + 1).value)) {
-                    int bodyIdx = m + 2;
-                    if (bodyIdx < end && tokens.get(bodyIdx).type == TokType.PUNCT && "{".equals(tokens.get(bodyIdx).value)) {
-                        return new CallbackInfo(param, bodyIdx, skipBalanced(tokens, bodyIdx, "{", "}"));
-                    }
-                    return new CallbackInfo(param, -1, -1);
+                if (tokens.get(m).isPunct("=") && tokens.get(m + 1).isPunct(">")) {
+                    return arrowCallback(tokens, param, m + 2, end);
                 }
             }
             return null;
         }
-        if (tokens.get(k).type == TokType.IDENT && k + 2 < end
-                && tokens.get(k + 1).type == TokType.PUNCT && "=".equals(tokens.get(k + 1).value)
-                && tokens.get(k + 2).type == TokType.PUNCT && ">".equals(tokens.get(k + 2).value)) {
-            String param = tokens.get(k).value;
-            int bodyIdx = k + 3;
-            if (bodyIdx < end && tokens.get(bodyIdx).type == TokType.PUNCT && "{".equals(tokens.get(bodyIdx).value)) {
-                return new CallbackInfo(param, bodyIdx, skipBalanced(tokens, bodyIdx, "{", "}"));
-            }
-            return new CallbackInfo(param, -1, -1);
+        if (tokens.get(k).type == TokType.IDENT
+                && isPunctAt(tokens, k + 1, end, "=")
+                && isPunctAt(tokens, k + 2, end, ">")) {
+            return arrowCallback(tokens, tokens.get(k).value, k + 3, end);
         }
         return null;
+    }
+
+    private static CallbackInfo arrowCallback(List<Tok> tokens, String param, int bodyIdx, int end) {
+        if (isPunctAt(tokens, bodyIdx, end, "{")) {
+            return new CallbackInfo(param, bodyIdx, skipBalanced(tokens, bodyIdx, "{", "}"));
+        }
+        return new CallbackInfo(param, -1, -1);
     }
 
     private static CallExtras parseTestCallExtras(List<Tok> tokens, int openParenIndex, int callEndIndex) {
@@ -362,31 +359,24 @@ final class JsSourceTestScanner {
             }
             Tok first = tokens.get(arg.start);
             if (idx == 1 && first.type == TokType.PUNCT && "{".equals(first.value)) {
-                int objEnd = skipBalanced(tokens, arg.start, "{", "}");
-                if (objEnd <= arg.end) {
-                    Map<String, Object> opts = parseSimpleObjectLiteral(tokens, arg.start, objEnd);
-                    if (isTruthyOption(opts.get("skip")) || isTruthyOption(opts.get("todo"))) {
-                        disabled = true;
-                    }
+                if (hasDisabledOption(tokens, arg.start, arg.end)) {
+                    disabled = true;
                 }
                 continue;
             }
             int vcIdx = -1;
-            if (first.type == TokType.IDENT && "veridgerCase".equals(first.value)) {
+            if (first.isIdent("veridgerCase")) {
                 vcIdx = arg.start;
-            } else if (arg.start + 2 < arg.end
-                    && first.type == TokType.IDENT
-                    && tokens.get(arg.start + 1).type == TokType.PUNCT && ".".equals(tokens.get(arg.start + 1).value)
-                    && tokens.get(arg.start + 2).type == TokType.IDENT && "veridgerCase".equals(tokens.get(arg.start + 2).value)) {
+            } else if (first.type == TokType.IDENT
+                    && isPunctAt(tokens, arg.start + 1, arg.end, ".")
+                    && arg.start + 2 < arg.end
+                    && tokens.get(arg.start + 2).isIdent("veridgerCase")) {
                 vcIdx = arg.start + 2;
             }
-            if (vcIdx >= 0 && vcIdx + 1 < arg.end
-                    && tokens.get(vcIdx + 1).type == TokType.PUNCT && "(".equals(tokens.get(vcIdx + 1).value)) {
+            if (vcIdx >= 0 && isPunctAt(tokens, vcIdx + 1, arg.end, "(")) {
                 int vcEnd = skipBalanced(tokens, vcIdx + 1, "(", ")");
                 List<ArgSlice> vcArgs = splitTopLevelArgs(tokens, vcIdx + 1, vcEnd);
-                if (!vcArgs.isEmpty() && vcArgs.getFirst().start < vcArgs.getFirst().end
-                        && tokens.get(vcArgs.getFirst().start).type == TokType.PUNCT
-                        && "{".equals(tokens.get(vcArgs.getFirst().start).value)) {
+                if (!vcArgs.isEmpty() && isPunctAt(tokens, vcArgs.getFirst().start, vcArgs.getFirst().end, "{")) {
                     int objEnd = skipBalanced(tokens, vcArgs.getFirst().start, "{", "}");
                     Map<String, Object> meta = parseSimpleObjectLiteral(tokens, vcArgs.getFirst().start, objEnd);
                     if (meta.get("key") instanceof String s && !s.isBlank()) {
@@ -429,27 +419,28 @@ final class JsSourceTestScanner {
         return Boolean.TRUE.equals(value) || (value instanceof String s && !s.isEmpty());
     }
 
-    private static int findNextPropertyComma(List<Tok> tokens, int start, int limit) {
+    private static int findNextTopLevelComma(List<Tok> tokens, int start, int limit) {
         int parenDepth = 0;
         int braceDepth = 0;
         int bracketDepth = 0;
         for (int k = start; k < limit; k++) {
             Tok tok = tokens.get(k);
             if (tok.type == TokType.PUNCT) {
-                if ("(".equals(tok.value)) {
-                    parenDepth++;
-                } else if (")".equals(tok.value)) {
-                    parenDepth = Math.max(0, parenDepth - 1);
-                } else if ("{".equals(tok.value)) {
-                    braceDepth++;
-                } else if ("}".equals(tok.value)) {
-                    braceDepth = Math.max(0, braceDepth - 1);
-                } else if ("[".equals(tok.value)) {
-                    bracketDepth++;
-                } else if ("]".equals(tok.value)) {
-                    bracketDepth = Math.max(0, bracketDepth - 1);
-                } else if (",".equals(tok.value) && parenDepth == 0 && braceDepth == 0 && bracketDepth == 0) {
-                    return k;
+                switch (tok.value.charAt(0)) {
+                    case '(' -> parenDepth++;
+                    case ')' -> parenDepth = Math.max(0, parenDepth - 1);
+                    case '{' -> braceDepth++;
+                    case '}' -> braceDepth = Math.max(0, braceDepth - 1);
+                    case '[' -> bracketDepth++;
+                    case ']' -> bracketDepth = Math.max(0, bracketDepth - 1);
+                    case ',' -> {
+                        if (parenDepth == 0 && braceDepth == 0 && bracketDepth == 0) {
+                            return k;
+                        }
+                    }
+                    default -> {
+                        // Other punctuation does not change nesting depth
+                    }
                 }
             }
         }
@@ -473,18 +464,16 @@ final class JsSourceTestScanner {
         while (k < limit) {
             Tok keyTok = tokens.get(k);
             if ((keyTok.type == TokType.IDENT || keyTok.type == TokType.STRING)
-                    && k + 2 < limit
-                    && tokens.get(k + 1).type == TokType.PUNCT && ":".equals(tokens.get(k + 1).value)) {
+                    && isPunctAt(tokens, k + 1, limit - 1, ":")) {
                 String prop = keyTok.value;
                 int valStart = k + 2;
-                int valEnd = findNextPropertyComma(tokens, valStart, limit);
+                int valEnd = findNextTopLevelComma(tokens, valStart, limit);
                 Tok valTok = tokens.get(valStart);
                 if (valEnd == valStart + 1 && valTok.type == TokType.STRING) {
                     out.put(prop, valTok.value);
-                } else if (valEnd == valStart + 1 && valTok.type == TokType.IDENT
-                        && ("true".equals(valTok.value) || "false".equals(valTok.value))) {
+                } else if (valEnd == valStart + 1 && (valTok.isIdent("true") || valTok.isIdent("false"))) {
                     out.put(prop, "true".equals(valTok.value));
-                } else if (valTok.type == TokType.PUNCT && "[".equals(valTok.value)) {
+                } else if (valTok.isPunct("[")) {
                     int arrEnd = skipBalanced(tokens, valStart, "[", "]");
                     if (arrEnd <= valEnd) {
                         List<String> items = new ArrayList<>();
@@ -507,7 +496,7 @@ final class JsSourceTestScanner {
                 k = valEnd + 1;
                 continue;
             }
-            k = findNextPropertyComma(tokens, k, limit) + 1;
+            k = findNextTopLevelComma(tokens, k, limit) + 1;
         }
         return out;
     }
@@ -536,23 +525,16 @@ final class JsSourceTestScanner {
         int i = 0;
         while (i < len) {
             char ch = source.charAt(i);
-            if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') {
+            if (Character.isWhitespace(ch)) {
                 i++;
                 continue;
             }
-            if (ch == '/' && i + 1 < len && source.charAt(i + 1) == '/') {
-                i += 2;
-                while (i < len && source.charAt(i) != '\n') {
-                    i++;
-                }
+            if (source.startsWith("//", i)) {
+                i = SourceScanLex.skipLineComment(source, i + 2);
                 continue;
             }
-            if (ch == '/' && i + 1 < len && source.charAt(i + 1) == '*') {
-                i += 2;
-                while (i + 1 < len && !(source.charAt(i) == '*' && source.charAt(i + 1) == '/')) {
-                    i++;
-                }
-                i = Math.min(len, i + 2);
+            if (source.startsWith("/*", i)) {
+                i = SourceScanLex.skipBlockComment(source, i + 2);
                 continue;
             }
             if (ch == '\'' || ch == '"') {
@@ -598,11 +580,11 @@ final class JsSourceTestScanner {
     }
 
     private static boolean isIdentStart(char ch) {
-        return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '_' || ch == '$';
+        return SourceScanLex.isAsciiLetter(ch) || ch == '_' || ch == '$';
     }
 
     private static boolean isIdentPart(char ch) {
-        return isIdentStart(ch) || (ch >= '0' && ch <= '9');
+        return isIdentStart(ch) || SourceScanLex.isAsciiDigit(ch);
     }
 
     private static boolean mayStartRegex(List<Tok> tokens) {
@@ -611,16 +593,9 @@ final class JsSourceTestScanner {
         }
         Tok prev = tokens.getLast();
         if (prev.type == TokType.PUNCT) {
-            return !".".equals(prev.value) && !")".equals(prev.value) && !"]".equals(prev.value)
-                    && !"}".equals(prev.value);
+            return !NON_REGEX_PUNCT.contains(prev.value);
         }
-        if (prev.type == TokType.IDENT) {
-            return "return".equals(prev.value) || "throw".equals(prev.value) || "case".equals(prev.value)
-                    || "in".equals(prev.value) || "of".equals(prev.value) || "typeof".equals(prev.value)
-                    || "void".equals(prev.value) || "delete".equals(prev.value)
-                    || "await".equals(prev.value) || "yield".equals(prev.value);
-        }
-        return false;
+        return prev.type == TokType.IDENT && REGEX_PREFIX_KEYWORDS.contains(prev.value);
     }
 
     private static int skipRegexLiteral(String source, int start) {
@@ -661,29 +636,7 @@ final class JsSourceTestScanner {
                 return i;
             }
             if (c == '\\' && i < len) {
-                char esc = source.charAt(i++);
-                switch (esc) {
-                    case 'n' -> out.append('\n');
-                    case 'r' -> out.append('\r');
-                    case 't' -> out.append('\t');
-                    case '\\' -> out.append('\\');
-                    case '\'' -> out.append('\'');
-                    case '"' -> out.append('"');
-                    case 'u' -> {
-                        if (i + 4 <= len) {
-                            String hex = source.substring(i, i + 4);
-                            try {
-                                out.append((char) Integer.parseInt(hex, 16));
-                                i += 4;
-                            } catch (NumberFormatException ignored) {
-                                out.append('u');
-                            }
-                        } else {
-                            out.append('u');
-                        }
-                    }
-                    default -> out.append(esc);
-                }
+                i = SourceScanLex.appendEscape(source, i, len, out);
             } else {
                 out.append(c);
             }
@@ -723,19 +676,12 @@ final class JsSourceTestScanner {
                         }
                         continue;
                     }
-                    if (inner == '/' && i + 1 < len && source.charAt(i + 1) == '/') {
-                        i += 2;
-                        while (i < len && source.charAt(i) != '\n') {
-                            i++;
-                        }
+                    if (source.startsWith("//", i)) {
+                        i = SourceScanLex.skipLineComment(source, i + 2);
                         continue;
                     }
-                    if (inner == '/' && i + 1 < len && source.charAt(i + 1) == '*') {
-                        i += 2;
-                        while (i + 1 < len && !(source.charAt(i) == '*' && source.charAt(i + 1) == '/')) {
-                            i++;
-                        }
-                        i = Math.min(len, i + 2);
+                    if (source.startsWith("/*", i)) {
+                        i = SourceScanLex.skipBlockComment(source, i + 2);
                         continue;
                     }
                     if (inner == '{') {

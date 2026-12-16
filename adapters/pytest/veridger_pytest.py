@@ -21,7 +21,7 @@ from typing import Any, Iterable, Sequence
 
 FORMAT_VERSION = 1
 DEFAULT_TOOL_NAME = "veridger-pytest-plugin"
-DEFAULT_TOOL_VERSION = "16.0.0"
+DEFAULT_TOOL_VERSION = "16.1.0"
 DEFAULT_FRAMEWORK = "pytest"
 
 MAX_KEY_BYTES = 512

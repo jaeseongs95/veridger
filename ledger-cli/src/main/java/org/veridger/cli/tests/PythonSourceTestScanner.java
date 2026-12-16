@@ -35,7 +35,7 @@ final class PythonSourceTestScanner {
         if (source == null || source.isEmpty()) {
             return List.of();
         }
-        String content = source.charAt(0) == '\uFEFF' ? source.substring(1) : source;
+        String content = SourceScanLex.stripBom(source);
         List<String> lines = splitLogicalLines(content);
         boolean sawPytest = false;
         boolean sawUnittest = false;
@@ -63,9 +63,6 @@ final class PythonSourceTestScanner {
             }
             int indent = leadingSpaces(line);
             String trimmed = line.strip();
-            if (trimmed.startsWith("#")) {
-                continue;
-            }
 
             if (activeDefIndent >= 0) {
                 if (indent > activeDefIndent) {
@@ -283,10 +280,11 @@ final class PythonSourceTestScanner {
         int i = start;
         boolean raw = false;
         char c = source.charAt(i);
-        if ((c == 'r' || c == 'R' || c == 'u' || c == 'U') && i + 1 < endExclusive) {
+        char lower = Character.toLowerCase(c);
+        if ((lower == 'r' || lower == 'u') && i + 1 < endExclusive) {
             char next = source.charAt(i + 1);
             if (next == '\'' || next == '"') {
-                raw = (c == 'r' || c == 'R');
+                raw = lower == 'r';
                 i++;
                 c = next;
             }
@@ -295,13 +293,13 @@ final class PythonSourceTestScanner {
             return -1;
         }
         char quote = c;
-        boolean triple = i + 2 < endExclusive && source.charAt(i + 1) == quote && source.charAt(i + 2) == quote;
+        String tripleMark = quote == '\'' ? "'''" : "\"\"\"";
+        boolean triple = i + 3 <= endExclusive && source.startsWith(tripleMark, i);
         if (triple) {
             i += 3;
             while (i < endExclusive) {
                 char cur = source.charAt(i);
-                if (cur == quote && i + 2 < endExclusive
-                        && source.charAt(i + 1) == quote && source.charAt(i + 2) == quote) {
+                if (i + 3 <= endExclusive && source.startsWith(tripleMark, i)) {
                     return i + 3;
                 }
                 if (cur == '\\' && i + 1 < endExclusive) {
@@ -309,7 +307,7 @@ final class PythonSourceTestScanner {
                         out.append('\\').append(source.charAt(i + 1));
                         i += 2;
                     } else {
-                        i = appendPyEscape(source, i + 1, endExclusive, out);
+                        i = SourceScanLex.appendEscape(source, i + 1, endExclusive, out);
                     }
                 } else {
                     out.append(cur);
@@ -328,40 +326,13 @@ final class PythonSourceTestScanner {
                 if (raw) {
                     out.append('\\').append(source.charAt(i++));
                 } else {
-                    i = appendPyEscape(source, i, endExclusive, out);
+                    i = SourceScanLex.appendEscape(source, i, endExclusive, out);
                 }
             } else {
                 out.append(cur);
             }
         }
         return -1;
-    }
-
-    private static int appendPyEscape(String source, int index, int endExclusive, StringBuilder out) {
-        char esc = source.charAt(index);
-        switch (esc) {
-            case 'n' -> out.append('\n');
-            case 'r' -> out.append('\r');
-            case 't' -> out.append('\t');
-            case '\\' -> out.append('\\');
-            case '\'' -> out.append('\'');
-            case '"' -> out.append('"');
-            case 'u' -> {
-                if (index + 5 <= endExclusive) {
-                    String hex = source.substring(index + 1, index + 5);
-                    try {
-                        out.append((char) Integer.parseInt(hex, 16));
-                        return index + 5;
-                    } catch (NumberFormatException ignored) {
-                        out.append('u');
-                    }
-                } else {
-                    out.append('u');
-                }
-            }
-            default -> out.append(esc);
-        }
-        return index + 1;
     }
 
     private static int findArgEnd(String source, int start, int endExclusive) {
@@ -373,9 +344,9 @@ final class PythonSourceTestScanner {
                 i = skipAnyPyString(source, i, endExclusive);
                 continue;
             }
-            if (c == '(' || c == '[' || c == '{') {
+            if ("([{".indexOf(c) >= 0) {
                 depth++;
-            } else if (c == ')' || c == ']' || c == '}') {
+            } else if (")]}".indexOf(c) >= 0) {
                 depth = Math.max(0, depth - 1);
             } else if (c == ',' && depth == 0) {
                 return i;
@@ -409,8 +380,9 @@ final class PythonSourceTestScanner {
 
     private static int skipAnyPyString(String source, int start, int endExclusive) {
         char quote = source.charAt(start);
-        if (start + 2 < endExclusive && source.charAt(start + 1) == quote && source.charAt(start + 2) == quote) {
-            return Math.min(endExclusive, skipTripleQuoted(source, start, quote));
+        String tripleMark = quote == '\'' ? "'''" : "\"\"\"";
+        if (start + 3 <= endExclusive && source.startsWith(tripleMark, start)) {
+            return Math.min(endExclusive, skipTripleQuoted(source, start, tripleMark));
         }
         return Math.min(endExclusive, skipPyString(source, start));
     }
@@ -441,12 +413,12 @@ final class PythonSourceTestScanner {
                 i = skipAnyPyString(args, i, len);
                 continue;
             }
-            if (c == '(' || c == '[' || c == '{') {
+            if ("([{".indexOf(c) >= 0) {
                 depth++;
                 i++;
                 continue;
             }
-            if (c == ')' || c == ']' || c == '}') {
+            if (")]}".indexOf(c) >= 0) {
                 depth = Math.max(0, depth - 1);
                 i++;
                 continue;
@@ -490,9 +462,9 @@ final class PythonSourceTestScanner {
         while (i < len) {
             char c = source.charAt(i);
             if (c == '\'' || c == '"') {
-                boolean triple = i + 2 < len && source.charAt(i + 1) == c && source.charAt(i + 2) == c;
-                if (triple) {
-                    int end = skipTripleQuoted(source, i, c);
+                String tripleMark = c == '\'' ? "'''" : "\"\"\"";
+                if (source.startsWith(tripleMark, i)) {
+                    int end = skipTripleQuoted(source, i, tripleMark);
                     // Preserve triple-quoted strings inside parenthesized expressions (e.g. decorators),
                     // replace standalone docstrings with a space to keep indentation clean
                     if (parenDepth > 0) {
@@ -514,13 +486,13 @@ final class PythonSourceTestScanner {
                 }
                 continue;
             }
-            if (c == '(' || c == '[' || c == '{') {
+            if ("([{".indexOf(c) >= 0) {
                 parenDepth++;
                 current.append(c);
                 i++;
                 continue;
             }
-            if (c == ')' || c == ']' || c == '}') {
+            if (")]}".indexOf(c) >= 0) {
                 parenDepth = Math.max(0, parenDepth - 1);
                 current.append(c);
                 i++;
@@ -549,7 +521,7 @@ final class PythonSourceTestScanner {
         return logical;
     }
 
-    private static int skipTripleQuoted(String source, int start, char quote) {
+    private static int skipTripleQuoted(String source, int start, String tripleMark) {
         int len = source.length();
         int i = start + 3;
         while (i < len) {
@@ -557,8 +529,7 @@ final class PythonSourceTestScanner {
                 i += 2;
                 continue;
             }
-            if (source.charAt(i) == quote && i + 2 < len && source.charAt(i + 1) == quote
-                    && source.charAt(i + 2) == quote) {
+            if (source.startsWith(tripleMark, i)) {
                 return i + 3;
             }
             i++;
@@ -599,10 +570,10 @@ final class PythonSourceTestScanner {
     }
 
     private static boolean isPyIdentStart(char c) {
-        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+        return SourceScanLex.isAsciiLetter(c) || c == '_';
     }
 
     private static boolean isPyIdentPart(char c) {
-        return isPyIdentStart(c) || (c >= '0' && c <= '9');
+        return isPyIdentStart(c) || SourceScanLex.isAsciiDigit(c);
     }
 }

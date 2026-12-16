@@ -26,11 +26,22 @@ record ScannedTestCase(
     static final int MAX_PATH_CHARS = 1000;
     static final int MAX_TAG_COUNT = 100;
     static final int MAX_TAGS_JOINED_CHARS = 1000;
+    private static final Set<Integer> CONTROLLING_TYPES = Set.of(
+            (int) Character.CONTROL,
+            (int) Character.FORMAT,
+            (int) Character.SURROGATE,
+            (int) Character.UNASSIGNED,
+            (int) Character.PRIVATE_USE,
+            (int) Character.LINE_SEPARATOR,
+            (int) Character.PARAGRAPH_SEPARATOR);
 
     enum SourceScanLanguage {
         JAVA("java"),
         JS("js"),
         PYTHON("python");
+
+        private static final Set<String> JS_ALIASES = Set.of("js", "ts", "javascript", "typescript", "node");
+        private static final Set<String> PY_ALIASES = Set.of("py", "python");
 
         private final String token;
 
@@ -50,11 +61,10 @@ record ScannedTestCase(
             if ("java".equals(norm)) {
                 return JAVA;
             }
-            if ("js".equals(norm) || "ts".equals(norm) || "javascript".equals(norm)
-                    || "typescript".equals(norm) || "node".equals(norm)) {
+            if (JS_ALIASES.contains(norm)) {
                 return JS;
             }
-            if ("py".equals(norm) || "python".equals(norm)) {
+            if (PY_ALIASES.contains(norm)) {
                 return PYTHON;
             }
             return null;
@@ -134,12 +144,7 @@ record ScannedTestCase(
         StringBuilder out = new StringBuilder(text.length());
         for (int i = 0; i < text.length(); ) {
             int cp = text.codePointAt(i);
-            int type = Character.getType(cp);
-            boolean controlling = type == Character.CONTROL || type == Character.FORMAT
-                    || type == Character.SURROGATE || type == Character.UNASSIGNED
-                    || type == Character.PRIVATE_USE || type == Character.LINE_SEPARATOR
-                    || type == Character.PARAGRAPH_SEPARATOR;
-            if (!controlling) {
+            if (!CONTROLLING_TYPES.contains(Character.getType(cp))) {
                 out.appendCodePoint(cp);
             }
             i += Character.charCount(cp);

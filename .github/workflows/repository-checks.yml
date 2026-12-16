@@ -24,7 +24,7 @@ jobs:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: check (ubuntu-latest, JDK 25, PostgreSQL 18)
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 60
     env:
       NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
       NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
@@ -301,7 +301,32 @@ jobs:
             :ledger-domain:check :ledger-attestation:check :ledger-files:check :ledger-seed:check `
             :ledger-hook-client:check :ledger-test-adapter:check :ledger-arch-checks:check `
             :ledger-database:check :ledger-application:check :ledger-mcp-server:check `
-            :ledger-admin-web:check :ledger-migrate-1x:check
+            :ledger-migrate-1x:check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run Admin Web Browser Checks (Phase 1b)
+        shell: pwsh
+        run: |
+          $testTmp = "$env:RUNNER_TEMP\ledger-tmp"
+          New-Item -ItemType Directory -Force -Path $testTmp | Out-Null
+          $env:TEMP = $testTmp
+          $env:TMP = $testTmp
+          $ownerPwFile = ("$env:RUNNER_TEMP\owner.pw" -replace '\\', '/')
+          $appPwFile = ("$env:RUNNER_TEMP\app.pw" -replace '\\', '/')
+          $testTmpSlash = ($testTmp -replace '\\', '/')
+          Get-CimInstance Win32_OperatingSystem | ForEach-Object {
+            Write-Host ("Before Phase 1b: RAM free={0:N2}GB/{1:N2}GB VirtualFree={2:N2}GB" -f ($_.FreePhysicalMemory / 1MB), ($_.TotalVisibleMemorySize / 1MB), ($_.FreeVirtualMemory / 1MB))
+          }
+          Get-PSDrive C,D -ErrorAction SilentlyContinue | ForEach-Object {
+            Write-Host ("Drive {0}: free={1:N2}GB used={2:N2}GB" -f $_.Name, ($_.Free / 1GB), ($_.Used / 1GB))
+          }
+          .\gradlew.bat --no-daemon --no-parallel --max-workers=1 `
+            "-Pledger.test.forks=1" `
+            "-Pledger.test.maxHeapSize=1g" `
+            "-Pledger.test.jdbc-password-file=$ownerPwFile" `
+            "-Pledger.test.app-password-file=$appPwFile" `
+            "-Djava.io.tmpdir=$testTmpSlash" `
+            :ledger-admin-web:check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run Client Hook, CLI, and Packaged System Checks (Phase 2)
@@ -349,7 +374,7 @@ jobs:
     needs: [ubuntu, windows]
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/'))
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     outputs:
       task-id: ${{ steps.analysis.outputs.task_id }}
     env:

@@ -18,6 +18,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -211,15 +213,23 @@ public final class HeadlessBrowser {
     static void run(List<String> started, boolean ownGroup, Path out, Path err, Path profile, Duration timeout)
             throws IOException, InterruptedException {
         Tree tree = new Tree(Instant::now);
+        Set<Long> protectedPids = currentAndAncestors();
         long group = 0;
         Throwable failure = null;
         try {
             Process process = new ProcessBuilder(started).redirectOutput(out.toFile()).redirectError(err.toFile()).start();
-            tree.add(process.toHandle());
+            ProcessHandle root = process.toHandle();
+            tree.add(root);
+            Optional<Instant> rootStart = tree.start(root);
             group = ownGroup ? process.pid() : 0;
             long deadline = System.nanoTime() + timeout.toNanos();
             while (!process.waitFor(50, TimeUnit.MILLISECONDS)) {
-                process.descendants().forEach(tree::add);
+                if (rootStart.isPresent()) {
+                    process.descendants()
+                            .filter(child -> !tree.contains(child))
+                            .filter(child -> isOwnedDescendant(root, rootStart.get(), null, child, protectedPids))
+                            .forEach(tree::add);
+                }
                 if (System.nanoTime() > deadline) {
                     throw new AssertionError("the browser did not finish within " + timeout.toSeconds() + " seconds");
                 }
@@ -300,11 +310,16 @@ public final class HeadlessBrowser {
      * a child after the tree was read and before it is stopped itself, and on Windows such a child outlives its stopped
      * parent and keeps open what it inherited, the output files of the run among them; a process that has ended starts no
      * other, so reading its children once, after it ended, finds the last ones. The children of a process are read only
-     * once, and only against the moment that process itself was seen to end: a child whose start comes after that moment
-     * belongs to another process that was given the same id, and is left alone. A process still alive when the grace has
-     * passed is not stopped: the stop fails and names it.
+     * once, and only within the lifetime of that process itself: a candidate whose start comes before that process started
+     * (for instance an older unrelated process whose exited parent id was reused on Windows) or after that process was seen
+     * to end, or that belongs to the current process or its ancestors, is left alone. A process still alive when the grace
+     * has passed is not stopped: the stop fails and names it.
      */
     static void stop(Tree tree, Duration grace) throws IOException {
+        stop(tree, grace, currentAndAncestors());
+    }
+
+    static void stop(Tree tree, Duration grace, Set<Long> protectedPids) throws IOException {
         List<ProcessHandle> found = tree.handles();
         List<ProcessHandle> alive = new ArrayList<>();
         for (int round = 0; !found.isEmpty(); round++) {
@@ -326,9 +341,14 @@ public final class HeadlessBrowser {
                         continue;
                     }
                 }
+                Optional<Instant> startedAt = tree.start(handle);
+                if (startedAt.isEmpty()) {
+                    continue;
+                }
+                Instant parentStart = startedAt.get();
                 Instant endedAt = ended;
                 handle.descendants().filter(child -> !tree.contains(child))
-                        .filter(child -> child.info().startInstant().map(start -> !start.isAfter(endedAt)).orElse(false))
+                        .filter(child -> isOwnedDescendant(handle, parentStart, endedAt, child, protectedPids))
                         .forEach(child -> {
                             tree.add(child);
                             next.add(child);
@@ -342,24 +362,79 @@ public final class HeadlessBrowser {
         }
     }
 
+    /** The current JVM and every live ancestor process id, never to be stopped as a browser descendant. */
+    static Set<Long> currentAndAncestors() {
+        Set<Long> protectedPids = new HashSet<>();
+        Optional<ProcessHandle> current = Optional.of(ProcessHandle.current());
+        while (current.isPresent() && protectedPids.add(current.get().pid())) {
+            current = current.get().parent();
+        }
+        return Set.copyOf(protectedPids);
+    }
+
     /**
-     * The processes of a run, each with the moment it was seen to end: the clock is read when the process ends (when the
-     * system reports it, not when the run looks), so the moment is not later than needed, also for a process that ends
-     * while the run waits for another. A process added after it ended is seen to end when it is added. Used by the thread of
-     * the run only; the clock is read by the thread that reports an end.
+     * Checks that {@code candidate} is not protected, started within {@code [ownerStart, ownerEnd]} (or at/after
+     * {@code ownerStart} when {@code ownerEnd} is null), and has no live intermediate ancestor that is protected or older
+     * than {@code ownerStart}.
+     */
+    private static boolean isOwnedDescendant(
+            ProcessHandle owner,
+            Instant ownerStart,
+            Instant ownerEnd,
+            ProcessHandle candidate,
+            Set<Long> protectedPids) {
+        if (protectedPids.contains(candidate.pid())) {
+            return false;
+        }
+        Optional<Instant> candidateStart = candidate.info().startInstant();
+        if (candidateStart.isEmpty() || candidateStart.get().isBefore(ownerStart)) {
+            return false;
+        }
+        if (ownerEnd != null && candidateStart.get().isAfter(ownerEnd)) {
+            return false;
+        }
+        Set<Long> seen = new HashSet<>();
+        seen.add(candidate.pid());
+        Optional<ProcessHandle> ancestor = candidate.parent();
+        while (ancestor.isPresent()) {
+            ProcessHandle current = ancestor.get();
+            if (current.pid() == owner.pid()) {
+                return true;
+            }
+            if (!seen.add(current.pid()) || protectedPids.contains(current.pid())) {
+                return false;
+            }
+            Optional<Instant> ancestorStart = current.info().startInstant();
+            if (ancestorStart.isPresent() && ancestorStart.get().isBefore(ownerStart)) {
+                return false;
+            }
+            ancestor = current.parent();
+        }
+        return true;
+    }
+
+    /**
+     * The processes of a run, each with the moment it started and the moment it was seen to end: the clock is read when the
+     * process ends (when the system reports it, not when the run looks), so the moment is not later than needed, also for a
+     * process that ends while the run waits for another. A process added after it ended is seen to end when it is added.
+     * Used by the thread of the run only; the clock is read by the thread that reports an end.
      */
     static final class Tree {
 
         private final Supplier<Instant> clock;
         private final Map<ProcessHandle, CompletableFuture<Instant>> ends = new LinkedHashMap<>();
+        private final Map<ProcessHandle, Optional<Instant>> starts = new HashMap<>();
 
         Tree(Supplier<Instant> clock) {
             this.clock = clock;
         }
 
-        /** Adds the process (once) and starts watching for its end. */
+        /** Adds the process (once), records its start time while known, and starts watching for its end. */
         void add(ProcessHandle handle) {
-            ends.computeIfAbsent(handle, added -> added.onExit().thenApply(ended -> clock.get()));
+            ends.computeIfAbsent(handle, added -> {
+                starts.put(added, added.info().startInstant());
+                return added.onExit().thenApply(ended -> clock.get());
+            });
         }
 
         boolean contains(ProcessHandle handle) {
@@ -369,6 +444,11 @@ public final class HeadlessBrowser {
         /** The processes in the order they were added. */
         List<ProcessHandle> handles() {
             return List.copyOf(ends.keySet());
+        }
+
+        /** The start time recorded when the process was added, if known. */
+        Optional<Instant> start(ProcessHandle handle) {
+            return starts.getOrDefault(handle, Optional.empty());
         }
 
         /** The moment the process was seen to end, once it has. */
