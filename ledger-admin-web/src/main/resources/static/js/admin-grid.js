@@ -71,6 +71,18 @@
     return Math.ceil(px);
   }
 
+  function visibleTextOf(el) {
+    if (!el) { return ""; }
+    const parts = [];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement;
+      if (parent && parent.closest(".sr-only, .cell-label")) { continue; }
+      parts.push(node.data || "");
+    }
+    return parts.join(" ").replace(/\s+/g, " ").trim();
+  }
+
   function measureContentMinWidth(sampleCells, isTokenCol) {
     let longestWordPx = 0;
     let maxNowrapPx = 0;
@@ -106,7 +118,7 @@
       }
       const toggleBtn = cell.querySelector(".project-toggle-btn");
       if (toggleBtn) {
-        const txt = (toggleBtn.textContent || "").replace(/\s+/g, " ").trim();
+        const txt = visibleTextOf(toggleBtn);
         const px = estimateTextPx(txt, false) + 80 + 28;
         if (px > maxNowrapPx) { maxNowrapPx = px; }
       }
@@ -166,7 +178,7 @@
               : child.querySelector("button, a.button, summary.button"))).filter(Boolean)
           : Array.from(c.querySelectorAll("button, a.button, summary.button"));
         const items = btns
-          .map((btn) => ({ txt: (btn.textContent || "").trim(), isSummary: btn.tagName === "SUMMARY" }))
+          .map((btn) => ({ txt: visibleTextOf(btn), isSummary: btn.tagName === "SUMMARY" }))
           .filter((item) => item.txt.length > 0);
         const total = items.reduce((sum, item) => sum + estimateTextPx(item.txt, false) + 22 + (item.isSummary ? 14 : 0), 0)
           + Math.max(0, items.length - 1) * 6 + 20;
@@ -246,9 +258,14 @@
     return { colDef, sortKind, isAction, isWide, hasToggle, baseMinWidth: minWidth, wordSafeMin };
   }
 
+  function isDesktopLayout() {
+    return Boolean(window.VeridgerShell && typeof window.VeridgerShell.isDesktopLayout === "function"
+      && window.VeridgerShell.isDesktopLayout());
+  }
+
   function computeFittedMinWidths(specs, containerWidth) {
     const widths = specs.map((s) => s.baseMinWidth);
-    if (window.innerWidth < 1200 || !Number.isFinite(containerWidth) || containerWidth < 420) {
+    if (!isDesktopLayout() || !Number.isFinite(containerWidth) || containerWidth < 420) {
       return widths;
     }
     const target = Math.floor(containerWidth) - 12;
@@ -323,8 +340,29 @@
     }
     if (!changed) { return false; }
     record.appliedMinWidths = nextWidths;
-    record.specs.forEach((s, i) => { s.colDef.minWidth = nextWidths[i]; });
-    record.tabulator.setColumns(record.specs.map((s) => s.colDef));
+    const specByField = new Map();
+    record.specs.forEach((s, i) => {
+      s.colDef.minWidth = nextWidths[i];
+      specByField.set(s.colDef.field, s.colDef);
+    });
+    const currentCols = typeof record.tabulator.getColumns === "function" ? record.tabulator.getColumns() : [];
+    const orderedDefs = [];
+    const seenFields = new Set();
+    currentCols.forEach((col) => {
+      const field = typeof col.getField === "function" ? col.getField() : null;
+      const def = field ? specByField.get(field) : null;
+      if (def) {
+        def.visible = typeof col.isVisible === "function" ? col.isVisible() : true;
+        orderedDefs.push(def);
+        seenFields.add(field);
+      }
+    });
+    record.specs.forEach((s) => {
+      if (!seenFields.has(s.colDef.field)) {
+        orderedDefs.push(s.colDef);
+      }
+    });
+    record.tabulator.setColumns(orderedDefs);
     if (typeof record.enhanceSortableHeaders === "function") {
       record.enhanceSortableHeaders();
     }

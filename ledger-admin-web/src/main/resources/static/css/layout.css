@@ -389,6 +389,10 @@
     scroll-padding-bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom, 0px) + var(--space-4));
   }
 
+  html:has(.oauth-consent-actions) {
+    scroll-padding-bottom: calc(var(--control-h) + var(--space-12) + env(safe-area-inset-bottom, 0px));
+  }
+
   body.is-input-focused:has(.bottom-nav) {
     padding-bottom: 0;
   }

@@ -31,12 +31,16 @@
       <div class="form-grid">
         <div class="form-field">
           <label for="case-project" th:text="#{common.project}">Project</label>
-          <select id="case-project" name="project" required data-project-reload="/tests/new"
-                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('project')} ? 'true'"
-                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('project')} ? 'case-project-error'">
-            <option th:each="p : ${enabledProjects}" th:value="${p.id()}" th:text="${p.displayName()}"
-                    th:selected="${p.id() == caseForm.project()}">p1</option>
-          </select>
+          <div class="form-actions">
+            <select id="case-project" name="project" required th:attr="data-project-reload=@{/tests/new}"
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('project')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('project')} ? 'case-project-error'">
+              <option th:each="p : ${enabledProjects}" th:value="${p.id()}" th:text="${p.displayName()}"
+                      th:selected="${p.id() == caseForm.project()}">p1</option>
+            </select>
+            <button th:if="${#lists.size(enabledProjects) > 1}" type="button" class="secondary btn-sm"
+                    data-project-reload-trigger th:text="#{tests.cases.switchProject}">Switch project</button>
+          </div>
           <p th:if="${fieldErrors != null and fieldErrors.containsKey('project')}" id="case-project-error" class="field-error"
              th:text="${fieldErrors.get('project')}">Not valid.</p>
         </div>

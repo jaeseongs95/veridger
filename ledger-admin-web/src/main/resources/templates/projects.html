@@ -85,7 +85,8 @@
               <input type="hidden" name="primary" th:value="${!p.defaultProject()}">
               <button type="submit" class="ghost btn-sm project-toggle-btn"
                       th:disabled="${!p.active() and !p.defaultProject()}"
-                      th:attr="aria-pressed=${p.defaultProject()},title=${!p.active() and !p.defaultProject()} ? #{projects.default.inactiveHint} : (${p.defaultProject()} ? #{projects.default.clear} : #{projects.default.set}),aria-label=${p.displayName()} + ' ' + (${p.defaultProject()} ? #{projects.default.clear} : #{projects.default.set})">
+                      th:attr="aria-pressed=${p.defaultProject()},title=${!p.active() and !p.defaultProject()} ? #{projects.default.inactiveHint} : (${p.defaultProject()} ? #{projects.default.clear} : #{projects.default.set})">
+                <span class="sr-only" th:text="|${p.displayName()} #{projects.default}: |">Project Default: </span>
                 <span th:class="'toggle-track toggle-track-sm' + (${p.defaultProject()} ? ' is-on' : '')" aria-hidden="true">
                   <span class="toggle-thumb"></span>
                 </span>
@@ -101,7 +102,8 @@
               <input type="hidden" name="version" th:value="${p.version()}">
               <input type="hidden" name="active" th:value="${!p.active()}">
               <button type="submit" class="ghost btn-sm project-toggle-btn"
-                      th:attr="aria-pressed=${p.active()},title=${p.active()} ? #{projects.action.deactivate} : #{projects.action.activate},aria-label=${p.displayName()} + ' ' + (${p.active()} ? #{projects.action.deactivate} : #{projects.action.activate})">
+                      th:attr="aria-pressed=${p.active()},title=${p.active()} ? #{projects.action.deactivate} : #{projects.action.activate}">
+                <span class="sr-only" th:text="|${p.displayName()} #{projects.status}: |">Project Usage status: </span>
                 <span th:class="'toggle-track toggle-track-sm' + (${p.active()} ? ' is-on' : '')" aria-hidden="true">
                   <span class="toggle-thumb"></span>
                 </span>
@@ -117,7 +119,8 @@
               <input type="hidden" name="id" th:value="${p.id()}">
               <input type="hidden" name="required" th:value="${!required}">
               <button type="submit" class="ghost btn-sm project-toggle-btn"
-                      th:attr="aria-pressed=${required},title=#{projects.verifyRequired.hint},aria-label=${p.displayName()} + ' ' + #{projects.verifyRequired}">
+                      th:attr="aria-pressed=${required},title=#{projects.verifyRequired.hint}">
+                <span class="sr-only" th:text="|${p.displayName()} #{projects.verifyColumn}: |">Project Verification: </span>
                 <span th:class="'toggle-track toggle-track-sm' + (${required} ? ' is-on' : '')" aria-hidden="true">
                   <span class="toggle-thumb"></span>
                 </span>

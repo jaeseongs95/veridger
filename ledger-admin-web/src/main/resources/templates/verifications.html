@@ -144,10 +144,10 @@
             </td>
             <td class="cell-time col-p1" role="cell">
               <span class="cell-label" th:text="#{verifications.at}">Recorded at</span>
-              <a th:if="${r.id() != null}" class="verification-link" th:href="@{/verifications/{id}(id=${r.id()}, from=${listHref})}"
-                 th:attr="aria-label=#{verifications.open(${r.id()})}">
+              <a th:if="${r.id() != null}" class="verification-link" th:href="@{/verifications/{id}(id=${r.id()}, from=${listHref})}">
                 <time th:replace="~{fragments :: time(${r.at()})}">t</time>
                 <span class="verification-id code" th:text="${r.id()}">VER-0001</span>
+                <span class="sr-only" th:text="' — ' + #{verifications.open(${r.id()})}"></span>
               </a>
               <th:block th:if="${r.id() == null}">
                 <time th:replace="~{fragments :: time(${r.at()})}">t</time>

@@ -151,9 +151,11 @@ class AdminCssArchitectureTest {
     }
 
     @Test
-    @DisplayName("JavaScript has exactly one width matchMedia boundary: (min-width: 75rem) in admin-shell.js")
+    @DisplayName("JavaScript has exactly one width matchMedia boundary: (min-width: 75rem) in admin-shell.js and zero innerWidth breakpoints")
     void jsUsesSingleWidthMatchMediaBoundary() throws IOException {
         List<String> widthQueries = new ArrayList<>();
+        List<String> innerWidthChecks = new ArrayList<>();
+        Pattern innerWidthCompare = Pattern.compile("\\binnerWidth\\s*(?:<=|>=|<|>|===|!==|==|!=)");
         try (Stream<Path> files = Files.list(JS_DIR)) {
             for (Path file : files.filter(path -> path.toString().endsWith(".js")).sorted().toList()) {
                 String js = read(file);
@@ -164,9 +166,14 @@ class AdminCssArchitectureTest {
                         widthQueries.add(file.getFileName() + ":" + query);
                     }
                 }
+                if (innerWidthCompare.matcher(js).find()) {
+                    innerWidthChecks.add(file.getFileName().toString());
+                }
             }
         }
         assertThat(widthQueries).containsExactly("admin-shell.js:(min-width: 75rem)");
+        assertThat(innerWidthChecks).as("JS files must share admin-shell.js matchMedia instead of innerWidth comparisons")
+                .isEmpty();
     }
 
     @Test

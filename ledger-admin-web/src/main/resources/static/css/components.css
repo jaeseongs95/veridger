@@ -95,8 +95,8 @@
     margin-bottom: 0;
   }
 
-  /* Buttons & Interactive Controls */
-  button:not(.bottom-nav-item), a.button, summary.button {
+  /* Buttons & Interactive Controls (zero-specificity base so component classes override cleanly) */
+  :where(button:not(.bottom-nav-item), a.button, summary.button) {
     font: inherit;
     font-size: var(--text-md);
     font-weight: var(--weight-semibold);
@@ -499,7 +499,7 @@
     height: 1.4rem;
     padding: 2px;
     border-radius: var(--radius-pill);
-    background: var(--border-control);
+    background: var(--toggle-track-off);
     border: 1px solid var(--border-control);
     transition: background-color var(--dur-base) var(--ease-standard), border-color var(--dur-base) var(--ease-standard);
     flex-shrink: 0;
@@ -509,10 +509,10 @@
     width: 1rem;
     height: 1rem;
     border-radius: var(--radius-pill);
-    background: #ffffff;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+    background: var(--toggle-thumb);
+    box-shadow: var(--shadow-xs);
     transform: translateX(0);
-    transition: transform var(--dur-base) var(--ease-standard);
+    transition: transform var(--dur-base) var(--ease-standard), background-color var(--dur-base) var(--ease-standard);
   }
 
   .toggle-input:checked + .toggle-track,
@@ -523,6 +523,7 @@
 
   .toggle-input:checked + .toggle-track .toggle-thumb,
   .toggle-track.is-on .toggle-thumb {
+    background: var(--toggle-thumb-on);
     transform: translateX(1.05rem);
   }
 
@@ -1016,8 +1017,8 @@
     background:
       linear-gradient(to right, var(--bg-surface) 30%, transparent) left center / 24px 100% no-repeat local,
       linear-gradient(to left, var(--bg-surface) 30%, transparent) right center / 24px 100% no-repeat local,
-      radial-gradient(farthest-side at 0 50%, rgba(15, 23, 42, 0.14), transparent) left center / 12px 100% no-repeat scroll,
-      radial-gradient(farthest-side at 100% 50%, rgba(15, 23, 42, 0.14), transparent) right center / 12px 100% no-repeat scroll,
+      radial-gradient(farthest-side at 0 50%, var(--shadow-scroll-edge), transparent) left center / 12px 100% no-repeat scroll,
+      radial-gradient(farthest-side at 100% 50%, var(--shadow-scroll-edge), transparent) right center / 12px 100% no-repeat scroll,
       var(--bg-surface);
   }
 
@@ -1456,6 +1457,14 @@
     align-items: center;
     gap: var(--space-2);
     font-size: var(--text-md);
+    min-width: 0;
+  }
+
+  .link-list li > *,
+  .facts a,
+  .deliverable-facts a {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .cases-list {
@@ -1540,8 +1549,8 @@
   }
 
   .stepper li.step-done .step-num {
-    background: var(--success-dot);
-    color: #ffffff;
+    background: var(--success-border);
+    color: var(--text-inverse);
   }
 
   .stepper li.step-active .step-num {
@@ -1911,6 +1920,7 @@
 
   .modal-body:has(.modal-footer) {
     padding-bottom: 0;
+    scroll-padding-bottom: calc(var(--control-h) + var(--space-8));
   }
 
   .modal-body > form {
@@ -2031,7 +2041,7 @@
       text-decoration: none;
     }
 
-    button:not(.bottom-nav-item):hover, a.button:hover, summary.button:hover {
+    :where(button:not(.bottom-nav-item):hover, a.button:hover, summary.button:hover) {
       background: var(--accent-hover);
       border-color: var(--accent-hover);
       color: var(--accent-text);
@@ -2285,7 +2295,7 @@
       padding: var(--space-3) var(--space-5);
       margin: var(--space-2) calc(-1 * var(--space-5)) 0;
       background: var(--bg-surface);
-      box-shadow: 0 -6px 14px -10px rgba(15, 23, 42, 0.22);
+      box-shadow: var(--shadow-sticky-top);
     }
   }
 
@@ -2510,6 +2520,10 @@
 
   .veridger-grid .tabulator-row.vg-row-selected {
     background: var(--accent-soft);
+  }
+
+  .veridger-grid .tabulator-row.vg-row-selected :is(.muted, .hint) {
+    color: var(--text-on-accent-soft);
   }
 
   .veridger-grid .tabulator-cell {
@@ -2882,6 +2896,16 @@
     overflow-x: auto;
   }
 
+  .md-prose a {
+    text-decoration: underline;
+    text-underline-offset: 0.16em;
+    text-decoration-thickness: 1px;
+  }
+
+  .md-prose a:is(:hover, :focus-visible) {
+    text-decoration-thickness: 2px;
+  }
+
   .md-prose table {
     width: 100%;
     border-collapse: collapse;
@@ -2896,9 +2920,18 @@
     vertical-align: top;
   }
 
+  .md-prose thead th,
   .md-prose th {
     background: var(--bg-surface-subtle);
+    font-size: var(--text-sm);
     font-weight: var(--weight-semibold);
+    text-transform: none;
+    letter-spacing: normal;
+    color: var(--text-primary);
+  }
+
+  .md-prose tbody tr:last-child :is(th, td) {
+    border-bottom: 1px solid var(--border-default);
   }
 
   .md-align-left {
@@ -2911,5 +2944,44 @@
 
   .md-align-right {
     text-align: right;
+  }
+
+  @media (forced-colors: active) {
+    .toggle-track {
+      forced-color-adjust: none;
+      background: Canvas;
+      border: 2px solid ButtonText;
+    }
+
+    .toggle-thumb {
+      forced-color-adjust: none;
+      background: ButtonText;
+    }
+
+    .toggle-input:checked + .toggle-track,
+    .toggle-track.is-on {
+      background: Highlight;
+      border-color: Highlight;
+    }
+
+    .toggle-input:checked + .toggle-track .toggle-thumb,
+    .toggle-track.is-on .toggle-thumb {
+      background: HighlightText;
+    }
+
+    .filter-pill[aria-pressed="true"],
+    .count-pill[aria-current="page"],
+    .tab-btn[aria-current="page"],
+    .view-switch [aria-current="page"],
+    .vg-quick-actions [aria-current="page"] {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+      border-color: Highlight;
+    }
+
+    .veridger-grid .tabulator-row.vg-row-selected {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
   }
 }

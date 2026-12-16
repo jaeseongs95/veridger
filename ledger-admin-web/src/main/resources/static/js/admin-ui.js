@@ -1861,14 +1861,63 @@ function initializeAdminPage() {
   document.querySelectorAll("select[data-milestone-source]").forEach(initializeMilestoneFilter);
 
   document.querySelectorAll("select[data-project-reload]").forEach((select) => {
+    const form = select.closest("form");
+    const isFilterForm = Boolean(form && form.classList.contains("list-filters"));
+    const draftKey = "veridger:draft:" + window.location.pathname;
+    if (!isFilterForm && form) {
+      try {
+        const saved = window.sessionStorage.getItem(draftKey);
+        if (saved) {
+          window.sessionStorage.removeItem(draftKey);
+          const draft = JSON.parse(saved);
+          if (draft && typeof draft === "object") {
+            Object.entries(draft).forEach(([name, value]) => {
+              if (name === "project" || name === "operationKey" || name === "_csrf" || name === "milestoneIds") { return; }
+              const field = form.elements.namedItem(name);
+              if (field && typeof value === "string" && "value" in field && !field.value) {
+                field.value = value;
+              }
+            });
+          }
+        }
+      } catch (err) {
+        if (!(err instanceof DOMException && err.name === "SecurityError") && !(err instanceof SyntaxError)) {
+          console.warn("Could not restore form draft", err);
+        }
+      }
+    }
     select.addEventListener("change", () => {
-      const target = select.dataset.projectReload;
-      if (!target || !select.value) { return; }
-      const url = new URL(target, window.location.href);
-      if (url.origin !== window.location.origin) { return; }
-      url.searchParams.set("project", select.value);
-      window.location.assign(url.toString());
+      if (isFilterForm && form) {
+        const ms = form.querySelector('select[name="milestoneId"]:not([data-milestone-source])');
+        if (ms) { ms.value = ""; }
+      }
     }, { signal: pageListeners.signal });
+    const triggerBtn = form ? form.querySelector("[data-project-reload-trigger]") : null;
+    if (triggerBtn) {
+      triggerBtn.addEventListener("click", () => {
+        const target = select.dataset.projectReload;
+        if (!target || !select.value) { return; }
+        const url = new URL(target, window.location.href);
+        if (url.origin !== window.location.origin) { return; }
+        if (!isFilterForm && form) {
+          const snapshot = {};
+          new FormData(form).forEach((val, key) => {
+            if (typeof val === "string" && key !== "_csrf" && key !== "operationKey" && key !== "project" && key !== "milestoneIds") {
+              snapshot[key] = val;
+            }
+          });
+          try {
+            window.sessionStorage.setItem(draftKey, JSON.stringify(snapshot));
+          } catch (err) {
+            if (!(err instanceof DOMException && (err.name === "SecurityError" || err.name === "QuotaExceededError"))) {
+              console.warn("Could not preserve form draft across project switch", err);
+            }
+          }
+        }
+        url.searchParams.set("project", select.value);
+        window.location.assign(url.toString());
+      }, { signal: pageListeners.signal });
+    }
   });
 
   const oauthConsentForm = document.getElementById("oauth-consent-form");

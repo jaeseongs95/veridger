@@ -59,6 +59,9 @@
   const openBtn = document.getElementById("sidebar-open");
   const closeBtn = document.getElementById("sidebar-close");
   const desktopSidebar = window.matchMedia("(min-width: 75rem)");
+  window.VeridgerShell = {
+    isDesktopLayout: () => desktopSidebar.matches
+  };
   let drawerBackground = [];
   let drawerTrigger = openBtn;
 

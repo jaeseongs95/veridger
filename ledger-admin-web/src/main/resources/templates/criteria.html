@@ -75,6 +75,7 @@
         <article th:each="r : ${rollups}" class="rollup-card"
                  th:classappend="${r.milestone() == filter.milestone() ? 'rollup-card-active' : ''}">
           <a th:href="@{/criteria(project=${choice.selected()},milestone=${r.milestone() == filter.milestone() ? null : r.milestone()},archived=${filter.showsArchived() ? true : null})}"
+             th:attr="aria-current=${r.milestone() == filter.milestone() ? 'page' : null}"
              class="rollup-card-link">
           <span class="rollup-name" th:text="${r.milestone()}">v1.0</span>
           <span class="rollup-pct" th:text="#{criteria.rollup.progress(${r.met()}, ${r.total()}, ${r.metPercent()})}">0 / 0 met (0%)</span>

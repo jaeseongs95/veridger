@@ -145,8 +145,8 @@
               <th scope="row" class="session-cell">
                 <a th:href="${row.href()}" class="session-link" data-session-link
                    th:attr="data-author=${row.author()}">
-                  <span class="session-label" th:text="${row.label()}">Session 3</span>
-                  <span th:if="${row.alias() != null}" class="session-id muted" th:text="${row.author()}">claude:1a2b</span>
+                  <span class="session-label" th:title="${row.label()}" th:text="${row.label()}">Session 3</span>
+                  <span th:if="${row.alias() != null}" class="session-id muted" th:title="${row.author()}" th:text="${row.author()}">claude:1a2b</span>
                 </a>
               </th>
               <td class="col-optional"><span th:if="${!row.card().host().isEmpty()}" class="badge badge-host" th:attr="title=${row.card().host()}" th:text="${@labels.sessionHost(row.card().host())}">Claude Code</span></td>
@@ -256,7 +256,7 @@
                   th:attr="data-project=${p.project()}">
                 <th scope="row">
                   <span class="project-pill" th:attr="title=${p.project()}" th:text="${projectName}">UIM4</span>
-                  <span th:if="${p.note() != null}" class="matrix-note muted" th:text="${p.note()}">note</span>
+                  <span th:if="${p.note() != null}" class="matrix-note muted" th:title="${p.note()}" th:text="${p.note()}">note</span>
                 </th>
                 <td class="matrix-cell" th:classappend="${p.read()} ? 'is-all' : 'is-none'">
                   <span class="sr-only" th:text="|#{grants.col.read}: |">Read: </span>
