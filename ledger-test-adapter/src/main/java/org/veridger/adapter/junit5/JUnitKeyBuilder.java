@@ -179,10 +179,17 @@ final class JUnitKeyBuilder {
         if (method == null) {
             return null;
         }
+        Class<?> displayNameType;
+        try {
+            displayNameType = Class.forName("org.junit.jupiter.api.DisplayName", false,
+                    method.getDeclaringClass().getClassLoader());
+        } catch (ClassNotFoundException ignored) {
+            return null;
+        }
         for (java.lang.annotation.Annotation ann : method.getAnnotations()) {
-            if ("org.junit.jupiter.api.DisplayName".equals(ann.annotationType().getName())) {
+            if (displayNameType.isInstance(ann)) {
                 try {
-                    Object val = ann.annotationType().getMethod("value").invoke(ann);
+                    Object val = displayNameType.getMethod("value").invoke(ann);
                     return val instanceof String ? (String) val : null;
                 } catch (ReflectiveOperationException ignored) {
                     return null;

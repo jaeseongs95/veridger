@@ -154,4 +154,36 @@ class OidcReauthSupportBoundaryTest {
         assertThat(matchResp.getRedirectedUrl()).isEqualTo("/projects/DEMO/ci");
         assertThat(ReauthSession.resolve(matchReq, OwnerIdentity.of("oidc:alice"), FIXED_CLOCK).verified()).isTrue();
     }
+
+    @Test
+    @DisplayName("hasFreshAuthTime rejects null auth, non-OIDC principal, null ID token, future clock-skew auth_time, and enforces startedAt floor")
+    void hasFreshAuthTimeBoundaries() {
+        assertThat(OidcReauthSupport.hasFreshAuthTime(null, NOW, NOW)).isFalse();
+        Authentication nonOidc = mock(Authentication.class);
+        when(nonOidc.getPrincipal()).thenReturn("plain-user");
+        assertThat(OidcReauthSupport.hasFreshAuthTime(nonOidc, NOW, NOW)).isFalse();
+
+        org.springframework.security.oauth2.core.oidc.user.OidcUser nullTokenUser =
+                mock(org.springframework.security.oauth2.core.oidc.user.OidcUser.class);
+        when(nullTokenUser.getIdToken()).thenReturn(null);
+        Authentication nullIdTokenAuth = mock(Authentication.class);
+        when(nullIdTokenAuth.getPrincipal()).thenReturn(nullTokenUser);
+        assertThat(OidcReauthSupport.hasFreshAuthTime(nullIdTokenAuth, NOW, NOW)).isFalse();
+
+        OidcIdToken futureToken = new OidcIdToken("tok", NOW, NOW.plusSeconds(300),
+                Map.of("iss", "https://idp.example", "sub", "alice", "auth_time", NOW.plusSeconds(120)));
+        Authentication futureAuth = new OAuth2AuthenticationToken(
+                new DefaultOidcUser(List.of(new SimpleGrantedAuthority("ROLE_OWNER")), futureToken),
+                List.of(new SimpleGrantedAuthority("ROLE_OWNER")), "corp");
+        assertThat(OidcReauthSupport.hasFreshAuthTime(futureAuth, NOW.minusSeconds(5), NOW)).isFalse();
+
+        // startedAt null uses MAX_STEP_UP_AUTH_AGE floor; old startedAt leaves MAX_STEP_UP_AUTH_AGE as tighter floor
+        OidcIdToken okToken = new OidcIdToken("tok", NOW, NOW.plusSeconds(300),
+                Map.of("iss", "https://idp.example", "sub", "alice", "auth_time", NOW.minusSeconds(10)));
+        Authentication okAuth = new OAuth2AuthenticationToken(
+                new DefaultOidcUser(List.of(new SimpleGrantedAuthority("ROLE_OWNER")), okToken),
+                List.of(new SimpleGrantedAuthority("ROLE_OWNER")), "corp");
+        assertThat(OidcReauthSupport.hasFreshAuthTime(okAuth, null, NOW)).isTrue();
+        assertThat(OidcReauthSupport.hasFreshAuthTime(okAuth, NOW.minusSeconds(600), NOW)).isTrue();
+    }
 }

@@ -599,10 +599,9 @@ class VeridgerTestExecutionListenerTest {
     static final class MixedParameterizedSuite {
         @org.junit.jupiter.params.ParameterizedTest
         @org.junit.jupiter.params.provider.ValueSource(ints = { 1, 2 })
+        @DisplayName("Mixed param display name")
         void failsOneParamPassesAnother(int n) {
-            if (n == 1) {
-                throw new AssertionError("param 1 failed");
-            }
+            assertThat(n).as("param 1 failed").isEqualTo(2);
         }
     }
 

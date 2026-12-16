@@ -260,5 +260,22 @@ class MarkdownSecurityTest {
         // Valid GFM table within cell and output budget still renders as <table>
         String validTable = "| A | B |\n|---|---|\n" + "| 1 | 2 |\n".repeat(20);
         assertThat(markdown.render(validTable)).contains("<div class=\"md-table-wrap\"><table>");
+
+        // Delimiter row edge cases (non-table chars, empty pipe segments, aligned colons, invalid inner chars, unpiped)
+        String nonTables = String.join("\n\n",
+                "|a|b|\n|a|-|\n|1|2|",
+                "|a|b|\n||\n|1|2|",
+                "|a|b|\n| : | - |\n|1|2|",
+                "|a|b|\n| -a- | --- |\n|1|2|",
+                "a | b\n:---: | :---\n1 | 2",
+                "a | b\n  \t---  \t |  :---: \n1 | 2",
+                "|\n|\n|");
+        String renderedNonTables = markdown.render(nonTables);
+        assertThat(renderedNonTables).contains("<table>").doesNotContain("<script>");
+
+        // Plain-text fallback escapes &, <, >, ", ' and newlines
+        String allChars = "a & b <c> \"d\" 'e'\n" + "z".repeat(SafeMarkdown.MAX_INPUT_CHARS + 5);
+        String plain = markdown.render(allChars);
+        assertThat(plain).startsWith("<p>a &amp; b &lt;c&gt; &quot;d&quot; &#39;e&#39;<br />");
     }
 }

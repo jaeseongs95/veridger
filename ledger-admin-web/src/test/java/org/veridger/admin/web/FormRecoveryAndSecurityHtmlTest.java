@@ -86,7 +86,7 @@ class FormRecoveryAndSecurityHtmlTest {
     @DisplayName("Admin JS scripts contain zero empty catch blocks and zero parameterless catch blocks")
     void adminScriptsContainNoEmptyOrParameterlessCatch() throws IOException {
         Path jsDir = Path.of("src/main/resources/static/js");
-        Pattern emptyCatch = Pattern.compile("catch\\s*(?:\\([^)]*\\))?\\s*\\{\\s*(?:/\\*[^*]*\\*/)?\\s*\\}");
+        Pattern emptyCatch = Pattern.compile("catch\\s*(?:\\([^)]*\\))?\\s*\\{\\s*(?:/\\*[^*]*\\*/\\s*)?\\}");
         Pattern bareCatch = Pattern.compile("\\bcatch\\s*\\{");
         for (String name : List.of("admin-ui.js", "admin-navigation.js", "admin-shell.js", "theme-init.js",
                 "passkey.js")) {

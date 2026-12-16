@@ -77,6 +77,88 @@ class CookieOAuth2AuthorizationRequestRepositoryTest {
                 assertThat(line).contains("Max-Age=0", "SameSite=Lax"));
     }
 
+    @Test
+    @DisplayName("Repository handles null/blank state, null request save, expired entries, contextPath, non-secure cookie, and MAX_ENTRIES cap")
+    void repositoryBoundaryPaths() {
+        Instant[] now = { Instant.parse("2026-12-16T12:00:00Z") };
+        Clock mutableClock = new Clock() {
+            @Override
+            public java.time.ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(java.time.ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return now[0];
+            }
+        };
+        ServerProperties server = new ServerProperties();
+        server.getServlet().getSession().getCookie().setSecure(false);
+        CookieOAuth2AuthorizationRequestRepository repo = new CookieOAuth2AuthorizationRequestRepository(mutableClock, server);
+
+        // Missing or blank state returns null
+        MockHttpServletRequest noState = new MockHttpServletRequest("GET", "/login/oauth2/code/mock");
+        assertThat(repo.loadAuthorizationRequest(noState)).isNull();
+        noState.setParameter("state", "   ");
+        assertThat(repo.loadAuthorizationRequest(noState)).isNull();
+
+        // Short/blank/unrelated cookies are ignored and a fresh token is minted with contextPath
+        OAuth2AuthorizationRequest req = OAuth2AuthorizationRequest.authorizationCode()
+                .authorizationUri("https://idp.example/authorize")
+                .clientId("client-1")
+                .redirectUri("https://admin.example/app/login/oauth2/code/mock")
+                .state("state-short")
+                .build();
+        MockHttpServletRequest start = new MockHttpServletRequest("GET", "/app/oauth2/authorization/mock");
+        start.setContextPath("/app");
+        start.setSecure(true);
+        start.setCookies(
+                new Cookie("OTHER", "abc"),
+                new Cookie(CookieOAuth2AuthorizationRequestRepository.COOKIE_NAME, "   "),
+                new Cookie(CookieOAuth2AuthorizationRequestRepository.COOKIE_NAME, "too-short"));
+        MockHttpServletResponse resp = new MockHttpServletResponse();
+        repo.saveAuthorizationRequest(req, start, resp);
+        String setCookie = resp.getHeader(HttpHeaders.SET_COOKIE);
+        assertThat(setCookie).contains("Path=/app/login/oauth2/code", "Secure");
+        String tok = extractCookieValue(setCookie);
+
+        // Expired entry is not returned on load or remove
+        now[0] = now[0].plusSeconds(600);
+        MockHttpServletRequest expiredReq = new MockHttpServletRequest("GET", "/app/login/oauth2/code/mock");
+        expiredReq.setContextPath("/app");
+        expiredReq.setParameter("state", "state-short");
+        expiredReq.setCookies(new Cookie(CookieOAuth2AuthorizationRequestRepository.COOKIE_NAME, tok));
+        assertThat(repo.loadAuthorizationRequest(expiredReq)).isNull();
+        assertThat(repo.removeAuthorizationRequest(expiredReq, new MockHttpServletResponse())).isNull();
+
+        // saveAuthorizationRequest(null, ...) delegates to removeAuthorizationRequest
+        MockHttpServletResponse nullSaveResp = new MockHttpServletResponse();
+        repo.saveAuthorizationRequest(null, expiredReq, nullSaveResp);
+        assertThat(nullSaveResp.getHeader(HttpHeaders.SET_COOKIE)).contains("Max-Age=0");
+
+        // Filling beyond MAX_ENTRIES evicts oldest cleanly without throwing
+        for (int i = 0; i < 1030; i++) {
+            OAuth2AuthorizationRequest r = OAuth2AuthorizationRequest.authorizationCode()
+                    .authorizationUri("https://idp.example/authorize")
+                    .clientId("c")
+                    .redirectUri("http://localhost/login/oauth2/code/mock")
+                    .state("st-" + i)
+                    .build();
+            MockHttpServletRequest s = new MockHttpServletRequest("GET", "/oauth2/authorization/mock");
+            s.setCookies(new Cookie(CookieOAuth2AuthorizationRequestRepository.COOKIE_NAME, tok));
+            repo.saveAuthorizationRequest(r, s, new MockHttpServletResponse());
+        }
+        MockHttpServletRequest last = new MockHttpServletRequest("GET", "/login/oauth2/code/mock");
+        last.setParameter("state", "st-1029");
+        last.setCookies(new Cookie(CookieOAuth2AuthorizationRequestRepository.COOKIE_NAME, tok));
+        assertThat(repo.loadAuthorizationRequest(last)).isNotNull();
+    }
+
     private static String extractCookieValue(String setCookieHeader) {
         int eq = setCookieHeader.indexOf('=');
         int semi = setCookieHeader.indexOf(';', eq);
