@@ -56,8 +56,8 @@ class LoginPageUnitTest {
                 .authorizationUri("https://idp.example/auth")
                 .tokenUri("https://idp.example/token")
                 .build();
-        LedgerAdminProperties oidcProps = new LedgerAdminProperties(null, null, null, null, null, null, null, null,
-                null, SignInMethod.OIDC, null, null);
+        LedgerAdminProperties oidcProps = new LedgerAdminProperties(null, null, List.of("localhost"), null, null, null,
+                null, null, null, SignInMethod.OIDC, null, null);
         LoginPage oidcPage = new LoginPage(provider(new InMemoryClientRegistrationRepository(reg)), oidcProps,
                 AdminMode.CONSOLE);
 
@@ -94,8 +94,8 @@ class LoginPageUnitTest {
         assertThat(LoginPage.hasQueryFlag(paramReq, "logout")).isTrue();
 
         // Setup mode suppresses UNAUTHORIZED error key
-        LedgerAdminProperties setupProps = new LedgerAdminProperties(null, null, null, null, null, null, null, null,
-                null, SignInMethod.PASSKEY, null, null);
+        LedgerAdminProperties setupProps = new LedgerAdminProperties(null, null, List.of("localhost"), null, null, null,
+                null, null, null, SignInMethod.PASSKEY, null, null);
         LoginPage setupPage = new LoginPage(provider(null), setupProps, AdminMode.SETUP);
         assertThat(setupPage.model(AdminCode.UNAUTHORIZED, null).get("errorKey")).isNull();
         assertThat(setupPage.model("OIDC_CANCELLED", noFlag).get("errorKey")).isEqualTo("login.error.oidcCancelled");

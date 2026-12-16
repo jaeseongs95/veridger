@@ -145,7 +145,7 @@ public class TestCaseV17Renumbering {
                     flushToken(cur, out);
                     continue;
                 }
-                if (cur.length() > 0 && isCamelBoundary(input, i, cur.charAt(cur.length() - 1), c)) {
+                if (cur.length() > 0 && isCamelBoundary(input, i, input.charAt(i - 1), c)) {
                     flushToken(cur, out);
                 }
                 cur.append(Character.toLowerCase(c));
