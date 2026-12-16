@@ -303,7 +303,7 @@ class TestSyncOperationBoundaryUnitTest {
         // Stored targetMilestones comma-separated list resolved when caller supplies no milestones
         TestIngestRepository.Ingest multiMs = new TestIngestRepository.Ingest("ing-multi", "p1", null, null,
                 "a".repeat(64), 32L, TestIngestFormat.MANIFEST_NDJSON, "2", TestIngestState.STAGED, null, null,
-                "claude:a", T0, T0.plusSeconds(3600), "ms1, ms2", false);
+                "claude:a", T0, T0.plusSeconds(3600), "ms1, , ms2", false);
         when(ingests.find("ing-multi")).thenReturn(Optional.of(multiMs));
         when(milestones.activeMilestones(eq("p1"), eq(null), eq(null), eq(List.of("ms1", "ms2")), eq(null)))
                 .thenReturn(List.of(new TestMilestones.Milestone("ms1", "1.0"), new TestMilestones.Milestone("ms2", "2.0")));
@@ -323,6 +323,40 @@ class TestSyncOperationBoundaryUnitTest {
         TestSyncResult res = op.prepare(multiCmd).execute().apply(authorCtx());
         assertThat(res.milestoneIds()).containsExactly("ms1", "ms2");
         assertThat(res.linked()).isEqualTo(2);
+
+        // Blank targetMilestones falls back to file.milestoneId(), and caller-supplied milestone/milestoneIds/milestones overrides work
+        TestIngestRepository.Ingest blankTargets = new TestIngestRepository.Ingest("ing-blank-t", "p1", "ms1", null,
+                "a".repeat(64), 32L, TestIngestFormat.MANIFEST_NDJSON, "2", TestIngestState.PARSED, null, null,
+                "claude:a", T0, T0.plusSeconds(3600), "   ", false);
+        when(ingests.find("ing-blank-t")).thenReturn(Optional.of(blankTargets));
+        when(milestones.activeMilestones(eq("p1"), eq("ms1"), eq(null), eq(null), eq(null)))
+                .thenReturn(List.of(new TestMilestones.Milestone("ms1", "1.0")));
+        when(milestones.activeMilestones(eq("p1"), eq("   "), eq("1.0"), eq(List.of()), eq(List.of())))
+                .thenReturn(List.of(new TestMilestones.Milestone("ms1", "1.0")));
+        when(milestones.activeMilestones(eq("p1"), eq("   "), eq("   "), eq(List.of("ms1")), eq(List.of())))
+                .thenReturn(List.of(new TestMilestones.Milestone("ms1", "1.0")));
+        when(milestones.activeMilestones(eq("p1"), eq("   "), eq("   "), eq(List.of()), eq(List.of("1.0"))))
+                .thenReturn(List.of(new TestMilestones.Milestone("ms1", "1.0")));
+
+        TestSyncResult blankFallback = op.prepare(new TestSyncCommand("op-f-5", "p1", "   ", "   ", List.of(), List.of(),
+                null, null, null, null, "ing-blank-t", null, "sync reason text", List.of(c1)))
+                .execute().apply(authorCtx());
+        assertThat(blankFallback.milestoneIds()).containsExactly("ms1");
+
+        TestSyncResult byName = op.prepare(new TestSyncCommand("op-f-6", "p1", "   ", "1.0", List.of(), List.of(),
+                null, null, null, null, "ing-blank-t", null, "sync reason text", List.of(c1)))
+                .execute().apply(authorCtx());
+        assertThat(byName.milestoneIds()).containsExactly("ms1");
+
+        TestSyncResult byIds = op.prepare(new TestSyncCommand("op-f-7", "p1", "   ", "   ", List.of("ms1"), List.of(),
+                null, null, null, null, "ing-blank-t", null, "sync reason text", List.of(c1)))
+                .execute().apply(authorCtx());
+        assertThat(byIds.milestoneIds()).containsExactly("ms1");
+
+        TestSyncResult byNames = op.prepare(new TestSyncCommand("op-f-8", "p1", "   ", "   ", List.of(), List.of("1.0"),
+                null, null, null, null, "ing-blank-t", null, "sync reason text", List.of(c1)))
+                .execute().apply(authorCtx());
+        assertThat(byNames.milestoneIds()).containsExactly("ms1");
     }
 
     @Test
@@ -397,7 +431,7 @@ class TestSyncOperationBoundaryUnitTest {
                 .isInstanceOfSatisfying(ValidationException.class, e ->
                         assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED));
 
-        // 3. Unsafe rename of unmet case to a disabled target -> TEST_CASE_UNMET_PROTECTED
+        // 3. Unsafe rename of unmet case to a disabled target -> TEST_CASE_UNMET_PROTECTED (author and CI)
         TestSyncCommand.CaseInput disabledTarget = new TestSyncCommand.CaseInput("UNIT", "pkg.A.t2", "T2", "P2",
                 null, null, null, null, "junit5", "A.java", List.of(), Boolean.TRUE);
         TestSyncCommand unsafeRename = new TestSyncCommand("op-ag-3", "p1", "ms1", null, null, null, Boolean.FALSE,
@@ -406,6 +440,22 @@ class TestSyncOperationBoundaryUnitTest {
         assertThatThrownBy(() -> op.prepare(unsafeRename).execute().apply(authorCtx()))
                 .isInstanceOfSatisfying(ValidationException.class, e ->
                         assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED));
+
+        CiCaller ci = mock(CiCaller.class);
+        when(ci.authorId()).thenReturn(AuthorId.of("ci:tok"));
+        assertThatThrownBy(() -> op.prepare(unsafeRename).execute().apply(ciCtx(ci)))
+                .isInstanceOfSatisfying(ValidationException.class, e ->
+                        assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED));
+
+        // Safe rename of satisfied case (c2 -> c1 enabled) passes anti-gaming check
+        TestSyncCommand.CaseInput activeTarget = new TestSyncCommand.CaseInput("UNIT", "pkg.A.t1", "T1", "P1",
+                null, null, null, null, "junit5", "A.java", List.of(), Boolean.FALSE);
+        when(scopes.checkMilestoneReduction(eq("p1"), eq("ms1"), any(), any()))
+                .thenReturn(new TestScopes.ScopeReduction(0, 2, 1, List.of()));
+        TestSyncCommand satisfiedRename = new TestSyncCommand("op-ag-3b", "p1", "ms1", null, null, null, Boolean.FALSE,
+                List.of(activeTarget), List.of(new TestSyncCommand.RenameInput("pkg.A.t2", "pkg.A.t1")),
+                null, "sync reason text");
+        assertThat(op.prepare(satisfiedRename).execute().apply(authorCtx()).unlinked()).isEqualTo(0);
 
         // 4. Disabling a PASS case whose removal reduces an active task/issue scope -> TEST_SCOPE_REDUCED
         when(caseRepo.enabledCasesOfMilestone("p1", "ms1")).thenReturn(List.of(c1, c2));
@@ -447,6 +497,9 @@ class TestSyncOperationBoundaryUnitTest {
         TestSyncResult disabledRes = op.prepare(mixedDisable).execute().apply(authorCtx());
         assertThat(disabledRes.disabled()).isEqualTo(1);
         assertThat(disabledRes.newCases()).isEqualTo(1);
-        verify(waivers).expireStandingOfCase(eq("p1"), eq("ms1"), eq(c2.id()), eq("claude:a"), eq(T0), anyString());
+        verify(waivers).expireStandingOfCase(eq("p1"), eq("ms1"), eq(c2.id()), eq("claude:a"), eq(T0),
+                eq("renamed in manifest"));
+        verify(waivers).expireStandingOfCase(eq("p1"), eq("ms1"), eq(c2.id()), eq("claude:a"), eq(T0),
+                eq("disabled in manifest"));
     }
 }

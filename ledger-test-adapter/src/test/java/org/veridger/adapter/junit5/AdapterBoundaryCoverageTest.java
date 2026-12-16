@@ -92,7 +92,8 @@ class AdapterBoundaryCoverageTest {
                 "{\"type\":\"header\",\"format_version\":2,\"kind\":\"results\",\"x\":01}",
                 "{\"type\":\"header\",\"format_version\":2,\"kind\":\"results\",\"x\":1.}",
                 "{\"type\":\"header\",\"format_version\":2,\"kind\":\"results\",\"x\":1e+}",
-                "{\"type\":\"header\",\"format_version\":2,\"kind\":\"results\",\"x\":1e999}");
+                "{\"type\":\"header\",\"format_version\":2,\"kind\":\"results\",\"x\":1e999}",
+                "{\"type\":\"header\",\"format_version\":2,\"kind\":\"results\",\"x\":-");
         int idx = 0;
         for (String badLine : invalidLines) {
             Path badFile = tmp.resolve("bad-" + (idx++) + ".ndjson");
@@ -101,6 +102,31 @@ class AdapterBoundaryCoverageTest {
                     tmp.resolve("o" + badFile.getFileName()).toString(), "test", "17.0.0"))
                     .isInstanceOf(IllegalArgumentException.class);
         }
+
+        // Duplicate manifest entries preserve existing non-null QA prose and fill nulls from later shards
+        Path m1 = tmp.resolve("dup-a.ndjson");
+        Path m2 = tmp.resolve("dup-b.ndjson");
+        Path mOut = tmp.resolve("dup-merged.ndjson");
+        String hdr = ManifestFormat.formatHeader("junit5", "17.0.0") + "\n";
+        Files.writeString(m1, hdr
+                + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"pkg.A.keep\","
+                + "\"title\":\"Keep\",\"purpose\":\"P1\",\"preconditions\":\"Pre1\",\"steps\":\"S1\","
+                + "\"expected_result\":\"E1\",\"priority\":\"P1\",\"framework\":\"junit5\",\"path\":\"A.java\"}\n"
+                + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"pkg.A.fill\","
+                + "\"title\":\"Fill\",\"purpose\":\"P2\"}\n", StandardCharsets.UTF_8);
+        Files.writeString(m2, hdr
+                + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"pkg.A.keep\","
+                + "\"title\":\"Keep\",\"purpose\":\"P1\",\"preconditions\":\"Pre2\",\"steps\":\"S2\","
+                + "\"expected_result\":\"E2\",\"priority\":\"P2\",\"framework\":\"junit4\",\"path\":\"B.java\"}\n"
+                + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"pkg.A.fill\","
+                + "\"title\":\"Fill\",\"purpose\":\"P2\",\"preconditions\":\"FillPre\",\"steps\":\"FillS\","
+                + "\"expected_result\":\"FillE\",\"priority\":\"P3\",\"framework\":\"junit5\",\"path\":\"F.java\"}\n",
+                StandardCharsets.UTF_8);
+        assertThat(VeridgerNdjsonMerger.mergeManifests(List.of(m1, m2), mOut.toString(), "junit5", "17.0.0"))
+                .isEqualTo(2);
+        String mergedText = Files.readString(mOut, StandardCharsets.UTF_8);
+        assertThat(mergedText).contains("\"preconditions\":\"Pre1\"", "\"priority\":\"P1\"",
+                "\"preconditions\":\"FillPre\"", "\"priority\":\"P3\"");
     }
 
     @Test
