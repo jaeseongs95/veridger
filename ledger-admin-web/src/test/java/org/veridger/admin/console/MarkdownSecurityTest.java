@@ -188,4 +188,53 @@ class MarkdownSecurityTest {
         assertThat(checked).as("th:utext usages audited across admin templates").isPositive();
         assertThat(violations).as("th:utext expressions bypassing markdown.render(...)").isEmpty();
     }
+
+    @Test
+    @DisplayName("Pathological GFM tables never amplify output or throw maxCells parser exceptions")
+    void pathologicalGfmTablesStayBoundedAndNeverThrow() {
+        // 250-column header with 1,500 short rows (~375,000 padded cells in 4 KB input)
+        String header = "|" + "a|".repeat(250);
+        String delim = "|" + "-|".repeat(250);
+        String body = "|x|\n".repeat(1500);
+        String amp4k = header + "\n" + delim + "\n" + body;
+        String html4k = markdown.render(amp4k);
+        assertThat(html4k).isNotEmpty();
+        assertThat(html4k.length()).isLessThanOrEqualTo(SafeMarkdown.outputBudgetFor(amp4k.length()));
+        assertThat(html4k).doesNotContain("<table>");
+
+        // 500-column table over >1,000,000 padded cells (~8 KB input, previously threw IllegalArgumentException)
+        String bigHeader = "|" + "a|".repeat(500);
+        String bigDelim = "|" + "-|".repeat(500);
+        String bigBody = "|x|\n".repeat(2500);
+        String amp8k = bigHeader + "\n" + bigDelim + "\n" + bigBody;
+        String html8k = markdown.render(amp8k);
+        assertThat(html8k).isNotEmpty();
+        assertThat(html8k.length()).isLessThanOrEqualTo(SafeMarkdown.outputBudgetFor(amp8k.length()));
+        assertThat(html8k).doesNotContain("<table>");
+
+        // Blockquote-wrapped pathological table is also caught
+        String quotedAmp = "> " + header + "\n> " + delim + "\n" + "> |x|\n".repeat(20);
+        String htmlQuoted = markdown.render(quotedAmp);
+        assertThat(htmlQuoted).isNotEmpty().doesNotContain("<table>");
+
+        // Oversized input (> MAX_INPUT_CHARS) falls back safely to escaped plain text without raw HTML
+        String huge = "<script>x</script>\n" + "a".repeat(SafeMarkdown.MAX_INPUT_CHARS + 100);
+        String htmlHuge = markdown.render(huge);
+        assertThat(htmlHuge).startsWith("<p>&lt;script&gt;x&lt;/script&gt;<br />").endsWith("…</p>\n");
+        assertThat(htmlHuge).doesNotContain("<script>");
+    }
+
+    @Test
+    @DisplayName("Output expansion budget falls back to escaped plain text when rendered HTML exceeds cap")
+    void outputBudgetFallsBackToEscapedPlainText() {
+        // 5,000 task-list items (~40 KB input) expand to ~290 KB HTML (> MAX_OUTPUT_CHARS 128 KB), triggering fallback
+        String taskSpam = "- [x] <b>a</b>\n".repeat(3000);
+        String html = markdown.render(taskSpam);
+        assertThat(html).startsWith("<p>- [x] &lt;b&gt;a&lt;/b&gt;<br />");
+        assertThat(html).doesNotContain("type=\"checkbox\"", "<b>");
+
+        // Valid GFM table within cell and output budget still renders as <table>
+        String validTable = "| A | B |\n|---|---|\n" + "| 1 | 2 |\n".repeat(20);
+        assertThat(markdown.render(validTable)).contains("<div class=\"md-table-wrap\"><table>");
+    }
 }
