@@ -276,15 +276,21 @@ def nodeid_to_key(nodeid: str) -> str:
     """Converts a pytest nodeid into a stable Veridger test reference matching pytest --junitxml."""
     if not isinstance(nodeid, str) or not nodeid.strip():
         raise ValueError("nodeid must not be blank")
-    parts = nodeid.strip().split("::")
+    stripped = nodeid.strip()
+    bracket = stripped.find("[")
+    if bracket >= 0 and stripped.endswith("]"):
+        head, param_suffix = stripped[:bracket], stripped[bracket:]
+    else:
+        head, param_suffix = stripped, ""
+    parts = head.split("::")
     file_part = parts[0].replace("\\", "/")
     while file_part.startswith("./"):
         file_part = file_part[2:]
     if file_part.endswith(".py") and len(parts) > 1:
         module_part = file_part[:-3].replace("/", ".")
         key_parts = [module_part, *parts[1:]] if module_part else parts[1:]
-        return normalize_test_ref(".".join(key_parts))
-    return normalize_test_ref("::".join([file_part, *parts[1:]]))
+        return normalize_test_ref(".".join(key_parts) + param_suffix)
+    return normalize_test_ref("::".join([file_part, *parts[1:]]) + param_suffix)
 
 
 @dataclass
@@ -626,10 +632,9 @@ def _get_sdk_meta(target: Any) -> dict[str, Any] | None:
 
 
 def _item_param_suffix(nodeid: str) -> str:
-    leaf = nodeid.split("::")[-1]
-    bracket = leaf.find("[")
-    if bracket >= 0 and leaf.endswith("]"):
-        return leaf[bracket:]
+    bracket = nodeid.find("[")
+    if bracket >= 0 and nodeid.endswith("]"):
+        return nodeid[bracket:]
     return ""
 
 
@@ -834,13 +839,13 @@ class VeridgerPytestPlugin:
 
         if outcome == "rerun":
             rerun_outcome = "ERROR" if when in ("setup", "teardown") else "FAIL"
-            state = self._in_progress.pop(test_ref, None)
+            state = self._in_progress.pop(report.nodeid, None)
             total_sec = (state.duration_sec if state else 0.0) + max(0.0, duration)
             duration_ms = int(round(total_sec * 1000.0))
-            self._record_attempt(test_ref, rerun_outcome, duration_ms, _extract_failure_message(report))
+            self._record_attempt(report.nodeid, test_ref, rerun_outcome, duration_ms, _extract_failure_message(report))
             return
 
-        state = self._in_progress.setdefault(test_ref, _AttemptState())
+        state = self._in_progress.setdefault(report.nodeid, _AttemptState())
         if duration > 0.0:
             state.duration_sec += duration
 
@@ -868,25 +873,30 @@ class VeridgerPytestPlugin:
                     state.message = _extract_failure_message(report)
             final_outcome = state.outcome or "PASS"
             duration_ms = int(round(state.duration_sec * 1000.0))
-            self._record_attempt(test_ref, final_outcome, duration_ms, state.message)
-            self._in_progress.pop(test_ref, None)
+            self._record_attempt(report.nodeid, test_ref, final_outcome, duration_ms, state.message)
+            self._in_progress.pop(report.nodeid, None)
 
-    def _record_attempt(self, test_ref: str, outcome: str, duration_ms: int | None, message: str | None) -> None:
-        fold = self._folds.get(test_ref)
+    def _record_attempt(
+        self, nodeid: str, test_ref: str, outcome: str, duration_ms: int | None, message: str | None
+    ) -> None:
+        # Key folds by pytest nodeid so only retries of the SAME test fold to flaky PASS;
+        # distinct tests colliding on test_ref stay separate so failures are never masked as flaky PASS.
+        fold = self._folds.get(nodeid)
         if fold is None:
             if len(self._folds) >= MAX_CASES:
                 raise RuntimeError(f"test result count exceeds limit {MAX_CASES}")
             fold = ResultFold(test_ref)
-            self._folds[test_ref] = fold
+            self._folds[nodeid] = fold
         fold.add_attempt(outcome, duration_ms=duration_ms, message=message)
 
     def pytest_sessionfinish(self, session: Any, exitstatus: int) -> None:
         if not self.enabled:
             return
-        for test_ref, state in list(self._in_progress.items()):
+        for nodeid, state in list(self._in_progress.items()):
             if state.outcome is not None:
+                test_ref = self._nodeid_refs.get(nodeid) or nodeid_to_key(nodeid)
                 duration_ms = int(round(state.duration_sec * 1000.0))
-                self._record_attempt(test_ref, state.outcome, duration_ms, state.message)
+                self._record_attempt(nodeid, test_ref, state.outcome, duration_ms, state.message)
         self._in_progress.clear()
 
         header = format_header_line(self.tool_name, self.tool_version)

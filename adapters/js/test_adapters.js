@@ -824,6 +824,113 @@ try {
     assert.notStrictEqual(rByRef.get('test/03_crash.test.js').outcome, 'PASS');
   });
 
+  test('Distinct tests sharing test_ref never fold to flaky PASS and Jest/Vitest/node hook failures are always recorded', () => {
+    const projectRoot = path.join(tmpRoot, 'hook-and-dup-proj');
+
+    // 1) node:test: distinct files with same test name (PASS + FAIL) must NOT fold to flaky PASS,
+    //    and a suite with BOTH a failing leaf AND a failing after() hook must still record the hook ERROR.
+    const fileA = path.join(projectRoot, 'test', 'a.test.js');
+    const fileB = path.join(projectRoot, 'test', 'b.test.js');
+    const dupNodeOut = nodeReporter.collectNodeTestEvents([
+      { type: 'test:start', data: { name: 'renders', nesting: 0, file: fileA } },
+      { type: 'test:pass', data: { name: 'renders', nesting: 0, file: fileA } },
+      { type: 'test:start', data: { name: 'renders', nesting: 0, file: fileB } },
+      { type: 'test:fail', data: { name: 'renders', nesting: 0, file: fileB, details: { error: { code: 'ERR_ASSERTION', message: 'mismatch' } } } },
+      { type: 'test:start', data: { name: 'BothFail', nesting: 0, file: fileB } },
+      { type: 'test:start', data: { name: 'leaf fails', nesting: 1, file: fileB } },
+      { type: 'test:fail', data: { name: 'leaf fails', nesting: 1, file: fileB, details: { error: { code: 'ERR_ASSERTION', message: 'leaf bad' } } } },
+      { type: 'test:fail', data: { name: 'BothFail', nesting: 0, file: fileB, details: { error: { failureType: 'hookFailed', message: 'after hook boom' } } } }
+    ], { projectRoot });
+    const renderOutcomes = dupNodeOut.results.filter((r) => r.testRef === 'renders');
+    assert.deepStrictEqual(renderOutcomes.map((r) => r.outcome), ['PASS', 'FAIL']);
+    assert.strictEqual(renderOutcomes.some((r) => r.flaky), false);
+    const hookRow = dupNodeOut.results.find((r) => r.testRef === 'BothFail');
+    assert.ok(hookRow, 'suite hook failure must be recorded even when a child leaf also failed');
+    assert.strictEqual(hookRow.outcome, 'ERROR');
+    assert.strictEqual(hookRow.message, 'after hook boom');
+
+    // 2) Jest: afterAll testExecError WITH passing assertions must record ERROR, and duplicate test_refs must not fold to flaky PASS
+    const jRes = path.join(projectRoot, 'out', 'jest-hook-dup.ndjson');
+    const jRep = new VeridgerJestReporter({ rootDir: projectRoot }, { resultsOut: jRes, projectRoot });
+    jRep.onRunStart();
+    jRep.onTestFileResult(null, {
+      testFilePath: path.join(projectRoot, 'src', 'hooky.test.js'),
+      testResults: [
+        { fullName: 'Hooky passes leaf', ancestorTitles: ['Hooky'], title: 'passes leaf', status: 'passed', duration: 2, failureMessages: [] },
+        { fullName: 'dup.case', ancestorTitles: [], title: 'dup.case', status: 'passed', duration: 1, failureMessages: [] },
+        { fullName: 'dup.case', ancestorTitles: [], title: 'dup.case', status: 'failed', duration: 1, failureMessages: ['assert fail'] }
+      ],
+      testExecError: { message: 'afterAll teardown failed' }
+    });
+    jRep.onRunComplete();
+    const jRows = readNdjson(jRes).slice(1);
+    const jDup = jRows.filter((r) => r.test_ref === 'dup.case');
+    assert.deepStrictEqual(jDup.map((r) => r.outcome), ['PASS', 'FAIL']);
+    assert.strictEqual(jDup.some((r) => r.flaky), false);
+    const jHook = jRows.find((r) => r.test_ref === 'src/hooky.test.js');
+    assert.ok(jHook, 'Jest testExecError must be recorded even when assertions.length > 0');
+    assert.strictEqual(jHook.outcome, 'ERROR');
+    assert.strictEqual(jHook.message, 'afterAll teardown failed');
+
+    // 3) Vitest v2: suite afterAll/beforeAll errors with child tasks must record ERROR
+    const v2Res = path.join(projectRoot, 'out', 'vitest-v2-hook.ndjson');
+    const v2Rep = new VeridgerVitestReporter({ resultsOut: v2Res, projectRoot });
+    v2Rep.onInit({ config: { root: projectRoot } });
+    v2Rep.onFinished([
+      {
+        filepath: path.join(projectRoot, 'src', 'v2hook.test.js'),
+        mode: 'run',
+        tasks: [
+          {
+            type: 'suite',
+            name: 'Hooky',
+            mode: 'run',
+            result: { state: 'fail', errors: [{ message: 'v2 afterAll boom' }] },
+            tasks: [{ type: 'test', name: 'passes leaf', mode: 'run', result: { state: 'pass', duration: 1 } }]
+          }
+        ]
+      }
+    ]);
+    const v2Rows = readNdjson(v2Res).slice(1);
+    const v2Hook = v2Rows.find((r) => r.test_ref === 'Hooky');
+    assert.ok(v2Hook, 'Vitest v2 suite hook error must be recorded');
+    assert.strictEqual(v2Hook.outcome, 'ERROR');
+    assert.strictEqual(v2Hook.message, 'v2 afterAll boom');
+
+    // 4) Vitest v3: module/suite errors with passing tests must record ERROR
+    const v3Res = path.join(projectRoot, 'out', 'vitest-v3-hook.ndjson');
+    const v3Rep = new VeridgerVitestReporter({ resultsOut: v3Res, projectRoot });
+    v3Rep.onInit({ config: { root: projectRoot } });
+    v3Rep.onTestRunEnd([
+      {
+        relativeModuleId: 'src/v3hook.test.js',
+        errors: () => [{ message: 'v3 module hook boom' }],
+        children: {
+          allTests: () => [
+            {
+              fullName: 'Suite passes',
+              name: 'passes',
+              options: { mode: 'run' },
+              meta: () => ({}),
+              result: () => ({ state: 'passed' }),
+              diagnostic: () => ({ duration: 1 })
+            }
+          ],
+          allSuites: () => [
+            {
+              fullName: 'Suite',
+              name: 'Suite',
+              errors: () => [{ message: 'v3 suite afterAll boom' }]
+            }
+          ]
+        }
+      }
+    ]);
+    const v3Rows = readNdjson(v3Res).slice(1);
+    assert.strictEqual(v3Rows.find((r) => r.test_ref === 'src/v3hook.test.js').outcome, 'ERROR');
+    assert.strictEqual(v3Rows.find((r) => r.test_ref === 'Suite').outcome, 'ERROR');
+  });
+
   process.stdout.write(`ALL ${passed} JS ADAPTER TESTS PASSED\n`);
 } finally {
   fs.rmSync(tmpRoot, { recursive: true, force: true });

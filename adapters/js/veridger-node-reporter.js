@@ -43,7 +43,7 @@ function createNodeTestCollector(options) {
     opts.defaultKind || process.env.VERIDGER_DEFAULT_KIND || manifest.DEFAULT_CASE_KIND
   );
   const cases = new Map();
-  const folds = new Map();
+  const results = [];
   const stacksByFile = new Map();
   const fileMetaCache = new Map();
 
@@ -168,12 +168,13 @@ function createNodeTestCollector(options) {
       }
     }
 
-    let fold = folds.get(testRef);
-    if (!fold) {
-      fold = manifest.createFold(testRef);
-      folds.set(testRef, fold);
+    // node:test has no retry mechanism: every completed test/hook is a distinct test execution.
+    // Never fold distinct tests sharing test_ref into flaky PASS; emit each result so failures
+    // are preserved and duplicate test_refs are caught by the server.
+    if (results.length >= manifest.MAX_CASES) {
+      throw new Error(`test result count exceeds limit ${manifest.MAX_CASES}`);
     }
-
+    const fold = manifest.createFold(testRef);
     if (skipped) {
       const reason = typeof data.skip === 'string' ? data.skip
         : (typeof data.todo === 'string' ? data.todo : (data.todo ? 'todo' : 'skipped'));
@@ -202,12 +203,13 @@ function createNodeTestCollector(options) {
         message: errInfo.message
       });
     }
+    results.push(manifest.finalizeFold(fold));
   }
 
   function finalize() {
     return {
       cases: Array.from(cases.values()),
-      results: Array.from(folds.values()).map((fold) => manifest.finalizeFold(fold))
+      results: results.slice()
     };
   }
 

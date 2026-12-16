@@ -467,3 +467,69 @@ def test_veridger_sdk_decorator_integrates_with_pytest_and_rejects_ledger_ids(tm
     nested_ref = "pkg.test_sdk_sample.TestOuter.TestInner.test_nested_tags"
     assert m_by_ref[nested_ref]["tags"] == ["inner-tag", "leaf-tag", "outer-tag"]
     assert r_by_ref[nested_ref]["outcome"] == "PASS"
+
+
+def test_distinct_tests_sharing_test_ref_never_fold_to_flaky_pass_and_colon_params_stay_distinct(
+    tmp_path: Path,
+) -> None:
+    assert vp.nodeid_to_key("pkg/test_net.py::test_ip[fe80::1]") == "pkg.test_net.test_ip[fe80::1]"
+    assert vp.nodeid_to_key("pkg/test_net.py::test_ip[fe80::2]") == "pkg.test_net.test_ip[fe80::2]"
+
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    test_file = pkg / "test_collision.py"
+    test_file.write_text(
+        "import pytest\n"
+        "from veridger_sdk import veridger_case\n\n"
+        "@pytest.mark.parametrize('addr', ['fe80::1', 'fe80::2'])\n"
+        "@veridger_case(test_ref='net.connect')\n"
+        "def test_ipv6(addr):\n"
+        "    assert addr != 'fe80::1'\n\n"
+        "@veridger_case(test_ref='dup.ref')\n"
+        "def test_dup_pass():\n"
+        "    assert True\n\n"
+        "@veridger_case(test_ref='dup.ref')\n"
+        "def test_dup_fail():\n"
+        "    assert False, 'boom'\n\n"
+        "class BaseStore:\n"
+        "    ok = True\n"
+        "    @veridger_case(test_ref='store.roundtrip')\n"
+        "    def test_rt(self):\n"
+        "        assert self.ok\n\n"
+        "class TestGoodStore(BaseStore):\n"
+        "    ok = True\n\n"
+        "class TestBadStore(BaseStore):\n"
+        "    ok = False\n",
+        encoding="utf-8",
+    )
+
+    manifest_out = tmp_path / "manifest.ndjson"
+    results_out = tmp_path / "results.ndjson"
+    exit_code = pytest.main(
+        [
+            str(test_file),
+            f"--rootdir={tmp_path}",
+            "-p",
+            "veridger_pytest",
+            f"--veridger-manifest={manifest_out}",
+            f"--veridger-results={results_out}",
+            f"--veridger-project-root={tmp_path}",
+            "-q",
+        ]
+    )
+    assert exit_code == 1
+
+    r_lines = _read_ndjson(results_out)[1:]
+    by_ref_list: dict[str, list[dict]] = {}
+    for row in r_lines:
+        by_ref_list.setdefault(row["test_ref"], []).append(row)
+
+    # Parameterized values containing '::' keep distinct suffixes
+    assert [r["outcome"] for r in by_ref_list["net.connect[fe80::1]"]] == ["FAIL"]
+    assert [r["outcome"] for r in by_ref_list["net.connect[fe80::2]"]] == ["PASS"]
+
+    # Distinct tests colliding on the same test_ref are NOT folded into flaky PASS
+    assert sorted(r["outcome"] for r in by_ref_list["dup.ref"]) == ["FAIL", "PASS"]
+    assert all(not r.get("flaky") for r in by_ref_list["dup.ref"])
+    assert sorted(r["outcome"] for r in by_ref_list["store.roundtrip"]) == ["FAIL", "PASS"]
+    assert all(not r.get("flaky") for r in by_ref_list["store.roundtrip"])

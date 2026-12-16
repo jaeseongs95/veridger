@@ -72,13 +72,13 @@ class VeridgerJestReporter {
     this._toolName = opts.toolName || DEFAULT_TOOL;
     this._toolVersion = opts.toolVersion || manifest.DEFAULT_TOOL_VERSION;
     this._cases = new Map();
-    this._folds = new Map();
+    this._results = [];
     this._fileMetaCache = new Map();
   }
 
   onRunStart() {
     this._cases.clear();
-    this._folds.clear();
+    this._results = [];
     this._fileMetaCache.clear();
   }
 
@@ -108,34 +108,7 @@ class VeridgerJestReporter {
     const relPath = manifest.sanitizePath(testResult.testFilePath, this._projectRoot);
     const assertions = Array.isArray(testResult.testResults) ? testResult.testResults : [];
 
-    if (assertions.length === 0 && testResult.testExecError) {
-      const testRef = manifest.normalizeTestRef(relPath || 'jest-file-error');
-      const fallbackTitle = relPath || testRef;
-      this._recordCase({
-        caseKind: this._defaultKind,
-        testRef,
-        title: fallbackTitle,
-        purpose: fallbackTitle,
-        preconditions: null,
-        steps: null,
-        expectedResult: null,
-        priority: null,
-        path: relPath,
-        tags: [],
-        disabled: false
-      });
-      const errMsg = testResult.testExecError.message || String(testResult.testExecError);
-      this._recordAttempt(testRef, {
-        outcome: 'ERROR',
-        flaky: false,
-        attempts: 1,
-        durationMs: null,
-        message: errMsg
-      });
-      return;
-    }
-
-    const fileMeta = this._getFileMeta(testResult.testFilePath);
+    const fileMeta = assertions.length > 0 ? this._getFileMeta(testResult.testFilePath) : null;
     for (const assertion of assertions) {
       const defaultRef = buildAssertionTestRef(assertion);
       const sdkMeta = fileMeta ? fileMeta.get(defaultRef) : null;
@@ -202,6 +175,35 @@ class VeridgerJestReporter {
         });
       }
     }
+
+    // Always record file/suite-level hook or execution errors (e.g. afterAll/beforeAll throwing)
+    // even when leaf assertions passed, so a failing Jest suite can never report 100% PASS.
+    if (testResult.testExecError) {
+      const baseRef = relPath || 'jest-file-error';
+      const testRef = manifest.normalizeTestRef(this._cases.has(baseRef) ? `${baseRef}#hook` : baseRef);
+      const fallbackTitle = relPath || testRef;
+      this._recordCase({
+        caseKind: this._defaultKind,
+        testRef,
+        title: fallbackTitle,
+        purpose: fallbackTitle,
+        preconditions: null,
+        steps: null,
+        expectedResult: null,
+        priority: null,
+        path: relPath,
+        tags: [],
+        disabled: false
+      });
+      const errMsg = testResult.testExecError.message || String(testResult.testExecError);
+      this._recordAttempt(testRef, {
+        outcome: 'ERROR',
+        flaky: false,
+        attempts: 1,
+        durationMs: null,
+        message: errMsg
+      });
+    }
   }
 
   onRunComplete() {
@@ -218,8 +220,8 @@ class VeridgerJestReporter {
     }
     if (this._resultsOut) {
       const lines = [header];
-      for (const fold of this._folds.values()) {
-        lines.push(manifest.formatResultLine(manifest.finalizeFold(fold)));
+      for (const res of this._results) {
+        lines.push(manifest.formatResultLine(res));
       }
       manifest.writeNdjsonAtomically(this._resultsOut, lines);
     }
@@ -256,15 +258,14 @@ class VeridgerJestReporter {
   }
 
   _recordAttempt(testRef, attempt) {
-    let fold = this._folds.get(testRef);
-    if (!fold) {
-      if (this._folds.size >= manifest.MAX_CASES) {
-        throw new Error(`test result count exceeds limit ${manifest.MAX_CASES}`);
-      }
-      fold = manifest.createFold(testRef);
-      this._folds.set(testRef, fold);
+    // Jest already folds retries within each assertion (invocations/retryReasons).
+    // Never fold distinct assertions sharing testRef into flaky PASS.
+    if (this._results.length >= manifest.MAX_CASES) {
+      throw new Error(`test result count exceeds limit ${manifest.MAX_CASES}`);
     }
+    const fold = manifest.createFold(testRef);
     manifest.addAttemptToFold(fold, attempt);
+    this._results.push(manifest.finalizeFold(fold));
   }
 }
 
