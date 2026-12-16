@@ -120,6 +120,14 @@ class SourceTestScannersBoundaryTest {
         assertThat(JavaSourceTestScanner.scan("class C { String s = \"nl\n\"; char c = 'a\n'; String tb = \"\"\"inline\"\"\"; String tbEof = \"\"\"", "C.java"))
                 .isEmpty();
         assertThat(JavaSourceTestScanner.scan("class C { char c = 'e", "C.java")).isEmpty();
+        // Nested annotation equals, stray nested @, trailing dot, unbalanced headers, LF-only text block, EOF escapes
+        assertThat(JavaSourceTestScanner.scan(
+                "class C { @Outer(inner = @Inner(v = \"1\")) @Tags({@}) @com. @Test void m() { String t = \"\"\"\nlf\"\"\"; } }",
+                "C.java")).extracting(ScannedTestCase::rawKey).containsExactly("C.m()");
+        assertThat(JavaSourceTestScanner.scan("class Bad(int a; { }", "B.java")).isEmpty();
+        assertThat(JavaSourceTestScanner.scan("class Bad<T { }", "B.java")).isEmpty();
+        assertThat(JavaSourceTestScanner.scan("class C { @Test @Tag({\"a\") void m() {} String s = \"trail\\", "C.java"))
+                .extracting(ScannedTestCase::rawKey).containsExactly("C.m()");
     }
 
     @Test
@@ -223,6 +231,17 @@ class SourceTestScannersBoundaryTest {
                 .containsExactly("str each", "tpl each", "S inside", "vc single", "vce", "vcnc",
                         "vc empty", "vc var", "no param", "expr cb", "anon fn");
         assertThat(JsSourceTestScanner.scan("const t = `end$", "d.test.js")).isEmpty();
+        assertThat(JsSourceTestScanner.scan("const t = `${unclosed", "d.test.js")).isEmpty();
+        assertThat(JsSourceTestScanner.scan("const r = /abc/g", "d.test.js")).isEmpty();
+        String extraJs2 = "test('ns other', ns.otherHelper(() => {}));\n"
+                + "test('bad fn', function f x);\n"
+                + "test('ident eq', x = 1);\n"
+                + "test('arr unclosed', veridgerCase({ tags: ['a' }));\n"
+                + "test('mixed tags', veridgerCase({ tags: ['valid', '   ', 123] }, () => {}));\n";
+        List<ScannedTestCase> extraCases2 = JsSourceTestScanner.scan(extraJs2, "extra2.test.js");
+        assertThat(extraCases2).extracting(ScannedTestCase::rawKey)
+                .containsExactly("ns other", "bad fn", "ident eq", "arr unclosed", "mixed tags");
+        assertThat(extraCases2.getLast().tags()).containsExactly("valid");
     }
 
     @Test
@@ -317,6 +336,24 @@ class SourceTestScannersBoundaryTest {
         assertThat(extraPyCases.get(0).disabled()).isTrue();
         assertThat(extraPyCases.get(1).disabled()).isTrue();
         assertThat(extraPyCases.get(2).disabled()).isFalse();
+        // Python raw/double-quote prefixes, keyword without '=', triple-quoted arg skip, EOF escapes and trailing spaces
+        String extraPy2 = "@veridger_case(other='''skip''', key=r\"raw.dq\", name=raw_ident)\n"
+                + "def test_dq():\n"
+                + "    pass\n"
+                + "@veridger_case(key)\n"
+                + "def test_no_eq():\n"
+                + "    pass\n"
+                + "@veridger_case(key   )\n"
+                + "def test_spaced_no_eq():\n"
+                + "    pass\n"
+                + "   \n";
+        List<ScannedTestCase> extraPy2Cases = PythonSourceTestScanner.scan(extraPy2, "test_p2.py");
+        assertThat(extraPy2Cases).extracting(ScannedTestCase::rawKey)
+                .containsExactly("raw.dq", "test_p2.test_no_eq", "test_p2.test_spaced_no_eq");
+        assertThat(PythonSourceTestScanner.scan("@veridger_case(key='trail\\\n\n)\ndef test_e():\n    pass\n", "test_e.py"))
+                .extracting(ScannedTestCase::rawKey).containsExactly("test_e.test_e");
+        assertThat(PythonSourceTestScanner.scan("@veridger_case(key='''trail\\\n)\ndef test_t():\n    pass\n", "test_t.py"))
+                .isEmpty();
     }
 
     @Test
@@ -524,5 +561,20 @@ class SourceTestScannersBoundaryTest {
         TestsScanCommand.deleteQuietly(null);
         TestsScanCommand.deleteQuietly(aaaSub);
         assertThat(aaaSub).isDirectory();
+
+        // --ci with --oidc --oidc-token-file (both existing regular file and not-yet-existing path in valid dir)
+        Path tokenFile = tmp.resolve("oidc.jwt");
+        Files.writeString(tokenFile, "header.payload.sig", StandardCharsets.UTF_8);
+        org.veridger.cli.attachment.CiUploadClient mockCi = org.mockito.Mockito.mock(
+                org.veridger.cli.attachment.CiUploadClient.class);
+        org.mockito.Mockito.when(mockCi.upload(org.mockito.ArgumentMatchers.any())).thenReturn("{\"ok\":true}");
+        TestsScanCommand ciCmd = new TestsScanCommand(mockCi, JsonMapper.builder().build(), out, new CliMessages(msgSrc));
+        ciCmd.run(List.of(tree.resolve("sample_test.py").toString()),
+                new DefaultApplicationArguments("--root=" + tree, "--ci", "--project=P", "--oidc",
+                        "--oidc-token-file=" + tokenFile, "--url=https://example.test"));
+        ciCmd.run(List.of(tree.resolve("sample_test.py").toString()),
+                new DefaultApplicationArguments("--root=" + tree, "--ci", "--project=P", "--oidc",
+                        "--oidc-token-file=" + tmp.resolve("future.jwt"), "--url=https://example.test"));
+        org.mockito.Mockito.verify(mockCi, org.mockito.Mockito.times(2)).upload(org.mockito.ArgumentMatchers.any());
     }
 }
