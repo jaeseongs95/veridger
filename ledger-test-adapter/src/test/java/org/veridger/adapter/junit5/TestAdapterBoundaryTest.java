@@ -234,6 +234,14 @@ class TestAdapterBoundaryTest {
                 .contains("\"expected_result\":\"OK\"")
                 .contains("\"priority\":\"P2\"")
                 .contains("\"path\":\"src/A.java\"");
+        List<org.veridger.application.tests.ingest.TestRecord.CaseLine> mergedCases = VeridgerTestExecutionListenerTest
+                .parseWithVeridger(out).stream()
+                .filter(org.veridger.application.tests.ingest.TestRecord.CaseLine.class::isInstance)
+                .map(org.veridger.application.tests.ingest.TestRecord.CaseLine.class::cast)
+                .toList();
+        assertThat(mergedCases).allSatisfy(c -> assertThat(c.disabled())
+                .as("disabled flag for %s must remain true in both merge directions", c.testRef().value())
+                .isTrue());
 
         // Merge results with flaky=true and omitted attempts (defaults to 2).
         Path r1 = tmp.resolve("r1.ndjson");
@@ -315,11 +323,11 @@ class TestAdapterBoundaryTest {
                 "   ", tmp.resolve("r.ndjson").toString(), null, "   ", "   ", "   ", null);
         VeridgerTestExecutionListener.Config c2 = new VeridgerTestExecutionListener.Config(
                 tmp.resolve("m.ndjson").toString(), tmp.resolve("r.ndjson").toString(), tmp, "junit5", "t", "17.0.0",
-                List.of(), "IT");
+                List.of(), "INT");
         assertThat(c1.manifestOut()).isNull();
         assertThat(c1.projectRoot()).isNotNull();
         assertThat(c1.defaultKind()).isEqualTo("UNIT");
-        assertThat(c2.defaultKind()).isEqualTo("IT");
+        assertThat(c2.defaultKind()).isEqualTo("INT");
         assertThat(c1.sameOutputs(null)).isFalse();
         assertThat(c1.sameOutputs(c2)).isFalse();
         assertThat(c1.sameOutputs(c1)).isTrue();

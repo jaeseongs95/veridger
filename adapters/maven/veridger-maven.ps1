@@ -40,4 +40,16 @@ foreach ($arg in $ExtraArgs) {
 }
 
 & $Maven @mvnArgs
-exit $LASTEXITCODE
+$rc = $LASTEXITCODE
+if ($rc -ne 0) {
+    exit $rc
+}
+if (-not [string]::IsNullOrWhiteSpace($ManifestOut) -and -not (Test-Path -LiteralPath $ManifestOut -PathType Leaf)) {
+    [Console]::Error.WriteLine("veridger-maven: expected manifest output was not created: $ManifestOut (ensure ledger-test-adapter is on the Maven test classpath, e.g. via -Pveridger-tests)")
+    exit 1
+}
+if (-not [string]::IsNullOrWhiteSpace($ResultsOut) -and -not (Test-Path -LiteralPath $ResultsOut -PathType Leaf)) {
+    [Console]::Error.WriteLine("veridger-maven: expected results output was not created: $ResultsOut (ensure ledger-test-adapter is on the Maven test classpath, e.g. via -Pveridger-tests)")
+    exit 1
+}
+exit 0

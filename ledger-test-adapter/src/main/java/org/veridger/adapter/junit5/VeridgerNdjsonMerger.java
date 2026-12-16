@@ -450,9 +450,30 @@ public final class VeridgerNdjsonMerger {
                     return out.toString();
                 }
                 if (c == '\\') {
-                    out.append(readEscape());
+                    char decoded = readEscape();
+                    if (Character.isHighSurrogate(decoded)) {
+                        if (pos + 1 >= s.length() || s.charAt(pos) != '\\' || s.charAt(pos + 1) != 'u') {
+                            throw new IllegalArgumentException("unpaired high surrogate escape at line " + lineNo);
+                        }
+                        pos += 2;
+                        char low = readUnicodeEscape();
+                        if (!Character.isLowSurrogate(low)) {
+                            throw new IllegalArgumentException("unpaired high surrogate escape at line " + lineNo);
+                        }
+                        out.append(decoded).append(low);
+                    } else if (Character.isLowSurrogate(decoded)) {
+                        throw new IllegalArgumentException("unpaired low surrogate escape at line " + lineNo);
+                    } else {
+                        out.append(decoded);
+                    }
                 } else if (c < 0x20) {
                     throw new IllegalArgumentException("unescaped control character in string at line " + lineNo);
+                } else if (Character.isSurrogate(c)) {
+                    if (Character.isHighSurrogate(c) && pos < s.length() && Character.isLowSurrogate(s.charAt(pos))) {
+                        out.append(c).append(s.charAt(pos++));
+                    } else {
+                        throw new IllegalArgumentException("unpaired surrogate character in string at line " + lineNo);
+                    }
                 } else {
                     out.append(c);
                 }
@@ -491,33 +512,94 @@ public final class VeridgerNdjsonMerger {
             if (pos + 4 > s.length()) {
                 throw new IllegalArgumentException("invalid unicode escape at line " + lineNo);
             }
-            int codeUnit = Integer.parseInt(s.substring(pos, pos + 4), 16);
+            int codeUnit = 0;
+            for (int i = 0; i < 4; i++) {
+                int digit = hexDigit(s.charAt(pos + i));
+                if (digit < 0) {
+                    throw new IllegalArgumentException("invalid unicode escape at line " + lineNo);
+                }
+                codeUnit = (codeUnit << 4) | digit;
+            }
             pos += 4;
             return (char) codeUnit;
         }
 
+        private static int hexDigit(char c) {
+            if (c >= '0' && c <= '9') {
+                return c - '0';
+            }
+            if (c >= 'a' && c <= 'f') {
+                return 10 + (c - 'a');
+            }
+            if (c >= 'A' && c <= 'F') {
+                return 10 + (c - 'A');
+            }
+            return -1;
+        }
+
         private Object readNumber() {
             int start = pos;
+            if (pos < s.length() && s.charAt(pos) == '-') {
+                pos++;
+            }
+            if (pos >= s.length()) {
+                throw new IllegalArgumentException("invalid JSON number at line " + lineNo);
+            }
+            char firstDigit = s.charAt(pos);
+            if (firstDigit == '0') {
+                pos++;
+                if (pos < s.length() && s.charAt(pos) >= '0' && s.charAt(pos) <= '9') {
+                    throw new IllegalArgumentException("leading zero in JSON number at line " + lineNo);
+                }
+            } else if (firstDigit >= '1' && firstDigit <= '9') {
+                pos++;
+                while (pos < s.length() && s.charAt(pos) >= '0' && s.charAt(pos) <= '9') {
+                    pos++;
+                }
+            } else {
+                throw new IllegalArgumentException("invalid JSON number at line " + lineNo);
+            }
             boolean fractionOrExp = false;
-            while (pos < s.length()) {
-                char c = s.charAt(pos);
-                if (c == '.' || c == 'e' || c == 'E') {
-                    fractionOrExp = true;
+            if (pos < s.length() && s.charAt(pos) == '.') {
+                fractionOrExp = true;
+                pos++;
+                if (pos >= s.length() || s.charAt(pos) < '0' || s.charAt(pos) > '9') {
+                    throw new IllegalArgumentException("invalid JSON number fraction at line " + lineNo);
+                }
+                while (pos < s.length() && s.charAt(pos) >= '0' && s.charAt(pos) <= '9') {
                     pos++;
-                } else if ((c >= '0' && c <= '9') || c == '-' || c == '+') {
+                }
+            }
+            if (pos < s.length() && (s.charAt(pos) == 'e' || s.charAt(pos) == 'E')) {
+                fractionOrExp = true;
+                pos++;
+                if (pos < s.length() && (s.charAt(pos) == '+' || s.charAt(pos) == '-')) {
                     pos++;
-                } else {
-                    break;
+                }
+                if (pos >= s.length() || s.charAt(pos) < '0' || s.charAt(pos) > '9') {
+                    throw new IllegalArgumentException("invalid JSON number exponent at line " + lineNo);
+                }
+                while (pos < s.length() && s.charAt(pos) >= '0' && s.charAt(pos) <= '9') {
+                    pos++;
                 }
             }
             String token = s.substring(start, pos);
             if (fractionOrExp) {
-                return Double.valueOf(token);
+                double parsed;
+                try {
+                    parsed = Double.parseDouble(token);
+                } catch (NumberFormatException invalid) {
+                    throw new IllegalArgumentException("invalid JSON number at line " + lineNo, invalid);
+                }
+                if (!Double.isFinite(parsed)) {
+                    throw new IllegalArgumentException("non-finite JSON number at line " + lineNo);
+                }
+                return Double.valueOf(parsed);
             }
             try {
                 return Long.valueOf(token);
             } catch (NumberFormatException overflow) {
-                return token;
+                return new java.math.BigInteger(token);
             }
         }
 

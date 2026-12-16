@@ -189,6 +189,9 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     private final Set<String> recordedRefsInCurrentPlan = new HashSet<>();
 
     private volatile Config activeConfig;
+    private volatile RuntimeException fatalError;
+    private String lastManifestOut;
+    private String lastResultsOut;
     private JUnitKeyBuilder keyBuilder;
     private TestPlan currentPlan;
 
@@ -214,7 +217,39 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     @Override
     public void testPlanExecutionStarted(TestPlan testPlan) {
         synchronized (lock) {
-            Config resolved = fixedConfig != null ? fixedConfig : Config.fromEnvironment();
+            String rawManifest = fixedConfig != null
+                    ? fixedConfig.manifestOut()
+                    : Config.setting(PROP_MANIFEST_OUT, ENV_MANIFEST_OUT);
+            String rawResults = fixedConfig != null
+                    ? fixedConfig.resultsOut()
+                    : Config.setting(PROP_RESULTS_OUT, ENV_RESULTS_OUT);
+            if (rawManifest == null && rawResults == null) {
+                activeConfig = null;
+                fatalError = null;
+                lastManifestOut = null;
+                lastResultsOut = null;
+                keyBuilder = null;
+                currentPlan = null;
+                return;
+            }
+            boolean outputsChanged = !Objects.equals(rawManifest, lastManifestOut)
+                    || !Objects.equals(rawResults, lastResultsOut);
+            if (outputsChanged) {
+                casesByRef.clear();
+                foldsByRef.clear();
+                fatalError = null;
+                clearOutputsQuietly(rawManifest, rawResults);
+            }
+            lastManifestOut = rawManifest;
+            lastResultsOut = rawResults;
+
+            Config resolved;
+            try {
+                resolved = fixedConfig != null ? fixedConfig : Config.fromEnvironment();
+            } catch (RuntimeException invalidConfig) {
+                recordFatalLocked(invalidConfig, rawManifest, rawResults);
+                throw invalidConfig;
+            }
             if (!resolved.enabled()) {
                 activeConfig = null;
                 keyBuilder = null;
@@ -231,12 +266,20 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             startNanosByUniqueId.clear();
             activeConfig = resolved;
 
-            for (TestIdentifier root : testPlan.getRoots()) {
-                for (TestIdentifier descendant : testPlan.getDescendants(root)) {
-                    if (descendant.isTest()) {
-                        registerCaseLocked(descendant, keyBuilder.isDisabledInSource(descendant, testPlan));
+            try {
+                for (TestIdentifier root : testPlan.getRoots()) {
+                    for (TestIdentifier descendant : testPlan.getDescendants(root)) {
+                        if (descendant.isTest()) {
+                            registerCaseLocked(descendant, keyBuilder.isDisabledInSource(descendant, testPlan));
+                        } else if (descendant.isContainer() && hasMethodSource(descendant)
+                                && testDescendantsOf(descendant).isEmpty()) {
+                            registerCaseLocked(descendant, keyBuilder.isDisabledInSource(descendant, testPlan));
+                        }
                     }
                 }
+            } catch (RuntimeException failed) {
+                recordFatalLocked(failed, resolved.manifestOut(), resolved.resultsOut());
+                throw failed;
             }
         }
     }
@@ -244,18 +287,23 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     @Override
     public void dynamicTestRegistered(TestIdentifier testIdentifier) {
         synchronized (lock) {
-            if (activeConfig == null) {
+            if (activeConfig == null || fatalError != null) {
                 return;
             }
             if (testIdentifier.isTest()) {
-                registerCaseLocked(testIdentifier, keyBuilder.isDisabledInSource(testIdentifier, currentPlan));
+                try {
+                    registerCaseLocked(testIdentifier, keyBuilder.isDisabledInSource(testIdentifier, currentPlan));
+                } catch (RuntimeException failed) {
+                    recordFatalLocked(failed, activeConfig.manifestOut(), activeConfig.resultsOut());
+                    throw failed;
+                }
             }
         }
     }
 
     @Override
     public void executionStarted(TestIdentifier testIdentifier) {
-        if (activeConfig == null) {
+        if (activeConfig == null || fatalError != null) {
             return;
         }
         if (testIdentifier.isTest()) {
@@ -266,17 +314,23 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     @Override
     public void executionSkipped(TestIdentifier testIdentifier, String reason) {
         synchronized (lock) {
-            if (activeConfig == null) {
+            if (activeConfig == null || fatalError != null) {
                 return;
             }
-            if (testIdentifier.isTest()) {
-                boolean disabled = keyBuilder.isDisabledInSource(testIdentifier, currentPlan);
-                String testRef = registerCaseLocked(testIdentifier, disabled);
-                recordAttemptLocked(testRef, ManifestFormat.Outcome.SKIP, null, reason);
-                return;
-            }
-            if (testIdentifier.isContainer() && currentPlan != null) {
-                recordSkippedContainerLocked(testIdentifier, reason);
+            try {
+                if (testIdentifier.isTest()) {
+                    boolean disabled = keyBuilder.isDisabledInSource(testIdentifier, currentPlan);
+                    String testRef = registerCaseLocked(testIdentifier, disabled);
+                    recordAttemptLocked(testRef, keyBuilder.invocationBucket(testIdentifier),
+                            ManifestFormat.Outcome.SKIP, null, reason);
+                    return;
+                }
+                if (testIdentifier.isContainer() && currentPlan != null) {
+                    recordSkippedContainerLocked(testIdentifier, reason);
+                }
+            } catch (RuntimeException failed) {
+                recordFatalLocked(failed, activeConfig.manifestOut(), activeConfig.resultsOut());
+                throw failed;
             }
         }
     }
@@ -298,14 +352,19 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     public void executionFinished(TestIdentifier testIdentifier, TestExecutionResult testExecutionResult) {
         Long durationMs = elapsedMillis(testIdentifier);
         synchronized (lock) {
-            if (activeConfig == null) {
+            if (activeConfig == null || fatalError != null) {
                 return;
             }
-            if (testIdentifier.isTest()) {
-                recordFinishedTestLocked(testIdentifier, testExecutionResult, durationMs);
-            } else if (testIdentifier.isContainer() && currentPlan != null
-                    && testExecutionResult.getStatus() != TestExecutionResult.Status.SUCCESSFUL) {
-                recordFailedContainerLocked(testIdentifier, testExecutionResult);
+            try {
+                if (testIdentifier.isTest()) {
+                    recordFinishedTestLocked(testIdentifier, testExecutionResult, durationMs);
+                } else if (testIdentifier.isContainer() && currentPlan != null
+                        && testExecutionResult.getStatus() != TestExecutionResult.Status.SUCCESSFUL) {
+                    recordFailedContainerLocked(testIdentifier, testExecutionResult);
+                }
+            } catch (RuntimeException failed) {
+                recordFatalLocked(failed, activeConfig.manifestOut(), activeConfig.resultsOut());
+                throw failed;
             }
         }
     }
@@ -329,7 +388,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
         String message = outcome == ManifestFormat.Outcome.PASS
                 ? null
                 : extractMessage(result.getThrowable().orElse(null));
-        recordAttemptLocked(testRef, outcome, durationMs, message);
+        recordAttemptLocked(testRef, keyBuilder.invocationBucket(id), outcome, durationMs, message);
     }
 
     private void recordFailedContainerLocked(TestIdentifier container, TestExecutionResult result) {
@@ -337,8 +396,13 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
                 ? ManifestFormat.Outcome.SKIP
                 : ManifestFormat.Outcome.ERROR;
         String message = extractMessage(result.getThrowable().orElse(null));
-        for (TestIdentifier desc : testDescendantsOf(container)) {
-            recordIfUnrecordedLocked(desc, keyBuilder.isDisabledInSource(desc, currentPlan), fallbackOutcome, message);
+        List<TestIdentifier> descendants = testDescendantsOf(container);
+        if (!descendants.isEmpty()) {
+            for (TestIdentifier desc : descendants) {
+                recordIfUnrecordedLocked(desc, keyBuilder.isDisabledInSource(desc, currentPlan), fallbackOutcome, message);
+            }
+        } else if (hasMethodSource(container)) {
+            recordIfUnrecordedLocked(container, keyBuilder.isDisabledInSource(container, currentPlan), fallbackOutcome, message);
         }
     }
 
@@ -346,7 +410,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             String message) {
         String testRef = registerCaseLocked(id, disabled);
         if (!recordedRefsInCurrentPlan.contains(testRef)) {
-            recordAttemptLocked(testRef, outcome, null, message);
+            recordAttemptLocked(testRef, keyBuilder.invocationBucket(id), outcome, null, message);
         }
     }
 
@@ -363,32 +427,56 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     @Override
     public void testPlanExecutionFinished(TestPlan testPlan) {
         Config configToWrite;
+        RuntimeException recordedFatal;
+        String failedManifestOut;
+        String failedResultsOut;
         List<String> manifestLines = null;
         List<String> resultLines = null;
         synchronized (lock) {
-            if (activeConfig == null) {
+            recordedFatal = fatalError;
+            failedManifestOut = lastManifestOut;
+            failedResultsOut = lastResultsOut;
+            if (recordedFatal != null) {
+                casesByRef.clear();
+                foldsByRef.clear();
+                currentPlan = null;
+                recordedRefsInCurrentPlan.clear();
+                startNanosByUniqueId.clear();
+                activeConfig = null;
+            } else if (activeConfig == null) {
+                return;
+            } else {
+                configToWrite = activeConfig;
+                String header = ManifestFormat.formatHeader(configToWrite.toolName(), configToWrite.toolVersion());
+                if (configToWrite.manifestOut() != null) {
+                    manifestLines = new ArrayList<>(casesByRef.size() + 1);
+                    manifestLines.add(header);
+                    for (ManifestFormat.CaseEntry entry : casesByRef.values()) {
+                        manifestLines.add(ManifestFormat.formatCase(entry));
+                    }
+                }
+                if (configToWrite.resultsOut() != null) {
+                    resultLines = new ArrayList<>(foldsByRef.size() + 1);
+                    resultLines.add(header);
+                    for (ManifestFormat.ResultFold fold : foldsByRef.values()) {
+                        resultLines.add(ManifestFormat.formatResult(fold.toResult()));
+                    }
+                }
+                currentPlan = null;
+                recordedRefsInCurrentPlan.clear();
+                startNanosByUniqueId.clear();
+                // fall through to write
+                returnWriteOutputs(configToWrite, manifestLines, resultLines);
                 return;
             }
-            configToWrite = activeConfig;
-            String header = ManifestFormat.formatHeader(configToWrite.toolName(), configToWrite.toolVersion());
-            if (configToWrite.manifestOut() != null) {
-                manifestLines = new ArrayList<>(casesByRef.size() + 1);
-                manifestLines.add(header);
-                for (ManifestFormat.CaseEntry entry : casesByRef.values()) {
-                    manifestLines.add(ManifestFormat.formatCase(entry));
-                }
-            }
-            if (configToWrite.resultsOut() != null) {
-                resultLines = new ArrayList<>(foldsByRef.size() + 1);
-                resultLines.add(header);
-                for (ManifestFormat.ResultFold fold : foldsByRef.values()) {
-                    resultLines.add(ManifestFormat.formatResult(fold.toResult()));
-                }
-            }
-            currentPlan = null;
-            recordedRefsInCurrentPlan.clear();
-            startNanosByUniqueId.clear();
         }
+        clearOutputsQuietly(failedManifestOut, failedResultsOut);
+        System.err.println("[veridger-junit5-adapter] FATAL: " + recordedFatal.getMessage()
+                + " (NDJSON outputs were cleared to prevent stale or partial results)");
+        throw recordedFatal;
+    }
+
+    private void returnWriteOutputs(Config configToWrite, List<String> manifestLines, List<String> resultLines) {
         try {
             if (manifestLines != null) {
                 SafeFileWriter.writeLinesAtomically(configToWrite.manifestOut(), manifestLines);
@@ -397,7 +485,48 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
                 SafeFileWriter.writeLinesAtomically(configToWrite.resultsOut(), resultLines);
             }
         } catch (IOException failed) {
+            clearOutputsAttachingSuppressed(failed, configToWrite.manifestOut(), configToWrite.resultsOut());
+            System.err.println("[veridger-junit5-adapter] FATAL: failed to write NDJSON output: "
+                    + failed.getMessage());
             throw new UncheckedIOException("failed to write Veridger NDJSON output", failed);
+        }
+    }
+
+    private void recordFatalLocked(RuntimeException err, String manifestOut, String resultsOut) {
+        if (fatalError == null) {
+            fatalError = err;
+        }
+        casesByRef.clear();
+        foldsByRef.clear();
+        activeConfig = null;
+        clearOutputsQuietly(manifestOut, resultsOut);
+        System.err.println("[veridger-junit5-adapter] FATAL: " + err.getMessage());
+    }
+
+    private static void clearOutputsQuietly(String manifestOut, String resultsOut) {
+        for (String path : new String[] { manifestOut, resultsOut }) {
+            if (path == null || path.isBlank()) {
+                continue;
+            }
+            try {
+                SafeFileWriter.deletePlainFileIfExists(path);
+            } catch (IOException cleanupFailed) {
+                System.err.println("[veridger-junit5-adapter] WARN: failed to clear stale output "
+                        + path + ": " + cleanupFailed.getMessage());
+            }
+        }
+    }
+
+    private static void clearOutputsAttachingSuppressed(IOException primary, String manifestOut, String resultsOut) {
+        for (String path : new String[] { manifestOut, resultsOut }) {
+            if (path == null || path.isBlank()) {
+                continue;
+            }
+            try {
+                SafeFileWriter.deletePlainFileIfExists(path);
+            } catch (IOException cleanupFailed) {
+                primary.addSuppressed(cleanupFailed);
+            }
         }
     }
 
@@ -429,7 +558,8 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
         return testRef;
     }
 
-    private void recordAttemptLocked(String testRef, ManifestFormat.Outcome outcome, Long durationMs, String message) {
+    private void recordAttemptLocked(String testRef, String invocationBucket, ManifestFormat.Outcome outcome,
+            Long durationMs, String message) {
         ManifestFormat.ResultFold fold = foldsByRef.get(testRef);
         if (fold == null) {
             if (foldsByRef.size() >= maxCases) {
@@ -438,7 +568,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             fold = new ManifestFormat.ResultFold(testRef);
             foldsByRef.put(testRef, fold);
         }
-        fold.addAttempt(outcome, durationMs, message);
+        fold.addInvocationAttempt(invocationBucket, outcome, durationMs, message);
         recordedRefsInCurrentPlan.add(testRef);
     }
 

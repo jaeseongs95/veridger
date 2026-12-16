@@ -32,7 +32,7 @@ class JUnitKeyBuilderTest {
     @interface RetryingTest {
     }
 
-    @VeridgerCase(kind = "IT", priority = "P2")
+    @VeridgerCase(kind = "INT", priority = "P2")
     static class FixtureClass {
         @RetryingTest
         void flakyMethod(String a, int b) {
@@ -119,13 +119,13 @@ class JUnitKeyBuilderTest {
                 .isEqualTo("custom-tests/org/veridger/adapter/junit5/JUnitKeyBuilderTest.java");
         assertThat(builder.tagsOf(retryIdent, null)).containsExactly("retry");
 
-        // Class-level @VeridgerCase(kind = "IT", priority = "P2") is inherited by normalMethod()
+        // Class-level @VeridgerCase(kind = "INT", priority = "P2") is inherited by normalMethod()
         TestIdentifier normalMethod = TestIdentifier.from(new StubDescriptor(
                 UniqueId.forEngine("junit-jupiter").append("method", "normalMethod()"),
                 "normalMethod()", MethodSource.from(FixtureClass.class.getName(), "normalMethod"),
                 TestDescriptor.Type.TEST, Set.of()));
         ManifestFormat.CaseEntry normalEntry = builder.buildCaseEntry(normalMethod, null, "junit5", "UNIT", false);
-        assertThat(normalEntry.caseKind()).isEqualTo("IT");
+        assertThat(normalEntry.caseKind()).isEqualTo("INT");
         assertThat(normalEntry.priority()).isEqualTo("P2");
         assertThat(normalEntry.title()).isEqualTo("normalMethod()");
         assertThat(normalEntry.purpose()).isEqualTo("normalMethod()");
@@ -158,7 +158,7 @@ class JUnitKeyBuilderTest {
         assertThat(builder.keyOf(classIdent)).isEqualTo(FixtureClass.class.getName() + ".scenario[#1/#3]");
         assertThat(builder.pathOf(classIdent))
                 .isEqualTo("custom-tests/org/veridger/adapter/junit5/JUnitKeyBuilderTest.java");
-        assertThat(builder.buildCaseEntry(classIdent, null, "junit5", "UNIT", false).caseKind()).isEqualTo("IT");
+        assertThat(builder.buildCaseEntry(classIdent, null, "junit5", "UNIT", false).caseKind()).isEqualTo("INT");
 
         TestIdentifier classSameName = TestIdentifier.from(new StubDescriptor(
                 UniqueId.forEngine("vintage").append("class", FixtureClass.class.getName()),

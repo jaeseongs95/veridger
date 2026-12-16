@@ -17,7 +17,7 @@ import java.lang.annotation.Target;
  * {@link VeridgerTestExecutionListener}) and the zero-compile static source extractor ({@code ledger-cli tests-scan}).
  *
  * <ul>
- *   <li>{@link #kind()} specifies the uppercase test case kind code (for example {@code UNIT}, {@code IT}, {@code E2E},
+ *   <li>{@link #kind()} specifies the uppercase test case kind code (for example {@code UNIT}, {@code INT}, {@code E2E},
  *       {@code SEC}; matches {@code ^[A-Z][A-Z0-9_]{0,31}$}). When placed on an enclosing class, child test methods
  *       inherit the kind unless overridden.</li>
  *   <li>{@link #testRef()} overrides the derived runner reference so refactoring a class or method name does not break

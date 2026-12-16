@@ -40,7 +40,7 @@ class CrossAdapterFormatTest {
                         "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"org.example.CartTest.disabledItem()\",\"title\":\"disabledItem()\",\"purpose\":\"disabledItem()\",\"framework\":\"junit5\",\"path\":\"src/test/java/org/example/CartTest.java\",\"disabled\":true}") + "\n",
                 String.join("\n",
                         "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"veridger-maven-adapter\",\"tool_version\":\"17.0.0\"}",
-                        "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"IT\",\"test_ref\":\"org.example.OrderTest.places()\",\"title\":\"places()\",\"purpose\":\"places()\",\"framework\":\"junit5\",\"path\":\"src/test/java/org/example/OrderTest.java\"}") + "\n",
+                        "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"INT\",\"test_ref\":\"org.example.OrderTest.places()\",\"title\":\"places()\",\"purpose\":\"places()\",\"framework\":\"junit5\",\"path\":\"src/test/java/org/example/OrderTest.java\"}") + "\n",
                 String.join("\n",
                         "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"veridger-gradle-adapter\",\"tool_version\":\"17.0.0\"}",
                         "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"org.example.OrderTest.totals()\",\"title\":\"totals()\",\"purpose\":\"totals()\",\"framework\":\"junit5\",\"path\":\"src/test/java/org/example/OrderTest.java\"}") + "\n",
@@ -57,6 +57,7 @@ class CrossAdapterFormatTest {
                         "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"SEC\",\"test_ref\":\"pkg.test_sample.test_pass\",\"title\":\"test_pass\",\"purpose\":\"Verify token guard for ACME-I-0002\",\"priority\":\"P1\",\"framework\":\"pytest\",\"path\":\"pkg/test_sample.py\",\"tags\":[\"smoke\"]}",
                         "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"pkg.test_sample.test_disabled\",\"title\":\"test_disabled\",\"purpose\":\"test_disabled\",\"framework\":\"pytest\",\"path\":\"pkg/test_sample.py\",\"disabled\":true}") + "\n");
 
+        java.util.Set<String> seedKinds = java.util.Set.of("UNIT", "INT", "E2E", "SEC", "UI", "CLI", "MIG", "MANUAL");
         int idx = 0;
         for (String sample : manifestSamples) {
             Path file = tmp.resolve("manifest-" + (idx++) + ".ndjson");
@@ -65,6 +66,9 @@ class CrossAdapterFormatTest {
             assertThat(VeridgerTestExecutionListenerTest.canonicalRoundTrip(parsed)).isEqualTo(sample);
             List<CaseLine> cases = parsed.stream().filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
             assertThat(cases).isNotEmpty();
+            assertThat(cases).allSatisfy(c -> assertThat(seedKinds)
+                    .as("case_kind %s must exist in Veridger seed catalog", c.caseKind())
+                    .contains(c.caseKind()));
         }
 
         // Verify QA prose fields preserve ledger IDs and map priority cleanly

@@ -45,7 +45,7 @@ class VeridgerCaseSdkTest {
 
         @ParameterizedTest
         @ValueSource(strings = {"alpha", "beta"})
-        @VeridgerCase(kind = "IT", testRef = "auth.token.matrix", tags = {"matrix"})
+        @VeridgerCase(kind = "INT", testRef = "auth.token.matrix", tags = {"matrix"})
         void parameterizedWithCustomKey(String value) {
             assertThat(value).isNotBlank();
         }
@@ -97,18 +97,31 @@ class VeridgerCaseSdkTest {
                 .contains("\"priority\":\"P1\"")
                 .contains("\"tags\":[\"core\",\"junit-tag\",\"security\",\"suite-sdk\",\"veridger-fixture\"]"));
         assertThat(manifestLines).anySatisfy(line -> assertThat(line)
-                .contains("\"case_kind\":\"IT\"")
-                .contains("\"test_ref\":\"auth.token.matrix[#1]\"")
+                .contains("\"case_kind\":\"INT\"")
+                .contains("\"test_ref\":\"auth.token.matrix\"")
                 .contains("\"tags\":[\"core\",\"matrix\",\"suite-sdk\",\"veridger-fixture\"]"));
-        assertThat(manifestLines).anySatisfy(line -> assertThat(line)
-                .contains("\"test_ref\":\"auth.token.matrix[#2]\""));
+        assertThat(manifestLines).noneMatch(line -> line.contains("[#1]") || line.contains("[#2]"));
         assertThat(resultLines).anySatisfy(line -> assertThat(line)
                 .contains("\"format_version\":2")
                 .contains("\"test_ref\":\"auth.login.stable_ref\"")
                 .contains("\"outcome\":\"PASS\""));
         assertThat(resultLines).anySatisfy(line -> assertThat(line)
-                .contains("\"test_ref\":\"auth.token.matrix[#1]\"")
-                .contains("\"outcome\":\"PASS\""));
+                .contains("\"test_ref\":\"auth.token.matrix\"")
+                .contains("\"outcome\":\"PASS\"")
+                .contains("\"attempts\":2"));
+        assertThat(resultLines).noneMatch(line -> line.contains("[#1]") || line.contains("[#2]"));
+
+        // Discovery manifest produces the exact same test_ref set as execution results
+        Path discoveredManifest = tempDir.resolve("discovered.ndjson");
+        int discoveredCount = VeridgerJUnitDiscovery.run(new String[] {
+                "--out=" + discoveredManifest,
+                "--root=" + tempDir,
+                "--select-class=" + AnnotatedSampleSuite.class.getName()
+        });
+        assertThat(discoveredCount).isEqualTo(2);
+        List<String> discoveredLines = Files.readAllLines(discoveredManifest, StandardCharsets.UTF_8);
+        assertThat(discoveredLines).anyMatch(l -> l.contains("\"test_ref\":\"auth.login.stable_ref\""));
+        assertThat(discoveredLines).anyMatch(l -> l.contains("\"test_ref\":\"auth.token.matrix\""));
     }
 
     @Test

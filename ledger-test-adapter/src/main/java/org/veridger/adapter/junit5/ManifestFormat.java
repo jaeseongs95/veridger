@@ -6,7 +6,9 @@ import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
@@ -248,6 +250,7 @@ public final class ManifestFormat {
         private String worstMessage;
         private String failMessage;
         private Long durationMs;
+        private Map<String, ResultFold> subFolds;
 
         public ResultFold(String normalizedTestRef) {
             this.testRef = normalizeTestRef(normalizedTestRef);
@@ -255,6 +258,25 @@ public final class ManifestFormat {
 
         public void addAttempt(Outcome outcome, Long attemptDurationMs, String rawMessage) {
             addAggregated(outcome, false, 1, attemptDurationMs, rawMessage);
+        }
+
+        /**
+         * Records an attempt scoped to a distinct invocation bucket (for example parameterized, repeated, or dynamic
+         * test invocations under one method-level {@code test_ref}). Empty or null bucket names fold retries together
+         * (fail-then-pass becomes flaky PASS), whereas distinct non-empty buckets must all succeed (any failing bucket
+         * produces FAIL/ERROR, never flaky PASS).
+         */
+        public void addInvocationAttempt(String invocationBucket, Outcome outcome, Long attemptDurationMs,
+                String rawMessage) {
+            if (invocationBucket == null || invocationBucket.isEmpty()) {
+                addAttempt(outcome, attemptDurationMs, rawMessage);
+                return;
+            }
+            if (subFolds == null) {
+                subFolds = new LinkedHashMap<>();
+            }
+            ResultFold bucket = subFolds.computeIfAbsent(invocationBucket, ignored -> new ResultFold(testRef));
+            bucket.addAttempt(outcome, attemptDurationMs, rawMessage);
         }
 
         public void addAggregated(Outcome outcome, boolean wasFlaky, int attemptCount, Long attemptDurationMs,
@@ -308,6 +330,83 @@ public final class ManifestFormat {
         }
 
         public ResultEntry toResult() {
+            if (subFolds != null && !subFolds.isEmpty()) {
+                return foldSubInvocations();
+            }
+            int tries = Math.max(1, Math.min(attempts, MAX_ATTEMPTS));
+            if (passed) {
+                boolean flaky = failed;
+                int finalTries = flaky ? Math.max(2, tries) : tries;
+                return new ResultEntry(testRef, Outcome.PASS, flaky, finalTries, durationMs, flaky ? failMessage : null);
+            }
+            Outcome finalOutcome = worst == null ? Outcome.SKIP : worst;
+            return new ResultEntry(testRef, finalOutcome, false, tries, durationMs, worstMessage);
+        }
+
+        private ResultEntry foldSubInvocations() {
+            int totalAttempts = attempts;
+            Long totalDuration = durationMs;
+            Outcome worstBucket = null;
+            String worstBucketMsg = null;
+            boolean anyPassed = false;
+            boolean anyFlaky = false;
+            String firstFlakyMsg = null;
+            String firstSkipMsg = null;
+
+            for (ResultFold sub : subFolds.values()) {
+                ResultEntry r = sub.toResult();
+                totalAttempts = Math.min(MAX_ATTEMPTS, totalAttempts + r.attempts());
+                if (r.durationMs() != null) {
+                    if (totalDuration == null) {
+                        totalDuration = r.durationMs();
+                    } else {
+                        long sum = totalDuration.longValue() + r.durationMs().longValue();
+                        totalDuration = Long.valueOf(sum < 0L ? Long.MAX_VALUE : sum);
+                    }
+                }
+                if (r.outcome() == Outcome.PASS) {
+                    anyPassed = true;
+                    if (r.flaky()) {
+                        anyFlaky = true;
+                        if (firstFlakyMsg == null) {
+                            firstFlakyMsg = r.message();
+                        }
+                    }
+                } else if (r.outcome() == Outcome.SKIP) {
+                    if (firstSkipMsg == null) {
+                        firstSkipMsg = r.message();
+                    }
+                } else {
+                    if (worstBucket == null || rank(r.outcome()) > rank(worstBucket)) {
+                        worstBucket = r.outcome();
+                        worstBucketMsg = r.message();
+                    } else if (worstBucketMsg == null) {
+                        worstBucketMsg = r.message();
+                    }
+                }
+            }
+            if (attempts > 0) {
+                ResultEntry rootEntry = toRootResult();
+                if (rootEntry.outcome() == Outcome.ERROR || rootEntry.outcome() == Outcome.FAIL) {
+                    if (worstBucket == null || rank(rootEntry.outcome()) > rank(worstBucket)) {
+                        worstBucket = rootEntry.outcome();
+                        worstBucketMsg = rootEntry.message();
+                    }
+                }
+            }
+            int tries = Math.max(1, Math.min(totalAttempts, MAX_ATTEMPTS));
+            if (worstBucket != null) {
+                return new ResultEntry(testRef, worstBucket, false, tries, totalDuration, worstBucketMsg);
+            }
+            if (anyPassed) {
+                int finalTries = anyFlaky ? Math.max(2, tries) : tries;
+                return new ResultEntry(testRef, Outcome.PASS, anyFlaky, finalTries, totalDuration,
+                        anyFlaky ? firstFlakyMsg : null);
+            }
+            return new ResultEntry(testRef, Outcome.SKIP, false, tries, totalDuration, firstSkipMsg);
+        }
+
+        private ResultEntry toRootResult() {
             int tries = Math.max(1, Math.min(attempts, MAX_ATTEMPTS));
             if (passed) {
                 boolean flaky = failed;

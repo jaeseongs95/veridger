@@ -104,10 +104,24 @@ final class JUnitKeyBuilder {
                 ? customRef
                 : ms.getClassName() + "." + ms.getMethodName()
                         + "(" + simpleParameterList(ms.getMethodParameterTypes()) + ")";
-        if (isRetryTemplateMethod(ms)) {
-            return ManifestFormat.normalizeTestRef(base);
+        return ManifestFormat.normalizeTestRef(base);
+    }
+
+    /**
+     * Returns the sub-invocation bucket key for folding attempts under one method {@code test_ref}. Retry-template
+     * methods ({@code @RetryingTest}) return {@code ""} so fail-then-pass retries fold into {@code flaky=true};
+     * distinct parameterized/repeated/dynamic invocations return their invocation suffix so any failing sub-invocation
+     * marks the folded test case as FAIL/ERROR instead of a false flaky PASS.
+     */
+    String invocationBucket(TestIdentifier identifier) {
+        Optional<TestSource> maybeSource = identifier.getSource();
+        if (maybeSource.isPresent() && maybeSource.get() instanceof MethodSource) {
+            if (isRetryTemplateMethod((MethodSource) maybeSource.get())) {
+                return "";
+            }
+            return invocationSuffix(identifier);
         }
-        return withInvocationSuffix(base, identifier);
+        return "";
     }
 
     private static String customMethodTestRef(MethodSource ms) {
@@ -148,7 +162,34 @@ final class JUnitKeyBuilder {
         if (methodAnn != null && !methodAnn.title().isBlank()) {
             return methodAnn.title().strip();
         }
+        Optional<TestSource> maybeSource = identifier.getSource();
+        if (maybeSource.isPresent() && maybeSource.get() instanceof MethodSource && !invocationSuffix(identifier).isEmpty()) {
+            MethodSource ms = (MethodSource) maybeSource.get();
+            String methodDisplayName = methodDisplayNameAnnotation(ms);
+            if (methodDisplayName != null && !methodDisplayName.isBlank()) {
+                return methodDisplayName.strip();
+            }
+            return ms.getMethodName() + "(" + simpleParameterList(ms.getMethodParameterTypes()) + ")";
+        }
         return identifier.getDisplayName();
+    }
+
+    private static String methodDisplayNameAnnotation(MethodSource ms) {
+        Method method = resolveJavaMethod(ms);
+        if (method == null) {
+            return null;
+        }
+        for (java.lang.annotation.Annotation ann : method.getAnnotations()) {
+            if ("org.junit.jupiter.api.DisplayName".equals(ann.annotationType().getName())) {
+                try {
+                    Object val = ann.annotationType().getMethod("value").invoke(ann);
+                    return val instanceof String ? (String) val : null;
+                } catch (ReflectiveOperationException ignored) {
+                    return null;
+                }
+            }
+        }
+        return null;
     }
 
     private static String resolveCaseKind(TestIdentifier identifier, VeridgerCase methodAnn, String defaultKind) {

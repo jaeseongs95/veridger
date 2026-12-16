@@ -33,13 +33,13 @@ class VeridgerNdjsonMergerTest {
         Path shard2 = tmp.resolve("m2.ndjson");
         Files.writeString(shard1,
                 "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"veridger-gradle-adapter\"}\n"
-                        + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"org.example.A.t1()\",\"title\":\"t1()\",\"purpose\":\"t1()\",\"framework\":\"junit5\",\"tags\":[\"fast\"]}\n"
-                        + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"IT\",\"test_ref\":\"org.example.A.t2()\",\"title\":\"t2()\",\"purpose\":\"t2()\"}\n",
+                        + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"org.example.A.t1()\",\"title\":\"t1()\",\"purpose\":\"t1()\",\"framework\":\"junit5\",\"tags\":[\"fast\"],\"disabled\":true}\n"
+                        + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"INT\",\"test_ref\":\"org.example.A.t2()\",\"title\":\"t2()\",\"purpose\":\"t2()\"}\n",
                 StandardCharsets.UTF_8);
         Files.writeString(shard2,
                 "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"veridger-gradle-adapter\"}\n"
-                        + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"org.example.A.t1()\",\"title\":\"t1()\",\"purpose\":\"t1()\",\"priority\":\"P1\",\"framework\":\"junit5\",\"tags\":[\"unit\"]}\n"
-                        + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"IT\",\"test_ref\":\"org.example.A.t2()\",\"title\":\"t2()\",\"purpose\":\"t2()\",\"framework\":\"junit5\",\"path\":\"src/test/java/A.java\",\"disabled\":true}\n"
+                        + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"org.example.A.t1()\",\"title\":\"t1()\",\"purpose\":\"t1()\",\"priority\":\"P1\",\"framework\":\"junit5\",\"tags\":[\"unit\"],\"disabled\":false}\n"
+                        + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"INT\",\"test_ref\":\"org.example.A.t2()\",\"title\":\"t2()\",\"purpose\":\"t2()\",\"framework\":\"junit5\",\"path\":\"src/test/java/A.java\",\"disabled\":true}\n"
                         + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"org.example.B.t3()\",\"title\":\"t3()\",\"purpose\":\"t3()\",\"framework\":\"junit5\"}\n",
                 StandardCharsets.UTF_8);
         Path out = tmp.resolve("merged-manifest.ndjson");
@@ -60,8 +60,9 @@ class VeridgerNdjsonMergerTest {
                 .collect(Collectors.toMap(c -> c.testRef().value(), Function.identity()));
         assertThat(byRef.get("org.example.A.t1()").tags()).containsExactly("fast", "unit");
         assertThat(byRef.get("org.example.A.t1()").priority()).isEqualTo(TestCasePriority.P1);
-        assertThat(byRef.get("org.example.A.t2()").disabled()).isTrue();
-        assertThat(byRef.get("org.example.A.t2()").caseKind()).isEqualTo("IT");
+        assertThat(byRef.get("org.example.A.t1()").disabled()).as("disabled true->false preserves true").isTrue();
+        assertThat(byRef.get("org.example.A.t2()").disabled()).as("disabled false->true preserves true").isTrue();
+        assertThat(byRef.get("org.example.A.t2()").caseKind()).isEqualTo("INT");
         assertThat(byRef).containsKey("org.example.B.t3()");
     }
 
@@ -186,6 +187,29 @@ class VeridgerNdjsonMergerTest {
                     List.of(f), tmp.resolve("or-" + f.getFileName()).toString(), "t", "17.0.0"))
                     .as("results refusal for %s", content)
                     .isInstanceOf(IllegalArgumentException.class);
+        }
+
+        // Strict RFC 8259 JSON parser parity with server TestNdjsonReader:
+        // leading zeros, integer overflow (never coerced to String), malformed numbers, signed/bad escapes, lone surrogates
+        List<String> strictJsonRejections = List.of(
+                "{\"format_version\":2,\"kind\":\"header\"}\n{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":99999999999999999999999999,\"title\":\"t\",\"purpose\":\"p\"}\n",
+                "{\"format_version\":2,\"kind\":\"header\"}\n{\"format_version\":02,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"k\",\"title\":\"t\",\"purpose\":\"p\"}\n",
+                "{\"format_version\":2,\"kind\":\"header\"}\n{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"\\u+041\",\"title\":\"t\",\"purpose\":\"p\"}\n",
+                "{\"format_version\":2,\"kind\":\"header\"}\n{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"\\u-041\",\"title\":\"t\",\"purpose\":\"p\"}\n",
+                "{\"format_version\":2,\"kind\":\"header\"}\n{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"\\u123g\",\"title\":\"t\",\"purpose\":\"p\"}\n",
+                "{\"format_version\":2,\"kind\":\"header\"}\n{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"\\uD800\",\"title\":\"t\",\"purpose\":\"p\"}\n",
+                "{\"format_version\":2,\"kind\":\"header\"}\n{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"\\uDC00\",\"title\":\"t\",\"purpose\":\"p\"}\n",
+                "{\"format_version\":2,\"kind\":\"header\"}\n{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"k\",\"title\":\"t\",\"purpose\":\"p\",\"x\":1.}\n",
+                "{\"format_version\":2,\"kind\":\"header\"}\n{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"k\",\"title\":\"t\",\"purpose\":\"p\",\"x\":1e+}\n",
+                "{\"format_version\":2,\"kind\":\"header\"}\n{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"k\",\"title\":\"t\",\"purpose\":\"p\",\"x\":-01}\n");
+        for (String content : strictJsonRejections) {
+            Path f = tmp.resolve("bad-rfc-" + (n++) + ".ndjson");
+            Files.writeString(f, content, StandardCharsets.UTF_8);
+            assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeManifests(
+                    List.of(f), tmp.resolve("orfc-" + f.getFileName()).toString(), "t", "17.0.0"))
+                    .as("strict RFC 8259 refusal for %s", content)
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("line 2");
         }
     }
 

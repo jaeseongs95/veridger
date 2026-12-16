@@ -74,4 +74,17 @@ if [ -n "$RESULTS_OUT" ]; then
   set -- "-Dveridger.results.out=$RESULTS_OUT" "$@"
 fi
 
-exec "$MVN_BIN" test "$@"
+"$MVN_BIN" test "$@"
+rc=$?
+if [ "$rc" -ne 0 ]; then
+  exit "$rc"
+fi
+if [ -n "$MANIFEST_OUT" ] && [ ! -f "$MANIFEST_OUT" ]; then
+  echo "veridger-maven: expected manifest output was not created: $MANIFEST_OUT (ensure ledger-test-adapter is on the Maven test classpath, e.g. via -Pveridger-tests)" >&2
+  exit 1
+fi
+if [ -n "$RESULTS_OUT" ] && [ ! -f "$RESULTS_OUT" ]; then
+  echo "veridger-maven: expected results output was not created: $RESULTS_OUT (ensure ledger-test-adapter is on the Maven test classpath, e.g. via -Pveridger-tests)" >&2
+  exit 1
+fi
+exit 0

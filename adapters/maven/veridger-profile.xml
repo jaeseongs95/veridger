@@ -19,10 +19,15 @@
   <id>veridger-tests</id>
   <properties>
     <veridger.adapter.version>17.0.0</veridger.adapter.version>
+    <veridger.junit.platform.version>1.11.4</veridger.junit.platform.version>
+    <veridger.surefire.version>3.5.2</veridger.surefire.version>
+    <veridger.exec.plugin.version>3.5.0</veridger.exec.plugin.version>
     <veridger.manifest.out>${project.build.directory}/veridger/manifest.ndjson</veridger.manifest.out>
     <veridger.results.out>${project.build.directory}/veridger/results.ndjson</veridger.results.out>
     <veridger.framework>junit5</veridger.framework>
     <veridger.defaultKind>UNIT</veridger.defaultKind>
+    <groups></groups>
+    <excludedGroups></excludedGroups>
   </properties>
   <dependencies>
     <dependency>
@@ -31,12 +36,19 @@
       <version>${veridger.adapter.version}</version>
       <scope>test</scope>
     </dependency>
+    <dependency>
+      <groupId>org.junit.platform</groupId>
+      <artifactId>junit-platform-launcher</artifactId>
+      <version>${veridger.junit.platform.version}</version>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
   <build>
     <plugins>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
+        <version>${veridger.surefire.version}</version>
         <configuration>
           <!-- Keep retries inside one JVM so Surefire rerunFailingTestsCount folds into flaky=true, attempts>=2 -->
           <forkCount>1</forkCount>
@@ -54,6 +66,7 @@
       <plugin>
         <groupId>org.codehaus.mojo</groupId>
         <artifactId>exec-maven-plugin</artifactId>
+        <version>${veridger.exec.plugin.version}</version>
         <executions>
           <execution>
             <id>veridger-discover</id>
@@ -70,6 +83,9 @@
                 <argument>--default-kind=${veridger.defaultKind}</argument>
                 <argument>--tool=veridger-maven-discovery</argument>
                 <argument>--classpath-root=${project.build.testOutputDirectory}</argument>
+                <argument>--include-tags=${groups}</argument>
+                <argument>--exclude-tags=${excludedGroups}</argument>
+                <argument>--maven-pom=${project.file}</argument>
               </arguments>
             </configuration>
           </execution>

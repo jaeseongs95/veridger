@@ -74,6 +74,26 @@ final class SafeFileWriter {
         return writeLinesAtomically(rawPath, lines, SafeFileWriter::moveAtomically, Files::deleteIfExists);
     }
 
+    /**
+     * Deletes a plain regular file at {@code rawPath} if it exists, without following symbolic links or touching
+     * directories. Used to clear stale output files before a new test plan runs or after a fatal adapter error.
+     */
+    static void deletePlainFileIfExists(String rawPath) throws IOException {
+        if (rawPath == null || rawPath.isBlank()) {
+            return;
+        }
+        Path target = validateOutputPath(rawPath);
+        rejectExistingLinksAlongAncestors(target.getParent());
+        BasicFileAttributes attrs = readNoFollowOrNull(target);
+        if (attrs == null) {
+            return;
+        }
+        if (attrs.isSymbolicLink() || attrs.isOther() || attrs.isDirectory()) {
+            return;
+        }
+        Files.deleteIfExists(target);
+    }
+
     static Path writeLinesAtomically(String rawPath, List<String> lines,
             AtomicReplacer replacer, TempCleaner cleaner) throws IOException {
         Path target = validateOutputPath(rawPath);

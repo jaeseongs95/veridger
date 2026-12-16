@@ -255,11 +255,10 @@ class VeridgerTestExecutionListenerTest {
         assertThat(casesByRef.get(samplePrefix + "abortedAtRuntime()").disabled()).isFalse();
         assertThat(casesByRef.get(DisabledClassSuite.class.getName() + ".neverRuns()").disabled()).isTrue();
         assertThat(casesByRef).containsKeys(
-                samplePrefix + "parameterized(int)[#1]",
-                samplePrefix + "parameterized(int)[#2]",
-                samplePrefix + "dynamicFactory()[#1]",
-                samplePrefix + "dynamicFactory()[#2]",
+                samplePrefix + "parameterized(int)",
+                samplePrefix + "dynamicFactory()",
                 SampleSuite.NestedGroup.class.getName() + ".insideNested()");
+        assertThat(casesByRef.keySet()).noneMatch(k -> k.contains("[#1]") || k.contains("[#2]"));
 
         List<TestRecord> parsedResults = parseWithVeridger(resultsOut);
         Map<String, ResultLine> resultsByRef = parsedResults.stream()
@@ -315,7 +314,7 @@ class VeridgerTestExecutionListenerTest {
             System.setProperty(VeridgerTestExecutionListener.PROP_RESULTS_OUT, out1.toString());
             System.setProperty(VeridgerTestExecutionListener.PROP_PROJECT_ROOT, tmp.toString());
             System.setProperty(VeridgerTestExecutionListener.PROP_FRAMEWORK, "junit5");
-            System.setProperty(VeridgerTestExecutionListener.PROP_DEFAULT_KIND, "IT");
+            System.setProperty(VeridgerTestExecutionListener.PROP_DEFAULT_KIND, "INT");
             System.setProperty(VeridgerTestExecutionListener.PROP_TOOL_NAME, "custom-tool");
             System.setProperty(VeridgerTestExecutionListener.PROP_TOOL_VERSION, "17.0.0");
             System.setProperty(VeridgerTestExecutionListener.PROP_SOURCE_ROOTS, "src/test/java");
@@ -327,7 +326,7 @@ class VeridgerTestExecutionListenerTest {
                             .build(),
                     listener);
             List<TestRecord> parsedMan1 = parseWithVeridger(manifest1);
-            assertThat(((CaseLine) parsedMan1.get(1)).caseKind()).isEqualTo("IT");
+            assertThat(((CaseLine) parsedMan1.get(1)).caseKind()).isEqualTo("INT");
             assertThat(parseWithVeridger(out1)).hasSize(2);
 
             System.clearProperty(VeridgerTestExecutionListener.PROP_MANIFEST_OUT);
@@ -594,6 +593,143 @@ class VeridgerTestExecutionListenerTest {
         fits.executionFinished(twoCasePlan.getTestIdentifier(a2.getUniqueId()), TestExecutionResult.successful());
         fits.testPlanExecutionFinished(twoCasePlan);
         assertThat(parseWithVeridger(resultsOut).stream().filter(ResultLine.class::isInstance)).hasSize(2);
+    }
+
+    @org.junit.jupiter.api.Tag("veridger-fixture")
+    static final class MixedParameterizedSuite {
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.ValueSource(ints = { 1, 2 })
+        void failsOneParamPassesAnother(int n) {
+            if (n == 1) {
+                throw new AssertionError("param 1 failed");
+            }
+        }
+    }
+
+    static final class InvalidKindHolder {
+        @VeridgerCase(kind = "invalid-lower")
+        void badKindTest() {
+            // intentionally not annotated with @Test so package discovery does not scan an invalid fixture
+        }
+    }
+
+    @Test
+    @DisplayName("Parameterized test with one failing invocation folds to FAIL (never false flaky PASS) and matches discovery test_ref")
+    void parameterizedMixedOutcomeFoldsToFailNotFlaky() throws Exception {
+        Path manifestOut = tmp.resolve("mixed-manifest.ndjson");
+        Path resultsOut = tmp.resolve("mixed-results.ndjson");
+        Path discoveredOut = tmp.resolve("mixed-discovered.ndjson");
+
+        int discovered = VeridgerJUnitDiscovery.run(new String[] {
+                "--out=" + discoveredOut,
+                "--select-class=" + MixedParameterizedSuite.class.getName()
+        });
+        assertThat(discovered).isEqualTo(1);
+
+        VeridgerTestExecutionListener.Config cfg = new VeridgerTestExecutionListener.Config(
+                manifestOut.toString(), resultsOut.toString(), tmp, "junit5", "veridger-junit5-adapter", "17.0.0",
+                List.of());
+        LauncherFactory.create().execute(
+                LauncherDiscoveryRequestBuilder.request()
+                        .selectors(DiscoverySelectors.selectClass(MixedParameterizedSuite.class))
+                        .build(),
+                new VeridgerTestExecutionListener(cfg, () -> 0L));
+
+        String expectedRef = MixedParameterizedSuite.class.getName() + ".failsOneParamPassesAnother(int)";
+        List<CaseLine> discCases = parseWithVeridger(discoveredOut).stream()
+                .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
+        List<ResultLine> runResults = parseWithVeridger(resultsOut).stream()
+                .filter(ResultLine.class::isInstance).map(ResultLine.class::cast).toList();
+        assertThat(discCases).extracting(c -> c.testRef().value()).containsExactly(expectedRef);
+        assertThat(runResults).hasSize(1);
+        assertThat(runResults.getFirst()).satisfies(r -> {
+            assertThat(r.testRef().value()).isEqualTo(expectedRef);
+            assertThat(r.outcome()).isEqualTo(TestOutcome.FAIL);
+            assertThat(r.flaky()).isFalse();
+            assertThat(r.attempts()).isEqualTo(2);
+            assertThat(r.message()).contains("param 1 failed");
+        });
+    }
+
+    @Test
+    @DisplayName("Adapter validation, config, maxCases, and write failures clear stale outputs even when Launcher catches listener exceptions")
+    void adapterFailuresClearStaleOutputsUnderLauncher() throws Exception {
+        String staleContent = "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"stale\"}\n";
+
+        // 1) Invalid @VeridgerCase(kind) clears stale outputs and prevents partial/valid output emission
+        Path m1 = tmp.resolve("bad-kind-m.ndjson");
+        Path r1 = tmp.resolve("bad-kind-r.ndjson");
+        Files.writeString(m1, staleContent, StandardCharsets.UTF_8);
+        Files.writeString(r1, staleContent, StandardCharsets.UTF_8);
+        VeridgerTestExecutionListener.Config cfg1 = new VeridgerTestExecutionListener.Config(
+                m1.toString(), r1.toString(), tmp, "junit5", "t", "17.0.0", List.of());
+        EngineDescriptor badKindEngine = new EngineDescriptor(UniqueId.forEngine("bad-kind"), "BadKind");
+        SyntheticDescriptor badKindDesc = new SyntheticDescriptor(
+                badKindEngine.getUniqueId().append("method", "badKindTest()"),
+                "badKindTest()",
+                TestDescriptor.Type.TEST,
+                MethodSource.from(InvalidKindHolder.class, InvalidKindHolder.class.getDeclaredMethod("badKindTest")));
+        badKindEngine.addChild(badKindDesc);
+        TestPlan badKindPlan = TestPlan.from(false, Set.of(badKindEngine), EMPTY_PARAMS, NOOP_OUTPUT_CREATOR);
+        VeridgerTestExecutionListener badKindListener = new VeridgerTestExecutionListener(cfg1, () -> 0L);
+        assertThatThrownBy(() -> badKindListener.testPlanExecutionStarted(badKindPlan))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("invalid case_kind");
+        assertThatThrownBy(() -> badKindListener.testPlanExecutionFinished(badKindPlan))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("invalid case_kind");
+        assertThat(m1).doesNotExist();
+        assertThat(r1).doesNotExist();
+
+        // 2) Invalid defaultKind via system properties through real LauncherFactory
+        Path m2 = tmp.resolve("bad-def-m.ndjson");
+        Path r2 = tmp.resolve("bad-def-r.ndjson");
+        Files.writeString(m2, staleContent, StandardCharsets.UTF_8);
+        Files.writeString(r2, staleContent, StandardCharsets.UTF_8);
+        try {
+            System.setProperty(VeridgerTestExecutionListener.PROP_MANIFEST_OUT, m2.toString());
+            System.setProperty(VeridgerTestExecutionListener.PROP_RESULTS_OUT, r2.toString());
+            System.setProperty(VeridgerTestExecutionListener.PROP_DEFAULT_KIND, "bad-kind");
+            LauncherFactory.create().execute(
+                    LauncherDiscoveryRequestBuilder.request()
+                            .selectors(DiscoverySelectors.selectClass(FlakySuite.class))
+                            .build(),
+                    new VeridgerTestExecutionListener());
+        } finally {
+            System.clearProperty(VeridgerTestExecutionListener.PROP_MANIFEST_OUT);
+            System.clearProperty(VeridgerTestExecutionListener.PROP_RESULTS_OUT);
+            System.clearProperty(VeridgerTestExecutionListener.PROP_DEFAULT_KIND);
+        }
+        assertThat(m2).doesNotExist();
+        assertThat(r2).doesNotExist();
+
+        // 3) Output write failure (manifest points to directory) clears stale results file
+        Path dirAsManifest = Files.createDirectory(tmp.resolve("manifest-is-dir"));
+        Path r3 = tmp.resolve("write-fail-r.ndjson");
+        Files.writeString(r3, staleContent, StandardCharsets.UTF_8);
+        VeridgerTestExecutionListener.Config cfg3 = new VeridgerTestExecutionListener.Config(
+                dirAsManifest.toString(), r3.toString(), tmp, "junit5", "t", "17.0.0", List.of());
+        LauncherFactory.create().execute(
+                LauncherDiscoveryRequestBuilder.request()
+                        .selectors(DiscoverySelectors.selectClass(FlakySuite.class))
+                        .build(),
+                new VeridgerTestExecutionListener(cfg3, () -> 0L));
+        assertThat(r3).doesNotExist();
+
+        // 4) maxCases exceeded clears stale output files
+        Path m4 = tmp.resolve("cap-m.ndjson");
+        Path r4 = tmp.resolve("cap-r.ndjson");
+        Files.writeString(m4, staleContent, StandardCharsets.UTF_8);
+        Files.writeString(r4, staleContent, StandardCharsets.UTF_8);
+        VeridgerTestExecutionListener.Config cfg4 = new VeridgerTestExecutionListener.Config(
+                m4.toString(), r4.toString(), tmp, "junit5", "t", "17.0.0", List.of());
+        LauncherFactory.create().execute(
+                LauncherDiscoveryRequestBuilder.request()
+                        .selectors(DiscoverySelectors.selectClass(SampleSuite.class))
+                        .build(),
+                new VeridgerTestExecutionListener(cfg4, () -> 0L, 1));
+        assertThat(m4).doesNotExist();
+        assertThat(r4).doesNotExist();
     }
 
     static List<TestRecord> parseWithVeridger(Path file) throws IOException {
