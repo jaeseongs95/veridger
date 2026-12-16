@@ -145,7 +145,8 @@ class TestsUploadCommandTest {
                 HEADER + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"acme::one\",\"title\":\"one\",\"purpose\":\"one\"}\n");
         Outcome casesRefused = run(cli, new RecordingOutput(), "tests-upload", "plan", cases.toString());
         assertThat(casesRefused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
-        assertThat(casesRefused.refusal().orElseThrow().getCause()).isInstanceOf(IngestFormatException.class);
+        assertThat(casesRefused.refusal().orElseThrow().getCause()).isInstanceOfSatisfying(IngestFormatException.class,
+                ex -> assertThat(ex.problem()).isEqualTo(org.veridger.application.tests.ingest.IngestProblem.NOT_RESULTS));
         Outcome missingManifest = run(cli, new RecordingOutput(), "tests-upload", "--ci", "--sync", "--project=P1",
                 tmp.resolve("missing-manifest.ndjson").toString());
         assertThat(missingManifest.code()).contains(ErrorCode.TESTS_FILE_INVALID);
@@ -155,7 +156,15 @@ class TestsUploadCommandTest {
         Outcome wrongManifest = run(cli, new RecordingOutput(), "tests-upload", "--ci", "--sync", "--project=P1",
                 resultsAsManifest.toString());
         assertThat(wrongManifest.code()).contains(ErrorCode.TESTS_FILE_INVALID);
-        assertThat(wrongManifest.refusal().orElseThrow().getCause()).isInstanceOf(IngestFormatException.class);
+        assertThat(wrongManifest.refusal().orElseThrow().getCause()).isInstanceOfSatisfying(IngestFormatException.class,
+                ex -> assertThat(ex.problem()).isEqualTo(org.veridger.application.tests.ingest.IngestProblem.NOT_MANIFEST));
+
+        // Direct case_id result lines (manual test cases) are accepted by tests-upload plan
+        Path manualResults = Files.writeString(tmp.resolve("manual-results.ndjson"),
+                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"case_id\":\"ACME-TC-MANUAL-0001\",\"outcome\":\"PASS\",\"duration_ms\":5}\n");
+        RecordingOutput manualOut = new RecordingOutput();
+        assertThat(run(cli, manualOut, "tests-upload", "plan", manualResults.toString()).exitCode()).isZero();
+        assertThat(mapper.readTree(manualOut.info()).path("results").asInt()).isEqualTo(1);
         assertThatThrownBy(() -> TestStagingFile.read("bad\u0000path", mapper))
                 .isInstanceOfSatisfying(UsageException.class, e -> {
                     assertThat(e.code()).isEqualTo(ErrorCode.TESTS_STAGING_INVALID);

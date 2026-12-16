@@ -85,11 +85,15 @@ class TestsSyncCommandTest {
         Path v1Manifest = Files.writeString(tmp.resolve("v1.ndjson"),
                 "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"old\"}\n"
                         + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"acme::one\",\"name\":\"one\"}\n");
-        assertThat(run(cli, new RecordingOutput(), "tests-sync", "plan", v1Manifest.toString()).code())
-                .contains(ErrorCode.TESTS_FILE_INVALID);
+        Outcome v1Refused = run(cli, new RecordingOutput(), "tests-sync", "plan", v1Manifest.toString());
+        assertThat(v1Refused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(v1Refused.refusal().orElseThrow().getCause()).isInstanceOfSatisfying(IngestFormatException.class,
+                ex -> assertThat(ex.problem()).isEqualTo(org.veridger.application.tests.ingest.IngestProblem.UNKNOWN_FORMAT_VERSION));
         Path xml = Files.writeString(tmp.resolve("TEST-acme.xml"), "<testsuite name=\"acme\"/>");
-        assertThat(run(cli, new RecordingOutput(), "tests-sync", "plan", xml.toString()).code())
-                .contains(ErrorCode.TESTS_FILE_INVALID);
+        Outcome xmlRefused = run(cli, new RecordingOutput(), "tests-sync", "plan", xml.toString());
+        assertThat(xmlRefused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(xmlRefused.refusal().orElseThrow().getCause()).isInstanceOfSatisfying(IngestFormatException.class,
+                ex -> assertThat(ex.problem()).isEqualTo(org.veridger.application.tests.ingest.IngestProblem.WRONG_FORMAT));
         assertThat(run(cli, new RecordingOutput(), "tests-sync", "plan").exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(run(cli, new RecordingOutput(), "tests-sync", "plan", file.toString(), "--staging=x").exitCode())
                 .isEqualTo(ExitStatus.USAGE.code());

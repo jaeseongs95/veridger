@@ -51,7 +51,8 @@ final class JavaSourceTestScanner {
             Map<String, Boolean> boolValues, List<AnnotationInfo> nested) {
     }
 
-    private record TypeFrame(String binaryName, int bodyBraceDepth, boolean disabled, List<String> tags) {
+    private record TypeFrame(String binaryName, int bodyBraceDepth, boolean disabled, List<String> tags,
+            String kind, String priority) {
     }
 
     private JavaSourceTestScanner() {
@@ -162,13 +163,22 @@ final class JavaSourceTestScanner {
                             ? (packageName.isEmpty() ? simpleName : packageName + "." + simpleName)
                             : typeStack.peek().binaryName + "$" + simpleName;
                     boolean parentDisabled = !typeStack.isEmpty() && typeStack.peek().disabled;
+                    String inheritedKind = typeStack.isEmpty() ? null : typeStack.peek().kind;
+                    String inheritedPriority = typeStack.isEmpty() ? null : typeStack.peek().priority;
+                    for (AnnotationInfo ann : pendingAnnotations) {
+                        if ("VeridgerCase".equals(ann.simpleName)) {
+                            inheritedKind = firstString(ann, "kind", inheritedKind);
+                            inheritedPriority = firstString(ann, "priority", inheritedPriority);
+                        }
+                    }
                     List<String> tags = new ArrayList<>();
                     if (!typeStack.isEmpty()) {
                         tags.addAll(typeStack.peek().tags);
                     }
                     collectTags(pendingAnnotations, tags);
                     typeStack.push(new TypeFrame(
-                            binaryName, braceDepth + 1, parentDisabled || hasDisabled(pendingAnnotations), tags));
+                            binaryName, braceDepth + 1, parentDisabled || hasDisabled(pendingAnnotations), tags,
+                            inheritedKind, inheritedPriority));
                     pendingAnnotations.clear();
                     pendingDoc = null;
                     braceDepth++;
@@ -213,14 +223,14 @@ final class JavaSourceTestScanner {
 
     private static ScannedTestCase buildCase(TypeFrame enclosing, String methodName, String paramList,
             List<AnnotationInfo> annotations, String javadoc, String framework, String relativePath) {
-        String customKind = null;
+        String customKind = enclosing.kind;
         String customTestRef = null;
         String customTitle = null;
         String customPurpose = null;
         String preconditions = null;
         String steps = null;
         String expectedResult = null;
-        String priority = null;
+        String priority = enclosing.priority;
         String displayName = null;
         boolean disabled = enclosing.disabled || hasDisabled(annotations);
         List<String> tags = new ArrayList<>(enclosing.tags);

@@ -222,20 +222,26 @@ class TestsCliCommandsBoundaryTest {
                 assertThat(badSync.exitCode()).isEqualTo(ExitStatus.USAGE.code());
                 assertThat(badSync.code()).contains(ErrorCode.INVALID_OPTION_VALUE);
             }
-            for (Path badManifest : List.of(xml, manifestWithResult, emptyManifest, tmp.resolve("does-not-exist.ndjson"))) {
+            Map<Path, String> expectedProblems = Map.of(
+                    xml, "the file is not written in the format that was declared for it",
+                    manifestWithResult, "a line of a manifest is a result, not a test case",
+                    emptyManifest, "the manifest holds no test case",
+                    tmp.resolve("does-not-exist.ndjson"), "the file cannot be read");
+            for (Map.Entry<Path, String> entry : expectedProblems.entrySet()) {
                 Outcome bad = cli.withEnvironment(Map.of("VERIDGER_CI_TOKEN", "vdu_tok"))
                         .run(tmp.resolve("s-badm"), null, new RecordingOutput(),
-                                "tests-upload", "--ci", "--sync", badManifest.toString(), "--project=demo", url);
+                                "tests-upload", "--ci", "--sync", entry.getKey().toString(), "--project=demo", url);
                 assertThat(bad.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+                assertThat(bad.refusal().orElseThrow().arguments()).contains(entry.getValue());
             }
 
-            // --ci with single XML and explicit --out merges to --out before upload attempt.
+            // --ci with single XML and explicit --out merges to --out before upload attempt (401 -> ATTACHMENTS_TRANSFER_FAILED).
             Path ciOut = tmp.resolve("ci-out.ndjson");
             Outcome ciWithOut = cli.withEnvironment(Map.of("VERIDGER_CI_TOKEN", "vdu_tok"))
                     .run(tmp.resolve("s-out"), null, new RecordingOutput(),
                             "tests-upload", "--ci", xml.toString(), "--project=demo", "--out=" + ciOut, url);
             assertThat(ciOut).exists();
-            assertThat(ciWithOut.exitCode()).isNotZero();
+            assertThat(ciWithOut.code()).contains(ErrorCode.ATTACHMENTS_TRANSFER_REFUSED);
         }
 
         // tests-sync operand/option/unreadable boundaries.

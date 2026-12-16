@@ -296,7 +296,7 @@ public class TestsUploadCommand implements Command {
         try {
             Files.deleteIfExists(path);
         } catch (IOException cleanupFailure) {
-            LOG.debug("could not remove temporary file {}", path, cleanupFailure);
+            LOG.warn("could not remove temporary file {}", path, cleanupFailure);
         }
     }
 

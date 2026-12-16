@@ -101,17 +101,11 @@ final class JsSourceTestScanner {
         int braceDepth = 0;
         int i = startIdx;
         int baseSuiteCount = suiteStack.size();
-        String pendingDoc = null;
 
         while (i < endIdx) {
-            String docHere = docsBeforeToken.get(i);
-            if (docHere != null) {
-                pendingDoc = docHere;
-            }
             Tok tok = tokens.get(i);
             if (tok.isPunct("{")) {
                 braceDepth++;
-                pendingDoc = null;
                 i++;
                 continue;
             }
@@ -120,12 +114,10 @@ final class JsSourceTestScanner {
                 while (suiteStack.size() > baseSuiteCount && braceDepth < suiteStack.getLast().bodyDepth) {
                     suiteStack.removeLast();
                 }
-                pendingDoc = null;
                 i++;
                 continue;
             }
             if (tok.isPunct(";")) {
-                pendingDoc = null;
                 i++;
                 continue;
             }
@@ -184,7 +176,6 @@ final class JsSourceTestScanner {
                                         inheritedDisabled || suiteInfo.optionsDisabled,
                                         List.of(),
                                         braceDepth + 1));
-                                pendingDoc = null;
                                 i = suiteInfo.bodyOpenBrace;
                                 continue;
                             }
@@ -208,12 +199,13 @@ final class JsSourceTestScanner {
                                 suiteStack.removeLast();
                                 if (!nestedCases.isEmpty()) {
                                     outCases.addAll(nestedCases);
-                                    pendingDoc = null;
                                     i = callEnd;
                                     continue;
                                 }
                             }
 
+                            String attachedDoc = immediateDocForCall(tokens, docsBeforeToken, startIdx, i,
+                                    subtestReceiver != null);
                             StringBuilder full = new StringBuilder();
                             for (SuiteFrame s : suiteStack) {
                                 full.append(s.title).append(' ');
@@ -221,11 +213,10 @@ final class JsSourceTestScanner {
                             full.append(title);
                             String testRef = nonBlankOr(extras.testRef, full.toString());
                             String caseTitle = nonBlankOr(extras.title, title);
-                            String casePurpose = nonBlankOr(extras.purpose, nonBlankOr(pendingDoc, caseTitle));
+                            String casePurpose = nonBlankOr(extras.purpose, nonBlankOr(attachedDoc, caseTitle));
                             outCases.add(new ScannedTestCase(SourceScanLanguage.JS, extras.kind, testRef, framework,
                                     caseTitle, casePurpose, extras.preconditions, extras.steps, extras.expectedResult,
                                     extras.priority, relativePath, List.copyOf(combinedTags), effectiveDisabled));
-                            pendingDoc = null;
                             i = callEnd;
                             continue;
                         }
@@ -234,6 +225,21 @@ final class JsSourceTestScanner {
             }
             i++;
         }
+    }
+
+    private static String immediateDocForCall(List<Tok> tokens, Map<Integer, String> docsBeforeToken,
+            int startIdx, int callTokIdx, boolean isSubtest) {
+        int anchor = isSubtest ? callTokIdx - 2 : callTokIdx;
+        if (anchor >= startIdx) {
+            String direct = docsBeforeToken.get(anchor);
+            if (direct != null) {
+                return direct;
+            }
+            if (anchor - 1 >= startIdx && tokens.get(anchor - 1).isIdent("await")) {
+                return docsBeforeToken.get(anchor - 1);
+            }
+        }
+        return null;
     }
 
     private static String nonBlankOr(String preferred, String fallback) {

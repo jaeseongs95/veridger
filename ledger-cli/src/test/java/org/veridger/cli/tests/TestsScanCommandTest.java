@@ -689,11 +689,11 @@ class TestsScanCommandTest {
                         "lex::nested")
                 .doesNotContain(
                         "ignored line comment",
-                        "nope",
+                        "ignored block nope",
                         "not a test",
                         "still regex",
-                        "tests/test_lexical.py::test_in_comment",
-                        "tests/test_lexical.py::test_in_single_triple",
+                        "tests.test_lexical.test_in_comment",
+                        "tests.test_lexical.test_in_single_triple",
                         "org.example.LexicalTest.commentedOut()",
                         "org.example.LexicalTest.blockCommented()",
                         "org.example.LexicalTest.insideTextBlock()");

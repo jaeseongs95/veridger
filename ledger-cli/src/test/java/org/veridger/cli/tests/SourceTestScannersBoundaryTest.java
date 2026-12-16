@@ -249,12 +249,37 @@ class SourceTestScannersBoundaryTest {
         assertThat(extraCases2).extracting(ScannedTestCase::rawTestRef)
                 .containsExactly("ns other", "bad fn", "ident eq", "arr unclosed", "mixed tags");
         assertThat(extraCases2.getLast().tags()).containsExactly("valid");
-        // JSDoc comment extracted as purpose and cleared across semicolons
+        // JSDoc comment extracted as purpose, cleared across semicolons AND never leaked across ASI statements
         List<ScannedTestCase> jsDocCases = JsSourceTestScanner.scan(
-                "/** Stale doc */ const x = 1;\n/** Real JSDoc purpose\n * @returns void\n */\ntest('with jsdoc', () => {});\n",
+                "/** Stale doc */ const x = 1;\n/** Real JSDoc purpose\n * @returns void\n */\ntest('with jsdoc', () => {});\n"
+                        + "/** Stale ASI doc */\nconst y = 2\ntest('no asi leak', () => {});\n",
                 "jsdoc.test.js");
-        assertThat(jsDocCases).hasSize(1);
-        assertThat(jsDocCases.getFirst().purpose()).isEqualTo("Real JSDoc purpose");
+        assertThat(jsDocCases).hasSize(2);
+        assertThat(jsDocCases.get(0).purpose()).isEqualTo("Real JSDoc purpose");
+        assertThat(jsDocCases.get(1).purpose()).isEqualTo("no asi leak");
+
+        // Class-level @VeridgerCase(kind, priority) inheritance and nested/method overrides in JavaSourceTestScanner
+        List<ScannedTestCase> javaInherited = JavaSourceTestScanner.scan("""
+                package demo;
+                import org.junit.jupiter.api.Nested;
+                import org.junit.jupiter.api.Test;
+                import org.veridger.adapter.junit5.VeridgerCase;
+                @VeridgerCase(kind = "SEC", priority = "P1")
+                class AuthSuite {
+                    @Test void inheritsClassMeta() {}
+                    @Test @VeridgerCase(kind = "E2E", priority = "P2") void overridesClassMeta() {}
+                    @Nested class Inner {
+                        @Test void inheritsFromOuter() {}
+                    }
+                }
+                """, "src/test/java/demo/AuthSuite.java");
+        assertThat(javaInherited).hasSize(3);
+        assertThat(javaInherited.get(0).explicitKind()).isEqualTo("SEC");
+        assertThat(javaInherited.get(0).priority()).isEqualTo("P1");
+        assertThat(javaInherited.get(1).explicitKind()).isEqualTo("E2E");
+        assertThat(javaInherited.get(1).priority()).isEqualTo("P2");
+        assertThat(javaInherited.get(2).explicitKind()).isEqualTo("SEC");
+        assertThat(javaInherited.get(2).priority()).isEqualTo("P1");
     }
 
     @Test
@@ -348,6 +373,32 @@ class SourceTestScannersBoundaryTest {
                 + "        def test_active(self):\n"
                 + "            pass\n";
         List<ScannedTestCase> extraPyCases = PythonSourceTestScanner.scan(extraPy, "test_extra.py");
+
+        // Class-level @veridger_case(kind, priority) inheritance, indented docstring cleandoc, and raw docstrings
+        String pyInheritAndDocs = "@veridger_case(kind='INT', priority='P2')\n"
+                + "class TestApi:\n"
+                + "    def test_inherits_and_cleandoc(self):\n"
+                + "        \"\"\"First line.\n"
+                + "\n"
+                + "        Second line indented.\n"
+                + "            Third line nested.\n"
+                + "        \"\"\"\n"
+                + "        pass\n"
+                + "    @veridger_case(kind='SEC', priority='P1')\n"
+                + "    def test_raw_docstring(self):\n"
+                + "        r\"\"\"Raw regex \\d+ doc.\n"
+                + "        Second raw line.\n"
+                + "        \"\"\"\n"
+                + "        pass\n";
+        List<ScannedTestCase> pyInheritCases = PythonSourceTestScanner.scan(pyInheritAndDocs, "pkg/test_api.py");
+        assertThat(pyInheritCases).hasSize(2);
+        assertThat(pyInheritCases.get(0).explicitKind()).isEqualTo("INT");
+        assertThat(pyInheritCases.get(0).priority()).isEqualTo("P2");
+        assertThat(pyInheritCases.get(0).purpose())
+                .isEqualTo("First line.\n\nSecond line indented.\n    Third line nested.");
+        assertThat(pyInheritCases.get(1).explicitKind()).isEqualTo("SEC");
+        assertThat(pyInheritCases.get(1).priority()).isEqualTo("P1");
+        assertThat(pyInheritCases.get(1).purpose()).isEqualTo("Raw regex \\d+ doc.\nSecond raw line.");
         assertThat(extraPyCases).extracting(ScannedTestCase::rawTestRef)
                 .containsExactly("spaced.k", "test_extra.test_empty_vals", "test_extra.test_kw_skipif",
                         "test_extra.TestActiveOuter.TestActiveInner.test_active");

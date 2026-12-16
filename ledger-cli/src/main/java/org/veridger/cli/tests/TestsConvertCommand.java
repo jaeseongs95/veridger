@@ -164,7 +164,7 @@ public class TestsConvertCommand implements Command {
         }
     }
 
-    private static Summary summary(int files, List<ResultLine> results, Path target) {
+    static Summary summary(int files, List<ResultLine> results, Path target) {
         Map<TestOutcome, Integer> outcomes = new EnumMap<>(TestOutcome.class);
         int flaky = 0;
         for (ResultLine result : results) {

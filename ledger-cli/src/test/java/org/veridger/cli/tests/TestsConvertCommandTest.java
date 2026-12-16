@@ -288,5 +288,13 @@ class TestsConvertCommandTest {
         assertThat(run(cli, new RecordingOutput(), "tests-upload", "plan", xml.toString(), "--out=" + escapedUpload).failure())
                 .isInstanceOfSatisfying(UsageException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
         assertThat(outsideSub.resolve("escaped-upload.ndjson")).doesNotExist();
+
+        // Direct case_id result lines populate preview keys via caseId() when testRef() is null
+        var manualLine = new org.veridger.application.tests.ingest.TestRecord.ResultLine(
+                null, "ACME-TC-MANUAL-0001", org.veridger.domain.rule.TestOutcome.PASS, false, 1, 5L, null, 2);
+        var summary = TestsConvertCommand.summary(1, List.of(manualLine), null);
+        assertThat(summary.cases()).isEqualTo(1);
+        assertThat(summary.pass()).isEqualTo(1);
+        assertThat(summary.firstKeys()).containsExactly("ACME-TC-MANUAL-0001");
     }
 }
