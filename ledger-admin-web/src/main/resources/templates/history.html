@@ -86,8 +86,9 @@
               <span class="cell-label" th:text="#{history.target}">Target</span>
               <span class="cell-target">
                 <span class="badge" th:attr="title=${h.entity()}" th:text="${@labels.entity(h.entity())}">Issue</span>
-                <a class="code" th:if="${targetHref != null}" th:href="@{${targetHref}}" th:text="${h.id()}">1</a>
-                <span class="code muted" th:unless="${targetHref != null}" th:text="${h.id()}">1</span>
+                <a class="code" th:if="${targetHref != null}" th:href="@{${targetHref}}" th:text="${h.entityId()}">PRJ-I-0001</a>
+                <span class="code muted" th:unless="${targetHref != null}" th:text="${h.entityId()}">PRJ-I-0001</span>
+                <span class="code muted" th:text="'#' + ${h.id()}">#1</span>
                 <span class="attachment-actions" th:if="${h.attachmentId() != null}">
                   <button type="button" class="ghost attachment-action"
                           th:attr="data-attachment-url=@{/attachments/{id}/details(id=${h.attachmentId()}, preview=false)},

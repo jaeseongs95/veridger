@@ -287,7 +287,11 @@ public class TestScreens {
         if (raw != null && TestCaseId.isPreV17Format(raw)) {
             Optional<TestCaseRepository.Case> migrated = caseRepo.findByPriorId(raw);
             if (migrated.isPresent()) {
-                return new CaseDetailResult(null, migrated.orElseThrow().id());
+                TestCaseRepository.Case found = migrated.orElseThrow();
+                if (!Objects.equals(found.id(), raw) && !TestCaseId.isPreV17Format(found.id())) {
+                    return new CaseDetailResult(null, found.id());
+                }
+                return new CaseDetailResult(caseDetailModel(found.id(), limit, cursor, null), null);
             }
             throw new LookupException(LookupCode.NOT_FOUND, List.of("test_case", raw));
         }

@@ -2,6 +2,7 @@
 
 package org.veridger.admin.setup;
 
+import jakarta.servlet.http.HttpServletRequest;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -28,7 +29,8 @@ public class DriverController {
     }
 
     @GetMapping("/driver")
-    String page(@RequestParam(name = "registered", required = false) String registered, Model model) {
+    String page(HttpServletRequest request, Model model) {
+        String registered = LoginController.hasQueryFlag(request, "registered") ? "1" : null;
         model.addAllAttributes(DriverPage.model(registrations.state(), registered));
         return "driver";
     }

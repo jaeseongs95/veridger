@@ -228,7 +228,8 @@ class DriverPageTest {
 
         String page = owner.perform(owner.get("/driver?registered")).andReturn().getResponse().getContentAsString();
         String digest = sha256(jar);
-        assertThat(page).contains(jar.toString(), TestDriverJar.DRIVER_CLASS, digest, "takes effect after the next start");
+        assertThat(page).contains("alert-success", "The driver is registered", jar.toString(),
+                TestDriverJar.DRIVER_CLASS, digest, "takes effect after the next start");
         DriverRegistration bound = bind(REGISTRATION);
         assertThat(bound.jar()).isEqualTo(jar);
         assertThat(bound.className()).isEqualTo(TestDriverJar.DRIVER_CLASS);

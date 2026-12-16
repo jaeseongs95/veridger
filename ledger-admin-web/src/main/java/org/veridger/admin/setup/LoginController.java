@@ -2,6 +2,7 @@
 
 package org.veridger.admin.setup;
 
+import jakarta.servlet.http.HttpServletRequest;
 import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.domain.error.AdminCode;
@@ -29,8 +30,26 @@ public class LoginController {
 
     @GetMapping("/login")
     String page(@RequestParam(name = "error", required = false) AdminCode error,
-            @RequestParam(name = "logout", required = false) String logout, Model model) {
+            HttpServletRequest request, Model model) {
+        String logout = hasQueryFlag(request, "logout") ? "1" : null;
         model.addAllAttributes(page.model(error, logout));
         return "login";
+    }
+
+    static boolean hasQueryFlag(HttpServletRequest request, String name) {
+        if (request.getParameterMap().containsKey(name)) {
+            return true;
+        }
+        String qs = request.getQueryString();
+        if (qs == null || qs.isEmpty()) {
+            return false;
+        }
+        for (String part : qs.split("&")) {
+            int eq = part.indexOf('=');
+            if (name.equals(eq >= 0 ? part.substring(0, eq) : part)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

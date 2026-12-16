@@ -121,7 +121,8 @@ public class AdminSecurityConfiguration {
             ObjectProvider<PasskeyLoginGuard> guards, ObjectProvider<PasskeyEndpointGate> gates,
             ObjectProvider<EnrollmentTokenService> codes, AdminSessionContextRepository sessionContextRepository,
             AdminSessionFilter sessionFilter, AdminSessionLogoutHandler sessionLogoutHandler,
-            OAuthUiProperties oauth, OidcReauthSupport oidcReauth) throws Exception {
+            OAuthUiProperties oauth, OidcReauthSupport oidcReauth,
+            CookieOAuth2AuthorizationRequestRepository oauth2AuthRequests) throws Exception {
         AuthenticationManager bearer = new ProviderManager(tokens);
         boolean console = mode == AdminMode.CONSOLE;
         // off (the default), the OAuth surface does not exist and nothing of it is open; setup mode has no OAuth surface at all
@@ -209,6 +210,7 @@ public class AdminSecurityConfiguration {
             // plus max_age=0 & prompt=login when triggered via /reauth/oidc step-up re-authentication.
             http.oauth2Login(login -> login.loginPage("/login").successHandler(oidcReauth.successHandler())
                     .authorizationEndpoint(endpoint -> endpoint
+                            .authorizationRequestRepository(oauth2AuthRequests)
                             .authorizationRequestResolver(oidcReauth.authorizationRequestResolver(registrations)))
                     .userInfoEndpoint(user -> user.oidcUserService(owners)).failureHandler(failures));
         }

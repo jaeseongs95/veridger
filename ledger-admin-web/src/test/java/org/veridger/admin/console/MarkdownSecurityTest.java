@@ -90,10 +90,15 @@ class MarkdownSecurityTest {
                 """;
         String html = markdown.render(md);
         assertThat(html).contains("<del>old</del>", "<strong>bold</strong>", "<em>italic</em>", "<code>code</code>");
-        assertThat(html).contains("type=\"checkbox\"", "disabled=\"\"");
+        assertThat(html).contains("type=\"checkbox\"", "disabled=\"\"", "aria-label=\"Done item\"",
+                "aria-label=\"Todo item\"");
         assertThat(html).contains("<blockquote>");
         assertThat(html).contains("<pre><code", "1 &lt; 2");
         assertThat(html).doesNotContain("style=");
+        // Task list items with only an empty image/code still receive accessible fallback labels
+        String emptyTasks = markdown.render("- [x] ![](https://example.test/a.png)\n- [ ] ![](https://example.test/b.png)");
+        assertThat(emptyTasks).contains("aria-label=\"Completed task\"", "aria-label=\"Open task\"");
+        assertThat(emptyTasks).doesNotContain("style=");
     }
 
     @ParameterizedTest

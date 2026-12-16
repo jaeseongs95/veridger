@@ -290,10 +290,10 @@
     const form = event.target;
     if (event.defaultPrevented || !form.closest("#main")) { return; }
     const button = event.submitter;
-    const method = (button?.getAttribute("formmethod") || form.method).toLowerCase();
-    const action = new URL(button?.getAttribute("formaction") || form.action, window.location.href);
-    const target = button?.getAttribute("formtarget") || form.target;
-    const encoding = button?.getAttribute("formenctype") || form.enctype;
+    const method = (button?.getAttribute("formmethod") || form.getAttribute("method") || "get").toLowerCase();
+    const action = new URL(button?.getAttribute("formaction") || form.getAttribute("action") || window.location.href, window.location.href);
+    const target = button?.getAttribute("formtarget") || form.getAttribute("target") || "";
+    const encoding = (button?.getAttribute("formenctype") || form.getAttribute("enctype") || "application/x-www-form-urlencoded").toLowerCase();
     if ((target && target !== "_self") || action.origin !== base.origin
         || !["get", "post"].includes(method) || encoding !== "application/x-www-form-urlencoded"
         || form.querySelector('input[type="file"]') || (method === "get" && !isPage(action))) { return; }

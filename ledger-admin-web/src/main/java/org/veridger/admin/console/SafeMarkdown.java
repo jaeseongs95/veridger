@@ -14,11 +14,14 @@ import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension;
 import org.commonmark.ext.gfm.tables.TableBlock;
 import org.commonmark.ext.gfm.tables.TableCell;
 import org.commonmark.ext.gfm.tables.TablesExtension;
+import org.commonmark.ext.task.list.items.TaskListItemMarker;
 import org.commonmark.ext.task.list.items.TaskListItemsExtension;
+import org.commonmark.node.Code;
 import org.commonmark.node.Heading;
 import org.commonmark.node.Image;
 import org.commonmark.node.Link;
 import org.commonmark.node.Node;
+import org.commonmark.node.Text;
 import org.commonmark.parser.Parser;
 import org.commonmark.renderer.NodeRenderer;
 import org.commonmark.renderer.html.AttributeProvider;
@@ -333,7 +336,7 @@ public class SafeMarkdown {
     private static final class SafeNodeRenderer implements NodeRenderer {
 
         private static final Set<Class<? extends Node>> TYPES = Set.of(
-                Heading.class, Link.class, Image.class, TableBlock.class);
+                Heading.class, Link.class, Image.class, TableBlock.class, TaskListItemMarker.class);
 
         private final HtmlNodeRendererContext context;
         private final HtmlWriter html;
@@ -358,6 +361,44 @@ public class SafeMarkdown {
                 renderImage(image);
             } else if (node instanceof TableBlock table) {
                 renderTable(table);
+            } else if (node instanceof TaskListItemMarker marker) {
+                renderTaskMarker(marker);
+            }
+        }
+
+        private void renderTaskMarker(TaskListItemMarker marker) {
+            String label = extractSiblingText(marker);
+            if (label.isEmpty()) {
+                label = marker.isChecked() ? "Completed task" : "Open task";
+            }
+            Map<String, String> attrs = new LinkedHashMap<>();
+            attrs.put("type", "checkbox");
+            attrs.put("disabled", "");
+            if (marker.isChecked()) {
+                attrs.put("checked", "");
+            }
+            attrs.put("aria-label", label);
+            html.tag("input", context.extendAttributes(marker, "input", attrs), true);
+            html.raw(" ");
+        }
+
+        private static String extractSiblingText(TaskListItemMarker marker) {
+            StringBuilder out = new StringBuilder();
+            for (Node sib = marker.getNext(); sib != null; sib = sib.getNext()) {
+                collectPlainText(sib, out);
+            }
+            return out.toString().replaceAll("\\s+", " ").strip();
+        }
+
+        private static void collectPlainText(Node node, StringBuilder out) {
+            if (node instanceof Text t) {
+                out.append(t.getLiteral());
+            } else if (node instanceof Code c) {
+                out.append(c.getLiteral());
+            } else {
+                for (Node child = node.getFirstChild(); child != null; child = child.getNext()) {
+                    collectPlainText(child, out);
+                }
             }
         }
 

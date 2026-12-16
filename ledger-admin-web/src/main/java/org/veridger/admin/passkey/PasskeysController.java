@@ -41,10 +41,27 @@ public class PasskeysController {
     }
 
     @GetMapping("/passkeys")
-    String page(@RequestParam(name = "success", required = false) String success, Authentication authentication,
-            Model model) {
+    String page(HttpServletRequest request, Authentication authentication, Model model) {
+        String success = hasQueryFlag(request, "success") ? "1" : null;
         model.addAllAttributes(view.model(passkeys.live(), authentication, success));
         return "passkeys";
+    }
+
+    private static boolean hasQueryFlag(HttpServletRequest request, String name) {
+        if (request.getParameterMap().containsKey(name)) {
+            return true;
+        }
+        String qs = request.getQueryString();
+        if (qs == null || qs.isEmpty()) {
+            return false;
+        }
+        for (String part : qs.split("&")) {
+            int eq = part.indexOf('=');
+            if (name.equals(eq >= 0 ? part.substring(0, eq) : part)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @PostMapping("/passkeys/revoke")

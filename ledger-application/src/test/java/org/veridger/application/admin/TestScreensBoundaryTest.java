@@ -193,6 +193,20 @@ class TestScreensBoundaryTest {
         assertThat(redirected.page()).isNull();
         assertThat(redirected.redirectToId()).isEqualTo("ACME-TC-UNIT-0002");
 
+        // Un-renumbered pre-v17 row (id == prior_id) must render directly without a self-redirect loop
+        TestCaseRepository.Case unmigrated = tc("ACME-TC-000003", "P1", "UNIT", 3, "Pending backfill", "pkg.A.t3()",
+                "", "ACME-TC-000003", TestCaseState.ACTIVE);
+        when(h.cases.findByPriorId("ACME-TC-000003")).thenReturn(Optional.of(unmigrated));
+        when(h.cases.findCase("ACME-TC-000003")).thenReturn(Optional.of(unmigrated));
+        when(h.cases.caseMilestones("P1", "ACME-TC-000003")).thenReturn(List.of());
+        when(h.cases.aliasesByCase("P1", "ACME-TC-000003")).thenReturn(List.of());
+        when(h.scopes.ownersOfCase("P1", "ACME-TC-000003", 50)).thenReturn(List.of());
+        when(h.waivers.ofCase("P1", "ACME-TC-000003", 50)).thenReturn(List.of());
+        when(h.runs.caseResultsPage("P1", "ACME-TC-000003", Long.MAX_VALUE, 11)).thenReturn(List.of());
+        CaseDetailResult direct = h.screens.caseDetail("ACME-TC-000003", 10, null);
+        assertThat(direct.redirectToId()).isNull();
+        assertThat(direct.page()).isNotNull();
+
         when(h.cases.findByPriorId("ACME-TC-000099")).thenReturn(Optional.empty());
         assertThatThrownBy(() -> h.screens.caseDetail("ACME-TC-000099", 10, null))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
