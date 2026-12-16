@@ -48,7 +48,7 @@ The console adapts from a compact phone layout (390 px) with a bottom navigation
 2. Run the installer for your host. See the [Linux instructions](docs/installation.md#linux-server) or [Windows instructions](docs/installation.md#windows-a-personal-pc-or-a-server).
 3. Create a project in the admin console, connect your agent to the `/mcp` endpoint, install its hook, register the host key of the PC with `host-key-register`, and grant the session the permissions it needs. [Client setup](docs/client-hooks.md)
 4. Coming from 1.x? Follow the [migration guide](docs/migration.md). `import-1x` leaves the old 1.x schema in place; once you have accepted 2.0, `retire-1x` removes it. That cannot be undone, so make a `pg_dump` backup of the 1.x database and test its restore first. `import-1x` runs once: to import again, start from a schema that only `migrate` and `setup` have prepared (the migration guide, "Importing again").
-5. Upgrading from 15.x? 16.x upgrades directly from 15.0.2–15.0.4 (schema version `V41`); installations on 15.0.1 or earlier must install 15.0.4 and run its `migrate` once first. Clients (the hook and `ledger-cli`) must be of the same major version as the server. See [Compatibility and support](docs/compatibility.md).
+5. Upgrading from 16.x? 17.x upgrades directly from 16.1.0 (schema version `V55`); installations on 16.0.x or earlier must install 16.1.0 and run its `migrate` once first. `V56` performs an irreversible test-case primary-key renumbering, so back up the database before migrating. Clients (the hook and `ledger-cli`) must be of the same major version as the server. See [Compatibility and support](docs/compatibility.md).
 
 ## Documentation
 

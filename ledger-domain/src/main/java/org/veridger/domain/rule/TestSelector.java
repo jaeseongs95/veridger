@@ -10,9 +10,9 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
- * A selector of a test scope and its match: the key exactly, the start of the key, a glob of {@code *} (any run of characters)
- * and {@code ?} (one character), an engine tag, or the start of the source path. Matching is linear in the length of the key and
- * the pattern (no regular expression, so no pattern can make it slow), and case-sensitive.
+ * A selector of a test scope and its match: exact {@code test_ref} or case ID ({@code KEY}), {@code test_ref} prefix
+ * ({@code PREFIX}), glob of {@code *} and {@code ?} ({@code GLOB}), tag ({@code TAG}), source path prefix ({@code PATH}),
+ * or {@code TEST_CASE_KIND} code ({@code KIND}). Matching is linear in input length (no regex) and case-sensitive.
  */
 public record TestSelector(TestSelectorMode mode, TestPatternKind kind, String pattern) {
 

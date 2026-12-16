@@ -152,7 +152,7 @@ opens one.
 
 ### Tool description versions
 
-The description of every tool in `tools/list` starts with the version of the server in brackets, for example `[Veridger 16.0.0]`, and the
+The description of every tool in `tools/list` starts with the version of the server in brackets, for example `[Veridger 17.0.0]`, and the
 server instructions name the same version. A tool description whose version differs from the version in the instructions is a stale
 definition (a client that loaded the tools before the server was updated): connect again or open a new session.
 
@@ -219,16 +219,16 @@ checked. A reviewer's `VERIFIED`, the undoing of a return, and records completed
 In `ledger_batch`, an `op=record_verification` before a transition of the same target counts for that completion.
 
 When a project has test cases and its test gate on (`tests_enabled` and `test_gate` in `ledger_projects`), the same
-completions of an issue or task that has a test scope (`op=test_scope`) also need every case of the scope met for the head
-revision of the plan of its milestone: passed, or waived by a reviewer, by results published after the last rework return.
+completions of an issue or task that has a test scope (`op=test_scope`) also need every active enabled case linked to
+the scope's milestone to be met: passed, or waived by a reviewer, by results published after the case's `linked_seq` and
+after the last rework return.
 Otherwise the completion is refused with `TESTS_INCOMPLETE`. Give `tests_waived_reason` to complete anyway: the reason is
-kept with the counts it was decided on and the plan revision, and `ledger_attention` lists the issue or task as
+kept with the counts it was decided on, and `ledger_attention` lists the issue or task as
 `RESOLVED_TESTS_WAIVED` or `DONE_TESTS_WAIVED` until a reviewer verifies it or it moves again. A failure of a case of the scope
 that is published after the completion lists it as `RESOLVED_THEN_FAILED` or
 `DONE_THEN_FAILED` until a later result meets the case or a reviewer waives it. The two gates are separate, so a completion may need both
-reasons. A waiver reason does not meet the cases: a milestone whose published plan has a case that is neither met nor waived
-by a reviewer stays `BLOCKED` and is not closed. A waiver holds for the plan revision it was asked on only: when a new
-revision of the plan is published the waiver ends (`EXPIRED`), and the case has to pass or be waived again.
+reasons. A waiver reason does not meet the cases: a milestone with an active enabled linked case that is neither met nor waived
+by a reviewer stays `BLOCKED` and is not closed. A waiver applies to a specific (milestone, case) link and ends (`EXPIRED`) if the case is retired, disabled, unlinked, or has its `test_ref` changed. On `ledger_test_sync` re-sync, omitting optional fields (`preconditions`, `steps`, `expected_result`, `priority`, `framework`, `path`, `tags`) retains existing stored values; to clear an optional field explicitly, call `ledger_test_case_save` with `""` (or `[]` for `tags`).
 
 ## Project permissions
 
@@ -311,7 +311,7 @@ A project's effective work rules merge its linked global (`all-projects`) sets, 
   - `NONE`: rules are delivered and noticed, with no write block.
   - `ACK`: author writes (other than `ledger_rules_ack`) fail with `RULES_NOT_ACKNOWLEDGED` until the session calls `ledger_rules_ack` with the current `rules_rev` and `rules_sha256` (a stale revision or hash returns `RULES_REV_MISMATCH`).
   - `CHECK`: requires `verification_required` to stay on (`CHECK` cannot be enabled while `verification_required` is off, and `verification_required` cannot be turned off while `CHECK` is active). In addition to `ACK`, resolving an issue or completing a task requires every applicable `MUST` / `BEFORE_COMPLETE` rule at its current version to be checked via `rule_id` and `rule_ver_no` on check items of the standing passing `ledger_record_verification`, or waived with `rules_waived_reason` (otherwise `RULES_UNCHECKED`).
-- **Violation links and client hook version.** Use `ledger_link` with link kind `issue_rule` to link an issue to a published rule (`rule_id` and optional `rule_ver_no`). Work-rule tools, projects using `ACK` or `CHECK`, and project-scoped read tools require client hook `16.0.0` or later (`CLIENT_VERSION_UNSUPPORTED` on older hooks).
+- **Violation links and client hook version.** Use `ledger_link` with link kind `issue_rule` to link an issue to a published rule (`rule_id` and optional `rule_ver_no`). Work-rule tools, projects using `ACK` or `CHECK`, and project-scoped read tools require client hook `17.0.0` or later (`CLIENT_VERSION_UNSUPPORTED` on older hooks).
 - **Delegated publishing (`rule_publish`).** A session granted `rule_publish` uses the `ledger_reviewer` channel to inspect drafts (`ledger_rule_drafts`, a signed read with no `operationKey` that marks rule text and proposals with `untrusted_content=true`), decide proposals (`ledger_rule_decide`), and publish staged drafts (`ledger_rules_publish` with optimistic `draft_rev`, refusing unchanged snapshots with `NO_CHANGE` and over-budget snapshots with `RULES_LIMIT`).
   - **Scope and standalone grant.** `rule_publish` applies strictly to the project's own rule set and cannot manage or publish shared sets or all-project sets. Grant `rule_publish` standalone to dedicated review sessions rather than routine author sessions.
   - **Self-approval checks and limits.** Self-approval enforcement (`SAME_SESSION`) is session-level: a session cannot decide its own proposal or publish a batch containing drafts that originated from itself, and cannot decide a proposal whose `overrides_rule_id` targets an owner-authored rule. Two separate sessions operated by the same person are not blocked from approving each other; drafts authored or edited by the owner (which clears prior proposal provenance) can be published by a delegated `rule_publish` session; and revoking `rule_publish` stops future delegated actions while keeping already-published immutable revisions in history.
@@ -320,7 +320,7 @@ A project's effective work rules merge its linked global (`all-projects`) sets, 
 
 - Use the connected server's `tools/list` schemas for the exact parameter names, JSON types, and required fields. The tool tables above describe each operation and its scope.
 - When `ok` is `true`, read the tool's result in `data`. When `ok` is `false`, read `error.code` for the stable error token, `error.details` for context, and `error.issues` for field errors. A field error gives its `path`, `reason`, and `allowed` values where applicable.
-- All 48 attested tools — the write tools, `ledger_whoami`, `ledger_rule_drafts`, the five attachment tools (`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`), and all 21 read tools (every tool except ticket-authorized `artifact_download_chunk`) — carry the reserved argument `_hostAttestation` for static-token callers: a token `ala5.<clientVersion>.<author>.<tool>.<operationKey>.<argumentsDigest>.<issuedAt>.<keyId>.<signature>` that the client hook signs with the host key of its PC (never write it yourself; see [agent integration](client-hooks.md#client-hooks)). The server verifies, in this order, the form, the major version of the hook (it must be the major version of the server, see [compatibility](compatibility.md#client-and-server)), the signature under a host key that the owner registered, the binding to the tool, the `operationKey` and the arguments, and the time window (`ledger.attestation.window`, default 5 minutes), and only then the live grants. An OAuth client sends no `_hostAttestation`: the server identifies it from its access token and checks the same live project grants.
+- All 49 attested tools — the 23 write and session tools (including `ledger_whoami`, `ledger_rule_drafts`, and `ledger_test_case_save`), the five attachment tools (`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`), and all 21 read tools (every tool except ticket-authorized `artifact_download_chunk`) — carry the reserved argument `_hostAttestation` for static-token callers: a token `ala5.<clientVersion>.<author>.<tool>.<operationKey>.<argumentsDigest>.<issuedAt>.<keyId>.<signature>` that the client hook signs with the host key of its PC (never write it yourself; see [agent integration](client-hooks.md#client-hooks)). The server verifies, in this order, the form, the major version of the hook (it must be the major version of the server, see [compatibility](compatibility.md#client-and-server)), the signature under a host key that the owner registered, the binding to the tool, the `operationKey` and the arguments, and the time window (`ledger.attestation.window`, default 5 minutes), and only then the live grants. An OAuth client sends no `_hostAttestation`: the server identifies it from its access token and checks the same live project grants.
 - Every read tool requires caller identity and a live `read` grant on the target project (broad queries return only projects where the caller holds `read`; ungranted project arguments return `SESSION_NOT_GRANTED` identically for existing and nonexistent projects). Only `ledger_whoami` is callable with empty grants. Author writes require a live grant for the operation on each affected project. Reviewer writes additionally enforce the reviewer rules. See [Ledger concepts](concepts.md#concepts).
 
 | Error code | Handle it by |
@@ -339,7 +339,7 @@ A project's effective work rules merge its linked global (`all-projects`) sets, 
 | `VERIFY_NEEDS_REVIEWER_LOGIN` | Set, withdraw or correct a verification with `ledger_review` or `ledger_review_correct` from a session with a live `verify` grant on the project; `ledger_transition`, `ledger_correct` and `ledger_batch` cannot. |
 | `SAME_SESSION` | Assign a reviewer who meets the independence requirements for the record. |
 | `VERIFICATION_REQUIRED` | The project requires verification records and the issue or task has no latest record that passed. `error.details` names the gap: `NONE` (no record), `LATEST_FAILED` (the latest record failed) or `STALE_AFTER_RETURN` (the latest passing record is older than the last rework return). Check the work and record it with `ledger_record_verification` (`result` `PASS`), then complete again. To complete without a check, give `verification_waived_reason`. To record a deliverable without completing, pass `mark_done=false`. |
-| `TESTS_INCOMPLETE` | The project's test gate is on and the test scope of the issue or task has a case that is not met for the head of the plan, or no case at all. `error.details` gives `members`, `not_run`, `fail`, `error`, `skip`, `unstable` and `plan_revision`. Publish results, have a reviewer waive the case, or give `tests_waived_reason`. |
+| `TESTS_INCOMPLETE` | The project's test gate is on and the test scope of the issue or task has an active enabled linked case that is not met, or no matching case at all. `error.details` gives `target`, `milestone_id`, `members`, `not_run`, `fail`, `error`, `skip`, and `unstable`. Publish results, have a reviewer waive the case, or give `tests_waived_reason`. |
 | `MILESTONE_NOT_ACTIVE` | Target an `ACTIVE` milestone, or ask the owner to restore a `CLOSED` or `ARCHIVED` milestone in the admin web before creating or linking records. |
 | `RULES_NOT_ACKNOWLEDGED` | Read the project's published rules with `ledger_rules` and call `ledger_rules_ack` with the current `rules_rev` and `rules_sha256` before writing. |
 | `RULES_REV_MISMATCH` | A newer work-rule revision was published; fetch the latest revision with `ledger_rules` and acknowledge the new `rules_rev` and `rules_sha256`. |

@@ -34,7 +34,7 @@ class WriteSchemaTest {
     }
 
     @Test
-    @DisplayName("E-01 / E-02 / MCW-001: tools/list holds the 15 write tools and no tool that executes SQL or searches objects")
+    @DisplayName("E-01 / E-02 / MCW-001: tools/list holds all 23 write tools and no tool that executes SQL or searches objects")
     void listHoldsTheWriteToolsAndNoSqlTool(McpSession session) {
         List<String> names = session.tools().stream().map(Tool::name).toList();
 
@@ -62,7 +62,7 @@ class WriteSchemaTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("keyedWriteTools")
-    @DisplayName("MCW-002: the sixteen keyed write tools declare operationKey as a required string, 1..128 characters (ledger_batch: "
+    @DisplayName("MCW-002: the twenty-one keyed write tools declare operationKey as a required string, 1..128 characters (ledger_batch: "
             + "one key for the whole batch, the operations carry none; the others: the server never makes a key up)")
     void everyKeyedWriteToolRequiresAnOperationKey(String tool, McpSession session) {
         SchemaView schema = input(session, tool);
@@ -193,7 +193,7 @@ class WriteSchemaTest {
             assertThat(CodeListing.line(row)).as(row.code())
                     .endsWith(directed ? "[directed: a->b]" : "[undirected]");
         }
-        // the six fixed kinds are no relation kind and carry no direction
+        // the eight fixed kinds are no relation kind and carry no direction
         assertThat(kinds).doesNotContain("issue_task [").doesNotContain("criterion_task [");
     }
 

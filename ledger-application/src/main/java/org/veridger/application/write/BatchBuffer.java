@@ -244,8 +244,9 @@ final class BatchBuffer {
     }
 
     /**
-     * Flushes deferred {@code ISSUE_CASE} rows (Tier 8), then deferred {@code HISTORY} rows (Tier 9), resolves final
-     * results with real surrogate IDs, and persists all pending per-operation receipts.
+     * Flushes deferred {@code ISSUE_CASE} rows, then deferred {@code HISTORY} rows (after entity, grant, and Tier 9
+     * {@code test_ms_summary} locks have been acquired), resolves final results with real surrogate IDs, and persists
+     * all pending per-operation receipts.
      */
     List<WriteResult> flush(IdAllocator ids, IssueCaseRepository cases, HistoryWriter history,
             ReceiptService receipts) {

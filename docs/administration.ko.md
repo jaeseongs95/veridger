@@ -65,7 +65,7 @@
 | `tests-scan` | `tests-scan <path>... [--root=<dir>] [--out=<file>] [--lang=java,js,python] [--framework=<name>] [--default-kind=<CODE>] [--exclude=<glob>...] [--ci --project=<id> [--milestone=<name>|--milestone-id=<id>] [--oidc] [--oidc-token-file=<file>] [--url=<server>]]` | Java(JUnit 5/4, TestNG, `@VeridgerCase`), JS/TS(Jest, Vitest, 기본 JS 테스트 러너, `veridgerCase`), Python(pytest, `unittest`, `@veridger_case`) 소스코드를 컴파일·실행 없이 정적 분석해 테스트케이스를 추출하고 Veridger 테스트 매니페스트 v2 NDJSON 파일(`--out`)을 생성하거나, `--out` 생략 시 개수와 앞쪽 참조를 미리 보거나, `--ci`로 CI 자격 증명을 통해 직접 동기화([테스트 클라이언트 어댑터](test-adapters.ko.md) 참고) |
 | `tests-upload` | `tests-upload <plan-or-send> <file-or-glob>... [--out=<file>] [--staging=<file>] [--url=<server>] | --ci <file-or-glob>... --project=<id> [--milestone=<name>|--milestone-id=<id>] [--run-key=<key>] [--environment=<env>] [--oidc] [--oidc-token-file=<file>] [--sync] [--out=<file>] [--url=<server>]` | `plan`은 결과 파일을 서버와 같은 방식으로 읽고 `ledger_test_results`의 `upload` 인자에 넣을 `size`, `sha256`, `format`을 출력(JUnit XML 파일 여러 개는 `--out`에 결과 파일 하나로 합침). `send`는 그 호출의 답을 `--staging` 파일로 저장해 그 안의 서명된 티켓으로, 서버가 받은 청크부터 `POST /tests/ingest-chunk`에 HTTP로 전송(티켓은 인자로 받지 않음. [큰 실행 보내기](#큰-실행-보내기) 참고). `--ci`는 환경 변수 `VERIDGER_CI_TOKEN` 또는 `--oidc`(환경 변수 `VERIDGER_OIDC_TOKEN`이나 `--oidc-token-file`을 `POST /api/ci/oidc/exchange`로 교환)를 사용해 `/api/ci/tests/*`로 결과를 게시(또는 `--sync`로 매니페스트 동기화)하며, 토큰은 명령줄 인자로 받지 않고 루프백 외 평문 `http` 전송을 거부 |
 | `tests-status` | `tests-status --staging=<file> [--url=<server>]` | 올린 결과 파일이나 매니페스트 파일의 전송 상태를 출력: 상태, 서버가 받은 바이트, 다음에 기다리는 청크 |
-| `tests-sync` | `tests-sync <plan-or-send> <file> [--staging=<file>] [--url=<server>]` | `plan`은 테스트 매니페스트를 서버와 같은 방식으로 읽고 `ledger_test_sync`의 `upload` 인자에 넣을 `size`, `sha256`과 케이스 수 `cases`를 출력. `send`는 그 호출의 답을 `--staging` 파일로 저장해 그 안의 티켓으로 `POST /tests/ingest-chunk`에 전송하고 동기화에 쓸 `ingestId`를 출력([큰 계획 동기화하기](#큰-계획-동기화하기) 참고) |
+| `tests-sync` | `tests-sync <plan-or-send> <file> [--staging=<file>] [--url=<server>]` | `plan`은 테스트 매니페스트를 서버와 같은 방식으로 읽고 `ledger_test_sync`의 `upload` 인자에 넣을 `size`, `sha256`과 케이스 수 `cases`를 출력. `send`는 그 호출의 답을 `--staging` 파일로 저장해 그 안의 티켓으로 `POST /tests/ingest-chunk`에 전송하고 동기화에 쓸 `ingestId`를 출력([큰 카탈로그 동기화하기](#큰-카탈로그-동기화하기) 참고) |
 | `rules-publish` | `rules-publish --set=<code> --reason=<reason> [--dry-run] [--confirm=<code>]` | 로컬 소유자 권한으로 세트의 작업 규칙 초안을 게시합니다. `--dry-run`은 커밋 없이 변경 diff와 프로젝트별 한도를 미리 보며, `all-projects` 전역 세트는 세트 코드와 일치하는 `--confirm=<code>`가 필요합니다 |
 | `rules-export` | `rules-export --project=<id> --out=<path> [--check] [--lang=<ko|en>] [--force]` | 프로젝트의 현재 게시된 작업 규칙을 `ledger_rules`(`markdown`)와 바이트 단위로 동일한 결정적 UTF-8 마크다운 파일로 내보냅니다. `--check`는 전체 바이트를 대조해 같으면 종료 코드 `0`, 다르거나 파일이 없으면 첫 차이 줄과 함께 종료 코드 `3`(`OPERATOR_STEP`)을 반환합니다. 심볼릭 링크를 거부하며 내보내기 헤더가 없는 기존 파일은 `--force`가 있을 때만 덮어씁니다 |
 | `rules-import` | `rules-import --set=<code> --from=<path> [--dry-run]` | 일반 UTF-8 마크다운 파일(최대 256 KiB, 심볼릭 링크·재분석 지점 거부)을 게시하지 않고 `ADD` 초안으로만 불러옵니다. `--dry-run`은 쓰기 없이 구문 검증과 파싱된 규칙 건수만 확인합니다 |
@@ -81,41 +81,41 @@
 
 ## 테스트 결과 파일
 
-`tests-convert`는 JUnit XML을 읽어 Veridger 테스트 매니페스트 v1로 씁니다. 줄마다 JSON 객체 하나인 NDJSON이며 각 줄에 `format_version` 1과 `kind`가 있습니다. 첫 줄은 헤더이고, 그 뒤로 케이스 줄(테스트 소스에 있는 케이스 목록인 매니페스트)이나 결과 줄이 옵니다. JUnit 5, Maven, Gradle, Jest, Vitest, pytest에서 직접 파일을 쓰는 어댑터는 [테스트 클라이언트 어댑터](test-adapters.ko.md)를 참고합니다.
+`tests-convert`는 JUnit XML을 읽어 Veridger 테스트 매니페스트 v2로 씁니다. 줄마다 JSON 객체 하나인 NDJSON이며 각 줄에 `format_version` 2와 `kind`가 있습니다. 첫 줄은 헤더이고, 그 뒤로 케이스 줄(`case_kind`, `test_ref`, `title`, `purpose`를 담은 매니페스트)이나 결과 줄(`test_ref` 또는 `case_id`)이 옵니다. JUnit 5, Maven, Gradle, Jest, Vitest, pytest에서 직접 파일을 쓰는 어댑터는 [테스트 클라이언트 어댑터](test-adapters.ko.md)를 참고합니다.
 
 ```
-{"format_version":1,"kind":"header","tool":"ledger-cli tests-convert","tool_version":"15.1.0"}
-{"format_version":1,"kind":"case","key":"org.example.CartTest.totals()","framework":"junit5","name":"totals()","path":"src/test/java/org/example/CartTest.java","tags":["slow"]}
-{"format_version":1,"kind":"result","key":"org.example.CartTest.totals()","outcome":"PASS","flaky":true,"attempts":2,"duration_ms":12}
+{"format_version":2,"kind":"header","tool":"ledger-cli tests-convert","tool_version":"17.0.0"}
+{"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"org.example.CartTest.totals()","title":"totals()","purpose":"Verify totals()","framework":"junit5","path":"src/test/java/org/example/CartTest.java","tags":["slow"]}
+{"format_version":2,"kind":"result","test_ref":"org.example.CartTest.totals()","outcome":"PASS","flaky":true,"attempts":2,"duration_ms":12}
 ```
 
-- JUnit XML 케이스의 키는 `classname.name`입니다. 클래스 이름이 비었거나 이름이 클래스 이름으로 시작하면(jest-junit은 둘 다에 스위트 제목을 씀) `name`만 씁니다. 매니페스트를 동기화하기 전에 `--out` 없이 `tests-convert`를 실행하면 키가 어떻게 나오는지 볼 수 있습니다.
+- JUnit XML 케이스의 `test_ref`는 `classname.name`입니다. 클래스 이름이 비었거나 이름이 클래스 이름으로 시작하면(jest-junit은 둘 다에 스위트 제목을 씀) `name`만 씁니다. 매니페스트를 동기화하기 전에 `--out` 없이 `tests-convert`를 실행하면 `test_ref`가 어떻게 나오는지 볼 수 있습니다.
 - 재시도는 파일에서 읽습니다. Surefire의 `flakyFailure`, `flakyError`, `rerunFailure`, `rerunError`, `rerun` 요소, 그리고 두 번 이상 쓰인 케이스(Gradle 재시도)가 시도로 셉니다. 실패한 시도 뒤에 통과한 케이스는 `flaky`가 붙은 `PASS`이고, 아니면 가장 나쁜 결과(`ERROR`, `FAIL`, `SKIP` 순)입니다.
-- 실패는 메시지(없으면 본문 첫 줄)만 최대 2000자 남깁니다. 테스트 출력(`system-out`, `system-err`)과 스택 트레이스는 남기지 않고, 이름이나 메시지의 장부 ID는 `[id]`로 바뀝니다. 장부 ID를 담은 키는 거부합니다.
+- 실패는 메시지(없으면 본문 첫 줄)만 최대 2000자 남깁니다. 테스트 출력(`system-out`, `system-err`)과 스택 트레이스는 남기지 않고, 메시지의 장부 ID는 `[id]`로 바뀝니다. 장부 ID를 담은 `test_ref`는 거부합니다.
 - 파일은 프로젝트를 정하지 않습니다. `project`, `project_id`, `projectId`가 있는 줄은 거부하며 프로젝트는 명령이나 호출의 인자로만 정합니다.
-- 제한: 파일은 64MiB 이하, gzip 파일은 크기의 100배와 512MiB 이하로만 풀립니다. XML은 DTD와 외부 엔티티를 읽지 않고 문서 유형 선언을 거부하며, 32단계를 넘는 중첩, 속성 64개를 넘는 요소, 100,000개를 넘는 케이스를 거부하고 텍스트는 64KiB까지만 남깁니다. 매니페스트 한 줄은 1MiB 이하의 올바른 UTF-8이고 중첩 16단계, 문자열 65,536자 이하이며 같은 필드를 두 번 쓸 수 없습니다. `format_version`이 없거나 모르는 값이면 거부합니다. 거부 메시지에는 줄 번호만 있고 파일 내용은 없습니다.
+- 제한: 파일은 64MiB 이하, gzip 파일은 크기의 100배와 512MiB 이하로만 풀립니다. XML은 DTD와 외부 엔티티를 읽지 않고 문서 유형 선언을 거부하며, 32단계를 넘는 중첩, 속성 64개를 넘는 요소, 100,000개를 넘는 케이스를 거부하고 텍스트는 64KiB까지만 남깁니다. 매니페스트 한 줄은 1MiB 이하의 올바른 UTF-8이고 중첩 16단계, 문자열 65,536자 이하이며 같은 필드를 두 번 쓸 수 없습니다. `format_version`이 없거나 `2`가 아니면 거부합니다. 거부 메시지에는 줄 번호만 있고 파일 내용은 없습니다.
 
 ### 큰 실행 보내기
 
 결과가 200개를 넘거나 CI 작업이 파일로 쓰는 실행은 파일 그대로 HTTP로 보냅니다. 그래서 파일 내용이 모델의 컨텍스트를 거치지 않습니다.
 
 1. `ledger-cli tests-upload plan target/surefire-reports/*.xml --out=results.ndjson`은 서버와 같은 방식으로 파일을 검사하고 `size`, `sha256`, `format`을 출력합니다.
-2. 그 세 값을 `upload`에 넣어(`run_key`, `milestone`, `reason`과 함께) `ledger_test_results`를 호출합니다. 실행은 현재 계획에 묶여 열린 채로 남습니다. 답을 `staging.json`으로 비공개로 저장하세요. 그 안의 `upload.ticket`이 전송의 자격입니다.
+2. 그 세 값을 `upload`에 넣어(`run_key`, `milestone`, `reason`과 함께) `ledger_test_results`를 호출합니다. 실행은 대상 활성 마일스톤에 대기 상태로 생성됩니다. 답을 `staging.json`으로 비공개로 저장하세요. 그 안의 `upload.ticket`이 전송의 자격입니다.
 3. `ledger-cli tests-upload send results.ndjson --staging=staging.json`이 파일을 `POST /tests/ingest-chunk`로 보냅니다. 끊기면 같은 명령으로 이어 보내고, `ledger-cli tests-status --staging=staging.json`으로 진행 상태를 봅니다.
-4. `ingest_id`를 주어(같은 `project_id`로) `ledger_test_results`를 호출합니다. 서버는 파일을 읽어 SHA-256과 모든 케이스를 계획에 대조한 뒤 실행을 한 번 발행합니다.
+4. `ingest_id`를 주어(같은 `project_id`로) `ledger_test_results`를 호출합니다. 서버는 파일을 읽어 SHA-256과 보고된 모든 케이스가 대상 마일스톤에 연결돼 있는지 확인한 뒤 실행을 한 번 발행합니다.
 
-티켓은 올린 파일과 함께, 기본으로 첫 호출 24시간 뒤에 만료됩니다. 같은 `run_key`와 파일로 다시 호출하면 새 티켓을 받지만 만료 시각은 그대로입니다. 그 시각부터 파일은 조각을 받지 않고 읽히지도 않습니다(`ARTIFACT_EXPIRED`). 정리되기 전이라도 마찬가지입니다. 거부된 파일은 아무것도 발행하지 않습니다. 실행은 `FAILED_IMPORT`가 되고 답은 문제와 줄 번호를 담은 `TEST_FILE_INVALID`이며 파일 내용은 담지 않습니다. 같은 `run_key`로 새 파일을 올리면 다시 시작합니다. 2단계 뒤에 계획이 바뀌었으면 실행은 `TEST_RUN_STALE`로 포기되고, 같은 `run_key`로 새 계획에서 다시 시작합니다. 실행이 쓴 결과는 지우지 않습니다. 결과를 쓰는 도중 서버가 멈췄거나 다음 호출이 파일을 다르게 읽어 결과 일부를 쓴 뒤 포기된 실행은 그 결과를 그대로 두고, 그 `run_key`는 다시 쓸 수 없습니다(`TEST_RUN_KEY_REUSED`). 새 `run_key`로 다시 시작합니다. 올린 채 남은 파일은 `ledger.tests.ingest.abandon-after`(기본 `24h`) 뒤에 포기되고, 읽었거나 거부된 파일의 내용은 `ledger.tests.ingest.retention`(기본 `30d`) 뒤에 지워집니다. 파일 기록, SHA-256, 결과는 남습니다. 받는 도중 서버가 멈춰 기록 없이 남은 조각 파일은 `abandon-after`보다 오래되면 지워집니다. 그 밖의 제한은 `ledger.tests.ingest.budget-bytes`(보관 중인 테스트 파일 전체, 기본 `2GB`, 첨부와 별도), `staged-per-project`(기본 `1`), `staged-per-author`(기본 `4`), `shard-rows`(한 트랜잭션에 쓰는 결과 수, 기본 `10000`)입니다. 첨부 디렉터리가 없는 서버는 파일을 받지 않고 `TEST_INGEST_OFF`로 답합니다.
+티켓은 올린 파일과 함께, 기본으로 첫 호출 24시간 뒤에 만료됩니다. 같은 `run_key`와 파일로 다시 호출하면 새 티켓을 받지만 만료 시각은 그대로입니다. 그 시각부터 파일은 조각을 받지 않고 읽히지도 않습니다(`ARTIFACT_EXPIRED`). 정리되기 전이라도 마찬가지입니다. 거부된 파일은 아무것도 발행하지 않습니다. 실행은 `FAILED_IMPORT`가 되고 답은 문제와 줄 번호를 담은 `TEST_FILE_INVALID`이며 파일 내용은 담지 않습니다. 같은 `run_key`로 새 파일을 올리면 다시 시작합니다. 실행이 쓴 결과는 지우지 않습니다. 결과를 쓰는 도중 서버가 멈췄거나 다음 호출이 파일을 다르게 읽어 결과 일부를 쓴 뒤 포기된 실행은 그 결과를 그대로 두고, 그 `run_key`는 다시 쓸 수 없습니다(`TEST_RUN_KEY_REUSED`). 새 `run_key`로 다시 시작합니다. 올린 채 남은 파일은 `ledger.tests.ingest.abandon-after`(기본 `24h`) 뒤에 포기되고, 읽었거나 거부된 파일의 내용은 `ledger.tests.ingest.retention`(기본 `30d`) 뒤에 지워집니다. 파일 기록, SHA-256, 결과는 남습니다. 받는 도중 서버가 멈춰 기록 없이 남은 조각 파일은 `abandon-after`보다 오래되면 지워집니다. 그 밖의 제한은 `ledger.tests.ingest.budget-bytes`(보관 중인 테스트 파일 전체, 기본 `2GB`, 첨부와 별도), `staged-per-project`(기본 `1`), `staged-per-author`(기본 `4`), `shard-rows`(한 트랜잭션에 쓰는 결과 수, 기본 `10000`)입니다. 첨부 디렉터리가 없는 서버는 파일을 받지 않고 `TEST_INGEST_OFF`로 답합니다.
 
-### 큰 계획 동기화하기
+### 큰 카탈로그 동기화하기
 
 케이스가 200개를 넘는 매니페스트도 같은 방식으로 `ledger_test_sync`에 보냅니다.
 
 1. `ledger-cli tests-sync plan manifest.ndjson`은 서버와 같은 방식으로 매니페스트를 검사하고 `size`, `sha256`, `cases`를 출력합니다.
-2. `size`와 `sha256`을 `upload`에 넣어(`milestone`, `reason`과 함께) `ledger_test_sync`를 호출합니다. 답은 올린 파일을 알려 주며 아직 개정을 만들지 않습니다. 답을 `staging.json`으로 비공개로 저장하세요.
+2. `size`와 `sha256`을 `upload`에 넣어(선택 `milestone`/`milestones`/`unlink_missing`, `reason`과 함께) `ledger_test_sync`를 호출합니다. 답은 올린 파일을 알려 주며 아직 카탈로그를 바꾸지 않습니다. 답을 `staging.json`으로 비공개로 저장하세요.
 3. `ledger-cli tests-sync send manifest.ndjson --staging=staging.json`이 매니페스트를 보내고 `ingestId`를 출력합니다. 끊기면 같은 명령으로 이어 보냅니다.
-4. `ingest_id`와 필요한 `renames`, `source_ref`를 주어 `ledger_test_sync`를 호출합니다. 서버는 매니페스트를 읽어 SHA-256을 확인하고, 같은 케이스를 인라인으로 보낸 것과 똑같이 계획을 동기화합니다. 그래서 같은 규칙으로 개정을 발행하거나 보류합니다.
+4. `ingest_id`와 필요한 `renames`, `source_ref`를 주어 `ledger_test_sync`를 호출합니다. 서버는 매니페스트를 읽어 SHA-256을 확인하고, 인라인 `cases`와 똑같은 규칙으로 프로젝트 카탈로그와 대상 마일스톤 연결을 동기화합니다.
 
-거부된 매니페스트는 아무것도 바꾸지 않습니다. 파일은 `FAILED`가 되고 답은 문제와 줄 번호를 담은 `TEST_FILE_INVALID`입니다. 결과 파일은 매니페스트로 받지 않습니다(`NOT_MANIFEST`). 내용이 보관되는 동안 4단계를 다시 호출하면 그 매니페스트가 만든 개정을 돌려줍니다. 매니페스트 파일도 결과 파일과 같은 제한에 들어가고, 티켓도 같은 방식으로 만료됩니다.
+거부된 매니페스트는 아무것도 바꾸지 않습니다. 파일은 `FAILED`가 되고 답은 문제와 줄 번호를 담은 `TEST_FILE_INVALID`입니다. 결과 파일은 매니페스트로 받지 않습니다(`NOT_MANIFEST`). 내용이 보관되는 동안 4단계를 다시 호출하면 저장된 동기화 결과를 돌려줍니다. 매니페스트 파일도 결과 파일과 같은 제한에 들어가고, 티켓도 같은 방식으로 만료됩니다.
 
 ## 관리 웹
 

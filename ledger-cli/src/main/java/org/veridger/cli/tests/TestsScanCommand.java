@@ -59,7 +59,7 @@ import tools.jackson.databind.json.JsonMapper;
  * [--oidc-token-file=<file>] [--url=<server>]]}: zero-compile, zero-execution static source analyzer that extracts
  * test cases from Java (JUnit 5/4, TestNG, {@code @VeridgerCase}), JS/TS (Jest, Vitest, {@code node:test},
  * {@code veridgerCase}), and Python (pytest, {@code unittest}, {@code @veridger_case}) source trees into a Veridger
- * test manifest v1 NDJSON file, optionally syncing directly via CI credentials ({@code --ci}).
+ * test manifest v2 NDJSON file, optionally syncing directly via CI credentials ({@code --ci}).
  */
 @Component
 public class TestsScanCommand implements Command {

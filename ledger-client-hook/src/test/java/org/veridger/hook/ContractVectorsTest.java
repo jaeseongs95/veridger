@@ -134,7 +134,7 @@ class ContractVectorsTest {
     }
 
     @Test
-    @DisplayName("OPK-016 the contract vectors name the twenty ledger write tools that carry the operationKey: WriteTool.carriesOperationKey() is true for exactly those (the twenty-two write vectors minus ledger_whoami and ledger_rule_drafts) and false for whoami, rule_drafts, the five attachment tools and all twenty-one read tools")
+    @DisplayName("OPK-016 the contract vectors name the twenty-one ledger write tools that carry the operationKey: WriteTool.carriesOperationKey() is true for exactly those (the twenty-three write vectors minus ledger_whoami and ledger_rule_drafts) and false for whoami, rule_drafts, the five attachment tools and all twenty-one read tools")
     void exactlyTheKeyedLedgerWriteToolsCarryTheOperationKey() {
         JsonNode tools = vectors(ContractVectors.WRITE_TOOLS);
         List<String> keyed = new ArrayList<>(texts(tools.path("write")));

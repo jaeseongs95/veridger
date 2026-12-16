@@ -3,19 +3,20 @@
 [한국어](test-adapters.ko.md) · [Guide index](guide.md)
 
 Veridger provides file-only test client adapters and lightweight test-case SDKs for Java (JUnit 5, Maven, Gradle), JavaScript/TypeScript (Jest, Vitest, `node:test`), and Python (pytest, `unittest`), plus a zero-compile static source scanner (`ledger-cli tests-scan`).
-Every adapter and SDK writes only Veridger test manifest v1 NDJSON files (`kind: "case"` for a manifest and `kind: "result"` for an execution run) to local disk without making any network call.
+Every adapter and SDK writes only Veridger test manifest v2 NDJSON files (`kind: "case"` for a manifest and `kind: "result"` for an execution run) to local disk without making any network call.
 All adapter sources are licensed under `AGPL-3.0-or-later`.
 
 To sync a manifest or upload results to a Veridger server, pass the generated files to `ledger-cli tests-sync` and `ledger-cli tests-upload` as described in [Test result files](administration.md#test-result-files).
 
 ## Format and hygiene rules
 
-Every adapter emits the same Veridger test manifest v1 NDJSON schema that `ledger-cli tests-convert` produces:
+Every adapter emits the same Veridger test manifest v2 NDJSON schema that `ledger-cli tests-convert` produces:
 
-- Every line is one compact UTF-8 JSON object with `"format_version":1` and `"kind"` (`header`, `case`, or `result`).
+- Every line is one compact UTF-8 JSON object with `"format_version":2` and `"kind"` (`header`, `case`, or `result`).
 - No adapter emits a `project`, `project_id`, `projectId`, or `projectID` field; the target project is selected when calling `ledger_test_sync` or `ledger_test_results`.
-- Keys are trimmed, normalized to Unicode NFC, bounded to 512 UTF-8 bytes, and refused if they contain control/format characters or a ledger record ID.
-- Free-text fields (`name`, `path`, `message`, `tool`, `tool_version`) mask any ledger record ID as `[id]`. Only the first non-blank line of a failure or skip message is kept (at most 2,000 code points); stack traces and test standard output are never written.
+- `case` lines require `case_kind` (active uppercase `TEST_CASE_KIND` code, default `UNIT`), `test_ref`, `title` (1..300 chars), and `purpose` (1..2000 chars), with optional `preconditions`, `steps`, `expected_result`, `priority` (`P1`/`P2`/`P3`), `framework`, `path`, `tags`, and `disabled`. On re-sync, omitting optional fields preserves existing stored values (use `ledger_test_case_save` with `""` or `[]` to clear them).
+- `test_ref` values are trimmed, normalized to Unicode NFC, bounded to 512 UTF-8 bytes, and refused if they contain control/format characters or a ledger record ID. `result` lines identify each case by `test_ref` (or `case_id` for manual/direct cases).
+- Free-text fields (`path`, `message`, `tool`, `tool_version`) mask any ledger record ID as `[id]`. Only the first non-blank line of a failure or skip message is kept (at most 2,000 code points); stack traces and test standard output are never written.
 - Tests turned off in source (`@Disabled`, `@Ignore`, `skip`, `xit`, `xtest`, `todo`, `@pytest.mark.skip`, `@pytest.mark.skipif(True, ...)`) carry `"disabled":true` on their `case` line. Runtime aborts and dynamic skips stay active in the manifest and record `"outcome":"SKIP"` in results.
 - Tests that fail and pass on a later attempt fold into one `result` line with `"outcome":"PASS"`, `"flaky":true`, and `"attempts"` between `2` and `100`.
 - All output files are written atomically via a temporary sibling file, refusing UNC paths, Windows device names, and symbolic links or junctions.
@@ -29,8 +30,9 @@ It registers `org.veridger.adapter.junit5.VeridgerTestExecutionListener` through
 
 | System property | Environment variable | Purpose |
 |---|---|---|
-| `veridger.manifest.out` | `VERIDGER_MANIFEST_OUT` | Output path for manifest v1 (`case`) NDJSON |
-| `veridger.results.out` | `VERIDGER_RESULTS_OUT` | Output path for results v1 (`result`) NDJSON |
+| `veridger.manifest.out` | `VERIDGER_MANIFEST_OUT` | Output path for manifest v2 (`case`) NDJSON |
+| `veridger.results.out` | `VERIDGER_RESULTS_OUT` | Output path for results v2 (`result`) NDJSON |
+| `veridger.default.kind` | `VERIDGER_DEFAULT_KIND` | Default uppercase `case_kind` code (default `UNIT`) |
 | `veridger.project.root` | `VERIDGER_PROJECT_ROOT` | Project root used to relativize source paths |
 | `veridger.framework` | `VERIDGER_FRAMEWORK` | Framework label on `case` lines (default `junit5`) |
 | `veridger.tool.name` | `VERIDGER_TOOL_NAME` | Header `tool` value (default `veridger-junit5-adapter`) |
@@ -68,21 +70,26 @@ java -cp path/to/ledger-test-adapter.jar \
 
 ### Java annotation SDK (`@VeridgerCase`)
 
-Annotate test classes or methods with `org.veridger.adapter.junit5.VeridgerCase` (included in `ledger-test-adapter.jar`, zero runtime dependencies) to declare stable custom keys, display names, or tags without embedding ledger record IDs:
+Annotate test classes or methods with `org.veridger.adapter.junit5.VeridgerCase` (included in `ledger-test-adapter.jar`, zero runtime dependencies) to declare stable `testRef`, `kind`, `title`, `purpose`, `priority`, or `tags` without embedding ledger record IDs:
 
 ```java
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 
-@VeridgerCase(tags = {"billing"})
+@VeridgerCase(kind = "UNIT", tags = {"billing"})
 class CartTest {
     @Test
-    @VeridgerCase(key = "cart::adds-item", name = "Adds item to cart", tags = {"smoke"})
+    @VeridgerCase(
+            testRef = "cart::adds-item",
+            title = "Adds item to cart",
+            purpose = "Verify cart increments item count",
+            priority = "P1",
+            tags = {"smoke"})
     void addsItem() { }
 }
 ```
 
-Both the JUnit 5 runtime adapter (`VeridgerTestExecutionListener`, `VeridgerJUnitDiscovery`) and `ledger-cli tests-scan` read `@VeridgerCase` identically. Keys containing a ledger record ID are refused.
+Both the JUnit 5 runtime adapter (`VeridgerTestExecutionListener`, `VeridgerJUnitDiscovery`) and `ledger-cli tests-scan` read `@VeridgerCase` identically. A `testRef` containing a ledger record ID is refused.
 
 ## Gradle wrapper
 
@@ -274,12 +281,19 @@ pytest --collect-only \
 
 ### Python decorator SDK (`@veridger_case`)
 
-Decorate test functions or classes with `veridger_sdk.veridger_case` (packaged in `adapters/pytest/veridger_sdk.py`, standard library only) so both `veridger_pytest` and `ledger-cli tests-scan` use the same custom key, display name, and tags:
+Decorate test functions or classes with `veridger_sdk.veridger_case` (packaged in `adapters/pytest/veridger_sdk.py`, standard library only) so both `veridger_pytest` and `ledger-cli tests-scan` use the same `kind`, `test_ref`, `title`, `purpose`, `priority`, and `tags`:
 
 ```python
 from veridger_sdk import veridger_case
 
-@veridger_case(key="cart::adds-item", name="Adds item to cart", tags=["smoke"])
+@veridger_case(
+    kind="UNIT",
+    test_ref="cart::adds-item",
+    title="Adds item to cart",
+    purpose="Verify cart increments item count",
+    priority="P1",
+    tags=["smoke"],
+)
 def test_adds_item():
     assert True
 ```

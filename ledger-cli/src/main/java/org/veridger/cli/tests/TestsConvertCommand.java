@@ -42,12 +42,13 @@ import org.veridger.domain.value.TestCaseText;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * {@code tests-convert <file-or-glob>... [--out=<file>] [--manifest] [--framework=<name>]}: reads JUnit XML files (Maven
- * Surefire, Gradle, jest-junit, the junit reporter of Vitest, pytest {@code --junitxml}), plain or gzip, and writes them as one
- * file of the Veridger test manifest v1: a header and one result line for each case key (or, with {@code --manifest}, one case
- * line, for {@code tests-sync}). A retry that the reporter records becomes PASS with {@code flaky} and the attempts. It works on
+ * {@code tests-convert <file-or-glob>... [--out=<file>] [--manifest] [--framework=<name>] [--default-kind=<CODE>]}:
+ * reads JUnit XML files (Maven Surefire, Gradle, jest-junit, the junit reporter of Vitest, pytest {@code --junitxml}),
+ * plain or gzip, and writes them as one file of the Veridger test manifest v2: a header and one result line for each
+ * {@code test_ref} (or, with {@code --manifest}, one v2 case line with {@code case_kind}/{@code title}/{@code purpose},
+ * for {@code tests-sync}). A retry that the reporter records becomes PASS with {@code flaky} and the attempts. It works on
  * this machine only: no server, no database and no project, since a file never names the project. Without {@code --out} it
- * writes nothing and only prints the counts and the first keys, to preview how the keys come out. A file that breaks a limit is
+ * writes nothing and only prints the counts and the first {@code test_ref} values. A file that breaks a limit is
  * refused with its line, and nothing is written.
  */
 @Component

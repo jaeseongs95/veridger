@@ -48,15 +48,15 @@ import org.veridger.domain.value.Tokens;
 import org.springframework.stereotype.Component;
 
 /**
- * Adds a selector to the test scope of an issue or a task, or takes one away, and counts the scope again against the head
- * revision of the plan of its milestone. The owner must be an item of that milestone, and every selector of one owner reads the
- * plan of the same milestone. A change has no reviewer, so a change that would empty the scope of an open owner, or take from it
- * a case that is not met yet, is refused: an author narrows the work that is left by asking for a waiver of the case, which a
- * reviewer decides, not by changing the selectors. A change that takes only met cases, widens the scope, or touches an owner
- * that is done goes through.
+ * Adds a selector to the test scope of an issue or a task, or takes one away, and recalculates the scope against the
+ * active enabled test cases linked to its milestone. The owner must be an item of that milestone, and every selector of
+ * one owner evaluates the cases linked to the same milestone. A change has no reviewer, so a change that would empty the
+ * scope of an open owner, or drop from it a case that is not met yet, is refused: an author narrows remaining work by
+ * requesting a waiver of the case, which a reviewer decides, not by changing the selectors. A change that drops only met
+ * cases, widens the scope, or touches an owner that is done goes through.
  *
- * <p>Locks: the row of the project, then the grant {@code test_scope} of the project. One history row of entity
- * {@code test_scope} on the owner records the change.
+ * <p>Locks: the row of the project, the target milestone summary pin (Tier 9), and the grant {@code test_scope} of the
+ * project. One history row of entity {@code test_scope} on the owner records the change.
  */
 @Component
 public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestScopeResult> {

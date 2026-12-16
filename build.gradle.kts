@@ -403,7 +403,7 @@ subprojects {
             // database is an input that Gradle cannot see. Both are stated; the build cache does not look at upToDateWhen.
             outputs.upToDateWhen { false }
             outputs.doNotCacheIf("the state of the test database is an input that Gradle cannot see") { true }
-            // one database test task at a time (the connection limit of the test database role)
+            // bounded database test task concurrency (configurable via -PdbParallel, default 2)
             usesService(testDatabaseService)
         }
     }

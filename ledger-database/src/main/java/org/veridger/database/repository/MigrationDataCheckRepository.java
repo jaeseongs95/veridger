@@ -36,6 +36,9 @@ import org.springframework.stereotype.Repository;
  *     name: the milestone id becomes required and the code unique per milestone id. The checks count the criteria without a
  *     milestone of their own project, which the copy would refuse, and the criteria whose code is held twice by one milestone
  *     (possible only when the copies of the name had drifted apart), which the new key would refuse.
+ * <li>{@code V56__test_case_project_owned.sql} replaces the milestone-bound test plan tables with project-owned test cases and
+ *     N:M milestone links ({@code test_case_milestone}). Its pre-checks count orphan test cases, duplicate {@code test_ref}
+ *     keys within a project, cross-project milestone references, and unresolvable legacy rows before the rebuild runs.
  * </ul>
  *
  * <p>The checks only hold when nothing writes the tables they read between the check and the statements of the file. So before

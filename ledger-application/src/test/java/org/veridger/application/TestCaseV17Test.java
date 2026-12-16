@@ -1025,5 +1025,27 @@ class TestCaseV17Test {
                 List.of(new CaseInput("UNIT", "cap::rcpt", "Receipt sync", "Comma-safe sync receipt",
                         null, null, null, null, null, null, null, false)),
                 List.of(), null, Scenario.REASON)), ConflictCode.OPERATION_CONFLICT);
+
+        // Manifest re-sync omitting optional fields retains existing values; saveCase "" / [] clears them
+        sync.sync(Scenario.AUTHOR, new TestSyncCommand(Scenario.uuid(), s.projectId(), null, MS1, null, null, false,
+                List.of(new CaseInput("UNIT", "cap::retain", "Retain title", "Retain purpose",
+                        "Pre-A", "Steps-A", "Expected-A", "P1", "junit", "src/RetainTest.java", List.of("keep"), false)),
+                List.of(), null, Scenario.REASON));
+        sync.sync(Scenario.AUTHOR, new TestSyncCommand(Scenario.uuid(), s.projectId(), null, MS1, null, null, false,
+                List.of(new CaseInput("UNIT", "cap::retain", "Retain title 2", "Retain purpose 2",
+                        null, null, null, null, null, null, null, false)),
+                List.of(), null, Scenario.REASON));
+        var retained = s.bean(TestCaseRepository.class)
+                .findByRefHash(s.projectId(), org.veridger.domain.value.TestCaseKey.of("cap::retain", "test_ref").hash())
+                .orElseThrow();
+        assertThat(retained.title()).isEqualTo("Retain title 2");
+        assertThat(retained.purpose()).isEqualTo("Retain purpose 2");
+        assertThat(retained.preconditions()).isEqualTo("Pre-A");
+        assertThat(retained.steps()).isEqualTo("Steps-A");
+        assertThat(retained.expectedResult()).isEqualTo("Expected-A");
+        assertThat(retained.priority()).isEqualTo(org.veridger.domain.rule.TestCasePriority.P1);
+        assertThat(retained.framework()).isEqualTo("junit");
+        assertThat(retained.sourcePath()).isEqualTo("src/RetainTest.java");
+        assertThat(retained.tags()).isEqualTo("keep");
     }
 }

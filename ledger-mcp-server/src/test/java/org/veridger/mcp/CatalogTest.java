@@ -27,7 +27,7 @@ class CatalogTest {
 
     @Test
     @DisplayName("E-01 / E-32 / MCC-001 / CLI-041: tools/list (no tool grants anything) holds exactly the 50 tools (23 write/signed, 5 snake_case attachment, 1 download, 21 read) with accurate ToolAnnotations")
-    void theServerHasFortyToolsWithAnnotations(McpSession session) {
+    void theServerHasFiftyToolsWithAnnotations(McpSession session) {
         assertThat(session.tools()).extracting(Tool::name).hasSize(50)
                 .containsExactlyInAnyOrderElementsOf(ToolNames.all());
         for (Tool tool : session.tools()) {

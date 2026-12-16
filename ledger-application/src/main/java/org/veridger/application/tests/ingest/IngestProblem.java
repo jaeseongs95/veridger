@@ -11,7 +11,7 @@ public enum IngestProblem {
     TOO_LARGE,
     /** The compressed file expands past {@link IngestLimits#MAX_EXPANSION_RATIO} or {@link IngestLimits#MAX_EXPANDED_BYTES}. */
     EXPANDS_TOO_MUCH,
-    /** The file is neither JUnit XML nor a manifest of format version 1, or its compression is damaged. */
+    /** The file is neither JUnit XML nor a manifest of format version 2, or its compression is damaged. */
     UNKNOWN_SYNTAX,
     /** The XML declares a document type: no DTD and no entity is read. */
     DOCTYPE,
@@ -37,7 +37,7 @@ public enum IngestProblem {
     DUPLICATE_FIELD,
     /** A line has no {@code format_version}. */
     NO_FORMAT_VERSION,
-    /** A line has a {@code format_version} other than 1. */
+    /** A line has a {@code format_version} other than 2. */
     UNKNOWN_FORMAT_VERSION,
     /** The first line is not the header. */
     NO_HEADER,
@@ -49,9 +49,9 @@ public enum IngestProblem {
     PROJECT_FIELD,
     /** A field has a value of the wrong type or out of range. */
     BAD_FIELD,
-    /** A case key is empty, too long, holds a control character or names a ledger id. */
+    /** A {@code test_ref} or {@code case_id} is empty, too long, holds a control character, or uses a ledger id as {@code test_ref}. */
     BAD_KEY,
-    /** A key is listed twice. */
+    /** A {@code test_ref} or {@code case_id} is listed twice. */
     KEY_TWICE,
     /** The file could not be read. */
     UNREADABLE,

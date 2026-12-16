@@ -51,7 +51,7 @@ public class MilestoneRepository {
             long sortOrder, long testsUnmet) {
 
         /**
-         * A milestone without test counts: of a project whose test gate is off, or whose plan has no head yet.
+         * A milestone without test counts: of a project whose test gate is off, or with no linked test cases yet.
          */
         public Readiness(String id, String name, String description, MilestoneStatus status,
                 long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,

@@ -53,7 +53,7 @@ import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
 
-/** MCR cases common to the 19 read tools: schemas, the removed SQL tools, the bearer. */
+/** MCR cases common to all 21 read tools: schemas, the removed SQL tools, the bearer. */
 @McpServerTest
 class ReadContractTest {
 

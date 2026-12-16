@@ -187,8 +187,8 @@ public class HistoryQueryRepository {
     private static final String VERIFICATION_DIRECT = "h.entity_id IN (SELECT v.id FROM verification v "
             + "WHERE v.project_id = :project)";
     /**
-     * A row about the test cases of a project (a case, a revision of a plan, a run, the selectors of an issue or a task) is
-     * always written with the project of its record, and those records never move.
+     * A row about the test cases of a project (a case, a run, a waiver, the selectors of an issue or a task, or a
+     * historical pre-17.0.0 plan entry) is always written with the project of its record, and those records never move.
      */
     private static final String TEST_IN_PROJECT = "h.project_id = :project";
     private static final String ISSUE_CHILD = ownedByStoredOwner("issue",

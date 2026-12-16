@@ -3,19 +3,20 @@
 [English](test-adapters.md) · [가이드 목차](guide.ko.md)
 
 Veridger는 Java(JUnit 5, Maven, Gradle), JavaScript/TypeScript(Jest, Vitest, `node:test`), Python(pytest, `unittest`)용 파일 전용 테스트 클라이언트 어댑터·경량 SDK와 컴파일·실행이 필요 없는 정적 소스 스캐너(`ledger-cli tests-scan`)를 제공합니다.
-모든 어댑터와 SDK는 네트워크 호출 없이 로컬 디스크에 Veridger 테스트 매니페스트 v1 NDJSON 파일(매니페스트용 `kind: "case"`, 실행 결과용 `kind: "result"`)만 작성합니다.
+모든 어댑터와 SDK는 네트워크 호출 없이 로컬 디스크에 Veridger 테스트 매니페스트 v2 NDJSON 파일(매니페스트용 `kind: "case"`, 실행 결과용 `kind: "result"`)만 작성합니다.
 모든 어댑터 소스 파일은 `AGPL-3.0-or-later` 라이선스를 따릅니다.
 
 생성한 매니페스트를 동기화하거나 결과를 Veridger 서버로 올릴 때는 [테스트 결과 파일](administration.ko.md#테스트-결과-파일)에 설명된 대로 `ledger-cli tests-sync`와 `ledger-cli tests-upload`에 파일을 전달합니다.
 
 ## 형식과 위생 규칙
 
-모든 어댑터는 `ledger-cli tests-convert`가 만드는 것과 동일한 Veridger 테스트 매니페스트 v1 NDJSON 스키마를 출력합니다.
+모든 어댑터는 `ledger-cli tests-convert`가 만드는 것과 동일한 Veridger 테스트 매니페스트 v2 NDJSON 스키마를 출력합니다.
 
-- 모든 줄은 `"format_version":1`과 `"kind"`(`header`, `case`, `result`)를 담은 UTF-8 JSON 객체 하나입니다.
+- 모든 줄은 `"format_version":2`와 `"kind"`(`header`, `case`, `result`)를 담은 UTF-8 JSON 객체 하나입니다.
 - 어느 어댑터도 `project`, `project_id`, `projectId`, `projectID` 필드를 쓰지 않습니다. 대상 프로젝트는 `ledger_test_sync`나 `ledger_test_results`를 호출할 때 지정합니다.
-- 키는 앞뒤 공백을 제거하고 Unicode NFC로 정규화하며 UTF-8 512바이트를 넘길 수 없고, 제어·서식 문자나 장부 기록 ID를 포함하면 거부합니다.
-- 자유 텍스트 필드(`name`, `path`, `message`, `tool`, `tool_version`)의 장부 기록 ID는 `[id]`로 가립니다. 실패·건너뜀 메시지는 비어 있지 않은 첫 줄만 최대 2,000 코드 포인트까지 남기며 스택 트레이스와 테스트 표준 출력은 기록하지 않습니다.
+- `case` 줄은 `case_kind`(활성 대문자 `TEST_CASE_KIND` 코드, 기본값 `UNIT`), `test_ref`, `title`(1..300자), `purpose`(1..2000자)가 필수이며, 선택 필드로 `preconditions`, `steps`, `expected_result`, `priority`(`P1`/`P2`/`P3`), `framework`, `path`, `tags`, `disabled`를 가집니다. 재동기화 시 선택 필드를 생략하면 기존 저장 값이 유지됩니다(명시적으로 비우려면 `ledger_test_case_save`에 `""` 또는 `[]` 전달).
+- `test_ref`는 앞뒤 공백을 제거하고 Unicode NFC로 정규화하며 UTF-8 512바이트를 넘길 수 없고, 제어·서식 문자나 장부 기록 ID를 포함하면 거부합니다. `result` 줄은 `test_ref`(수동·직접 케이스는 `case_id`)로 대상을 식별합니다.
+- 자유 텍스트 필드(`path`, `message`, `tool`, `tool_version`)의 장부 기록 ID는 `[id]`로 가립니다. 실패·건너뜀 메시지는 비어 있지 않은 첫 줄만 최대 2,000 코드 포인트까지 남기며 스택 트레이스와 테스트 표준 출력은 기록하지 않습니다.
 - 소스에서 끈 테스트(`@Disabled`, `@Ignore`, `skip`, `xit`, `xtest`, `todo`, `@pytest.mark.skip`, `@pytest.mark.skipif(True, ...)`)는 `case` 줄에 `"disabled":true`를 표기합니다. 실행 중 중단이나 동적 건너뜀은 매니페스트에서 활성 상태를 유지하고 결과에 `"outcome":"SKIP"`으로 기록합니다.
 - 실패 뒤 재시도에서 통과한 테스트는 `"outcome":"PASS"`, `"flaky":true`, `"attempts"`(`2`~`100`)를 담은 `result` 줄 하나로 합칩니다.
 - 모든 출력 파일은 같은 폴더의 임시 파일에 쓴 뒤 원자적으로 교체하며, UNC 경로, Windows 예약 장치명, 심볼릭 링크·정션을 거부합니다.
@@ -29,8 +30,9 @@ JUnit 5 어댑터는 `ledger-test-adapter` 모듈(`ledger-test-adapter.jar`, Jav
 
 | 시스템 속성 | 환경 변수 | 용도 |
 |---|---|---|
-| `veridger.manifest.out` | `VERIDGER_MANIFEST_OUT` | 매니페스트 v1(`case`) NDJSON 출력 경로 |
-| `veridger.results.out` | `VERIDGER_RESULTS_OUT` | 결과 v1(`result`) NDJSON 출력 경로 |
+| `veridger.manifest.out` | `VERIDGER_MANIFEST_OUT` | 매니페스트 v2(`case`) NDJSON 출력 경로 |
+| `veridger.results.out` | `VERIDGER_RESULTS_OUT` | 결과 v2(`result`) NDJSON 출력 경로 |
+| `veridger.default.kind` | `VERIDGER_DEFAULT_KIND` | 기본 대문자 `case_kind` 코드(기본값 `UNIT`) |
 | `veridger.project.root` | `VERIDGER_PROJECT_ROOT` | 소스 경로를 상대 경로로 바꿀 기준 프로젝트 루트 |
 | `veridger.framework` | `VERIDGER_FRAMEWORK` | `case` 줄의 프레임워크 표시(기본값 `junit5`) |
 | `veridger.tool.name` | `VERIDGER_TOOL_NAME` | 헤더의 `tool` 값(기본값 `veridger-junit5-adapter`) |
@@ -68,21 +70,26 @@ java -cp path/to/ledger-test-adapter.jar \
 
 ### Java 어노테이션 SDK (`@VeridgerCase`)
 
-테스트 클래스나 메서드에 `org.veridger.adapter.junit5.VeridgerCase`(`ledger-test-adapter.jar` 포함, 런타임 의존성 없음)를 붙이면 장부 기록 ID를 포함하지 않고 안정적인 사용자 지정 키·표시 이름·태그를 선언할 수 있습니다.
+테스트 클래스나 메서드에 `org.veridger.adapter.junit5.VeridgerCase`(`ledger-test-adapter.jar` 포함, 런타임 의존성 없음)를 붙이면 장부 기록 ID를 포함하지 않고 안정적인 `testRef`·`kind`·`title`·`purpose`·`priority`·`tags`를 선언할 수 있습니다.
 
 ```java
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 
-@VeridgerCase(tags = {"billing"})
+@VeridgerCase(kind = "UNIT", tags = {"billing"})
 class CartTest {
     @Test
-    @VeridgerCase(key = "cart::adds-item", name = "Adds item to cart", tags = {"smoke"})
+    @VeridgerCase(
+            testRef = "cart::adds-item",
+            title = "Adds item to cart",
+            purpose = "Verify cart increments item count",
+            priority = "P1",
+            tags = {"smoke"})
     void addsItem() { }
 }
 ```
 
-JUnit 5 런타임 어댑터(`VeridgerTestExecutionListener`, `VeridgerJUnitDiscovery`)와 `ledger-cli tests-scan` 모두 `@VeridgerCase`를 동일하게 읽습니다. 장부 기록 ID가 포함된 키는 거부합니다.
+JUnit 5 런타임 어댑터(`VeridgerTestExecutionListener`, `VeridgerJUnitDiscovery`)와 `ledger-cli tests-scan` 모두 `@VeridgerCase`를 동일하게 읽습니다. 장부 기록 ID가 포함된 `testRef`는 거부합니다.
 
 ## Gradle 래퍼
 
@@ -274,12 +281,19 @@ pytest --collect-only \
 
 ### Python 데코레이터 SDK (`@veridger_case`)
 
-테스트 함수나 클래스에 `veridger_sdk.veridger_case`(`adapters/pytest/veridger_sdk.py` 제공, 표준 라이브러리만 사용)를 붙이면 `veridger_pytest`와 `ledger-cli tests-scan` 모두 동일한 사용자 지정 키·표시 이름·태그를 사용합니다.
+테스트 함수나 클래스에 `veridger_sdk.veridger_case`(`adapters/pytest/veridger_sdk.py` 제공, 표준 라이브러리만 사용)를 붙이면 `veridger_pytest`와 `ledger-cli tests-scan` 모두 동일한 `kind`·`test_ref`·`title`·`purpose`·`priority`·`tags`를 사용합니다.
 
 ```python
 from veridger_sdk import veridger_case
 
-@veridger_case(key="cart::adds-item", name="Adds item to cart", tags=["smoke"])
+@veridger_case(
+    kind="UNIT",
+    test_ref="cart::adds-item",
+    title="Adds item to cart",
+    purpose="Verify cart increments item count",
+    priority="P1",
+    tags=["smoke"],
+)
 def test_adds_item():
     assert True
 ```

@@ -43,15 +43,14 @@ import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
-import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.value.Tokens;
 import org.springframework.stereotype.Component;
 
 /**
- * Plans and acquires all entity and {@code session_grant} locks for a multi-operation {@link BatchService#batch}
- * transaction in the exact global canonical lock order:
- * {@code project (id asc) -> issue (id asc) -> spec (id asc) -> task (id asc) -> milestone_criterion (id asc) ->
- * session_grant (project_id asc, grant_scope asc) -> common_code of the relation kinds (code asc)}.
+ * Plans and acquires all entity, {@code session_grant}, and milestone-summary locks for a multi-operation
+ * {@link BatchService#batch} transaction in the exact global canonical lock order ({@link LockOrder}):
+ * {@code project (id asc) -> issue -> spec -> task -> milestone_criterion -> session_grant -> common_code ->
+ * test_ms_summary (Tier 9, milestone_id asc)}.
  */
 @Component
 class BatchLockPlanner {

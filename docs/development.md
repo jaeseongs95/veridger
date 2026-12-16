@@ -47,7 +47,7 @@ commit messages.
 ### Optional properties for machines with few resources
 
 The test JVMs are not limited by default. On a machine with few resources, the following optional Gradle properties limit them:
-the number of test JVMs run at the same time, the maximum heap size of each, and the number of processors each reports. They are
+the number of test JVMs run at the same time (`-Pledger.test.forks`), the number of database test tasks run concurrently (`-Pledger.test.dbParallel`, default `2`), the maximum heap size of each (`-Pledger.test.maxHeapSize`), and the number of processors each reports (`-Pledger.test.activeProcessorCount`). They are
 passed on the command line and are not set in the repository, so they do not affect other users of it. A value that is not a
 number, or is smaller than 1, fails the build at configuration time.
 

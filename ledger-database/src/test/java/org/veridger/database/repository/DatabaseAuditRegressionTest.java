@@ -56,9 +56,9 @@ import org.veridger.domain.workrule.WorkRuleSetKind;
 import org.veridger.domain.workrule.WorkRuleSetState;
 
 /**
- * Regression tests for database layer fixes: {@code AttentionSql} revision-scoped waivers and non-CI failure preservation,
- * {@code TestPlanRepository.revisionToReuse} excluding {@code ABANDONED} held revisions, portable numeric reading in
- * {@code OAuthSettingRepository}, batch work-rule/grant lookups, and affected-project code counting.
+ * Regression tests for database layer fixes: {@code AttentionSql} milestone-scoped waivers and non-CI failure preservation,
+ * portable numeric reading in {@code OAuthSettingRepository}, batch work-rule/grant lookups, and affected-project code
+ * counting.
  */
 @ExtendWith(LedgerDatabaseExtension.class)
 class DatabaseAuditRegressionTest {
