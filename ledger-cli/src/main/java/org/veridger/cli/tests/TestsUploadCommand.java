@@ -132,7 +132,7 @@ public class TestsUploadCommand implements Command {
         if (oidcTokenFileText != null && !oidc) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
-        Path oidcTokenFile = oidcTokenFileText == null ? null : Path.of(oidcTokenFileText);
+        Path oidcTokenFile = oidcTokenFileText == null ? null : TestsScanCommand.checkedOidcTokenFile(oidcTokenFileText);
         boolean sync = CliOptions.flag(arguments, SYNC);
         String runKey = CliOptions.valueOrNull(arguments, RUN_KEY);
         String environment = CliOptions.valueOrNull(arguments, ENVIRONMENT);

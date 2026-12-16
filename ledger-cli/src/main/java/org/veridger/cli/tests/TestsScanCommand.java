@@ -508,7 +508,7 @@ public class TestsScanCommand implements Command {
         return p;
     }
 
-    private static Path checkedOidcTokenFile(String raw) {
+    static Path checkedOidcTokenFile(String raw) {
         Path p = normalizeSafePath(raw, ErrorCode.INVALID_OPTION_VALUE);
         Path parent = p.getParent();
         if (parent != null) {
@@ -525,7 +525,7 @@ public class TestsScanCommand implements Command {
         return p;
     }
 
-    private static Path checkedOutTarget(String raw) {
+    static Path checkedOutTarget(String raw) {
         Path target = normalizeSafePath(raw, ErrorCode.TESTS_OUT_INVALID);
         Path parent = target.getParent();
         if (parent == null) {
@@ -577,8 +577,11 @@ public class TestsScanCommand implements Command {
     }
 
     private static void rejectUnsafeRawPath(String raw, ErrorCode code) {
-        if (raw == null || raw.isBlank() || raw.indexOf('\0') >= 0) {
+        if (raw == null || raw.isBlank()) {
             throw new UsageException(code, String.valueOf(raw));
+        }
+        if (raw.indexOf('\0') >= 0) {
+            throw new UsageException(code, new InvalidPathException(raw, "Nul character not allowed"), raw);
         }
         String trimmed = raw.strip();
         if (isUncOrDevicePrefix(raw) || isUncOrDevicePrefix(trimmed)) {
@@ -659,8 +662,11 @@ public class TestsScanCommand implements Command {
         }
     }
 
-    private static void assertOutTargetClear(Path target) throws IOException {
-        rejectLinksAlongAncestors(target.getParent(), target.toString(), ErrorCode.TESTS_OUT_INVALID, true);
+    static void assertOutTargetClear(Path target) throws IOException {
+        Path parent = target.getParent();
+        if (parent != null) {
+            rejectLinksAlongAncestors(parent, target.toString(), ErrorCode.TESTS_OUT_INVALID, false);
+        }
         if (readNoFollowOrNull(target) != null) {
             throw new UsageException(ErrorCode.TESTS_OUT_INVALID, target.toString());
         }

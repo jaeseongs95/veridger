@@ -238,4 +238,55 @@ class TestsConvertCommandTest {
                     assertThat(e.getCause()).isInstanceOf(InvalidPathException.class);
                 });
     }
+
+    @Test
+    @DisplayName("tests-convert and tests-upload --out reject ancestor links/junctions, reserved device names, drive-relative paths, and UNC/device prefixes")
+    void outRejectsUnsafeWindowsAndLinkPaths(Cli cli) throws Exception {
+        Path xml = write("good.xml", "<testsuite><testcase name=\"t\"/></testsuite>");
+        for (String unsafe : List.of(
+                tmp.resolve("NUL .ndjson").toString(),
+                tmp.resolve("CON.ndjson").toString(),
+                "C:drel.ndjson",
+                "\\\\server\\share\\out.ndjson",
+                "\\/server/share/out.ndjson",
+                "\\\\?\\C:\\tmp\\out.ndjson")) {
+            assertThat(run(cli, new RecordingOutput(), "tests-convert", xml.toString(), "--out=" + unsafe).failure())
+                    .as("tests-convert --out=%s", unsafe)
+                    .isInstanceOfSatisfying(UsageException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
+            assertThat(run(cli, new RecordingOutput(), "tests-upload", "plan", xml.toString(), "--out=" + unsafe).failure())
+                    .as("tests-upload plan --out=%s", unsafe)
+                    .isInstanceOfSatisfying(UsageException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
+        }
+
+        // Ancestor symlink or Windows NTFS junction escape must be refused without creating outside files
+        Path outside = Files.createDirectory(tmp.resolve("outside"));
+        Path outsideSub = Files.createDirectory(outside.resolve("sub"));
+        Path linkDir = tmp.resolve("link-dir");
+        boolean linkCreated = false;
+        try {
+            Files.createSymbolicLink(linkDir, outside);
+            linkCreated = true;
+        } catch (UnsupportedOperationException | IOException | SecurityException noSymlink) {
+            try {
+                Process p = new ProcessBuilder("cmd.exe", "/c", "mklink", "/J",
+                        linkDir.toAbsolutePath().toString(), outside.toAbsolutePath().toString())
+                        .redirectErrorStream(true).start();
+                p.getInputStream().readAllBytes();
+                linkCreated = p.waitFor() == 0;
+            } catch (IOException ignored) {
+                linkCreated = false;
+            }
+        }
+        assertThat(linkCreated).as("link or junction created for ancestor-escape regression test").isTrue();
+
+        Path escapedConvert = linkDir.resolve("sub").resolve("escaped-convert.ndjson");
+        assertThat(run(cli, new RecordingOutput(), "tests-convert", xml.toString(), "--out=" + escapedConvert).failure())
+                .isInstanceOfSatisfying(UsageException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
+        assertThat(outsideSub.resolve("escaped-convert.ndjson")).doesNotExist();
+
+        Path escapedUpload = linkDir.resolve("sub").resolve("escaped-upload.ndjson");
+        assertThat(run(cli, new RecordingOutput(), "tests-upload", "plan", xml.toString(), "--out=" + escapedUpload).failure())
+                .isInstanceOfSatisfying(UsageException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
+        assertThat(outsideSub.resolve("escaped-upload.ndjson")).doesNotExist();
+    }
 }

@@ -8,7 +8,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.EnumMap;
@@ -136,24 +135,15 @@ public class TestsConvertCommand implements Command {
         }
     }
 
-    /** The output file {@code raw}: a new file in an existing folder. */
+    /** The output file {@code raw}: a new file in an existing, non-link folder rejecting unsafe Windows/UNC paths. */
     static Path target(String raw) {
-        Path target;
-        try {
-            target = Path.of(raw).toAbsolutePath().normalize();
-        } catch (InvalidPathException invalid) {
-            throw new UsageException(ErrorCode.TESTS_OUT_INVALID, invalid, raw);
-        }
-        if (target.getParent() == null || !Files.isDirectory(target.getParent())
-                || Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
-            throw new UsageException(ErrorCode.TESTS_OUT_INVALID, target.toString());
-        }
-        return target;
+        return TestsScanCommand.checkedOutTarget(raw);
     }
 
     /** Writes the lines to a temporary file next to the target and moves it into place, so a refusal leaves nothing behind. */
     static void write(Path target, List<? extends TestRecord> lines) {
         try {
+            TestsScanCommand.assertOutTargetClear(target);
             try (TemporaryFile temp = new TemporaryFile(
                     Files.createTempFile(target.getParent(), ".veridger-tests-", ".part"))) {
                 Path temporary = temp.path();
@@ -164,6 +154,7 @@ public class TestsConvertCommand implements Command {
                         writer.write(line);
                     }
                 }
+                TestsScanCommand.assertOutTargetClear(target);
                 Files.move(temporary, target);
                 temp.moved();
             }
