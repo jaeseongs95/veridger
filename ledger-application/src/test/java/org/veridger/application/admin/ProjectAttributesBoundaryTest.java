@@ -268,10 +268,25 @@ class ProjectAttributesBoundaryTest {
         assertThat(standings.refreshSummary("P1", "M1")).isEqualTo(TestTally.EMPTY);
         verify(runs).putSummary(new TestRunRepository.Summary("P1", "M1", 0, 0, 0, 0, 0, 4L, 2L));
 
-        // refreshAllForProject refreshes every milestone listed for project
+        // refreshAllForProject refreshes every milestone listed for project and persists summary
         when(milestones.list(List.of("P1"), true)).thenReturn(List.of(
                 new MilestoneRepository.Entry("P1", "M1", "1.0", null, MilestoneStatus.ACTIVE, 1L)));
         standings.refreshAllForProject("P1");
+        verify(runs, org.mockito.Mockito.times(2))
+                .putSummary(new TestRunRepository.Summary("P1", "M1", 0, 0, 0, 0, 0, 4L, 2L));
+
+        // milestoneCoverage subtracts both met and waived from members to compute exact unmet count
+        when(runs.summary("P1", "M_COV")).thenReturn(Optional.of(
+                new TestRunRepository.Summary("P1", "M_COV", 5, 2, 1, 1, 1, 4L, 2L)));
+        when(cases.unmetCandidatesPage("P1", "M_COV", null, 11, false)).thenReturn(List.of());
+        TestStandings.MilestoneCoverage coverage = standings.milestoneCoverage("P1", "M_COV", 10);
+        assertThat(coverage.hasCases()).isTrue();
+        assertThat(coverage.members()).isEqualTo(5);
+        assertThat(coverage.met()).isEqualTo(2);
+        assertThat(coverage.failed()).isEqualTo(1);
+        assertThat(coverage.notRun()).isEqualTo(1);
+        assertThat(coverage.waived()).isEqualTo(1);
+        assertThat(coverage.unmet()).isEqualTo(2);
 
         // 2. of(project, milestone, since) filters out states at or before since.
         List<ProjectAttrDef> defs = List.of(flagDef(ProjectAttrDef.TEST_CASES, "Y"),
@@ -302,26 +317,27 @@ class ProjectAttributesBoundaryTest {
         assertThat(withWaiver.get("C1")).isEqualTo(TestStanding.WAIVED);
         when(waivers.ofMilestone("P1", "M1", List.of(TestWaiverState.APPROVED))).thenReturn(List.of());
 
-        // 3. unmetPreview guards: limit <= 0, includeCi=false empty and missing-case fallback.
+        // 3. unmetPreview guards: limit <= 0, includeCi=false keyset empty and non-empty.
         assertThat(standings.unmetPreview("P1", "M1", 0)).isEmpty();
 
-        // includeCi=false, all met -> empty list.
-        when(runs.countedStates("P1", "M1", false)).thenReturn(new LinkedHashMap<>(Map.of(
-                "C1", new TestRunRepository.CaseState("C1", TestOutcome.PASS, false, "R1", 2, NOW),
-                "C2", new TestRunRepository.CaseState("C2", TestOutcome.PASS, false, "R2", 3, NOW))));
+        // includeCi=false, empty candidates -> empty list.
+        when(cases.unmetCandidatesPage("P1", "M1", "", 25, false)).thenReturn(List.of());
         assertThat(standings.unmetPreview("P1", "M1", 5)).isEmpty();
 
-        // includeCi=false, unmet case missing from catalog map falls back to caseId as title and null kindCode/testRef.
-        when(runs.countedStates("P1", "M1", false)).thenReturn(new LinkedHashMap<>());
-        when(cases.cases(List.of("C1", "C2"))).thenReturn(Map.of("C1", c1));
+        // includeCi=false, keyset unmet candidates return NOT_RUN / FAIL without loading full catalog.
+        when(cases.unmetCandidatesPage("P1", "M1", "", 25, false)).thenReturn(List.of(
+                new TestCaseRepository.UnmetCandidate("C1", "UNIT", "T1", "pkg.A.t1()", null, false),
+                new TestCaseRepository.UnmetCandidate("C2", "MANUAL", "C2", null, TestOutcome.FAIL, false)));
         List<UnmetCase> noCiUnmet = standings.unmetPreview("P1", "M1", 5);
         assertThat(noCiUnmet).hasSize(2);
         assertThat(noCiUnmet.get(0).kindCode()).isEqualTo("UNIT");
         assertThat(noCiUnmet.get(0).title()).isEqualTo("T1");
         assertThat(noCiUnmet.get(0).testRef()).isEqualTo("pkg.A.t1()");
+        assertThat(noCiUnmet.get(0).standing()).isEqualTo(TestStanding.NOT_RUN);
         assertThat(noCiUnmet.get(1).title()).isEqualTo("C2");
-        assertThat(noCiUnmet.get(1).kindCode()).isNull();
+        assertThat(noCiUnmet.get(1).kindCode()).isEqualTo("MANUAL");
         assertThat(noCiUnmet.get(1).testRef()).isNull();
+        assertThat(noCiUnmet.get(1).standing()).isEqualTo(TestStanding.FAIL);
 
         // 4. includeCi=true keyset pagination, flaky window filtering (satisfied vs unstable), multi-batch, and early limit stop.
         when(projectAttrs.values("P1")).thenReturn(List.of(
@@ -329,7 +345,7 @@ class ProjectAttributesBoundaryTest {
                 ProjectAttrValue.ofText(ProjectAttrDef.TEST_CI_GATE, "Y")));
 
         // 4a. Empty first batch stops immediately.
-        when(cases.unmetCandidatesPage("P1", "M1", "", 25)).thenReturn(List.of());
+        when(cases.unmetCandidatesPage("P1", "M1", "", 25, true)).thenReturn(List.of());
         assertThat(standings.unmetPreview("P1", "M1", 2)).isEmpty();
 
         // 4b. Full batch (25 items) of flaky PASS cases where 24 are stable (flaky count 1 -> MET) and 1 is UNSTABLE,
@@ -344,10 +360,10 @@ class ProjectAttributesBoundaryTest {
         List<TestCaseRepository.UnmetCandidate> page2 = List.of(
                 new TestCaseRepository.UnmetCandidate("P-TC-UNIT-0026", "UNIT", "Title 26", "k26", TestOutcome.FAIL, false),
                 new TestCaseRepository.UnmetCandidate("P-TC-UNIT-0027", "UNIT", "Title 27", "k27", null, false));
-        when(cases.unmetCandidatesPage("P1", "M1", "", 25)).thenReturn(page1);
+        when(cases.unmetCandidatesPage("P1", "M1", "", 25, true)).thenReturn(page1);
         when(runs.flakyInWindow(eq("P1"), eq("M1"), any(), eq(TestStanding.UNSTABLE_WINDOW), eq(true)))
                 .thenReturn(page1Window);
-        when(cases.unmetCandidatesPage("P1", "M1", "P-TC-UNIT-0025", 25)).thenReturn(page2);
+        when(cases.unmetCandidatesPage("P1", "M1", "P-TC-UNIT-0025", 25, true)).thenReturn(page2);
 
         List<UnmetCase> ciPreview = standings.unmetPreview("P1", "M1", 2);
         assertThat(ciPreview).hasSize(2);
@@ -357,7 +373,7 @@ class ProjectAttributesBoundaryTest {
         assertThat(ciPreview.get(1).standing()).isEqualTo(TestStanding.FAIL);
 
         // 4c. Short batch (< 25) terminates cleanly after emitting fewer than limit.
-        when(cases.unmetCandidatesPage("P1", "M1", "", 25)).thenReturn(List.of(
+        when(cases.unmetCandidatesPage("P1", "M1", "", 25, true)).thenReturn(List.of(
                 new TestCaseRepository.UnmetCandidate("P-TC-UNIT-0030", "UNIT", "Title 30", "k30", null, false)));
         List<UnmetCase> shortBatch = standings.unmetPreview("P1", "M1", 5);
         assertThat(shortBatch).singleElement().satisfies(u -> {

@@ -315,4 +315,33 @@ class TestManifestIngestTest {
         assertThat(detail.sourcePath()).isEqualTo("src/test/SecFullTest.java");
         assertThat(detail.tags()).containsExactly("alpha", "zeta");
     }
+
+    @Test
+    @DisplayName("TCM-UPL-16: invalid results upload transitions test_ingest to FAILED_IMPORT in PostgreSQL with WRONG_FORMAT problem")
+    void invalidResultsUploadMarksIngestFailedImportInDatabase(Scenario s) {
+        enable(s);
+        String author = s.actorWith("test_sync", "test_upload");
+        s.bean(TestSyncFlow.class).sync(author, new TestSyncCommand(UUID.randomUUID().toString(), s.projectId(), null,
+                MILESTONE, null, null, false,
+                List.of(new CaseInput("UNIT", "upl::seed", "Seed", "Seed for upload", null, null, null, null,
+                        "junit", null, null, false)),
+                List.of(), null, Scenario.REASON));
+        byte[] badXml = "<testsuite/>".getBytes(StandardCharsets.UTF_8);
+        var stagedRes = s.bean(TestResultsFlow.class).record(author, new TestResultsCommand(
+                UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, "bad-run-key", "linux", null,
+                new UploadInput((long) badXml.length, Sha256.ofBytes(badXml).hex(), "TEST_NDJSON"), null,
+                Scenario.REASON));
+        String ingestId = stagedRes.upload().ingestId();
+        send(s, author, ingestId, 0, badXml);
+
+        var err = Expect.failure(() -> s.bean(TestResultsFlow.class).record(author, new TestResultsCommand(
+                UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, null, null, null, null, ingestId,
+                Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(err).reason()).isEqualTo(ValidationReason.TEST_FILE_INVALID);
+        assertThat(Expect.firstIssue(err).reasonArgs()).contains("WRONG_FORMAT");
+        assertThat(column(s, "state", ingestId)).isEqualTo("FAILED");
+        assertThat(column(s, "error_text", ingestId)).contains("WRONG_FORMAT");
+        assertThat(s.ctx().jdbc().sql("SELECT state FROM test_run WHERE id = ?")
+                .param(stagedRes.runId()).query(String.class).single()).isEqualTo("FAILED_IMPORT");
+    }
 }

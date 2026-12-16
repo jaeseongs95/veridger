@@ -244,6 +244,10 @@ class TestCaseV17Test {
         TestCaseSaveResult batchedCase = (TestCaseSaveResult) batchRes.results().get(0);
         LinkResult linkedInBatch = (LinkResult) batchRes.results().get(1);
         assertThat(batchedCase.id()).isEqualTo(s.code() + "-TC-E2E-0001");
+        assertThat(batchedCase.historyId()).isPositive();
+        assertThat(linkedInBatch.historyId()).isGreaterThan(batchedCase.historyId());
+        assertThat(s.ctx().jdbc().sql("SELECT entity_id FROM history WHERE id = ?")
+                .param(batchedCase.historyId()).query(String.class).single()).isEqualTo(batchedCase.id());
         assertThat(linkedInBatch.removed()).isFalse();
 
         // Duplicate link is refused with NOTHING_CHANGES

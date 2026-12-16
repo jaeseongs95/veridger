@@ -195,13 +195,49 @@ class ConsoleTestServiceTest {
                 List.of(), "c2", Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(antiGaming).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
 
-        // Owner at the admin console can unlink unmet s::b cleanly with console evidence recorded in history
+        // Owner at the admin console can unlink unmet s::b cleanly:
+        // verifies test_case_state deletion, standing waiver expiration, scope membership removal, summary refresh,
+        // and stale-result NOT_RUN guard + scope membership restoration on console relink.
         String caseB = caseRepo.casePage(s.projectId(), milestoneId, null, null, null, null, "s::b", 0L, 10)
                 .getFirst().id();
+        var taskRes = s.bean(org.veridger.application.write.SaveService.class).save(Scenario.AUTHOR,
+                new org.veridger.application.write.SaveCommand(Scenario.uuid(), "task", null, 0L,
+                        org.veridger.application.support.Fields.of(s.taskFields("console-scope-task")),
+                        Scenario.REASON, MILESTONE));
+        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
+                new BatchOpInput.TestScope(s.projectId(), "task", taskRes.id(), "add", milestoneId, null,
+                        "INCLUDE", "PREFIX", "s::", null, Scenario.REASON)));
+        sync.results(Scenario.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(), s.projectId(), milestoneId,
+                null, null, "linux", List.of(new ResultInput(null, "s::b", "FAIL", false, 1, 5L, null)),
+                Scenario.REASON));
+        TestWaiverResult waiverB = (TestWaiverResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
+                List.of(new BatchOpInput.TestWaiver(s.projectId(), "request", milestoneId, null, caseB, null, "FAIL",
+                        null, null, "waive b before console unlink")))
+                .results().getFirst();
+        var runRepo = s.bean(TestRunRepository.class);
+        var scopeRepo = s.bean(org.veridger.database.repository.TestScopeRepository.class);
+        var scopeOwner = new org.veridger.database.repository.TestScopeRepository.Owner("TASK", taskRes.id());
+        assertThat(scopeRepo.members(scopeOwner)).contains(caseB);
+        assertThat(runRepo.countedStates(s.projectId(), milestoneId)).containsKey(caseB);
+
         console.changeCaseMilestone(TestOwners.OWNER, caseB, milestoneId, true);
         assertThat(caseRepo.findMilestoneLink(s.projectId(), caseB, milestoneId)).isEmpty();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_case_state WHERE project_id = ? AND milestone_id = ? AND case_id = ?")
+                .params(s.projectId(), milestoneId, caseB).query(Long.class).single()).isZero();
+        assertThat(waivers.find(waiverB.waiverId()).orElseThrow().state())
+                .isEqualTo(org.veridger.domain.rule.TestWaiverState.EXPIRED);
+        assertThat(scopeRepo.members(scopeOwner)).doesNotContain(caseB);
+        assertThat(runRepo.summary(s.projectId(), milestoneId).orElseThrow().members()).isEqualTo(2);
         HistoryEntry unlinkHistory = history.findByEntityAndEntityIdOrderById(HistoryEntity.TEST_CASE, caseB).getLast();
         assertThat(unlinkHistory.evidenceUri()).startsWith(ConsoleTransitionService.EVIDENCE_PREFIX);
+
+        // Relinking caseB via console restores scope membership while keeping standing NOT_RUN until re-run
+        console.changeCaseMilestone(TestOwners.OWNER, caseB, milestoneId, false);
+        assertThat(scopeRepo.members(scopeOwner)).contains(caseB);
+        assertThat(s.bean(TestStandings.class).of(s.projectId(), milestoneId).get(caseB)).isEqualTo(TestStanding.NOT_RUN);
+        assertThat(runRepo.summary(s.projectId(), milestoneId).orElseThrow().members()).isEqualTo(3);
+        // Unlink again so subsequent waiver assertions below match original state (s::a, s::c)
+        console.changeCaseMilestone(TestOwners.OWNER, caseB, milestoneId, true);
 
         // Request case waivers for s::a and s::c
         TestWaiverResult w1 = (TestWaiverResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),

@@ -517,9 +517,22 @@ class TestOperationsBoundaryTest {
                         new EntityLookupRepository.Found("ACME-S-0001", "P1", "ACTIVE", 0L, null))));
         assertThat(ts.checkMilestoneReduction("P1", "M1", List.of(), Map.of()).blocks()).isFalse();
 
-        // Open task losing an unmet case blocks checkSingleCaseReduction.
+        // Open task losing an unmet case blocks checkSingleCaseReduction even when beforeCount >= 2;
+        // losing a satisfied (MET) case does not block when beforeCount >= 2, but blocks when beforeCount == 1.
         when(realScopes.ownersOfCaseInMilestone("P1", "M1", "ACME-TC-UNIT-0001")).thenReturn(List.of(emptyBeforeOwner));
+        when(realScopes.memberCount(emptyBeforeOwner)).thenReturn(2);
+        TestScopes.ScopeReduction failFromTwo = ts.checkSingleCaseReduction("P1", "M1", activeC1, false, TestStanding.FAIL);
+        assertThat(failFromTwo.blocks()).isTrue();
+        assertThat(failFromTwo.unmetLost()).isEqualTo(1);
+        assertThat(failFromTwo.beforeSize()).isEqualTo(2);
+        assertThat(failFromTwo.afterSize()).isEqualTo(1);
+        TestScopes.ScopeReduction notRunFromTwo = ts.checkSingleCaseReduction("P1", "M1", activeC1, false, TestStanding.NOT_RUN);
+        assertThat(notRunFromTwo.blocks()).isTrue();
+        assertThat(notRunFromTwo.unmetLost()).isEqualTo(1);
+        assertThat(ts.checkSingleCaseReduction("P1", "M1", activeC1, false, TestStanding.MET).blocks()).isFalse();
+
         when(realScopes.memberCount(emptyBeforeOwner)).thenReturn(1);
+        assertThat(ts.checkSingleCaseReduction("P1", "M1", activeC1, false, TestStanding.MET).blocks()).isTrue();
         assertThat(ts.checkSingleCaseReduction("P1", "M1", activeC1, false, TestStanding.FAIL).blocks()).isTrue();
 
         // updateCaseInMilestone adds when active & enabled & matching, removes when disabled.
@@ -726,13 +739,25 @@ class TestOperationsBoundaryTest {
         ConsoleTestService consoleSvc = new ConsoleTestService(reviewOp, consoleCases);
         OwnerIdentity ownerId = OwnerIdentity.of("admin");
         assertThatThrownBy(() -> consoleSvc.decideWaiver(ownerId, null, wUuid, null, 0L, "r"))
-                .isInstanceOf(ValidationException.class);
+                .isInstanceOfSatisfying(ValidationException.class, e -> {
+                    assertThat(e.issues().getFirst().path()).isEqualTo("to");
+                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED);
+                });
         assertThatThrownBy(() -> consoleSvc.decideWaiver(ownerId, "   ", wUuid, "   ", 0L, "r"))
-                .isInstanceOf(ValidationException.class);
+                .isInstanceOfSatisfying(ValidationException.class, e -> {
+                    assertThat(e.issues().getFirst().path()).isEqualTo("to");
+                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED);
+                });
         assertThatThrownBy(() -> consoleSvc.decideWaiver(ownerId, null, wUuid, "APPROVED", 0L, null))
-                .isInstanceOf(ValidationException.class);
+                .isInstanceOfSatisfying(ValidationException.class, e -> {
+                    assertThat(e.issues().getFirst().path()).isEqualTo("reason");
+                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED);
+                });
         assertThatThrownBy(() -> consoleSvc.decideWaiver(ownerId, "   ", wUuid, "APPROVED", 0L, "   "))
-                .isInstanceOf(ValidationException.class);
+                .isInstanceOfSatisfying(ValidationException.class, e -> {
+                    assertThat(e.issues().getFirst().path()).isEqualTo("reason");
+                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED);
+                });
 
         // ConsoleTestCaseOperation.create splits comma-only tags to null and carryOverCases rejects identical milestones.
         TestCaseSaveResult createdRes = new TestCaseSaveResult(WriteStatus.COMMITTED, "P1", "ACME-TC-MANUAL-0001",

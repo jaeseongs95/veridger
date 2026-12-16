@@ -186,6 +186,14 @@ class TestScreensBoundaryTest {
         assertThat(listView.page().nextCursor()).isNotNull();
         assertThat(listView.page().items().getFirst().manualCase()).isTrue();
 
+        // Cursor encoded for q="pkg" must be rejected when reused with a different search query q="other"
+        String cursorForPkg = listView.page().nextCursor();
+        assertThatThrownBy(() -> h.screens.cases(new CaseListRequest(null, "M1", "UNIT", "retired", "P2",
+                "f".repeat(40), "other", 1, cursorForPkg)))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reason())
+                                .isEqualTo(ValidationReason.CURSOR_OTHER_FILTERS));
+
         // caseDetail: null id rejected; pre-v17 prior_id redirects 302 when found and throws NOT_FOUND when absent.
         assertThatThrownBy(() -> h.screens.caseDetail(null, 10, null)).isInstanceOf(ValidationException.class);
         when(h.cases.findByPriorId("ACME-TC-000002")).thenReturn(Optional.of(c2));
@@ -239,7 +247,7 @@ class TestScreensBoundaryTest {
         when(h.runs.caseResultsPage("P1", "ACME-TC-UNIT-0002", Long.MAX_VALUE, 11)).thenReturn(List.of());
         assertThat(h.screens.caseDetail("ACME-TC-UNIT-0002", 10, null).page().attributes()).containsKey("testCase");
 
-        // createCase, editCase, and changeCaseMilestone register failure callbacks and delegate to ConsoleTestService.
+        // createCase, editCase, and changeCaseMilestone register failure callbacks and pass exact title/purpose to ConsoleTestService.
         when(h.consoleTests.createCase(eq(OWNER), any()))
                 .thenReturn(new TestCaseSaveResult(WriteStatus.COMMITTED, "P1", "ACME-TC-MANUAL-0003", "MANUAL", "Title",
                         "ACTIVE", 1L, List.of("M1"), 10L, "owner", "owner"));
@@ -247,6 +255,11 @@ class TestScreensBoundaryTest {
         NewCaseForm form = new NewCaseForm("P1", "MANUAL", "Title", "Purpose", null, null, null, "P2", null, null,
                 null, "smoke", List.of("M1"), "op-create-1");
         assertThat(h.screens.createCase(OWNER, form, failureRef::set)).isEqualTo("ACME-TC-MANUAL-0003");
+        org.mockito.ArgumentCaptor<org.veridger.application.write.ConsoleTestCaseOperation.CreateCaseCommand> createCaptor =
+                org.mockito.ArgumentCaptor.forClass(org.veridger.application.write.ConsoleTestCaseOperation.CreateCaseCommand.class);
+        verify(h.consoleTests).createCase(eq(OWNER), createCaptor.capture());
+        assertThat(createCaptor.getValue().title()).isEqualTo("Title");
+        assertThat(createCaptor.getValue().purpose()).isEqualTo("Purpose");
         assertThat(failureRef.get().get().attributes().get("caseForm")).isEqualTo(form);
 
         when(h.consoleTests.editCase(eq(OWNER), any()))
@@ -256,6 +269,11 @@ class TestScreensBoundaryTest {
         EditCaseForm editForm = new EditCaseForm("P1", "ACME-TC-UNIT-0002", 1L, "Updated", "New purpose", null, null,
                 null, "P1", "pkg.A.t2()", "junit5", "src/A.java", "smoke", "ACTIVE", "clarify");
         assertThat(h.screens.editCase(OWNER, editForm, failureRef::set)).isEqualTo("ACME-TC-UNIT-0002");
+        org.mockito.ArgumentCaptor<org.veridger.application.write.ConsoleTestCaseOperation.EditCaseCommand> editCaptor =
+                org.mockito.ArgumentCaptor.forClass(org.veridger.application.write.ConsoleTestCaseOperation.EditCaseCommand.class);
+        verify(h.consoleTests).editCase(eq(OWNER), editCaptor.capture());
+        assertThat(editCaptor.getValue().title()).isEqualTo("Updated");
+        assertThat(editCaptor.getValue().purpose()).isEqualTo("New purpose");
         assertThat(failureRef.get().get().attributes().get("editFormFailed")).isEqualTo(true);
 
         h.screens.changeCaseMilestone(OWNER, "ACME-TC-UNIT-0002", "M1", false, failureRef::set);
@@ -341,6 +359,10 @@ class TestScreensBoundaryTest {
         WaiverDecisionForm wfBlankKey = new WaiverDecisionForm(wId1, "REJECTED", 0L, "no", "   ", "P1", null);
         assertThat(h.screens.decideWaiver(OWNER, wfBlankKey, 50, waiverFail::set).milestoneId()).isNull();
         assertThat(waiverFail.get().get().page().items().getFirst().operationKey()).isNotBlank();
+
+        // Cross-project / unknown returnMilestoneId is stripped so decideWaiver never redirects to another project's milestone
+        WaiverDecisionForm wfForeignMs = new WaiverDecisionForm(wId1, "APPROVED", 0L, "ok", "op-foreign", "P1", "M_FOREIGN");
+        assertThat(h.screens.decideWaiver(OWNER, wfForeignMs, 50, waiverFail::set).milestoneId()).isNull();
 
         // bulkLinkActiveCases & carryOverCases register failure callbacks and delegate to ConsoleTestService.
         when(h.consoleTests.bulkLinkActiveCases(OWNER, "P1", "M1"))
