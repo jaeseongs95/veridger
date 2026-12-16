@@ -425,4 +425,44 @@ class BatchLockPlannerEdgeTest {
                     assertThat(e.args()).containsExactly("spec", specP1.id());
                 });
     }
+
+    @Test
+    @DisplayName("Planner pre-pins implicit item milestones for TestScope ops omitting milestone in canonical ascending order")
+    void plannerPrePinsImplicitMilestonesForTestScopeInOrder(Scenario s) {
+        s.ensureMilestone("ms-a");
+        s.ensureMilestone("ms-b");
+        String msA = s.bean(MilestoneRepository.class).find(s.projectId(), "ms-a").orElseThrow().id();
+        String msB = s.bean(MilestoneRepository.class).find(s.projectId(), "ms-b").orElseThrow().id();
+        SaveResult taskA = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task",
+                null, 0L, Fields.of(s.taskFields("implicit-ms-task-a")), Scenario.REASON, "ms-a"));
+        SaveResult taskB = s.newTask("explicit-ms-task-b");
+
+        List<String> pinnedOrder = new java.util.ArrayList<>();
+        TestMilestonePin realPin = s.bean(TestMilestonePin.class);
+        TestMilestonePin recordingPin = new TestMilestonePin(s.ctx().jdbc()) {
+            @Override
+            public boolean pin(String projectId, String milestoneId) {
+                pinnedOrder.add(projectId + ":" + milestoneId);
+                return realPin.pin(projectId, milestoneId);
+            }
+        };
+        BatchLockPlanner planner = new BatchLockPlanner(s.bean(Rows.class), s.bean(ProjectRepository.class),
+                s.bean(CorrectOperation.class), s.bean(WriteGate.class), s.bean(CommonCodeRepository.class),
+                s.bean(EntityLookupRepository.class), s.bean(TestCaseRepository.class),
+                s.bean(TestScopeRepository.class), s.bean(MilestoneRepository.class), recordingPin);
+
+        // Pass msB explicitly first, and taskA without milestone (resolves implicitly to msA) second
+        List<BatchOpInput> ops = List.of(
+                new BatchOpInput.TestScope(s.projectId(), "task", taskB.id(), "add", msB, null, "INCLUDE", "GLOB", "*",
+                        null, Scenario.REASON),
+                new BatchOpInput.TestScope(s.projectId(), "task", taskA.id(), "add", null, null, "INCLUDE", "GLOB", "*",
+                        null, Scenario.REASON));
+        s.ctx().tx(() -> planner.acquireLocks(AuthorId.of(Scenario.AUTHOR), ops));
+
+        List<String> expectedSorted = java.util.stream.Stream.of(msA, msB)
+                .sorted()
+                .map(id -> s.projectId() + ":" + id)
+                .toList();
+        assertThat(pinnedOrder).containsExactlyElementsOf(expectedSorted);
+    }
 }

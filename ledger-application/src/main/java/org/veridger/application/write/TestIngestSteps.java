@@ -344,11 +344,15 @@ class TestIngestSteps {
         Map<String, TestCaseRepository.MilestoneLink> links = caseRepo.milestoneLinksAmong(run.projectId(),
                 run.milestoneId(), List.copyOf(new HashSet<>(resolvedIds.stream().filter(Objects::nonNull).toList())));
         List<TestRunRepository.Result> out = new ArrayList<>(lines.size());
+        Set<String> seenCaseIds = new HashSet<>(lines.size());
         for (int i = 0; i < lines.size(); i++) {
             TestRecord.ResultLine line = lines.get(i);
             String id = resolvedIds.get(i);
             if (id == null || !links.containsKey(id)) {
                 throw new IngestFormatException(IngestProblem.NOT_IN_PLAN, line.line());
+            }
+            if (!seenCaseIds.add(id)) {
+                throw new IngestFormatException(IngestProblem.KEY_TWICE, line.line());
             }
             out.add(new TestRunRepository.Result(id, 1, line.outcome(), line.flaky(), line.attempts(),
                     line.durationMs(), line.message()));

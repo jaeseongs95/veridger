@@ -786,4 +786,153 @@ class TestCaseV17Test {
         assertThat(mergedCases.getFirst().title()).isEqualTo("xml::ctrlFallback");
         assertThat(mergedCases.getFirst().purpose()).isEqualTo("xml::ctrlFallback");
     }
+
+    @Test
+    @DisplayName("V17-07: Inactive milestone protection, reactivation/test_ref stale-result reset, save no-op guard, sync kind immutability, and sync idempotency")
+    void inactiveMilestoneProtectionResetNoOpAndIdempotentSync(Scenario s) {
+        enable(s);
+        String ms1Id = milestoneId(s, MS1);
+        String ms2Id = milestoneId(s, MS2);
+        TestSyncService sync = s.bean(TestSyncService.class);
+        ConsoleTestService console = s.bean(ConsoleTestService.class);
+        TestCaseRepository caseRepo = s.bean(TestCaseRepository.class);
+        TestStandings standings = s.bean(TestStandings.class);
+        BatchService batch = s.bean(BatchService.class);
+        MilestoneService msSvc = s.bean(MilestoneService.class);
+
+        // 1. No-op saveCase edit throws NOTHING_CHANGES without version bump or history row
+        TestCaseSaveResult c1 = sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), s.projectId(), null, null, "UNIT", "Alpha case", "Alpha purpose",
+                null, null, null, "P1", "v1707::alpha", "junit", "src/AlphaTest.java", List.of("core"),
+                null, List.of(ms1Id), null, Scenario.REASON));
+        long histBeforeNoOp = s.count("SELECT COUNT(*) FROM history WHERE project_id = ?", s.projectId());
+        Expect.failure(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), s.projectId(), c1.id(), c1.version(), null, "Alpha case", "Alpha purpose",
+                null, null, null, "P1", "v1707::alpha", "junit", "src/AlphaTest.java", List.of("core"),
+                "ACTIVE", null, null, Scenario.REASON)), TransitionCode.NOTHING_CHANGES);
+        assertThat(caseRepo.findCase(s.projectId(), c1.id()).orElseThrow().version()).isEqualTo(c1.version());
+        assertThat(s.count("SELECT COUNT(*) FROM history WHERE project_id = ?", s.projectId())).isEqualTo(histBeforeNoOp);
+
+        // 2. test_sync rejects kind change on existing test_ref
+        var kindChange = Expect.failure(() -> sync.sync(Scenario.AUTHOR, new TestSyncCommand(
+                Scenario.uuid(), s.projectId(), ms1Id, null, null, null, false,
+                List.of(new CaseInput("INT", "v1707::alpha", "Alpha case", "Alpha purpose",
+                        null, null, null, "P1", "junit", "src/AlphaTest.java", List.of("core"), false)),
+                List.of(), null, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(kindChange).path()).isEqualTo("cases[0].kind");
+        assertThat(Expect.firstIssue(kindChange).reason()).isEqualTo(ValidationReason.NOT_AN_EDITABLE_FIELD_OF);
+        assertThat(caseRepo.findCase(s.projectId(), c1.id()).orElseThrow().kindCode()).isEqualTo("UNIT");
+
+        // 3. Idempotent test_sync re-run (with & without rename) creates no history rows, no version bump, and renamed=0
+        TestCaseSaveResult oldRef = sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), s.projectId(), null, null, "UNIT", "Old ref", "Rename source",
+                null, null, null, null, "v1707::oldRef", "junit", null, null, null, List.of(ms1Id), null, Scenario.REASON));
+        pass(s, MS1, "v1707::oldRef");
+        var firstSync = sync.sync(Scenario.AUTHOR, new TestSyncCommand(
+                Scenario.uuid(), s.projectId(), ms1Id, null, null, null, false,
+                List.of(new CaseInput("UNIT", "v1707::alpha", "Alpha case", "Alpha purpose",
+                        null, null, null, "P1", "junit", "src/AlphaTest.java", List.of("core"), false),
+                        new CaseInput("UNIT", "v1707::newRef", "New ref", "Rename target",
+                                null, null, null, null, "junit", null, null, false)),
+                List.of(new RenameInput("v1707::oldRef", "v1707::newRef")), null, Scenario.REASON));
+        assertThat(firstSync.renamed()).isEqualTo(1);
+        assertThat(firstSync.historyId()).isNotNull();
+        long histAfterFirstSync = s.count("SELECT COUNT(*) FROM history WHERE project_id = ?", s.projectId());
+        long summaryVerAfterFirst = s.ctx().jdbc().sql(
+                "SELECT version FROM test_ms_summary WHERE project_id = ? AND milestone_id = ?")
+                .params(s.projectId(), ms1Id).query(Long.class).single();
+        var secondSync = sync.sync(Scenario.AUTHOR, new TestSyncCommand(
+                Scenario.uuid(), s.projectId(), ms1Id, null, null, null, false,
+                List.of(new CaseInput("UNIT", "v1707::alpha", "Alpha case", "Alpha purpose",
+                        null, null, null, "P1", "junit", "src/AlphaTest.java", List.of("core"), false),
+                        new CaseInput("UNIT", "v1707::newRef", "New ref", "Rename target",
+                                null, null, null, null, "junit", null, null, false)),
+                List.of(new RenameInput("v1707::oldRef", "v1707::newRef")), null, Scenario.REASON));
+        assertThat(secondSync.newCases()).isZero();
+        assertThat(secondSync.updatedCases()).isZero();
+        assertThat(secondSync.linked()).isZero();
+        assertThat(secondSync.unlinked()).isZero();
+        assertThat(secondSync.renamed()).isZero();
+        assertThat(secondSync.historyId()).isNull();
+        assertThat(s.count("SELECT COUNT(*) FROM history WHERE project_id = ?", s.projectId()))
+                .isEqualTo(histAfterFirstSync);
+        assertThat(s.ctx().jdbc().sql("SELECT version FROM test_ms_summary WHERE project_id = ? AND milestone_id = ?")
+                .params(s.projectId(), ms1Id).query(Long.class).single()).isEqualTo(summaryVerAfterFirst);
+
+        // 4. test_ref change and RETIRED -> ACTIVE reactivation (via saveCase & test_sync) reset linked_seq, state, and waiver
+        pass(s, MS1, "v1707::alpha");
+        assertThat(standings.of(s.projectId(), ms1Id).get(c1.id())).isEqualTo(TestStanding.MET);
+        var refEdited = sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), s.projectId(), c1.id(), c1.version(), null, null, null, null, null, null, null,
+                "v1707::alphaRenamed", null, null, null, null, null, null, Scenario.REASON));
+        assertThat(standings.of(s.projectId(), ms1Id).get(c1.id())).isEqualTo(TestStanding.NOT_RUN);
+
+        // Request + approve waiver on unmet case, then change test_ref -> waiver expires and standing resets to NOT_RUN
+        var w1 = (org.veridger.application.write.WriteResult.TestWaiverResult) batch.batch(Scenario.AUTHOR,
+                Scenario.uuid(), List.of(new BatchOpInput.TestWaiver(s.projectId(), "request", ms1Id, null, null,
+                        "v1707::alphaRenamed", "NOT_RUN", null, null, Scenario.REASON))).results().getFirst();
+        s.bean(org.veridger.application.write.ReviewService.class).review(Scenario.REVIEWER,
+                new org.veridger.application.write.TransitionCommand(Scenario.uuid(), "test_waiver", w1.waiverId(),
+                        w1.version(), "APPROVED", Scenario.REASON, null, null, null));
+        assertThat(standings.of(s.projectId(), ms1Id).get(c1.id())).isEqualTo(TestStanding.WAIVED);
+        var refEdited2 = sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), s.projectId(), c1.id(), refEdited.version(), null, null, null, null, null, null, null,
+                "v1707::alphaFinal", null, null, null, null, null, null, Scenario.REASON));
+        assertThat(standings.of(s.projectId(), ms1Id).get(c1.id())).isEqualTo(TestStanding.NOT_RUN);
+        assertThat(s.ctx().jdbc().sql("SELECT state FROM test_case_waiver WHERE id = ?").param(w1.waiverId())
+                .query(String.class).single()).isEqualTo("EXPIRED");
+
+        // PASS -> retire -> reactivate via saveCase -> standing must be NOT_RUN (no stale PASS revival)
+        pass(s, MS1, "v1707::alphaFinal");
+        assertThat(standings.of(s.projectId(), ms1Id).get(c1.id())).isEqualTo(TestStanding.MET);
+        var retired1 = sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), s.projectId(), c1.id(), refEdited2.version(), null, null, null, null, null, null, null,
+                null, null, null, null, "RETIRED", null, null, Scenario.REASON));
+        var reactivated1 = sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), s.projectId(), c1.id(), retired1.version(), null, null, null, null, null, null, null,
+                null, null, null, null, "ACTIVE", null, null, Scenario.REASON));
+        assertThat(standings.of(s.projectId(), ms1Id).get(c1.id())).isEqualTo(TestStanding.NOT_RUN);
+
+        // PASS -> retire -> reactivate via test_sync -> standing must be NOT_RUN (no stale PASS revival)
+        pass(s, MS1, "v1707::alphaFinal");
+        assertThat(standings.of(s.projectId(), ms1Id).get(c1.id())).isEqualTo(TestStanding.MET);
+        sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), s.projectId(), c1.id(), reactivated1.version(), null, null, null, null, null, null, null,
+                null, null, null, null, "RETIRED", null, null, Scenario.REASON));
+        sync.sync(Scenario.AUTHOR, new TestSyncCommand(
+                Scenario.uuid(), s.projectId(), ms1Id, null, null, null, false,
+                List.of(new CaseInput("UNIT", "v1707::alphaFinal", "Alpha case", "Alpha purpose",
+                        null, null, null, "P1", "junit", "src/AlphaTest.java", List.of("core"), false)),
+                List.of(), null, Scenario.REASON));
+        assertThat(standings.of(s.projectId(), ms1Id).get(c1.id())).isEqualTo(TestStanding.NOT_RUN);
+
+        // 5. CLOSED and ARCHIVED milestone protection against author unlink, retire, and selector/ref mutation
+        TestCaseSaveResult closedCase = sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), s.projectId(), null, null, "UNIT", "Closed ms case", "Protected in closed ms",
+                null, null, null, "P1", "v1707::closedMs", "junit", "src/ClosedTest.java", List.of("closed-tag"),
+                null, List.of(ms2Id), null, Scenario.REASON));
+        sync.results(Scenario.AUTHOR, new TestResultsCommand(Scenario.uuid(),
+                s.projectId(), ms2Id, null, "fail-closed-1", "linux",
+                List.of(new ResultInput(null, "v1707::closedMs", "FAIL", false, 1, 5L, "boom")),
+                Scenario.REASON));
+        msSvc.changeStatus(s.projectId(), ms2Id, org.veridger.domain.rule.MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+
+        Expect.failure(() -> s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(),
+                "test_case_milestone", closedCase.id(), ms2Id, Scenario.REASON, true)),
+                TransitionCode.MILESTONE_NOT_ACTIVE);
+        Expect.failure(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), s.projectId(), closedCase.id(), closedCase.version(), null, null, null, null, null,
+                null, null, null, null, null, null, "RETIRED", null, null, Scenario.REASON)),
+                TransitionCode.MILESTONE_NOT_ACTIVE);
+        Expect.failure(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), s.projectId(), closedCase.id(), closedCase.version(), null, null, null, null, null,
+                null, null, "v1707::closedMsTampered", null, null, null, null, null, null, Scenario.REASON)),
+                TransitionCode.MILESTONE_NOT_ACTIVE);
+        Expect.failure(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), s.projectId(), closedCase.id(), closedCase.version(), null, null, null, null, null,
+                null, null, null, null, null, List.of("other-tag"), null, null, null, Scenario.REASON)),
+                TransitionCode.MILESTONE_NOT_ACTIVE);
+        assertThat(standings.of(s.projectId(), ms2Id).get(closedCase.id())).isEqualTo(TestStanding.FAIL);
+        assertThat(oldRef.id()).isNotBlank();
+    }
 }

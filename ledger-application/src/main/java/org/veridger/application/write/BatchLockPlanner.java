@@ -211,6 +211,7 @@ class BatchLockPlanner {
                                 .ifPresent(ms -> keys.add(new MilestonePinKey(p.value(), ms.id())));
                     } else {
                         addScopeMilestone(s.entity(), s.id(), issueProjects, taskProjects, keys);
+                        addItemMilestones(p, s.entity(), s.id(), keys);
                     }
                 });
                 case BatchOpInput.TestWaiver w -> projectId(w.projectId()).ifPresent(p -> {
@@ -228,6 +229,19 @@ class BatchLockPlanner {
         for (MilestonePinKey key : keys) {
             milestonePin.pin(key.projectId(), key.milestoneId());
         }
+    }
+
+    private void addItemMilestones(ProjectId project, String rawEntity, String rawId, TreeSet<MilestonePinKey> keys) {
+        if (rawEntity == null || rawId == null || rawId.isBlank()) {
+            return;
+        }
+        Optional<HistoryEntity> entity = Tokens.find(rawEntity,
+                new HistoryEntity[] {HistoryEntity.ISSUE, HistoryEntity.TASK});
+        if (entity.isEmpty()) {
+            return;
+        }
+        milestoneRows.milestonesForItem(project.value(), entity.orElseThrow(), rawId.strip())
+                .forEach(ms -> keys.add(new MilestonePinKey(project.value(), ms.id())));
     }
 
     private void addScopeMilestone(String rawEntity, String rawId, Map<String, ProjectId> issueProjects,

@@ -147,7 +147,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
 
     private record MilestoneSyncPlan(TestMilestones.Milestone milestone, boolean target,
             TestRunRepository.Summary summary, Map<String, TestCaseRepository.MilestoneLink> beforeLinks,
-            List<String> toUnlink, boolean hasReactivated) {
+            List<String> toUnlink, boolean hasReactivated, boolean hasSelectorChange) {
     }
 
     @Override
@@ -316,13 +316,18 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         Set<String> selectorChangedIds = new HashSet<>();
         Set<String> reactivatedIds = new HashSet<>();
         Map<String, ManifestCase> syncedExistingByCaseId = new LinkedHashMap<>();
-        for (ManifestCase m : cases) {
+        for (int i = 0; i < cases.size(); i++) {
+            ManifestCase m = cases.get(i);
             TestCaseRepository.Case existing = catalog.get(m.testRef().hash());
             if (existing == null) {
                 unseen.add(m);
             } else if (!Objects.equals(existing.testRef(), m.testRef().value())) {
                 throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of(m.testRef().value()));
             } else {
+                if (!Objects.equals(existing.kindCode(), m.kind())) {
+                    throw ValidationException.invalid("cases[" + i + "].kind",
+                            ValidationReason.NOT_AN_EDITABLE_FIELD_OF, "test_case");
+                }
                 syncedExistingByCaseId.put(existing.id(), m);
                 TestCaseRepository.Case merged = mergeMetadata(existing, m, ctx.author().value(), now);
                 if (metadataChanged(existing, merged)) {
@@ -455,7 +460,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                 }
             }
             plans.add(new MilestoneSyncPlan(m, isTarget, summary, beforeLinks, List.copyOf(toUnlink),
-                    hasReactivatedInM));
+                    hasReactivatedInM, hasSelectorChangeInM));
         }
 
         // Write phase: apply catalog updates, new cases, aliases, and milestone links after all checks pass.
@@ -501,13 +506,13 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                 aliases.add(new TestCaseRepository.Alias(from.id(), to.id()));
             }
         }
-        if (!aliases.isEmpty()) {
-            caseRepo.insertAliases(project.value(), aliases, ctx.author().value(), now);
-        }
+        int renamedCount = aliases.isEmpty() ? 0
+                : caseRepo.insertAliases(project.value(), aliases, ctx.author().value(), now);
 
         // Sync target milestones and refresh scopes/standings across all affected active milestones.
         int linkedCount = 0;
         int unlinkedCount = 0;
+        int linkMutations = 0;
         int disabledCount = (int) cases.stream().filter(ManifestCase::disabled).count();
         Map<String, ManifestCase> syncedByCaseId = new LinkedHashMap<>(cases.size());
         for (ManifestCase m : cases) {
@@ -516,6 +521,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
 
         for (MilestoneSyncPlan plan : plans) {
             String milestoneId = plan.milestone().id();
+            boolean milestoneChanged = plan.hasReactivated() || plan.hasSelectorChange();
             if (plan.target()) {
                 List<TestCaseRepository.MilestoneLink> toInsert = new ArrayList<>();
                 for (Map.Entry<String, ManifestCase> e : syncedByCaseId.entrySet()) {
@@ -526,10 +532,13 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                         toInsert.add(new TestCaseRepository.MilestoneLink(project.value(), cid, milestoneId, disabled,
                                 plan.summary().publishSeq(), ctx.author().value(), now));
                         linkedCount++;
+                        milestoneChanged = true;
                     } else if (prev.disabled() != disabled) {
                         long nextLinkedSeq = !disabled ? plan.summary().publishSeq() : prev.linkedSeq();
                         caseRepo.updateMilestoneLink(project.value(), cid, milestoneId, disabled, nextLinkedSeq,
                                 ctx.author().value(), now);
+                        linkMutations++;
+                        milestoneChanged = true;
                         if (disabled) {
                             waivers.expireStandingOfCase(project.value(), milestoneId, cid, ctx.author().value(), now,
                                     "disabled in manifest");
@@ -546,31 +555,51 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                         waivers.expireStandingOfCase(project.value(), milestoneId, cid, ctx.author().value(), now,
                                 renamedFromToHash.containsKey(cid) ? "renamed in manifest" : "unlinked in sync");
                     }
+                    milestoneChanged = true;
                 }
             }
-            scopes.refreshMilestone(project.value(), milestoneId);
-            if (plan.target() || plan.hasReactivated()) {
+            if (plan.hasReactivated()) {
+                for (String cid : reactivatedIds) {
+                    TestCaseRepository.MilestoneLink prev = plan.beforeLinks().get(cid);
+                    if (prev != null) {
+                        boolean effectiveDisabled = plan.target() && syncedByCaseId.containsKey(cid)
+                                ? syncedByCaseId.get(cid).disabled() : prev.disabled();
+                        caseRepo.updateMilestoneLink(project.value(), cid, milestoneId, effectiveDisabled,
+                                plan.summary().publishSeq(), ctx.author().value(), now);
+                        runs.deleteCaseState(project.value(), milestoneId, cid);
+                        waivers.expireStandingOfCase(project.value(), milestoneId, cid, ctx.author().value(), now,
+                                "test case reactivated");
+                    }
+                }
+            }
+            if (milestoneChanged) {
+                scopes.refreshMilestone(project.value(), milestoneId);
                 standings.refreshSummary(project.value(), milestoneId);
             }
         }
 
         List<String> msIds = targets.stream().map(TestMilestones.Milestone::id).toList();
-        List<String> msNames = targets.stream().map(TestMilestones.Milestone::name).toList();
-        ChangeSet changes = ChangeSet.empty()
-                .with("total_cases", null, Integer.toString(cases.size()))
-                .with("new_cases", null, Integer.toString(unseen.size()))
-                .with("updated_cases", null, Integer.toString(updatedCases))
-                .with("linked", null, Integer.toString(linkedCount))
-                .with("unlinked", null, Integer.toString(unlinkedCount))
-                .with("renamed", null, Integer.toString(aliases.size()))
-                .with("disabled", null, Integer.toString(disabledCount))
-                .withIfChanged("milestones", null, msNames.isEmpty() ? null : String.join(", ", msNames))
-                .with("manifest_sha256", null, digest)
-                .withIfChanged("source_ref", null, sourceRef);
-        long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, project.value(),
-                HistoryOp.EDIT, changes).withOwner(project.value()).withProject(project.value()));
+        boolean anyChanged = !unseen.isEmpty() || updatedCases > 0 || linkedCount > 0 || unlinkedCount > 0
+                || renamedCount > 0 || linkMutations > 0;
+        Long historyId = null;
+        if (anyChanged) {
+            List<String> msNames = targets.stream().map(TestMilestones.Milestone::name).toList();
+            ChangeSet changes = ChangeSet.empty()
+                    .with("total_cases", null, Integer.toString(cases.size()))
+                    .with("new_cases", null, Integer.toString(unseen.size()))
+                    .with("updated_cases", null, Integer.toString(updatedCases))
+                    .with("linked", null, Integer.toString(linkedCount))
+                    .with("unlinked", null, Integer.toString(unlinkedCount))
+                    .with("renamed", null, Integer.toString(renamedCount))
+                    .with("disabled", null, Integer.toString(disabledCount))
+                    .withIfChanged("milestones", null, msNames.isEmpty() ? null : String.join(", ", msNames))
+                    .with("manifest_sha256", null, digest)
+                    .withIfChanged("source_ref", null, sourceRef);
+            historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, project.value(),
+                    HistoryOp.EDIT, changes).withOwner(project.value()).withProject(project.value()));
+        }
         return new TestSyncResult(WriteStatus.COMMITTED, project.value(), msIds, cases.size(), unseen.size(),
-                updatedCases, linkedCount, unlinkedCount, aliases.size(), disabledCount, historyId,
+                updatedCases, linkedCount, unlinkedCount, renamedCount, disabledCount, historyId,
                 ctx.author().value(), ctx.login(), null);
     }
 

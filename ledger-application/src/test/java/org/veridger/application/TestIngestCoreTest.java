@@ -512,4 +512,26 @@ class TestIngestCoreTest {
             s.ctx().clock().set(TestClock.START);
         }
     }
+
+    @Test
+    @DisplayName("TCM-UPL-11: result NDJSON referencing the same case via both test_ref and case_id fails cleanly with KEY_TWICE and marks run FAILED_IMPORT and ingest FAILED")
+    void duplicateCaseByTestRefAndCaseIdFailsCleanly(Scenario s) {
+        enable(s, "acme::dup-target");
+        String actor = s.actorWith("test_upload");
+        String caseId = s.ctx().jdbc().sql("SELECT id FROM test_case WHERE project_id = ? AND test_ref = ?")
+                .params(s.projectId(), "acme::dup-target").query(String.class).single();
+        byte[] bytes = file(
+                result("acme::dup-target", "PASS"),
+                "{\"format_version\":2,\"kind\":\"result\",\"case_id\":\"" + caseId + "\",\"outcome\":\"FAIL\"}");
+        String ingestId = staged(s, actor, "ci-dup-case-1", bytes);
+        String runId = s.ctx().jdbc().sql("SELECT run_id FROM test_ingest WHERE id = ?").param(ingestId)
+                .query(String.class).single();
+
+        var err = Expect.failure(() -> publish(s, actor, ingestId), ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(err).reason()).isEqualTo(ValidationReason.TEST_FILE_INVALID);
+        assertThat(Expect.firstIssue(err).reasonArgs()).containsExactly("KEY_TWICE", "3");
+        assertThat(state(s, "test_run", runId)).isEqualTo("FAILED_IMPORT");
+        assertThat(state(s, "test_ingest", ingestId)).isEqualTo("FAILED");
+        assertThat(s.count("SELECT COUNT(*) FROM test_result WHERE run_id = ?", runId)).isZero();
+    }
 }

@@ -381,8 +381,9 @@ public class TestCaseRepository {
 
     // ---- aliases
 
-    /** Records rename aliases that do not already exist for {@code (project, old_case_id)}. */
-    public void insertAliases(String project, List<Alias> aliases, String recordedBy, Instant recordedAt) {
+    /** Records rename aliases that do not already exist for {@code (project, old_case_id)}; returns newly inserted count. */
+    public int insertAliases(String project, List<Alias> aliases, String recordedBy, Instant recordedAt) {
+        int inserted = 0;
         for (Alias a : aliases) {
             Integer seen = jdbc.sql("SELECT COUNT(*) FROM test_case_alias WHERE project_id = :project "
                     + "AND old_case_id = :old").param("project", project).param("old", a.oldCaseId())
@@ -392,8 +393,10 @@ public class TestCaseRepository {
                         + "VALUES (:project, :old, :newId, :by, :at)")
                         .param("project", project).param("old", a.oldCaseId()).param("newId", a.newCaseId())
                         .param("by", recordedBy).param("at", UtcTime.toDb(recordedAt)).update();
+                inserted++;
             }
         }
+        return inserted;
     }
 
     /** Latest rename target of each old case id, where one exists. */

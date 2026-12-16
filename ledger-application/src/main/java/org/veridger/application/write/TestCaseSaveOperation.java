@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -30,6 +31,8 @@ import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.TransitionCode;
+import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CodeCatalog;
@@ -290,43 +293,6 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
                 existing.priorId(), state, existing.version() + 1L, existing.createdBy(), existing.createdAt(),
                 ctx.author().value(), now);
 
-        boolean retiring = existing.state() == TestCaseState.ACTIVE && state == TestCaseState.RETIRED;
-        boolean refChanged = !Objects.equals(existing.testRef(), testRef);
-        boolean selectorFieldsChanged = refChanged || !Objects.equals(existing.sourcePath(), sourcePath)
-                || !Objects.equals(existing.tags(), tags) || existing.state() != state;
-
-        List<TestCaseRepository.CaseMilestone> linked = cases.caseMilestones(project.value(), caseId);
-        // Pin all linked milestones in canonical ascending id order (Tier 9)
-        for (TestCaseRepository.CaseMilestone lm : linked) {
-            runs.ensureSummary(project.value(), lm.milestoneId());
-            milestonePin.pin(project.value(), lm.milestoneId());
-        }
-
-        // Anti-Gaming hard refuse for non-console channels (Channel.AUTHOR / CI)
-        if (!ctx.session().console() && (retiring || selectorFieldsChanged)) {
-            enforceAntiGaming(project.value(), existing, updated, linked, retiring, refChanged);
-        }
-
-        if (!cases.updateCase(updated, c.expectedVersion())) {
-            long current = cases.findCase(project.value(), caseId).map(TestCaseRepository.Case::version).orElse(-1L);
-            throw Rows.versionConflict("test_case", caseId, c.expectedVersion(), current);
-        }
-
-        if (retiring) {
-            waivers.expireStandingOfCaseInProject(project.value(), caseId, ctx.author().value(), now,
-                    "test case retired");
-            scopes.removeCaseFromProject(project.value(), caseId);
-        } else if (selectorFieldsChanged) {
-            for (TestCaseRepository.CaseMilestone lm : linked) {
-                scopes.updateCaseInMilestone(project.value(), lm.milestoneId(), updated, !lm.disabled());
-            }
-        }
-        if (existing.state() != state) {
-            for (TestCaseRepository.CaseMilestone lm : linked) {
-                standings.refreshSummary(project.value(), lm.milestoneId());
-            }
-        }
-
         ChangeSet changes = ChangeSet.empty()
                 .withIfChanged("title", existing.title(), title)
                 .withIfChanged("purpose", existing.purpose(), purpose)
@@ -340,6 +306,72 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
                 .withIfChanged("source_path", existing.sourcePath(), sourcePath)
                 .withIfChanged("tags", existing.tags(), tags)
                 .withIfChanged("state", existing.state().name(), state.name());
+        if (changes.isEmpty()) {
+            throw new TransitionException(TransitionCode.NOTHING_CHANGES, List.of());
+        }
+
+        boolean retiring = existing.state() == TestCaseState.ACTIVE && state == TestCaseState.RETIRED;
+        boolean reactivating = existing.state() == TestCaseState.RETIRED && state == TestCaseState.ACTIVE;
+        boolean refChanged = !Objects.equals(existing.testRef(), testRef);
+        boolean selectorFieldsChanged = refChanged || !Objects.equals(existing.sourcePath(), sourcePath)
+                || !Objects.equals(existing.tags(), tags) || existing.state() != state;
+
+        List<TestCaseRepository.CaseMilestone> linked = cases.caseMilestones(project.value(), caseId);
+        Map<String, MilestoneRepository.Stored> msById = new LinkedHashMap<>(linked.size());
+        List<TestCaseRepository.CaseMilestone> activeLinked = new ArrayList<>(linked.size());
+        Map<String, TestRunRepository.Summary> summaries = new LinkedHashMap<>(linked.size());
+        // Pin all linked milestones in canonical ascending id order (Tier 9)
+        for (TestCaseRepository.CaseMilestone lm : linked) {
+            milestoneRepo.findById(project.value(), lm.milestoneId()).ifPresent(ms -> {
+                msById.put(lm.milestoneId(), ms);
+                if (ms.status().acceptsWork()) {
+                    activeLinked.add(lm);
+                }
+            });
+            summaries.put(lm.milestoneId(), runs.ensureSummary(project.value(), lm.milestoneId()));
+            milestonePin.pin(project.value(), lm.milestoneId());
+        }
+
+        // Anti-Gaming hard refuse for non-console channels (Channel.AUTHOR / CI)
+        if (!ctx.session().console() && (retiring || selectorFieldsChanged)) {
+            enforceAntiGaming(project.value(), existing, updated, linked, msById, retiring, refChanged);
+        }
+
+        if (!cases.updateCase(updated, c.expectedVersion())) {
+            long current = cases.findCase(project.value(), caseId).map(TestCaseRepository.Case::version).orElse(-1L);
+            throw Rows.versionConflict("test_case", caseId, c.expectedVersion(), current);
+        }
+
+        if (retiring) {
+            for (TestCaseRepository.CaseMilestone lm : activeLinked) {
+                waivers.expireStandingOfCase(project.value(), lm.milestoneId(), caseId, ctx.author().value(), now,
+                        "test case retired");
+                scopes.removeCaseFromMilestone(project.value(), lm.milestoneId(), caseId);
+            }
+        } else {
+            if (reactivating || refChanged) {
+                String expireReason = reactivating ? "test case reactivated" : "test_ref changed";
+                for (TestCaseRepository.CaseMilestone lm : activeLinked) {
+                    long seq = summaries.get(lm.milestoneId()).publishSeq();
+                    cases.updateMilestoneLink(project.value(), caseId, lm.milestoneId(), lm.disabled(), seq,
+                            ctx.author().value(), now);
+                    runs.deleteCaseState(project.value(), lm.milestoneId(), caseId);
+                    waivers.expireStandingOfCase(project.value(), lm.milestoneId(), caseId, ctx.author().value(), now,
+                            expireReason);
+                }
+            }
+            if (selectorFieldsChanged) {
+                for (TestCaseRepository.CaseMilestone lm : activeLinked) {
+                    scopes.updateCaseInMilestone(project.value(), lm.milestoneId(), updated, !lm.disabled());
+                }
+            }
+        }
+        if (existing.state() != state || refChanged) {
+            for (TestCaseRepository.CaseMilestone lm : activeLinked) {
+                standings.refreshSummary(project.value(), lm.milestoneId());
+            }
+        }
+
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, caseId,
                 HistoryOp.EDIT, changes).withOwner(caseId).withProject(project.value()));
         List<String> milestoneIds = linked.stream().map(TestCaseRepository.CaseMilestone::milestoneId).toList();
@@ -348,8 +380,22 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
     }
 
     private void enforceAntiGaming(String project, TestCaseRepository.Case existing, TestCaseRepository.Case updated,
-            List<TestCaseRepository.CaseMilestone> linked, boolean retiring, boolean refChanged) {
-        if (linked.isEmpty() || existing.state() == TestCaseState.RETIRED) {
+            List<TestCaseRepository.CaseMilestone> linked, Map<String, MilestoneRepository.Stored> msById,
+            boolean retiring, boolean refChanged) {
+        if (linked.isEmpty()) {
+            return;
+        }
+        for (TestCaseRepository.CaseMilestone lm : linked) {
+            if (lm.disabled()) {
+                continue;
+            }
+            MilestoneRepository.Stored ms = msById.get(lm.milestoneId());
+            if (ms != null && !ms.status().acceptsWork()) {
+                throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE,
+                        List.of(ms.name(), ms.status().name()));
+            }
+        }
+        if (existing.state() == TestCaseState.RETIRED) {
             return;
         }
         boolean gateOn = attributes.of(project).testGate();
@@ -360,15 +406,15 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
             if (lm.disabled()) {
                 continue;
             }
-            Optional<MilestoneRepository.Stored> ms = milestoneRepo.findById(project, lm.milestoneId());
-            if (ms.isEmpty() || !ms.orElseThrow().status().acceptsWork()) {
+            MilestoneRepository.Stored ms = msById.get(lm.milestoneId());
+            if (ms == null) {
                 continue;
             }
             Map<String, TestStanding> cur = standings.ofScope(project, lm.milestoneId(), List.of(existing.id()), null);
             TestStanding standing = cur.getOrDefault(existing.id(), TestStanding.NOT_RUN);
             if ((retiring || refChanged) && gateOn && !standing.satisfied()) {
                 throw ValidationException.invalid(retiring ? "state" : "test_ref",
-                        ValidationReason.TEST_CASE_UNMET_PROTECTED, existing.id(), ms.orElseThrow().name());
+                        ValidationReason.TEST_CASE_UNMET_PROTECTED, existing.id(), ms.name());
             }
             TestScopes.ScopeReduction reduction = scopes.checkSingleCaseReduction(project, lm.milestoneId(), updated,
                     updated.state() == TestCaseState.ACTIVE, standing);

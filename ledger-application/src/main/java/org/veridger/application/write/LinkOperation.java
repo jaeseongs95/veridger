@@ -434,7 +434,11 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             if (testCases.findMilestoneLink(project.value(), kase.id(), ms.id()).isEmpty()) {
                 throw new TransitionException(TransitionCode.NOTHING_CHANGES, List.of());
             }
-            if (!ctx.session().console() && ms.status().acceptsWork()) {
+            if (!ctx.session().console()) {
+                if (!ms.status().acceptsWork()) {
+                    throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE,
+                            List.of(ms.name(), ms.status().name()));
+                }
                 TestStanding standing = testStandings.ofScope(project.value(), ms.id(), List.of(kase.id()), null)
                         .getOrDefault(kase.id(), TestStanding.NOT_RUN);
                 if (attributes.of(project.value()).testGate() && !standing.satisfied()) {
