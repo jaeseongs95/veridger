@@ -112,12 +112,10 @@
 | 영역 | 지원 | 비고 |
 |---|---|---|
 | Java | Java 25 | jar는 Java 25용으로 컴파일됩니다(Gradle 툴체인). 빌드에는 JDK 25가, 서버 호스트와 모든 클라이언트 PC에는 Java 25 런타임이 필요합니다. |
-| 데이터베이스 | PostgreSQL 18 이상 | 시험과 CI는 PostgreSQL 18에서 실행합니다. 제품은 ANSI SQL과 등록한 JDBC 드라이버를 쓰므로 다른 DBMS가 동작할 수도 있지만 시험하는 것은 PostgreSQL뿐이며, 호스트 업데이트 프로그램의 스키마 자동 업데이트에는 PostgreSQL이 필요합니다. |
+| 데이터베이스 | PostgreSQL 18 이상 | PostgreSQL 18 이상이 유일하게 지원·검증된 데이터베이스입니다. 전체 CI 스위트, 스키마 마이그레이션(표준 `BIGINT`·`TIMESTAMP`를 사용하는 `V1`–`V56`), 호스트 업데이터 자동 스키마 업데이트 모두 PostgreSQL 18에서 검증합니다. |
 | 서버 OS | systemd가 있는 Linux, Windows(WinSW 서비스) | CI는 Ubuntu와 Windows에서 시험을 실행합니다. macOS는 서버로 지원하지 않습니다. |
 | 클라이언트 PC | Linux, macOS, Windows | 클라이언트 훅과 `ledger-cli`는 Java 25로 클라이언트 PC에서 실행합니다. 훅 설치 프로그램은 세 시스템을 다룹니다(systemd 사용자 서비스, launchd 에이전트, 예약된 작업). |
 
 플랫폼별 절차는 [설치와 설정](installation.ko.md#설치)을 참조합니다.
-
-> **`VARCHAR(4096)` 컬럼 참고(Oracle 및 Db2):** `oauth_auth_code.client_state`를 `VARCHAR(4096)`으로 확장하는 스키마는 Oracle Database에서 `MAX_STRING_SIZE=EXTENDED` 설정이 필요하며(기본 표준 한도는 4000바이트), IBM Db2에서는 `8K` 이상 페이지 크기의 테이블스페이스가 필요합니다.
 
 > **MVCC `READ COMMITTED` 작업 규칙 게이트 참고:** `ledger_rules_ack`와 쓰기 경로의 작업 규칙 게이트는 행 잠금 없이 프로젝트의 적용 규칙 헤드를 읽습니다. 규칙 집행은 프로젝트 단위 직렬화 수준을 제공하며 서로 다른 프로젝트의 동시 게시는 막지 않습니다. 같은 프로젝트에서 게시와 경합한 쓰기는 MVCC `READ COMMITTED`에서 직전 개정 기준으로 커밋될 수 있습니다.

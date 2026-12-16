@@ -451,16 +451,28 @@ public class TestCaseRepository {
      * after {@code afterCaseId}.
      */
     public List<UnmetCandidate> unmetCandidatesPage(String project, String milestone, String afterCaseId, int limit) {
-        String sql = "SELECT tcm.case_id, c.kind_code, c.title, c.test_ref, s.outcome, s.flaky_flag "
+        return unmetCandidatesPage(project, milestone, afterCaseId, limit, true);
+    }
+
+    /**
+     * Keyset page of unmet candidate cases linked to a milestone, supporting both CI-included ({@code includeCi=true})
+     * and non-CI-only ({@code includeCi=false}) projections without loading the full milestone catalog into memory.
+     */
+    public List<UnmetCandidate> unmetCandidatesPage(String project, String milestone, String afterCaseId, int limit,
+            boolean includeCi) {
+        String seqCol = includeCi ? "s.publish_seq" : "s.non_ci_publish_seq";
+        String outCol = includeCi ? "s.outcome" : "s.non_ci_outcome";
+        String flakyCol = includeCi ? "s.flaky_flag" : "s.non_ci_flaky_flag";
+        String sql = "SELECT tcm.case_id, c.kind_code, c.title, c.test_ref, " + outCol + ", " + flakyCol + " "
                 + "FROM test_case_milestone tcm "
                 + "JOIN test_case c ON c.project_id = tcm.project_id AND c.id = tcm.case_id "
                 + "LEFT JOIN test_case_state s ON s.project_id = tcm.project_id AND s.milestone_id = tcm.milestone_id "
-                + "AND s.case_id = tcm.case_id AND s.publish_seq > tcm.linked_seq "
+                + "AND s.case_id = tcm.case_id AND " + seqCol + " > tcm.linked_seq "
                 + "WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone AND tcm.disabled_flag = 0 "
                 + "AND c.state = :activeState AND tcm.case_id > :after "
                 + "AND NOT EXISTS (SELECT 1 FROM test_case_waiver w WHERE w.project_id = tcm.project_id "
                 + "AND w.milestone_id = tcm.milestone_id AND w.case_id = tcm.case_id AND w.state = :approvedState) "
-                + "AND (s.case_id IS NULL OR s.outcome <> :passOutcome OR s.flaky_flag = 1) "
+                + "AND (" + outCol + " IS NULL OR " + outCol + " <> :passOutcome OR " + flakyCol + " = 1) "
                 + "ORDER BY tcm.case_id";
         return jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"))
                 .param("project", project).param("milestone", milestone)

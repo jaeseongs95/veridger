@@ -719,9 +719,10 @@ class TestOperationsBoundaryTest {
 
         // 3. ConsoleTestService, ConsoleTestCaseOperation, TestMilestones, TestGate boundaries.
         TestCaseSaveOperation saveOp = mock(TestCaseSaveOperation.class);
+        LinkOperation linkOp = mock(LinkOperation.class);
         MilestoneRepository msRepo = mock(MilestoneRepository.class);
-        ConsoleTestCaseOperation consoleCases = new ConsoleTestCaseOperation(rows, saveOp, milestones, msRepo, cases,
-                runs, waivers, milestonePin, scopes, standings, history, CLOCK);
+        ConsoleTestCaseOperation consoleCases = new ConsoleTestCaseOperation(rows, saveOp, linkOp, milestones, msRepo,
+                cases, runs, waivers, milestonePin, scopes, standings, history, CLOCK);
         ConsoleTestService consoleSvc = new ConsoleTestService(reviewOp, consoleCases);
         OwnerIdentity ownerId = OwnerIdentity.of("admin");
         assertThatThrownBy(() -> consoleSvc.decideWaiver(ownerId, null, wUuid, null, 0L, "r"))
@@ -770,12 +771,51 @@ class TestOperationsBoundaryTest {
         when(gateScopes.selectors(gateOwner)).thenReturn(List.of(new TestScopeRepository.Selector("P1", "ISSUE",
                 "ACME-I-0001", 1, "M1", TestSelectorMode.INCLUDE, TestPatternKind.PREFIX, "pkg.", AUTHOR.value(), NOW)));
         when(gateScopes.members(gateOwner)).thenReturn(Set.of());
+        when(gatePin.pin("P1", "M1")).thenReturn(true);
         assertThatThrownBy(() -> testGate.waiverOf(HistoryEntity.ISSUE, "ACME-I-0001", ProjectId.of("P1"),
                 IssueStatus.RESOLVED, null))
                 .isInstanceOfSatisfying(TransitionException.class,
                         e -> assertThat(e.code()).isEqualTo(TransitionCode.TESTS_INCOMPLETE));
         verify(gatePin).pin("P1", "M1");
 
+        // Missing milestone summary row (pin returns false) fails loudly instead of silently skipping Tier 9 lock.
+        when(gatePin.pin("P1", "M1")).thenReturn(false);
+        assertThatThrownBy(() -> testGate.waiverOf(HistoryEntity.ISSUE, "ACME-I-0001", ProjectId.of("P1"),
+                IssueStatus.RESOLVED, null))
+                .isInstanceOf(IllegalStateException.class);
+        when(gatePin.pin("P1", "M1")).thenReturn(true);
+
         assertThat(testGate.status(HistoryEntity.ISSUE, "ACME-I-0001", ProjectId.of("P1")).blocks()).isTrue();
+
+        // TestSyncOperation throws VERSION_CONFLICT when optimistic-lock updateCase returns false.
+        TestCaseRepository conflictCases = mock(TestCaseRepository.class);
+        TestRunRepository conflictRuns = mock(TestRunRepository.class);
+        org.veridger.database.repository.CommonCodeRepository conflictCodes = mock(
+                org.veridger.database.repository.CommonCodeRepository.class);
+        TestSyncOperation conflictSyncOp = new TestSyncOperation(gate, receipts, rows, ids, conflictCodes, attrSvc,
+                milestones, conflictCases, conflictRuns, waivers, milestonePin, standings, scopes, history, CLOCK,
+                ingests, store, TestIngestProperties.defaults(), room);
+        String refHash = org.veridger.domain.value.TestCaseKey.of("pkg::c1", "test_ref").hash();
+        TestCaseRepository.Case existing = new TestCaseRepository.Case("ACME-TC-UNIT-0001", "P1", "UNIT", 1L, 1L,
+                "Old title", "Old purpose", null, null, null, null, "pkg::c1", refHash, refHash,
+                "junit", null, null, null, TestCaseState.ACTIVE, 2L, AUTHOR.value(), NOW, AUTHOR.value(), NOW);
+        Project syncProject = project();
+        when(rows.project(ProjectId.of("P1"))).thenReturn(syncProject);
+        when(conflictCases.casesByRefHash(eq("P1"), any())).thenReturn(Map.of(refHash, existing));
+        when(conflictCases.updateCase(any(), eq(2L))).thenReturn(false);
+        when(milestones.activeMilestones(eq("P1"), any(), any(), any(), any())).thenReturn(List.of());
+        when(conflictCodes.catalog(org.veridger.domain.rule.CodeGroup.TEST_CASE_KIND)).thenReturn(
+                new org.veridger.domain.model.CodeCatalog(org.veridger.domain.rule.CodeGroup.TEST_CASE_KIND,
+                        List.of(new org.veridger.domain.model.CommonCode(
+                                org.veridger.domain.rule.CodeGroup.TEST_CASE_KIND,
+                                org.veridger.domain.value.CodeValue.of("UNIT"), "단위", "Unit", null, null, 1,
+                                CodeState.ACTIVE, org.veridger.domain.rule.CodeDirection.CANONICAL, AuthorId.OWNER))));
+        var syncPrepared = conflictSyncOp.prepare(new TestSyncCommand(UUID.randomUUID().toString(), "P1", null, null,
+                null, null, false, List.of(new TestSyncCommand.CaseInput("UNIT", "pkg::c1", "New title", "New purpose",
+                        null, null, null, null, "junit", null, null, false)),
+                List.of(), null, "reason"));
+        assertThatThrownBy(() -> syncPrepared.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
+                .isInstanceOfSatisfying(ConflictException.class,
+                        e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
     }
 }

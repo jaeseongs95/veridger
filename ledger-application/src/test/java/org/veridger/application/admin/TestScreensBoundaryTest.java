@@ -271,12 +271,11 @@ class TestScreensBoundaryTest {
                 new MilestoneService.Milestone("M1", "1.0", null, MilestoneStatus.ACTIVE, 1)));
 
         // Unknown milestoneId gets added to milestoneNames fallback, waiver page truncated, unmetPreview > 10.
-        when(h.runs.summary("P1", "M_UNKNOWN")).thenReturn(Optional.of(
-                new TestRunRepository.Summary("P1", "M_UNKNOWN", 12, 1, 11, 0, 0, 2L, 1L)));
-        List<UnmetCase> elevenUnmet = java.util.stream.IntStream.rangeClosed(1, 11)
+        List<UnmetCase> tenUnmet = java.util.stream.IntStream.rangeClosed(1, 10)
                 .mapToObj(i -> new UnmetCase(String.format("ACME-TC-UNIT-%04d", i), "UNIT", "Case " + i, "k" + i,
                         TestStanding.FAIL)).toList();
-        when(h.standings.unmetPreview("P1", "M_UNKNOWN", 11)).thenReturn(elevenUnmet);
+        when(h.standings.milestoneCoverage(eq("P1"), anyString(), eq(10))).thenReturn(
+                new TestStandings.MilestoneCoverage(true, 12, 1, 11, 0, 0, 11, tenUnmet, true));
 
         String wId1 = UUID.randomUUID().toString();
         String wId2 = UUID.randomUUID().toString();
@@ -294,6 +293,10 @@ class TestScreensBoundaryTest {
         assertThat(wv.page().truncated()).isTrue();
         MilestoneSummaryView summary = (MilestoneSummaryView) wv.data().get("milestoneSummary");
         assertThat(summary.hasCases()).isTrue();
+        assertThat(summary.members()).isEqualTo(12);
+        assertThat(summary.met()).isEqualTo(1);
+        assertThat(summary.failed()).isEqualTo(11);
+        assertThat(summary.unmet()).isEqualTo(11);
         assertThat(summary.hasMoreUnmet()).isTrue();
         assertThat(summary.unmetPreview()).hasSize(10);
 
@@ -326,8 +329,11 @@ class TestScreensBoundaryTest {
         when(h.waivers.waiverPage(eq("P1"), any(), isNull(), isNull(), isNull(), eq(51))).thenReturn(List.of(w1, w2));
 
         AtomicReference<Supplier<ListView<WaiverItemView>>> waiverFail = new AtomicReference<>();
-        WaiverDecisionForm wfWithKey = new WaiverDecisionForm(wId1, "APPROVED", 0L, "ok", "op-123", "P1", "M1");
-        assertThat(h.screens.decideWaiver(OWNER, wfWithKey, 50, waiverFail::set).milestoneId()).isEqualTo("M1");
+        // Lowercase/trimmed waiver decision input returns canonical applied state from TransitionResult.to().
+        WaiverDecisionForm wfLowercase = new WaiverDecisionForm(wId1, " approved ", 0L, "ok", "op-123", "P1", "M1");
+        var appliedOutcome = h.screens.decideWaiver(OWNER, wfLowercase, 50, waiverFail::set);
+        assertThat(appliedOutcome.milestoneId()).isEqualTo("M1");
+        assertThat(appliedOutcome.decision()).isEqualTo("APPROVED");
         ListView<WaiverItemView> reRendered = waiverFail.get().get();
         assertThat(reRendered.data()).containsEntry("failedWaiverId", wId1);
         assertThat(reRendered.page().items().getFirst().operationKey()).isEqualTo("op-123");
@@ -427,17 +433,20 @@ class TestScreensBoundaryTest {
         assertThat(allWaivers.page().truncated()).isFalse();
         assertThat(allWaivers.data()).doesNotContainKey("milestoneSummary");
 
-        when(h.runs.summary("P1", "M1")).thenReturn(Optional.empty());
+        when(h.standings.milestoneCoverage("P1", "M1", 10)).thenReturn(
+                new TestStandings.MilestoneCoverage(false, 0, 0, 0, 0, 0, 0, List.of(), false));
         when(h.waivers.waiverPage("P1", "M1", null, null, null, 11)).thenReturn(List.of());
         ListView<WaiverItemView> emptyMsWaivers = h.screens.waivers(new WaiversListRequest("P1", "M1", null, 10, null));
         assertThat(((MilestoneSummaryView) emptyMsWaivers.data().get("milestoneSummary")).hasCases()).isFalse();
 
-        when(h.runs.summary("P1", "M1")).thenReturn(Optional.of(
-                new TestRunRepository.Summary("P1", "M1", 5, 5, 0, 0, 0, 1L, 1L)));
-        when(h.standings.unmetPreview("P1", "M1", 11)).thenReturn(List.of());
+        when(h.standings.milestoneCoverage("P1", "M1", 10)).thenReturn(
+                new TestStandings.MilestoneCoverage(true, 5, 5, 0, 0, 0, 0, List.of(), false));
         ListView<WaiverItemView> metMsWaivers = h.screens.waivers(new WaiversListRequest("P1", "M1", null, 10, null));
         MilestoneSummaryView metSummary = (MilestoneSummaryView) metMsWaivers.data().get("milestoneSummary");
         assertThat(metSummary.hasCases()).isTrue();
+        assertThat(metSummary.members()).isEqualTo(5);
+        assertThat(metSummary.met()).isEqualTo(5);
+        assertThat(metSummary.unmet()).isZero();
         assertThat(metSummary.hasMoreUnmet()).isFalse();
 
         // runs() with blank filters, untruncated list with zero FAILED_IMPORT runs, and ciGate=ON (not excluded).

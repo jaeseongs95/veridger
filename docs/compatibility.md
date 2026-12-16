@@ -116,12 +116,10 @@ that gets security fixes is listed in [the security policy](../SECURITY.md#suppo
 | Area | Supported | Notes |
 |---|---|---|
 | Java | Java 25 | The jars are compiled for Java 25 (Gradle toolchain); the build needs JDK 25, the server host and every client PC need a Java 25 runtime. |
-| Database | PostgreSQL 18 or later | The tests and the CI run on PostgreSQL 18. The product uses ANSI SQL and the JDBC driver that you register, so another DBMS may work, but only PostgreSQL is tested; the automatic schema update of the host updater needs PostgreSQL. |
+| Database | PostgreSQL 18 or later | PostgreSQL 18 or later is the sole supported and tested database. All CI suites, schema migrations (`V1`–`V56` using standard `BIGINT` and `TIMESTAMP` types), and host-updater automatic schema updates are verified on PostgreSQL 18. |
 | Server OS | Linux with systemd, Windows (services through WinSW) | The CI runs the tests on Ubuntu and Windows. macOS is not supported as a server. |
 | Client PC | Linux, macOS and Windows | The client hook and `ledger-cli` run on the client PC with Java 25; the hook installers cover the three systems (a systemd user service, a launchd agent, a Scheduled Task). |
 
 See [Installation and configuration](installation.md#installation) for the steps on each platform.
-
-> **Note on `VARCHAR(4096)` columns (Oracle and Db2):** Schemas that widen `oauth_auth_code.client_state` to `VARCHAR(4096)` require `MAX_STRING_SIZE=EXTENDED` on Oracle Database (default standard limit is 4000 bytes) and a tablespace with at least an `8K` page size on IBM Db2.
 
 > **Note on MVCC `READ COMMITTED` work-rule enforcement:** `ledger_rules_ack` and write-path work-rule gates read the project's effective rule head without row locks. Enforcement provides project-level serializability while allowing concurrent publishes on disjoint projects; a write that races a publish on the same project can commit against the prior revision under MVCC `READ COMMITTED`.

@@ -498,7 +498,10 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         // Write phase: apply catalog updates, new cases, aliases, and milestone links after all checks pass.
         int updatedCases = 0;
         for (PendingUpdate pending : pendingUpdatesById.values()) {
-            caseRepo.updateCase(pending.merged(), pending.existing().version());
+            if (!caseRepo.updateCase(pending.merged(), pending.existing().version())) {
+                throw new ConflictException(ConflictCode.VERSION_CONFLICT,
+                        List.of("test_case", pending.existing().id(), Long.toString(pending.existing().version())));
+            }
             catalog.put(pending.merged().testRefHash(), pending.merged());
             updatedCases++;
         }

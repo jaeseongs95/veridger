@@ -84,6 +84,8 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
     private final WriteGate gate;
     private final Rows rows;
     private final CommonCodeRepository codes;
+    private static final ScopedValue<String> CONSOLE_EVIDENCE = ScopedValue.newInstance();
+
     private final LinkRepository links;
     private final MilestoneRepository milestones;
     private final WorkRuleReadRepository workRules;
@@ -414,6 +416,12 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 historyId, author.value(), ctx.login());
     }
 
+    /** Runs a link/unlink from the authenticated owner console, recording console evidence in history. */
+    LinkResult runAsConsole(org.veridger.domain.value.OwnerIdentity owner, LinkCommand command) {
+        return ScopedValue.where(CONSOLE_EVIDENCE, ConsoleTransitionService.EVIDENCE_PREFIX + owner.value())
+                .call(() -> runAsConsole(command));
+    }
+
     private LinkResult executeTestCaseMilestone(WriteContext ctx, String caseId, String milestoneId, boolean remove) {
         TestCaseRepository.Case initial = testCases.findCase(caseId)
                 .orElseThrow(() -> Rows.notFound("test_case", caseId));
@@ -431,7 +439,9 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
         milestonePin.pin(project.value(), ms.id());
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         if (remove) {
-            if (testCases.findMilestoneLink(project.value(), kase.id(), ms.id()).isEmpty()) {
+            Optional<TestCaseRepository.MilestoneLink> existingLink = testCases.findMilestoneLink(project.value(),
+                    kase.id(), ms.id());
+            if (existingLink.isEmpty()) {
                 throw new TransitionException(TransitionCode.NOTHING_CHANGES, List.of());
             }
             if (!ctx.session().console()) {
@@ -439,18 +449,20 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                     throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE,
                             List.of(ms.name(), ms.status().name()));
                 }
-                TestStanding standing = testStandings.ofScope(project.value(), ms.id(), List.of(kase.id()), null)
-                        .getOrDefault(kase.id(), TestStanding.NOT_RUN);
-                if (attributes.of(project.value()).testGate() && !standing.satisfied()) {
-                    throw ValidationException.invalid("a", ValidationReason.TEST_CASE_UNMET_PROTECTED, kase.id(),
-                            ms.name());
-                }
-                TestScopes.ScopeReduction reduction = testScopes.checkSingleCaseReduction(project.value(), ms.id(),
-                        kase, false, standing);
-                if (reduction.blocks()) {
-                    throw ValidationException.invalid("a", ValidationReason.TEST_SCOPE_REDUCED,
-                            Integer.toString(reduction.unmetLost()), Integer.toString(reduction.beforeSize()),
-                            Integer.toString(reduction.afterSize()));
+                if (!existingLink.orElseThrow().disabled()) {
+                    TestStanding standing = testStandings.ofScope(project.value(), ms.id(), List.of(kase.id()), null)
+                            .getOrDefault(kase.id(), TestStanding.NOT_RUN);
+                    if (attributes.of(project.value()).testGate() && !standing.satisfied()) {
+                        throw ValidationException.invalid("a", ValidationReason.TEST_CASE_UNMET_PROTECTED, kase.id(),
+                                ms.name());
+                    }
+                    TestScopes.ScopeReduction reduction = testScopes.checkSingleCaseReduction(project.value(), ms.id(),
+                            kase, false, standing);
+                    if (reduction.blocks()) {
+                        throw ValidationException.invalid("a", ValidationReason.TEST_SCOPE_REDUCED,
+                                Integer.toString(reduction.unmetLost()), Integer.toString(reduction.beforeSize()),
+                                Integer.toString(reduction.afterSize()));
+                    }
                 }
             }
             testCases.unlinkCase(project.value(), kase.id(), ms.id());
@@ -476,8 +488,13 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             testStandings.refreshSummary(project.value(), ms.id());
         }
         ChangeSet changes = ChangeSet.empty().with("milestone", remove ? ms.name() : null, remove ? null : ms.name());
-        long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, kase.id(),
-                remove ? HistoryOp.UNLINK : HistoryOp.LINK, changes).withOwner(ms.id()).withProject(project.value()));
+        HistoryWriter.Entry historyEntry = HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, kase.id(),
+                remove ? HistoryOp.UNLINK : HistoryOp.LINK, changes).withOwner(ms.id()).withProject(project.value());
+        if (ctx.session().console() && CONSOLE_EVIDENCE.isBound()) {
+            historyEntry = historyEntry.withEvidence(
+                    org.veridger.domain.value.Evidence.of(CONSOLE_EVIDENCE.get(), null, null));
+        }
+        long historyId = ctx.appendHistory(history, historyEntry);
         return new LinkResult(WriteStatus.COMMITTED, HistoryEntity.TEST_CASE.token(), kase.id() + "@" + ms.id(),
                 remove, historyId, ctx.author().value(), ctx.login());
     }

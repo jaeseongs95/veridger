@@ -459,8 +459,8 @@ public class TestScreens {
             return waiversView(new WaiversListRequest(fallbackProject, rawReturnMs, null, limit, null),
                     form.waiverId(), form);
         });
-        consoleTests.decideWaiver(owner, form.operationKey(), form.waiverId(), form.decision(), form.expectedVersion(),
-                form.reason());
+        var applied = consoleTests.decideWaiver(owner, form.operationKey(), form.waiverId(), form.decision(),
+                form.expectedVersion(), form.reason());
         Optional<String> decidedProject = waivers.find(form.waiverId())
                 .map(TestWaiverRepository.Waiver::projectId);
         String authoritativeProject = decidedProject.orElse("");
@@ -473,7 +473,7 @@ public class TestScreens {
             }
         }
         return new WaiverDecisionOutcome(decidedProject.isPresent() ? authoritativeProject : null,
-                validMilestoneId, form.decision());
+                validMilestoneId, applied.to());
     }
 
     /** Bulk links all active project cases to a milestone from {@code /tests/waivers}. */
@@ -647,23 +647,15 @@ public class TestScreens {
     }
 
     private MilestoneSummaryView milestoneSummary(String project, String milestoneId, String milestoneName) {
-        Optional<TestRunRepository.Summary> summary = runs.summary(project, milestoneId);
-        int members = summary.map(TestRunRepository.Summary::members).orElse(0);
-        if (members == 0) {
+        TestStandings.MilestoneCoverage cov = standings.milestoneCoverage(project, milestoneId, UNMET_PREVIEW_LIMIT);
+        if (!cov.hasCases()) {
             return new MilestoneSummaryView(milestoneId, milestoneName, false, 0, 0, 0, 0, 0, 0, List.of(), false);
         }
-        int met = summary.map(TestRunRepository.Summary::pass).orElse(0);
-        int failed = summary.map(TestRunRepository.Summary::fail).orElse(0);
-        int notRun = summary.map(TestRunRepository.Summary::notRun).orElse(0);
-        int waived = summary.map(TestRunRepository.Summary::waived).orElse(0);
-        int unmet = Math.max(0, members - met - waived);
-        List<TestStandings.UnmetCase> found = standings.unmetPreview(project, milestoneId, UNMET_PREVIEW_LIMIT + 1);
-        boolean more = found.size() > UNMET_PREVIEW_LIMIT;
-        List<UnmetCaseView> preview = (more ? found.subList(0, UNMET_PREVIEW_LIMIT) : found).stream()
+        List<UnmetCaseView> preview = cov.preview().stream()
                 .map(c -> new UnmetCaseView(c.caseId(), c.kindCode(), c.title(), c.testRef(), c.standing().name()))
                 .toList();
-        return new MilestoneSummaryView(milestoneId, milestoneName, true, members, met, failed, notRun, waived, unmet,
-                preview, more);
+        return new MilestoneSummaryView(milestoneId, milestoneName, true, cov.members(), cov.met(), cov.failed(),
+                cov.notRun(), cov.waived(), cov.unmet(), preview, cov.hasMore());
     }
 
     private ProjectChoice selectProject(String requested) {

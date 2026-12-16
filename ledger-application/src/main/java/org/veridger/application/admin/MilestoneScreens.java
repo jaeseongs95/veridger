@@ -225,23 +225,15 @@ public class MilestoneScreens {
         if (attrs == null || !attrs.testsEnabled()) {
             return new MilestoneTestsView(false, false, false, 0, 0, 0, 0, 0, 0, List.of(), false);
         }
-        Optional<TestRunRepository.Summary> summary = testRuns.summary(project, milestoneId);
-        int members = summary.map(TestRunRepository.Summary::members).orElse(0);
-        if (members == 0) {
+        TestStandings.MilestoneCoverage cov = testStandings.milestoneCoverage(project, milestoneId, UNMET_PREVIEW_LIMIT);
+        if (!cov.hasCases()) {
             return new MilestoneTestsView(true, attrs.testGate(), false, 0, 0, 0, 0, 0, 0, List.of(), false);
         }
-        int met = summary.map(TestRunRepository.Summary::pass).orElse(0);
-        int failed = summary.map(TestRunRepository.Summary::fail).orElse(0);
-        int notRun = summary.map(TestRunRepository.Summary::notRun).orElse(0);
-        int waived = summary.map(TestRunRepository.Summary::waived).orElse(0);
-        int unmet = Math.max(0, members - met - waived);
-        List<TestStandings.UnmetCase> found = testStandings.unmetPreview(project, milestoneId, UNMET_PREVIEW_LIMIT + 1);
-        boolean more = found.size() > UNMET_PREVIEW_LIMIT;
-        List<UnmetCaseView> preview = (more ? found.subList(0, UNMET_PREVIEW_LIMIT) : found).stream()
+        List<UnmetCaseView> preview = cov.preview().stream()
                 .map(c -> new UnmetCaseView(c.caseId(), c.kindCode(), c.title(), c.testRef(), c.standing().name()))
                 .toList();
-        return new MilestoneTestsView(true, attrs.testGate(), true, members, met, failed, notRun, waived,
-                unmet, preview, more);
+        return new MilestoneTestsView(true, attrs.testGate(), true, cov.members(), cov.met(), cov.failed(),
+                cov.notRun(), cov.waived(), cov.unmet(), preview, cov.hasMore());
     }
 
     private static Readiness findReadiness(List<Readiness> entries, String milestoneId) {

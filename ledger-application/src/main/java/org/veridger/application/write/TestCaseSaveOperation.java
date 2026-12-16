@@ -161,8 +161,8 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         String steps = TestCaseText.optionalMultiLine(c.steps(), "steps", TestCaseText.MAX_STEPS);
         String expectedResult = TestCaseText.optionalMultiLine(c.expectedResult(), "expected_result",
                 TestCaseText.MAX_EXPECTED_RESULT);
-        TestCasePriority priority = parsePriority(c.priority());
-        TestCaseKey ref = parseOptionalTestRef(c.testRef());
+        TestCasePriority priority = TestCaseText.optionalPriority(c.priority(), "priority");
+        TestCaseKey ref = TestCaseText.optionalTestRef(c.testRef(), "test_ref");
         String framework = TestCaseText.optionalSingleLine(c.framework(), "framework", TestSyncOperation.MAX_FRAMEWORK);
         String sourcePath = TestCaseText.optionalSingleLine(c.sourcePath(), "source_path", TestSyncOperation.MAX_PATH);
         String tags = parseTags(c.tags());
@@ -190,7 +190,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         long kindSeq = ids.nextTestCaseKindNos(project.value(), kind, 1);
         long caseNo = ids.nextTestCaseNos(row.code(), 1);
         String caseId = TestCaseId.of(row.code(), kind, kindSeq).value();
-        String refKey = ref != null ? ref.hash() : "manual:" + caseId;
+        String refKey = TestCaseText.refKey(caseId, ref == null ? null : ref.hash());
 
         TestCaseRepository.Case created = new TestCaseRepository.Case(caseId, project.value(), kind, kindSeq, caseNo,
                 title, purpose, preconditions, steps, expectedResult, priority,
@@ -256,7 +256,8 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         String expectedResult = c.expectedResult() == null ? existing.expectedResult()
                 : TestCaseText.optionalMultiLine(c.expectedResult(), "expected_result",
                         TestCaseText.MAX_EXPECTED_RESULT);
-        TestCasePriority priority = c.priority() == null ? existing.priority() : parsePriority(c.priority());
+        TestCasePriority priority = c.priority() == null ? existing.priority()
+                : TestCaseText.optionalPriority(c.priority(), "priority");
         String testRef;
         String testRefHash;
         String testRefKey;
@@ -264,18 +265,20 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
             testRef = existing.testRef();
             testRefHash = existing.testRefHash();
             testRefKey = existing.testRefKey();
-        } else if (c.testRef().isBlank()) {
-            testRef = null;
-            testRefHash = null;
-            testRefKey = "manual:" + caseId;
         } else {
-            TestCaseKey parsed = TestCaseKey.of(c.testRef(), "test_ref");
-            testRef = parsed.value();
-            testRefHash = parsed.hash();
-            testRefKey = parsed.hash();
-            Optional<TestCaseRepository.Case> clash = cases.findByRefHash(project.value(), testRefHash);
-            if (clash.isPresent() && !Objects.equals(clash.orElseThrow().id(), caseId)) {
-                throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of(testRef));
+            TestCaseKey parsed = TestCaseText.optionalTestRef(c.testRef(), "test_ref");
+            if (parsed == null) {
+                testRef = null;
+                testRefHash = null;
+                testRefKey = TestCaseText.manualRefKey(caseId);
+            } else {
+                testRef = parsed.value();
+                testRefHash = parsed.hash();
+                testRefKey = TestCaseText.refKey(caseId, parsed.hash());
+                Optional<TestCaseRepository.Case> clash = cases.findByRefHash(project.value(), testRefHash);
+                if (clash.isPresent() && !Objects.equals(clash.orElseThrow().id(), caseId)) {
+                    throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of(testRef));
+                }
             }
         }
         String framework = c.framework() == null ? existing.framework()
@@ -284,7 +287,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
                 : TestCaseText.optionalSingleLine(c.sourcePath(), "source_path", TestSyncOperation.MAX_PATH);
         String tags = c.tags() == null ? existing.tags() : parseTags(c.tags());
         TestCaseState state = c.state() == null || c.state().isBlank() ? existing.state()
-                : Tokens.parse("state", c.state(), TestCaseState.values());
+                : TestCaseState.parse("state", c.state());
 
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         TestCaseRepository.Case updated = new TestCaseRepository.Case(existing.id(), existing.projectId(),
@@ -431,20 +434,6 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         CodeCatalog catalog = codes.catalog(CodeGroup.TEST_CASE_KIND);
         catalog.check("kind", CodeValue.of(code), null);
         return code;
-    }
-
-    private static TestCasePriority parsePriority(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
-        return Tokens.parse("priority", raw, TestCasePriority.values());
-    }
-
-    private static TestCaseKey parseOptionalTestRef(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
-        return TestCaseKey.of(raw, "test_ref");
     }
 
     private static String parseTags(List<String> input) {

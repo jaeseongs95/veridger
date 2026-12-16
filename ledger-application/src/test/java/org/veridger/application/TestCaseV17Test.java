@@ -573,6 +573,33 @@ class TestCaseV17Test {
         // Second run of backfill is strictly idempotent (zero work)
         assertThat(backfill.backfill()).isEmpty();
 
+        // Stage-1 kind with 0 final cases after reclassification has its test_case_seq reset to 0 (next UNIT is -0001)
+        String proj2 = s.projectId() + "_zero";
+        String code2 = s.code() + "Z";
+        s.bean(org.veridger.application.admin.ProjectService.class).add(
+                new org.veridger.application.admin.ProjectService.ProjectCommand(proj2, code2, "Zero Unit Project"),
+                TestOwners.OWNER);
+        s.grant(Scenario.AUTHOR, proj2, "test_sync");
+        s.bean(ProjectAttributeService.class).set(proj2, List.of(new ProjectAttrInput("test_cases",
+                List.of("Y"), null)), null, TestOwners.OWNER);
+        long cNo = s.bean(IdAllocator.class).nextTestCaseNos(ProjectCode.of(code2), 1);
+        String oldZero = code2 + "-TC-000001";
+        String hZero = org.veridger.domain.value.TestCaseKey.of("auth::onlySec", "test_ref").hash();
+        s.ctx().jdbc().sql("INSERT INTO test_case (id, project_id, kind_code, kind_seq, case_no, title, purpose, "
+                + "test_ref, test_ref_hash, test_ref_key, prior_id, state, version, created_by, created_at, "
+                + "updated_by, updated_at) VALUES (?, ?, 'UNIT', ?, ?, ?, 'CSRF check', 'auth::onlySec', ?, ?, ?, "
+                + "'ACTIVE', 0, 'user:owner', ?, 'user:owner', ?)")
+                .params(oldZero, proj2, cNo, cNo, oldZero, hZero, hZero, oldZero, ts, ts).update();
+        s.ctx().jdbc().sql("INSERT INTO test_case_seq (project_id, kind_code, next_no) VALUES (?, 'UNIT', 9)")
+                .params(proj2).update();
+        assertThat(backfill.backfill()).containsExactly(new TestCaseV17Backfill.Renumbered(proj2, code2, 1));
+        assertThat(s.ctx().jdbc().sql("SELECT next_no FROM test_case_seq WHERE project_id = ? AND kind_code = 'UNIT'")
+                .param(proj2).query(Long.class).single()).isZero();
+        TestCaseSaveResult firstUnit = s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), proj2, null, null, "UNIT", "First real unit", "Starts at 0001", null, null, null,
+                null, null, null, null, null, null, null, null, Scenario.REASON));
+        assertThat(firstUnit.id()).isEqualTo(code2 + "-TC-UNIT-0001");
+
         // Token-boundary inferKind negative cases: embedded substrings must not misclassify pure unit tests
         for (String pureUnitRef : List.of(
                 "UuidParserTest#parsesUuid",
@@ -1047,5 +1074,34 @@ class TestCaseV17Test {
         assertThat(retained.framework()).isEqualTo("junit");
         assertThat(retained.sourcePath()).isEqualTo("src/RetainTest.java");
         assertThat(retained.tags()).isEqualTo("keep");
+
+        // Case-insensitive state parsing on saveCase (" retired " -> RETIRED)
+        var unlinkedForRetire = sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(),
+                null, null, "MANUAL", "Retire case", "Verifies case-insensitive state", null, null, null, null, null,
+                null, null, null, null, null, null, Scenario.REASON));
+        var retiredCase = sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(),
+                unlinkedForRetire.id(), unlinkedForRetire.version(), null, null, null, null, null, null, null, null,
+                null, null, null, " retired ", null, null, Scenario.REASON));
+        assertThat(retiredCase.state()).isEqualTo("RETIRED");
+
+        // Unlinking a disabled milestone link is allowed even when test_gate=on (consistent with TestCaseSaveOperation)
+        sync.sync(Scenario.AUTHOR, new TestSyncCommand(Scenario.uuid(), s.projectId(), null, MS1, null, null, false,
+                List.of(new CaseInput("UNIT", "cap::dis", "Disabled case", "Disabled link unlink test",
+                        null, null, null, null, null, null, null, true)),
+                List.of(), null, Scenario.REASON));
+        var disCase = s.bean(TestCaseRepository.class)
+                .findByRefHash(s.projectId(), org.veridger.domain.value.TestCaseKey.of("cap::dis", "test_ref").hash())
+                .orElseThrow();
+        String ms1Id = milestoneId(s, MS1);
+        s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "test_case_milestone",
+                disCase.id(), ms1Id, Scenario.REASON, true));
+        assertThat(s.bean(TestCaseRepository.class).findMilestoneLink(s.projectId(), disCase.id(), ms1Id)).isEmpty();
+
+        // TestMilestonePin self-heals when an existing milestone lacks a test_ms_summary row
+        s.ctx().jdbc().sql("DELETE FROM test_ms_summary WHERE project_id = ? AND milestone_id = ?")
+                .param(s.projectId()).param(ms1Id).update();
+        assertThat(s.bean(org.veridger.database.repository.TestMilestonePin.class).pin(s.projectId(), ms1Id)).isTrue();
+        assertThat(s.bean(org.veridger.database.repository.TestMilestonePin.class).pin(s.projectId(), "no-such-ms"))
+                .isFalse();
     }
 }

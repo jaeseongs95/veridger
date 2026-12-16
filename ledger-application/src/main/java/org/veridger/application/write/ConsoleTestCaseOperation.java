@@ -77,6 +77,7 @@ public class ConsoleTestCaseOperation {
 
     private final Rows rows;
     private final TestCaseSaveOperation saveOp;
+    private final LinkOperation linkOp;
     private final TestMilestones testMilestones;
     private final MilestoneRepository milestoneRepo;
     private final TestCaseRepository caseRepo;
@@ -88,12 +89,13 @@ public class ConsoleTestCaseOperation {
     private final HistoryWriter history;
     private final Clock clock;
 
-    public ConsoleTestCaseOperation(Rows rows, TestCaseSaveOperation saveOp, TestMilestones testMilestones,
-            MilestoneRepository milestoneRepo, TestCaseRepository caseRepo, TestRunRepository runs,
-            TestWaiverRepository waivers, TestMilestonePin milestonePin, TestScopes scopes, TestStandings standings,
-            HistoryWriter history, Clock clock) {
+    public ConsoleTestCaseOperation(Rows rows, TestCaseSaveOperation saveOp, LinkOperation linkOp,
+            TestMilestones testMilestones, MilestoneRepository milestoneRepo, TestCaseRepository caseRepo,
+            TestRunRepository runs, TestWaiverRepository waivers, TestMilestonePin milestonePin, TestScopes scopes,
+            TestStandings standings, HistoryWriter history, Clock clock) {
         this.rows = rows;
         this.saveOp = saveOp;
+        this.linkOp = linkOp;
         this.testMilestones = testMilestones;
         this.milestoneRepo = milestoneRepo;
         this.caseRepo = caseRepo;
@@ -141,55 +143,13 @@ public class ConsoleTestCaseOperation {
                 tags, cmd.state(), null, null, reason));
     }
 
-    /** Links or unlinks a single case and milestone from the owner console. */
+    /** Links or unlinks a single case and milestone from the owner console via {@link LinkOperation#runAsConsole}. */
     public void changeMilestoneLink(OwnerIdentity owner, String rawCaseId, String rawMilestoneId, boolean remove) {
         Objects.requireNonNull(owner);
-        String caseId = TestCaseId.of(rawCaseId == null ? null : rawCaseId.strip()).value();
-        String milestoneId = MilestoneIds.required("milestoneId", rawMilestoneId);
-        TestCaseRepository.Case initial = caseRepo.findCase(caseId)
-                .orElseThrow(() -> Rows.notFound("test_case", caseId));
-        ProjectId project = ProjectId.of(initial.projectId());
-        rows.pinProject(project);
-        testMilestones.requireEnabled(project.value());
-        TestCaseRepository.Case kase = caseRepo.findCase(project.value(), caseId)
-                .orElseThrow(() -> Rows.notFound("test_case", caseId));
-        MilestoneRepository.Stored ms = milestoneRepo.findById(project.value(), milestoneId)
-                .orElseThrow(() -> Rows.notFound("milestone", milestoneId));
-        TestRunRepository.Summary summary = runs.ensureSummary(project.value(), ms.id());
-        milestonePin.pin(project.value(), ms.id());
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        String actor = AuthorId.OWNER.value();
-        WriteContext ctx = new WriteContext(new GateSession(AuthorId.OWNER, Channel.ADMIN), Reason.of(REASON_LINK),
-                OperationKey.parse(UUID.randomUUID().toString()));
-        Evidence evidence = Evidence.of(ConsoleTransitionService.EVIDENCE_PREFIX + owner.value(), null, null);
-        if (remove) {
-            if (!caseRepo.unlinkCase(project.value(), kase.id(), ms.id())) {
-                throw new TransitionException(TransitionCode.NOTHING_CHANGES, List.of());
-            }
-            runs.deleteCaseState(project.value(), ms.id(), kase.id());
-            waivers.expireStandingOfCase(project.value(), ms.id(), kase.id(), actor, now, "unlinked at admin console");
-            scopes.removeCaseFromMilestone(project.value(), ms.id(), kase.id());
-            standings.refreshSummary(project.value(), ms.id());
-        } else {
-            if (!ms.status().acceptsWork()) {
-                throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE,
-                        List.of(ms.name(), ms.status().name()));
-            }
-            if (kase.state() != TestCaseState.ACTIVE) {
-                throw ValidationException.invalid("caseId", ValidationReason.TEST_CASE_NOT_IN_MILESTONE, kase.id());
-            }
-            if (caseRepo.findMilestoneLink(project.value(), kase.id(), ms.id()).isPresent()) {
-                throw new TransitionException(TransitionCode.NOTHING_CHANGES, List.of());
-            }
-            caseRepo.linkCases(List.of(new TestCaseRepository.MilestoneLink(project.value(), kase.id(), ms.id(), false,
-                    summary.publishSeq(), actor, now)));
-            scopes.updateCaseInMilestone(project.value(), ms.id(), kase, true);
-            standings.refreshSummary(project.value(), ms.id());
-        }
-        ChangeSet changes = ChangeSet.empty().with("milestone", remove ? ms.name() : null, remove ? null : ms.name());
-        history.append(ctx, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, kase.id(),
-                remove ? HistoryOp.UNLINK : HistoryOp.LINK, changes)
-                .withEvidence(evidence).withOwner(ms.id()).withProject(project.value()));
+        linkOp.runAsConsole(owner, new LinkCommand(UUID.randomUUID().toString(), "test_case_milestone",
+                rawCaseId == null ? null : rawCaseId.strip(),
+                rawMilestoneId == null ? null : rawMilestoneId.strip(),
+                REASON_LINK, remove));
     }
 
     /** Links every ACTIVE case of {@code projectId} not yet linked to {@code milestoneId}. */

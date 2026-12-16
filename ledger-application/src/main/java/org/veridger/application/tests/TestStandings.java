@@ -136,39 +136,46 @@ public class TestStandings {
     }
 
     /**
-     * Up to {@code limit} unmet cases linked to a milestone, ordered by case id, using keyset queries so large catalogs
-     * never load all rows into memory.
+     * Milestone coverage summary read from the O(1) {@code test_ms_summary} row plus up to {@code previewLimit} unmet
+     * preview rows via keyset pagination. Shared by {@code TestScreens} and {@code MilestoneScreens}.
+     */
+    public record MilestoneCoverage(boolean hasCases, int members, int met, int failed, int notRun, int waived,
+            int unmet, List<UnmetCase> preview, boolean hasMore) {
+    }
+
+    /** Computes the O(1) milestone coverage summary and bounded unmet preview shared across admin console screens. */
+    public MilestoneCoverage milestoneCoverage(String project, String milestoneId, int previewLimit) {
+        java.util.Optional<TestRunRepository.Summary> summary = runs.summary(project, milestoneId);
+        int members = summary.map(TestRunRepository.Summary::members).orElse(0);
+        if (members == 0) {
+            return new MilestoneCoverage(false, 0, 0, 0, 0, 0, 0, List.of(), false);
+        }
+        int met = summary.map(TestRunRepository.Summary::pass).orElse(0);
+        int failed = summary.map(TestRunRepository.Summary::fail).orElse(0);
+        int notRun = summary.map(TestRunRepository.Summary::notRun).orElse(0);
+        int waived = summary.map(TestRunRepository.Summary::waived).orElse(0);
+        int unmet = Math.max(0, members - met - waived);
+        List<UnmetCase> found = unmetPreview(project, milestoneId, previewLimit + 1);
+        boolean more = found.size() > previewLimit;
+        List<UnmetCase> preview = more ? List.copyOf(found.subList(0, previewLimit)) : found;
+        return new MilestoneCoverage(true, members, met, failed, notRun, waived, unmet, preview, more);
+    }
+
+    /**
+     * Up to {@code limit} unmet cases linked to a milestone, ordered by case id, using keyset queries for both
+     * {@code test_ci_gate=Y} and {@code test_ci_gate=N} so large catalogs never load all rows into memory.
      */
     public List<UnmetCase> unmetPreview(String project, String milestoneId, int limit) {
         if (limit <= 0) {
             return List.of();
         }
-        if (!includeCi(project)) {
-            Map<String, TestStanding> standings = of(project, milestoneId, null);
-            List<Map.Entry<String, TestStanding>> unmetEntries = standings.entrySet().stream()
-                    .filter(e -> !e.getValue().satisfied())
-                    .sorted(Map.Entry.comparingByKey())
-                    .limit(limit)
-                    .toList();
-            if (unmetEntries.isEmpty()) {
-                return List.of();
-            }
-            Map<String, TestCaseRepository.Case> loaded = cases.cases(
-                    unmetEntries.stream().map(Map.Entry::getKey).toList());
-            List<UnmetCase> filtered = new ArrayList<>(unmetEntries.size());
-            for (Map.Entry<String, TestStanding> entry : unmetEntries) {
-                TestCaseRepository.Case c = loaded.get(entry.getKey());
-                filtered.add(new UnmetCase(entry.getKey(), c == null ? null : c.kindCode(),
-                        c == null ? entry.getKey() : c.title(), c == null ? null : c.testRef(), entry.getValue()));
-            }
-            return List.copyOf(filtered);
-        }
+        boolean includeCi = includeCi(project);
         List<UnmetCase> out = new ArrayList<>(limit);
         String after = "";
         int batch = Math.max(limit, 25);
         while (out.size() < limit) {
             List<TestCaseRepository.UnmetCandidate> candidates = cases.unmetCandidatesPage(project, milestoneId, after,
-                    batch);
+                    batch, includeCi);
             if (candidates.isEmpty()) {
                 break;
             }
@@ -176,7 +183,7 @@ public class TestStandings {
                     .filter(c -> c.outcome() == TestOutcome.PASS && c.flaky())
                     .map(TestCaseRepository.UnmetCandidate::caseId).toList();
             Map<String, Integer> window = flakyIds.isEmpty() ? Map.of()
-                    : runs.flakyInWindow(project, milestoneId, flakyIds, TestStanding.UNSTABLE_WINDOW, true);
+                    : runs.flakyInWindow(project, milestoneId, flakyIds, TestStanding.UNSTABLE_WINDOW, includeCi);
             for (TestCaseRepository.UnmetCandidate c : candidates) {
                 TestStanding standing = TestStanding.of(c.outcome(), c.flaky(), window.getOrDefault(c.caseId(), 0),
                         false);

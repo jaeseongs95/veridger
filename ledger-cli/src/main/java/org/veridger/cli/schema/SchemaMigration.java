@@ -228,10 +228,8 @@ public class SchemaMigration {
             return;
         }
         try {
-            for (TestCaseV17Backfill.Renumbered done : backfill.backfill()) {
-                output.info(messages.get("migrate.test-cases-backfilled", done.projectId(),
-                        done.projectCode(), String.valueOf(done.cases())));
-            }
+            backfill.backfill(done -> output.info(messages.get("migrate.test-cases-backfilled", done.projectId(),
+                    done.projectCode(), String.valueOf(done.cases()))));
         } catch (LedgerException refused) {
             throw refusals.translate(refused, LedgerRefusals.Context.GENERIC);
         } catch (DataAccessException | TransactionException failure) {

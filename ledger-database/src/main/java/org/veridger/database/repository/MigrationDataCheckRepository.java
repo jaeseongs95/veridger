@@ -248,6 +248,13 @@ public class MigrationDataCheckRepository {
 
     /** Runs the checks of the schema file of this name (none for most files) and returns the ones that found rows, in order. */
     public List<Conflict> conflictsBefore(String fileName) {
+        if ("V56__test_case_catalog_v17.sql".equals(fileName)) {
+            long held = jdbc.sql("SELECT COUNT(*) FROM test_plan_rev WHERE state = 'HELD'").query(Long.class).single();
+            if (held > 0) {
+                LOG.warn("{}: {} HELD/undecided legacy test_plan_rev row(s) will be discarded when V56 drops test_plan_* tables (only published head links are migrated; see docs/compatibility.md)",
+                        fileName, held);
+            }
+        }
         List<Conflict> found = new ArrayList<>();
         for (Check check : CHECKS.getOrDefault(fileName, List.of())) {
             long rows = jdbc.sql(check.sql()).query(Long.class).single();

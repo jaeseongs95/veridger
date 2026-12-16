@@ -28,6 +28,16 @@ public class TestCaseV17Backfill {
 
     /** Renumbers every project still holding pre-v17 test case ids, one transaction each. */
     public List<Renumbered> backfill() {
+        return backfill(done -> {
+        });
+    }
+
+    /**
+     * Renumbers every project still holding pre-v17 test case ids, one transaction each, invoking {@code onProjectDone}
+     * immediately after each project's transaction commits so progress is never lost if a later project fails.
+     */
+    public List<Renumbered> backfill(java.util.function.Consumer<Renumbered> onProjectDone) {
+        java.util.Objects.requireNonNull(onProjectDone, "onProjectDone");
         List<ProjectRef> projects = renumbering.projectsNeedingBackfill();
         if (projects.isEmpty()) {
             return List.of();
@@ -37,6 +47,7 @@ public class TestCaseV17Backfill {
             Renumbered done = renumbering.renumberProject(project);
             if (done != null) {
                 out.add(done);
+                onProjectDone.accept(done);
             }
         }
         return out;

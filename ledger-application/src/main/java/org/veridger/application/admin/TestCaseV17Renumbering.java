@@ -53,7 +53,11 @@ public class TestCaseV17Renumbering {
         }
         ProjectCode code = ProjectCode.of(project.code());
         Map<String, Long> counters = new HashMap<>(repo.maxMigratedKindSeqs(project.id()));
+        java.util.Set<String> stage1Kinds = new java.util.LinkedHashSet<>();
         for (TestCaseRepository.Case row : pending) {
+            if (row.kindCode() != null && !row.kindCode().isBlank()) {
+                stage1Kinds.add(row.kindCode());
+            }
             String kind = classifyKind(row);
             long seq = counters.getOrDefault(kind, 0L) + 1L;
             counters.put(kind, seq);
@@ -71,6 +75,9 @@ public class TestCaseV17Renumbering {
                 newTitle = newId;
             }
             repo.renumberCase(row, newId, kind, seq, newTitle, newPurpose);
+        }
+        for (String stage1Kind : stage1Kinds) {
+            counters.putIfAbsent(stage1Kind, 0L);
         }
         for (Map.Entry<String, Long> entry : counters.entrySet()) {
             repo.syncKindSeq(project.id(), entry.getKey(), entry.getValue());

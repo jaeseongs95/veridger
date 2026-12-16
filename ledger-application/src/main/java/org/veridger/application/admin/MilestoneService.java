@@ -193,11 +193,6 @@ public class MilestoneService {
     private final ConsoleMilestoneHistory linkHistory;
     private final TestRunRepository testRuns;
 
-    public MilestoneService(ProjectPinner projectPinner, MilestoneRepository milestones,
-            EntityLookupRepository lookup, SaveService saves, OwnerAuditWriter audit, ConsoleMilestoneHistory linkHistory) {
-        this(projectPinner, milestones, lookup, saves, audit, linkHistory, null);
-    }
-
     @Autowired
     public MilestoneService(ProjectPinner projectPinner, MilestoneRepository milestones,
             EntityLookupRepository lookup, SaveService saves, OwnerAuditWriter audit, ConsoleMilestoneHistory linkHistory,
@@ -208,7 +203,7 @@ public class MilestoneService {
         this.saves = saves;
         this.audit = audit;
         this.linkHistory = linkHistory;
-        this.testRuns = testRuns;
+        this.testRuns = Objects.requireNonNull(testRuns, "testRuns");
     }
 
     @Transactional(readOnly = true)
@@ -332,9 +327,7 @@ public class MilestoneService {
         requireAvailableName(project, name);
         String id = UUID.randomUUID().toString();
         long sortOrder = milestones.insert(project.value(), id, name, description);
-        if (testRuns != null) {
-            testRuns.ensureSummary(project.value(), id);
-        }
+        testRuns.ensureSummary(project.value(), id);
         linkHistory.recordMilestone(project.value(), id, HistoryOp.CREATE, ChangeSet.empty().with("name", null, name)
                 .withIfChanged("description", null, description).with("sort_order", null, Long.toString(sortOrder)));
     }
@@ -447,9 +440,7 @@ public class MilestoneService {
             requireAvailableName(project, name);
             String id = UUID.randomUUID().toString();
             long sortOrder = milestones.insert(project.value(), id, name, description);
-        if (testRuns != null) {
             testRuns.ensureSummary(project.value(), id);
-        }
             current = new MilestoneRepository.Stored(id, name, description, MilestoneStatus.ACTIVE, sortOrder);
             changes = changes.with("name", null, name).withIfChanged("description", null, description)
                     .with("sort_order", null, Long.toString(sortOrder));

@@ -4,14 +4,20 @@ package org.veridger.cli.schema;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.veridger.application.admin.MilestoneNameRepairService;
 import org.veridger.application.admin.MilestoneOrderBackfill;
@@ -116,28 +122,53 @@ class SchemaMigrationFailureTest {
         assertThat(output.warnings()).isEmpty();
     }
 
+    private static CliMessages realMessages() {
+        ResourceBundleMessageSource source = new ResourceBundleMessageSource();
+        source.setBasename("messages");
+        source.setDefaultEncoding("UTF-8");
+        source.setFallbackToSystemLocale(false);
+        return new CliMessages(source);
+    }
+
     @Test
-    @DisplayName("v17 test case backfill runs after milestone numbering and logs each renumbered project")
+    @DisplayName("v17 test case backfill runs strictly after milestone numbering, streams real bundle progress per project, and preserves committed output on mid-run failure")
+    @SuppressWarnings("unchecked")
     void v17TestCaseBackfillRunsAndLogsEachRenumberedProject() {
         SchemaMigrator migrator = mock(SchemaMigrator.class);
         when(migrator.migrate()).thenReturn(List.of(56));
         MilestoneOrderBackfill milestoneOrder = mock(MilestoneOrderBackfill.class);
         when(milestoneOrder.backfill()).thenReturn(List.of());
         TestCaseV17Backfill testCasesV17 = mock(TestCaseV17Backfill.class);
-        when(testCasesV17.backfill()).thenReturn(List.of(
-                new TestCaseV17Backfill.Renumbered("DEMO", "DEMO", 4)));
-        CliMessages messages = mock(CliMessages.class);
-        when(messages.get("migrate.applied", "56")).thenReturn("applied 56");
-        when(messages.get("migrate.test-cases-backfilled", "DEMO", "DEMO", "4"))
-                .thenReturn("Renumbered 4 pre-v17 test case(s) of project DEMO (DEMO)");
+        when(testCasesV17.backfill(any(Consumer.class))).thenAnswer(inv -> {
+            Consumer<TestCaseV17Backfill.Renumbered> cb = inv.getArgument(0);
+            TestCaseV17Backfill.Renumbered done = new TestCaseV17Backfill.Renumbered("DEMO", "DEMO", 4);
+            cb.accept(done);
+            return List.of(done);
+        });
+        CliMessages messages = realMessages();
         RecordingOutput output = new RecordingOutput();
 
         migration(migrator, null, null, milestoneOrder, testCasesV17, output, messages).migrate();
 
-        verify(migrator).migrate();
-        verify(milestoneOrder).backfill();
-        verify(testCasesV17).backfill();
-        assertThat(output.info()).contains("Renumbered 4 pre-v17 test case(s) of project DEMO (DEMO)");
+        InOrder order = inOrder(migrator, milestoneOrder, testCasesV17);
+        order.verify(migrator).migrate();
+        order.verify(milestoneOrder).backfill();
+        order.verify(testCasesV17).backfill(any(Consumer.class));
+        assertThat(output.info()).contains("DEMO").contains("4");
         assertThat(output.warnings()).isEmpty();
+
+        // Mid-run failure after project 1 commits still leaves project 1 reported in output.
+        TestCaseV17Backfill failingBackfill = mock(TestCaseV17Backfill.class);
+        DataAccessResourceFailureException boom = new DataAccessResourceFailureException("project 2 failed");
+        when(failingBackfill.backfill(any(Consumer.class))).thenAnswer(inv -> {
+            Consumer<TestCaseV17Backfill.Renumbered> cb = inv.getArgument(0);
+            cb.accept(new TestCaseV17Backfill.Renumbered("P_OK", "POK", 2));
+            throw boom;
+        });
+        RecordingOutput partialOut = new RecordingOutput();
+        FailureException failed = catchThrowableOfType(FailureException.class,
+                () -> migration(migrator, null, null, milestoneOrder, failingBackfill, partialOut, messages).migrate());
+        assertThat(failed.code()).isEqualTo(ErrorCode.DATABASE_FAILED);
+        assertThat(partialOut.info()).contains("P_OK").contains("2");
     }
 }

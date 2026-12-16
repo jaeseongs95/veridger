@@ -323,24 +323,30 @@ class AdminScreensAndServicesBoundaryTest {
         ProjectAttributes enabled = new ProjectAttributes("P1", List.of(testCasesDef), List.of(
                 ProjectAttrValue.ofText(ProjectAttrDef.TEST_CASES, "Y")));
         when(attributes.of("P1")).thenReturn(enabled);
-        when(testRuns.summary("P1", "m-1")).thenReturn(Optional.empty());
+        when(testStandings.milestoneCoverage("P1", "m-1", 10)).thenReturn(
+                new TestStandings.MilestoneCoverage(false, 0, 0, 0, 0, 0, 0, List.of(), false));
         MilestoneScreens.MilestoneTestsView noCasesView = (MilestoneScreens.MilestoneTestsView) screens
                 .workspace("P1", "m-1", HistoryEntity.TASK, null).attributes().get("milestoneTests");
         assertThat(noCasesView.enabled()).isTrue();
         assertThat(noCasesView.hasCases()).isFalse();
 
-        // With testsEnabled = true, summary with members > 0, and >10 unmet cases -> hasMoreUnmet = true and preview capped at 10
-        when(testRuns.summary("P1", "m-1")).thenReturn(Optional.of(
-                new TestRunRepository.Summary("P1", "m-1", 11, 0, 11, 0, 0, 1L, 1L)));
-        List<TestStandings.UnmetCase> eleven = new java.util.ArrayList<>();
-        for (int i = 1; i <= 11; i++) {
-            eleven.add(new TestStandings.UnmetCase("c" + i, "UNIT", "Case " + i, "k" + i, TestStanding.FAIL));
+        // With testsEnabled = true, summary with members > 0, and >10 unmet cases -> exact counts, hasMoreUnmet = true, preview capped at 10
+        List<TestStandings.UnmetCase> ten = new java.util.ArrayList<>();
+        for (int i = 1; i <= 10; i++) {
+            ten.add(new TestStandings.UnmetCase("c" + i, "UNIT", "Case " + i, "k" + i, TestStanding.FAIL));
         }
-        when(testStandings.unmetPreview("P1", "m-1", 11)).thenReturn(eleven);
+        when(testStandings.milestoneCoverage("P1", "m-1", 10)).thenReturn(
+                new TestStandings.MilestoneCoverage(true, 15, 2, 11, 1, 1, 12, ten, true));
         PageModel overflowPage = screens.workspace("P1", "m-1", HistoryEntity.TASK, null);
         MilestoneScreens.MilestoneTestsView overflowView =
                 (MilestoneScreens.MilestoneTestsView) overflowPage.attributes().get("milestoneTests");
         assertThat(overflowView.hasCases()).isTrue();
+        assertThat(overflowView.members()).isEqualTo(15);
+        assertThat(overflowView.met()).isEqualTo(2);
+        assertThat(overflowView.failed()).isEqualTo(11);
+        assertThat(overflowView.notRun()).isEqualTo(1);
+        assertThat(overflowView.waived()).isEqualTo(1);
+        assertThat(overflowView.unmet()).isEqualTo(12);
         assertThat(overflowView.hasMoreUnmet()).isTrue();
         assertThat(overflowView.unmetPreview()).hasSize(10);
     }
