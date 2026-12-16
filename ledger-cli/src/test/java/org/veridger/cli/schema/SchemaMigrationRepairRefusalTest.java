@@ -139,7 +139,7 @@ class SchemaMigrationRepairRefusalTest {
         SchemaMigrator migrator = mock(SchemaMigrator.class);
         when(migrator.migrate()).thenReturn(List.of());
         TestCaseV17Backfill testCasesV17 = mock(TestCaseV17Backfill.class);
-        when(testCasesV17.backfill()).thenThrow(failure);
+        when(testCasesV17.backfill(org.mockito.ArgumentMatchers.any())).thenThrow(failure);
         SchemaMigration migration = new SchemaMigration(provider(migrator), provider(mock(GrantApplier.class)),
                 provider((PendingDriverAudit) null), provider(mock(MilestoneNameRepairService.class)),
                 provider(mock(MilestoneOrderBackfill.class)), provider(testCasesV17), mock(CliActor.class),
