@@ -269,6 +269,27 @@ class AdapterRepositoryContractTest {
                 .contains("-Dversion=" + expected + " -Dpackaging=jar");
     }
 
+    @Test
+    @DisplayName("JS adapter regression suite (adapters/js/test_adapters.js) executes under Node.js and passes cleanly")
+    void jsAdapterRegressionSuitePassesUnderNode() throws Exception {
+        Path script = repoRoot().resolve("adapters/js/test_adapters.js");
+        ProcessBuilder pb = new ProcessBuilder("node", script.toString())
+                .directory(repoRoot().toFile())
+                .redirectErrorStream(true);
+        Process proc;
+        try {
+            proc = pb.start();
+        } catch (IOException noNode) {
+            org.junit.jupiter.api.Assumptions.assumeTrue(false, "node executable not available: " + noNode.getMessage());
+            return;
+        }
+        String output = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        boolean finished = proc.waitFor(60, java.util.concurrent.TimeUnit.SECONDS);
+        assertThat(finished).as("node adapters/js/test_adapters.js timed out:\n%s", output).isTrue();
+        assertThat(proc.exitValue()).as("node adapters/js/test_adapters.js failed:\n%s", output).isZero();
+        assertThat(output).contains("JS ADAPTER TESTS PASSED");
+    }
+
     private static boolean isInSkippedDir(Path base, Path file) {
         for (Path part : base.relativize(file)) {
             if (SKIPPED_DIRS.contains(part.toString())) {

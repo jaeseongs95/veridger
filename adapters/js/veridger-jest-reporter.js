@@ -34,16 +34,16 @@ function classifyFailureOutcome(assertionResult) {
   return 'FAIL';
 }
 
-function buildAssertionTestRef(assertionResult) {
+function buildAssertionTestRef(assertionResult, contextLabel) {
   if (typeof assertionResult.fullName === 'string' && assertionResult.fullName.trim().length > 0) {
-    return manifest.normalizeTestRef(assertionResult.fullName);
+    return manifest.normalizeDerivedTestRef(assertionResult.fullName, contextLabel || 'jest');
   }
   const ancestors = Array.isArray(assertionResult.ancestorTitles) ? assertionResult.ancestorTitles : [];
   const parts = ancestors.filter((s) => typeof s === 'string' && s.trim().length > 0);
   if (typeof assertionResult.title === 'string' && assertionResult.title.trim().length > 0) {
     parts.push(assertionResult.title.trim());
   }
-  return manifest.normalizeTestRef(parts.join(' '));
+  return manifest.normalizeDerivedTestRef(parts.join(' '), contextLabel || 'jest');
 }
 
 function extractRetryMessage(assertionResult) {
@@ -110,7 +110,7 @@ class VeridgerJestReporter {
 
     const fileMeta = assertions.length > 0 ? this._getFileMeta(testResult.testFilePath) : null;
     for (const assertion of assertions) {
-      const defaultRef = buildAssertionTestRef(assertion);
+      const defaultRef = buildAssertionTestRef(assertion, relPath);
       const sdkMeta = fileMeta ? fileMeta.get(defaultRef) : null;
       const testRef = sdkMeta && sdkMeta.testRef ? sdkMeta.testRef : defaultRef;
       const caseKind = manifest.normalizeCaseKind((sdkMeta && sdkMeta.kind) || this._defaultKind);

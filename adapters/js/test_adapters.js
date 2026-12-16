@@ -151,17 +151,15 @@ try {
     try {
       assert.throws(
         () => manifest.writeNdjsonAtomically(outPath, [manifest.formatHeaderLine('test')]),
-        (thrown) => thrown === primaryErr
+        (thrown) => thrown === primaryErr && Array.isArray(thrown.suppressed) && thrown.suppressed.includes(cleanupErr)
       );
       assert.strictEqual(leftoverTemps.length, 1);
     } finally {
       fs.renameSync = origRename;
       fs.unlinkSync = origUnlink;
       for (const tempFile of leftoverTemps) {
-        try {
+        if (fs.existsSync(tempFile)) {
           fs.unlinkSync(tempFile);
-        } catch (_ignored) {
-          // temp file already absent
         }
       }
     }
@@ -366,16 +364,18 @@ try {
         children: {
           allTests: () => [
             {
-              fullName: 'Cart v3 flaky',
+              fullName: 'Cart > v3 flaky',
               name: 'v3 flaky',
+              parent: { type: 'suite', name: 'Cart', parent: null },
               options: { mode: 'run' },
               meta: () => ({ tags: ['e2e'] }),
               result: () => ({ state: 'passed', errors: [{ message: 'retry once' }] }),
               diagnostic: () => ({ duration: 22, retryCount: 1, flaky: true })
             },
             {
-              fullName: 'Cart v3 todo',
+              fullName: 'Cart > v3 todo',
               name: 'v3 todo',
+              parent: { type: 'suite', name: 'Cart', parent: null },
               options: { mode: 'todo' },
               meta: () => ({}),
               result: () => ({ state: 'skipped' }),
@@ -617,7 +617,7 @@ try {
         'describe(\'SkippedSuite\', { skip: true }, () => {',
         '  it(\'disabled child\', () => {});',
         '});',
-        'it(\'nested object meta\', veridgerCase({ testRef: \'real.ref\', nested: { testRef: \'hijacked.ref\' }, tags: [\'one\'] }, () => {}));',
+        'it(\'nested object meta\', veridgerCase({ testRef: \'real.ref\', tags: [\'one\', { testRef: \'hijacked.ref\' }] }, () => {}));',
         'test(\'outer parent\', async (t) => {',
         '  await t.test(\'inner child\', () => {});',
         '  await t.test(\'inner custom\', veridgerCase({ testRef: \'sub.custom\', title: \'Custom Sub\', tags: [\'sub\'] }, () => {}));',
@@ -929,6 +929,105 @@ try {
     const v3Rows = readNdjson(v3Res).slice(1);
     assert.strictEqual(v3Rows.find((r) => r.test_ref === 'src/v3hook.test.js').outcome, 'ERROR');
     assert.strictEqual(v3Rows.find((r) => r.test_ref === 'Suite').outcome, 'ERROR');
+  });
+
+  test('Vitest 3/4 TestCase fullName with " > " aligns with static discovery, preserves ">" in titles, and applies veridgerCase metadata', () => {
+    const projectRoot = path.join(tmpRoot, 'vitest34-parity');
+    const srcDir = path.join(projectRoot, 'src');
+    fs.mkdirSync(srcDir, { recursive: true });
+    const specFile = path.join(srcDir, 'auth.spec.ts');
+    fs.writeFileSync(
+      specFile,
+      [
+        "const { veridgerCase } = require('./sdk');",
+        "describe('Auth', () => {",
+        "  describe('Tokens', () => {",
+        "    test('rejects expired', veridgerCase({ kind: 'SEC', testRef: 'auth.tokens.expired', title: 'Reject expired' }, () => {}));",
+        "    test('a > b comparison', () => {});",
+        "  });",
+        "});"
+      ].join('\n'),
+      'utf8'
+    );
+
+    const discovered = discover.discoverFiles([srcDir], { projectRoot, framework: 'vitest' });
+    const discRefs = discovered.map((c) => c.testRef);
+    assert.deepStrictEqual(discRefs, ['auth.tokens.expired', 'Auth Tokens a > b comparison']);
+
+    const mOut = path.join(projectRoot, 'out', 'v34-m.ndjson');
+    const rOut = path.join(projectRoot, 'out', 'v34-r.ndjson');
+    const reporter = new VeridgerVitestReporter({ manifestOut: mOut, resultsOut: rOut, projectRoot });
+    reporter.onInit({ config: { root: projectRoot } });
+    const outerSuite = { type: 'suite', name: 'Auth', parent: null };
+    const innerSuite = { type: 'suite', name: 'Tokens', parent: outerSuite };
+    reporter.onTestRunEnd([
+      {
+        moduleId: specFile,
+        relativeModuleId: 'src/auth.spec.ts',
+        children: {
+          allTests: () => [
+            {
+              fullName: 'Auth > Tokens > rejects expired',
+              name: 'rejects expired',
+              parent: innerSuite,
+              options: { mode: 'run' },
+              meta: () => ({}),
+              result: () => ({ state: 'passed' }),
+              diagnostic: () => ({ duration: 3 })
+            },
+            {
+              // No parent chain: exercises fallback " > " stripping while keeping ">" inside test name
+              fullName: 'Auth > Tokens > a > b comparison',
+              name: 'a > b comparison',
+              options: { mode: 'run' },
+              meta: () => ({}),
+              result: () => ({ state: 'passed' }),
+              diagnostic: () => ({ duration: 2 })
+            },
+            {
+              // Embedded ledger ID in a derived test title must be diagnosed & masked without dropping sibling results
+              fullName: 'Auth > fix ACME-I-0001 regression',
+              name: 'fix ACME-I-0001 regression',
+              parent: outerSuite,
+              options: { mode: 'run' },
+              meta: () => ({}),
+              result: () => ({ state: 'passed' }),
+              diagnostic: () => ({ duration: 1 })
+            }
+          ]
+        }
+      }
+    ]);
+
+    const mRows = readNdjson(mOut).slice(1);
+    const rRows = readNdjson(rOut).slice(1);
+    const mByRef = new Map(mRows.map((c) => [c.test_ref, c]));
+    assert.strictEqual(mByRef.get('auth.tokens.expired').case_kind, 'SEC');
+    assert.strictEqual(mByRef.get('auth.tokens.expired').title, 'Reject expired');
+    assert.ok(mByRef.has('Auth Tokens a > b comparison'));
+    assert.ok(mByRef.has('Auth fix [id] regression'));
+    assert.strictEqual(rRows.length, 3);
+  });
+
+  test('veridgerCase SDK and static discovery both reject legacy v16 key/name fields, unknown keys, and object spread', () => {
+    const sdk = require('./veridger-sdk.js');
+    assert.throws(() => sdk.veridgerCase({ key: 'old.ref' }, () => {}), /legacy v16 field 'key'.*testRef/);
+    assert.throws(() => sdk.veridgerCase({ name: 'old title' }, () => {}), /legacy v16 field 'name'.*title/);
+    assert.throws(() => sdk.veridgerCase({ key: 'old.ref', testRef: 'new.ref' }, () => {}), /legacy v16 field 'key'/);
+    assert.throws(() => sdk.veridgerCase({ unknownProp: 'x' }, () => {}), /unknown metadata field 'unknownProp'/);
+
+    const scanDir = path.join(tmpRoot, 'legacy-scan');
+    fs.mkdirSync(scanDir, { recursive: true });
+    for (const [fname, snippet, expectedRe] of [
+      ['legacy-key.test.js', "test('a', veridgerCase({ key: 'old.ref' }, () => {}));", /legacy v16 field 'key'/],
+      ['legacy-name.test.js', "test('a', veridgerCase({ name: 'old' }, () => {}));", /legacy v16 field 'name'/],
+      ['unknown.test.js', "test('a', veridgerCase({ bogus: '1' }, () => {}));", /unknown metadata field 'bogus'/],
+      ['spread.test.js', "test('a', veridgerCase({ ...baseMeta, kind: 'UNIT' }, () => {}));", /object spread/]
+    ]) {
+      const f = path.join(scanDir, fname);
+      fs.writeFileSync(f, snippet, 'utf8');
+      assert.throws(() => discover.discoverFiles([f], { projectRoot: scanDir, framework: 'jest' }), expectedRe);
+    }
   });
 
   process.stdout.write(`ALL ${passed} JS ADAPTER TESTS PASSED\n`);

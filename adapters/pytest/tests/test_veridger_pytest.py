@@ -112,7 +112,8 @@ def test_safe_atomic_writer_rejects_unc_reserved_names_and_links(tmp_path: Path)
         subprocess.run(
             ["cmd.exe", "/d", "/c", "mklink", "/J", str(link_dir), str(real_dir)],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             check=True,
         )
 
@@ -533,3 +534,132 @@ def test_distinct_tests_sharing_test_ref_never_fold_to_flaky_pass_and_colon_para
     assert all(not r.get("flaky") for r in by_ref_list["dup.ref"])
     assert sorted(r["outcome"] for r in by_ref_list["store.roundtrip"]) == ["FAIL", "PASS"]
     assert all(not r.get("flaky") for r in by_ref_list["store.roundtrip"])
+
+
+def test_teardown_error_promotion_setup_rerun_max_cases_and_keyword_skipif(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 1) Teardown failure promotes PASS/SKIP to ERROR, and setup rerun records ERROR
+    manifest_out = tmp_path / "m.ndjson"
+    results_out = tmp_path / "r.ndjson"
+    plugin = vp.VeridgerPytestPlugin(
+        manifest_out=str(manifest_out),
+        results_out=str(results_out),
+        project_root=tmp_path,
+    )
+    plugin.pytest_runtest_logreport(SimpleNamespace(nodeid="a/test_td.py::test_pass_then_td_fail", when="setup", outcome="passed", duration=0.01))
+    plugin.pytest_runtest_logreport(SimpleNamespace(nodeid="a/test_td.py::test_pass_then_td_fail", when="call", outcome="passed", duration=0.01))
+    plugin.pytest_runtest_logreport(SimpleNamespace(nodeid="a/test_td.py::test_pass_then_td_fail", when="teardown", outcome="failed", duration=0.01, longreprtext="E   RuntimeError: teardown boom"))
+
+    plugin.pytest_runtest_logreport(SimpleNamespace(nodeid="a/test_td.py::test_setup_rerun", when="setup", outcome="rerun", duration=0.02, longreprtext="E   ConnectionError: fixture unavailable"))
+    plugin.pytest_runtest_logreport(SimpleNamespace(nodeid="a/test_td.py::test_setup_rerun", when="setup", outcome="failed", duration=0.02, longreprtext="E   ConnectionError: still unavailable"))
+    plugin.pytest_runtest_logreport(SimpleNamespace(nodeid="a/test_td.py::test_setup_rerun", when="teardown", outcome="passed", duration=0.0))
+
+    plugin.pytest_sessionfinish(SimpleNamespace(config=SimpleNamespace(option=SimpleNamespace(collectonly=False))), 1)
+    by_ref = {r["test_ref"]: r for r in _read_ndjson(results_out)[1:]}
+    assert by_ref["a.test_td.test_pass_then_td_fail"]["outcome"] == "ERROR"
+    assert "teardown boom" in by_ref["a.test_td.test_pass_then_td_fail"]["message"]
+    assert by_ref["a.test_td.test_setup_rerun"]["outcome"] == "ERROR"
+    assert by_ref["a.test_td.test_setup_rerun"]["attempts"] == 2
+
+    # 2) MAX_CASES cap enforced cleanly
+    monkeypatch.setattr(vp, "MAX_CASES", 1)
+    capped = vp.VeridgerPytestPlugin(manifest_out=str(tmp_path / "cap-m.ndjson"), results_out=None, project_root=tmp_path)
+    capped.pytest_runtest_logreport(SimpleNamespace(nodeid="a/test_cap.py::test_one", when="call", outcome="passed", duration=0.0))
+    with pytest.raises(RuntimeError, match="exceeds limit 1"):
+        capped.pytest_runtest_logreport(SimpleNamespace(nodeid="a/test_cap.py::test_two", when="call", outcome="passed", duration=0.0))
+
+    # 3) @pytest.mark.skipif(condition=True, reason=...) keyword argument sets disabled=True
+    monkeypatch.setattr(vp, "MAX_CASES", 100_000)
+    kw_file = tmp_path / "test_kw_skipif.py"
+    kw_file.write_text(
+        "import pytest\n\n"
+        "@pytest.mark.skipif(condition=True, reason='kw static skip')\n"
+        "def test_kw_skipif():\n"
+        "    assert True\n",
+        encoding="utf-8",
+    )
+    kw_manifest = tmp_path / "kw-m.ndjson"
+    pytest.main([str(kw_file), f"--rootdir={tmp_path}", "-p", "veridger_pytest", f"--veridger-manifest={kw_manifest}", f"--veridger-project-root={tmp_path}", "--collect-only", "-q"])
+    kw_cases = {c["test_ref"]: c for c in _read_ndjson(kw_manifest)[1:]}
+    assert kw_cases["test_kw_skipif.test_kw_skipif"]["disabled"] is True
+
+
+def test_xdist_worker_controller_handoff_path_cache_and_cleanup_note(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 1) xdist worker attaches SDK metadata via user_properties and never writes files; controller hydrates & writes
+    m_out = tmp_path / "xdist-m.ndjson"
+    r_out = tmp_path / "xdist-r.ndjson"
+    worker = vp.VeridgerPytestPlugin(manifest_out=str(m_out), results_out=str(r_out), project_root=tmp_path, is_xdist_worker=True)
+    controller = vp.VeridgerPytestPlugin(manifest_out=str(m_out), results_out=str(r_out), project_root=tmp_path, is_xdist_worker=False)
+
+    def _fn() -> None:
+        """Docstring purpose."""
+
+    _fn.__veridger_case__ = {"kind": "SEC", "test_ref": "xdist.auth.guard", "title": "Auth guard", "priority": "P1", "tags": ["sec"]}
+    fake_file = tmp_path / "pkg" / "test_x.py"
+    fake_file.parent.mkdir(parents=True, exist_ok=True)
+    fake_file.write_text("# stub\n", encoding="utf-8")
+    fake_item = SimpleNamespace(
+        nodeid="pkg/test_x.py::test_guard",
+        name="test_guard",
+        obj=_fn,
+        function=_fn,
+        cls=None,
+        parent=None,
+        path=fake_file,
+        user_properties=[],
+        get_closest_marker=lambda _name: None,
+        iter_markers=lambda *_a: [],
+    )
+    worker.pytest_collection_modifyitems(None, None, [fake_item])
+    worker.pytest_runtest_setup(fake_item)
+    worker.pytest_sessionfinish(SimpleNamespace(config=SimpleNamespace(option=SimpleNamespace(collectonly=False))), 0)
+    assert not m_out.exists()
+    assert not r_out.exists()
+    assert any(k == "_veridger_meta" for k, _ in fake_item.user_properties)
+
+    # Path cache reuses resolved relative path across repeated items in the same file
+    assert worker._sanitize_item_path(fake_file) == "pkg/test_x.py"
+    assert str(fake_file) in worker._path_cache
+
+    # Controller receives xdist report carrying user_properties and writes exact SDK metadata
+    controller.pytest_runtest_logreport(SimpleNamespace(nodeid="pkg/test_x.py::test_guard", when="call", outcome="passed", duration=0.01, user_properties=list(fake_item.user_properties)))
+    controller.pytest_runtest_logreport(SimpleNamespace(nodeid="pkg/test_x.py::test_guard", when="teardown", outcome="passed", duration=0.0, user_properties=list(fake_item.user_properties)))
+    controller.pytest_sessionfinish(SimpleNamespace(config=SimpleNamespace(option=SimpleNamespace(collectonly=False))), 0)
+    c_rows = _read_ndjson(m_out)[1:]
+    r_rows = _read_ndjson(r_out)[1:]
+    assert c_rows[0]["test_ref"] == "xdist.auth.guard"
+    assert c_rows[0]["case_kind"] == "SEC"
+    assert c_rows[0]["priority"] == "P1"
+    assert c_rows[0]["purpose"] == "Docstring purpose."
+    assert r_rows[0]["test_ref"] == "xdist.auth.guard"
+    assert r_rows[0]["outcome"] == "PASS"
+
+    # 2) write_ndjson_atomically attaches temp cleanup failure as a note on primary error
+    orig_replace = os.replace
+    orig_unlink = Path.unlink
+    leaked: list[Path] = []
+
+    def fail_replace(src: Any, dst: Any) -> None:
+        leaked.append(Path(src))
+        raise OSError("simulated rename failure")
+
+    def fail_unlink(self: Path, missing_ok: bool = False) -> None:
+        if self in leaked:
+            raise OSError("simulated unlink failure")
+        orig_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(os, "replace", fail_replace)
+    monkeypatch.setattr(Path, "unlink", fail_unlink)
+    try:
+        with pytest.raises(OSError, match="simulated rename failure") as exc_info:
+            vp.write_ndjson_atomically(str(tmp_path / "fail.ndjson"), [vp.format_header_line()])
+        notes = getattr(exc_info.value, "__notes__", [])
+        assert any("simulated unlink failure" in n for n in notes)
+    finally:
+        monkeypatch.setattr(os, "replace", orig_replace)
+        monkeypatch.setattr(Path, "unlink", orig_unlink)
+        for p in leaked:
+            p.unlink(missing_ok=True)

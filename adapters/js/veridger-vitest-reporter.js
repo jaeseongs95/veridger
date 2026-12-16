@@ -31,6 +31,47 @@ function nonBlankString(value) {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
 }
 
+/**
+ * Resolves a Vitest 3/4 TestCase's space-joined full name matching static discovery (`veridger-js-discover.js`),
+ * CLI `tests-scan`, and the Vitest v2 task walker. Prefers walking the `parent` suite chain so `>` characters
+ * inside suite or test titles are preserved verbatim; falls back to normalizing Vitest's ` > ` delimiter when
+ * only `fullName` is supplied.
+ */
+function resolveVitest3FullName(testCase) {
+  if (!testCase || typeof testCase !== 'object') {
+    return '';
+  }
+  const ancestors = [];
+  let cur = testCase.parent;
+  let guard = 0;
+  while (cur && typeof cur === 'object' && guard < 128) {
+    guard++;
+    if (cur.type === 'suite' && typeof cur.name === 'string' && cur.name.trim().length > 0) {
+      ancestors.push(cur.name.trim());
+    }
+    cur = cur.parent;
+  }
+  if (ancestors.length > 0) {
+    ancestors.reverse();
+    const parts = [...ancestors];
+    if (typeof testCase.name === 'string' && testCase.name.trim().length > 0) {
+      parts.push(testCase.name.trim());
+    }
+    return parts.join(' ');
+  }
+  const rawFull = typeof testCase.fullName === 'string' ? testCase.fullName.trim() : '';
+  const rawName = typeof testCase.name === 'string' ? testCase.name.trim() : '';
+  if (rawFull && rawName && rawFull.endsWith(` > ${rawName}`)) {
+    const prefix = rawFull.slice(0, rawFull.length - rawName.length - 3);
+    const suiteParts = prefix.split(' > ').map((s) => s.trim()).filter(Boolean);
+    return [...suiteParts, rawName].join(' ');
+  }
+  if (rawFull.includes(' > ')) {
+    return rawFull.split(' > ').map((s) => s.trim()).filter(Boolean).join(' ');
+  }
+  return rawFull || rawName;
+}
+
 class VeridgerVitestReporter {
   constructor(options) {
     const opts = options || {};
@@ -193,16 +234,15 @@ class VeridgerVitestReporter {
       return;
     }
     const fullName = [...ancestors, task.name].filter(Boolean).join(' ');
-    const defaultRef = manifest.normalizeTestRef(fullName);
+    const defaultRef = manifest.normalizeDerivedTestRef(fullName, relPath || 'vitest');
     const sdkMeta = fileMeta ? fileMeta.get(defaultRef) : null;
     const meta = (task.meta && typeof task.meta === 'object') ? task.meta : {};
     const vmeta = (meta.veridger && typeof meta.veridger === 'object') ? meta.veridger : meta;
     const caseKind = manifest.normalizeCaseKind(
       nonBlankString(vmeta.kind) || (sdkMeta && sdkMeta.kind) || this._defaultKind
     );
-    const testRef = manifest.normalizeTestRef(
-      nonBlankString(vmeta.testRef) || (sdkMeta && sdkMeta.testRef) || fullName
-    );
+    const explicitRef = nonBlankString(vmeta.testRef) || (sdkMeta && sdkMeta.testRef);
+    const testRef = explicitRef ? manifest.normalizeTestRef(explicitRef) : defaultRef;
     const title = nonBlankString(vmeta.title) || (sdkMeta && sdkMeta.title) || (task.name || fullName);
     const purpose = nonBlankString(vmeta.purpose) || (sdkMeta && sdkMeta.purpose) || title;
     const preconditions = nonBlankString(vmeta.preconditions) || (sdkMeta && sdkMeta.preconditions) || null;
@@ -285,8 +325,8 @@ class VeridgerVitestReporter {
 
     const fileMeta = this._getFileMeta(mod.moduleId || (mod.task && mod.task.filepath) || mod.relativeModuleId);
     for (const testCase of allTests) {
-      const fullName = testCase.fullName || testCase.name;
-      const defaultRef = manifest.normalizeTestRef(fullName);
+      const fullName = resolveVitest3FullName(testCase);
+      const defaultRef = manifest.normalizeDerivedTestRef(fullName, relPath || 'vitest');
       const sdkMeta = fileMeta ? fileMeta.get(defaultRef) : null;
       const mode = (testCase.options && testCase.options.mode) || (testCase.task && testCase.task.mode);
       const disabled = isDisabledMode(mode);
@@ -295,9 +335,8 @@ class VeridgerVitestReporter {
       const caseKind = manifest.normalizeCaseKind(
         nonBlankString(vmeta.kind) || (sdkMeta && sdkMeta.kind) || this._defaultKind
       );
-      const testRef = manifest.normalizeTestRef(
-        nonBlankString(vmeta.testRef) || (sdkMeta && sdkMeta.testRef) || fullName
-      );
+      const explicitRef = nonBlankString(vmeta.testRef) || (sdkMeta && sdkMeta.testRef);
+      const testRef = explicitRef ? manifest.normalizeTestRef(explicitRef) : defaultRef;
       const title = nonBlankString(vmeta.title) || (sdkMeta && sdkMeta.title) || (testCase.name || fullName);
       const purpose = nonBlankString(vmeta.purpose) || (sdkMeta && sdkMeta.purpose) || title;
       const preconditions = nonBlankString(vmeta.preconditions) || (sdkMeta && sdkMeta.preconditions) || null;

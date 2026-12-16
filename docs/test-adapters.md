@@ -143,7 +143,7 @@ sh adapters/maven/veridger-maven.sh \
 CommonJS `.js` reporters and static discovery utilities live in `adapters/js/` with zero external package dependencies:
 
 - `adapters/js/veridger-manifest.js`: shared NDJSON serializer, key normalization, retry folding, and atomic file writer.
-- `adapters/js/veridger-sdk.js` and `adapters/js/veridger-sdk.d.ts`: lightweight `veridgerCase({ key, name, tags }, fn)` wrapper (zero network calls) recognized consistently by `veridger-js-discover.js`, all three JS runtime reporters (`veridger-jest-reporter.js`, `veridger-vitest-reporter.js`, and `veridger-node-reporter.js`), and `ledger-cli tests-scan`.
+- `adapters/js/veridger-sdk.js` and `adapters/js/veridger-sdk.d.ts`: lightweight `veridgerCase({ kind, testRef, title, purpose, priority, tags }, fn)` wrapper (zero network calls) recognized consistently by `veridger-js-discover.js`, all three JS runtime reporters (`veridger-jest-reporter.js`, `veridger-vitest-reporter.js`, and `veridger-node-reporter.js`), and `ledger-cli tests-scan`. Legacy v16 fields (`key`, `name`) and unknown fields are rejected with explicit migration errors.
 - `adapters/js/veridger-jest-reporter.js`: Jest custom reporter (`VeridgerJestReporter`).
 - `adapters/js/veridger-vitest-reporter.js`: Vitest reporter (`VeridgerVitestReporter`, supporting both `onFinished` and `onTestRunEnd`).
 - `adapters/js/veridger-node-reporter.js`: built-in `node:test` reporter writing manifest and results NDJSON via `VERIDGER_MANIFEST_OUT` / `VERIDGER_RESULTS_OUT`; aligns nested `t.test()` subtest keys with `veridger-js-discover.js` and `ledger-cli tests-scan`, and reports hook (`before`/`after`) and unexplained suite or file failures as `ERROR`/`FAIL` results.
@@ -208,12 +208,18 @@ Collect a Vitest manifest without running tests:
 
 ### JS/TS SDK (`veridgerCase`) and `node:test` reporter
 
-Wrap a test callback with `veridgerCase` to bind a stable key, name, and tags, or run the built-in `node:test` reporter directly:
+Wrap a test callback with `veridgerCase` to bind a stable `testRef`, `kind`, `title`, `purpose`, and `tags`, or run the built-in `node:test` reporter directly:
 
 ```js
 const { veridgerCase } = require('./adapters/js/veridger-sdk.js');
 
-test('adds item', veridgerCase({ key: 'cart::adds-item', tags: ['smoke'] }, () => {
+test('adds item', veridgerCase({
+  kind: 'UNIT',
+  testRef: 'cart::adds-item',
+  title: 'Adds item to cart',
+  purpose: 'Verify cart increments item count cleanly',
+  tags: ['smoke']
+}, () => {
   // test body
 }));
 ```
@@ -232,14 +238,24 @@ The pytest plugin lives in `adapters/pytest/` (`veridger_pytest.py` and `pyproje
 
 | Option | Environment variable | Purpose |
 |---|---|---|
-| `--veridger-manifest=<file>` | `VERIDGER_MANIFEST_OUT` | Output path for manifest v1 (`case`) NDJSON |
-| `--veridger-results=<file>` | `VERIDGER_RESULTS_OUT` | Output path for results v1 (`result`) NDJSON |
+| `--veridger-manifest=<file>` | `VERIDGER_MANIFEST_OUT` | Output path for manifest v2 (`case`) NDJSON |
+| `--veridger-results=<file>` | `VERIDGER_RESULTS_OUT` | Output path for results v2 (`result`) NDJSON |
 | `--veridger-project-root=<dir>` | `VERIDGER_PROJECT_ROOT` | Project root used to relativize paths |
 | `--veridger-framework=<name>` | `VERIDGER_FRAMEWORK` | Framework label on `case` lines (default `pytest`) |
+| `--veridger-default-kind=<code>` | `VERIDGER_DEFAULT_KIND` | Default uppercase `case_kind` code (default `UNIT`) |
 
 ### Usage
 
-Run directly with `PYTHONPATH` or after editable installation (`pip install -e adapters/pytest`):
+When installed via `pip install -e adapters/pytest` (or wheel), pytest auto-loads the `veridger` entry point — do **not** pass `-p veridger_pytest` (which would register the module a second time):
+
+```sh
+pytest \
+  --veridger-manifest=veridger/pytest-manifest.ndjson \
+  --veridger-results=veridger/pytest-results.ndjson \
+  pkg/test_cart.py
+```
+
+When running directly from the repository checkout without installing the package, use `PYTHONPATH` with `-p veridger_pytest`:
 
 ```sh
 PYTHONPATH=adapters/pytest pytest -p veridger_pytest \
@@ -251,7 +267,7 @@ PYTHONPATH=adapters/pytest pytest -p veridger_pytest \
 Collect a manifest without executing tests by adding `--collect-only`:
 
 ```sh
-PYTHONPATH=adapters/pytest pytest -p veridger_pytest --collect-only \
+pytest --collect-only \
   --veridger-manifest=veridger/pytest-manifest.ndjson \
   pkg
 ```

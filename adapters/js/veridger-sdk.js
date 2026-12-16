@@ -11,10 +11,38 @@ const VERIDGER_CASE_META = Symbol.for('veridger.case.meta');
 /** Non-mutating registry so frozen, sealed, or non-extensible callbacks never throw TypeError. */
 const CASE_META_REGISTRY = new WeakMap();
 
+const ALLOWED_META_KEYS = Object.freeze(new Set([
+  'kind',
+  'testRef',
+  'title',
+  'purpose',
+  'preconditions',
+  'steps',
+  'expectedResult',
+  'priority',
+  'tags'
+]));
+
+function validateMetaKeys(keys, locationLabel) {
+  const prefix = locationLabel ? `veridgerCase (${locationLabel})` : 'veridgerCase';
+  for (const key of keys) {
+    if (key === 'key') {
+      throw new TypeError(`${prefix}: legacy v16 field 'key' is not supported in v17; rename to 'testRef'`);
+    }
+    if (key === 'name') {
+      throw new TypeError(`${prefix}: legacy v16 field 'name' is not supported in v17; rename to 'title'`);
+    }
+    if (!ALLOWED_META_KEYS.has(key)) {
+      throw new TypeError(`${prefix}: unknown metadata field '${key}'`);
+    }
+  }
+}
+
 function normalizeMeta(meta) {
   if (!meta || typeof meta !== 'object' || Array.isArray(meta)) {
     throw new TypeError('veridgerCase metadata must be a plain object');
   }
+  validateMetaKeys(Object.keys(meta), null);
   const kind = meta.kind != null && String(meta.kind).trim().length > 0
     ? manifest.normalizeCaseKind(String(meta.kind))
     : null;
@@ -95,6 +123,8 @@ function getVeridgerCaseMeta(fn) {
 
 module.exports = {
   SDK_VERSION,
+  ALLOWED_META_KEYS,
+  validateMetaKeys,
   VERIDGER_CASE_META,
   veridgerCase,
   getVeridgerCaseMeta

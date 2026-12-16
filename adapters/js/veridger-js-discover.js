@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const manifest = require('./veridger-manifest.js');
+const sdk = require('./veridger-sdk.js');
 
 const SUITE_NAMES = new Set(['describe', 'fdescribe', 'xdescribe', 'suite', 'context']);
 const TEST_NAMES = new Set(['it', 'test', 'fit', 'xit', 'xtest']);
@@ -380,16 +381,25 @@ function findNextPropertyComma(tokens, start, limit) {
   return limit;
 }
 
-function parseSimpleObjectLiteral(tokens, openBraceIndex, endIndex) {
+function parseSimpleObjectLiteral(tokens, openBraceIndex, endIndex, options) {
+  const strictMeta = Boolean(options && options.strictVeridgerCase);
   const out = {};
+  const seenKeys = [];
   let k = openBraceIndex + 1;
   const limit = endIndex - 1;
   while (k < limit) {
     const keyTok = tokens[k];
+    if (strictMeta && keyTok.type === 'punct' && keyTok.value === '.'
+        && k + 2 < limit
+        && tokens[k + 1].type === 'punct' && tokens[k + 1].value === '.'
+        && tokens[k + 2].type === 'punct' && tokens[k + 2].value === '.') {
+      throw new TypeError('veridgerCase: object spread (...) is not supported in static metadata literals');
+    }
     if ((keyTok.type === 'ident' || keyTok.type === 'string')
         && k + 2 < limit
         && tokens[k + 1].type === 'punct' && tokens[k + 1].value === ':') {
       const prop = keyTok.value;
+      seenKeys.push(prop);
       const valStart = k + 2;
       const valEnd = findNextPropertyComma(tokens, valStart, limit);
       const valTok = tokens[valStart];
@@ -420,7 +430,13 @@ function parseSimpleObjectLiteral(tokens, openBraceIndex, endIndex) {
       k = valEnd + 1;
       continue;
     }
+    if (strictMeta && keyTok.type === 'ident') {
+      seenKeys.push(keyTok.value);
+    }
     k = findNextPropertyComma(tokens, k, limit) + 1;
+  }
+  if (strictMeta) {
+    sdk.validateMetaKeys(seenKeys, null);
   }
   return out;
 }
@@ -578,7 +594,7 @@ function parseTestCallExtras(tokens, openParenIndex, callEndIndex) {
       if (vcArgs.length >= 1 && vcArgs[0].start < vcArgs[0].end
           && tokens[vcArgs[0].start].type === 'punct' && tokens[vcArgs[0].start].value === '{') {
         const objEnd = skipBalanced(tokens, vcArgs[0].start, '{', '}');
-        const meta = parseSimpleObjectLiteral(tokens, vcArgs[0].start, objEnd);
+        const meta = parseSimpleObjectLiteral(tokens, vcArgs[0].start, objEnd, { strictVeridgerCase: true });
         result.kind = nonBlankStringProp(meta, 'kind', result.kind);
         result.testRef = nonBlankStringProp(meta, 'testRef', result.testRef);
         result.title = nonBlankStringProp(meta, 'title', result.title);

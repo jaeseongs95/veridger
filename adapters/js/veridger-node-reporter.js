@@ -126,7 +126,7 @@ function createNodeTestCollector(options) {
       rawTitle = relPath;
     }
     const ancestors = activeStack.map((f) => f.name).filter(Boolean);
-    const defaultFullName = manifest.normalizeTestRef([...ancestors, rawTitle].join(' '));
+    const defaultFullName = manifest.normalizeDerivedTestRef([...ancestors, rawTitle].join(' '), relPath || 'node:test');
     const fileMeta = getFileMeta(rawFile);
     const sdkMeta = fileMeta ? fileMeta.get(defaultFullName) : null;
     const testRef = sdkMeta && sdkMeta.testRef ? sdkMeta.testRef : defaultFullName;

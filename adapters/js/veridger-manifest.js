@@ -605,6 +605,38 @@ function rejectSymlinkOrDirectory(target) {
   }
 }
 
+function attachSuppressed(primaryError, secondaryError) {
+  if (!primaryError) {
+    return;
+  }
+  if (!Array.isArray(primaryError.suppressed)) {
+    primaryError.suppressed = [];
+  }
+  primaryError.suppressed.push(secondaryError);
+}
+
+/**
+ * Normalizes a derived test title/fullName into a valid test_ref. If a test's display title embeds a Veridger
+ * ledger ID (e.g. `fix ACME-I-0001 regression`), emits a diagnostic warning for that single test and masks the
+ * ledger ID token instead of aborting the entire suite's output file.
+ */
+function normalizeDerivedTestRef(raw, contextLabel) {
+  try {
+    return normalizeTestRef(raw);
+  } catch (err) {
+    if (err && typeof err.message === 'string' && err.message.includes('ledger ID')) {
+      const masked = maskLedgerIds(String(raw));
+      const label = contextLabel ? ` (${contextLabel})` : '';
+      process.stderr.write(
+        `[veridger-js-adapter] WARN: derived test_ref${label} contained a ledger ID; masked to '${masked}'. `
+        + `Use veridgerCase({ testRef: '...' }) for a stable runner identifier.\n`
+      );
+      return normalizeTestRef(masked);
+    }
+    throw err;
+  }
+}
+
 function writeNdjsonAtomically(rawPath, lines) {
   const target = validateOutputPath(rawPath);
   const parent = path.dirname(target);
@@ -635,15 +667,23 @@ function writeNdjsonAtomically(rawPath, lines) {
     if (fd !== null) {
       try {
         fs.closeSync(fd);
-      } catch (_closeErr) {
-        // preserve primary error during descriptor cleanup
+      } catch (closeErr) {
+        if (primaryError) {
+          attachSuppressed(primaryError, closeErr);
+        } else {
+          throw closeErr;
+        }
       }
     }
     if (!moved) {
       try {
         fs.unlinkSync(tempPath);
       } catch (cleanupErr) {
-        if (!primaryError && (!cleanupErr || cleanupErr.code !== 'ENOENT')) {
+        if (primaryError) {
+          if (!cleanupErr || cleanupErr.code !== 'ENOENT') {
+            attachSuppressed(primaryError, cleanupErr);
+          }
+        } else if (!cleanupErr || cleanupErr.code !== 'ENOENT') {
           throw cleanupErr;
         }
       }
@@ -671,6 +711,7 @@ module.exports = {
   MAX_CASES,
   checkIdentifierText,
   normalizeTestRef,
+  normalizeDerivedTestRef,
   normalizeKey,
   normalizeCaseKind,
   normalizePriority,

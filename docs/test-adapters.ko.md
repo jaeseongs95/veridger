@@ -143,7 +143,7 @@ sh adapters/maven/veridger-maven.sh \
 외부 패키지 의존성이 없는 CommonJS `.js` 리포터와 정적 목록 수집 도구가 `adapters/js/`에 있습니다.
 
 - `adapters/js/veridger-manifest.js`: 공통 NDJSON 직렬화기, 키 정규화, 재시도 병합, 원자적 파일 쓰기 모듈입니다.
-- `adapters/js/veridger-sdk.js` 및 `adapters/js/veridger-sdk.d.ts`: 네트워크 호출 없는 경량 `veridgerCase({ key, name, tags }, fn)` 래퍼로, `veridger-js-discover.js`, 세 JS 런타임 리포터(`veridger-jest-reporter.js`, `veridger-vitest-reporter.js`, `veridger-node-reporter.js`), `ledger-cli tests-scan` 모두에서 동일하게 인식합니다.
+- `adapters/js/veridger-sdk.js` 및 `adapters/js/veridger-sdk.d.ts`: 네트워크 호출 없는 경량 `veridgerCase({ kind, testRef, title, purpose, priority, tags }, fn)` 래퍼로, `veridger-js-discover.js`, 세 JS 런타임 리포터(`veridger-jest-reporter.js`, `veridger-vitest-reporter.js`, `veridger-node-reporter.js`), `ledger-cli tests-scan` 모두에서 동일하게 인식합니다. 구 v16 필드(`key`, `name`)와 알 수 없는 필드는 명시적 오류로 거부합니다.
 - `adapters/js/veridger-jest-reporter.js`: Jest 사용자 지정 리포터(`VeridgerJestReporter`)입니다.
 - `adapters/js/veridger-vitest-reporter.js`: Vitest 리포터(`VeridgerVitestReporter`, `onFinished`와 `onTestRunEnd` 모두 지원)입니다.
 - `adapters/js/veridger-node-reporter.js`: `VERIDGER_MANIFEST_OUT` / `VERIDGER_RESULTS_OUT`으로 매니페스트와 결과 NDJSON을 기록하는 내장 `node:test` 리포터입니다. 중첩 `t.test()` 하위 테스트 키를 `veridger-js-discover.js` 및 `ledger-cli tests-scan`과 일치시키고, 훅(`before`/`after`) 실패와 원인 미상 스위트·파일 실패를 `ERROR`/`FAIL` 결과로 기록합니다.
@@ -208,12 +208,18 @@ module.exports = {
 
 ### JS/TS SDK (`veridgerCase`) 및 `node:test` 리포터
 
-테스트 콜백을 `veridgerCase`로 감싸 안정적인 키·이름·태그를 선언하거나, 내장 `node:test` 리포터를 직접 실행할 수 있습니다.
+테스트 콜백을 `veridgerCase`로 감싸 안정적인 `testRef`·`kind`·`title`·`purpose`·`tags`를 선언하거나, 내장 `node:test` 리포터를 직접 실행할 수 있습니다.
 
 ```js
 const { veridgerCase } = require('./adapters/js/veridger-sdk.js');
 
-test('adds item', veridgerCase({ key: 'cart::adds-item', tags: ['smoke'] }, () => {
+test('adds item', veridgerCase({
+  kind: 'UNIT',
+  testRef: 'cart::adds-item',
+  title: 'Adds item to cart',
+  purpose: 'Verify cart increments item count cleanly',
+  tags: ['smoke']
+}, () => {
   // test body
 }));
 ```
@@ -232,14 +238,24 @@ pytest 플러그인은 `adapters/pytest/`(`veridger_pytest.py`와 `pyproject.tom
 
 | 옵션 | 환경 변수 | 용도 |
 |---|---|---|
-| `--veridger-manifest=<file>` | `VERIDGER_MANIFEST_OUT` | 매니페스트 v1(`case`) NDJSON 출력 경로 |
-| `--veridger-results=<file>` | `VERIDGER_RESULTS_OUT` | 결과 v1(`result`) NDJSON 출력 경로 |
+| `--veridger-manifest=<file>` | `VERIDGER_MANIFEST_OUT` | 매니페스트 v2(`case`) NDJSON 출력 경로 |
+| `--veridger-results=<file>` | `VERIDGER_RESULTS_OUT` | 결과 v2(`result`) NDJSON 출력 경로 |
 | `--veridger-project-root=<dir>` | `VERIDGER_PROJECT_ROOT` | 상대 경로 계산에 쓸 프로젝트 루트 |
 | `--veridger-framework=<name>` | `VERIDGER_FRAMEWORK` | `case` 줄의 프레임워크 표시(기본값 `pytest`) |
+| `--veridger-default-kind=<code>` | `VERIDGER_DEFAULT_KIND` | 기본 대문자 `case_kind` 코드(기본값 `UNIT`) |
 
 ### 사용법
 
-`PYTHONPATH`로 바로 실행하거나 편집 가능 설치(`pip install -e adapters/pytest`) 뒤 실행합니다.
+`pip install -e adapters/pytest`(또는 wheel)로 패키지를 설치한 경우 `veridger` 진입점이 자동 로드되므로 `-p veridger_pytest`를 **추가하지 말고** 실행합니다(중복 등록 방지).
+
+```sh
+pytest \
+  --veridger-manifest=veridger/pytest-manifest.ndjson \
+  --veridger-results=veridger/pytest-results.ndjson \
+  pkg/test_cart.py
+```
+
+패키지를 설치하지 않고 저장소 체크아웃에서 직접 실행할 때만 `PYTHONPATH`와 `-p veridger_pytest`를 함께 지정합니다.
 
 ```sh
 PYTHONPATH=adapters/pytest pytest -p veridger_pytest \
@@ -251,7 +267,7 @@ PYTHONPATH=adapters/pytest pytest -p veridger_pytest \
 `--collect-only`를 추가하면 테스트를 실행하지 않고 매니페스트만 수집합니다.
 
 ```sh
-PYTHONPATH=adapters/pytest pytest -p veridger_pytest --collect-only \
+pytest --collect-only \
   --veridger-manifest=veridger/pytest-manifest.ndjson \
   pkg
 ```

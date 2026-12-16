@@ -192,7 +192,7 @@ def sanitize_framework(raw: str | None) -> str | None:
     if not stripped:
         return None
     masked = mask_ledger_ids(stripped) or ""
-    if not _FRAMEWORK_RE.match(masked):
+    if len(masked) > MAX_FRAMEWORK_CHARS or not _FRAMEWORK_RE.match(masked):
         raise ValueError("invalid framework name")
     return masked
 
@@ -209,7 +209,12 @@ def sanitize_free_text(raw: str | None, max_chars: int) -> str | None:
     return cleaned[:max_chars]
 
 
-def sanitize_path(file_path: str | Path | None, project_root: Path | None = None) -> str | None:
+def sanitize_path(
+    file_path: str | Path | None,
+    project_root: Path | None = None,
+    *,
+    root_resolved: bool = False,
+) -> str | None:
     if file_path is None:
         return None
     candidate = str(file_path).strip()
@@ -218,8 +223,9 @@ def sanitize_path(file_path: str | Path | None, project_root: Path | None = None
     if project_root is not None:
         p = Path(candidate)
         if p.is_absolute():
+            resolved_root = project_root if root_resolved else project_root.resolve()
             try:
-                candidate = str(p.resolve().relative_to(project_root.resolve()))
+                candidate = str(p.resolve().relative_to(resolved_root))
             except ValueError:
                 candidate = p.name
     normalized = candidate.replace("\\", "/")
@@ -337,19 +343,11 @@ class ResultFold:
         outcome: str,
         duration_ms: int | None = None,
         message: str | None = None,
-        *,
-        attempt_count: int = 1,
-        was_flaky: bool = False,
     ) -> None:
         if outcome not in _OUTCOME_RANK:
             raise ValueError(f"invalid outcome: {outcome}")
-        count = max(1, min(int(attempt_count), MAX_ATTEMPTS))
-        self.attempts = min(MAX_ATTEMPTS, self.attempts + count)
+        self.attempts = min(MAX_ATTEMPTS, self.attempts + 1)
         msg = sanitize_message(message)
-        if was_flaky:
-            self.failed = True
-            if self.fail_message is None and msg is not None:
-                self.fail_message = msg
         if outcome == "PASS":
             self.passed = True
         else:
@@ -582,9 +580,11 @@ def write_ndjson_atomically(raw_path: str, lines: Sequence[str]) -> Path:
         if not moved:
             try:
                 tmp_path.unlink(missing_ok=True)
-            except OSError:
+            except OSError as cleanup_err:
                 if primary_error is None:
                     raise
+                if hasattr(primary_error, "add_note"):
+                    primary_error.add_note(f"failed to remove temporary file {tmp_path}: {cleanup_err}")
 
 
 def _extract_skip_reason(report: Any) -> str | None:
@@ -621,7 +621,7 @@ def _is_item_disabled_in_source(item: Any) -> bool:
     if item.get_closest_marker("skip") is not None:
         return True
     for marker in item.iter_markers("skipif"):
-        if marker.args and marker.args[0] is True:
+        if (marker.args and marker.args[0] is True) or marker.kwargs.get("condition") is True:
             return True
     return False
 
@@ -755,6 +755,7 @@ class VeridgerPytestPlugin:
         default_kind: str = DEFAULT_CASE_KIND,
         tool_name: str = DEFAULT_TOOL_NAME,
         tool_version: str = DEFAULT_TOOL_VERSION,
+        is_xdist_worker: bool = False,
     ) -> None:
         self.manifest_out = manifest_out.strip() if manifest_out and manifest_out.strip() else None
         self.results_out = results_out.strip() if results_out and results_out.strip() else None
@@ -763,10 +764,43 @@ class VeridgerPytestPlugin:
         self.default_kind = normalize_case_kind(default_kind)
         self.tool_name = tool_name
         self.tool_version = tool_version
+        self.is_xdist_worker = bool(is_xdist_worker)
         self._cases: dict[str, CaseEntry] = {}
         self._folds: dict[str, ResultFold] = {}
         self._in_progress: dict[str, _AttemptState] = {}
         self._nodeid_refs: dict[str, str] = {}
+        self._nodeid_meta_json: dict[str, str] = {}
+        self._path_cache: dict[str, str | None] = {}
+
+    def _sanitize_item_path(self, item_path: str | Path | None) -> str | None:
+        if item_path is None:
+            return None
+        key = str(item_path)
+        if key in self._path_cache:
+            return self._path_cache[key]
+        result = sanitize_path(key, self.project_root, root_resolved=True)
+        self._path_cache[key] = result
+        return result
+
+    @staticmethod
+    def _case_to_wire_meta(entry: CaseEntry) -> str:
+        return json.dumps(
+            {
+                "test_ref": entry.test_ref,
+                "case_kind": entry.case_kind,
+                "title": entry.title,
+                "purpose": entry.purpose,
+                "preconditions": entry.preconditions,
+                "steps": entry.steps,
+                "expected_result": entry.expected_result,
+                "priority": entry.priority,
+                "framework": entry.framework,
+                "path": entry.path,
+                "tags": entry.tags,
+                "disabled": entry.disabled,
+            },
+            separators=(",", ":"),
+        )
 
     @property
     def enabled(self) -> bool:
@@ -777,6 +811,18 @@ class VeridgerPytestPlugin:
             return
         for item in items:
             self._register_item(item)
+
+    def pytest_runtest_setup(self, item: Any) -> None:
+        if not self.enabled or not self.is_xdist_worker:
+            return
+        meta_json = self._nodeid_meta_json.get(item.nodeid)
+        if meta_json is None:
+            self._register_item(item)
+            meta_json = self._nodeid_meta_json.get(item.nodeid)
+        if meta_json is not None:
+            props = getattr(item, "user_properties", None)
+            if isinstance(props, list) and not any(k == "_veridger_meta" for k, _ in props):
+                props.append(("_veridger_meta", meta_json))
 
     def _register_item(self, item: Any) -> str:
         test_ref = _resolve_item_test_ref(item)
@@ -794,7 +840,7 @@ class VeridgerPytestPlugin:
             title = _resolve_item_title(item, test_ref)
             purpose = _resolve_item_purpose(item, title)
             priority = normalize_priority(_resolve_inherited_sdk_field(item, "priority"))
-            self._cases[test_ref] = CaseEntry(
+            entry = CaseEntry(
                 test_ref=test_ref,
                 case_kind=case_kind,
                 title=title,
@@ -804,8 +850,50 @@ class VeridgerPytestPlugin:
                 expected_result=_resolve_item_qa_field(item, "expected_result"),
                 priority=priority,
                 framework=self.framework,
-                path=sanitize_path(item_path, self.project_root),
+                path=self._sanitize_item_path(item_path),
                 tags=_collect_item_tags(item),
+                disabled=disabled,
+            )
+            self._cases[test_ref] = entry
+        else:
+            if disabled and not existing.disabled:
+                existing.disabled = True
+            entry = existing
+        if self.is_xdist_worker:
+            self._nodeid_meta_json[item.nodeid] = self._case_to_wire_meta(entry)
+        return test_ref
+
+    def _hydrate_from_xdist_report(self, report: Any) -> str | None:
+        props = getattr(report, "user_properties", None)
+        if not props:
+            return None
+        raw_meta: str | None = None
+        for pair in props:
+            if isinstance(pair, (tuple, list)) and len(pair) == 2 and pair[0] == "_veridger_meta":
+                raw_meta = str(pair[1])
+                break
+        if not raw_meta:
+            return None
+        data = json.loads(raw_meta)
+        test_ref = normalize_test_ref(data["test_ref"])
+        self._nodeid_refs[report.nodeid] = test_ref
+        disabled = bool(data.get("disabled", False))
+        existing = self._cases.get(test_ref)
+        if existing is None:
+            if len(self._cases) >= MAX_CASES:
+                raise RuntimeError(f"test case count exceeds limit {MAX_CASES}")
+            self._cases[test_ref] = CaseEntry(
+                test_ref=test_ref,
+                case_kind=normalize_case_kind(data.get("case_kind") or self.default_kind),
+                title=data.get("title") or test_ref,
+                purpose=data.get("purpose") or data.get("title") or test_ref,
+                preconditions=data.get("preconditions"),
+                steps=data.get("steps"),
+                expected_result=data.get("expected_result"),
+                priority=normalize_priority(data.get("priority")),
+                framework=data.get("framework") or self.framework,
+                path=data.get("path"),
+                tags=normalize_tags(data.get("tags") or []),
                 disabled=disabled,
             )
         elif disabled and not existing.disabled:
@@ -813,14 +901,15 @@ class VeridgerPytestPlugin:
         return test_ref
 
     def pytest_runtest_logreport(self, report: Any) -> None:
-        if not self.enabled:
+        if not self.enabled or self.is_xdist_worker:
             return
-        test_ref = self._nodeid_refs.get(report.nodeid) or nodeid_to_key(report.nodeid)
+        hydrated_ref = self._hydrate_from_xdist_report(report)
+        test_ref = hydrated_ref or self._nodeid_refs.get(report.nodeid) or nodeid_to_key(report.nodeid)
         if test_ref not in self._cases:
             if len(self._cases) >= MAX_CASES:
                 raise RuntimeError(f"test case count exceeds limit {MAX_CASES}")
             parts = report.nodeid.split("::")
-            rel_path = sanitize_path(parts[0], self.project_root) if parts else None
+            rel_path = self._sanitize_item_path(parts[0]) if parts else None
             fallback_title = parts[-1] if parts else test_ref
             self._cases[test_ref] = CaseEntry(
                 test_ref=test_ref,
@@ -890,7 +979,7 @@ class VeridgerPytestPlugin:
         fold.add_attempt(outcome, duration_ms=duration_ms, message=message)
 
     def pytest_sessionfinish(self, session: Any, exitstatus: int) -> None:
-        if not self.enabled:
+        if not self.enabled or self.is_xdist_worker:
             return
         for nodeid, state in list(self._in_progress.items()):
             if state.outcome is not None:
@@ -960,11 +1049,13 @@ def pytest_configure(config: Any) -> None:
     default_kind = (
         config.getoption("veridger_default_kind") or os.environ.get("VERIDGER_DEFAULT_KIND") or DEFAULT_CASE_KIND
     )
+    is_xdist_worker = hasattr(config, "workerinput") or bool(os.environ.get("PYTEST_XDIST_WORKER"))
     plugin = VeridgerPytestPlugin(
         manifest_out=manifest_out,
         results_out=results_out,
         project_root=project_root,
         framework=framework,
         default_kind=default_kind,
+        is_xdist_worker=is_xdist_worker,
     )
     config.pluginmanager.register(plugin, name="veridger_pytest_runtime")
