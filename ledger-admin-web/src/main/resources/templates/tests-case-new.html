@@ -31,46 +31,78 @@
       <div class="form-grid">
         <div class="form-field">
           <label for="case-project" th:text="#{common.project}">Project</label>
-          <select id="case-project" name="project" required data-project-reload="/tests/new">
+          <select id="case-project" name="project" required data-project-reload="/tests/new"
+                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('project')} ? 'true'"
+                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('project')} ? 'case-project-error'">
             <option th:each="p : ${enabledProjects}" th:value="${p.id()}" th:text="${p.displayName()}"
                     th:selected="${p.id() == caseForm.project()}">p1</option>
           </select>
+          <p th:if="${fieldErrors != null and fieldErrors.containsKey('project')}" id="case-project-error" class="field-error"
+             th:text="${fieldErrors.get('project')}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="case-kind" th:text="#{tests.cases.kind}">Kind</label>
-          <select id="case-kind" name="kind" required>
+          <select id="case-kind" name="kind" required
+                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('kind')} ? 'true'"
+                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('kind')} ? 'case-kind-error'">
             <option th:each="k : ${caseKinds}" th:value="${k.code()}" th:text="${@labels.code(k) + ' (' + k.code() + ')'}"
                     th:selected="${k.code() == caseForm.kind()}">Manual (MANUAL)</option>
           </select>
+          <p th:if="${fieldErrors != null and fieldErrors.containsKey('kind')}" id="case-kind-error" class="field-error"
+             th:text="${fieldErrors.get('kind')}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="case-priority" th:text="#{tests.cases.priority}">Priority</label>
-          <select id="case-priority" name="priority">
+          <select id="case-priority" name="priority"
+                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('priority')} ? 'true'"
+                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('priority')} ? 'case-priority-error'">
             <option value="" th:text="#{common.noneValue}">—</option>
             <option th:each="pr : ${priorities}" th:value="${pr.token()}" th:text="${@labels.testCasePriority(pr.token())}"
                     th:selected="${pr.token() == caseForm.priority()}">P1</option>
           </select>
+          <p th:if="${fieldErrors != null and fieldErrors.containsKey('priority')}" id="case-priority-error" class="field-error"
+             th:text="${fieldErrors.get('priority')}">Not valid.</p>
         </div>
         <div class="form-field form-field-full">
           <label for="case-title" th:text="#{col.title}">Title</label>
-          <input id="case-title" name="title" type="text" required maxlength="300" th:value="${caseForm.title()}">
+          <input id="case-title" name="title" type="text" required maxlength="300" th:value="${caseForm.title()}"
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('title')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('title')} ? 'case-title-error'">
+          <p th:if="${fieldErrors != null and fieldErrors.containsKey('title')}" id="case-title-error" class="field-error"
+             th:text="${fieldErrors.get('title')}">Not valid.</p>
         </div>
         <div class="form-field form-field-full">
           <label for="case-purpose" th:text="#{tests.cases.purpose}">Purpose</label>
-          <textarea id="case-purpose" name="purpose" required maxlength="2000" rows="3" th:text="${caseForm.purpose()}"></textarea>
-          <p class="hint" th:text="#{tests.cases.purposeHelp}">Explain what requirement, invariant, or risk this test case verifies.</p>
+          <textarea id="case-purpose" name="purpose" required maxlength="2000" rows="3" th:text="${caseForm.purpose()}"
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('purpose')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('purpose')} ? 'case-purpose-hint case-purpose-error' : 'case-purpose-hint'"></textarea>
+          <p id="case-purpose-hint" class="hint" th:text="#{tests.cases.purposeHelp}">Explain what requirement, invariant, or risk this test case verifies.</p>
+          <p th:if="${fieldErrors != null and fieldErrors.containsKey('purpose')}" id="case-purpose-error" class="field-error"
+             th:text="${fieldErrors.get('purpose')}">Not valid.</p>
         </div>
         <div class="form-field form-field-full">
           <label for="case-preconditions" th:text="#{tests.cases.preconditions}">Preconditions (optional)</label>
-          <textarea id="case-preconditions" name="preconditions" maxlength="2000" rows="2" th:text="${caseForm.preconditions()}"></textarea>
+          <textarea id="case-preconditions" name="preconditions" maxlength="2000" rows="2" th:text="${caseForm.preconditions()}"
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('preconditions')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('preconditions')} ? 'case-preconditions-error'"></textarea>
+          <p th:if="${fieldErrors != null and fieldErrors.containsKey('preconditions')}" id="case-preconditions-error" class="field-error"
+             th:text="${fieldErrors.get('preconditions')}">Not valid.</p>
         </div>
         <div class="form-field form-field-full">
           <label for="case-steps" th:text="#{tests.cases.steps}">Test steps (optional)</label>
-          <textarea id="case-steps" name="steps" maxlength="4000" rows="4" th:text="${caseForm.steps()}"></textarea>
+          <textarea id="case-steps" name="steps" maxlength="4000" rows="4" th:text="${caseForm.steps()}"
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('steps')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('steps')} ? 'case-steps-error'"></textarea>
+          <p th:if="${fieldErrors != null and fieldErrors.containsKey('steps')}" id="case-steps-error" class="field-error"
+             th:text="${fieldErrors.get('steps')}">Not valid.</p>
         </div>
         <div class="form-field form-field-full">
           <label for="case-expectedResult" th:text="#{tests.cases.expectedResult}">Expected result (optional)</label>
-          <textarea id="case-expectedResult" name="expectedResult" maxlength="2000" rows="2" th:text="${caseForm.expectedResult()}"></textarea>
+          <textarea id="case-expectedResult" name="expectedResult" maxlength="2000" rows="2" th:text="${caseForm.expectedResult()}"
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('expectedResult')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('expectedResult')} ? 'case-expectedResult-error'"></textarea>
+          <p th:if="${fieldErrors != null and fieldErrors.containsKey('expectedResult')}" id="case-expectedResult-error" class="field-error"
+             th:text="${fieldErrors.get('expectedResult')}">Not valid.</p>
         </div>
         <fieldset class="form-field form-field-full" th:if="${!#lists.isEmpty(activeMilestones)}">
           <legend th:text="#{tests.cases.includeMilestones}">Link to active milestones (optional)</legend>
@@ -82,26 +114,44 @@
             </div>
           </div>
           <p class="hint" th:text="#{tests.cases.includeMilestoneHelp}">Leave unchecked to register in the project catalog only.</p>
+          <p th:if="${fieldErrors != null and fieldErrors.containsKey('milestoneIds')}" id="case-milestoneIds-error" class="field-error"
+             th:text="${fieldErrors.get('milestoneIds')}">Not valid.</p>
         </fieldset>
         <div class="form-field form-field-full">
           <label for="case-testRef" th:text="#{tests.cases.testRef}">Runner reference / test_ref (optional — omit for manual)</label>
           <input id="case-testRef" name="testRef" type="text" maxlength="512"
                  th:attr="data-max-utf8-bytes='512',data-max-utf8-msg=#{tests.cases.testRefBytesError}"
-                 aria-describedby="case-testRef-hint" th:value="${caseForm.testRef()}">
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('testRef')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('testRef')} ? 'case-testRef-hint case-testRef-error' : 'case-testRef-hint'"
+                 th:value="${caseForm.testRef()}">
           <p id="case-testRef-hint" class="hint" th:text="#{tests.cases.testRefHelp}">Stable automated test runner identifier unique in this project, up to 512 UTF-8 bytes (no ledger IDs or control characters).</p>
+          <p th:if="${fieldErrors != null and fieldErrors.containsKey('testRef')}" id="case-testRef-error" class="field-error"
+             th:text="${fieldErrors.get('testRef')}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="case-framework" th:text="#{tests.cases.framework}">Framework</label>
-          <input id="case-framework" name="framework" type="text" maxlength="32" th:value="${caseForm.framework()}">
+          <input id="case-framework" name="framework" type="text" maxlength="32" th:value="${caseForm.framework()}"
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('framework')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('framework')} ? 'case-framework-error'">
+          <p th:if="${fieldErrors != null and fieldErrors.containsKey('framework')}" id="case-framework-error" class="field-error"
+             th:text="${fieldErrors.get('framework')}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="case-sourcePath" th:text="#{tests.cases.sourcePath}">Source path</label>
-          <input id="case-sourcePath" name="sourcePath" type="text" maxlength="1000" th:value="${caseForm.sourcePath()}">
+          <input id="case-sourcePath" name="sourcePath" type="text" maxlength="1000" th:value="${caseForm.sourcePath()}"
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('sourcePath')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('sourcePath')} ? 'case-sourcePath-error'">
+          <p th:if="${fieldErrors != null and fieldErrors.containsKey('sourcePath')}" id="case-sourcePath-error" class="field-error"
+             th:text="${fieldErrors.get('sourcePath')}">Not valid.</p>
         </div>
         <div class="form-field form-field-full">
           <label for="case-tags" th:text="#{tests.cases.tags}">Tags</label>
-          <input id="case-tags" name="tags" type="text" maxlength="1000" th:value="${caseForm.tags()}">
-          <p class="hint" th:text="#{tests.cases.tagsHelp}">Comma-separated tags (e.g. smoke, regression).</p>
+          <input id="case-tags" name="tags" type="text" maxlength="1000" th:value="${caseForm.tags()}"
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('tags')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('tags')} ? 'case-tags-hint case-tags-error' : 'case-tags-hint'">
+          <p id="case-tags-hint" class="hint" th:text="#{tests.cases.tagsHelp}">Comma-separated tags (e.g. smoke, regression).</p>
+          <p th:if="${fieldErrors != null and fieldErrors.containsKey('tags')}" id="case-tags-error" class="field-error"
+             th:text="${fieldErrors.get('tags')}">Not valid.</p>
         </div>
       </div>
       <div class="form-actions">

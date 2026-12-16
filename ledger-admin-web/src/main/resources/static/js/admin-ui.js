@@ -21,14 +21,22 @@ function initializeAdminPage() {
     try {
       if (region.matches(":popover-open")) { region.hidePopover(); }
       region.showPopover();
-    } catch (ignored) { /* popover unsupported */ }
+    } catch (err) {
+      if (!(err instanceof DOMException && (err.name === "NotSupportedError" || err.name === "InvalidStateError"))) {
+        console.error("Failed to show toast popover", err);
+      }
+    }
   }
 
   function hideToastPopoverIfEmpty(region) {
     if (!region || region.children.length > 0 || typeof region.hidePopover !== "function") { return; }
     try {
       if (region.matches(":popover-open")) { region.hidePopover(); }
-    } catch (ignored) { /* popover unsupported */ }
+    } catch (err) {
+      if (!(err instanceof DOMException && (err.name === "NotSupportedError" || err.name === "InvalidStateError"))) {
+        console.error("Failed to hide toast popover", err);
+      }
+    }
   }
 
   function showToast(message) {
@@ -642,17 +650,37 @@ function initializeAdminPage() {
   const codeAffectedNotice = document.getElementById("code-affected-notice");
   const codeEditorForm = document.getElementById("code-editor-form");
 
-  function parseJsonObject(raw) {
-    if (!raw) { return {}; }
+  function parseJsonObjectStrict(raw) {
+    if (!raw) { return { ok: true, value: {} }; }
     try {
       const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return { ok: true, value: parsed };
+      }
+      return { ok: false, error: new SyntaxError("Expected JSON object") };
     } catch (err) {
       if (err instanceof SyntaxError) {
         console.error("Failed to parse JSON object attribute", err);
-        return {};
+        return { ok: false, error: err };
       }
       throw err;
+    }
+  }
+
+  function setCodeEditorCorrupt(corrupt) {
+    if (!codeEditorForm) { return; }
+    const dialog = codeEditorForm.closest("dialog");
+    const status = dialog ? dialog.querySelector("[data-modal-status]") : null;
+    const submitBtn = codeEditorForm.querySelector('button[type="submit"]');
+    if (submitBtn) { submitBtn.disabled = corrupt; }
+    if (status) {
+      if (corrupt) {
+        status.textContent = codeEditorForm.dataset.corruptError || "Corrupted attribute metadata; reload the page before saving.";
+        status.hidden = false;
+      } else {
+        status.hidden = true;
+        status.textContent = "";
+      }
     }
   }
 
@@ -671,7 +699,13 @@ function initializeAdminPage() {
   }
 
   function fillCodeAttributes(json) {
-    const values = parseJsonObject(json);
+    const parsed = parseJsonObjectStrict(json);
+    if (!parsed.ok) {
+      setCodeEditorCorrupt(true);
+      return;
+    }
+    setCodeEditorCorrupt(false);
+    const values = parsed.value;
     document.querySelectorAll("[data-code-slot] input[data-slot-column]").forEach((input) => {
       const value = values[input.dataset.slotColumn];
       input.value = typeof value === "string" ? value : "";
@@ -694,7 +728,14 @@ function initializeAdminPage() {
       codeReactivationWrap.hidden = !wasInactive;
     }
     if (codeEditorForm && codeGroupSelect) {
-      const opSlotsByGroup = parseJsonObject(codeEditorForm.dataset.operationalSlots);
+      const opSlotsParsed = parseJsonObjectStrict(codeEditorForm.dataset.operationalSlots);
+      const origAttrsParsed = parseJsonObjectStrict(codeEditorForm.dataset.originalAttrs);
+      if (!opSlotsParsed.ok || !origAttrsParsed.ok) {
+        setCodeEditorCorrupt(true);
+        return;
+      }
+      setCodeEditorCorrupt(false);
+      const opSlotsByGroup = opSlotsParsed.value;
       const opSlots = Array.isArray(opSlotsByGroup[codeGroupSelect.value]) ? opSlotsByGroup[codeGroupSelect.value] : [];
       const isEdit = codeEditorForm.dataset.codeAction === "edit";
       const affected = codeEditorForm.dataset.affectedProjects || "0";
@@ -706,7 +747,7 @@ function initializeAdminPage() {
         }
       }
       if (codeImpactWrap && codeImpactBox) {
-        const origAttrs = parseJsonObject(codeEditorForm.dataset.originalAttrs);
+        const origAttrs = origAttrsParsed.value;
         let opChanged = false;
         if (isEdit && opSlots.length > 0) {
           opSlots.forEach((col) => {
@@ -1268,9 +1309,16 @@ function initializeAdminPage() {
   });
 
   // Auto-open any modal flagged with data-open-on-load="true" (e.g., 4xx recovery or fingerprint preview)
-  document.querySelectorAll('dialog.modal-dialog[data-open-on-load="true"]').forEach((dialog) => {
+  const autoOpenModals = document.querySelectorAll('dialog.modal-dialog[data-open-on-load="true"]');
+  autoOpenModals.forEach((dialog) => {
     openModal(dialog, null);
   });
+  if (autoOpenModals.length === 0) {
+    const firstInvalid = document.querySelector('main [aria-invalid="true"]');
+    if (firstInvalid && typeof firstInvalid.focus === "function" && !firstInvalid.closest("dialog")) {
+      firstInvalid.focus({ preventScroll: false });
+    }
+  }
 
   // 10. Generic Table Search (Projects) & Active Filter Switch — Korean IME-safe
   document.querySelectorAll("[data-table-search]").forEach((input) => {
@@ -1542,8 +1590,9 @@ function initializeAdminPage() {
         body.replaceChildren(content);
         content.dispatchEvent(new Event("veridger:attachment", { bubbles: true }));
         if (!details) { openModal(attachmentDialog, trigger); }
-      } catch {
+      } catch (err) {
         if (signal.aborted || pendingTrigger !== trigger || (details && !attachmentDialog.open)) { return; }
+        console.error("Failed to load attachment details", err);
         showMessage(attachmentDialog.dataset.error, "alert");
         if (!details) { openModal(attachmentDialog, trigger); }
       } finally {
@@ -2201,6 +2250,7 @@ function initializeAdminPage() {
       const progressText = updateCard.querySelector("[data-update-progress] p");
       const pollAbort = new AbortController();
       let timerId = 0;
+      let pollFailures = 0;
       const stopPoll = () => {
         if (timerId) { window.clearTimeout(timerId); timerId = 0; }
         pollAbort.abort();
@@ -2229,23 +2279,34 @@ function initializeAdminPage() {
             triggerReload({ state: "UNAUTHORIZED", status: res.status });
             return;
           }
+          let pollDelayMs = 2000;
           if (res.ok) {
+            pollFailures = 0;
             const snap = await res.json();
             if (snap.state !== initialState || (snap.currentVersion && snap.currentVersion !== initialVersion)) {
               triggerReload(snap);
               return;
             }
-          } else if (res.status >= 500 && progressText && updateCard.dataset.updateRestarting) {
-            progressText.textContent = updateCard.dataset.updateRestarting;
+          } else if (res.status >= 500) {
+            pollFailures = Math.min(pollFailures + 1, 4);
+            pollDelayMs = Math.min(2000 * Math.pow(2, pollFailures - 1), 15000);
+            if (progressText && updateCard.dataset.updateRestarting) {
+              progressText.textContent = updateCard.dataset.updateRestarting;
+            }
+          }
+          if (!pollAbort.signal.aborted) {
+            timerId = window.setTimeout(poll, pollDelayMs);
           }
         } catch (err) {
           if (pollAbort.signal.aborted) { return; }
+          console.warn("Update status poll failed; backing off", err);
+          pollFailures = Math.min(pollFailures + 1, 4);
           if (progressText && updateCard.dataset.updateRestarting) {
             progressText.textContent = updateCard.dataset.updateRestarting;
           }
-        }
-        if (!pollAbort.signal.aborted) {
-          timerId = window.setTimeout(poll, 2000);
+          if (!pollAbort.signal.aborted) {
+            timerId = window.setTimeout(poll, Math.min(2000 * Math.pow(2, pollFailures - 1), 15000));
+          }
         }
       };
       timerId = window.setTimeout(poll, 2000);
@@ -2432,6 +2493,52 @@ function initializeAdminPage() {
       validateBytes();
     });
   }
+  // Reusable destructive-action confirmation modal (capture phase runs before SPA submit interceptor)
+  const confirmActionDialog = document.getElementById("modal-confirm-action");
+  if (confirmActionDialog) {
+    let pendingConfirmForm = null;
+    let pendingConfirmSubmitter = null;
+    const titleEl = document.getElementById("modal-confirm-action-title");
+    const bodyEl = document.getElementById("modal-confirm-action-body");
+    const cancelBtn = confirmActionDialog.querySelector("[data-confirm-cancel]");
+    const acceptBtn = confirmActionDialog.querySelector("[data-confirm-accept]");
+
+    document.addEventListener("submit", (event) => {
+      const form = event.target;
+      if (!(form instanceof HTMLFormElement) || !form.dataset.confirmTitle) { return; }
+      if (form.dataset.confirmAccepted === "1") {
+        delete form.dataset.confirmAccepted;
+        return;
+      }
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      pendingConfirmForm = form;
+      pendingConfirmSubmitter = event.submitter || null;
+      if (titleEl) { titleEl.textContent = form.dataset.confirmTitle; }
+      if (bodyEl) { bodyEl.textContent = form.dataset.confirmBody || ""; }
+      if (acceptBtn) { acceptBtn.textContent = form.dataset.confirmSubmit || acceptBtn.textContent; }
+      openModal(confirmActionDialog, event.submitter || form);
+      if (cancelBtn) { cancelBtn.focus(); }
+    }, { capture: true, signal: pageListeners.signal });
+
+    if (acceptBtn) {
+      acceptBtn.addEventListener("click", () => {
+        const targetForm = pendingConfirmForm;
+        const targetSubmitter = pendingConfirmSubmitter;
+        pendingConfirmForm = null;
+        pendingConfirmSubmitter = null;
+        closeModal(confirmActionDialog);
+        if (targetForm) {
+          targetForm.dataset.confirmAccepted = "1";
+          if (targetSubmitter && targetForm.contains(targetSubmitter)) {
+            targetForm.requestSubmit(targetSubmitter);
+          } else {
+            targetForm.requestSubmit();
+          }
+        }
+      }, { signal: pageListeners.signal });
+    }
+  }
 }
 
 function initializeMilestoneFilter(source) {
@@ -2455,7 +2562,8 @@ function initializeMilestoneFilter(source) {
       if (revision !== request) return;
       select.append(...names.map((name) => new Option(name, name)));
       select.disabled = false;
-    } catch {
+    } catch (err) {
+      console.error("Failed to load milestone options", err);
       if (revision === request) placeholder.text = select.dataset.loadError;
     }
   });

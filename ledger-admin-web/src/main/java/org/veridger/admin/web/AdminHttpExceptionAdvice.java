@@ -14,7 +14,13 @@ import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.ValidationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.propertyeditors.StringTrimmerEditor;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.web.ErrorResponseException;
+import org.springframework.web.context.request.ServletWebRequest;
+import org.veridger.domain.error.AdminCode;
+import org.veridger.domain.error.AdminException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -61,10 +67,18 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
 
     private final AdminProblems problems;
     private final LocaleResolver locales;
+    private final SecurityErrorPages securityPages;
 
     public AdminHttpExceptionAdvice(AdminProblems problems, LocaleResolver localeResolver) {
+        this(problems, localeResolver, null);
+    }
+
+    @Autowired
+    public AdminHttpExceptionAdvice(AdminProblems problems, LocaleResolver localeResolver,
+            SecurityErrorPages securityPages) {
         this.problems = problems;
         this.locales = localeResolver;
+        this.securityPages = securityPages;
     }
 
     /**
@@ -124,6 +138,13 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     @Override
     protected ResponseEntity<Object> handleExceptionInternal(Exception failure, Object body, HttpHeaders headers,
             HttpStatusCode status, WebRequest request) {
+        if (securityPages != null && failure instanceof ErrorResponseException err
+                && err.getCause() instanceof OAuth2AuthenticationException oauth
+                && request instanceof ServletWebRequest swr
+                && !inDispatcher(swr.getRequest()) && navigates(swr.getRequest())
+                && !securityPages.isSpaRequest(swr.getRequest())) {
+            return securityPages.oidcForbidden(swr.getRequest(), oauth);
+        }
         ResponseEntity<Object> response = super.handleExceptionInternal(failure, body, headers, status, request);
         // the base class makes the problem of a standard exception here (the body that is passed in is null), so the
         // code is added to what it answers with, and Content-Type is forced to application/problem+json so strict
@@ -158,6 +179,11 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
             return new ModelAndView(ERROR_VIEW, errorModel(status, code, problem.getDetail(),
                     problem.getProperties().get("traceId")), HttpStatus.valueOf(status));
         }
+        if (!inDispatcher(request) && navigates(request) && securityPages != null
+                && !securityPages.isSpaRequest(request)
+                && failure instanceof AdminException admin && admin.code() == AdminCode.CSRF_REJECTED) {
+            return securityPages.csrfForbidden(request);
+        }
         return ResponseEntity.status(problem.getStatus()).contentType(MediaType.APPLICATION_PROBLEM_JSON)
                 .body(problem);
     }
@@ -166,14 +192,32 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     private void markInputs(Map<String, Object> model, ValidationException failure, Map<String, String> inputs,
             Locale locale) {
         Map<String, String> sentences = problems.fieldMessages(failure, locale);
-        if (sentences.isEmpty() || !inputs.keySet().containsAll(sentences.keySet())) {
+        if (sentences.isEmpty()) {
             return;
         }
         Map<String, String> byInput = new LinkedHashMap<>();
-        sentences.forEach((path, sentence) -> byInput.putIfAbsent(inputs.get(path), sentence));
+        for (Map.Entry<String, String> entry : sentences.entrySet()) {
+            String mapped = resolveInputName(entry.getKey(), inputs);
+            if (mapped == null) {
+                return;
+            }
+            byInput.putIfAbsent(mapped, entry.getValue());
+        }
         model.put("fieldErrors", byInput);
         model.put("firstErrorField", byInput.keySet().iterator().next());
         model.put("formErrorDetail", problems.formSummary(locale));
+    }
+
+    private static String resolveInputName(String path, Map<String, String> inputs) {
+        String exact = inputs.get(path);
+        if (exact != null) {
+            return exact;
+        }
+        int bracket = path.indexOf('[');
+        if (bracket > 0) {
+            return inputs.get(path.substring(0, bracket));
+        }
+        return null;
     }
 
     /** The model of the {@code error} page. */

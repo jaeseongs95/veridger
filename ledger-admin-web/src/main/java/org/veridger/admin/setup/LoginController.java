@@ -5,7 +5,6 @@ package org.veridger.admin.setup;
 import jakarta.servlet.http.HttpServletRequest;
 import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.app.LedgerAdminProperties;
-import org.veridger.domain.error.AdminCode;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.stereotype.Controller;
@@ -31,37 +30,7 @@ public class LoginController {
     @GetMapping("/login")
     String page(@RequestParam(name = "error", required = false) String rawError,
             HttpServletRequest request, Model model) {
-        AdminCode error = parseError(rawError);
-        String logout = hasQueryFlag(request, "logout") ? "1" : null;
-        model.addAllAttributes(page.model(error, logout));
+        model.addAllAttributes(page.model(rawError, request));
         return "login";
-    }
-
-    private static AdminCode parseError(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
-        try {
-            return AdminCode.valueOf(raw.strip());
-        } catch (IllegalArgumentException ignored) {
-            return AdminCode.UNAUTHORIZED;
-        }
-    }
-
-    static boolean hasQueryFlag(HttpServletRequest request, String name) {
-        if (request.getParameterMap().containsKey(name)) {
-            return true;
-        }
-        String qs = request.getQueryString();
-        if (qs == null || qs.isEmpty()) {
-            return false;
-        }
-        for (String part : qs.split("&")) {
-            int eq = part.indexOf('=');
-            if (name.equals(eq >= 0 ? part.substring(0, eq) : part)) {
-                return true;
-            }
-        }
-        return false;
     }
 }

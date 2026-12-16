@@ -223,11 +223,13 @@
       <h2 id="oauth-clients-heading" tabindex="-1" th:text="#{oauth.clients.title}">Registered clients</h2>
       <div class="action-btn-group">
         <p class="results-count" th:text="#{oauth.clients.count(${liveClientCount}, ${clientTotal})}">0 active of 0</p>
-        <form method="post" th:action="@{/oauth/clients/prune-dcr}">
+        <form method="post" th:action="@{/oauth/clients/prune-dcr}"
+              th:attr="data-confirm-title=#{confirm.pruneDcr.title},data-confirm-body=#{confirm.pruneDcr.body},data-confirm-submit=#{confirm.pruneDcr.submit}">
           <input type="hidden" name="returnTo" th:value="${returnTo}">
           <button type="submit" class="secondary btn-sm" th:text="#{oauth.clients.pruneDcr}">Prune unused DCR</button>
         </form>
-        <form method="post" th:action="@{/oauth/consents/clear}">
+        <form method="post" th:action="@{/oauth/consents/clear}"
+              th:attr="data-confirm-title=#{confirm.clearConsents.title},data-confirm-body=#{confirm.clearConsents.body},data-confirm-submit=#{confirm.clearConsents.submit}">
           <input type="hidden" name="returnTo" th:value="${returnTo}">
           <button type="submit" class="secondary btn-sm" th:text="#{oauth.consents.clear}">Clear pending consents</button>
         </form>
@@ -309,7 +311,8 @@
       <h2 id="oauth-families-heading" tabindex="-1" th:text="#{oauth.families.title}">Connections (token families)</h2>
       <div class="action-btn-group">
         <p class="results-count" th:text="#{oauth.families.count(${liveFamilyCount}, ${familyTotal})}">0 active of 0</p>
-        <form id="oauth-revoke-selected-form" method="post" th:action="@{/oauth/grants/revoke-selected}">
+        <form id="oauth-revoke-selected-form" method="post" th:action="@{/oauth/grants/revoke-selected}"
+              th:attr="data-confirm-title=#{confirm.revokeSelected.title},data-confirm-body=#{confirm.revokeSelected.body},data-confirm-submit=#{confirm.revokeSelected.submit}">
           <input type="hidden" name="returnTo" th:value="${returnTo}">
           <button type="submit" class="secondary danger-outline btn-sm" th:text="#{oauth.families.revokeSelected}">Revoke selected</button>
         </form>
@@ -652,10 +655,13 @@
             <td class="cell-id col-p3" role="cell"><span class="cell-label" th:text="#{ci.tokens.prefix}">Prefix</span><code th:text="${t.tokenPrefix() + '…'}">vdu_12345678…</code></td>
             <td class="cell-actions col-p1" role="cell">
               <span class="cell-label" th:text="#{common.actions}">Actions</span>
-              <form th:if="${t.isLive(now)}" method="post" th:action="@{/oauth/ci/tokens/revoke}">
+              <form th:if="${t.isLive(now)}" method="post" th:action="@{/oauth/ci/tokens/revoke}"
+                    th:attr="data-confirm-title=#{confirm.ciToken.title},data-confirm-body=#{confirm.ciToken.body(${t.label()})},data-confirm-submit=#{confirm.ciToken.submit}">
                 <input type="hidden" name="tokenId" th:value="${t.id()}">
                 <input type="hidden" name="returnTo" th:value="${returnTo}">
-                <button type="submit" class="secondary danger-outline btn-sm" th:text="#{oauth.clients.revokeAction}">Revoke…</button>
+                <button type="submit" class="secondary danger-outline btn-sm"
+                        th:attr="aria-label=#{confirm.ciToken.actionNamed(${t.label()})}"
+                        th:text="#{oauth.clients.revokeAction}">Revoke…</button>
               </form>
             </td>
           </tr>
@@ -716,12 +722,15 @@
                   <input type="hidden" name="returnTo" th:value="${returnTo}">
                   <button type="submit" class="secondary btn-sm" th:text="#{ci.oidc.activate}">Activate</button>
                 </form>
-                <form th:if="${p.state().name() != 'REVOKED'}" method="post" th:action="@{/oauth/ci/trust/state}">
+                <form th:if="${p.state().name() != 'REVOKED'}" method="post" th:action="@{/oauth/ci/trust/state}"
+                      th:attr="data-confirm-title=#{confirm.oidcTrust.title},data-confirm-body=#{confirm.oidcTrust.body(${p.label()})},data-confirm-submit=#{confirm.oidcTrust.submit}">
                   <input type="hidden" name="policyId" th:value="${p.id()}">
                   <input type="hidden" name="version" th:value="${p.version()}">
                   <input type="hidden" name="state" value="REVOKED">
                   <input type="hidden" name="returnTo" th:value="${returnTo}">
-                  <button type="submit" class="secondary danger-outline btn-sm" th:text="#{ci.oidc.revoke}">Revoke</button>
+                  <button type="submit" class="secondary danger-outline btn-sm"
+                          th:attr="aria-label=#{confirm.oidcTrust.actionNamed(${p.label()})}"
+                          th:text="#{ci.oidc.revoke}">Revoke</button>
                 </form>
               </div>
             </td>

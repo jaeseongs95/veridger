@@ -10,7 +10,7 @@
       <p class="hint" th:text="#{app.name}">Ledger admin</p>
     </header>
 
-    <p th:if="${errorKey != null}" class="alert alert-danger error" role="alert" th:text="#{${errorKey}}">Sign-in failed.</p>
+    <p th:if="${errorKey != null}" id="login-error" class="alert alert-danger error" role="alert" th:text="#{${errorKey}}">Sign-in failed.</p>
     <p th:if="${loggedOut}" class="alert alert-success notice" role="status" th:text="#{login.loggedOut}">You are signed out.</p>
     <p th:if="${setupMode}" class="alert alert-warning notice" role="status" th:text="#{login.setup}">Register a JDBC driver with the command line tool first.</p>
 
@@ -18,7 +18,9 @@
       <input type="hidden" name="username" value="owner">
       <div class="form-field">
         <label for="token" th:text="#{login.token}">Admin token</label>
-        <input id="token" name="token" type="password" autocomplete="current-password" required autofocus>
+        <input id="token" name="token" type="password" autocomplete="current-password" required autofocus
+               th:aria-invalid="${errorKey != null} ? 'true'"
+               th:aria-describedby="${errorKey != null} ? 'login-error'">
       </div>
       <button type="submit" class="btn-full" th:text="#{login.submit}">Sign in</button>
     </form>
@@ -43,7 +45,9 @@
         <form method="post" th:action="@{/login/ott}" class="form-wide">
           <div class="form-field">
             <label for="code" th:text="#{login.code}">One-time code</label>
-            <input id="code" name="token" type="text" autocomplete="one-time-code" enterkeyhint="go" spellcheck="false" required>
+            <input id="code" name="token" type="text" autocomplete="one-time-code" enterkeyhint="go" spellcheck="false" required
+                   th:aria-invalid="${errorKey != null} ? 'true'"
+                   th:aria-describedby="${errorKey != null} ? 'login-error'">
           </div>
           <button type="submit" class="secondary btn-full" th:text="#{login.code.submit}">Continue</button>
         </form>

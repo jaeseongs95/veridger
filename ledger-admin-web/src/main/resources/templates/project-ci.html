@@ -156,9 +156,12 @@
             <td class="cell-id col-p3" role="cell"><span class="cell-label" th:text="#{ci.tokens.prefix}">Prefix</span><code th:text="${t.tokenPrefix() + '…'}">vdu_12345678…</code></td>
             <td class="cell-actions col-p1" role="cell">
               <span class="cell-label" th:text="#{common.actions}">Actions</span>
-              <form th:if="${t.isLive(now)}" method="post" th:action="@{/projects/{id}/ci/tokens/revoke(id=${projectId})}">
+              <form th:if="${t.isLive(now)}" method="post" th:action="@{/projects/{id}/ci/tokens/revoke(id=${projectId})}"
+                    th:attr="data-confirm-title=#{confirm.ciToken.title},data-confirm-body=#{confirm.ciToken.body(${t.label()})},data-confirm-submit=#{confirm.ciToken.submit}">
                 <input type="hidden" name="tokenId" th:value="${t.id()}">
-                <button type="submit" class="secondary danger-outline btn-sm" th:text="#{oauth.clients.revokeAction}">Revoke…</button>
+                <button type="submit" class="secondary danger-outline btn-sm"
+                        th:attr="aria-label=#{confirm.ciToken.actionNamed(${t.label()})}"
+                        th:text="#{oauth.clients.revokeAction}">Revoke…</button>
               </form>
             </td>
           </tr>
@@ -292,11 +295,14 @@
                   <input type="hidden" name="state" value="ACTIVE">
                   <button type="submit" class="secondary btn-sm" th:text="#{ci.oidc.activate}">Activate</button>
                 </form>
-                <form th:if="${p.state().name() != 'REVOKED'}" method="post" th:action="@{/projects/{id}/ci/trust/state(id=${projectId})}">
+                <form th:if="${p.state().name() != 'REVOKED'}" method="post" th:action="@{/projects/{id}/ci/trust/state(id=${projectId})}"
+                      th:attr="data-confirm-title=#{confirm.oidcTrust.title},data-confirm-body=#{confirm.oidcTrust.body(${p.label()})},data-confirm-submit=#{confirm.oidcTrust.submit}">
                   <input type="hidden" name="policyId" th:value="${p.id()}">
                   <input type="hidden" name="version" th:value="${p.version()}">
                   <input type="hidden" name="state" value="REVOKED">
-                  <button type="submit" class="secondary danger-outline btn-sm" th:text="#{ci.oidc.revoke}">Revoke</button>
+                  <button type="submit" class="secondary danger-outline btn-sm"
+                          th:attr="aria-label=#{confirm.oidcTrust.actionNamed(${p.label()})}"
+                          th:text="#{ci.oidc.revoke}">Revoke</button>
                 </form>
               </div>
             </td>

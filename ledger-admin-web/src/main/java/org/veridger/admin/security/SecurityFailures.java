@@ -36,9 +36,9 @@ import org.springframework.web.servlet.LocaleResolver;
 
 /**
  * Every refusal of the security chain ends here and nothing is written here: the failure is handed to the
- * {@link HandlerExceptionResolver}, so the one HTTP error advice renders the problem detail (principle 3.8). The only
- * thing decided here is where a browser goes after a failed sign-in: back to the login page (with the code of the
- * failure), while any other client gets the problem itself.
+ * {@link HandlerExceptionResolver}, so the one HTTP error advice renders the problem detail or HTML error page
+ * (principle 3.8). The only thing decided here is where a browser goes after a failed login form: back to the login
+ * page (with the code of the failure), while any other refusal flows through {@link HandlerExceptionResolver}.
  */
 @Component
 public final class SecurityFailures implements AuthenticationEntryPoint, AuthenticationFailureHandler,

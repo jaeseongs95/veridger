@@ -5,6 +5,8 @@ package org.veridger.admin.security;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
@@ -13,7 +15,7 @@ import java.util.Base64;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.security.oauth2.client.web.AuthorizationRequestRepository;
@@ -52,10 +54,10 @@ public class CookieOAuth2AuthorizationRequestRepository
     private final Clock clock;
     private final boolean secureCookie;
 
-    public CookieOAuth2AuthorizationRequestRepository(Clock clock,
-            @Value("${server.servlet.session.cookie.secure:true}") boolean secureCookie) {
+    public CookieOAuth2AuthorizationRequestRepository(Clock clock, ServerProperties server) {
         this.clock = clock;
-        this.secureCookie = secureCookie;
+        Boolean configuredSecure = server.getServlet().getSession().getCookie().getSecure();
+        this.secureCookie = configuredSecure == null || configuredSecure;
     }
 
     @Override
@@ -142,8 +144,11 @@ public class CookieOAuth2AuthorizationRequestRepository
         if (cookies == null) {
             return null;
         }
+        byte[] expectedName = COOKIE_NAME.getBytes(StandardCharsets.UTF_8);
         for (Cookie cookie : cookies) {
-            if (COOKIE_NAME.equals(cookie.getName()) && cookie.getValue() != null && !cookie.getValue().isBlank()) {
+            String name = cookie.getName();
+            if (name != null && MessageDigest.isEqual(expectedName, name.getBytes(StandardCharsets.UTF_8))
+                    && cookie.getValue() != null && !cookie.getValue().isBlank()) {
                 return cookie.getValue();
             }
         }

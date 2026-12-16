@@ -86,6 +86,12 @@ public class Pages {
         return failure(request, view, null, NO_PENDING_FAILURE, present);
     }
 
+    /** As {@link #failureFrom(HttpServletRequest, String, Function)} with wire-path to form-input error mapping. */
+    public <T> FailurePage<T> failureFrom(HttpServletRequest request, String view, Map<String, String> inputs,
+            Function<T, PageModel> present) {
+        return failure(request, view, inputs, NO_PENDING_FAILURE, present);
+    }
+
     private <T> FailurePage<T> failure(HttpServletRequest request, String view, Map<String, String> inputs,
             Runnable pending, Function<T, PageModel> present) {
         return page -> {

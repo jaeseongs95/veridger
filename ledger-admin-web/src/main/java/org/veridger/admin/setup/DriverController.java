@@ -30,8 +30,7 @@ public class DriverController {
 
     @GetMapping("/driver")
     String page(HttpServletRequest request, Model model) {
-        String registered = LoginController.hasQueryFlag(request, "registered") ? "1" : null;
-        model.addAllAttributes(DriverPage.model(registrations.state(), registered));
+        model.addAllAttributes(DriverPage.model(registrations.state(), request));
         return "driver";
     }
 

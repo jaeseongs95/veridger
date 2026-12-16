@@ -11,6 +11,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -22,7 +23,9 @@ class CookieOAuth2AuthorizationRequestRepositoryTest {
     @DisplayName("SameSite=Lax correlation cookie survives cross-site OIDC callback without session cookie and isolates concurrent login tabs")
     void sameSiteLaxCookieSupportsCrossSiteCallbackAndConcurrentTabs() {
         Clock clock = Clock.fixed(Instant.parse("2026-12-16T12:00:00Z"), ZoneOffset.UTC);
-        CookieOAuth2AuthorizationRequestRepository repo = new CookieOAuth2AuthorizationRequestRepository(clock, true);
+        ServerProperties server = new ServerProperties();
+        server.getServlet().getSession().getCookie().setSecure(true);
+        CookieOAuth2AuthorizationRequestRepository repo = new CookieOAuth2AuthorizationRequestRepository(clock, server);
 
         OAuth2AuthorizationRequest req1 = OAuth2AuthorizationRequest.authorizationCode()
                 .authorizationUri("https://idp.example/authorize")

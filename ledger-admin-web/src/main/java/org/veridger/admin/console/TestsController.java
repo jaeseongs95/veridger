@@ -90,6 +90,23 @@ public class TestsController {
         }
     }
 
+    private static final java.util.Map<String, String> CASE_INPUTS = java.util.Map.ofEntries(
+            java.util.Map.entry("project_id", "project"),
+            java.util.Map.entry("kind", "kind"),
+            java.util.Map.entry("title", "title"),
+            java.util.Map.entry("purpose", "purpose"),
+            java.util.Map.entry("preconditions", "preconditions"),
+            java.util.Map.entry("steps", "steps"),
+            java.util.Map.entry("expected_result", "expectedResult"),
+            java.util.Map.entry("priority", "priority"),
+            java.util.Map.entry("test_ref", "testRef"),
+            java.util.Map.entry("framework", "framework"),
+            java.util.Map.entry("source_path", "sourcePath"),
+            java.util.Map.entry("tags", "tags"),
+            java.util.Map.entry("state", "state"),
+            java.util.Map.entry("reason", "reason"),
+            java.util.Map.entry("milestone_ids", "milestoneIds"));
+
     private final TestScreens screens;
     private final TestPages testPages;
     private final Pages pages;
@@ -115,7 +132,7 @@ public class TestsController {
     @PostMapping("/tests")
     String createCase(@ModelAttribute("caseForm") NewCaseInput input, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
-        String caseId = screens.createCase(owner, input.toForm(), pages.failure(request, "tests-case-new"));
+        String caseId = screens.createCase(owner, input.toForm(), pages.failure(request, "tests-case-new", CASE_INPUTS));
         flash.addFlashAttribute("flashKey", "tests.cases.created");
         flash.addAttribute("id", caseId);
         return "redirect:/tests/{id}";
@@ -133,7 +150,7 @@ public class TestsController {
     String editCase(@PathVariable("id") String id, @ModelAttribute("editForm") EditCaseInput input,
             OwnerIdentity owner, HttpServletRequest request, RedirectAttributes flash) {
         String caseId = screens.editCase(owner, input.toForm(id),
-                pages.failureFrom(request, "tests-case",
+                pages.failureFrom(request, "tests-case", CASE_INPUTS,
                         page -> testPages.caseDetail(id, page, null, null, null, null)));
         flash.addFlashAttribute("flashKey", "tests.cases.updated");
         flash.addAttribute("id", caseId);

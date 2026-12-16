@@ -10,7 +10,8 @@
       <p class="hint" th:text="#{sessions.intro}">Configure how long signed-in administrator sessions remain valid across restarts and manage active devices.</p>
     </div>
     <div class="page-header-actions">
-      <form method="post" th:action="@{/sessions/revoke-all}" class="form-inline">
+      <form method="post" th:action="@{/sessions/revoke-all}" class="form-inline"
+            th:attr="data-confirm-title=#{confirm.sessionsRevokeAll.title},data-confirm-body=#{confirm.sessionsRevokeAll.body},data-confirm-submit=#{confirm.sessionsRevokeAll.submit}">
         <button type="submit" class="secondary danger-outline"
                 th:attr="title=#{sessions.active.revokeAllHelp}"
                 th:text="#{sessions.active.revokeAll}">Sign out all devices</button>
@@ -98,9 +99,12 @@
             <td class="cell-id col-p3" role="cell"><span class="cell-label" th:text="#{sessions.active.id}">Session</span><code th:text="${s.shortId()}">00000000</code></td>
             <td class="cell-actions col-p1" role="cell">
               <span class="cell-label" th:text="#{common.actions}">Actions</span>
-              <form method="post" th:action="@{/sessions/revoke}" class="form-inline">
+              <form method="post" th:action="@{/sessions/revoke}" class="form-inline"
+                    th:attr="data-confirm-title=#{confirm.sessionRevoke.title},data-confirm-body=#{confirm.sessionRevoke.body(${s.clientFamily()})},data-confirm-submit=#{confirm.sessionRevoke.submit}">
                 <input type="hidden" name="familyId" th:value="${s.familyId()}">
-                <button type="submit" class="secondary btn-sm" th:text="#{sessions.active.revoke}">Revoke</button>
+                <button type="submit" class="secondary btn-sm"
+                        th:attr="aria-label=#{confirm.sessionRevoke.actionNamed(${s.clientFamily()})}"
+                        th:text="#{sessions.active.revoke}">Revoke</button>
               </form>
             </td>
           </tr>

@@ -173,14 +173,14 @@ class UiOverhaulTest {
 
         String history = browser.perform(browser.get("/history?project=" + project.project()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(history).containsPattern("href=\"/issues/" + issueId + "\">[0-9]+</a>")
-                .containsPattern("href=\"/tasks/detail\\?id=" + taskId + "\">[0-9]+</a>")
-                .doesNotContain("class=\"code\">" + issueId)
+        assertThat(history).contains("href=\"/issues/" + issueId + "\">" + issueId + "</a>")
+                .contains("href=\"/tasks/detail?id=" + taskId + "\">" + taskId + "</a>")
+                .containsPattern("class=\"code muted\">#[0-9]+</span>")
                 .contains("data-changes-json");
         String caseHistory = browser.perform(browser.get("/history").param("project", project.project())
                 .param("entity", "issue_case").header("Accept-Language", "ko"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(caseHistory).containsPattern("href=\"/issues/" + issueId + "\">[0-9]+</a>")
+        assertThat(caseHistory).contains("href=\"/issues/" + issueId + "\">" + issueId)
                 .contains(">조회</button>").doesNotContain(">적용</button>");
     }
 

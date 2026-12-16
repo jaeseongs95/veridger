@@ -273,61 +273,109 @@
         <div class="form-grid">
           <div class="form-field form-field-full">
             <label for="edit-tc-title" th:text="#{col.title}">Title</label>
-            <input id="edit-tc-title" name="title" type="text" required maxlength="300" th:value="${editForm.title()}">
+            <input id="edit-tc-title" name="title" type="text" required maxlength="300" th:value="${editForm.title()}"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('title')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('title')} ? 'edit-tc-title-error'">
+            <p th:if="${fieldErrors != null and fieldErrors.containsKey('title')}" id="edit-tc-title-error" class="field-error"
+               th:text="${fieldErrors.get('title')}">Not valid.</p>
           </div>
           <div class="form-field form-field-full">
             <label for="edit-tc-purpose" th:text="#{tests.cases.purpose}">Purpose</label>
-            <textarea id="edit-tc-purpose" name="purpose" required maxlength="2000" rows="3" th:text="${editForm.purpose()}"></textarea>
+            <textarea id="edit-tc-purpose" name="purpose" required maxlength="2000" rows="3" th:text="${editForm.purpose()}"
+                      th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('purpose')} ? 'true'"
+                      th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('purpose')} ? 'edit-tc-purpose-error'"></textarea>
+            <p th:if="${fieldErrors != null and fieldErrors.containsKey('purpose')}" id="edit-tc-purpose-error" class="field-error"
+               th:text="${fieldErrors.get('purpose')}">Not valid.</p>
           </div>
           <div class="form-field form-field-full">
             <label for="edit-tc-preconditions" th:text="#{tests.cases.preconditions}">Preconditions</label>
-            <textarea id="edit-tc-preconditions" name="preconditions" maxlength="2000" rows="2" th:text="${editForm.preconditions()}"></textarea>
+            <textarea id="edit-tc-preconditions" name="preconditions" maxlength="2000" rows="2" th:text="${editForm.preconditions()}"
+                      th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('preconditions')} ? 'true'"
+                      th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('preconditions')} ? 'edit-tc-preconditions-error'"></textarea>
+            <p th:if="${fieldErrors != null and fieldErrors.containsKey('preconditions')}" id="edit-tc-preconditions-error" class="field-error"
+               th:text="${fieldErrors.get('preconditions')}">Not valid.</p>
           </div>
           <div class="form-field form-field-full">
             <label for="edit-tc-steps" th:text="#{tests.cases.steps}">Test steps</label>
-            <textarea id="edit-tc-steps" name="steps" maxlength="4000" rows="4" th:text="${editForm.steps()}"></textarea>
+            <textarea id="edit-tc-steps" name="steps" maxlength="4000" rows="4" th:text="${editForm.steps()}"
+                      th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('steps')} ? 'true'"
+                      th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('steps')} ? 'edit-tc-steps-error'"></textarea>
+            <p th:if="${fieldErrors != null and fieldErrors.containsKey('steps')}" id="edit-tc-steps-error" class="field-error"
+               th:text="${fieldErrors.get('steps')}">Not valid.</p>
           </div>
           <div class="form-field form-field-full">
             <label for="edit-tc-expected" th:text="#{tests.cases.expectedResult}">Expected result</label>
-            <textarea id="edit-tc-expected" name="expectedResult" maxlength="2000" rows="2" th:text="${editForm.expectedResult()}"></textarea>
+            <textarea id="edit-tc-expected" name="expectedResult" maxlength="2000" rows="2" th:text="${editForm.expectedResult()}"
+                      th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('expectedResult')} ? 'true'"
+                      th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('expectedResult')} ? 'edit-tc-expected-error'"></textarea>
+            <p th:if="${fieldErrors != null and fieldErrors.containsKey('expectedResult')}" id="edit-tc-expected-error" class="field-error"
+               th:text="${fieldErrors.get('expectedResult')}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="edit-tc-priority" th:text="#{tests.cases.priority}">Priority</label>
-            <select id="edit-tc-priority" name="priority">
+            <select id="edit-tc-priority" name="priority"
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('priority')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('priority')} ? 'edit-tc-priority-error'">
               <option value="" th:text="#{common.noneValue}">—</option>
               <option th:each="pr : ${priorities}" th:value="${pr.token()}" th:text="${@labels.testCasePriority(pr.token())}"
                       th:selected="${pr.token() == editForm.priority()}">P1</option>
             </select>
+            <p th:if="${fieldErrors != null and fieldErrors.containsKey('priority')}" id="edit-tc-priority-error" class="field-error"
+               th:text="${fieldErrors.get('priority')}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="edit-tc-state" th:text="#{common.state}">State</label>
-            <select id="edit-tc-state" name="state" required>
+            <select id="edit-tc-state" name="state" required
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('state')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('state')} ? 'edit-tc-state-error'">
               <option th:each="s : ${caseStates}" th:value="${s.token()}" th:text="${@labels.testCaseState(s.token())}"
                       th:selected="${s.token() == editForm.state()}">Active</option>
             </select>
+            <p th:if="${fieldErrors != null and fieldErrors.containsKey('state')}" id="edit-tc-state-error" class="field-error"
+               th:text="${fieldErrors.get('state')}">Not valid.</p>
           </div>
           <div class="form-field form-field-full">
             <label for="edit-tc-testRef" th:text="#{tests.cases.testRef}">Runner reference (test_ref)</label>
             <input id="edit-tc-testRef" name="testRef" type="text" maxlength="512"
                    th:attr="data-max-utf8-bytes='512',data-max-utf8-msg=#{tests.cases.testRefBytesError}"
-                   aria-describedby="edit-tc-testRef-hint" th:value="${editForm.testRef()}">
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('testRef')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('testRef')} ? 'edit-tc-testRef-hint edit-tc-testRef-error' : 'edit-tc-testRef-hint'"
+                   th:value="${editForm.testRef()}">
             <p id="edit-tc-testRef-hint" class="hint" th:text="#{tests.cases.testRefHelp}">Stable automated test runner identifier unique in this project, up to 512 UTF-8 bytes (no ledger IDs or control characters).</p>
+            <p th:if="${fieldErrors != null and fieldErrors.containsKey('testRef')}" id="edit-tc-testRef-error" class="field-error"
+               th:text="${fieldErrors.get('testRef')}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="edit-tc-framework" th:text="#{tests.cases.framework}">Framework</label>
-            <input id="edit-tc-framework" name="framework" type="text" maxlength="32" th:value="${editForm.framework()}">
+            <input id="edit-tc-framework" name="framework" type="text" maxlength="32" th:value="${editForm.framework()}"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('framework')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('framework')} ? 'edit-tc-framework-error'">
+            <p th:if="${fieldErrors != null and fieldErrors.containsKey('framework')}" id="edit-tc-framework-error" class="field-error"
+               th:text="${fieldErrors.get('framework')}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="edit-tc-sourcePath" th:text="#{tests.cases.sourcePath}">Source path</label>
-            <input id="edit-tc-sourcePath" name="sourcePath" type="text" maxlength="1000" th:value="${editForm.sourcePath()}">
+            <input id="edit-tc-sourcePath" name="sourcePath" type="text" maxlength="1000" th:value="${editForm.sourcePath()}"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('sourcePath')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('sourcePath')} ? 'edit-tc-sourcePath-error'">
+            <p th:if="${fieldErrors != null and fieldErrors.containsKey('sourcePath')}" id="edit-tc-sourcePath-error" class="field-error"
+               th:text="${fieldErrors.get('sourcePath')}">Not valid.</p>
           </div>
           <div class="form-field form-field-full">
             <label for="edit-tc-tags" th:text="#{tests.cases.tags}">Tags</label>
-            <input id="edit-tc-tags" name="tags" type="text" maxlength="1000" th:value="${editForm.tags()}">
+            <input id="edit-tc-tags" name="tags" type="text" maxlength="1000" th:value="${editForm.tags()}"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('tags')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('tags')} ? 'edit-tc-tags-error'">
+            <p th:if="${fieldErrors != null and fieldErrors.containsKey('tags')}" id="edit-tc-tags-error" class="field-error"
+               th:text="${fieldErrors.get('tags')}">Not valid.</p>
           </div>
           <div class="form-field form-field-full">
             <label for="edit-tc-reason" th:text="#{history.reason}">Audit reason (optional)</label>
-            <input id="edit-tc-reason" name="reason" type="text" maxlength="1000" th:value="${editForm.reason()}">
+            <input id="edit-tc-reason" name="reason" type="text" maxlength="1000" th:value="${editForm.reason()}"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('reason')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('reason')} ? 'edit-tc-reason-error'">
+            <p th:if="${fieldErrors != null and fieldErrors.containsKey('reason')}" id="edit-tc-reason-error" class="field-error"
+               th:text="${fieldErrors.get('reason')}">Not valid.</p>
           </div>
         </div>
         <div class="modal-footer">

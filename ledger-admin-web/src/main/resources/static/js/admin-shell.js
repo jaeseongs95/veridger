@@ -21,7 +21,14 @@
   }
 
   let storedTheme = "system";
-  try { storedTheme = window.localStorage.getItem(THEME_KEY) || "system"; } catch (ignored) { storedTheme = "system"; }
+  try {
+    storedTheme = window.localStorage.getItem(THEME_KEY) || "system";
+  } catch (err) {
+    if (!(err instanceof DOMException && (err.name === "SecurityError" || err.name === "QuotaExceededError"))) {
+      console.error("Failed to read theme preference", err);
+    }
+    storedTheme = "system";
+  }
   applyTheme(storedTheme);
 
   prefersDark.addEventListener("change", () => {
@@ -37,7 +44,11 @@
       try {
         if (next === "system") { window.localStorage.removeItem(THEME_KEY); }
         else { window.localStorage.setItem(THEME_KEY, next); }
-      } catch (ignored) { /* storage disabled */ }
+      } catch (err) {
+        if (!(err instanceof DOMException && (err.name === "SecurityError" || err.name === "QuotaExceededError"))) {
+          console.error("Failed to save theme preference", err);
+        }
+      }
       applyTheme(next);
     });
   }

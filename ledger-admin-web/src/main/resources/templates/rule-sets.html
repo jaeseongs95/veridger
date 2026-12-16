@@ -77,8 +77,11 @@
                 <a class="button secondary btn-sm" th:href="@{/rule-sets/{code}(code=${s.setCode()})}"
                    th:text="#{rules.sets.manage}">Manage</a>
                 <form th:if="${s.state().name() == 'ACTIVE' and !s.allProjects() and s.linkedProjectCount() == 0}"
-                      method="post" th:action="@{/rule-sets/{code}/retire(code=${s.setCode()})}">
-                  <button type="submit" class="secondary btn-sm" th:text="#{rules.sets.retire}">Retire</button>
+                      method="post" th:action="@{/rule-sets/{code}/retire(code=${s.setCode()})}"
+                      th:attr="data-confirm-title=#{confirm.ruleSetRetire.title},data-confirm-body=#{confirm.ruleSetRetire.body(${s.setCode()})},data-confirm-submit=#{confirm.ruleSetRetire.submit}">
+                  <button type="submit" class="secondary btn-sm"
+                          th:attr="aria-label=#{confirm.ruleSetRetire.actionNamed(${s.setCode()})}"
+                          th:text="#{rules.sets.retire}">Retire</button>
                 </form>
               </div>
             </td>

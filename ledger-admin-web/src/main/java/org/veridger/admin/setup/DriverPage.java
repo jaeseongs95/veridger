@@ -2,6 +2,7 @@
 
 package org.veridger.admin.setup;
 
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -12,6 +13,10 @@ import java.util.Map;
 final class DriverPage {
 
     private DriverPage() {
+    }
+
+    static Map<String, Object> model(DriverRegistrationService.State state, HttpServletRequest request) {
+        return model(state, LoginPage.hasQueryFlag(request, "registered") ? "1" : null);
     }
 
     static Map<String, Object> model(DriverRegistrationService.State state, String registered) {

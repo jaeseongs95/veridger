@@ -202,7 +202,7 @@
        th:text="${flashArgs != null} ? ${#messages.msgWithParams(flashKey, flashArgs)} : #{${flashKey}}">Saved.</p>
     <p th:if="${flashWarningKey != null}" class="alert alert-warning" role="status"
        th:text="${flashWarningArgs != null} ? ${#messages.msgWithParams(flashWarningKey, flashWarningArgs)} : #{${flashWarningKey}}">Warning.</p>
-    <div th:if="${formErrorDetail != null}" class="alert alert-danger" role="alert">
+    <div th:if="${formErrorDetail != null and projectForm == null and attrForm == null and codeForm == null and syncForm == null and authorGrantForm == null and revokeGrantForm == null and aliasForm == null and deleteSessionForm == null and presetForm == null and deletePresetForm == null and registerForm == null and editClientForm == null and revokeClientForm == null and revokeFamilyForm == null and revokeAllForm == null and retireKeyForm == null and !#bools.isTrue(editFormFailed) and !#bools.isTrue(retractFailed)}" class="alert alert-danger" role="alert">
       <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
       <p th:text="${formErrorDetail}">Validation failed.</p>
     </div>
@@ -220,6 +220,7 @@
   <p id="navigation-status" class="sr-only" role="status"
      th:if="${@ui.console() and !#bools.isTrue(enrolling) and active != 'login' and active != 'oauth-entry' and active != 'oauth-flow' and active != 'public'}"
      th:attr="data-loading=#{navigation.loading},data-write-failed=#{navigation.writeFailed},
+              data-session-expired=#{navigation.sessionExpired},data-csrf-expired=#{navigation.csrfExpired},
               data-load-failed=#{navigation.loadFailed},data-retry=#{navigation.retry},data-reload=#{navigation.reload}"></p>
 
   <!-- Compact bottom tab bar (< 37.5rem) -->
@@ -298,6 +299,29 @@
 </nav>
 
 <th:block th:fragment="footer">
+  <dialog id="modal-confirm-action" class="modal-dialog modal-dialog-sm modal-dialog-danger"
+          aria-labelledby="modal-confirm-action-title" aria-describedby="modal-confirm-action-body">
+    <div class="modal-header">
+      <div class="modal-title-group">
+        <h2 id="modal-confirm-action-title" th:text="#{confirm.defaultTitle}">Confirm action</h2>
+      </div>
+      <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"></path>
+        </svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <p id="modal-confirm-action-body" class="alert alert-warning" role="status"></p>
+      <div class="modal-footer">
+        <span class="muted"></span>
+        <div class="modal-footer-actions">
+          <button type="button" class="secondary" data-modal-close data-confirm-cancel th:text="#{common.cancel}">Cancel</button>
+          <button type="button" class="danger" data-confirm-accept th:text="#{confirm.defaultSubmit}">Confirm</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
   <footer class="site-footer" th:with="source=${@ui.sourceUrl()}">
     <span th:text="#{app.name}">Ledger admin</span>
     <a th:href="${source}" rel="noopener noreferrer" th:text="#{footer.source}">Source code</a>
