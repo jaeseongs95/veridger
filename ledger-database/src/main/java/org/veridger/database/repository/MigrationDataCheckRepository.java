@@ -66,8 +66,9 @@ public class MigrationDataCheckRepository {
                     "project_version_item"),
             "V33__milestone_project_keys.sql", List.of("milestone", "milestone_criterion", "milestone_item"),
             "V36__milestone_order_and_criterion_keys.sql", List.of("milestone", "milestone_criterion"),
-            "V56__test_case_catalog_v17.sql", List.of("milestone", "project", "test_case", "test_case_waiver",
-                    "test_plan_head", "test_plan_member", "test_plan_rev", "test_run"));
+            "V56__test_case_catalog_v17.sql", List.of("milestone", "project", "test_case", "test_case_state",
+                    "test_case_waiver", "test_plan_head", "test_plan_member", "test_plan_rev", "test_run",
+                    "test_scope_member"));
 
     private static final Map<String, List<Check>> CHECKS = Map.of(
             "V36__milestone_order_and_criterion_keys.sql", List.of(
@@ -177,6 +178,43 @@ public class MigrationDataCheckRepository {
                             SELECT COUNT(*) FROM test_case_waiver w
                             WHERE NOT EXISTS (
                               SELECT 1 FROM milestone m WHERE m.project_id = w.project_id AND m.id = w.milestone_id
+                            )
+                            """),
+                    new Check("test_plan_member.case_other_project", """
+                            SELECT COUNT(*) FROM test_plan_head h
+                            JOIN test_plan_member m ON m.rev_id = h.head_rev_id
+                            WHERE h.head_rev_id IS NOT NULL
+                              AND NOT EXISTS (
+                                SELECT 1 FROM test_case tc WHERE tc.project_id = h.project_id AND tc.id = m.case_id
+                              )
+                            """),
+                    new Check("test_scope_member.case_other_project", """
+                            SELECT COUNT(*) FROM test_scope_member sm
+                            JOIN test_plan_head h ON h.project_id = sm.project_id AND h.milestone_id = sm.milestone_id
+                            WHERE h.head_rev_id IS NOT NULL AND sm.rev_id = h.head_rev_id
+                              AND EXISTS (
+                                SELECT 1 FROM test_plan_member m WHERE m.rev_id = h.head_rev_id AND m.case_id = sm.case_id
+                              )
+                              AND NOT EXISTS (
+                                SELECT 1 FROM test_case tc WHERE tc.project_id = sm.project_id AND tc.id = sm.case_id
+                              )
+                            """),
+                    new Check("test_case_state.case_other_project", """
+                            SELECT COUNT(*) FROM test_case_state s
+                            JOIN test_plan_head h ON h.project_id = s.project_id AND h.milestone_id = s.milestone_id
+                            WHERE h.head_rev_id IS NOT NULL AND s.plan_rev_id = h.head_rev_id
+                              AND s.publish_seq > h.head_seq
+                              AND EXISTS (
+                                SELECT 1 FROM test_plan_member m WHERE m.rev_id = h.head_rev_id AND m.case_id = s.case_id
+                              )
+                              AND NOT EXISTS (
+                                SELECT 1 FROM test_case tc WHERE tc.project_id = s.project_id AND tc.id = s.case_id
+                              )
+                            """),
+                    new Check("test_case_waiver.case_other_project", """
+                            SELECT COUNT(*) FROM test_case_waiver w
+                            WHERE NOT EXISTS (
+                              SELECT 1 FROM test_case tc WHERE tc.project_id = w.project_id AND tc.id = w.case_id
                             )
                             """)));
 

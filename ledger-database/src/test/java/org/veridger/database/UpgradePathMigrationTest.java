@@ -302,4 +302,40 @@ class UpgradePathMigrationTest {
         assertThat(SHIPPED.stream().map(MigrationFile::version)).contains(UpgradePath.CURRENT.minimumVersion());
         assertThat(UpgradePath.CURRENT.minimumVersion()).isLessThan(NEWEST);
     }
+
+    @Test
+    @DisplayName("V56 precheck refuses cross-project case references in test_plan_member and test_case_waiver with SCHEMA_DATA_CONFLICT before mutating tables")
+    void v56PrecheckRefusesCrossProjectCaseReferencesBeforeMutatingTables(Databases databases) {
+        TestSchema schema = databases.newSchema();
+        upTo(schema, 55).migrate();
+        JdbcClient jdbc = JdbcClient.create(schema.dataSource());
+        jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('PA', 'PA', 'Proj A', 1, 'user:owner')").update();
+        jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('PB', 'PB', 'Proj B', 1, 'user:owner')").update();
+        jdbc.sql("INSERT INTO milestone (id, project_id, name, sort_order, status) "
+                + "VALUES ('ms-pa', 'PA', '1.0.0', 1, 'ACTIVE')").update();
+        jdbc.sql("INSERT INTO test_plan_rev (id, project_id, milestone_id, rev_no, manifest_sha256, source_ref, "
+                + "member_count, added_count, removed_count, renamed_count, disabled_count, state, created_by, created_at) "
+                + "VALUES ('PA-TP-0001', 'PA', 'ms-pa', 1, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', "
+                + "'s', 1, 1, 0, 0, 0, 'PUBLISHED', 'user:owner', CURRENT_TIMESTAMP)").update();
+        jdbc.sql("INSERT INTO test_plan_head (project_id, milestone_id, head_rev_id, head_seq, publish_seq, version) "
+                + "VALUES ('PA', 'ms-pa', 'PA-TP-0001', 1, 1, 1)").update();
+        // Case owned by PB referenced from PA's test_plan_member and PA's test_case_waiver
+        jdbc.sql("INSERT INTO test_case (id, project_id, case_no, case_key, key_hash, display_name, first_rev_id, state, "
+                + "created_by, created_at) VALUES ('PB-TC-000001', 'PB', 1, 'b::one', "
+                + "'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'b::one', 'PA-TP-0001', 'ACTIVE', "
+                + "'user:owner', CURRENT_TIMESTAMP)").update();
+        jdbc.sql("INSERT INTO test_plan_member (rev_id, case_id, disabled_flag) VALUES ('PA-TP-0001', 'PB-TC-000001', 0)").update();
+        jdbc.sql("INSERT INTO test_case_waiver (id, project_id, milestone_id, plan_rev_id, case_id, waiver_kind, reason, "
+                + "state, requested_by, requested_at, version) VALUES ('00000000-0000-0000-0000-000000000001', 'PA', 'ms-pa', "
+                + "'PA-TP-0001', 'PB-TC-000001', 'FAIL', 'r', 'REQUESTED', 'user:owner', CURRENT_TIMESTAMP, 0)").update();
+
+        List<String> tablesBefore = tables(schema.dataSource(), schema.name());
+        InfrastructureException conflict = catchThrowableOfType(InfrastructureException.class, shipped(schema)::migrate);
+        assertThat(conflict).isNotNull();
+        assertThat(conflict.code()).isEqualTo(InfrastructureCode.SCHEMA_DATA_CONFLICT);
+        assertThat(conflict.args().toString())
+                .contains("test_plan_member.case_other_project")
+                .contains("test_case_waiver.case_other_project");
+        assertThat(tables(schema.dataSource(), schema.name())).isEqualTo(tablesBefore);
+    }
 }
