@@ -35,10 +35,10 @@ public class LedgerTestSyncTool implements ToolAdapter {
     @McpTool(name = "ledger_test_sync", description = "tool.ledger_test_sync", generateOutputSchema = true)
     public WriteOutputs.TestSynced sync(
             @McpToolParam(description = "param.test_project_id", required = true) String project_id,
-            @McpToolParam(description = "param.test_milestone_id", required = false) String milestone_id,
-            @McpToolParam(description = "param.test_milestone", required = false) String milestone,
-            @McpToolParam(description = "param.tc_milestone_ids", required = false) List<String> milestone_ids,
-            @McpToolParam(description = "param.tc_milestones", required = false) List<String> milestones,
+            @McpToolParam(description = "param.sync_milestone_id", required = false) String milestone_id,
+            @McpToolParam(description = "param.sync_milestone", required = false) String milestone,
+            @McpToolParam(description = "param.sync_milestone_ids", required = false) List<String> milestone_ids,
+            @McpToolParam(description = "param.sync_milestones", required = false) List<String> milestones,
             @McpToolParam(description = "param.test_unlink_missing", required = false) Boolean unlink_missing,
             @McpToolParam(description = "param.test_cases", required = false) List<TestCaseInput> cases,
             @McpToolParam(description = "param.test_renames", required = false) List<TestRenameInput> renames,

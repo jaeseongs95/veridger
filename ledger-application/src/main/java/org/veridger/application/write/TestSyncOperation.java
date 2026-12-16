@@ -163,13 +163,21 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             throw ValidationException.invalid("cases", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "cases, upload", "ingest_id");
         }
         String sourceRef = limited("source_ref", c.sourceRef(), MAX_SOURCE_REF);
+        int requestedMilestones = (c.milestoneId() != null && !c.milestoneId().isBlank() ? 1 : 0)
+                + (c.milestone() != null && !c.milestone().isBlank() ? 1 : 0)
+                + (c.milestoneIds() == null ? 0 : c.milestoneIds().size())
+                + (c.milestones() == null ? 0 : c.milestones().size());
+        if (requestedMilestones > TestCaseSaveCommand.MAX_MILESTONES) {
+            throw ValidationException.invalid("milestone_ids", ValidationReason.MUST_HOLD_ITEMS, "0",
+                    Integer.toString(TestCaseSaveCommand.MAX_MILESTONES));
+        }
         boolean unlinkMissing = Boolean.TRUE.equals(c.unlinkMissing());
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty()
                 .text("project_id", project.value())
                 .text("milestone_id", c.milestoneId())
                 .text("milestone", c.milestone())
-                .text("milestone_ids", c.milestoneIds() == null ? null : String.join(",", c.milestoneIds()))
-                .text("milestones", c.milestones() == null ? null : String.join(",", c.milestones()))
+                .text("milestone_ids", encodeList(c.milestoneIds()))
+                .text("milestones", encodeList(c.milestones()))
                 .text("unlink_missing", Boolean.toString(unlinkMissing));
         if (c.upload() != null) {
             if (c.renames() != null && !c.renames().isEmpty()) {
@@ -815,6 +823,12 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             }
             TestCaseKey old = TestCaseKey.of(r.from(), path + ".from");
             TestCaseKey now = TestCaseKey.of(r.to(), path + ".to");
+            if (old.value().equals(now.value())) {
+                throw ValidationException.invalid(path + ".from", ValidationReason.MUST_DIFFER_FROM, path + ".to");
+            }
+            if (refs.contains(old.value())) {
+                throw ValidationException.invalid(path + ".from", ValidationReason.TEST_KEY_TWICE, old.value());
+            }
             if (!refs.contains(now.value())) {
                 throw ValidationException.invalid(path + ".to", ValidationReason.EXISTS_ONLY_FOR, "cases");
             }
@@ -846,6 +860,23 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             throw ValidationException.invalid(path, ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(MAX_TAGS));
         }
         return joined;
+    }
+
+    /** Encodes a list unambiguously with length prefixes so ["a,b"] and ["a","b"] never collide in receipt digests. */
+    static String encodeList(List<String> items) {
+        if (items == null) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append(items.size()).append(':');
+        for (String item : items) {
+            if (item == null) {
+                sb.append("null;");
+            } else {
+                sb.append(item.length()).append(':').append(item).append(';');
+            }
+        }
+        return sb.toString();
     }
 
     /** An optional text, trimmed, refused when it is longer than {@code max} characters. */

@@ -7,10 +7,12 @@ import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
 import org.veridger.application.read.McpCatalogReadService;
 import org.veridger.application.read.TestReadService;
+import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestView;
 import org.veridger.mcp.tool.Choice;
+import org.veridger.mcp.tool.CommonCode;
 import org.veridger.mcp.tool.TestOutputs;
 import org.veridger.mcp.tool.ToolAdapter;
 
@@ -36,10 +38,11 @@ public class LedgerTestsTool implements ToolAdapter {
             @McpToolParam(description = "param.test_milestone_id", required = false) String milestone_id,
             @McpToolParam(description = "param.test_milestone", required = false) String milestone,
             @McpToolParam(description = "param.test_view_id", required = false) String id,
-            @McpToolParam(description = "param.tc_kind_filter", required = false) String kind,
-            @McpToolParam(description = "param.tc_state", required = false)
+            @McpToolParam(description = "param.tc_kind_filter", required = false)
+            @CommonCode(group = CodeGroup.TEST_CASE_KIND) String kind,
+            @McpToolParam(description = "param.tc_state_filter", required = false)
             @Choice(from = TestCaseState.class) String state,
-            @McpToolParam(description = "param.tc_priority", required = false)
+            @McpToolParam(description = "param.tc_priority_filter", required = false)
             @Choice(from = TestCasePriority.class) String priority,
             @McpToolParam(description = "param.test_contains", required = false) String contains,
             @McpToolParam(description = "param.test_unmet_only", required = false) Boolean unmet_only,

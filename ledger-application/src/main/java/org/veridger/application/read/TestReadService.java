@@ -355,7 +355,12 @@ public class TestReadService {
 
     private static TestView defaultView(Query q) {
         if (!isBlank(q.id())) {
-            return TestView.CASE;
+            try {
+                TestRunId.of(q.id().strip());
+                return TestView.RUN;
+            } catch (ValidationException notRunId) {
+                return TestView.CASE;
+            }
         }
         return TestView.CATALOG;
     }

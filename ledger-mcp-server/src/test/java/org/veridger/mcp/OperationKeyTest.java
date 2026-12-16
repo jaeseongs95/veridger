@@ -166,7 +166,16 @@ class OperationKeyTest {
                         .with("method_summary", "checked")
                         .with("items", List.of(java.util.Map.of("what", "c", "how", "h", "expected", "e",
                                 "actual", "e", "outcome", "PASS")))
-                        .with("result", "PASS").with("reason", Scenario.REASON), null))
+                        .with("result", "PASS").with("reason", Scenario.REASON), null),
+                new OpWithKey("test_case_save", Args.of().with("op", "test_case_save").with("project_id", "p")
+                        .with("kind", "UNIT").with("title", "t").with("purpose", "p").with("reason", Scenario.REASON), null),
+                new OpWithKey("test_scope", Args.of().with("op", "test_scope").with("project_id", "p")
+                        .with("action", "ADD").with("entity", "task").with("id", "T-1")
+                        .with("kind", "KEY").with("pattern", "P-TC-UNIT-0001")
+                        .with("reason", Scenario.REASON), null),
+                new OpWithKey("test_waiver", Args.of().with("op", "test_waiver").with("project_id", "p")
+                        .with("action", "REQUEST").with("milestone", "M1").with("case_id", "P-TC-UNIT-0001")
+                        .with("kind", "FAIL").with("reason", Scenario.REASON), null))
                 .flatMap(op -> Stream.of(KEY, "request_id").map(key -> new OpWithKey(op.op(), op.operation(), key)));
     }
 

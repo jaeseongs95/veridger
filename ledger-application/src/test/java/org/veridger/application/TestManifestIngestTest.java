@@ -279,4 +279,40 @@ class TestManifestIngestTest {
         assertThat(synced.linked()).isEqualTo(4);
         assertThat(synced.unlinked()).isEqualTo(2);
     }
+
+    @Test
+    @DisplayName("TCM-UPL-15: file manifest ingest preserves every v2 field (kind, ref, title, purpose, preconditions, steps, expected_result, priority, framework, path, tags)")
+    void fileManifestPreservesEveryV2Field(Scenario s) {
+        enable(s);
+        String author = s.actorWith("test_sync");
+        String fullLine = "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"SEC\",\"test_ref\":\"sec::full-v2\","
+                + "\"title\":\"Full v2 manifest title\",\"purpose\":\"Full v2 manifest purpose\","
+                + "\"preconditions\":\"Precondition alpha\",\"steps\":\"1. Call\\n2. Assert\","
+                + "\"expected_result\":\"Returns 403\",\"priority\":\"P1\",\"framework\":\"junit\","
+                + "\"path\":\"src/test/SecFullTest.java\",\"tags\":[\"zeta\",\"alpha\"],\"disabled\":false}";
+        byte[] bytes = manifest(List.of(fullLine));
+        String ingestId = staged(s, author, bytes);
+        TestSyncResult synced = sync(s, author, ingestId, null);
+        assertThat(synced.totalCases()).isEqualTo(1);
+        assertThat(synced.newCases()).isEqualTo(1);
+
+        var reads = s.bean(org.veridger.application.read.TestReadService.class);
+        var catalog = reads.read(new org.veridger.application.read.TestReadService.Query(s.projectId(), null, null,
+                "catalog", null, "SEC", null, null, null, null, null, null));
+        assertThat(catalog.cases()).hasSize(1);
+        String caseId = catalog.cases().getFirst().id();
+        var detail = reads.read(new org.veridger.application.read.TestReadService.Query(s.projectId(), null, null,
+                "case", caseId, null, null, null, null, null, null, null)).testCase();
+        assertThat(detail.kind()).isEqualTo("SEC");
+        assertThat(detail.testRef()).isEqualTo("sec::full-v2");
+        assertThat(detail.title()).isEqualTo("Full v2 manifest title");
+        assertThat(detail.purpose()).isEqualTo("Full v2 manifest purpose");
+        assertThat(detail.preconditions()).isEqualTo("Precondition alpha");
+        assertThat(detail.steps()).isEqualTo("1. Call\n2. Assert");
+        assertThat(detail.expectedResult()).isEqualTo("Returns 403");
+        assertThat(detail.priority()).isEqualTo("P1");
+        assertThat(detail.framework()).isEqualTo("junit");
+        assertThat(detail.sourcePath()).isEqualTo("src/test/SecFullTest.java");
+        assertThat(detail.tags()).containsExactly("alpha", "zeta");
+    }
 }

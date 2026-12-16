@@ -386,14 +386,20 @@ class TestCaseV17Test {
         enable(s);
         CommonCodeService codes = s.bean(CommonCodeService.class);
 
-        // Lowercase and non-matching TEST_CASE_KIND codes are refused
+        // Lowercase and non-matching TEST_CASE_KIND codes are refused with the unified TEST_CASE_KIND_FORMAT reason
         var lower = Expect.failure(() -> codes.set(new CodeCommand("TEST_CASE_KIND", "perf", "성능", "Performance",
                 null, null, 90, null), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(lower).reason()).isEqualTo(ValidationReason.MUST_MATCH);
+        assertThat(Expect.firstIssue(lower).reason()).isEqualTo(ValidationReason.TEST_CASE_KIND_FORMAT);
 
         var hyphen = Expect.failure(() -> codes.set(new CodeCommand("TEST_CASE_KIND", "PERF-TEST", "성능",
                 "Performance", null, null, 90, null), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(hyphen).reason()).isEqualTo(ValidationReason.MUST_MATCH);
+        assertThat(Expect.firstIssue(hyphen).reason()).isEqualTo(ValidationReason.TEST_CASE_KIND_FORMAT);
+
+        var saveLower = Expect.failure(() -> s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR,
+                new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), null, null, "perf", "Lowercase kind",
+                        "Verify unified format error", null, null, null, null, null, null, null, null, null, null, null,
+                        Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(saveLower).reason()).isEqualTo(ValidationReason.TEST_CASE_KIND_FORMAT);
 
         // Reserved structural link token test_case_milestone is refused in RELATION_KIND
         var reserved = Expect.failure(() -> codes.set(new CodeCommand("RELATION_KIND", "test_case_milestone",
@@ -954,5 +960,70 @@ class TestCaseV17Test {
                 TransitionCode.MILESTONE_NOT_ACTIVE);
         assertThat(standings.of(s.projectId(), ms2Id).get(closedCase.id())).isEqualTo(TestStanding.FAIL);
         assertThat(oldRef.id()).isNotBlank();
+    }
+
+    @Test
+    @DisplayName("V17-08: test_sync caps target milestones at 50, rejects self/active renames, and canonicalizes list receipts unambiguously")
+    void syncMilestoneCapRenameGuardsAndReceiptCanonicalization(Scenario s) {
+        enable(s);
+        TestSyncService sync = s.bean(TestSyncService.class);
+        s.ensureMilestone("a,b");
+        s.ensureMilestone("a");
+        s.ensureMilestone("b");
+
+        // 51 milestone entries (even duplicates) are refused before DB lookup with VALIDATION_FAILED on milestone_ids
+        List<String> fiftyOneDups = java.util.Collections.nCopies(51, MS1);
+        var tooMany = Expect.failure(() -> sync.sync(Scenario.AUTHOR, new TestSyncCommand(Scenario.uuid(),
+                s.projectId(), null, null, null, fiftyOneDups, false,
+                List.of(new CaseInput("UNIT", "cap::c1", "Cap case", "Verify 50-milestone cap",
+                        null, null, null, null, null, null, null, false)),
+                List.of(), null, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(tooMany).path()).isEqualTo("milestone_ids");
+
+        List<String> fiftyDups = java.util.Collections.nCopies(50, MS1);
+        var atCap = sync.sync(Scenario.AUTHOR, new TestSyncCommand(Scenario.uuid(),
+                s.projectId(), null, null, null, fiftyDups, false,
+                List.of(new CaseInput("UNIT", "cap::c1", "Cap case", "Verify 50-milestone cap",
+                        null, null, null, null, null, null, null, false)),
+                List.of(), null, Scenario.REASON));
+        assertThat(atCap.totalCases()).isEqualTo(1);
+
+        // Rename guards: from == to and from still present in cases are rejected
+        Expect.failure(() -> sync.sync(Scenario.AUTHOR, new TestSyncCommand(Scenario.uuid(),
+                s.projectId(), null, MS1, null, null, false,
+                List.of(new CaseInput("UNIT", "cap::c1", "Cap case", "Same ref",
+                        null, null, null, null, null, null, null, false)),
+                List.of(new RenameInput("cap::c1", "cap::c1")), null, Scenario.REASON)),
+                ValidationCode.VALIDATION_FAILED);
+
+        Expect.failure(() -> sync.sync(Scenario.AUTHOR, new TestSyncCommand(Scenario.uuid(),
+                s.projectId(), null, MS1, null, null, false,
+                List.of(
+                        new CaseInput("UNIT", "cap::c1", "Cap case", "Still present",
+                                null, null, null, null, null, null, null, false),
+                        new CaseInput("UNIT", "cap::c2", "New case", "Target",
+                                null, null, null, null, null, null, null, false)),
+                List.of(new RenameInput("cap::c1", "cap::c2")), null, Scenario.REASON)),
+                ValidationCode.VALIDATION_FAILED);
+
+        // Unambiguous receipt canonicalization: ["a,b"] vs ["a","b"] under same operationKey -> OPERATION_CONFLICT
+        String saveOpKey = Scenario.uuid();
+        sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(saveOpKey, s.projectId(), null, null, "UNIT",
+                "Receipt test", "Verify comma-safe receipt digest", null, null, null, null, null, null, null, null,
+                null, null, List.of("a,b"), Scenario.REASON));
+        Expect.failure(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(saveOpKey, s.projectId(), null, null,
+                "UNIT", "Receipt test", "Verify comma-safe receipt digest", null, null, null, null, null, null, null,
+                null, null, null, List.of("a", "b"), Scenario.REASON)), ConflictCode.OPERATION_CONFLICT);
+
+        String syncOpKey = Scenario.uuid();
+        sync.sync(Scenario.AUTHOR, new TestSyncCommand(syncOpKey, s.projectId(), null, null, null, List.of("a,b"),
+                false, List.of(new CaseInput("UNIT", "cap::rcpt", "Receipt sync", "Comma-safe sync receipt",
+                        null, null, null, null, null, null, null, false)),
+                List.of(), null, Scenario.REASON));
+        Expect.failure(() -> sync.sync(Scenario.AUTHOR, new TestSyncCommand(syncOpKey, s.projectId(), null, null, null,
+                List.of("a", "b"), false,
+                List.of(new CaseInput("UNIT", "cap::rcpt", "Receipt sync", "Comma-safe sync receipt",
+                        null, null, null, null, null, null, null, false)),
+                List.of(), null, Scenario.REASON)), ConflictCode.OPERATION_CONFLICT);
     }
 }

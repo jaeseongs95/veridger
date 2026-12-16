@@ -224,7 +224,37 @@ class WriteAndReadOutputsBoundaryTest {
         assertThat(enriched.details()).containsKey("min_hook_version");
 
         ToolError preserved = mapper.map(new TrustException(TrustCode.HOST_ATTESTATION_REQUIRED, List.of(),
-                Map.of("min_hook_version", List.of("17.0.0"))));
-        assertThat(preserved.details().get("min_hook_version")).containsExactly("17.0.0");
+                Map.of("min_hook_version", List.of("99.0.0"))));
+        assertThat(preserved.details().get("min_hook_version")).containsExactly("99.0.0");
+
+        // Field-level round-trip mapping for WriteOutputs.TestSynced and WriteOutputs.ofBatchItem(TestCaseSaved)
+        var syncResult = new WriteResult.TestSyncResult(WriteStatus.COMMITTED, "P1",
+                List.of("M1", "M2"), 11, 22, 33, 44, 55, 66, 77, 88L, "claude:s", "author", null);
+        WriteOutputs.TestSynced syncedOut = WriteOutputs.testSynced(syncResult, null);
+        assertThat(syncedOut.status()).isEqualTo(WriteStatus.COMMITTED);
+        assertThat(syncedOut.projectId()).isEqualTo("P1");
+        assertThat(syncedOut.milestoneIds()).containsExactly("M1", "M2");
+        assertThat(syncedOut.totalCases()).isEqualTo(11);
+        assertThat(syncedOut.newCases()).isEqualTo(22);
+        assertThat(syncedOut.updatedCases()).isEqualTo(33);
+        assertThat(syncedOut.linked()).isEqualTo(44);
+        assertThat(syncedOut.unlinked()).isEqualTo(55);
+        assertThat(syncedOut.renamed()).isEqualTo(66);
+        assertThat(syncedOut.disabled()).isEqualTo(77);
+        assertThat(syncedOut.historyId()).isEqualTo(88L);
+
+        var savedCase = new WriteResult.TestCaseSaveResult(WriteStatus.COMMITTED, "P1",
+                "P1-TC-SEC-0007", "SEC", "Guard Title", "ACTIVE", 3L, List.of("M1", "M2"), 99L, "claude:s", "author");
+        WriteOutputs.Batched batchedCase = WriteOutputs.of(new BatchResult(WriteStatus.COMMITTED, 1, List.of(savedCase)));
+        assertThat(batchedCase.results()).singleElement().isInstanceOfSatisfying(WriteOutputs.TestCaseSaved.class, s -> {
+            assertThat(s.projectId()).isEqualTo("P1");
+            assertThat(s.id()).isEqualTo("P1-TC-SEC-0007");
+            assertThat(s.kind()).isEqualTo("SEC");
+            assertThat(s.title()).isEqualTo("Guard Title");
+            assertThat(s.state()).isEqualTo("ACTIVE");
+            assertThat(s.version()).isEqualTo(3L);
+            assertThat(s.milestoneIds()).containsExactly("M1", "M2");
+            assertThat(s.historyId()).isEqualTo(99L);
+        });
     }
 }

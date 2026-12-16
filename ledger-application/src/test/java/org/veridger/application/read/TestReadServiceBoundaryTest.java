@@ -95,12 +95,29 @@ class TestReadServiceBoundaryTest {
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS));
         TestCaseRepository.Case c1 = tc("ACME-TC-UNIT-0001", "P1", 1, "T1", "pkg.A.t1()", null, "ACME-TC-000001");
-        when(h.cases.casePage("P1", null, null, null, null, null, null, 0L, 11)).thenReturn(List.of(c1));
-        when(h.cases.milestonesByCases("P1", List.of("ACME-TC-UNIT-0001"))).thenReturn(Map.of());
+        TestCaseRepository.Case cMultiTag = tc("ACME-TC-UNIT-0002", "P1", 2, "T2", "pkg.A.t2()", "alpha,beta,gamma", null);
+        when(h.cases.casePage("P1", null, null, null, null, null, null, 0L, 11)).thenReturn(List.of(c1, cMultiTag));
+        when(h.cases.milestonesByCases("P1", List.of("ACME-TC-UNIT-0001", "ACME-TC-UNIT-0002"))).thenReturn(Map.of());
         View catBlankContains = h.service.read(new Query("P1", null, null, null, "   ", "   ", null, 10, null));
         assertThat(catBlankContains.view()).isEqualTo("catalog");
         assertThat(catBlankContains.tally()).isNull();
-        assertThat(catBlankContains.cases().getFirst().tags()).isEmpty();
+        assertThat(catBlankContains.cases().get(0).tags()).isEmpty();
+        assertThat(catBlankContains.cases().get(1).tags()).containsExactly("alpha", "beta", "gamma");
+
+        // Default view selects RUN when id is a TR- run ID and CASE when id is a TC- case ID.
+        TestRunRepository.Run rDefault = new TestRunRepository.Run("ACME-TR-0001", "P1", "M1", 1, "rk-1", "sha", "ci",
+                TestRunSource.LOCAL, null, null, null, 1, TestRunState.PUBLISHED, 1L, 1, 0, 0, 0, 0, "a", NOW, NOW, 1L);
+        when(h.runs.run("ACME-TR-0001")).thenReturn(Optional.of(rDefault));
+        when(h.runs.resultPage("ACME-TR-0001", "", false, 11)).thenReturn(List.of());
+        View runByDefault = h.service.read(new Query("P1", null, null, null, "ACME-TR-0001", null, null, 10, null));
+        assertThat(runByDefault.view()).isEqualTo("run");
+        assertThat(runByDefault.run().id()).isEqualTo("ACME-TR-0001");
+
+        when(h.cases.findCase("P1", "ACME-TC-UNIT-0002")).thenReturn(Optional.of(cMultiTag));
+        when(h.cases.caseMilestones("P1", "ACME-TC-UNIT-0002")).thenReturn(List.of());
+        View caseByDefault = h.service.read(new Query("P1", null, null, null, "ACME-TC-UNIT-0002", null, null, 10, null));
+        assertThat(caseByDefault.view()).isEqualTo("case");
+        assertThat(caseByDefault.testCase().tags()).containsExactly("alpha", "beta", "gamma");
 
         // Catalog filtered by milestone + kind/state/priority computes tally and returns linked milestone ids.
         when(h.cases.casePage("P1", "M1", "UNIT", TestCaseState.ACTIVE, TestCasePriority.P2, null, "pkg", 0L, 11))

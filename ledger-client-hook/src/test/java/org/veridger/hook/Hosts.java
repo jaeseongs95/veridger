@@ -10,11 +10,11 @@ import org.junit.jupiter.params.provider.Arguments;
 /** The three hosts and the case sources built on them; one case is one invocation of a parameterized test. */
 final class Hosts {
 
-    /** The twenty-two write/signed tools of the external contract, written out here and not taken from the product. */
+    /** The twenty-three write/signed tools of the external contract, written out here and not taken from the product. */
     static final List<String> WRITE_OPS = List.of(
             "issue_save", "spec_save", "task_save", "criterion_save", "transition", "record_deliverable",
             "record_case", "record_verification", "link", "correct", "batch", "review", "review_correct", "whoami",
-            "adr_save", "test_sync", "test_results",
+            "adr_save", "test_case_save", "test_sync", "test_results",
             "rule_propose", "rules_ack", "rule_drafts", "rule_decide", "rules_publish");
 
     /** The twenty-one read tools of the external contract, all signed with an empty operationKey. */

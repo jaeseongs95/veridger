@@ -64,9 +64,9 @@ class ToolsListPayloadBudgetTest {
         // test_case_milestone to ledger_link; still well below the 13.1.1 baseline 188,749) and the 50-tool full
         // catalog ceiling.
         assertThat(cohortChars).as("34-tool cohort chars (%s vs 13.1.1 %s)", cohortChars, PRE_OPTIMIZATION_34_TOOL_CHARS)
-                .isLessThanOrEqualTo(168_000);
-        // 17.0.0 adds ledger_test_case_save and expanded QA test case fields on test tools.
-        assertThat(allChars).as("50-tool full catalog chars").isLessThanOrEqualTo(265_000);
+                .isLessThanOrEqualTo(162_000);
+        // 50-tool full catalog must remain within the 240,000-char ceiling.
+        assertThat(allChars).as("50-tool full catalog chars").isLessThanOrEqualTo(240_000);
     }
 
     @Test

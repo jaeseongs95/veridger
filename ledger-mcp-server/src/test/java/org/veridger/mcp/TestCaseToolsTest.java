@@ -457,4 +457,99 @@ class TestCaseToolsTest {
                 TestOutputs.Tests.class).testCase();
         assertThat(afterUnlink.milestoneIds()).containsExactly(m2Id);
     }
+
+    @Test
+    @DisplayName("TCM-MCP-08: full v2 field round-trip across save/batch/sync, 51-milestone cap, unambiguous receipt lists, rename guards, and TR-/TC- default view")
+    void v17ContractRoundTripMilestonesReceiptsAndRenames(McpSession session, Scenario scenario) {
+        String project = scenario.projectId();
+        scenario.bean(MilestoneService.class).add(project, MILESTONE, null);
+        String m1Id = milestoneId(scenario, MILESTONE);
+        enableTests(scenario);
+
+        // 1) 51 milestones in ledger_test_sync fails VALIDATION_FAILED before DB lookup
+        List<String> tooMany = java.util.stream.IntStream.range(0, 51).mapToObj(i -> "M" + i).toList();
+        ToolError capExceeded = session.failed("ledger_test_sync", call(Scenario.AUTHOR,
+                "project_id", project, "milestones", tooMany,
+                "cases", cases("cap.a")));
+        assertThat(capExceeded.code()).isEqualTo("VALIDATION_FAILED");
+        assertThat(capExceeded.issues()).extracting(ToolError.Issue::path).containsExactly("milestone_ids");
+
+        // 2) Renames: from == to and from still present in cases are both refused
+        ToolError selfRename = session.failed("ledger_test_sync", call(Scenario.AUTHOR,
+                "project_id", project, "milestone_id", m1Id,
+                "cases", cases("ren.same"),
+                "renames", List.of(Map.of("from", "ren.same", "to", "ren.same"))));
+        assertThat(selfRename.code()).isEqualTo("VALIDATION_FAILED");
+        assertThat(selfRename.issues()).extracting(ToolError.Issue::path).containsExactly("renames[0].from");
+
+        ToolError activeFromRename = session.failed("ledger_test_sync", call(Scenario.AUTHOR,
+                "project_id", project, "milestone_id", m1Id,
+                "cases", cases("ren.old", "ren.new"),
+                "renames", List.of(Map.of("from", "ren.old", "to", "ren.new"))));
+        assertThat(activeFromRename.code()).isEqualTo("VALIDATION_FAILED");
+        assertThat(activeFromRename.issues()).extracting(ToolError.Issue::path).containsExactly("renames[0].from");
+
+        // 3) Full v2 field-by-field round-trip via ledger_test_sync + multi-tag response
+        Map<String, Object> fullCase = new LinkedHashMap<>();
+        fullCase.put("kind", "SEC");
+        fullCase.put("test_ref", "rt.full.sync");
+        fullCase.put("title", "Full Sync Title");
+        fullCase.put("purpose", "Full Sync Purpose");
+        fullCase.put("preconditions", "Precond A");
+        fullCase.put("steps", "1. Step One\n2. Step Two");
+        fullCase.put("expected_result", "Expected Outcome A");
+        fullCase.put("priority", "P1");
+        fullCase.put("framework", "junit5");
+        fullCase.put("path", "src/test/FullSyncTest.java");
+        fullCase.put("tags", List.of("beta", "alpha"));
+        fullCase.put("disabled", false);
+        WriteOutputs.TestSynced synced = session.ok("ledger_test_sync", call(Scenario.AUTHOR,
+                "project_id", project, "milestone_id", m1Id, "cases", List.of(fullCase)),
+                WriteOutputs.TestSynced.class);
+        assertThat(synced.newCases()).isEqualTo(1);
+        assertThat(synced.linked()).isEqualTo(1);
+
+        TestOutputs.Tests catalog = session.ok("ledger_tests", read(project, "view", "catalog"), TestOutputs.Tests.class);
+        TestOutputs.Case syncedRow = catalog.cases().stream().filter(c -> "rt.full.sync".equals(c.testRef())).findFirst()
+                .orElseThrow();
+        assertThat(syncedRow.kind()).isEqualTo("SEC");
+        assertThat(syncedRow.title()).isEqualTo("Full Sync Title");
+        assertThat(syncedRow.purpose()).isEqualTo("Full Sync Purpose");
+        assertThat(syncedRow.preconditions()).isEqualTo("Precond A");
+        assertThat(syncedRow.steps()).isEqualTo("1. Step One\n2. Step Two");
+        assertThat(syncedRow.expectedResult()).isEqualTo("Expected Outcome A");
+        assertThat(syncedRow.priority()).isEqualTo("P1");
+        assertThat(syncedRow.framework()).isEqualTo("junit5");
+        assertThat(syncedRow.sourcePath()).isEqualTo("src/test/FullSyncTest.java");
+        assertThat(syncedRow.tags()).containsExactly("alpha", "beta");
+
+        // 4) Default view resolves TC- -> case and TR- -> run automatically
+        WriteOutputs.TestResultsRecorded run = session.ok("ledger_test_results", call(Scenario.AUTHOR,
+                "project_id", project, "milestone_id", m1Id, "run_key", "rt-run-1",
+                "results", List.of(result("rt.full.sync", "PASS"))), WriteOutputs.TestResultsRecorded.class);
+        TestOutputs.Tests defaultCaseView = session.ok("ledger_tests", read(project, "id", syncedRow.id()),
+                TestOutputs.Tests.class);
+        assertThat(defaultCaseView.view()).isEqualTo("case");
+        assertThat(defaultCaseView.testCase().id()).isEqualTo(syncedRow.id());
+        TestOutputs.Tests defaultRunView = session.ok("ledger_tests", read(project, "id", run.runId()),
+                TestOutputs.Tests.class);
+        assertThat(defaultRunView.view()).isEqualTo("run");
+        assertThat(defaultRunView.run().id()).isEqualTo(run.runId());
+
+        // 5) Unambiguous receipt framing: reusing an operationKey with ["a,b"] vs ["a","b"] fails OPERATION_CONFLICT
+        String sharedKey = java.util.UUID.randomUUID().toString();
+        scenario.bean(MilestoneService.class).add(project, "a,b", null);
+        scenario.bean(MilestoneService.class).add(project, "a", null);
+        scenario.bean(MilestoneService.class).add(project, "b", null);
+        Map<String, Object> firstSync = call(Scenario.AUTHOR, "project_id", project, "milestones", List.of("a,b"),
+                "cases", cases("receipt.framing"));
+        firstSync.put("operationKey", sharedKey);
+        session.ok("ledger_test_sync", firstSync, WriteOutputs.TestSynced.class);
+
+        Map<String, Object> collidingSync = call(Scenario.AUTHOR, "project_id", project, "milestones", List.of("a", "b"),
+                "cases", cases("receipt.framing"));
+        collidingSync.put("operationKey", sharedKey);
+        ToolError conflict = session.failed("ledger_test_sync", collidingSync);
+        assertThat(conflict.code()).isEqualTo("OPERATION_CONFLICT");
+    }
 }

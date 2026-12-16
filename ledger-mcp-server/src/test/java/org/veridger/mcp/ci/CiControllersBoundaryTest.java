@@ -228,14 +228,54 @@ class CiControllersBoundaryTest {
         assertThat(full.results("Bearer vdc_ok", stagedResults).getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThatThrownBy(() -> noIngest.results("Bearer vdc_ok", stagedResults)).isInstanceOf(ValidationException.class);
 
-        // sync: inline cases + renames without ingestId -> syncService.syncAsCi; with ingestId -> manifestService or TEST_INGEST_OFF
-        SyncRequest inlineSync = new SyncRequest("DEMO", "ms_1", null, null, null, null, "  ", "refs/heads/main",
-                List.of(new CaseItem("UNIT", "k1", "Title k1", "Purpose k1", null, null, null, "P1", "junit",
-                        "T.java", List.of("fast"), false)),
+        // sync: inline cases + renames without ingestId -> syncService.syncAsCi with full v2 field & milestone capture
+        org.mockito.ArgumentCaptor<org.veridger.application.write.TestSyncCommand> syncCaptor = org.mockito.ArgumentCaptor
+                .forClass(org.veridger.application.write.TestSyncCommand.class);
+        TestSyncResult detailedSyncResult = new TestSyncResult(WriteStatus.COMMITTED, "DEMO", List.of("ms_1", "ms_2"),
+                1, 2, 3, 4, 5, 6, 7, 10L, CALLER.authorId().value(), null, null);
+        when(syncService.syncAsCi(eq(CALLER), syncCaptor.capture())).thenReturn(detailedSyncResult);
+        SyncRequest inlineSync = new SyncRequest("DEMO", "ms_1", "v1.0", List.of("ms_2"), List.of("v2.0"), false, "  ",
+                "refs/heads/main",
+                List.of(new CaseItem("SEC", "k1", "Title k1", "Purpose k1", "Pre k1", "Steps k1", "Exp k1", "P1",
+                        "junit", "T.java", List.of("fast", "sec"), true)),
                 List.of(new RenameItem("old::k", "k1")), "op-4", "r");
         ResponseEntity<SyncResponse> inlineSyncResp = full.sync("Bearer vdc_ok", inlineSync);
         assertThat(inlineSyncResp.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(inlineSyncResp.getBody().projectId()).isEqualTo("DEMO");
+        SyncResponse sb = inlineSyncResp.getBody();
+        assertThat(sb.projectId()).isEqualTo("DEMO");
+        assertThat(sb.milestoneIds()).containsExactly("ms_1", "ms_2");
+        assertThat(sb.totalCases()).isEqualTo(1);
+        assertThat(sb.newCases()).isEqualTo(2);
+        assertThat(sb.updatedCases()).isEqualTo(3);
+        assertThat(sb.linked()).isEqualTo(4);
+        assertThat(sb.unlinked()).isEqualTo(5);
+        assertThat(sb.renamed()).isEqualTo(6);
+        assertThat(sb.disabled()).isEqualTo(7);
+        org.veridger.application.write.TestSyncCommand captured = syncCaptor.getValue();
+        assertThat(captured.milestoneId()).isEqualTo("ms_1");
+        assertThat(captured.milestone()).isEqualTo("v1.0");
+        assertThat(captured.milestoneIds()).containsExactly("ms_2");
+        assertThat(captured.milestones()).containsExactly("v2.0");
+        assertThat(captured.unlinkMissing()).isFalse();
+        assertThat(captured.sourceRef()).isEqualTo("refs/heads/main");
+        assertThat(captured.cases()).singleElement().satisfies(ci -> {
+            assertThat(ci.kind()).isEqualTo("SEC");
+            assertThat(ci.testRef()).isEqualTo("k1");
+            assertThat(ci.title()).isEqualTo("Title k1");
+            assertThat(ci.purpose()).isEqualTo("Purpose k1");
+            assertThat(ci.preconditions()).isEqualTo("Pre k1");
+            assertThat(ci.steps()).isEqualTo("Steps k1");
+            assertThat(ci.expectedResult()).isEqualTo("Exp k1");
+            assertThat(ci.priority()).isEqualTo("P1");
+            assertThat(ci.framework()).isEqualTo("junit");
+            assertThat(ci.path()).isEqualTo("T.java");
+            assertThat(ci.tags()).containsExactly("fast", "sec");
+            assertThat(ci.disabled()).isTrue();
+        });
+        assertThat(captured.renames()).singleElement().satisfies(ri -> {
+            assertThat(ri.from()).isEqualTo("old::k");
+            assertThat(ri.to()).isEqualTo("k1");
+        });
 
         SyncRequest stagedSync = new SyncRequest("DEMO", "ms_1", null, null, null, null, "ing_1", "refs/heads/main",
                 null, null, "op-5", "r");

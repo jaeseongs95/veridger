@@ -146,12 +146,14 @@ public sealed interface BatchOp {
     /** A single test case created or updated inside a batch ({@code ledger_test_case_save}). */
     record TestCaseSave(@JsonProperty("project_id") String projectId,
             @JsonProperty("id") String id, @JsonProperty("expected_version") Long expectedVersion,
-            @JsonProperty("kind") String kind, @JsonProperty("title") String title,
+            @JsonProperty("kind") @CommonCode(group = org.veridger.domain.rule.CodeGroup.TEST_CASE_KIND) String kind, @JsonProperty("title") String title,
             @JsonProperty("purpose") String purpose, @JsonProperty("preconditions") String preconditions,
             @JsonProperty("steps") String steps, @JsonProperty("expected_result") String expectedResult,
-            @JsonProperty("priority") String priority, @JsonProperty("test_ref") String testRef,
+            @JsonProperty("priority") @Choice(from = org.veridger.domain.rule.TestCasePriority.class) String priority,
+            @JsonProperty("test_ref") String testRef,
             @JsonProperty("framework") String framework, @JsonProperty("source_path") String sourcePath,
-            @JsonProperty("tags") List<String> tags, @JsonProperty("state") String state,
+            @JsonProperty("tags") List<String> tags,
+            @JsonProperty("state") @Choice(from = org.veridger.domain.rule.TestCaseState.class) String state,
             @JsonProperty("milestone_ids") List<String> milestoneIds,
             @JsonProperty("milestones") List<String> milestones,
             @JsonProperty("reason") String reason) implements BatchOp {

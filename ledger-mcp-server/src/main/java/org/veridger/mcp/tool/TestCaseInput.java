@@ -5,6 +5,7 @@ package org.veridger.mcp.tool;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import org.veridger.application.write.TestSyncCommand;
+import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.TestCasePriority;
 
 /**
@@ -12,7 +13,7 @@ import org.veridger.domain.rule.TestCasePriority;
  * specification fields, framework, source path, tags, and whether its source turns it off.
  */
 public record TestCaseInput(
-        @JsonProperty("kind") String kind,
+        @JsonProperty("kind") @CommonCode(group = CodeGroup.TEST_CASE_KIND) String kind,
         @JsonProperty("test_ref") String testRef,
         @JsonProperty("title") String title,
         @JsonProperty("purpose") String purpose,

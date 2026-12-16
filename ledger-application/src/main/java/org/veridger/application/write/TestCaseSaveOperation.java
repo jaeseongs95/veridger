@@ -124,10 +124,10 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
                 .text("test_ref", c.testRef())
                 .text("framework", c.framework())
                 .text("source_path", c.sourcePath())
-                .text("tags", c.tags() == null ? null : String.join(",", c.tags()))
+                .text("tags", TestSyncOperation.encodeList(c.tags()))
                 .text("state", c.state())
-                .text("milestone_ids", c.milestoneIds() == null ? null : String.join(",", c.milestoneIds()))
-                .text("milestones", c.milestones() == null ? null : String.join(",", c.milestones()))
+                .text("milestone_ids", TestSyncOperation.encodeList(c.milestoneIds()))
+                .text("milestones", TestSyncOperation.encodeList(c.milestones()))
                 .text("reason", c.reason());
         if (c.isCreate()) {
             return new Prepared<>(payload, ctx -> create(ctx, project, c));
