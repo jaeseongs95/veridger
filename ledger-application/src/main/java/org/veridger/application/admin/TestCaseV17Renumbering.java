@@ -11,7 +11,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestCaseV17BackfillRepository;
-import org.veridger.database.repository.TestCaseV17BackfillRepository.ProjectRef;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TestCaseId;
@@ -35,17 +34,23 @@ public class TestCaseV17Renumbering {
         this.projectPinner = projectPinner;
     }
 
+    /** Application-layer project handle for Stage 2 renumbering. */
+    public record BackfillProject(String id, String code) {
+    }
+
     /** Projects that still contain pre-v17 test case rows where {@code id = prior_id}. */
     @Transactional(readOnly = true)
-    public List<ProjectRef> projectsNeedingBackfill() {
-        return repo.projectsNeedingBackfill();
+    public List<BackfillProject> projectsNeedingBackfill() {
+        return repo.projectsNeedingBackfill().stream()
+                .map(p -> new BackfillProject(p.id(), p.code()))
+                .toList();
     }
 
     /**
      * Renumbers all pre-v17 test cases of one project inside a single transaction, or returns {@code null} when none
      * remain (idempotent across partial reruns).
      */
-    public TestCaseV17Backfill.Renumbered renumberProject(ProjectRef project) {
+    public TestCaseV17Backfill.Renumbered renumberProject(BackfillProject project) {
         projectPinner.pin(ProjectId.of(project.id()));
         List<TestCaseRepository.Case> pending = repo.unmigratedCases(project.id());
         if (pending.isEmpty()) {

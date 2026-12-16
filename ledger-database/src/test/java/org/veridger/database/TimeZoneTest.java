@@ -342,6 +342,7 @@ class TimeZoneTest {
             expected.put("test_run.published_at", I.plusSeconds(36));
             expected.put("test_run_shard.created_at", I.plusSeconds(37));
             expected.put("test_case_state.result_at", I.plusSeconds(38));
+            expected.put("test_case_state.non_ci_result_at", I.plusSeconds(38));
             expected.put("test_selector.created_at", I.plusSeconds(39));
             expected.put("test_case_waiver.requested_at", I.plusSeconds(40));
             expected.put("test_case_waiver.decided_at", I.plusSeconds(41));

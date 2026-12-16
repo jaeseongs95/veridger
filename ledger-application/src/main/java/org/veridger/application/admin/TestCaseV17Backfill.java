@@ -5,7 +5,7 @@ package org.veridger.application.admin;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.stereotype.Component;
-import org.veridger.database.repository.TestCaseV17BackfillRepository.ProjectRef;
+import org.veridger.application.admin.TestCaseV17Renumbering.BackfillProject;
 
 /**
  * Idempotent Stage 2 migration coordinator executed after {@code V56__test_case_catalog_v17.sql} by
@@ -38,12 +38,12 @@ public class TestCaseV17Backfill {
      */
     public List<Renumbered> backfill(java.util.function.Consumer<Renumbered> onProjectDone) {
         java.util.Objects.requireNonNull(onProjectDone, "onProjectDone");
-        List<ProjectRef> projects = renumbering.projectsNeedingBackfill();
+        List<BackfillProject> projects = renumbering.projectsNeedingBackfill();
         if (projects.isEmpty()) {
             return List.of();
         }
         List<Renumbered> out = new ArrayList<>(projects.size());
-        for (ProjectRef project : projects) {
+        for (BackfillProject project : projects) {
             Renumbered done = renumbering.renumberProject(project);
             if (done != null) {
                 out.add(done);

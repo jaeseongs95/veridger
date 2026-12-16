@@ -178,8 +178,10 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
             List<String> lost = before.stream().filter(id -> !members.contains(id)).toList();
             long unmet = 0;
             if (!lost.isEmpty()) {
-                Instant since = testGate.returnedAt(HistoryEntity.valueOf(owner.entity()), owner.id()).orElse(null);
-                Map<String, TestStanding> standing = standings.ofScope(project.value(), milestone.id(), lost, since);
+                Map<String, TestStanding> standing = testGate
+                        .returnedAt(HistoryEntity.valueOf(owner.entity()), owner.id())
+                        .map(since -> standings.ofScope(project.value(), milestone.id(), lost, since))
+                        .orElseGet(() -> standings.ofScope(project.value(), milestone.id(), lost, null));
                 unmet = lost.stream()
                         .filter(id -> !standing.getOrDefault(id, TestStanding.NOT_RUN).satisfied()).count();
             }

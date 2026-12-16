@@ -499,8 +499,10 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         int updatedCases = 0;
         for (PendingUpdate pending : pendingUpdatesById.values()) {
             if (!caseRepo.updateCase(pending.merged(), pending.existing().version())) {
-                throw new ConflictException(ConflictCode.VERSION_CONFLICT,
-                        List.of("test_case", pending.existing().id(), Long.toString(pending.existing().version())));
+                long currentVersion = caseRepo.findCase(project.value(), pending.existing().id())
+                        .map(TestCaseRepository.Case::version).orElse(-1L);
+                throw Rows.versionConflict("test_case", pending.existing().id(),
+                        pending.existing().version(), currentVersion);
             }
             catalog.put(pending.merged().testRefHash(), pending.merged());
             updatedCases++;
@@ -826,7 +828,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             }
             TestCaseKey old = TestCaseKey.of(r.from(), path + ".from");
             TestCaseKey now = TestCaseKey.of(r.to(), path + ".to");
-            if (old.value().equals(now.value())) {
+            if (Objects.equals(old.value(), now.value())) {
                 throw ValidationException.invalid(path + ".from", ValidationReason.MUST_DIFFER_FROM, path + ".to");
             }
             if (refs.contains(old.value())) {
