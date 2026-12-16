@@ -8,6 +8,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import java.io.IOException;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -17,6 +19,8 @@ import org.springframework.security.oauth2.client.web.DefaultOAuth2Authorization
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestCustomizers;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
+import org.springframework.security.oauth2.core.oidc.OidcIdToken;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.security.web.DefaultRedirectStrategy;
 import org.springframework.security.web.RedirectStrategy;
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
@@ -28,10 +32,17 @@ import org.veridger.domain.value.OwnerIdentity;
 
 /**
  * Adds forced re-authentication parameters ({@code max_age=0} and {@code prompt=login}) to OIDC authorization requests
- * initiated via {@code GET /reauth/oidc}, and stamps fresh step-up state on return before redirecting to the target page.
+ * initiated via {@code GET /reauth/oidc}, verifies the returned ID token's {@code auth_time} freshness per OIDC Core
+ * §3.1.2.1, and stamps fresh step-up state on return before redirecting to the target page.
  */
 @Component
 public final class OidcReauthSupport {
+
+    /** Allowed clock skew between this relying party and the OIDC provider when checking {@code auth_time}. */
+    static final Duration AUTH_TIME_CLOCK_SKEW = Duration.ofSeconds(60);
+
+    /** Maximum age of an {@code auth_time} claim accepted for a {@code max_age=0} step-up authentication. */
+    static final Duration MAX_STEP_UP_AUTH_AGE = Duration.ofMinutes(5);
 
     private final OwnerActorResolver owners;
     private final Clock clock;
@@ -70,11 +81,16 @@ public final class OidcReauthSupport {
                 session.removeAttribute(ReauthSession.OIDC_PENDING_ATTR);
                 Object expectedActor = session.getAttribute(ReauthSession.OIDC_ACTOR_ATTR);
                 Object returnTo = session.getAttribute(ReauthSession.OIDC_RETURN_ATTR);
+                Object startedAtObj = session.getAttribute(ReauthSession.OIDC_STARTED_AT_ATTR);
                 session.removeAttribute(ReauthSession.OIDC_ACTOR_ATTR);
                 session.removeAttribute(ReauthSession.OIDC_RETURN_ATTR);
+                session.removeAttribute(ReauthSession.OIDC_STARTED_AT_ATTR);
                 OwnerIdentity current = owners.of(authentication);
-                if (expectedActor instanceof String expected && Objects.equals(expected, current.value())) {
-                    ReauthSession.markVerified(session, StepUpState.METHOD_OIDC, clock.instant());
+                Instant now = clock.instant();
+                Instant startedAt = startedAtObj instanceof Instant started ? started : null;
+                if (expectedActor instanceof String expected && Objects.equals(expected, current.value())
+                        && hasFreshAuthTime(authentication, startedAt, now)) {
+                    ReauthSession.markVerified(session, StepUpState.METHOD_OIDC, now);
                 }
                 redirects.sendRedirect(request, response,
                         ReauthSession.safeReturnTo(returnTo instanceof String path ? path : "/oauth"));
@@ -84,7 +100,37 @@ public final class OidcReauthSupport {
         };
     }
 
-    private static OAuth2AuthorizationRequest applyStepUpParameters(HttpServletRequest request,
+    /**
+     * Enforces OIDC Core §3.1.2.1 for {@code max_age=0}: the ID token MUST include an {@code auth_time} claim showing
+     * an authentication performed at or after the step-up request started (within clock skew) and not older than
+     * {@link #MAX_STEP_UP_AUTH_AGE}.
+     */
+    static boolean hasFreshAuthTime(Authentication authentication, Instant startedAt, Instant now) {
+        if (authentication == null || !(authentication.getPrincipal() instanceof OidcUser oidcUser)) {
+            return false;
+        }
+        OidcIdToken idToken = oidcUser.getIdToken();
+        if (idToken == null) {
+            return false;
+        }
+        Instant authTime = idToken.getAuthenticatedAt();
+        if (authTime == null) {
+            return false;
+        }
+        if (authTime.isAfter(now.plus(AUTH_TIME_CLOCK_SKEW))) {
+            return false;
+        }
+        Instant oldestAllowed = now.minus(MAX_STEP_UP_AUTH_AGE);
+        if (startedAt != null) {
+            Instant startedFloor = startedAt.minus(AUTH_TIME_CLOCK_SKEW);
+            if (startedFloor.isAfter(oldestAllowed)) {
+                oldestAllowed = startedFloor;
+            }
+        }
+        return !authTime.isBefore(oldestAllowed);
+    }
+
+    private OAuth2AuthorizationRequest applyStepUpParameters(HttpServletRequest request,
             OAuth2AuthorizationRequest base) {
         if (base == null || request == null) {
             return base;
@@ -93,6 +139,7 @@ public final class OidcReauthSupport {
         if (session == null || !Boolean.TRUE.equals(session.getAttribute(ReauthSession.OIDC_PENDING_ATTR))) {
             return base;
         }
+        session.setAttribute(ReauthSession.OIDC_STARTED_AT_ATTR, clock.instant());
         Map<String, Object> extra = new LinkedHashMap<>(base.getAdditionalParameters());
         extra.put("max_age", "0");
         extra.put("prompt", "login");

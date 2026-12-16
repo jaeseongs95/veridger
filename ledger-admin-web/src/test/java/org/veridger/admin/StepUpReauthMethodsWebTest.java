@@ -143,9 +143,10 @@ class StepUpReauthMethodsWebTest {
                 .containsEntry("max_age", "0")
                 .containsEntry("prompt", "login");
 
-        // Callback with matching OIDC owner stamps verified step-up and sanitizes unsafe returnTo to /oauth
+        // Callback with matching OIDC owner and fresh auth_time stamps verified step-up and sanitizes unsafe returnTo to /oauth
         OidcIdToken idToken = new OidcIdToken("tok", fixedClock.instant(), fixedClock.instant().plusSeconds(300),
-                Map.of("iss", "https://idp.example.test", "sub", "sub-1", "email", "owner@example.test"));
+                Map.of("iss", "https://idp.example.test", "sub", "sub-1", "email", "owner@example.test",
+                        "auth_time", fixedClock.instant()));
         DefaultOidcUser oidcUser = new DefaultOidcUser(List.of(new SimpleGrantedAuthority("ROLE_OWNER")), idToken,
                 "email");
         OAuth2AuthenticationToken auth = new OAuth2AuthenticationToken(oidcUser, oidcUser.getAuthorities(), "corp-oidc");
