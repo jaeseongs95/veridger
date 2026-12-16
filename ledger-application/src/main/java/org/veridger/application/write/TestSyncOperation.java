@@ -619,8 +619,19 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                     .withIfChanged("milestones", null, msNames.isEmpty() ? null : String.join(", ", msNames))
                     .with("manifest_sha256", null, digest)
                     .withIfChanged("source_ref", null, sourceRef);
-            historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, project.value(),
-                    HistoryOp.EDIT, changes).withOwner(project.value()).withProject(project.value()));
+            if (targets.isEmpty()) {
+                historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, project.value(),
+                        HistoryOp.EDIT, changes).withOwner(project.value()).withProject(project.value()));
+            } else {
+                for (TestMilestones.Milestone target : targets) {
+                    long hid = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE,
+                            project.value(), HistoryOp.EDIT, changes).withOwner(target.id())
+                            .withProject(project.value()));
+                    if (historyId == null) {
+                        historyId = hid;
+                    }
+                }
+            }
         }
         return new TestSyncResult(WriteStatus.COMMITTED, project.value(), msIds, cases.size(), unseen.size(),
                 updatedCases, linkedCount, unlinkedCount, renamedCount, disabledCount, historyId,

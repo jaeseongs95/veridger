@@ -245,7 +245,7 @@ class TestScreensBoundaryTest {
                         "ACTIVE", 1L, List.of("M1"), 10L, "owner", "owner"));
         AtomicReference<Supplier<PageModel>> failureRef = new AtomicReference<>();
         NewCaseForm form = new NewCaseForm("P1", "MANUAL", "Title", "Purpose", null, null, null, "P2", null, null,
-                null, "smoke", List.of("M1"));
+                null, "smoke", List.of("M1"), "op-create-1");
         assertThat(h.screens.createCase(OWNER, form, failureRef::set)).isEqualTo("ACME-TC-MANUAL-0003");
         assertThat(failureRef.get().get().attributes().get("caseForm")).isEqualTo(form);
 

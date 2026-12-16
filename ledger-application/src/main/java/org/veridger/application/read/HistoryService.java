@@ -167,9 +167,19 @@ public class HistoryService {
         Map<Long, HistoryEntry> entries = rows.findByIdIn(ids).stream()
                 .collect(Collectors.toMap(HistoryEntry::id, Function.identity()));
         boolean withBefore = q.includeBefore() != null && q.includeBefore();
-        // the id of an entity is compared exactly: a DBMS that ignores case in = also returns the rows of the id in another case
+        // the id of an entity is compared exactly (preserving canonical id <-> prior_id equivalence for TEST_CASE)
+        Set<String> allowedEntityIds = null;
+        if (q.entityId() != null) {
+            if (filter.entity() == null || filter.entity() == HistoryEntity.TEST_CASE) {
+                Set<String> eq = queries.equivalentTestCaseIds(q.entityId());
+                allowedEntityIds = eq == null || eq.isEmpty() ? Set.of(q.entityId()) : eq;
+            } else {
+                allowedEntityIds = Set.of(q.entityId());
+            }
+        }
+        Set<String> exactIds = allowedEntityIds;
         List<HistoryView> views = ids.stream().map(entries::get).filter(Objects::nonNull)
-                .filter(row -> q.entityId() == null || Objects.equals(row.entityId(), q.entityId()))
+                .filter(row -> exactIds == null || exactIds.contains(row.entityId()))
                 .map(row -> view(row, withBefore)).toList();
         var last = positions.rows().getLast();
         String next = positions.truncated() ? cursors.encode(PageCursor.Kind.HISTORY, criteriaKey,

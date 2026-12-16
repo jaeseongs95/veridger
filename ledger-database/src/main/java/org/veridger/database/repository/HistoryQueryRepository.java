@@ -573,13 +573,17 @@ public class HistoryQueryRepository {
     private static final String IN_TEST_MILESTONE = "(h.project_id = :project AND ("
             + "(h.entity = 'TEST_RUN' AND h.entity_id IN (SELECT tu.id FROM test_run tu "
             + "WHERE tu.project_id = :project AND tu.milestone_id = :milestoneId)) "
-            + "OR (h.entity = 'TEST_CASE' AND (h.entity_id IN (SELECT tcm.case_id FROM test_case_milestone tcm "
+            + "OR (h.entity = 'TEST_CASE' AND ("
+            + "h.owner_key = :milestoneId "
+            + "OR h.owner_key IN (SELECT tw.id FROM test_case_waiver tw "
+            + "WHERE tw.project_id = :project AND tw.milestone_id = :milestoneId) "
+            + "OR (h.op NOT IN ('LINK', 'UNLINK') "
+            + "AND (h.owner_key IS NULL OR h.owner_key = h.entity_id) "
+            + "AND (h.entity_id IN (SELECT tcm.case_id FROM test_case_milestone tcm "
             + "WHERE tcm.project_id = :project AND tcm.milestone_id = :milestoneId) "
             + "OR h.entity_id IN (SELECT tc.prior_id FROM test_case tc JOIN test_case_milestone tcm "
             + "ON tcm.project_id = tc.project_id AND tcm.case_id = tc.id "
-            + "WHERE tc.project_id = :project AND tcm.milestone_id = :milestoneId AND tc.prior_id IS NOT NULL) "
-            + "OR h.owner_key IN (SELECT tw.id FROM test_case_waiver tw "
-            + "WHERE tw.project_id = :project AND tw.milestone_id = :milestoneId))) "
+            + "WHERE tc.project_id = :project AND tcm.milestone_id = :milestoneId AND tc.prior_id IS NOT NULL))))) "
             + "OR (h.entity = 'TEST_SCOPE' AND h.owner_key IN (SELECT ref.item_id FROM milestone_item ref "
             + "WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId AND ref.item_kind IN ('issue', 'task')))))";
 
@@ -1032,19 +1036,24 @@ public class HistoryQueryRepository {
                 .query(Long.class).list(), maxRows.value());
     }
 
-    /** History ids matching any of {@code entityIds} (e.g. a v17 test case id and its pre-v17 {@code prior_id}). */
-    public KeysetPage<Long> idsOfEntities(HistoryEntity entity, Collection<String> entityIds, long afterId,
-            MaxRows maxRows) {
-        if (entityIds == null || entityIds.isEmpty()) {
-            return new KeysetPage<>(List.of(), false);
-        }
-        return KeysetPage.of(jdbc.sql(sqlBuilder.applyLimit("SELECT id FROM history WHERE entity = :entity "
-                + "AND entity_id IN (:entityIds) AND id > :after ORDER BY id", ":row_count"))
-                .param("entity", entity.name())
-                .param("entityIds", List.copyOf(entityIds))
-                .param("after", afterId)
-                .param("row_count", maxRows.value() + 1)
-                .query(Long.class).list(), maxRows.value());
+    /** Exact case IDs equivalent to {@code entityId} across v17 canonical {@code id} and pre-v17 {@code prior_id}. */
+    public Set<String> equivalentTestCaseIds(String entityId) {
+        Set<String> out = new java.util.LinkedHashSet<>();
+        out.add(entityId);
+        jdbc.sql("SELECT id, prior_id FROM test_case WHERE id = :id OR prior_id = :id")
+                .param("id", entityId)
+                .query((rs, n) -> {
+                    String id = rs.getString(1);
+                    String prior = rs.getString(2);
+                    if (id != null && (entityId.equals(id) || entityId.equals(prior))) {
+                        out.add(id);
+                        if (prior != null) {
+                            out.add(prior);
+                        }
+                    }
+                    return null;
+                }).list();
+        return out;
     }
 
     /** The ids matching the filter in id order, after {@code afterId} (use 0 for the first page). */
@@ -1170,9 +1179,11 @@ public class HistoryQueryRepository {
             sql.append(" AND h.entity = :entity");
         }
         if (filter.entityId() != null) {
-            if (filter.entity() == HistoryEntity.TEST_CASE) {
-                sql.append(" AND (h.entity_id = :entityId OR h.entity_id IN "
-                        + "(SELECT tc.prior_id FROM test_case tc WHERE tc.id = :entityId AND tc.prior_id IS NOT NULL))");
+            if (filter.entity() == HistoryEntity.TEST_CASE || filter.entity() == null) {
+                sql.append(" AND (h.entity_id = :entityId OR (h.entity = 'TEST_CASE' AND ("
+                        + "h.entity_id IN (SELECT tc.prior_id FROM test_case tc "
+                        + "WHERE tc.id = :entityId AND tc.prior_id IS NOT NULL) "
+                        + "OR h.entity_id IN (SELECT tc.id FROM test_case tc WHERE tc.prior_id = :entityId))))");
             } else {
                 sql.append(" AND h.entity_id = :entityId");
             }

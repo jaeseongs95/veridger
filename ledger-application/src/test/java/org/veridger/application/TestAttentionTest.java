@@ -214,8 +214,86 @@ class TestAttentionTest {
         assertThat(other).filteredOn(r -> r.entity().startsWith("test_"))
                 .extracting(HistoryService.HistoryView::entity).containsOnly("test_case", "test_scope");
         assertThat(other).filteredOn(r -> "test_case".equals(r.entity()))
-                .extracting(HistoryService.HistoryView::entityId).containsOnly(otherManual);
+                .extracting(HistoryService.HistoryView::entityId).containsOnly(otherManual, s.projectId());
         assertThat(other).filteredOn(r -> "test_scope".equals(r.entity()))
                 .extracting(HistoryService.HistoryView::entityId).containsOnly(elsewhere);
+    }
+
+    @Test
+    @DisplayName("TCM-APP-16: milestone history isolates multi-milestone link/unlink/waiver/sync/bulk-link events and prior_id history lookup merges bidirectionally with exact count")
+    void milestoneHistoryIsolationAndBidirectionalPriorIdMerge(Scenario s) {
+        enable(s);
+        s.ensureMilestone(OTHER);
+        String ms1Id = s.bean(org.veridger.application.admin.MilestoneService.class).list(s.projectId(), true).stream()
+                .filter(m -> MILESTONE.equals(m.name())).findFirst().orElseThrow().id();
+        String ms2Id = s.bean(org.veridger.application.admin.MilestoneService.class).list(s.projectId(), true).stream()
+                .filter(m -> OTHER.equals(m.name())).findFirst().orElseThrow().id();
+        TestSyncService syncSvc = s.bean(TestSyncService.class);
+        org.veridger.application.write.ConsoleTestService console =
+                s.bean(org.veridger.application.write.ConsoleTestService.class);
+        HistoryService history = s.bean(HistoryService.class);
+
+        // Case A linked to both M1 and M2; Case B linked to M1 then unlinked
+        String caseA = syncSvc.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), null,
+                null, "UNIT", "Shared case A", "Linked to M1 and M2", null, null, null, null, "hist::a", "junit",
+                null, null, null, List.of(ms1Id), null, Scenario.REASON)).id();
+        String caseB = syncSvc.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), null,
+                null, "UNIT", "Unlinked case B", "Unlinked from M1", null, null, null, null, "hist::b", "junit",
+                null, null, null, List.of(ms1Id), null, Scenario.REASON)).id();
+        console.changeCaseMilestone(TestOwners.OWNER, caseA, ms2Id, false);
+        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.TestWaiver(
+                s.projectId(), "request", ms2Id, null, null, "hist::a", "NOT_RUN", null, null, "M2 only waiver")));
+        console.changeCaseMilestone(TestOwners.OWNER, caseB, ms1Id, true);
+        // Bulk link active cases to M2 writes per-case LINK history (entity_id = caseId, not projectId)
+        console.bulkLinkActiveCases(TestOwners.OWNER, s.projectId(), ms2Id);
+        // Sync into M1 writes M1-attributed sync history
+        sync(s, MILESTONE, "hist::synced");
+
+        List<HistoryService.HistoryView> m1Rows = history.history(new HistoryQuery(null, null, null, null, null,
+                s.projectId(), null, null, null, null, null, 200, null, MILESTONE)).items();
+        // M1 includes UNLINK of caseB and sync into M1, and excludes M2-only LINK and M2-only waiver of caseA
+        assertThat(m1Rows).anySatisfy(r -> {
+            assertThat(r.entity()).isEqualTo("test_case");
+            assertThat(r.entityId()).isEqualTo(caseB);
+            assertThat(r.op()).isEqualTo("UNLINK");
+        });
+        assertThat(m1Rows).anySatisfy(r -> {
+            assertThat(r.entity()).isEqualTo("test_case");
+            assertThat(r.entityId()).isEqualTo(s.projectId());
+            assertThat(r.op()).isEqualTo("EDIT");
+        });
+        assertThat(m1Rows).noneSatisfy(r -> {
+            assertThat(r.entity()).isEqualTo("test_case");
+            assertThat(r.entityId()).isEqualTo(caseA);
+            assertThat(r.op()).isEqualTo("LINK");
+        });
+        assertThat(m1Rows).noneSatisfy(r -> assertThat(r.reason()).contains("M2 only waiver"));
+
+        // Bulk-linked caseB appears in caseB's own entity history (entity_id = caseB)
+        List<HistoryService.HistoryView> caseBHistory = history.history(new HistoryQuery(null, null, null, "test_case",
+                caseB, s.projectId(), null, null, null, null, null, 200, null)).items();
+        assertThat(caseBHistory).extracting(HistoryService.HistoryView::op).contains("CREATE", "UNLINK", "LINK");
+
+        // Bidirectional prior_id history merge: query by new ID and by legacy prior_id return identical merged set & count
+        String legacyId = s.code() + "-TC-000777";
+        s.ctx().jdbc().sql("UPDATE test_case SET prior_id = ? WHERE project_id = ? AND id = ?")
+                .params(legacyId, s.projectId(), caseA).update();
+        long nextHistId = 900_000L;
+        s.ctx().jdbc().sql("""
+                INSERT INTO history (id, entity, entity_id, op, changes, reason, author_id, login, actor_assurance,
+                  operation_key, occurred_at, owner_key, project_id)
+                VALUES (?, 'TEST_CASE', ?, 'CREATE', '{}', 'Pre-v17 history row', ?, 'author', 'DECLARED',
+                  'pre-v17-op', CURRENT_TIMESTAMP, ?, ?)
+                """).params(nextHistId, legacyId, Scenario.AUTHOR, legacyId, s.projectId()).update();
+
+        var byNew = history.history(new HistoryQuery(null, null, null, "test_case", caseA, s.projectId(), null, null,
+                null, null, null, 200, null), org.veridger.application.read.DateRange.NONE, true, null, null);
+        var byOld = history.history(new HistoryQuery(null, null, null, "test_case", legacyId, s.projectId(), null, null,
+                null, null, null, 200, null), org.veridger.application.read.DateRange.NONE, true, null, null);
+        assertThat(byNew.items()).extracting(HistoryService.HistoryView::entityId).contains(caseA, legacyId);
+        assertThat(byNew.matchingCount()).isEqualTo(byNew.items().size());
+        assertThat(byOld.items()).extracting(HistoryService.HistoryView::id)
+                .containsExactlyElementsOf(byNew.items().stream().map(HistoryService.HistoryView::id).toList());
+        assertThat(byOld.matchingCount()).isEqualTo(byOld.items().size());
     }
 }

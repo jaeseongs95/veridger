@@ -89,7 +89,14 @@ public class TestScreens {
     /** Submitted form values for {@code POST /tests}. */
     public record NewCaseForm(String project, String kind, String title, String purpose, String preconditions,
             String steps, String expectedResult, String priority, String testRef, String framework, String sourcePath,
-            String tags, List<String> milestoneIds) {
+            String tags, List<String> milestoneIds, String operationKey) {
+
+        public NewCaseForm(String project, String kind, String title, String purpose, String preconditions,
+                String steps, String expectedResult, String priority, String testRef, String framework,
+                String sourcePath, String tags, List<String> milestoneIds) {
+            this(project, kind, title, purpose, preconditions, steps, expectedResult, priority, testRef, framework,
+                    sourcePath, tags, milestoneIds, null);
+        }
 
         public NewCaseForm {
             milestoneIds = milestoneIds == null ? List.of() : List.copyOf(milestoneIds);
@@ -402,10 +409,16 @@ public class TestScreens {
 
     /** Creates a test case ({@code POST /tests}); on error re-renders the form with submitted values. */
     public String createCase(OwnerIdentity owner, NewCaseForm form, FailurePage<PageModel> failure) {
-        failure.show(() -> newCaseFormModel(form.project(), form));
-        return consoleTests.createCase(owner, new CreateCaseCommand(form.project(), form.kind(), form.title(),
-                form.purpose(), form.preconditions(), form.steps(), form.expectedResult(), form.priority(),
-                form.testRef(), form.framework(), form.sourcePath(), form.tags(), form.milestoneIds())).id();
+        String opKey = form.operationKey() != null && !form.operationKey().isBlank()
+                ? form.operationKey().strip() : java.util.UUID.randomUUID().toString();
+        NewCaseForm keyed = new NewCaseForm(form.project(), form.kind(), form.title(), form.purpose(),
+                form.preconditions(), form.steps(), form.expectedResult(), form.priority(), form.testRef(),
+                form.framework(), form.sourcePath(), form.tags(), form.milestoneIds(), opKey);
+        failure.show(() -> newCaseFormModel(keyed.project(), keyed));
+        return consoleTests.createCase(owner, new CreateCaseCommand(keyed.project(), keyed.kind(), keyed.title(),
+                keyed.purpose(), keyed.preconditions(), keyed.steps(), keyed.expectedResult(), keyed.priority(),
+                keyed.testRef(), keyed.framework(), keyed.sourcePath(), keyed.tags(), keyed.milestoneIds(), opKey))
+                .id();
     }
 
     private PageModel newCaseFormModel(String requestedProject, NewCaseForm submitted) {
@@ -423,7 +436,8 @@ public class TestScreens {
         model.put("caseKinds", kinds);
         model.put("priorities", List.of(TestCasePriority.values()));
         model.put("caseForm", submitted != null ? submitted
-                : new NewCaseForm(choice.selected(), "MANUAL", "", "", "", "", "", "", "", "", "", "", List.of()));
+                : new NewCaseForm(choice.selected(), "MANUAL", "", "", "", "", "", "", "", "", "", "", List.of(),
+                        java.util.UUID.randomUUID().toString()));
         putNav(model, choice, enabled);
         return PageModel.of(model);
     }

@@ -55,7 +55,14 @@ public class ConsoleTestCaseOperation {
     /** Input for creating a test case from {@code /tests/new}. */
     public record CreateCaseCommand(String projectId, String kind, String title, String purpose, String preconditions,
             String steps, String expectedResult, String priority, String testRef, String framework, String sourcePath,
-            String tagsCsv, List<String> milestoneIds) {
+            String tagsCsv, List<String> milestoneIds, String operationKey) {
+
+        public CreateCaseCommand(String projectId, String kind, String title, String purpose, String preconditions,
+                String steps, String expectedResult, String priority, String testRef, String framework,
+                String sourcePath, String tagsCsv, List<String> milestoneIds) {
+            this(projectId, kind, title, purpose, preconditions, steps, expectedResult, priority, testRef, framework,
+                    sourcePath, tagsCsv, milestoneIds, null);
+        }
     }
 
     /** Input for editing a test case from {@code /tests/{id}}. */
@@ -107,7 +114,9 @@ public class ConsoleTestCaseOperation {
         List<String> msIds = cmd.milestoneIds() == null ? List.of()
                 : cmd.milestoneIds().stream().filter(s -> s != null && !s.isBlank()).map(String::strip).distinct()
                         .toList();
-        return saveOp.runAsConsole(new TestCaseSaveCommand(UUID.randomUUID().toString(), cmd.projectId(), null, null,
+        String opKey = cmd.operationKey() != null && !cmd.operationKey().isBlank()
+                ? cmd.operationKey().strip() : UUID.randomUUID().toString();
+        return saveOp.runAsConsole(new TestCaseSaveCommand(opKey, cmd.projectId(), null, null,
                 cmd.kind(), cmd.title(), cmd.purpose(), blankToNull(cmd.preconditions()), blankToNull(cmd.steps()),
                 blankToNull(cmd.expectedResult()), blankToNull(cmd.priority()), blankToNull(cmd.testRef()),
                 blankToNull(cmd.framework()), blankToNull(cmd.sourcePath()), tags.isEmpty() ? null : tags, null,
@@ -180,7 +189,7 @@ public class ConsoleTestCaseOperation {
         ChangeSet changes = ChangeSet.empty().with("milestone", remove ? ms.name() : null, remove ? null : ms.name());
         history.append(ctx, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, kase.id(),
                 remove ? HistoryOp.UNLINK : HistoryOp.LINK, changes)
-                .withEvidence(evidence).withOwner(kase.id()).withProject(project.value()));
+                .withEvidence(evidence).withOwner(ms.id()).withProject(project.value()));
     }
 
     /** Links every ACTIVE case of {@code projectId} not yet linked to {@code milestoneId}. */
@@ -238,10 +247,11 @@ public class ConsoleTestCaseOperation {
             Evidence evidence = Evidence.of(ConsoleTransitionService.EVIDENCE_PREFIX + owner.value(), null, null);
             ChangeSet changes = ChangeSet.empty()
                     .with("milestone", null, target.name())
-                    .with("linked", null, Integer.toString(toAdd.size()))
                     .withIfChanged("from_milestone", null, fromMilestoneName);
-            history.append(ctx, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, project.value(), HistoryOp.LINK, changes)
-                    .withEvidence(evidence).withOwner(project.value()).withProject(project.value()));
+            for (TestCaseRepository.MilestoneLink link : toAdd) {
+                history.append(ctx, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, link.caseId(), HistoryOp.LINK,
+                        changes).withEvidence(evidence).withOwner(target.id()).withProject(project.value()));
+            }
         }
         return new BulkLinkResult(project.value(), target.id(), toAdd.size(), skipped);
     }

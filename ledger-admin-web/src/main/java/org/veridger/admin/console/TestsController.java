@@ -73,10 +73,10 @@ public class TestsController {
     /** Form binding for {@code POST /tests}. */
     public record NewCaseInput(String project, String kind, String title, String purpose, String preconditions,
             String steps, String expectedResult, String priority, String testRef, String framework, String sourcePath,
-            String tags, List<String> milestoneIds) {
+            String tags, List<String> milestoneIds, String operationKey) {
         NewCaseForm toForm() {
             return new NewCaseForm(project, kind, title, purpose, preconditions, steps, expectedResult, priority,
-                    testRef, framework, sourcePath, tags, milestoneIds);
+                    testRef, framework, sourcePath, tags, milestoneIds, operationKey);
         }
     }
 

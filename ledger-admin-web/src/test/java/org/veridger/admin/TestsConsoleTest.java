@@ -195,15 +195,24 @@ class TestsConsoleTest {
                 .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
         assertThat(dupHtml).contains("Could not save the form", "kept title");
 
-        // Register a second manual catalog-only case (no testRef) and verify filtering & paging (limit=1)
-        var manualCreated = owner.perform(owner.form("/tests", Form.of(
+        // Register a second manual catalog-only case (no testRef) with form operationKey and verify idempotent resubmit
+        String manualOpKey = "manual-submit-" + java.util.UUID.randomUUID();
+        var manualForm = Form.of(
                 "project", project.project(),
                 "kind", "MANUAL",
                 "title", "Manual checkout flow",
                 "purpose", "Verify manual operator approval path",
-                "priority", "P2"), formCsrf))
+                "priority", "P2",
+                "operationKey", manualOpKey);
+        var manualCreated = owner.perform(owner.form("/tests", manualForm, formCsrf))
                 .andExpect(status().is3xxRedirection()).andReturn();
-        assertThat(manualCreated.getResponse().getRedirectedUrl()).startsWith("/tests/" + project.code() + "-TC-MANUAL-");
+        String manualUrl = manualCreated.getResponse().getRedirectedUrl();
+        assertThat(manualUrl).startsWith("/tests/" + project.code() + "-TC-MANUAL-");
+        var manualResubmitted = owner.perform(owner.form("/tests", manualForm, formCsrf))
+                .andExpect(status().is3xxRedirection()).andReturn();
+        assertThat(manualResubmitted.getResponse().getRedirectedUrl()).isEqualTo(manualUrl);
+        assertThat(cases.activeCasesOfProject(project.project()).stream()
+                .filter(c -> "Manual checkout flow".equals(c.title())).count()).isEqualTo(1L);
 
         // Case detail renders safe Markdown (<br />, <strong>) and escapes raw XSS payloads
         String detailHtml = owner.perform(owner.get(caseUrl)).andExpect(status().isOk())

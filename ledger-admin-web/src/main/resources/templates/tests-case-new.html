@@ -27,6 +27,7 @@
 
   <section th:if="${testsEnabled}" class="card">
     <form method="post" th:action="@{/tests}" class="form-wide">
+      <input type="hidden" name="operationKey" th:value="${caseForm.operationKey()}">
       <div class="form-grid">
         <div class="form-field">
           <label for="case-project" th:text="#{common.project}">Project</label>
