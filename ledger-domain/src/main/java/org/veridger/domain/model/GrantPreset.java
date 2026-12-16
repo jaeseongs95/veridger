@@ -10,9 +10,9 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.Set;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.veridger.domain.rule.Scope;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Reusable owner-defined session permission preset ({@code grant_preset} + {@code grant_preset_scope}).
@@ -44,9 +44,6 @@ public record GrantPreset(
     /** Maximum number of custom session permission presets per installation. */
     public static final int MAX_PRESETS = 50;
 
-    private static final Pattern WHITESPACE_RUN = Pattern.compile("[\\s\\p{Z}]+", Pattern.UNICODE_CHARACTER_CLASS);
-    private static final Pattern EDGE_WHITESPACE = Pattern.compile("(?:^[\\s\\p{Z}]+)|(?:[\\s\\p{Z}]+$)",
-            Pattern.UNICODE_CHARACTER_CLASS);
     private static final Set<Scope> SENSITIVE_SCOPES = EnumSet.of(
             Scope.VERIFY, Scope.TEST_REVIEW, Scope.RULE_PUBLISH, Scope.RULE_PROPOSE);
 
@@ -71,16 +68,20 @@ public record GrantPreset(
             return "";
         }
         String nfc = Normalizer.normalize(rawName, Normalizer.Form.NFC);
-        String collapsed = WHITESPACE_RUN.matcher(nfc).replaceAll(" ").strip();
+        String collapsed = VisibleText.collapseInvisibleRuns(nfc);
+        if (!VisibleText.hasVisibleGlyph(collapsed)) {
+            return "";
+        }
         return collapsed.toLowerCase(Locale.ROOT);
     }
 
-    /** Trims leading and trailing Unicode whitespace (including non-breaking and fullwidth spaces). */
+    /** Trims leading and trailing Unicode whitespace and blank fillers; returns empty if no visible glyph remains. */
     public static String stripUnicodeWhitespace(String text) {
         if (text == null || text.isEmpty()) {
             return "";
         }
-        return EDGE_WHITESPACE.matcher(text).replaceAll("");
+        String stripped = VisibleText.stripEdges(text);
+        return VisibleText.hasVisibleGlyph(stripped) ? stripped : "";
     }
 
     /**

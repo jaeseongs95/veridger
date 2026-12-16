@@ -383,7 +383,10 @@ CREATE TABLE test_case (
   CONSTRAINT fk_test_case_project FOREIGN KEY (project_id) REFERENCES project (id),
   CONSTRAINT ck_test_case_state CHECK (state IN ('ACTIVE', 'RETIRED')),
   CONSTRAINT ck_test_case_no CHECK (case_no > 0 AND kind_seq > 0 AND version >= 0),
-  CONSTRAINT ck_test_case_text CHECK (kind_code <> '' AND title <> '' AND purpose <> '' AND test_ref_key <> ''),
+  CONSTRAINT ck_test_case_text CHECK (NULLIF(TRIM(kind_code), '') IS NOT NULL
+    AND NULLIF(TRIM(title), '') IS NOT NULL
+    AND NULLIF(TRIM(purpose), '') IS NOT NULL
+    AND NULLIF(TRIM(test_ref_key), '') IS NOT NULL),
   CONSTRAINT ck_test_case_prio CHECK (priority IS NULL OR priority IN ('P1', 'P2', 'P3')),
   CONSTRAINT ck_test_case_ref CHECK ((test_ref IS NULL AND test_ref_hash IS NULL)
     OR (test_ref IS NOT NULL AND test_ref_hash IS NOT NULL))

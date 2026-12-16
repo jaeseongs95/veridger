@@ -143,6 +143,77 @@ class TestCaseDomainTest {
     }
 
     @Test
+    @DisplayName("TCM-DOM-09 TestCaseText enforces exact codepoint boundaries (including emoji), NFC normalization, and invisible/filler character rejection across text helpers")
+    void qaTextBoundariesNfcAndInvisibleGlyphGuards() {
+        // Exact code point boundaries for ASCII and supplementary-plane emoji (UTF-16 surrogate pairs)
+        String emoji = "\uD83D\uDE80"; // U+1F680 ROCKET (2 UTF-16 chars, 1 code point)
+        assertThat(TestCaseText.requiredTitle("a".repeat(TestCaseText.MAX_TITLE), "title")).hasSize(TestCaseText.MAX_TITLE);
+        assertThat(TestCaseText.requiredTitle(emoji.repeat(TestCaseText.MAX_TITLE), "title"))
+                .satisfies(s -> assertThat(s.codePointCount(0, s.length())).isEqualTo(TestCaseText.MAX_TITLE));
+        assertThat(reasonOf(() -> TestCaseText.requiredTitle(emoji.repeat(TestCaseText.MAX_TITLE + 1), "title")))
+                .isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
+
+        assertThat(TestCaseText.requiredPurpose("p".repeat(TestCaseText.MAX_PURPOSE), "purpose"))
+                .hasSize(TestCaseText.MAX_PURPOSE);
+        assertThat(TestCaseText.requiredPurpose(emoji.repeat(TestCaseText.MAX_PURPOSE), "purpose"))
+                .satisfies(s -> assertThat(s.codePointCount(0, s.length())).isEqualTo(TestCaseText.MAX_PURPOSE));
+        assertThat(reasonOf(() -> TestCaseText.requiredPurpose(emoji.repeat(TestCaseText.MAX_PURPOSE + 1), "purpose")))
+                .isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
+
+        assertThat(TestCaseText.optionalMultiLine("c".repeat(TestCaseText.MAX_PRECONDITIONS), "preconditions",
+                TestCaseText.MAX_PRECONDITIONS)).hasSize(TestCaseText.MAX_PRECONDITIONS);
+        assertThat(reasonOf(() -> TestCaseText.optionalMultiLine("c".repeat(TestCaseText.MAX_PRECONDITIONS + 1),
+                "preconditions", TestCaseText.MAX_PRECONDITIONS))).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
+
+        assertThat(TestCaseText.optionalMultiLine("s".repeat(TestCaseText.MAX_STEPS), "steps", TestCaseText.MAX_STEPS))
+                .hasSize(TestCaseText.MAX_STEPS);
+        assertThat(reasonOf(() -> TestCaseText.optionalMultiLine("s".repeat(TestCaseText.MAX_STEPS + 1), "steps",
+                TestCaseText.MAX_STEPS))).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
+
+        assertThat(TestCaseText.optionalMultiLine("e".repeat(TestCaseText.MAX_EXPECTED_RESULT), "expected_result",
+                TestCaseText.MAX_EXPECTED_RESULT)).hasSize(TestCaseText.MAX_EXPECTED_RESULT);
+        assertThat(reasonOf(() -> TestCaseText.optionalMultiLine("e".repeat(TestCaseText.MAX_EXPECTED_RESULT + 1),
+                "expected_result", TestCaseText.MAX_EXPECTED_RESULT)))
+                .isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
+
+        // NFD input is normalized to NFC
+        String nfd = "e\u0301";
+        String nfc = "\u00e9";
+        assertThat(TestCaseText.requiredTitle(nfd, "title")).isEqualTo(nfc);
+        assertThat(TestCaseText.requiredPurpose(nfd, "purpose")).isEqualTo(nfc);
+
+        // Emoji with variation selector (visible base glyph + VS16) stays accepted
+        assertThat(TestCaseText.requiredTitle("\u2764\uFE0F heart", "title")).isEqualTo("\u2764\uFE0F heart");
+
+        // All 11 invisible/filler/standalone-mark inputs + combined edge/mark inputs rejected with MUST_NOT_BE_BLANK
+        List<String> invisibleInputs = List.of(
+                "\u00A0", "\u202F", "\u2007", "\u3000",
+                "\u3164", "\u115F", "\u1160", "\uFFA0",
+                "\u2800", "\u034F", "\uFE0F",
+                " \u00A0\u3164\u2800\u034F\uFE0F ");
+        for (String inv : invisibleInputs) {
+            assertThat(reasonOf(() -> TestCaseText.requiredTitle(inv, "title")))
+                    .as("title rejects invisible input").isEqualTo(ValidationReason.MUST_NOT_BE_BLANK);
+            assertThat(reasonOf(() -> TestCaseText.requiredPurpose(inv, "purpose")))
+                    .as("purpose rejects invisible input").isEqualTo(ValidationReason.MUST_NOT_BE_BLANK);
+            assertThat(reasonOf(() -> TestCaseKey.of(inv, "test_ref")))
+                    .as("test_ref rejects invisible input").isEqualTo(ValidationReason.MUST_NOT_BE_BLANK);
+            assertThat(TestCaseText.optionalSingleLine(inv, "framework", TestCaseText.MAX_FRAMEWORK)).isNull();
+            assertThat(TestCaseText.optionalMultiLine(inv, "steps", TestCaseText.MAX_STEPS)).isNull();
+            assertThat(TestCaseText.optionalTestRef(inv, "test_ref")).isNull();
+            assertThat(TestCaseText.optionalPriority(inv, "priority")).isNull();
+            assertThat(TestCaseText.clipTitle(inv)).isEmpty();
+            assertThat(TestCaseText.clipPurpose(inv)).isEmpty();
+            assertThat(org.veridger.domain.model.GrantPreset.stripUnicodeWhitespace(inv)).isEmpty();
+            assertThat(org.veridger.domain.model.GrantPreset.normalizeNameKey(inv)).isEmpty();
+        }
+        // GrantPreset filler consistency with visible name
+        assertThat(org.veridger.domain.model.GrantPreset.normalizeNameKey("admin\u3164"))
+                .isEqualTo(org.veridger.domain.model.GrantPreset.normalizeNameKey("admin"));
+        assertThat(TestCaseText.requiredTitle("\u00A0hello\u3164", "title")).isEqualTo("hello");
+    }
+
+    @Test
     @DisplayName("TCM-DOM-04 selectors match by key, prefix, glob, tag and path, and a scope is its includes minus its excludes")
     void selectors() {
         Candidate a = new Candidate("com.acme.LoginTest#ok", "src/test/login/LoginTest.java", Set.of("smoke"));

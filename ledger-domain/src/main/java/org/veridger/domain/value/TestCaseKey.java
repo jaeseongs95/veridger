@@ -52,7 +52,7 @@ public record TestCaseKey(String value) {
             throw ValidationException.invalid(path, ValidationReason.REQUIRED);
         }
         String text = normalized(raw);
-        if (text.isEmpty()) {
+        if (text.isEmpty() || !VisibleText.hasVisibleGlyph(text)) {
             throw ValidationException.invalid(path, ValidationReason.MUST_NOT_BE_BLANK);
         }
         for (int i = 0; i < text.length(); ) {
@@ -83,14 +83,11 @@ public record TestCaseKey(String value) {
     }
 
     private static String normalized(String raw) {
-        return Normalizer.normalize(raw.strip(), Normalizer.Form.NFC);
+        return VisibleText.stripEdges(Normalizer.normalize(raw, Normalizer.Form.NFC));
     }
 
     private static boolean controlling(int cp) {
-        int type = Character.getType(cp);
-        return type == Character.CONTROL || type == Character.FORMAT || type == Character.SURROGATE
-                || type == Character.UNASSIGNED || type == Character.PRIVATE_USE
-                || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR;
+        return VisibleText.isDisallowedSingleLine(cp);
     }
 
     /** The SHA-256 of the key, in lower-case hex. */

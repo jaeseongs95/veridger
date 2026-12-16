@@ -83,15 +83,15 @@ public final class TestCaseText {
 
     /** Parses an optional test case priority ({@code P1}, {@code P2}, {@code P3}). */
     public static TestCasePriority optionalPriority(String raw, String field) {
-        if (raw == null || raw.isBlank()) {
+        if (raw == null || !VisibleText.hasVisibleGlyph(raw)) {
             return null;
         }
-        return Tokens.parse(field, raw.strip().toUpperCase(Locale.ROOT), TestCasePriority.values());
+        return Tokens.parse(field, VisibleText.stripEdges(raw).toUpperCase(Locale.ROOT), TestCasePriority.values());
     }
 
     /** Validates an optional automated runner reference ({@code test_ref}); blank returns {@code null}. */
     public static TestCaseKey optionalTestRef(String raw, String field) {
-        if (raw == null || raw.isBlank()) {
+        if (raw == null || !VisibleText.hasVisibleGlyph(raw)) {
             return null;
         }
         return TestCaseKey.of(raw, field);
@@ -127,7 +127,8 @@ public final class TestCaseText {
             }
             i += Character.charCount(cp);
         }
-        return out.toString().strip();
+        String clipped = VisibleText.stripEdges(out.toString());
+        return VisibleText.hasVisibleGlyph(clipped) ? clipped : "";
     }
 
     /**
@@ -149,7 +150,8 @@ public final class TestCaseText {
             }
             i += Character.charCount(cp);
         }
-        return out.toString().strip();
+        String clipped = VisibleText.stripEdges(out.toString());
+        return VisibleText.hasVisibleGlyph(clipped) ? clipped : "";
     }
 
     private static String checkSingleLine(String raw, String field, int max, boolean required) {
@@ -159,8 +161,8 @@ public final class TestCaseText {
             }
             return null;
         }
-        String trimmed = Normalizer.normalize(raw.strip(), Normalizer.Form.NFC);
-        if (trimmed.isEmpty()) {
+        String trimmed = VisibleText.stripEdges(Normalizer.normalize(raw, Normalizer.Form.NFC));
+        if (trimmed.isEmpty() || !VisibleText.hasVisibleGlyph(trimmed)) {
             if (required) {
                 throw ValidationException.invalid(field, ValidationReason.MUST_NOT_BE_BLANK);
             }
@@ -187,9 +189,9 @@ public final class TestCaseText {
             }
             return null;
         }
-        String normalized = Normalizer.normalize(raw.replace("\r\n", "\n").replace('\r', '\n'), Normalizer.Form.NFC)
-                .strip();
-        if (normalized.isEmpty()) {
+        String normalized = VisibleText.stripEdges(
+                Normalizer.normalize(raw.replace("\r\n", "\n").replace('\r', '\n'), Normalizer.Form.NFC));
+        if (normalized.isEmpty() || !VisibleText.hasVisibleGlyph(normalized)) {
             if (required) {
                 throw ValidationException.invalid(field, ValidationReason.MUST_NOT_BE_BLANK);
             }
@@ -210,16 +212,10 @@ public final class TestCaseText {
     }
 
     static boolean isDisallowedSingleLine(int cp) {
-        int type = Character.getType(cp);
-        return type == Character.CONTROL || type == Character.FORMAT || type == Character.SURROGATE
-                || type == Character.UNASSIGNED || type == Character.PRIVATE_USE
-                || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR;
+        return VisibleText.isDisallowedSingleLine(cp);
     }
 
     static boolean isDisallowedMultiLine(int cp) {
-        if (cp == '\n' || cp == '\t') {
-            return false;
-        }
-        return isDisallowedSingleLine(cp);
+        return VisibleText.isDisallowedMultiLine(cp);
     }
 }

@@ -194,9 +194,10 @@ public class TestCaseRepository {
 
     /** All active cases of a project in case-number order (used for bulk link to a milestone). */
     public List<Case> activeCasesOfProject(String project) {
-        return jdbc.sql("SELECT " + CASE_COLUMNS + " FROM test_case WHERE project_id = :project AND state = 'ACTIVE' "
+        return jdbc.sql("SELECT " + CASE_COLUMNS + " FROM test_case WHERE project_id = :project AND state = :activeState "
                 + "ORDER BY case_no")
-                .param("project", project).query(TestCaseRepository::caseRow).list();
+                .param("project", project).param("activeState", TestCaseState.ACTIVE.token())
+                .query(TestCaseRepository::caseRow).list();
     }
 
     /** Distinct non-null framework names present in a project's catalog, in alphabetical order. */
@@ -307,8 +308,9 @@ public class TestCaseRepository {
         return jdbc.sql("SELECT " + TC_CASE_COLUMNS + " FROM test_case_milestone tcm "
                 + "JOIN test_case tc ON tc.project_id = tcm.project_id AND tc.id = tcm.case_id "
                 + "WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone "
-                + "AND tcm.disabled_flag = 0 AND tc.state = 'ACTIVE' ORDER BY tc.id")
-                .param("project", project).param("milestone", milestoneId).query(TestCaseRepository::caseRow).list();
+                + "AND tcm.disabled_flag = 0 AND tc.state = :activeState ORDER BY tc.id")
+                .param("project", project).param("milestone", milestoneId)
+                .param("activeState", TestCaseState.ACTIVE.token()).query(TestCaseRepository::caseRow).list();
     }
 
     /** Milestones linked to one case, ordered by {@code milestone_id}. */
@@ -437,13 +439,16 @@ public class TestCaseRepository {
                 + "LEFT JOIN test_case_state s ON s.project_id = tcm.project_id AND s.milestone_id = tcm.milestone_id "
                 + "AND s.case_id = tcm.case_id AND s.publish_seq > tcm.linked_seq "
                 + "WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone AND tcm.disabled_flag = 0 "
-                + "AND c.state = 'ACTIVE' AND tcm.case_id > :after "
+                + "AND c.state = :activeState AND tcm.case_id > :after "
                 + "AND NOT EXISTS (SELECT 1 FROM test_case_waiver w WHERE w.project_id = tcm.project_id "
-                + "AND w.milestone_id = tcm.milestone_id AND w.case_id = tcm.case_id AND w.state = 'APPROVED') "
-                + "AND (s.case_id IS NULL OR s.outcome <> 'PASS' OR s.flaky_flag = 1) "
+                + "AND w.milestone_id = tcm.milestone_id AND w.case_id = tcm.case_id AND w.state = :approvedState) "
+                + "AND (s.case_id IS NULL OR s.outcome <> :passOutcome OR s.flaky_flag = 1) "
                 + "ORDER BY tcm.case_id";
         return jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"))
                 .param("project", project).param("milestone", milestone)
+                .param("activeState", TestCaseState.ACTIVE.token())
+                .param("approvedState", org.veridger.domain.rule.TestWaiverState.APPROVED.token())
+                .param("passOutcome", TestOutcome.PASS.name())
                 .param("after", afterCaseId).param("row_count", limit)
                 .query((rs, n) -> {
                     String rawOutcome = rs.getString(5);
