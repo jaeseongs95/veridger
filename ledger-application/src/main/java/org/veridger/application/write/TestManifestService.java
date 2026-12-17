@@ -4,6 +4,7 @@ package org.veridger.application.write;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.ci.CiCaller;
 import org.veridger.application.tests.ingest.IngestFormatException;
@@ -14,6 +15,8 @@ import org.veridger.application.tests.ingest.TestNdjsonReader;
 import org.veridger.application.tests.ingest.TestRecord;
 import org.veridger.application.write.TestIngestSteps.ManifestStart;
 import org.veridger.application.write.WriteResult.TestSyncResult;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.ProjectId;
@@ -57,7 +60,7 @@ public class TestManifestService {
             throw ValidationException.invalid("ingest_id", ValidationReason.TEST_FILE_INVALID, refused.problem().name(),
                     Long.toString(refused.line()));
         }
-        return publisher.sync(actor, command.withFileCases(cases));
+        return syncParsed(start, () -> publisher.sync(actor, command.withFileCases(cases)));
     }
 
     /** CI-authenticated variant of {@link #sync}: requires {@code test_sync} on a live OIDC exchange credential. */
@@ -76,7 +79,35 @@ public class TestManifestService {
             throw ValidationException.invalid("ingest_id", ValidationReason.TEST_FILE_INVALID, refused.problem().name(),
                     Long.toString(refused.line()));
         }
-        return publisher.syncAsCi(caller, command.withFileCases(cases));
+        return syncParsed(start, () -> publisher.syncAsCi(caller, command.withFileCases(cases)));
+    }
+
+    /**
+     * Runs the transactional sync against parsed file cases; when the immutable staged file is rejected for its own case
+     * content (for example an unknown or immutable {@code kind}, a duplicate key, or an anti-gaming refusal), marks the staged
+     * ingest {@code FAILED} in an independent transaction so the project staging slot is released immediately instead of
+     * staying blocked until {@code abandon-after}.
+     */
+    private TestSyncResult syncParsed(ManifestStart start, Supplier<TestSyncResult> action) {
+        try {
+            return action.get();
+        } catch (ValidationException refused) {
+            if (isManifestContentFailure(refused)) {
+                steps.failManifest(start, IngestProblem.BAD_FIELD, 0);
+            }
+            throw refused;
+        } catch (ConflictException refused) {
+            if (refused.code() == ConflictCode.DUPLICATE_KEY) {
+                steps.failManifest(start, IngestProblem.KEY_TWICE, 0);
+            }
+            throw refused;
+        }
+    }
+
+    private static boolean isManifestContentFailure(ValidationException refused) {
+        return refused.issues().stream().anyMatch(issue -> issue.path().startsWith("cases[")
+                || issue.reason() == ValidationReason.TEST_CASE_UNMET_PROTECTED
+                || issue.reason() == ValidationReason.TEST_SCOPE_REDUCED);
     }
 
     private List<TestSyncCommand.CaseInput> parse(ManifestStart start) {

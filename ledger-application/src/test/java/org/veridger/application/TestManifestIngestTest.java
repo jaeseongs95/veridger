@@ -344,4 +344,53 @@ class TestManifestIngestTest {
         assertThat(s.ctx().jdbc().sql("SELECT state FROM test_run WHERE id = ?")
                 .param(stagedRes.runId()).query(String.class).single()).isEqualTo("FAILED_IMPORT");
     }
+
+    @Test
+    @DisplayName("TCM-UPL-17: semantic manifest sync rejection (e.g. immutable kind mismatch) transitions test_ingest to FAILED and immediately frees the project staging slot; expired staged files do not block new uploads before reaping")
+    void semanticManifestRejectionMarksFailedAndFreesProjectStagingSlot(Scenario s) {
+        enable(s);
+        String author = s.actorWith("test_sync", "test_upload");
+        s.bean(TestSyncFlow.class).sync(author, new TestSyncCommand(UUID.randomUUID().toString(), s.projectId(), null,
+                MILESTONE, null, null, false,
+                List.of(new CaseInput("UNIT", "acme::immutable-kind", "Original unit case",
+                        "Verify immutable kind guard", null, null, null, null, "junit", null, null, false)),
+                List.of(), null, Scenario.REASON));
+
+        byte[] mismatchedKind = manifest(List.of(
+                "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"INT\",\"test_ref\":\"acme::immutable-kind\","
+                        + "\"title\":\"Original unit case\",\"purpose\":\"Verify immutable kind guard\",\"framework\":\"junit\"}"));
+        String failedIngest = staged(s, author, mismatchedKind);
+
+        var err = Expect.failure(() -> sync(s, author, failedIngest, null), ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(err).path()).isEqualTo("cases[0].kind");
+        assertThat(Expect.firstIssue(err).reason()).isEqualTo(ValidationReason.NOT_AN_EDITABLE_FIELD_OF);
+        assertThat(column(s, "state", failedIngest)).isEqualTo("FAILED");
+        assertThat(column(s, "error_text", failedIngest)).isEqualTo("BAD_FIELD");
+
+        // Project staging slot is immediately free for a corrected manifest and subsequent result upload.
+        byte[] corrected = manifest(List.of(testCase("acme::immutable-kind"), testCase("acme::added-after-fix")));
+        String nextIngest = staged(s, author, corrected);
+        TestSyncResult synced = sync(s, author, nextIngest, null);
+        assertThat(synced.totalCases()).isEqualTo(2);
+        assertThat(synced.newCases()).isEqualTo(1);
+        assertThat(column(s, "state", nextIngest)).isEqualTo("PARSED");
+
+        byte[] results = manifest(List.of(
+                "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"acme::immutable-kind\",\"outcome\":\"PASS\"}"));
+        var stagedRes = s.bean(TestResultsFlow.class).record(author, new TestResultsCommand(
+                UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, "post-fix-run", "linux", null,
+                new UploadInput((long) results.length, Sha256.ofBytes(results).hex(), "TEST_NDJSON"), null,
+                Scenario.REASON));
+        assertThat(stagedRes.upload().state()).isEqualTo("STAGED");
+
+        // Expired STAGED upload must not block a new upload even before TestIngestReaper runs.
+        try {
+            s.ctx().clock().set(stagedRes.upload().stagedUntil().plusSeconds(1));
+            byte[] afterExpiry = manifest(1, "acme::after-expiry-");
+            TestSyncResult fresh = stage(s, author, afterExpiry);
+            assertThat(fresh.upload().state()).isEqualTo("STAGED");
+        } finally {
+            s.ctx().clock().set(TestClock.START);
+        }
+    }
 }

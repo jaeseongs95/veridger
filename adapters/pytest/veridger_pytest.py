@@ -22,7 +22,7 @@ from typing import Any, Iterable, Sequence
 
 FORMAT_VERSION = 2
 DEFAULT_TOOL_NAME = "veridger-pytest-plugin"
-DEFAULT_TOOL_VERSION = "17.0.0"
+DEFAULT_TOOL_VERSION = "17.0.1"
 DEFAULT_FRAMEWORK = "pytest"
 DEFAULT_CASE_KIND = "UNIT"
 
