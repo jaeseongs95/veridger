@@ -9,6 +9,7 @@ import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.VersionCatalog;
 import org.gradle.api.artifacts.VersionCatalogsExtension;
+import org.gradle.api.tasks.testing.Test;
 
 /**
  * PIT (Pitest) mutation testing of a core pure-Java module, in addition to JaCoCo line and branch coverage. The PIT plugin is applied
@@ -35,7 +36,14 @@ public class MutationTestsPlugin implements Plugin<Project> {
             pitest.getThreads().set(2);
             pitest.getOutputFormats().set(Set.of("XML", "HTML"));
             pitest.getTimestampedReports().set(false);
-            pitest.getJvmArgs().set(List.of("-Duser.timezone=UTC", "-Dfile.encoding=UTF-8"));
+            // The mutants are run by the tests of the built-in suite, so their JVM gets the system properties that the module gives
+            // that suite (such as the version a test compares a generated resource with), read when PIT starts.
+            pitest.getJvmArgs().set(project.provider(() -> {
+                List<String> arguments = new java.util.ArrayList<>(List.of("-Duser.timezone=UTC", "-Dfile.encoding=UTF-8"));
+                project.getTasks().named("test", Test.class).get().getSystemProperties()
+                        .forEach((name, value) -> arguments.add("-D" + name + "=" + value));
+                return arguments;
+            }));
             pitest.getFailWhenNoMutations().set(false);
         });
         project.getTasks().matching(task -> task.getName().equals("pitest"))
