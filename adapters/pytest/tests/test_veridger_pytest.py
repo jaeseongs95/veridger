@@ -28,7 +28,7 @@ def _read_ndjson(path: Path) -> list[dict]:
 
 def test_key_normalization_ledger_id_hygiene_and_sanitization() -> None:
     assert vp.FORMAT_VERSION == 2
-    assert vp.DEFAULT_TOOL_VERSION == "17.0.0"
+    assert vp.DEFAULT_TOOL_VERSION == "17.0.1"
     assert vp.normalize_test_ref("  cafe\u0301.test  ") == "caf\u00e9.test"
     assert vp.nodeid_to_key("pkg/test_cart.py::TestCart::test_add[1-2]") == "pkg.test_cart.TestCart.test_add[1-2]"
     assert vp.nodeid_to_key("pkg/test_cart.py::test_simple") == "pkg.test_cart.test_simple"
@@ -368,7 +368,7 @@ def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_e
 def test_veridger_sdk_decorator_integrates_with_pytest_and_rejects_ledger_ids(tmp_path: Path) -> None:
     import veridger_sdk
 
-    assert veridger_sdk.SDK_VERSION == "17.0.0"
+    assert veridger_sdk.SDK_VERSION == "17.0.1"
     with pytest.raises(ValueError, match="ledger ID"):
         veridger_sdk.veridger_case(test_ref="PRJ-I-0001")
     with pytest.raises(ValueError, match="ledger ID"):
