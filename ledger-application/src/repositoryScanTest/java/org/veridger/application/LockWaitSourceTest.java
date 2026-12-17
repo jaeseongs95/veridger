@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
  */
 class LockWaitSourceTest {
 
-    private static final Path RACE_TEST = Path.of("src", "test", "java", "org", "veridger", "application",
+    private static final Path RACE_TEST = Path.of("src", "integrationTest", "java", "org", "veridger", "application",
             "RaceTest.java");
     private static final Pattern FIXED_WAIT = Pattern.compile(
             "Thread\\s*\\.\\s*sleep|\\.sleep\\(|TimeoutException|\\.get\\(\\s*\\d+\\s*,\\s*TimeUnit\\.(MILLI|MICRO|NANO)SECONDS");

@@ -4,15 +4,16 @@ package org.veridger.database.support;
 
 import java.time.Clock;
 import javax.sql.DataSource;
-import org.veridger.database.jdbc.LedgerJdbcConfiguration;
-import org.veridger.database.schema.LedgerSchemaConfiguration;
-import org.veridger.database.schema.SchemaMigrator;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.database.jdbc.LedgerJdbcConfiguration;
+import org.veridger.database.schema.LedgerSchemaConfiguration;
+import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.testplatform.database.ClonedDatabase;
+import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import org.veridger.testplatform.database.SchemaDataSource;
 
 /**

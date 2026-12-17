@@ -97,6 +97,9 @@ class OAuthStoredConnectionEndTest {
                 .isEqualTo(tokens.findFamily(stored.refreshable()).orElseThrow().createdAt().plus(REFRESH));
         assertThat(admin.listLiveFamilies()).extracting(OAuthTokenFamily::familyId)
                 .contains(stored.withoutRefresh(), stored.rotatedOnly(), stored.refreshable());
+        assertThat(pruner.endConnectionsWithoutRefreshToken(ACCESS)).as("a second run while they are live ends none again")
+                .isZero();
+        assertThat(tokens.findFamily(stored.withoutRefresh()).orElseThrow().expiresAt()).isEqualTo(end);
 
         clock.set(end);
         assertThat(admin.listLiveFamilies()).extracting(OAuthTokenFamily::familyId)

@@ -9,8 +9,8 @@ import java.util.function.Consumer;
 import javax.sql.DataSource;
 import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.TestApplication;
-import org.veridger.testing.database.TestDataSourceConfiguration;
-import org.veridger.testing.database.TestSchemaInitializer;
+import org.veridger.testplatform.database.ClonedDataSourceConfiguration;
+import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.env.Environment;
@@ -19,8 +19,8 @@ import org.springframework.core.env.Environment;
  * The application contexts that differ from the shared context of {@code @LedgerServiceTest}: another time zone of
  * the database session, a fresh installation without categories, and a restart of the application on the schema of
  * a running one. Each is a combination of configurations and properties of Spring Boot's
- * {@link ApplicationContextRunner}; the context is closed when the test body returns, and a context that got a schema
- * of its own ({@link TestSchemaInitializer}) drops it then.
+ * {@link ApplicationContextRunner}; the context is closed when the test body returns, and a context that got a database
+ * of its own ({@link ClonedDatabaseInitializer}, a copy of the migrated template) drops it then.
  */
 public final class LedgerTestRunners {
 
@@ -34,9 +34,9 @@ public final class LedgerTestRunners {
                 .withPropertyValues(properties);
     }
 
-    /** A context on a schema of its own: the runner of a fresh installation. */
-    private static ApplicationContextRunner freshSchema(String... properties) {
-        return application(properties).withInitializer(new TestSchemaInitializer());
+    /** A context on a database of its own: the runner of a fresh installation. */
+    private static ApplicationContextRunner freshDatabase(String... properties) {
+        return application(properties).withInitializer(new ClonedDatabaseInitializer());
     }
 
     private static void run(ApplicationContextRunner runner, Consumer<LedgerAppContext> test) {
@@ -46,15 +46,15 @@ public final class LedgerTestRunners {
         });
     }
 
-    /** A new schema, migrated, with the categories, whose database sessions run in {@code zone}. */
+    /** A new migrated database with the categories, whose sessions run in {@code zone}. */
     public static void inZone(String zone, Consumer<LedgerAppContext> test) {
-        run(freshSchema(TestDataSourceConfiguration.ZONE_PROPERTY + "=" + zone)
-                .withUserConfiguration(LedgerTestInfrastructure.class, LedgerTestCategories.class), test);
+        run(freshDatabase(ClonedDataSourceConfiguration.ZONE_PROPERTY + "=" + zone)
+                .withUserConfiguration(ClonedLedgerInfrastructure.class, LedgerTestCategories.class), test);
     }
 
-    /** A fresh installation: a new, migrated schema whose category list is still empty. */
+    /** A fresh installation: a new migrated database whose category list is still empty. */
     public static void withoutCategories(Consumer<LedgerAppContext> test) {
-        run(freshSchema().withUserConfiguration(LedgerTestInfrastructure.class), test);
+        run(freshDatabase().withUserConfiguration(ClonedLedgerInfrastructure.class), test);
     }
 
     /**
@@ -64,8 +64,8 @@ public final class LedgerTestRunners {
      */
     public static void restartOf(LedgerAppContext running, Consumer<ApplicationContext> test) {
         String schema = running.bean(Environment.class)
-                .getRequiredProperty(TestSchemaInitializer.SCHEMA_PROPERTY);
-        application(TestSchemaInitializer.SCHEMA_PROPERTY + "=" + schema)
+                .getRequiredProperty(ClonedDatabaseInitializer.SCHEMA_PROPERTY);
+        application(ClonedDatabaseInitializer.SCHEMA_PROPERTY + "=" + schema)
                 // the data source belongs to the running context: the restart must not close it with itself
                 .withBean("dataSource", DataSource.class, () -> running.bean(DataSource.class),
                         definition -> definition.setDestroyMethodName(""))

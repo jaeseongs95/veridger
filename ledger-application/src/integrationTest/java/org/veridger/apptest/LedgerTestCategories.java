@@ -5,6 +5,7 @@ package org.veridger.apptest;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.testing.TestOwners;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 
@@ -18,7 +19,9 @@ public class LedgerTestCategories {
     }
 
     @Bean
-    CategoriesSeeded categoriesSeeded(CommonCodeService codes, LedgerTestInfrastructure.SchemaMigrated schema) {
+    CategoriesSeeded categoriesSeeded(CommonCodeService codes, ObjectProvider<LedgerTestInfrastructure.SchemaMigrated> schema) {
+        // a context that migrates its schema when it starts has the tables only once the migration ran; a copied one has them
+        schema.getIfAvailable();
         codes.set(new CodeCommand("ISSUE_CATEGORY", "ARC", "구조", "Architecture", null, null, 1, "ACTIVE"),
                 TestOwners.OWNER);
         codes.set(new CodeCommand("ISSUE_CATEGORY", "RETIRED", "폐기", "Retired", null, null, 9, "INACTIVE"),

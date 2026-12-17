@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test;
  */
 class RawSqlStateTest {
 
-    private static final Path TESTS = Path.of("src", "test", "java", "org", "veridger", "application");
+    private static final Path TESTS = Path.of("src", "integrationTest", "java", "org", "veridger", "application");
     private static final Pattern RAW_WRITE = Pattern.compile("\\.jdbc\\(\\)\\.sql\\(\"\\s*(UPDATE|INSERT|DELETE)\\b");
     private static final String WHY = "// SQL, not a service: ";
 

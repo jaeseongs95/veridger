@@ -23,6 +23,8 @@ import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentStore;
@@ -161,6 +163,7 @@ class GatesAndStoreBoundaryTest {
     }
 
     @Test
+    @ResourceLock(value = SignedAttestationVerifierDummyKeyTest.VERIFIER_LOG, mode = ResourceAccessMode.READ)
     @DisplayName("SignedAttestationVerifier treats host-attested tokens claiming ci/ci-oidc namespaces as malformed authors")
     void signedAttestationVerifierRejectsCiNamespaceInHostAttestation() throws Exception {
         KeyPair kp = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();

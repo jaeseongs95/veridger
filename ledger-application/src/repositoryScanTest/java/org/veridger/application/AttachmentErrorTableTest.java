@@ -5,6 +5,7 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -20,6 +21,7 @@ import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.ValidationCode;
+import org.veridger.testing.TestSources;
 
 /**
  * ATA-034: the common error table of the attachment design (section 3.2): the fifteen names, the category of each, an English
@@ -52,7 +54,6 @@ class AttachmentErrorTableTest {
 
     private static final Pattern HANGUL = Pattern.compile("\\p{IsHangul}");
 
-    private static final Path TESTS = Path.of("src", "test", "java");
 
     @Test
     @DisplayName("ATA-034: the table has fifteen names with the categories of the design (nine conflicts, one validation, one lookup, four infrastructure codes), and the names are the tokens the tools answer")
@@ -108,7 +109,7 @@ class AttachmentErrorTableTest {
     @DisplayName("ATA-034: each failure of the table is made to happen by a test of the attachment services (the code is named in the tests of the module with its type)")
     void ata034_eachCodeIsExercised() throws IOException {
         List<String> notExercised = new ArrayList<>();
-        try (Stream<Path> files = Files.walk(TESTS)) {
+        try (Stream<Path> files = Stream.of(TestSources.javaRoots()).flatMap(AttachmentErrorTableTest::walk)) {
             List<String> sources = new ArrayList<>();
             for (Path file : files.filter(Files::isRegularFile).filter(path -> {
                 String name = path.getFileName().toString();
@@ -124,5 +125,13 @@ class AttachmentErrorTableTest {
             }
         }
         assertThat(notExercised).isEmpty();
+    }
+
+    private static Stream<Path> walk(Path root) {
+        try {
+            return Files.walk(root);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 }

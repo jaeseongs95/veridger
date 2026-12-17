@@ -9,9 +9,9 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.veridger.apptest.LedgerTestCategories;
-import org.veridger.apptest.LedgerTestInfrastructure;
+import org.veridger.apptest.ClonedLedgerInfrastructure;
 import org.veridger.apptest.LedgerTestSettings;
-import org.veridger.testing.database.TestSchemaInitializer;
+import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ContextConfiguration;
@@ -28,8 +28,8 @@ import org.springframework.test.context.ContextConfiguration;
 @Documented
 @SpringBootTest(classes = TestApplication.class, webEnvironment = SpringBootTest.WebEnvironment.NONE,
         properties = {LedgerTestSettings.QUIET_BANNER, LedgerTestSettings.QUIET_LOG, LedgerTestSettings.NO_JMX})
-@ContextConfiguration(initializers = {TestSchemaInitializer.class, AttachmentDirectories.class})
-@Import({LedgerTestInfrastructure.class, LedgerTestCategories.class})
+@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, AttachmentDirectories.class})
+@Import({ClonedLedgerInfrastructure.class, LedgerTestCategories.class})
 @ExtendWith(ScenarioExtension.class)
 public @interface AttachmentContext {
 }

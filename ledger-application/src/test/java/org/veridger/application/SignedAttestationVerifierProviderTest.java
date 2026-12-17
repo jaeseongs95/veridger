@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.veridger.application.gate.AttestationProperties;
 import org.veridger.application.gate.SignedAttestationVerifier;
 import org.veridger.database.repository.HostKeyStateRepository;
@@ -20,8 +21,9 @@ import org.veridger.database.repository.HostKeyStateRepository;
  * OCV-22: the host attestation check cannot be made on a Java runtime without Ed25519: it refuses to start
  * ({@code IllegalStateException} naming the missing generator) instead of starting without the key that keeps the time of
  * an answer for an unknown host key equal to that for a known one. The provider is out of the provider list of this test
- * JVM for the construction only and is put back in its place in {@code finally}.
+ * JVM for the construction only and is put back in its place in {@code finally}; no other test of the JVM runs meanwhile.
  */
+@Isolated("takes the Ed25519 providers out of the security provider list of the JVM")
 class SignedAttestationVerifierProviderTest {
 
     @Test

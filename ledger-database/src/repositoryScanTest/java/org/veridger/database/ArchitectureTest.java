@@ -30,6 +30,7 @@ import org.veridger.testing.CodingScan;
 import org.veridger.testing.NoOneXRules;
 import org.veridger.testing.PrincipleRules;
 import org.veridger.testing.SourceRules;
+import org.veridger.testing.TestSources;
 import java.util.Map;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,7 +40,6 @@ class ArchitectureTest {
 
     private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger.database");
     private static final Path MAIN_JAVA = Path.of("src", "main", "java");
-    private static final Path TEST_JAVA = Path.of("src", "test", "java");
 
     /** Principle rule allow list for this module (key to reason). */
     private static final Map<String, Map<String, String>> PRINCIPLE_ALLOWED = Map.of(
@@ -221,7 +221,7 @@ class ArchitectureTest {
     void arc036_catchRules() {
         classes().that().resideOutsideOfPackage("org.veridger.database.driver..")
                 .should(notCatch("java.sql.SQLException")).check(MAIN);
-        assertThat(CodingScan.catchProblems(Set.of(), "driver", MAIN_JAVA, TEST_JAVA)).isEmpty();
+        assertThat(CodingScan.catchProblems(Set.of(), "driver", TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
     @Test
@@ -232,7 +232,7 @@ class ArchitectureTest {
                 .orShould().callConstructor(String.class, byte[].class)
                 .orShould().callConstructor(String.class, byte[].class, java.nio.charset.Charset.class)
                 .check(MAIN);
-        assertThat(CodingScan.stringProblems(Set.of(), MAIN_JAVA, TEST_JAVA)).isEmpty();
+        assertThat(CodingScan.stringProblems(Set.of(), TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
     @Test
@@ -241,7 +241,7 @@ class ArchitectureTest {
         assertThat(SourceRules.swallowedOrBroadCatches(MAIN_JAVA, Set.of())).isEmpty();
         assertThat(SourceRules.utilityNames(MAIN_JAVA)).isEmpty();
         assertThat(SourceRules.vendorNames(MAIN_JAVA)).isEmpty();
-        assertThat(SourceRules.operatingSystemDetection(MAIN_JAVA, Path.of("src", "test", "java"))).isEmpty();
+        assertThat(SourceRules.operatingSystemDetection(TestSources.mainAndTestJavaRoots())).isEmpty();
         ArchitectureRules.noOperatingSystemDetection().check(MAIN);
         ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly().check(MAIN);
         assertThat(SourceRules.forbiddenBuildSwitches(List.of(Path.of("build.gradle.kts")))).isEmpty();

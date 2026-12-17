@@ -4,9 +4,8 @@ package org.veridger.apptest;
 
 /**
  * The configuration properties of the test contexts that are not about the database: the quiet start of Spring Boot.
- * The database is the PostgreSQL of the test PC (see {@code TestDataSourceConfiguration}); its schema comes from
- * {@code TestSchemaInitializer} and the time zone of its sessions from the property
- * {@code TestDataSourceConfiguration.ZONE_PROPERTY}.
+ * The database is the PostgreSQL of the test PC: a copy of the migrated template ({@code ClonedDatabaseInitializer}), the time
+ * zone of its sessions from the property {@code ClonedDataSourceConfiguration.ZONE_PROPERTY}.
  */
 public final class LedgerTestSettings {
 

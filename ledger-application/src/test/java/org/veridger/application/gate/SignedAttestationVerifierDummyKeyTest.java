@@ -19,6 +19,8 @@ import java.util.Objects;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.slf4j.LoggerFactory;
 import org.veridger.apptest.TestKeyRing;
 import org.veridger.attestation.PublicKeys;
@@ -33,7 +35,14 @@ import org.veridger.domain.model.HostKey;
  * The test gives the verifier a dummy key whose private half it holds, so which check ran is a fact the test can see (a token
  * signed with that private half passes the check and is still refused) instead of a measurement of time.
  */
+@ResourceLock(value = SignedAttestationVerifierDummyKeyTest.VERIFIER_LOG, mode = ResourceAccessMode.READ_WRITE)
 class SignedAttestationVerifierDummyKeyTest {
+
+    /**
+     * The log of {@link SignedAttestationVerifier}, which this class reads: a test that makes the verifier log while this class runs
+     * takes it for reading, so that its lines never mix with the lines this class reads.
+     */
+    static final String VERIFIER_LOG = "the log of org.veridger.application.gate.SignedAttestationVerifier";
 
     private static final Instant NOW = Instant.parse("2026-11-05T10:00:00Z");
     private static final String TOOL = "ledger_issue_save";

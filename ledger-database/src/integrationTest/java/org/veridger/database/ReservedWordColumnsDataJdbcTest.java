@@ -35,8 +35,8 @@ import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabas
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
-import org.veridger.database.support.ClonedDataSourceConfiguration;
-import org.veridger.database.support.ClonedDatabaseInitializer;
+import org.veridger.testplatform.database.ClonedDataSourceConfiguration;
+import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ContextConfiguration;
 

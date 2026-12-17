@@ -10,6 +10,7 @@ import java.lang.annotation.Target;
 import org.springframework.boot.data.jdbc.test.autoconfigure.DataJdbcTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.test.context.ContextConfiguration;
+import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 
 /**
  * A repository test of the database module as a {@code @DataJdbcTest} slice (principle 7.2) on the PostgreSQL of the test PC: the

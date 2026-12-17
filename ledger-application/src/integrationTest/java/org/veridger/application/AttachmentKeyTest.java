@@ -193,6 +193,23 @@ class AttachmentKeyTest {
         assertThat(Uploads.readAll(flow, actor, id[0], 100)).isEqualTo(body);
     }
 
+    @Test
+    @DisplayName("ATA-031: the file of a finished attachment and the file of an upload in progress are held by a row (the storage row and the upload row), so the check does not count them as files without a row; a key no row names is not held")
+    void ata031_theRowsThatHoldAFile(Scenario s) {
+        LedgerAppContext ctx = s.ctx();
+        String actor = s.actorWith("issue");
+        AttachmentFlow flow = s.bean(AttachmentFlow.class);
+        AttachmentMaintenanceService maintenance = s.bean(AttachmentMaintenanceService.class);
+        Finished stored = Uploads.upload(flow, actor, Uploads.body(300, 31), 200);
+        Begun inProgress = Uploads.sendAll(flow, actor, Uploads.body(300, 32), 200);
+
+        assertThat(maintenance.holdsStorageKey(Uploads.currentStorage(ctx, stored.attachmentId()).storageKey()))
+                .as("the storage row").isTrue();
+        assertThat(maintenance.holdsStorageKey(Uploads.row(ctx, inProgress.files().getFirst().uploadId()).storageKey()))
+                .as("the upload row only").isTrue();
+        assertThat(maintenance.holdsStorageKey(StorageKey.of("ab".repeat(16)))).as("no row").isFalse();
+    }
+
     private static Set<StorageKey> withoutRow(AttachmentStore store, AttachmentMaintenanceService maintenance) {
         return store.list().stream().map(AttachmentStore.StoredFile::key).filter(key -> !maintenance.holdsStorageKey(key))
                 .collect(Collectors.toSet());

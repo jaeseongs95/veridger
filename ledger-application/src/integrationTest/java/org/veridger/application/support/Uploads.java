@@ -36,20 +36,14 @@ import org.veridger.domain.value.StorageKey;
 /** Helpers for building bodies, splitting chunks, and driving {@link AttachmentFlow} in tests. */
 public final class Uploads {
 
-    public static final String NAME = "report.md";
-    public static final String MEDIA_TYPE = "text/markdown";
+    public static final String NAME = UploadBodies.NAME;
+    public static final String MEDIA_TYPE = UploadBodies.MEDIA_TYPE;
 
     private Uploads() {
     }
 
     public static byte[] body(int size, long seed) {
-        byte[] bytes = new byte[size];
-        long state = seed * 6364136223846793005L + 1442695040888963407L;
-        for (int i = 0; i < size; i++) {
-            state = state * 6364136223846793005L + 1L;
-            bytes[i] = (byte) (state >>> 56);
-        }
-        return bytes;
+        return UploadBodies.body(size, seed);
     }
 
     public static String sha(byte[] body) {

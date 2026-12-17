@@ -1,25 +1,32 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.database.support;
+package org.veridger.testplatform.database;
 
 import javax.sql.DataSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
-import org.veridger.testplatform.database.ClonedDatabase;
-import org.veridger.testplatform.database.SchemaDataSource;
+import org.springframework.core.env.Environment;
 
 /**
  * The data source of a Spring test context on its copied database ({@link ClonedDatabaseInitializer}): the owner account's
- * connections in the schema of the tables, sessions in UTC.
+ * connections in the schema of the tables, sessions in UTC. A context whose sessions must run in another time zone
+ * ({@value #ZONE_PROPERTY}) gets a pool of its own in that zone, closed with the copy when the context closes.
  */
 @Configuration(proxyBeanMethods = false)
 public class ClonedDataSourceConfiguration {
 
+    /** The time zone of the database sessions of a context; UTC when absent. */
+    public static final String ZONE_PROPERTY = "ledger.test.session-zone";
+
     /** {@code @Primary}, as the ledger data source of the product is: a test that adds a second data source keeps this one the default. */
     @Bean
     @Primary
-    DataSource dataSource(ClonedDatabase ledgerTestDatabase) {
-        return new SchemaDataSource(ledgerTestDatabase.owner(), ledgerTestDatabase.schema());
+    DataSource dataSource(ClonedDatabase ledgerTestDatabase, Environment environment) {
+        String zone = environment.getProperty(ZONE_PROPERTY, "UTC");
+        if ("UTC".equals(zone)) {
+            return new SchemaDataSource(ledgerTestDatabase.owner(), ledgerTestDatabase.schema());
+        }
+        return new SchemaDataSource(ledgerTestDatabase.newOwnerPool(zone), ledgerTestDatabase.schema());
     }
 }

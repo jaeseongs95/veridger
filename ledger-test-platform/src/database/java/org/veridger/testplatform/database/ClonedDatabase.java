@@ -3,6 +3,8 @@
 package org.veridger.testplatform.database;
 
 import com.zaxxer.hikari.HikariDataSource;
+import java.util.ArrayList;
+import java.util.List;
 import javax.sql.DataSource;
 
 /**
@@ -25,6 +27,7 @@ public final class ClonedDatabase implements AutoCloseable {
     private final Object lock = new Object();
     private HikariDataSource ownerPool;
     private HikariDataSource appPool;
+    private final List<HikariDataSource> extraPools = new ArrayList<>();
     private boolean closed;
 
     ClonedDatabase(TestDatabases databases, String name, String schema) {
@@ -84,14 +87,16 @@ public final class ClonedDatabase implements AutoCloseable {
 
     /**
      * A pool of the owner account of its own whose sessions run in the time zone {@code zone} (the tests of the session time zone), at
-     * most {@value #EXTRA_POOL_SIZE} connections. The caller closes it before the database is closed.
+     * most {@value #EXTRA_POOL_SIZE} connections. The caller may close it; {@link #close()} closes it at the latest.
      */
     public HikariDataSource newOwnerPool(String zone) {
         synchronized (lock) {
             requireOpen();
             DatabaseSettings settings = databases.settings();
-            return Pools.open(settings, name, settings.user(), settings.ownerPassword().orElse(null), EXTRA_POOL_SIZE,
+            HikariDataSource pool = Pools.open(settings, name, settings.user(), settings.ownerPassword().orElse(null), EXTRA_POOL_SIZE,
                     DatabaseSettings.USER_PROPERTY, zone);
+            extraPools.add(pool);
+            return pool;
         }
     }
 
@@ -109,6 +114,7 @@ public final class ClonedDatabase implements AutoCloseable {
                 return;
             }
             closed = true;
+            extraPools.forEach(HikariDataSource::close);
             if (ownerPool != null) {
                 ownerPool.close();
             }

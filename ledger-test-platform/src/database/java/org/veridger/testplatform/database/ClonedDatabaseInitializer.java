@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.database.support;
+package org.veridger.testplatform.database;
 
 import java.util.Map;
 import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.core.env.MapPropertySource;
-import org.veridger.testplatform.database.ClonedDatabase;
-import org.veridger.testplatform.database.TestDatabases;
 
 /**
  * Gives a Spring test context a migrated database of its own, copied from the template of the test platform: the copy is a bean

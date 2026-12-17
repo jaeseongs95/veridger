@@ -9,17 +9,17 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.veridger.apptest.LedgerTestCategories;
-import org.veridger.apptest.LedgerTestInfrastructure;
+import org.veridger.apptest.ClonedLedgerInfrastructure;
 import org.veridger.apptest.LedgerTestSettings;
-import org.veridger.testing.database.TestSchemaInitializer;
+import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ContextConfiguration;
 
 /**
  * A service test class: the ledger services in the Spring Boot application of {@link TestApplication}, on the
- * PostgreSQL of the test PC, in a schema of its own that the real schema files have built (the initializer
- * {@link TestSchemaInitializer} names it and drops it when the context closes), with the categories of an installation
+ * PostgreSQL of the test PC, in a database of its own copied from the migrated template of the test platform (the initializer
+ * {@link ClonedDatabaseInitializer} copies it and drops it when the context closes), with the categories of an installation
  * that has been set up. Spring's test context cache shares the one context between all test classes that name the same
  * initializer; every test works in a project of its own (a {@link Scenario}, a method parameter), so they do not
  * collide. The projects are never removed, so the list of all projects grows with every test of the run: a test that
@@ -36,8 +36,8 @@ import org.springframework.test.context.ContextConfiguration;
 @Documented
 @SpringBootTest(classes = TestApplication.class, webEnvironment = SpringBootTest.WebEnvironment.NONE,
         properties = {LedgerTestSettings.QUIET_BANNER, LedgerTestSettings.QUIET_LOG, LedgerTestSettings.NO_JMX})
-@ContextConfiguration(initializers = TestSchemaInitializer.class)
-@Import({LedgerTestInfrastructure.class, LedgerTestCategories.class})
+@ContextConfiguration(initializers = ClonedDatabaseInitializer.class)
+@Import({ClonedLedgerInfrastructure.class, LedgerTestCategories.class})
 @ExtendWith(ScenarioExtension.class)
 public @interface LedgerServiceTest {
 }

@@ -29,6 +29,7 @@ import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.NoOneXRules;
 import org.veridger.testing.PrincipleRules;
 import org.veridger.testing.SourceRules;
+import org.veridger.testing.TestSources;
 
 /** The domain is plain Java and Spring Data mapping: the shared rules over its classes and sources, and the controls that show the rules find what they are made for. */
 class DomainArchitectureTest {
@@ -148,7 +149,7 @@ class DomainArchitectureTest {
     @VeridgerCase(testRef = "org.veridger.domain.ArchitectureTest.arc033_noOperatingSystemDetectionInMainAndTest()")
     void arc033_noOperatingSystemDetectionInMainAndTest() {
         ArchitectureRules.noOperatingSystemDetection().check(MAIN);
-        assertThat(SourceRules.operatingSystemDetection(MAIN_JAVA, Path.of("src", "test", "java"))).isEmpty();
+        assertThat(SourceRules.operatingSystemDetection(TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
     @Test
