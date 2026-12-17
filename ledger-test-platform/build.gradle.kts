@@ -12,7 +12,7 @@ plugins {
     id("veridger.database-tests")
 }
 
-val database: SourceSet by sourceSets.creating
+val database: SourceSet = sourceSets.create("database")
 
 java {
     registerFeature("database") {

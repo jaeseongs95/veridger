@@ -42,7 +42,7 @@ dependencies {
             requireFeature("database")
         }
     }
-    integrationTestImplementation(testFixtures(project))
+    integrationTestImplementation(testFixtures(project(":ledger-database")))
     integrationTestImplementation(testFixtures(project(":ledger-domain")))
     integrationTestImplementation(testFixtures(project(":ledger-files")))
     integrationTestImplementation("org.springframework.boot:spring-boot-starter-test")
