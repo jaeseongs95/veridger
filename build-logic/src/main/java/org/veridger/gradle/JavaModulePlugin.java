@@ -18,6 +18,9 @@ import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.compile.JavaCompile;
 import org.gradle.api.tasks.testing.Test;
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat;
+import org.gradle.api.tasks.SourceSet;
+import org.gradle.api.tasks.SourceSetContainer;
+import org.gradle.api.tasks.TaskProvider;
 import org.gradle.jvm.toolchain.JavaLanguageVersion;
 import org.gradle.testing.jacoco.tasks.JacocoReport;
 import org.sonarqube.gradle.SonarExtension;
@@ -98,7 +101,47 @@ public class JavaModulePlugin implements Plugin<Project> {
 
         project.getTasks().withType(Test.class).configureEach(test -> configureTest(project, test));
 
+        registerSuites(project, libs);
         registerChecks(project);
+    }
+
+    /**
+     * The test suites by size, next to the built-in test suite (small tests). Each is a source set of its own (src/&lt;suite&gt;/java) that
+     * sees the main classes and the dependencies of the main code (the BOMs and patched versions with them) and adds the test libraries
+     * of the built-in suite, with a test task of its own wired to check. Plain source sets, not JVM Test Suites: a JVM Test Suite adds
+     * Gradle's own default JUnit Jupiter, whose metadata the dependency verification does not hold, next to the version of the Boot BOM.
+     * The suites hold no test until a module's tests are moved into them; an empty suite costs nothing (NO-SOURCE).
+     */
+    private static void registerSuites(Project project, VersionCatalog libs) {
+        SourceSetContainer sourceSets = project.getExtensions().getByType(SourceSetContainer.class);
+        SourceSet main = sourceSets.getByName(SourceSet.MAIN_SOURCE_SET_NAME);
+        DependencyHandler dependencies = project.getDependencies();
+        List<TaskProvider<Test>> suiteTasks = new java.util.ArrayList<>();
+        for (String name : TestSuites.NAMES) {
+            SourceSet suite = sourceSets.create(name, sourceSet -> {
+                sourceSet.setCompileClasspath(sourceSet.getCompileClasspath().plus(main.getOutput()));
+                sourceSet.setRuntimeClasspath(sourceSet.getRuntimeClasspath().plus(main.getOutput()));
+            });
+            project.getConfigurations().getByName(suite.getImplementationConfigurationName())
+                    .extendsFrom(project.getConfigurations().getByName(main.getImplementationConfigurationName()));
+            project.getConfigurations().getByName(suite.getRuntimeOnlyConfigurationName())
+                    .extendsFrom(project.getConfigurations().getByName(main.getRuntimeOnlyConfigurationName()));
+            dependencies.getConstraints().add(suite.getImplementationConfigurationName(), coordinates(libs, "postgresql"));
+            dependencies.add(suite.getImplementationConfigurationName(), "org.junit.jupiter:junit-jupiter");
+            dependencies.add(suite.getImplementationConfigurationName(), "org.assertj:assertj-core");
+            dependencies.add(suite.getRuntimeOnlyConfigurationName(), "org.junit.platform:junit-platform-launcher");
+            suiteTasks.add(project.getTasks().register(name, Test.class, test -> {
+                test.setGroup("verification");
+                test.setDescription("Runs the " + name + " suite.");
+                test.setTestClassesDirs(suite.getOutput().getClassesDirs());
+                test.setClasspath(suite.getRuntimeClasspath());
+                test.shouldRunAfter(project.getTasks().named("test"));
+                test.getInputs().files(project.fileTree(project.getLayout().getProjectDirectory(),
+                                tree -> tree.include("src/" + name + "/java/**")))
+                        .withPropertyName("suiteSourceScans").withPathSensitivity(PathSensitivity.RELATIVE);
+            }));
+        }
+        project.getTasks().named("check", check -> check.dependsOn(suiteTasks));
     }
 
     private static void configureTest(Project project, Test test) {

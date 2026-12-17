@@ -66,7 +66,7 @@ public class DatabaseTestsPlugin implements Plugin<Project> {
         project.getDependencies().add(postgresDriverJar.getName(), JavaModulePlugin.library(libs, "postgresql"));
 
         project.getTasks().withType(Test.class).configureEach(test -> {
-            if (DATABASE_FREE_TEST_TASKS.contains(test.getName())) {
+            if (DATABASE_FREE_TEST_TASKS.contains(test.getName()) || TestSuites.DATABASE_FREE.contains(test.getName())) {
                 return;
             }
             TEST_DATABASE.forEach((name, fallback) ->

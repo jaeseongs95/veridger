@@ -111,7 +111,7 @@ README의 관리자 화면 이미지(`docs/screenshots/*.png`)는 Gradle 태스�
 - `clients/claude`, `clients/codex`, `clients/antigravity`: 클라이언트별 플러그인의 매니페스트와 README이며, 빌드가 훅의 두 jar와 함께
   `ledger-client-hook/build/client-plugins`에 모읍니다.
 - `docs/`: 가이드, 릴리스 노트 형식, 릴리스 노트.
-- `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: 빌드. `build-logic/`: 모든 모듈이 id로 적용하는 convention plugin(`veridger.java-module`, `veridger.database-tests`, `veridger.mutation-tests`).
+- `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: 빌드. `build-logic/`: 모든 모듈이 id로 적용하는 convention plugin(`veridger.java-module`, `veridger.database-tests`, `veridger.mutation-tests`). 모든 모듈에는 `test`(소형 시험) 외에 `integrationTest`(시험 DB, Spring 컨텍스트), `processTest`(자식 프로세스), `repositoryScanTest`(저장소 파일을 텍스트로 읽는 시험) 시험 묶음이 있으며, 각각 `src/<suite>/java`에 두고 `check`가 실행합니다.
 - `deploy/`: 설치기(`install.sh`, `install.cmd`, `install-hook.sh`, `install-hook.cmd`)와 호스트 업데이터(`veridger-updater.sh`, `veridger-updater.cmd`)입니다.
 - 1.x 구현(DBHub, Node, PostgreSQL 함수)은 2.x 이상의 일부가 아니며 더 이상 저장소에 없습니다. 소스는 태그 `v1.1.0`에서 볼 수 있습니다.
 
