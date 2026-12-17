@@ -461,9 +461,9 @@ class TestIngestPipelineBoundaryTest {
 
         TestIngestRepository roomIngests = mock(TestIngestRepository.class);
         UploadStagingRepository gateRow = mock(UploadStagingRepository.class);
-        TestIngestRoom room = new TestIngestRoom(roomIngests, gateRow, TestIngestProperties.defaults());
-        when(roomIngests.stagedInProject("P1")).thenReturn(0);
-        when(roomIngests.stagedByAuthor(AUTHOR.value())).thenReturn(4);
+        TestIngestRoom room = new TestIngestRoom(roomIngests, gateRow, TestIngestProperties.defaults(), CLOCK);
+        when(roomIngests.stagedInProject("P1", NOW)).thenReturn(0);
+        when(roomIngests.stagedByAuthor(AUTHOR.value(), NOW)).thenReturn(4);
         assertThatThrownBy(() -> room.require("P1", AUTHOR.value(), 10))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_LIMIT));
@@ -503,6 +503,96 @@ class TestIngestPipelineBoundaryTest {
             assertThat(in.read()).isEqualTo('A');
             assertThat(in.read()).isEqualTo('B');
             assertThat(in.read()).isEqualTo(-1);
+        }
+    }
+
+    @Test
+    void testManifestServiceFailsStagedFileOnContentRejectionsAndPreservesCallerErrors() {
+        byte[] manifestBytes = (HEADER
+                + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"a.b\",\"title\":\"T\",\"purpose\":\"P\"}\n")
+                .getBytes(StandardCharsets.UTF_8);
+        TestIngestRepository.Ingest mIngest = ingest("ing-mf", null, TestIngestFormat.MANIFEST_NDJSON,
+                TestIngestState.STAGED, manifestBytes.length, Sha256.ofBytes(manifestBytes).hex(), AUTHOR.value(),
+                NOW.plusSeconds(60));
+        TestIngestSteps.ManifestStart start = new TestIngestSteps.ManifestStart(AUTHOR, mIngest);
+        TestIngestSteps.ManifestStart ciStart = new TestIngestSteps.ManifestStart(CI_AUTHOR, mIngest);
+        TestSyncCommand cmd = new TestSyncCommand("op", "P1", "M1", null, null, null, null, null, null, null, "ing-mf",
+                null, "r");
+
+        // 1. ValidationException on cases[0].kind, TEST_CASE_UNMET_PROTECTED, and TEST_SCOPE_REDUCED -> failManifest(BAD_FIELD)
+        for (ValidationException ex : List.of(
+                ValidationException.invalid("cases[0].kind", ValidationReason.NOT_AN_EDITABLE_FIELD_OF, "test_case"),
+                ValidationException.invalid("unlink_missing", ValidationReason.TEST_CASE_UNMET_PROTECTED, "c1"),
+                ValidationException.invalid("cases", ValidationReason.TEST_SCOPE_REDUCED, "c1"))) {
+            TestIngestSteps steps = mock(TestIngestSteps.class);
+            TestIngestStore store = mock(TestIngestStore.class);
+            TestSyncService publisher = mock(TestSyncService.class);
+            when(steps.startManifest("actor", "op", ProjectId.of("P1"), "ing-mf")).thenReturn(start);
+            when(steps.chunks("ing-mf")).thenReturn(List.of());
+            when(store.open(any())).thenAnswer(inv -> new ByteArrayInputStream(manifestBytes));
+            when(publisher.sync(eq("actor"), any())).thenThrow(ex);
+            TestManifestService svc = new TestManifestService(steps, store, publisher);
+            assertThatThrownBy(() -> svc.sync("actor", cmd)).isSameAs(ex);
+            verify(steps).failManifest(start, IngestProblem.BAD_FIELD, 0);
+        }
+
+        // 2. Non-content ValidationException (caller argument) -> must NOT failManifest
+        {
+            TestIngestSteps steps = mock(TestIngestSteps.class);
+            TestIngestStore store = mock(TestIngestStore.class);
+            TestSyncService publisher = mock(TestSyncService.class);
+            when(steps.startManifest("actor", "op", ProjectId.of("P1"), "ing-mf")).thenReturn(start);
+            when(steps.chunks("ing-mf")).thenReturn(List.of());
+            when(store.open(any())).thenAnswer(inv -> new ByteArrayInputStream(manifestBytes));
+            ValidationException callerErr = ValidationException.invalid("milestone_id", ValidationReason.REQUIRED);
+            when(publisher.sync(eq("actor"), any())).thenThrow(callerErr);
+            TestManifestService svc = new TestManifestService(steps, store, publisher);
+            assertThatThrownBy(() -> svc.sync("actor", cmd)).isSameAs(callerErr);
+            verify(steps, never()).failManifest(any(), any(), anyLong());
+        }
+
+        // 3. ConflictCode.DUPLICATE_KEY -> failManifest(KEY_TWICE); other ConflictCode -> must NOT failManifest
+        {
+            TestIngestSteps steps = mock(TestIngestSteps.class);
+            TestIngestStore store = mock(TestIngestStore.class);
+            TestSyncService publisher = mock(TestSyncService.class);
+            when(steps.startManifest("actor", "op", ProjectId.of("P1"), "ing-mf")).thenReturn(start);
+            when(steps.chunks("ing-mf")).thenReturn(List.of());
+            when(store.open(any())).thenAnswer(inv -> new ByteArrayInputStream(manifestBytes));
+            ConflictException dup = new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("a.b"));
+            when(publisher.sync(eq("actor"), any())).thenThrow(dup);
+            TestManifestService svc = new TestManifestService(steps, store, publisher);
+            assertThatThrownBy(() -> svc.sync("actor", cmd)).isSameAs(dup);
+            verify(steps).failManifest(start, IngestProblem.KEY_TWICE, 0);
+        }
+        {
+            TestIngestSteps steps = mock(TestIngestSteps.class);
+            TestIngestStore store = mock(TestIngestStore.class);
+            TestSyncService publisher = mock(TestSyncService.class);
+            when(steps.startManifest("actor", "op", ProjectId.of("P1"), "ing-mf")).thenReturn(start);
+            when(steps.chunks("ing-mf")).thenReturn(List.of());
+            when(store.open(any())).thenAnswer(inv -> new ByteArrayInputStream(manifestBytes));
+            ConflictException opConflict = new ConflictException(ConflictCode.OPERATION_CONFLICT, List.of("op"));
+            when(publisher.sync(eq("actor"), any())).thenThrow(opConflict);
+            TestManifestService svc = new TestManifestService(steps, store, publisher);
+            assertThatThrownBy(() -> svc.sync("actor", cmd)).isSameAs(opConflict);
+            verify(steps, never()).failManifest(any(), any(), anyLong());
+        }
+
+        // 4. CI path syncAsCi also fails staged manifest on content rejection
+        {
+            TestIngestSteps steps = mock(TestIngestSteps.class);
+            TestIngestStore store = mock(TestIngestStore.class);
+            TestSyncService publisher = mock(TestSyncService.class);
+            when(steps.startManifestAsCi(CI_CALLER, ProjectId.of("P1"), "ing-mf")).thenReturn(ciStart);
+            when(steps.chunks("ing-mf")).thenReturn(List.of());
+            when(store.open(any())).thenAnswer(inv -> new ByteArrayInputStream(manifestBytes));
+            ValidationException kindMismatch = ValidationException.invalid("cases[0].kind",
+                    ValidationReason.NOT_AN_EDITABLE_FIELD_OF, "test_case");
+            when(publisher.syncAsCi(eq(CI_CALLER), any())).thenThrow(kindMismatch);
+            TestManifestService svc = new TestManifestService(steps, store, publisher);
+            assertThatThrownBy(() -> svc.syncAsCi(CI_CALLER, cmd)).isSameAs(kindMismatch);
+            verify(steps).failManifest(ciStart, IngestProblem.BAD_FIELD, 0);
         }
     }
 }

@@ -139,16 +139,18 @@ public class TestIngestRepository {
         return spec.query(TestIngestRepository::row).optional();
     }
 
-    /** How many files of the project are staged: uploaded or being uploaded and not read yet. */
-    public int stagedInProject(String project) {
-        return jdbc.sql("SELECT COUNT(*) FROM test_ingest WHERE project_id = :project AND state = 'STAGED'")
-                .param("project", project).query(Integer.class).single();
+    /** How many unexpired files of the project are staged: uploaded or being uploaded and not read yet. */
+    public int stagedInProject(String project, Instant now) {
+        return jdbc.sql("SELECT COUNT(*) FROM test_ingest WHERE project_id = :project AND state = 'STAGED' "
+                + "AND purge_after > :now")
+                .param("project", project).param("now", UtcTime.toDb(now)).query(Integer.class).single();
     }
 
-    /** How many files of the author are staged, in any project. */
-    public int stagedByAuthor(String author) {
-        return jdbc.sql("SELECT COUNT(*) FROM test_ingest WHERE created_by = :by AND state = 'STAGED'")
-                .param("by", author).query(Integer.class).single();
+    /** How many unexpired files of the author are staged, in any project. */
+    public int stagedByAuthor(String author, Instant now) {
+        return jdbc.sql("SELECT COUNT(*) FROM test_ingest WHERE created_by = :by AND state = 'STAGED' "
+                + "AND purge_after > :now")
+                .param("by", author).param("now", UtcTime.toDb(now)).query(Integer.class).single();
     }
 
     /** The declared bytes of every file whose bytes are kept (any state but PURGED): what the budget counts. */

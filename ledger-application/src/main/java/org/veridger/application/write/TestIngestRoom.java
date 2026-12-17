@@ -2,6 +2,9 @@
 
 package org.veridger.application.write;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.write.WriteResult.TestResultsResult;
@@ -22,11 +25,14 @@ class TestIngestRoom {
     private final TestIngestRepository ingests;
     private final UploadStagingRepository gateRow;
     private final TestIngestProperties limits;
+    private final Clock clock;
 
-    TestIngestRoom(TestIngestRepository ingests, UploadStagingRepository gateRow, TestIngestProperties limits) {
+    TestIngestRoom(TestIngestRepository ingests, UploadStagingRepository gateRow, TestIngestProperties limits,
+            Clock clock) {
         this.ingests = ingests;
         this.gateRow = gateRow;
         this.limits = limits;
+        this.clock = clock;
     }
 
     /**
@@ -38,10 +44,11 @@ class TestIngestRoom {
      */
     void require(String project, String author, long size) {
         gateRow.lockQuotaGate();
-        if (ingests.stagedInProject(project) >= limits.stagedPerProject()) {
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        if (ingests.stagedInProject(project, now) >= limits.stagedPerProject()) {
             throw new ConflictException(ConflictCode.ARTIFACT_LIMIT, List.of("test_ingest_project"));
         }
-        if (ingests.stagedByAuthor(author) >= limits.stagedPerAuthor()) {
+        if (ingests.stagedByAuthor(author, now) >= limits.stagedPerAuthor()) {
             throw new ConflictException(ConflictCode.ARTIFACT_LIMIT, List.of("test_ingest_author"));
         }
         if (ingests.keptBytes() + size > limits.budgetBytes().toBytes()) {
