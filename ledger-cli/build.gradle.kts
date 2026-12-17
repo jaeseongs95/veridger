@@ -96,8 +96,10 @@ run {
             include("ledger-seed.mv.db")
         }
         inputs.file(installDefaultsFile).withPropertyName("installDefaults")
+        // A plain line transformer, not the Ant ReplaceTokens filter: Gradle 10 no longer puts the Ant classes on the build
+        // script classpath. The token never spans a line break.
         filesMatching("application.properties") {
-            filter<org.apache.tools.ant.filters.ReplaceTokens>("tokens" to mapOf("instance-name" to instanceName))
+            filter { line: String -> line.replace("@instance-name@", instanceName) }
         }
     }
 }

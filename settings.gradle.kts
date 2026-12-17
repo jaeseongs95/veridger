@@ -1,6 +1,8 @@
 rootProject.name = "veridger"
 
 dependencyResolutionManagement {
+    // Every repository is declared here once; a module that declares its own fails the build.
+    repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
     repositories {
         mavenCentral()
     }
