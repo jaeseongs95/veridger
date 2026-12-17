@@ -35,6 +35,7 @@ import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
+import org.veridger.database.support.UpgradeSchema;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
@@ -170,10 +171,9 @@ class AdrUpgradeTest {
     @Test
     @DisplayName("ADR-01: a V36 database with projects, an issue in a milestone, history rows of every earlier entity, grants of every earlier scope and receipts of every earlier operation migrates to V37 with every row unchanged and every project numbering records from 0; the four shared CHECK lists accept every earlier value and the new ones and refuse an unknown one")
     void earlierDataSurvivesAndTheSharedChecksTakeOldAndNewValues() throws IOException {
-        try (TestSchema schema = TestDatabase.shared().newSchema()) {
+        try (UpgradeSchema schema = UpgradeSchema.at(36)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
-            assertThat(migrator(owner, shippedFilesUpTo(36)).migrate()).endsWith(36);
             seedBefore(jdbc);
             Map<String, List<String>> before = snapshot(jdbc);
 
@@ -223,10 +223,9 @@ class AdrUpgradeTest {
     @Test
     @DisplayName("ADR-02: the adr table keeps the rules of a record by itself: a proposed record has no decided date and a decided one has one, only a superseded record names its successor and never itself, the successor is a record of the same project, numbers are positive and unique per project, and an unknown status is refused")
     void theTableKeepsTheRulesOfARecord() throws IOException {
-        try (TestSchema schema = TestDatabase.shared().newSchema()) {
+        try (UpgradeSchema schema = UpgradeSchema.at(37)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
-            migrator(owner, shippedFilesUpTo(37)).migrate();
             seedBefore(jdbc);
             Instant decided = T0.plusSeconds(60);
             assertThat(insertAdr(jdbc, "ALPHA-ADR-0001", "alpha", 1, "ACCEPTED", decided, null)).isEqualTo(1);
@@ -259,10 +258,9 @@ class AdrUpgradeTest {
     @Test
     @DisplayName("ADR-03: a link row names exactly one issue, specification or task that exists, and the record it belongs to exists")
     void aLinkRowNamesExactlyOneExistingTarget() throws IOException {
-        try (TestSchema schema = TestDatabase.shared().newSchema()) {
+        try (UpgradeSchema schema = UpgradeSchema.at(37)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
-            migrator(owner, shippedFilesUpTo(37)).migrate();
             seedBefore(jdbc);
             insertAdr(jdbc, "ALPHA-ADR-0001", "alpha", 1, "PROPOSED", null, null);
             String insert = "INSERT INTO adr_link (link_key, adr_id, issue_id, spec_id, task_id, created_by) "
@@ -292,11 +290,10 @@ class AdrUpgradeTest {
     void theUpgradeGrantsLeastPrivilege() throws IOException {
         TestDatabase database = TestDatabase.shared();
         String account = database.settings().appUser();
-        try (TestSchema schema = database.newSchema()) {
+        try (UpgradeSchema schema = UpgradeSchema.at(36)) {
             schema.allowUsage(account);
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
-            migrator(owner, shippedFilesUpTo(36)).migrate();
             String template = new ClassPathResource(GrantApplier.TEMPLATE, AdrUpgradeTest.class.getClassLoader())
                     .getContentAsString(StandardCharsets.UTF_8);
             // the grants of a 15.0 install before the decision records: the template's lines for the tables of V36

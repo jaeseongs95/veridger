@@ -31,6 +31,7 @@ import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
+import org.veridger.database.support.UpgradeSchema;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.TestCaseText;
@@ -108,10 +109,9 @@ class TestCaseUpgradeTest {
     @Test
     @DisplayName("TCM-UP-01 / V55->V56: upgrades live V55 test_plan data losslessly, cleans stale revision states/waivers, runs Stage 2 PK renumbering, and grants exact v17 app-account privileges")
     void upgradeFromV55ToV56WithLiveDataAndBackfill() throws IOException {
-        try (TestSchema schema = TestDatabase.shared().newSchema()) {
+        try (UpgradeSchema schema = UpgradeSchema.at(55)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
-            assertThat(migrator(owner, shippedFilesUpTo(55)).migrate()).endsWith(55);
 
             Timestamp ts = Timestamp.from(T0);
             jdbc.sql("INSERT INTO project (id, code, title, display_name, next_issue_no, next_tc_no, next_tp_no, next_tr_no, "
@@ -262,10 +262,9 @@ class TestCaseUpgradeTest {
     void v56PreChecksRefuseEveryCorruptedOrCrossProjectShapeWithoutTouchingSchema() throws IOException {
         Path v55 = shippedFilesUpTo(55);
         Path all = shippedFilesUpTo(Integer.MAX_VALUE);
-        try (TestSchema schema = TestDatabase.shared().newSchema()) {
+        try (UpgradeSchema schema = UpgradeSchema.at(55)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
-            assertThat(migrator(owner, v55).migrate()).endsWith(55);
 
             Timestamp ts = Timestamp.from(T0);
             jdbc.sql("INSERT INTO project (id, code, title, display_name, next_issue_no, next_tc_no, next_tp_no, next_tr_no, "

@@ -362,4 +362,73 @@ class CounterTest {
         })));
         assertThat(revision.current()).isEqualTo(before + 16);
     }
+
+    @DisplayName("the numbers of verification records and of test runs start at 1 per project; an unknown project has none")
+    @Test
+    void verificationAndTestRunNumbersStartAtOnePerProject() {
+        Project project = seed.project();
+        Project other = seed.project();
+
+        assertThat(ctx.tx(() -> ids.nextVerificationNo(project.code()))).isEqualTo(1);
+        assertThat(ctx.tx(() -> ids.nextVerificationNo(project.code()))).isEqualTo(2);
+        assertThat(ctx.tx(() -> ids.nextVerificationNo(other.code()))).isEqualTo(1);
+        assertThat(ctx.tx(() -> ids.nextTestRunNo(project.code()))).isEqualTo(1);
+        assertThat(ctx.tx(() -> ids.nextTestRunNo(project.code()))).isEqualTo(2);
+        assertThat(catchThrowableOfType(LookupException.class, () -> ctx.tx(() -> ids.nextVerificationNo(ProjectCode.of("NOSUCH"))))
+                .code()).isEqualTo(LookupCode.NOT_FOUND);
+        assertThat(catchThrowableOfType(LookupException.class, () -> ctx.tx(() -> ids.nextTestRunNo(ProjectCode.of("NOSUCH"))))
+                .code()).isEqualTo(LookupCode.NOT_FOUND);
+    }
+
+    @DisplayName("the sequence numbers of a test case kind are taken in ranges without a gap, per project and kind; a range of none is "
+            + "refused")
+    @Test
+    void testCaseKindNumbersAreTakenInRanges() {
+        String project = seed.project().id().value();
+        String other = seed.project().id().value();
+
+        assertThat(ctx.tx(() -> ids.nextTestCaseKindNos(project, "UNIT", 3))).as("1..3").isEqualTo(1);
+        assertThat(ctx.tx(() -> ids.nextTestCaseKindNos(project, "UNIT", 2))).as("4..5").isEqualTo(4);
+        assertThat(ctx.tx(() -> ids.nextTestCaseKindNos(project, "UNIT", 1))).isEqualTo(6);
+        assertThat(ctx.tx(() -> ids.nextTestCaseKindNos(project, "E2E", 1))).isEqualTo(1);
+        assertThat(ctx.tx(() -> ids.nextTestCaseKindNos(other, "UNIT", 4))).isEqualTo(1);
+        assertThat(ctx.tx(() -> ids.nextTestCaseKindNos(other, "UNIT", 1))).isEqualTo(5);
+        assertThatThrownBy(() -> ids.nextTestCaseKindNos(project, "UNIT", 0)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @DisplayName("the test case numbers of a project are taken in ranges without a gap")
+    @Test
+    void testCaseNumbersAreTakenInRanges() {
+        Project project = seed.project();
+
+        assertThat(ctx.tx(() -> ids.nextTestCaseNos(project.code(), 3))).isEqualTo(1);
+        assertThat(ctx.tx(() -> ids.nextTestCaseNos(project.code(), 1))).isEqualTo(4);
+    }
+
+    @DisplayName("a range of surrogate keys follows the last key issued; a range of none is refused")
+    @Test
+    void aRangeOfSurrogateKeysFollowsTheLastKey() {
+        long last = ctx.tx(() -> ids.next(Counter.OWNER_AUDIT));
+
+        assertThat(ctx.tx(() -> ids.reserveRange(Counter.OWNER_AUDIT, 5))).isEqualTo(last + 1);
+        assertThat(ctx.tx(() -> ids.next(Counter.OWNER_AUDIT))).isEqualTo(last + 6);
+        assertThatThrownBy(() -> ids.reserveRange(Counter.OWNER_AUDIT, 0)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @DisplayName("raising a counter moves it up to the value asked for and never down")
+    @Test
+    void raisingACounterNeverLowersIt() {
+        long last = ctx.tx(() -> ids.next(Counter.HOST_KEY));
+
+        ctx.tx(() -> {
+            ids.raise(Counter.HOST_KEY, last + 10);
+            return null;
+        });
+        assertThat(ctx.tx(() -> ids.next(Counter.HOST_KEY))).isEqualTo(last + 11);
+        ctx.tx(() -> {
+            ids.raise(Counter.HOST_KEY, last);
+            return null;
+        });
+        assertThat(ctx.tx(() -> ids.next(Counter.HOST_KEY))).isEqualTo(last + 12);
+    }
 }

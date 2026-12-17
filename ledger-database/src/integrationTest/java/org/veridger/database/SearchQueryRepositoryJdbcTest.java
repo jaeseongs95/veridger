@@ -22,8 +22,8 @@ import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.schema.LedgerSchemaConfiguration;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.domain.value.MaxRows;
-import org.veridger.testing.database.TestDataSourceConfiguration;
-import org.veridger.testing.database.TestSchemaInitializer;
+import org.veridger.database.support.ClonedDataSourceConfiguration;
+import org.veridger.database.support.ClonedDatabaseInitializer;
 import org.veridger.domain.value.ProjectId;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,13 +45,13 @@ import org.springframework.test.context.ContextConfiguration;
 // Boot's own replacement of the database is switched off (Replace.NONE).
 @JdbcTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@ContextConfiguration(classes = SearchQueryRepositoryJdbcTest.Slice.class, initializers = TestSchemaInitializer.class)
+@ContextConfiguration(classes = SearchQueryRepositoryJdbcTest.Slice.class, initializers = ClonedDatabaseInitializer.class)
 class SearchQueryRepositoryJdbcTest {
 
     /** The slice: the schema services, the repository under test, the clock and the client they need. */
     @Configuration(proxyBeanMethods = false)
     @Import({LedgerSchemaConfiguration.class, SearchQueryRepository.class, SqlBuilder.class,
-            TestDataSourceConfiguration.class})
+            ClonedDataSourceConfiguration.class})
     static class Slice {
 
         @Bean

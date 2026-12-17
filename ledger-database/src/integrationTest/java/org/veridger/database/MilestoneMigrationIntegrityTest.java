@@ -44,6 +44,7 @@ import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.Databases;
+import org.veridger.testplatform.database.ClonedDatabase;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.Parallel;
 import org.veridger.database.support.TestClock;
@@ -57,12 +58,11 @@ import org.veridger.domain.value.ActorId;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.testing.database.LockWaits;
-import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
 
 /**
  * The upgrade of a 12.x database (schema V31) through the unification of project versions and milestones (V32) and the project
- * keys of milestones (V33) on the PostgreSQL of the test PC, one schema per test: every row V32 would not carry stops the run
+ * keys of milestones (V33) on the PostgreSQL of the test PC, one database at V31 per test: every row V32 would not carry stops the run
  * before V32 starts, with nothing changed; data V32 carries arrives whole; after V33 the database refuses a link or a criterion
  * that names a milestone of another project, and a database that already holds one is not upgraded silently.
  */
@@ -81,11 +81,12 @@ class MilestoneMigrationIntegrityTest {
     private JdbcClient jdbc;
     private int directories;
 
+    /** Every test starts from a database that the shipped files up to V31 made (a copy of the template of V31). */
     @BeforeEach
     void setUp(Databases databases) {
-        TestSchema created = databases.newSchema();
-        pool = created.dataSource();
-        schema = created.name();
+        ClonedDatabase created = databases.newDatabaseAt(31);
+        pool = Databases.tablesOf(created);
+        schema = created.schema();
         jdbc = JdbcClient.create(pool);
     }
 
@@ -196,7 +197,6 @@ class MilestoneMigrationIntegrityTest {
     @Test
     @DisplayName("two projects with one version id each are both carried: the version V32 keeps keeps the id, the other gets a deterministic id of its own, and every link arrives in its project")
     void aVersionIdInTwoProjectsIsCarriedForBoth() {
-        upTo(31).migrate();
         project("p1");
         project("p2");
         version("p1", "shared-id", "1.0", "first project");
@@ -219,7 +219,6 @@ class MilestoneMigrationIntegrityTest {
     @Test
     @DisplayName("one version id with two names in one project, and in a second project with two names again: every (project, name) becomes a milestone, the issue, spec and task links of the id reach every name of it in its project, a criterion link moves to the version of its milestone")
     void aVersionIdWithSeveralNamesIsCarriedForEveryName() {
-        upTo(31).migrate();
         project("p1");
         project("p2");
         version("p1", "v-1", "1.0", null);
@@ -252,7 +251,6 @@ class MilestoneMigrationIntegrityTest {
     @Test
     @DisplayName("a version name whose lowest id is held by another project is carried under its other id; a new id that a version already has is not given again (the next attempt is)")
     void aNameWhoseLowestIdIsSharedAndATakenCandidateAreCarried() {
-        upTo(31).migrate();
         project("p1");
         project("p2");
         project("p3");
@@ -279,7 +277,6 @@ class MilestoneMigrationIntegrityTest {
     @Test
     @DisplayName("the new ids are undone with the attempt when another check refuses V32: SCHEMA_DATA_CONFLICT names only that check and the legacy rows are as they were")
     void theNewIdsAreUndoneWhenAnotherCheckRefusesV32() {
-        upTo(31).migrate();
         project("p1");
         project("p2");
         version("p1", "shared-id", "1.0", null);
@@ -298,7 +295,6 @@ class MilestoneMigrationIntegrityTest {
     @Test
     @DisplayName("a criterion link to a shared version id whose names are none of the criterion's milestone stays for the checks: the run stops with project_version_item.not_carried and nothing is changed")
     void aCriterionLinkOfNoNameOfItsIdStaysForTheChecks() {
-        upTo(31).migrate();
         project("p1");
         project("p2");
         version("p1", "shared-id", "1.0", null);
@@ -350,7 +346,6 @@ class MilestoneMigrationIntegrityTest {
     @MethodSource("rowsV32WouldNotCarry")
     @DisplayName("every other row V32 would drop stops the upgrade before V32 with the check that found it; nothing is changed")
     void everyRowV32WouldDropStopsTheUpgrade(String label, List<String> statements, String check) {
-        upTo(31).migrate();
         project("p1");
         statements.forEach(statement -> jdbc.sql(statement).update());
         List<String> before = legacyState();
@@ -365,7 +360,6 @@ class MilestoneMigrationIntegrityTest {
     @Test
     @DisplayName("a row V32 would drop that another transaction writes while the upgrade starts is either seen by the data checks or waits for the attempt: the run stops with SCHEMA_DATA_CONFLICT, nothing is changed and the row is kept")
     void aRowWrittenWhileTheUpgradeStartsIsCheckedBeforeV32() throws Exception {
-        upTo(31).migrate();
         project("p1");
         version("p1", "v-1", "1.0", null);
         criterion("p1", "P1-C-1", "2.0", "G-1");
@@ -399,7 +393,6 @@ class MilestoneMigrationIntegrityTest {
     @Test
     @DisplayName("legacy data V32 can carry arrives whole: every version name of every project is a milestone, every carried link and status is there, and the data checks let the run through")
     void carriableLegacyDataArrivesWhole() {
-        upTo(31).migrate();
         project("p1");
         project("p2");
         version("p1", "a1", "1.0", "first");
@@ -434,7 +427,6 @@ class MilestoneMigrationIntegrityTest {
     @Test
     @DisplayName("a 110-character version name and criterion milestone names with white space at an end or of white space only arrive unchanged through V32 and V33 (the name repair of migrate makes them addressable)")
     void carriedNamesArriveUnchanged() {
-        upTo(31).migrate();
         project("p1");
         String longName = "n".repeat(110);
         version("p1", "v-long", longName, null);
@@ -553,7 +545,6 @@ class MilestoneMigrationIntegrityTest {
     @Test
     @DisplayName("without a decision a release criterion linked to a version other than its own milestone stops the upgrade before V32 as before: SCHEMA_DATA_CONFLICT with project_version_item.not_carried, nothing changed, no history row")
     void withoutADecisionACriterionLinkToAnotherVersionStopsTheUpgrade() {
-        upTo(31).migrate();
         criterionLinkedToOtherVersions();
         List<String> before = legacyState();
 
@@ -569,7 +560,6 @@ class MilestoneMigrationIntegrityTest {
     @Test
     @DisplayName("discard removes every release criterion link to another version and records each in one UNLINK history row of its criterion (version id and name, the decision, the owner through the admin channel, the reason, the project); the upgrade runs through V33 and the criterion stays in its own milestone")
     void discardRecordsAndRemovesEveryCriterionLinkToAnotherVersion() {
-        upTo(31).migrate();
         criterionLinkedToOtherVersions();
 
         assertThat(upTo(33).migrate(Decision.DISCARD)).containsExactly(32, 33);
@@ -589,7 +579,6 @@ class MilestoneMigrationIntegrityTest {
     @Test
     @DisplayName("when another check refuses V32 the decision is undone with the attempt: SCHEMA_DATA_CONFLICT names only that row, the criterion links are still there, no history row is left and no history id is used")
     void theDecisionIsUndoneWhenAnotherCheckRefusesV32() {
-        upTo(31).migrate();
         criterionLinkedToOtherVersions();
         link("p1", "v-missing", "issue", "P1-I-0002");
         List<String> before = legacyState();
@@ -606,7 +595,6 @@ class MilestoneMigrationIntegrityTest {
     @Test
     @DisplayName("keep records every release criterion link to another version in one LINK history row of its criterion with criterion_version_link=keep, the version id and name; the upgrade runs through V33, the criterion stays in its own milestone and the links go with the legacy tables")
     void keepRecordsEveryCriterionLinkToAnotherVersion() {
-        upTo(31).migrate();
         criterionLinkedToOtherVersions();
 
         assertThat(upTo(33).migrate(Decision.KEEP)).containsExactly(32, 33);
@@ -624,7 +612,6 @@ class MilestoneMigrationIntegrityTest {
     @EnumSource(value = Decision.class, names = {"DISCARD", "KEEP"})
     @DisplayName("with the repair of shared version ids: a criterion link to a version id that another project also holds, and one to a version id with two names in its project, none of them the criterion's milestone, are settled under the id 12.x stored with one row per name; the versions still get their ids and the criteria their milestones")
     void theDecisionSettlesTheLinksTheRepairLeaves(Decision decision) {
-        upTo(31).migrate();
         project("p1");
         project("p2");
         version("p1", "shared-id", "1.0", null);
@@ -658,7 +645,6 @@ class MilestoneMigrationIntegrityTest {
     @Test
     @DisplayName("the decision is settled after the lock of the tables: a criterion link to another version that another transaction writes while the upgrade starts waits for the attempt to see it, and is recorded and removed instead of stopping the run")
     void aLinkWrittenWhileTheUpgradeStartsIsSettledByTheDecision() throws Exception {
-        upTo(31).migrate();
         project("p1");
         version("p1", "v-1", "1.0", null);
         criterion("p1", "P1-C-1", "2.0", "G-1");
@@ -685,7 +671,6 @@ class MilestoneMigrationIntegrityTest {
     @Test
     @DisplayName("a decision on a database without a criterion link to another version writes nothing: the upgrade runs as without it, no history row, no history id used")
     void aDecisionWithoutSuchLinksWritesNothing() {
-        upTo(31).migrate();
         project("p1");
         version("p1", "v-1", "1.0", null);
         criterion("p1", "P1-C-1", "1.0", "G-1");

@@ -1002,6 +1002,14 @@ class SchemaMigratorTest {
     }
 
     /**
+     * A schema name of this test alone, reserved in the test database: a name that a failed or interrupted earlier run (or a mutant of
+     * the migrator) left behind as a schema can never make the check below fail, and what a run makes under it is dropped.
+     */
+    private static String unusedSchemaName() {
+        return TestDatabase.shared().reserveSchemaName();
+    }
+
+    /**
      * RUN-033: {@code migrate} on the test PostgreSQL with the real migrator and the real repository, and a {@link SqlBuilder} of the test
      * that changes the text of one probe query only (nothing of the product is replaced); the encoding is refused before any DDL: the
      * schema that the properties name is not made and neither is the history table nor a table of the file.
@@ -1030,7 +1038,7 @@ class SchemaMigratorTest {
             }
         };
 
-        InfrastructureException refused = encodingRefusedBeforeAnyDdl(lossy, "ep_lossy_value");
+        InfrastructureException refused = encodingRefusedBeforeAnyDdl(lossy, unusedSchemaName());
 
         assertThat(refused.args()).containsExactly("length=3, value=??😀");
     }
@@ -1046,7 +1054,7 @@ class SchemaMigratorTest {
             }
         };
 
-        InfrastructureException refused = encodingRefusedBeforeAnyDdl(failing, "ep_data_exception");
+        InfrastructureException refused = encodingRefusedBeforeAnyDdl(failing, unusedSchemaName());
 
         assertThat(refused.args()).containsExactly("SQLSTATE=22P05");
         assertThat(refused.getCause()).as("the failure of the database is the cause").isInstanceOf(DataAccessException.class);
@@ -1068,7 +1076,7 @@ class SchemaMigratorTest {
             }
         };
 
-        InfrastructureException refused = encodingRefusedBeforeAnyDdl(noRow, "ep_no_schema_row");
+        InfrastructureException refused = encodingRefusedBeforeAnyDdl(noRow, unusedSchemaName());
 
         assertThat(refused.args()).containsExactly("schema character set=none");
     }

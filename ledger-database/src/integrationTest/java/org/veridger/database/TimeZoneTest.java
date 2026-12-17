@@ -175,7 +175,7 @@ class TimeZoneTest {
     void repo029_svcTz02_theStoredValueIsUtcAndReadsBackEqualInOtherJvmAndSessionZones(String zone, Databases databases) {
         List<Instant> instants = List.of(I, Instant.parse("2026-03-08T07:30:00Z"),
                 Instant.parse("2026-11-01T06:30:00Z"));
-        try (LedgerTestContext ctx = LedgerTestContext.create(databases, zone)) {
+        try (LedgerTestContext ctx = LedgerTestContext.create(zone)) {
             List<Stored> stored = inJvmZone(zone, () -> {
                 Seed seed = new Seed(ctx);
                 Project project = seed.project();
@@ -194,7 +194,7 @@ class TimeZoneTest {
     @DisplayName("SVC-TZ-01 / REPO-030: a session that is not utc stops the application with SESSION_ZONE_NOT_UTC and no connection string, and utc starts it")
     @Test
     void svcTz01_aSessionThatIsNotUtcStopsTheApplicationAndUtcStartsIt(Databases databases) {
-        try (LedgerTestContext seoul = LedgerTestContext.create(databases, "Asia/Seoul")) {
+        try (LedgerTestContext seoul = LedgerTestContext.create("Asia/Seoul")) {
             UtcSessionCheck check = org.veridger.testing.database.TestSchemaServices.utcCheck(seoul.pool(),
                     Clock.systemUTC());
             assertThatThrownBy(check::verify).isInstanceOfSatisfying(InfrastructureException.class, e -> {
@@ -205,7 +205,7 @@ class TimeZoneTest {
             assertThatThrownBy(() -> startWithGuard(seoul)).isInstanceOf(BeanCreationException.class)
                     .hasStackTraceContaining("SESSION_ZONE_NOT_UTC");
         }
-        try (LedgerTestContext utc = LedgerTestContext.create(databases, "UTC")) {
+        try (LedgerTestContext utc = LedgerTestContext.create("UTC")) {
             org.veridger.testing.database.TestSchemaServices.utcCheck(utc.pool(), Clock.systemUTC()).verify();
             startWithGuard(utc).close();
         }
@@ -230,7 +230,7 @@ class TimeZoneTest {
     @Test
     void sch019_everyTimestampColumnIsWrittenThroughTheSingleUtcConversion(Databases databases) {
         String zone = "Asia/Seoul";
-        try (LedgerTestContext ctx = LedgerTestContext.create(databases, zone)) {
+        try (LedgerTestContext ctx = LedgerTestContext.create(zone)) {
             inJvmZone(zone, () -> {
                 writeAllTimestampColumns(ctx);
                 return null;

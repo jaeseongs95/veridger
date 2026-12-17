@@ -7,7 +7,6 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
-import org.veridger.testing.database.TestSchemaInitializer;
 import org.springframework.boot.data.jdbc.test.autoconfigure.DataJdbcTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.test.context.ContextConfiguration;
@@ -24,6 +23,6 @@ import org.springframework.test.context.ContextConfiguration;
 @Documented
 @DataJdbcTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@ContextConfiguration(classes = LedgerRepositorySlice.class, initializers = TestSchemaInitializer.class)
+@ContextConfiguration(classes = LedgerRepositorySlice.class, initializers = ClonedDatabaseInitializer.class)
 public @interface LedgerDataJdbcTest {
 }

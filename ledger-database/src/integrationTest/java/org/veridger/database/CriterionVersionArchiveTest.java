@@ -46,6 +46,7 @@ import org.veridger.database.schema.SchemaProperties;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.rule.OwnerAction;
+import org.veridger.database.support.UpgradeSchema;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.testing.database.PostgresDriver;
 import org.veridger.testing.database.TestDatabase;
@@ -119,10 +120,9 @@ class CriterionVersionArchiveTest {
     @Test
     @DisplayName("CVL-01: a V38 database with projects, milestones, a criterion and audit rows migrates to V39 with every row unchanged and an empty archive; the audit CHECK written again takes every earlier operation and the two new ones (CRIT_LINK_RESTORED, CRIT_LINK_DISCARDED) and refuses an unknown one")
     void anEarlierDatabaseMigratesAndTheAuditCheckTakesTheNewOperations() throws IOException {
-        try (TestSchema schema = TestDatabase.shared().newSchema()) {
+        try (UpgradeSchema schema = UpgradeSchema.at(38)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
-            assertThat(migrator(owner, shippedFilesUpTo(38)).migrate()).endsWith(38);
             seedLedger(jdbc);
             long id = 100;
             List<OwnerAction> v38Actions = List.of(
@@ -172,10 +172,9 @@ class CriterionVersionArchiveTest {
     @Test
     @DisplayName("CVL-02: the archive keeps its rules by itself: one row per project, criterion and version name; the criterion, the project and a milestone of that same project must exist; the source is BACKUP (no history row) or HISTORY_KEEP / HISTORY (with one); the version name is not empty")
     void theArchiveKeepsItsRules() throws IOException {
-        try (TestSchema schema = TestDatabase.shared().newSchema()) {
+        try (UpgradeSchema schema = UpgradeSchema.at(39)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
-            migrator(owner, shippedFilesUpTo(39)).migrate();
             seedLedger(jdbc);
             assertThat(insertArchive(jdbc, "alpha", "ALPHA-C-1", "2.0", "v-2", "BACKUP", null)).isEqualTo(1);
             assertThat(insertArchive(jdbc, "alpha", "ALPHA-C-1", "2.0-rc", "v-2", "HISTORY_KEEP", 7L)).isEqualTo(1);
@@ -208,11 +207,10 @@ class CriterionVersionArchiveTest {
     void theApplicationAccountMayOnlyReadTheArchive() throws IOException {
         TestDatabase database = TestDatabase.shared();
         String account = database.settings().appUser();
-        try (TestSchema schema = database.newSchema()) {
+        try (UpgradeSchema schema = UpgradeSchema.at(38)) {
             schema.allowUsage(account);
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
-            migrator(owner, shippedFilesUpTo(38)).migrate();
             // the grants of an installation before this file: the lines of the template for the tables that V38 has
             grantExisting(jdbc, account);
             Map<String, TreeSet<String>> before = rights(jdbc, schema.name(), account);
@@ -232,7 +230,7 @@ class CriterionVersionArchiveTest {
 
             seedLedger(jdbc);
             insertArchive(jdbc, "alpha", "ALPHA-C-1", "2.0", "v-2", "BACKUP", null);
-            JdbcClient app = JdbcClient.create(TestDatabase.scoped(database.appPool(), schema.name()));
+            JdbcClient app = JdbcClient.create(schema.app());
             assertThat(app.sql("SELECT version_name FROM criterion_version_link").query(String.class).list())
                     .containsExactly("2.0");
             for (String sql : List.of(
@@ -257,10 +255,9 @@ class CriterionVersionArchiveTest {
     @Test
     @DisplayName("CVL-04: the archive repository inserts a row with every value, reads it back by project and by criterion, tells whether a row of a key exists (case of the name included), and reads the criterion LINK / UNLINK history rows in order, of one project or of all; audited() finds an audit row only of its operation and exact subject")
     void theArchiveRepositoryReadsAndWritesWhatItIsGiven() throws IOException {
-        try (TestSchema schema = TestDatabase.shared().newSchema()) {
+        try (UpgradeSchema schema = UpgradeSchema.at(39)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
-            migrator(owner, shippedFilesUpTo(39)).migrate();
             seedLedger(jdbc);
             CriterionVersionArchiveRepository archive = new CriterionVersionArchiveRepository(jdbc);
             Archived kept = new Archived("alpha", "ALPHA-C-1", "2.0", "v-2", "v-2", SourceKind.HISTORY_KEEP, 41L,
@@ -356,20 +353,27 @@ class CriterionVersionArchiveTest {
     }
 
     private static CriterionVersionBackupRepository.Access access(String schema) {
+        return access(TestDatabase.shared().settings().url(), schema);
+    }
+
+    private static CriterionVersionBackupRepository.Access access(UpgradeSchema schema) {
+        return access(schema.url(), schema.name());
+    }
+
+    private static CriterionVersionBackupRepository.Access access(String url, String schema) {
         TestDatabase database = TestDatabase.shared();
-        return new CriterionVersionBackupRepository.Access(database.settings().url(), database.settings().user(),
+        return new CriterionVersionBackupRepository.Access(url, database.settings().user(),
                 database.settings().ownerPassword().orElseThrow().toCharArray(), schema);
     }
 
     @Test
     @DisplayName("CVL-05: a copy of a 12.x database (V31) is read over the registered driver: every criterion link to a version that is not the criterion's milestone, one entry per name of the version id, of every project or of one; a link to its own milestone, to a missing version or criterion, to an unnamed version, and a link of another kind are not read; the schema version is reported")
     void aCopyBeforeTheUpgradeIsRead() throws IOException {
-        try (TestSchema schema = TestDatabase.shared().newSchema()) {
+        try (UpgradeSchema schema = UpgradeSchema.at(31)) {
             JdbcClient jdbc = JdbcClient.create(schema.dataSource());
-            migrator(schema.dataSource(), shippedFilesUpTo(31)).migrate();
             seedTwelve(jdbc);
 
-            CriterionVersionBackupRepository.Read all = backupRepository().read(access(schema.name()), null);
+            CriterionVersionBackupRepository.Read all = backupRepository().read(access(schema), null);
             assertThat(all.schemaVersion()).isEqualTo(31);
             assertThat(all.beforeUpgrade()).isTrue();
             assertThat(all.links()).containsExactly(
@@ -377,23 +381,21 @@ class CriterionVersionArchiveTest {
                     new BackupLink("p1", "P1-C-2", "v-3", "3.0"),
                     new BackupLink("p1", "P1-C-2", "v-3", "3.0-rc"),
                     new BackupLink("p2", "P2-C-1", "w-1", "1.0"));
-            assertThat(backupRepository().read(access(schema.name()), "p2").links())
+            assertThat(backupRepository().read(access(schema), "p2").links())
                     .containsExactly(new BackupLink("p2", "P2-C-1", "w-1", "1.0"));
-            assertThat(backupRepository().read(access(schema.name()), "p9").links()).isEmpty();
+            assertThat(backupRepository().read(access(schema), "p9").links()).isEmpty();
         }
     }
 
     @Test
     @DisplayName("CVL-06: a copy past the upgrade (V39) is reported with its version and not read; a copy older than the links (V15) and a schema without a ledger report no links; the access never prints its password")
     void aCopyAfterTheUpgradeOrWithoutLinksIsReported() throws IOException {
-        try (TestSchema after = TestDatabase.shared().newSchema(); TestSchema old = TestDatabase.shared().newSchema();
+        try (UpgradeSchema after = UpgradeSchema.at(39); UpgradeSchema old = UpgradeSchema.at(15);
                 TestSchema empty = TestDatabase.shared().newSchema()) {
-            migrator(after.dataSource(), shippedFilesUpTo(39)).migrate();
-            migrator(old.dataSource(), shippedFilesUpTo(15)).migrate();
 
-            CriterionVersionBackupRepository.Read upgraded = backupRepository().read(access(after.name()), null);
+            CriterionVersionBackupRepository.Read upgraded = backupRepository().read(access(after), null);
             assertThat(upgraded).isEqualTo(new CriterionVersionBackupRepository.Read(39, false, List.of()));
-            assertThat(backupRepository().read(access(old.name()), null))
+            assertThat(backupRepository().read(access(old), null))
                     .isEqualTo(new CriterionVersionBackupRepository.Read(15, true, List.of()));
             assertThat(backupRepository().read(access(empty.name()), null))
                     .isEqualTo(new CriterionVersionBackupRepository.Read(0, true, List.of()));
@@ -422,9 +424,8 @@ class CriterionVersionArchiveTest {
     @Test
     @DisplayName("CVL-07: the connection to the copy is read-only: a write in the read is refused by the database and leaves the copy as it was; a wrong password is SCHEMA_DATABASE_UNREACHABLE whose arguments hold neither password; without a registered driver or its settings the read is DRIVER_NOT_CONFIGURED; without a schema the connection is read-only as well")
     void theCopyIsReadOnly() throws IOException {
-        try (TestSchema schema = TestDatabase.shared().newSchema()) {
+        try (UpgradeSchema schema = UpgradeSchema.at(31)) {
             JdbcClient jdbc = JdbcClient.create(schema.dataSource());
-            migrator(schema.dataSource(), shippedFilesUpTo(31)).migrate();
             seedTwelve(jdbc);
             Map<String, Object> driver = TestDriverRegistration.settings();
             DriverRegistration registration = new DriverRegistration(
@@ -433,7 +434,7 @@ class CriterionVersionArchiveTest {
             TestDatabase database = TestDatabase.shared();
             char[] password = database.settings().ownerPassword().orElseThrow().toCharArray();
 
-            assertThatThrownBy(() -> BackupConnections.read(new DriverLoader(), registration, database.settings().url(),
+            assertThatThrownBy(() -> BackupConnections.read(new DriverLoader(), registration, schema.url(),
                     database.settings().user(), password, schema.name(), connection -> {
                         try (PreparedStatement write = connection.prepareStatement(
                                 "DELETE FROM project_version_item WHERE item_kind = 'criterion'")) {
@@ -448,24 +449,24 @@ class CriterionVersionArchiveTest {
 
             char[] wrong = "wrong-password-value".toCharArray();
             assertThatThrownBy(() -> backupRepository().read(new CriterionVersionBackupRepository.Access(
-                    database.settings().url(), database.settings().user(), wrong, schema.name()), null))
+                    schema.url(), database.settings().user(), wrong, schema.name()), null))
                     .isInstanceOfSatisfying(InfrastructureException.class, refused -> {
                         assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_DATABASE_UNREACHABLE);
                         assertThat(String.join(" ", refused.args())).doesNotContain("wrong-password-value")
-                                .doesNotContain(String.valueOf(password)).contains(database.settings().url());
+                                .doesNotContain(String.valueOf(password)).contains(schema.url());
                     });
 
             StaticListableBeanFactory none = new StaticListableBeanFactory();
             CriterionVersionBackupRepository unwired = new CriterionVersionBackupRepository(
                     none.getBeanProvider(DriverLoader.class), none.getBeanProvider(LedgerJdbcProperties.class));
-            assertThatThrownBy(() -> unwired.read(access(schema.name()), null))
+            assertThatThrownBy(() -> unwired.read(access(schema), null))
                     .isInstanceOfSatisfying(InfrastructureException.class,
                             refused -> assertThat(refused.code()).isEqualTo(InfrastructureCode.DRIVER_NOT_CONFIGURED));
             StaticListableBeanFactory loaderOnly = new StaticListableBeanFactory();
             loaderOnly.addBean("loader", new DriverLoader());
             CriterionVersionBackupRepository unset = new CriterionVersionBackupRepository(
                     loaderOnly.getBeanProvider(DriverLoader.class), loaderOnly.getBeanProvider(LedgerJdbcProperties.class));
-            assertThatThrownBy(() -> unset.read(access(schema.name()), null))
+            assertThatThrownBy(() -> unset.read(access(schema), null))
                     .isInstanceOfSatisfying(InfrastructureException.class,
                             refused -> assertThat(refused.code()).isEqualTo(InfrastructureCode.DRIVER_NOT_CONFIGURED));
 

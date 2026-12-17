@@ -6,48 +6,50 @@ import com.zaxxer.hikari.HikariDataSource;
 import java.time.Instant;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
-import org.veridger.testing.database.TestSchemaServices;
-import org.veridger.database.schema.SchemaProperties;
-import org.veridger.domain.context.ActorScope;
-import org.veridger.domain.value.ActorId;
-import org.veridger.testing.database.TestDatabase;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
-import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.database.schema.SchemaProperties;
+import org.veridger.domain.context.ActorScope;
+import org.veridger.domain.value.ActorId;
+import org.veridger.testplatform.database.ClonedDatabase;
+import org.veridger.testplatform.database.SchemaDataSource;
+import org.veridger.testing.database.TestSchemaServices;
+import org.veridger.testplatform.database.TestDatabases;
 
 /**
- * One migrated schema of the test database with the repositories of the ledger in a Spring context. The schema is
- * built by the real {@code db/V*.sql} files and named by the product setting {@code ledger.schema.name}.
- * {@link LedgerDatabaseExtension} shares one per test run (tests use their own project codes and ids, so they do not
- * collide); the factories build separate ones. A schema that a factory made is dropped when the context is closed; the
- * schema of the caller of {@link #onMigrated} stays the caller's.
+ * A migrated database of its own with the repositories of the ledger in a Spring context. The database is a copy of the template
+ * of the test platform, which the real {@code db/V*.sql} files built in the schema the product setting {@code ledger.schema.name}
+ * names. {@link LedgerDatabaseExtension} shares one per test JVM and resets its clock and its statement recorder before every test
+ * (tests use their own project codes and ids, so they do not collide); the factories build separate ones, whose database is dropped
+ * when the context is closed. The schema of the caller of {@link #onMigrated} stays the caller's.
  */
 public final class LedgerTestContext implements AutoCloseable {
 
-    /** The injected UTC clock starts here. */
+    /** The injected UTC clock starts here, again before every test of the shared context. */
     public static final Instant START = Instant.parse("2026-11-05T10:00:00Z");
+
+    /** The schema of the tables in a database that a context migrates itself. */
+    private static final String SCHEMA = TestDatabases.SCHEMA;
 
     private final DataSource pool;
     private final HikariDataSource owned;
-    /** The schema this context made and drops at its end; null for a schema of the caller. */
-    private final String schema;
+    /** The database this context made and drops at its end; null for a database of the caller. */
+    private final ClonedDatabase database;
     private final RecordingDataSource spy;
     private final TestClock clock = new TestClock(START);
     private final ConfigurableApplicationContext context;
     private final TransactionTemplate transactions;
 
-    private LedgerTestContext(DataSource pool, HikariDataSource owned, String schema, boolean migrate) {
-        this.schema = migrate ? schema : null;
+    private LedgerTestContext(DataSource pool, HikariDataSource owned, ClonedDatabase database, String schema, boolean migrate) {
+        this.database = database;
         this.pool = pool;
         this.owned = owned;
         this.spy = new RecordingDataSource(pool);
         if (migrate) {
-            TestSchemaServices.migrator(spy,
-                    new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema),
-                    clock).migrate();
+            TestSchemaServices.migrator(spy, new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema), clock).migrate();
         }
         this.context = new SpringApplicationBuilder(TestApplication.class).web(WebApplicationType.NONE)
                 .properties("spring.main.banner-mode=off", "logging.level.root=WARN", "spring.jmx.enabled=false",
@@ -60,20 +62,38 @@ public final class LedgerTestContext implements AutoCloseable {
         this.transactions = new TransactionTemplate(new DataSourceTransactionManager(spy));
     }
 
-    /** A context on a new schema whose sessions run in UTC. */
-    public static LedgerTestContext create(Databases databases) {
-        return create(databases, "UTC");
+    /** A context on a database of its own whose sessions run in UTC. */
+    public static LedgerTestContext create() {
+        return create("UTC");
     }
 
-    /** A context on a new schema whose sessions run in {@code zone} (a pool of its own unless the zone is UTC). */
-    public static LedgerTestContext create(Databases databases, String zone) {
-        TestDatabase database = databases.database();
-        String schema = database.reserveSchemaName();
+    /**
+     * A context on a database of its own whose sessions run in {@code zone}. In UTC the database is a copy of the template; in another
+     * zone it is an empty database that the migrator of the product fills through a pool of its own in that zone, with the clock of
+     * the context: so the migration history, too, is written by a session of that zone.
+     */
+    public static LedgerTestContext create(String zone) {
         if ("UTC".equals(zone)) {
-            return new LedgerTestContext(TestDatabase.scoped(database.pool(), schema), null, schema, true);
+            ClonedDatabase copy = TestDatabases.shared().newDatabase();
+            try {
+                return new LedgerTestContext(new SchemaDataSource(copy.owner(), copy.schema()), null, copy, copy.schema(), false);
+            } catch (RuntimeException e) {
+                copy.close();
+                throw e;
+            }
         }
-        HikariDataSource own = databases.newPool(zone);
-        return new LedgerTestContext(TestDatabase.scoped(own, schema), own, schema, true);
+        ClonedDatabase empty = TestDatabases.shared().newEmptyDatabase();
+        HikariDataSource own = null;
+        try {
+            own = empty.newOwnerPool(zone);
+            return new LedgerTestContext(new SchemaDataSource(own, SCHEMA), own, empty, SCHEMA, true);
+        } catch (RuntimeException e) {
+            if (own != null) {
+                own.close();
+            }
+            empty.close();
+            throw e;
+        }
     }
 
     /**
@@ -81,7 +101,13 @@ public final class LedgerTestContext implements AutoCloseable {
      * account); {@code schema} is the name that {@code ledger.schema.name} gets.
      */
     public static LedgerTestContext onMigrated(DataSource pool, String schema) {
-        return new LedgerTestContext(pool, null, schema, false);
+        return new LedgerTestContext(pool, null, null, schema, false);
+    }
+
+    /** Sets the clock back to {@link #START} and forgets the recorded statements: the shared context does so before every test. */
+    void reset() {
+        clock.set(START);
+        spy.clear();
     }
 
     public DataSource pool() {
@@ -113,11 +139,11 @@ public final class LedgerTestContext implements AutoCloseable {
     @Override
     public void close() {
         context.close();
-        if (schema != null) {
-            TestDatabase.shared().drop(schema);
-        }
         if (owned != null) {
             owned.close();
+        }
+        if (database != null) {
+            database.close();
         }
     }
 }

@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test;
  */
 class LockWaitSourceTest {
 
-    private static final Path TESTS = Path.of("src", "test", "java", "org", "veridger", "database");
+    private static final Path TESTS = Path.of("src", "integrationTest", "java", "org", "veridger", "database");
     private static final Pattern FIXED_WAIT = Pattern.compile(
             "Thread\\s*\\.\\s*sleep|\\.sleep\\(|TimeoutException|\\.get\\(\\s*\\d+\\s*,\\s*TimeUnit\\.(MILLI|MICRO|NANO)SECONDS");
     private static final Pattern AWAIT_WAITING = Pattern.compile("LockWaits\\.awaitWaitingFor\\(");

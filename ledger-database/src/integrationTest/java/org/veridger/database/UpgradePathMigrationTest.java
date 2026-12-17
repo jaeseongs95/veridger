@@ -32,6 +32,7 @@ import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.schema.UpgradePath;
 import org.veridger.database.support.Databases;
+import org.veridger.testplatform.database.ClonedDatabase;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.TestClock;
 import org.veridger.domain.error.InfrastructureCode;
@@ -75,13 +76,29 @@ class UpgradePathMigrationTest {
         }
     }
 
-    private SchemaMigrator upTo(TestSchema schema, int last) {
+    /** The tables of a test: a schema name and the owner account's connections to it. */
+    private record Target(String name, DataSource dataSource) {
+    }
+
+    /** A database that the shipped files up to {@code last} made (a copy of the template of that version). */
+    private static Target at(Databases databases, int last) {
+        ClonedDatabase copy = databases.newDatabaseAt(last);
+        return new Target(copy.schema(), Databases.tablesOf(copy));
+    }
+
+    /** An empty schema of its own. */
+    private static Target empty(Databases databases) {
+        TestSchema schema = databases.newSchema();
+        return new Target(schema.name(), schema.dataSource());
+    }
+
+    private SchemaMigrator upTo(Target schema, int last) {
         return TestSchemaServices.migrator(schema.dataSource(),
                 new SchemaProperties(filesUpTo(last).toUri().toString(), true, schema.name()), new TestClock(T0));
     }
 
     /** The migrator of this release: every shipped file. */
-    private static SchemaMigrator shipped(TestSchema schema) {
+    private static SchemaMigrator shipped(Target schema) {
         return TestSchemaServices.migrator(schema.dataSource(),
                 new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema.name()), new TestClock(T0));
     }
@@ -110,8 +127,7 @@ class UpgradePathMigrationTest {
     @ValueSource(ints = {28, 32, 35, 41, 54})
     @DisplayName("CMP-13 a database that a release before the last of the previous major version migrated (12.x V28, 13.x/14.0 V32, 14.2 V35, 15.0.4 V41, 16.0 V54) is refused with SCHEMA_UPGRADE_PATH naming its version, 16.1.0 and V55, and nothing is changed: no history row, no table, the data as it was")
     void anOlderDatabaseIsRefusedBeforeAnyChange(int last, Databases databases) {
-        TestSchema schema = databases.newSchema();
-        assertThat(upTo(schema, last).migrate()).hasSize(last);
+        Target schema = at(databases, last);
         project(schema.dataSource());
         List<String> historyBefore = history(schema.dataSource());
         List<String> tablesBefore = tables(schema.dataSource(), schema.name());
@@ -128,8 +144,7 @@ class UpgradePathMigrationTest {
     @Test
     @DisplayName("CMP-13 a 16.1 upgrade that stopped at V55 (its attempt FAILED, V54 the highest applied) is refused too: the operator finishes it with 16.1.0 first")
     void aStoppedUpgradeOf16IsRefused(Databases databases) {
-        TestSchema schema = databases.newSchema();
-        upTo(schema, 54).migrate();
+        Target schema = at(databases, 54);
         project(schema.dataSource());
         MigrationFile v55 = SHIPPED.get(54);
         TestSchemaServices.history(schema.dataSource())
@@ -144,8 +159,7 @@ class UpgradePathMigrationTest {
     @Test
     @DisplayName("CMP-13 an older database without ledger data (no project) is migrated like a new installation: it holds nothing that the upgrade could carry wrongly, and a second migrate of an empty database that starts while the first is still at an early version sees the same history")
     void anOlderDatabaseWithoutDataIsMigratedLikeANewOne(Databases databases) {
-        TestSchema schema = databases.newSchema();
-        upTo(schema, 54).migrate();
+        Target schema = at(databases, 54);
         assertThat(TestSchemaServices.history(schema.dataSource()).holdsProject()).isFalse();
 
         assertThat(shipped(schema).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(55, NEWEST).boxed().toList());
@@ -156,8 +170,7 @@ class UpgradePathMigrationTest {
     @Test
     @DisplayName("CMP-14 a database of 16.1.0 (V55 without a release-line mark) is migrated by 17.x to its newest version and keeps its data, and the new versions are recorded as usual")
     void theLastReleaseOfThePreviousMajorIsUpgraded(Databases databases) {
-        TestSchema schema = databases.newSchema();
-        upTo(schema, 55).migrate();
+        Target schema = at(databases, 55);
         project(schema.dataSource());
 
         assertThat(shipped(schema).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(56, NEWEST).boxed().toList());
@@ -172,8 +185,7 @@ class UpgradePathMigrationTest {
     @Test
     @DisplayName("CMP-26 a database with ledger data at V35 even with the 14.2.2 release-line mark is refused by 17.x (below V55) before any change")
     void aV35DatabaseIsRefusedBy17x(Databases databases) {
-        TestSchema schema = databases.newSchema();
-        upTo(schema, 35).migrate();
+        Target schema = at(databases, 35);
         TestSchemaServices.markAs1422(schema.dataSource(), T0);
         project(schema.dataSource());
         List<String> historyBefore = history(schema.dataSource());
@@ -209,8 +221,7 @@ class UpgradePathMigrationTest {
     @Test
     @DisplayName("CMP-26 a database at V35 without ledger data is migrated like a new installation")
     void aV35DatabaseWithoutDataIsMigrated(Databases databases) {
-        TestSchema schema = databases.newSchema();
-        upTo(schema, 35).migrate();
+        Target schema = at(databases, 35);
 
         assertThat(shipped(schema).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(36, NEWEST).boxed().toList());
         assertThat(marks(schema.dataSource())).isEmpty();
@@ -226,21 +237,19 @@ class UpgradePathMigrationTest {
     @Test
     @DisplayName("CMP-14 a database of this major version (at V55/V56) is migrated on; an up-to-date one applies nothing; a new database gets every version")
     void thisMajorVersionAndANewDatabaseAreMigrated(Databases databases) {
-        TestSchema partial = databases.newSchema();
-        upTo(partial, 55).migrate();
+        Target partial = at(databases, 55);
         project(partial.dataSource());
         assertThat(shipped(partial).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(56, NEWEST).boxed().toList());
         assertThat(shipped(partial).migrate()).isEmpty();
 
-        TestSchema fresh = databases.newSchema();
+        Target fresh = empty(databases);
         assertThat(shipped(fresh).migrate()).hasSize(NEWEST);
     }
 
     @Test
     @DisplayName("CMP-15 the files of an earlier release (up to V55) still migrate an older database: the check guards the files of this major version only")
     void theFilesOfAnEarlierReleaseAreNotRefused(Databases databases) {
-        TestSchema schema = databases.newSchema();
-        upTo(schema, 41).migrate();
+        Target schema = at(databases, 41);
         project(schema.dataSource());
         assertThat(upTo(schema, 55).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(42, 55).boxed().toList());
         assertThat(shipped(schema).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(56, NEWEST).boxed().toList());
@@ -306,8 +315,7 @@ class UpgradePathMigrationTest {
     @Test
     @DisplayName("V56 precheck refuses cross-project case references in test_plan_member and test_case_waiver with SCHEMA_DATA_CONFLICT before mutating tables")
     void v56PrecheckRefusesCrossProjectCaseReferencesBeforeMutatingTables(Databases databases) {
-        TestSchema schema = databases.newSchema();
-        upTo(schema, 55).migrate();
+        Target schema = at(databases, 55);
         JdbcClient jdbc = JdbcClient.create(schema.dataSource());
         jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('PA', 'PA', 'Proj A', 1, 'user:owner')").update();
         jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('PB', 'PB', 'Proj B', 1, 'user:owner')").update();

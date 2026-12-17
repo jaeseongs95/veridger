@@ -58,7 +58,7 @@ class SchemaSettingsSourceTest {
         // a Gradle test runs in the directory of its module; the repository is its parent
         Path root = Path.of("").toAbsolutePath().getParent();
         assumeTrue(Files.exists(root.resolve("settings.gradle.kts")), "run from a module of the repository: " + root);
-        Path self = Path.of("src", "test", "java", "org", "veridger", "database", "SchemaSettingsSourceTest.java").toAbsolutePath();
+        Path self = Path.of("src", "repositoryScanTest", "java", "org", "veridger", "database", "SchemaSettingsSourceTest.java").toAbsolutePath();
         List<String> found = new ArrayList<>();
 
         Files.walkFileTree(root, new SimpleFileVisitor<>() {

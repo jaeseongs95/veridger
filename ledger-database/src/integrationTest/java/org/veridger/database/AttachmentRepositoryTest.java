@@ -95,7 +95,7 @@ class AttachmentRepositoryTest {
      */
     @Test
     void storageCopiesTrackCurrentRevisionAndReplacementGrace(Databases databases) {
-        try (LedgerTestContext ctx = LedgerTestContext.create(databases)) {
+        try (LedgerTestContext ctx = LedgerTestContext.create()) {
             AttachmentRepository attachments = ctx.bean(AttachmentRepository.class);
             AttachmentFileRepository files = ctx.bean(AttachmentFileRepository.class);
             AttachmentStorageRepository storages = ctx.bean(AttachmentStorageRepository.class);

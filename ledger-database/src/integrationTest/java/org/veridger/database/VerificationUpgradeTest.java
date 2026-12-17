@@ -30,6 +30,7 @@ import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.LedgerDatabaseExtension;
+import org.veridger.database.support.UpgradeSchema;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
@@ -119,10 +120,9 @@ class VerificationUpgradeTest {
     @DisplayName("VER-27: an earlier database migrates with every project requiring verification records, its rows unchanged, the restated CHECK lists open to old and new values, and SELECT and INSERT only on the new tables after the grant step")
     void upgrade() throws IOException {
         int version = verificationVersion();
-        try (TestSchema schema = TestDatabase.shared().newSchema()) {
+        try (UpgradeSchema schema = UpgradeSchema.at(version - 1)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
-            assertThat(migrator(owner, shippedFilesUpTo(version - 1)).migrate()).endsWith(version - 1);
             seed(jdbc);
             List<String> issues = rows(jdbc, "SELECT * FROM issue ORDER BY id");
             List<String> history = rows(jdbc, "SELECT * FROM history ORDER BY id");

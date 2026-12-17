@@ -35,8 +35,8 @@ import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabas
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
-import org.veridger.testing.database.TestDataSourceConfiguration;
-import org.veridger.testing.database.TestSchemaInitializer;
+import org.veridger.database.support.ClonedDataSourceConfiguration;
+import org.veridger.database.support.ClonedDatabaseInitializer;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ContextConfiguration;
 
@@ -52,14 +52,14 @@ import org.springframework.test.context.ContextConfiguration;
 // Boot's own replacement of the database is switched off (Replace.NONE).
 @DataJdbcTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@ContextConfiguration(classes = ReservedWordColumnsDataJdbcTest.Slice.class, initializers = TestSchemaInitializer.class)
+@ContextConfiguration(classes = ReservedWordColumnsDataJdbcTest.Slice.class, initializers = ClonedDatabaseInitializer.class)
 class ReservedWordColumnsDataJdbcTest {
 
     private static final Instant WHEN = Instant.parse("2026-11-05T10:00:00.123456Z");
 
     /** The slice: the ledger's Spring Data JDBC configuration, the schema services, and the clock and client they need. */
     @Configuration(proxyBeanMethods = false)
-    @Import({LedgerJdbcConfiguration.class, LedgerSchemaConfiguration.class, TestDataSourceConfiguration.class})
+    @Import({LedgerJdbcConfiguration.class, LedgerSchemaConfiguration.class, ClonedDataSourceConfiguration.class})
     static class Slice {
 
         @Bean

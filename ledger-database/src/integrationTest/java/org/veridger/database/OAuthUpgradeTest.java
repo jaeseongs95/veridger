@@ -33,6 +33,7 @@ import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
+import org.veridger.database.support.UpgradeSchema;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.testing.database.TestDatabase;
@@ -185,10 +186,9 @@ class OAuthUpgradeTest {
     @Test
     @DisplayName("OCV-06: a V34 database with sessions, owner audit rows of every earlier operation, host keys and admin sessions migrates to V35 with every row unchanged; the owner audit and counter CHECK lists accept every earlier value and the new ones and still refuse an unknown one")
     void v34DataSurvivesTheUpgradeAndTheChecksTakeOldAndNewValues() throws IOException {
-        try (TestSchema schema = TestDatabase.shared().newSchema()) {
+        try (UpgradeSchema schema = UpgradeSchema.at(34)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
-            assertThat(migrator(owner, shippedFilesUpTo(34)).migrate()).endsWith(34);
             seedV34(jdbc);
             Map<String, List<String>> before = snapshot(jdbc);
 
@@ -229,11 +229,10 @@ class OAuthUpgradeTest {
     void theUpgradeGrantsLeastPrivilege() throws IOException {
         TestDatabase database = TestDatabase.shared();
         String account = database.settings().appUser();
-        try (TestSchema schema = database.newSchema()) {
+        try (UpgradeSchema schema = UpgradeSchema.at(34)) {
             schema.allowUsage(account);
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
-            migrator(owner, shippedFilesUpTo(34)).migrate();
             apply141Grants(jdbc, account);
             Map<String, TreeSet<String>> before = rights(jdbc, schema.name(), account);
             assertThat(before).as("the 14.1 grants").containsKey("owner_audit").doesNotContainKeys("oauth_client");
@@ -262,10 +261,9 @@ class OAuthUpgradeTest {
     @Test
     @DisplayName("upgrading from V39 to V40 preserves existing oauth_auth_code rows and widens client_state to 4096 characters")
     void v39ToV40UpgradePreservesAuthCodesAndWidensClientState() throws IOException {
-        try (TestSchema schema = TestDatabase.shared().newSchema()) {
+        try (UpgradeSchema schema = UpgradeSchema.at(39)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
-            assertThat(migrator(owner, shippedFilesUpTo(39)).migrate()).endsWith(39);
 
             Timestamp ts = Timestamp.from(T0);
             Timestamp later = Timestamp.from(T0.plusSeconds(120));
@@ -321,10 +319,9 @@ class OAuthUpgradeTest {
     @Test
     @DisplayName("upgrading from V40 to V41 preserves owner_audit rows, accepts OAUTH_CLIENT_EDITED and all earlier actions, and still refuses unknown actions")
     void v40ToV41UpgradeAllowsOAuthClientEditedAudit() throws IOException {
-        try (TestSchema schema = TestDatabase.shared().newSchema()) {
+        try (UpgradeSchema schema = UpgradeSchema.at(40)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
-            assertThat(migrator(owner, shippedFilesUpTo(40)).migrate()).endsWith(40);
 
             Timestamp ts = Timestamp.from(T0);
             jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject, detail) "
@@ -373,10 +370,9 @@ class OAuthUpgradeTest {
     @Test
     @DisplayName("upgrading from V41 to V42 creates oauth_token_policy singleton row and accepts OAUTH_TTL_SET audit action")
     void v41ToV42UpgradeCreatesOAuthTokenPolicyAndAllowsAudit() throws IOException {
-        try (TestSchema schema = TestDatabase.shared().newSchema()) {
+        try (UpgradeSchema schema = UpgradeSchema.at(41)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
-            assertThat(migrator(owner, shippedFilesUpTo(41)).migrate()).endsWith(41);
 
             Timestamp ts = Timestamp.from(T0);
             assertThatThrownBy(() -> jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) "
@@ -427,10 +423,9 @@ class OAuthUpgradeTest {
     @Test
     @DisplayName("upgrading from V49 to V51 creates CI auth and OAuth admin tables, seeds test_ci_gate=N and oauth_setting=ON, and allows all new audit actions")
     void v49ToV51UpgradeCreatesCiAuthAndOAuthAdminTables() throws IOException {
-        try (TestSchema schema = TestDatabase.shared().newSchema()) {
+        try (UpgradeSchema schema = UpgradeSchema.at(49)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
-            assertThat(migrator(owner, shippedFilesUpTo(49)).migrate()).endsWith(49);
 
             assertThat(migrator(owner, shippedFilesUpTo(51)).migrate()).containsExactly(50, 51);
 

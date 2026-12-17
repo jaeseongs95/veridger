@@ -37,8 +37,8 @@ import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.TestClock;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
+import org.veridger.database.support.UpgradeSchema;
 import org.veridger.testing.database.TestDatabase;
-import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
 
 /**
@@ -176,9 +176,8 @@ class MilestoneOrderMigrationTest {
     @Test
     @DisplayName("MSO-01: V36 on a populated 14.2 ledger gives every milestone a distinct sort order of zero or below per project, keeps every criterion with its columns and milestone (also of a renamed milestone) without the name copy, keeps criterion links and history rows as they were, and the history accepts MILESTONE")
     void v36CarriesA14LedgerAndMarksTheMilestonesForNumbering(org.veridger.database.support.Databases databases) {
-        TestSchema created = databases.newSchema();
+        UpgradeSchema created = databases.schemaAt(35);
         JdbcClient jdbc = JdbcClient.create(created.dataSource());
-        upTo(created.dataSource(), created.name(), 35).migrate();
         // a 14.2.2 ledger: its migrate leaves the mark of the release line (the upgrade path of this major version)
         TestSchemaServices.markAs1422(created.dataSource(), T0);
         populate14(jdbc);
@@ -235,9 +234,8 @@ class MilestoneOrderMigrationTest {
     @Test
     @DisplayName("MSO-02: a criterion without a milestone of its own project, and a code held twice by one milestone (names drifted apart), stop V36 before it starts with SCHEMA_DATA_CONFLICT naming the checks; nothing is changed and no attempt is recorded")
     void rowsV36CannotCarryStopTheUpgrade(org.veridger.database.support.Databases databases) {
-        TestSchema created = databases.newSchema();
+        UpgradeSchema created = databases.schemaAt(35);
         JdbcClient jdbc = JdbcClient.create(created.dataSource());
-        upTo(created.dataSource(), created.name(), 35).migrate();
         // a 14.2.2 ledger: its migrate leaves the mark of the release line (the upgrade path of this major version)
         TestSchemaServices.markAs1422(created.dataSource(), T0);
         populate14(jdbc);
@@ -265,17 +263,16 @@ class MilestoneOrderMigrationTest {
     @DisplayName("MSO-03: after V36 without granting the application account again, the start check of that account stops with SCHEMA_TABLE_NOT_GRANTED naming milestone_criterion; after the grants are applied again it passes")
     void theStartCheckNamesTheTableTheUpgradeMadeAgain() {
         TestDatabase database = TestDatabase.shared();
-        try (TestSchema schema = database.newSchema()) {
+        try (UpgradeSchema schema = UpgradeSchema.at(35)) {
             String account = database.settings().appUser();
             schema.allowUsage(account);
-            upTo(schema.dataSource(), schema.name(), 35).migrate();
             // a 14.2.2 ledger: its migrate leaves the mark of the release line (the upgrade path of this major version)
             TestSchemaServices.markAs1422(schema.dataSource(), T0);
             grantAsBefore(JdbcClient.create(schema.dataSource()), account);
             // the grant step of this build names the tables of every later file, so the upgrade runs them all
             Path all = filesUpTo(Integer.MAX_VALUE);
             TestSchemaServices.migrator(schema.dataSource(), properties(all, schema.name()), new TestClock(T0)).migrate();
-            DataSource app = TestDatabase.scoped(database.appPool(), schema.name());
+            DataSource app = schema.app();
 
             InfrastructureException refused = catchThrowableOfType(InfrastructureException.class,
                     TestSchemaServices.verifier(app, properties(all, schema.name()))::verify);
