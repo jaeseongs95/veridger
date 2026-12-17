@@ -172,6 +172,15 @@ public class JavaModulePlugin implements Plugin<Project> {
         // Every other suite has the source text as no input, so a comment does not run it again.
         boolean readsTheSources = test.getName().equals(TestSuites.REPOSITORY_SCAN) || test.getName().equals("test")
                 && !project.file("src/" + TestSuites.REPOSITORY_SCAN + "/java").isDirectory();
+        // Small tests of a module whose tests are split by size run their classes at the same time in one JVM (JUnit Jupiter parallel
+        // execution, one thread per processor); the methods of a class run one after the other. A test that changes state of the
+        // JVM (a system property, a security provider, the standard streams) says so with @Isolated or @ResourceLock.
+        if (test.getName().equals("test") && project.file("src/" + TestSuites.REPOSITORY_SCAN + "/java").isDirectory()) {
+            test.systemProperty("junit.jupiter.execution.parallel.enabled", "true");
+            test.systemProperty("junit.jupiter.execution.parallel.mode.default", "same_thread");
+            test.systemProperty("junit.jupiter.execution.parallel.mode.classes.default", "concurrent");
+            test.systemProperty("junit.jupiter.execution.parallel.config.strategy", "dynamic");
+        }
         if (readsTheSources) {
             test.getInputs().files(project.fileTree(project.getLayout().getProjectDirectory(),
                             tree -> tree.include("src/*/java/**", "build.gradle.kts")))
