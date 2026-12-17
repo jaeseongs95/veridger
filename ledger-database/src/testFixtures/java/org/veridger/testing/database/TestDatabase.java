@@ -8,6 +8,7 @@ import com.zaxxer.hikari.pool.HikariPool.PoolInitializationException;
 import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -60,7 +61,7 @@ public final class TestDatabase {
     private static final Pattern SCHEMA_NAME = Pattern.compile("t(\\d{14})_[0-9a-f]{8}");
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMddHHmmss").withZone(ZoneOffset.UTC);
     /** A schema older than this belongs to a run that ended without dropping it. */
-    private static final Duration LEFTOVER_AGE = Duration.ofHours(1);
+    public static final Duration LEFTOVER_AGE = Duration.ofHours(2);
 
     private static final Logger LOG = LoggerFactory.getLogger(TestDatabase.class);
     private static final TestDatabase SHARED = new TestDatabase(TestDatabaseSettings.fromSystemProperties());
@@ -151,7 +152,7 @@ public final class TestDatabase {
         }
         config.setMaximumPoolSize(size);
         config.setMinimumIdle(0);
-        config.setConnectionInitSql("SET TIME ZONE '" + zone + "'");
+        config.setConnectionInitSql("SET TIME ZONE '" + zone + "'; SET synchronous_commit = off");
         config.setPoolName("ledger-test-" + account);
         return config;
     }
@@ -261,15 +262,17 @@ public final class TestDatabase {
     }
 
     /**
-     * Drops the test schemas that are older than {@code age}: the leftovers of a run that ended without dropping them.
-     * A younger schema may belong to a test that is running and stays. Returns the dropped names.
+     * Drops the test schemas that are older than {@code age} and not actively locked or referenced by another session:
+     * the leftovers of a run that ended without dropping them. A younger or active schema may belong to a test that is
+     * running and stays. Returns the dropped names.
      */
     public List<String> sweep(Duration age) {
         Instant limit = Instant.now().minus(age);
+        Set<String> active = activeSchemasOfOtherSessions();
         List<String> dropped = new ArrayList<>();
         for (String name : testSchemas()) {
             Matcher stamp = SCHEMA_NAME.matcher(name);
-            if (stamp.matches() && createdAt(stamp.group(1)).isBefore(limit)) {
+            if (stamp.matches() && createdAt(stamp.group(1)).isBefore(limit) && !active.contains(name)) {
                 drop(name);
                 dropped.add(name);
             }
@@ -278,6 +281,35 @@ public final class TestDatabase {
             LOG.warn("dropped {} test schemas of an earlier run: {}", dropped.size(), dropped);
         }
         return dropped;
+    }
+
+    private Set<String> activeSchemasOfOtherSessions() {
+        Set<String> active = new java.util.HashSet<>();
+        try (Connection connection = pool().getConnection()) {
+            try (PreparedStatement locked = connection.prepareStatement(
+                    "SELECT DISTINCT n.nspname FROM pg_locks l "
+                            + "JOIN pg_class c ON c.oid = l.relation "
+                            + "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                            + "WHERE l.pid <> pg_backend_pid() AND n.nspname LIKE 't%'");
+                    ResultSet rs = locked.executeQuery()) {
+                while (rs.next()) {
+                    active.add(rs.getString(1));
+                }
+            }
+            try (PreparedStatement queries = connection.prepareStatement(
+                    "SELECT query FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND state <> 'idle' AND query IS NOT NULL");
+                    ResultSet rs = queries.executeQuery()) {
+                while (rs.next()) {
+                    Matcher m = SCHEMA_NAME.matcher(rs.getString(1));
+                    while (m.find()) {
+                        active.add(m.group());
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            LOG.warn("could not inspect active test schemas before sweep: {}", e.getMessage());
+        }
+        return active;
     }
 
     private static Instant createdAt(String digits) {

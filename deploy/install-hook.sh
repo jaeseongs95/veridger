@@ -15,13 +15,13 @@
 # that its host cannot run fails the installation here.
 #
 # Usage:
-#   sh install-hook.sh [--version=latest|v16.1.0] [--jars=<local-dir>] [--hosts=codex,claude,antigravity]
+#   sh install-hook.sh [--version=latest|v17.0.0] [--jars=<local-dir>] [--hosts=codex,claude,antigravity]
 #                      [--java=<path>] [--repo=jaeseongs95/veridger] [--no-autostart] [--cli-bin=<dir>]
 # The default version is the release this script belongs to; --version=latest takes the newest release and verifies it the same way.
 set -eu
 umask 077
 
-VERSION=v16.1.0
+VERSION=v17.0.0
 VERSION_GIVEN=
 REPO=jaeseongs95/veridger
 JARS=
@@ -45,7 +45,7 @@ for arg in "$@"; do
     --no-autostart) AUTOSTART=0 ;;
     --cli-bin=*) CLI_BIN=${arg#*=} ;;
     -h|--help)
-      echo "Usage: sh install-hook.sh [--version=latest|v16.1.0] [--jars=<dir>] [--hosts=codex,claude,antigravity] [--java=<path>] [--no-autostart] [--cli-bin=<dir>]"
+      echo "Usage: sh install-hook.sh [--version=latest|v17.0.0] [--jars=<dir>] [--hosts=codex,claude,antigravity] [--java=<path>] [--no-autostart] [--cli-bin=<dir>]"
       exit 0 ;;
     *) die "unknown option: $arg" ;;
   esac
@@ -176,6 +176,7 @@ if [ -z "$JARS" ]; then
   reason=$(verify_release_signature "$TMP_DIR/SHA256SUMS" "$TMP_DIR/SHA256SUMS.sig") || die "$reason"
   release_tag=$(verify_release_version "$TMP_DIR/SHA256SUMS" "$VERSION") || die "$release_tag"
   echo "install-hook.sh: the signature is valid for release $release_tag"
+  if [ "$INSTALL_TAG" = "latest" ]; then INSTALL_TAG="${release_tag#v}"; fi
   for f in ledger-client-hook.jar ledger-hook-resident.jar ledger-cli.jar; do
     curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "$BASE_URL/$f" -o "$TMP_DIR/$f" || die "failed to download $f"
     verify_sha256_entry "$TMP_DIR/SHA256SUMS" "$TMP_DIR/$f" "$f"
@@ -201,14 +202,14 @@ chmod 0644 "$DEST/ledger-client-hook.jar" "$DEST/ledger-hook-resident.jar"
 "$JAVA" -jar "$DEST/ledger-client-hook.jar" stop >/dev/null 2>&1 || true
 
 python3 - "$JAVA" "$DEST/ledger-client-hook.jar" "$HOSTS" <<'PY'
-import json, pathlib, shlex, shutil, sys
+import json, os, pathlib, shlex, shutil, sys, tempfile
 
 java_bin, jar_path, hosts_csv = sys.argv[1], sys.argv[2], sys.argv[3]
 hosts = [h.strip().lower() for h in hosts_csv.split(",") if h.strip()]
 home = pathlib.Path.home()
 jvm = "-XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable"
-flat_matcher = "^mcp__[A-Za-z0-9_-]+__(?:[A-Za-z0-9_-]+_)?(?:ledger_(issue_save|spec_save|task_save|criterion_save|transition|record_deliverable|record_case|record_verification|link|correct|batch|review|review_correct|whoami|adr_save|test_sync|test_results|rule_propose|rules_ack|rule_drafts|rule_decide|rules_publish|get|issue|spec|task|criterion|history|search|issues|specs|tasks|criteria|attention|stats|projects|codes|adr|adrs|verifications|verification|tests|rules)|artifact_(begin|chunk|finish|status|read))$"
-agy_matcher = "^(call_mcp_tool|mcp:[A-Za-z0-9._-]+[:/_](?:[A-Za-z0-9._-]+[:/_])?(?:ledger_(issue_save|spec_save|task_save|criterion_save|transition|record_deliverable|record_case|record_verification|link|correct|batch|review|review_correct|whoami|adr_save|test_sync|test_results|rule_propose|rules_ack|rule_drafts|rule_decide|rules_publish|get|issue|spec|task|criterion|history|search|issues|specs|tasks|criteria|attention|stats|projects|codes|adr|adrs|verifications|verification|tests|rules)|artifact_(begin|chunk|finish|status|read)))$"
+flat_matcher = "^mcp__[A-Za-z0-9_-]+__(?:[A-Za-z0-9_-]+_)?(?:ledger_(issue_save|spec_save|task_save|criterion_save|transition|record_deliverable|record_case|record_verification|link|correct|batch|review|review_correct|whoami|adr_save|test_case_save|test_sync|test_results|rule_propose|rules_ack|rule_drafts|rule_decide|rules_publish|get|issue|spec|task|criterion|history|search|issues|specs|tasks|criteria|attention|stats|projects|codes|adr|adrs|verifications|verification|tests|rules)|artifact_(begin|chunk|finish|status|read))$"
+agy_matcher = "^(call_mcp_tool|mcp:[A-Za-z0-9._-]+[:/_](?:[A-Za-z0-9._-]+[:/_])?(?:ledger_(issue_save|spec_save|task_save|criterion_save|transition|record_deliverable|record_case|record_verification|link|correct|batch|review|review_correct|whoami|adr_save|test_case_save|test_sync|test_results|rule_propose|rules_ack|rule_drafts|rule_decide|rules_publish|get|issue|spec|task|criterion|history|search|issues|specs|tasks|criteria|attention|stats|projects|codes|adr|adrs|verifications|verification|tests|rules)|artifact_(begin|chunk|finish|status|read)))$"
 
 def hook_command(client: str) -> str:
     # the paths are words of a shell command: shlex.quote leaves a plain path as it is and quotes one with a space, a quote or a $
@@ -229,8 +230,30 @@ def is_veridger_entry(entry) -> bool:
 def load_json_object(path: pathlib.Path) -> dict:
     if not path.exists():
         return {}
-    loaded = json.loads(path.read_text(encoding="utf-8-sig"))
-    return loaded if isinstance(loaded, dict) else {}
+    raw = path.read_text(encoding="utf-8-sig")
+    if not raw.strip():
+        return {}
+    loaded = json.loads(raw)
+    if not isinstance(loaded, dict):
+        raise ValueError(f"{path}: expected top-level JSON object")
+    return loaded
+
+def write_json_atomic(path: pathlib.Path, data: dict):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 def merge_pre_tool_use(path: pathlib.Path, client: str):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -249,7 +272,7 @@ def merge_pre_tool_use(path: pathlib.Path, client: str):
         "hooks": [{"type": "command", "command": hook_command(client), "timeout": 10}]
     })
     hooks["PreToolUse"] = entries
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_json_atomic(path, data)
     print(f"Updated {client} hook config: {path}")
 
 if "codex" in hosts:
@@ -270,7 +293,7 @@ if "antigravity" in hosts or "gemini" in hosts:
             "hooks": [{"type": "command", "command": hook_command("antigravity"), "timeout": 10}]
         }]
     }
-    p.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_json_atomic(p, data)
     print(f"Updated antigravity hook config: {p}")
 PY
 
@@ -331,9 +354,7 @@ register_autostart() {
   autostart_files
   java_abs=$(absolute_java)
   jar_abs="$DEST/ledger-client-hook.jar"
-  case $(uname -s) in
-    Darwin)
-      command -v launchctl >/dev/null 2>&1 || { autostart_warn "launchctl is not available: the resident hook program is not registered to start at login"; return 0; }
+  if command -v launchctl >/dev/null 2>&1; then
       mkdir -p "$(dirname "$PLIST_FILE")"
       {
         echo '<?xml version="1.0" encoding="UTF-8"?>'
@@ -359,9 +380,8 @@ register_autostart() {
         echo "install-hook.sh: registered the launchd agent $AUTOSTART_LABEL ($PLIST_FILE): the resident hook program starts at every login."
       else
         autostart_warn "launchctl bootstrap failed: the resident hook program is not registered to start at login"
-      fi ;;
-    *)
-      command -v systemctl >/dev/null 2>&1 || { autostart_warn "systemctl is not available: the resident hook program is not registered to start at login"; return 0; }
+      fi
+  elif command -v systemctl >/dev/null 2>&1; then
       mkdir -p "$(dirname "$UNIT_FILE")"
       start_words="$(systemd_word "$java_abs")"
       for flag in $HOOK_JVM_FLAGS; do start_words="$start_words $(systemd_word "$flag")"; done
@@ -389,27 +409,25 @@ register_autostart() {
         echo "install-hook.sh: to start it at boot, before a login, run once: loginctl enable-linger \"\$USER\""
       else
         autostart_warn "systemctl --user failed (no user session?): the resident hook program is not registered to start at login"
-      fi ;;
-  esac
+      fi
+  else
+      autostart_warn "neither launchctl nor systemctl is available: the resident hook program is not registered to start at login"
+  fi
 }
 
 unregister_autostart() {
   autostart_files
-  case $(uname -s) in
-    Darwin)
-      if [ -f "$PLIST_FILE" ]; then
-        if command -v launchctl >/dev/null 2>&1; then launchctl bootout "gui/$(id -u)/$AUTOSTART_LABEL" >/dev/null 2>&1 || true; fi
-        rm -f "$PLIST_FILE"
-        echo "install-hook.sh: removed the launchd agent $AUTOSTART_LABEL."
-      fi ;;
-    *)
-      if [ -f "$UNIT_FILE" ]; then
-        if command -v systemctl >/dev/null 2>&1; then systemctl --user disable "$AUTOSTART_NAME.service" >/dev/null 2>&1 || true; fi
-        rm -f "$UNIT_FILE"
-        if command -v systemctl >/dev/null 2>&1; then systemctl --user daemon-reload >/dev/null 2>&1 || true; fi
-        echo "install-hook.sh: removed the systemd user service $AUTOSTART_NAME."
-      fi ;;
-  esac
+  if [ -f "$PLIST_FILE" ]; then
+    if command -v launchctl >/dev/null 2>&1; then launchctl bootout "gui/$(id -u)/$AUTOSTART_LABEL" >/dev/null 2>&1 || true; fi
+    rm -f "$PLIST_FILE"
+    echo "install-hook.sh: removed the launchd agent $AUTOSTART_LABEL."
+  fi
+  if [ -f "$UNIT_FILE" ]; then
+    if command -v systemctl >/dev/null 2>&1; then systemctl --user disable "$AUTOSTART_NAME.service" >/dev/null 2>&1 || true; fi
+    rm -f "$UNIT_FILE"
+    if command -v systemctl >/dev/null 2>&1; then systemctl --user daemon-reload >/dev/null 2>&1 || true; fi
+    echo "install-hook.sh: removed the systemd user service $AUTOSTART_NAME."
+  fi
 }
 
 if [ "$AUTOSTART" = 1 ]; then register_autostart; else unregister_autostart; fi

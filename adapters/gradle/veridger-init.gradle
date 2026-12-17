@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Gradle init script wrapper for the Veridger JUnit 5 test client adapter.
-// Writes Veridger test manifest v1 (NDJSON) and result files locally with zero network calls.
+// Writes Veridger test manifest v2 (NDJSON) and result files locally with zero network calls.
 //
 // Usage:
 //   ./gradlew --init-script path/to/veridger-init.gradle test \
@@ -20,6 +20,7 @@ gradle.allprojects { proj ->
         def manifestOutProp = proj.findProperty('veridger.manifest.out')?.toString()?.trim()
         def resultsOutProp = proj.findProperty('veridger.results.out')?.toString()?.trim()
         def frameworkProp = proj.findProperty('veridger.framework')?.toString()?.trim() ?: 'junit5'
+        def defaultKindProp = proj.findProperty('veridger.defaultKind')?.toString()?.trim()
         def sourceRootsProp = proj.findProperty('veridger.source.roots')?.toString()?.trim()
         def includeTagsProp = proj.findProperty('veridger.include.tags')?.toString()?.trim()
         def excludeTagsProp = proj.findProperty('veridger.exclude.tags')?.toString()?.trim()
@@ -32,18 +33,28 @@ gradle.allprojects { proj ->
 
         def outDir = proj.layout.buildDirectory.dir('veridger').get().asFile
         def safeProjectSlug = proj.path == ':' ? 'root' : proj.path.replaceAll('^:', '').replaceAll('[^A-Za-z0-9._-]', '_')
+        def resolveMultiProjectTarget = { String propValue, String suffix ->
+            def requested = proj.rootProject.file(propValue)
+            def parentDir = requested.parentFile ?: outDir
+            def fileName = requested.name
+            return new File(parentDir, "${safeProjectSlug}-${suffix}-${fileName}")
+        }
 
         proj.tasks.withType(Test).configureEach { testTask ->
             def manifestTarget = manifestOutProp
                     ? (proj.rootProject.subprojects.isEmpty()
                         ? proj.rootProject.file(manifestOutProp).absolutePath
-                        : new File(outDir, "${safeProjectSlug}-${testTask.name}-manifest.ndjson").absolutePath)
+                        : resolveMultiProjectTarget(manifestOutProp, testTask.name).absolutePath)
                     : null
             def resultsTarget = resultsOutProp
                     ? (proj.rootProject.subprojects.isEmpty()
                         ? proj.rootProject.file(resultsOutProp).absolutePath
-                        : new File(outDir, "${safeProjectSlug}-${testTask.name}-results.ndjson").absolutePath)
+                        : resolveMultiProjectTarget(resultsOutProp, testTask.name).absolutePath)
                     : null
+            if (!proj.rootProject.subprojects.isEmpty() && (manifestOutProp || resultsOutProp)) {
+                proj.logger.lifecycle("veridger-init: multi-project build uses per-module outputs under requested directory (manifest={}, results={})",
+                        manifestTarget, resultsTarget)
+            }
 
             if (manifestTarget != null) {
                 testTask.systemProperty('veridger.manifest.out', manifestTarget)
@@ -55,15 +66,18 @@ gradle.allprojects { proj ->
                 testTask.systemProperty('veridger.project.root', projectRootDir)
                 testTask.systemProperty('veridger.framework', frameworkProp)
                 testTask.systemProperty('veridger.tool.name', 'veridger-gradle-adapter')
+                if (defaultKindProp) {
+                    testTask.systemProperty('veridger.defaultKind', defaultKindProp)
+                }
                 if (sourceRootsProp) {
                     testTask.systemProperty('veridger.source.roots', sourceRootsProp)
                 }
             }
         }
 
-        proj.tasks.register('veridgerDiscoverTests', JavaExec) { discoverTask ->
+        def discoverTaskProvider = proj.tasks.register('veridgerDiscoverTests', JavaExec) { discoverTask ->
             discoverTask.group = 'verification'
-            discoverTask.description = 'Discovers JUnit 5 tests without running them and writes a Veridger manifest v1 NDJSON file.'
+            discoverTask.description = 'Discovers JUnit 5 tests without running them and writes a Veridger manifest v2 NDJSON file.'
             discoverTask.dependsOn(proj.tasks.named('testClasses'))
             discoverTask.mainClass.set('org.veridger.adapter.junit5.VeridgerJUnitDiscovery')
             def testSourceSet = proj.extensions.getByName('sourceSets').getByName('test')
@@ -71,7 +85,7 @@ gradle.allprojects { proj ->
             def targetFile = manifestOutProp
                     ? (proj.rootProject.subprojects.isEmpty()
                         ? proj.rootProject.file(manifestOutProp)
-                        : new File(outDir, "${safeProjectSlug}-manifest.ndjson"))
+                        : resolveMultiProjectTarget(manifestOutProp, 'discover'))
                     : new File(outDir, "${safeProjectSlug}-manifest.ndjson")
             def cliArgs = [
                 "--out=${targetFile.absolutePath}",
@@ -79,6 +93,9 @@ gradle.allprojects { proj ->
                 "--framework=${frameworkProp}",
                 "--tool=veridger-gradle-discovery"
             ]
+            if (defaultKindProp) {
+                cliArgs.add("--default-kind=${defaultKindProp}")
+            }
             if (sourceRootsProp) {
                 cliArgs.add("--source-roots=${sourceRootsProp}")
             }
@@ -86,43 +103,46 @@ gradle.allprojects { proj ->
                 cliArgs.add("--classpath-root=${dir.absolutePath}")
             }
             discoverTask.args(cliArgs)
-            discoverTask.doFirst {
-                def includeTags = new LinkedHashSet<String>()
-                def excludeTags = new LinkedHashSet<String>()
-                def testTask = proj.tasks.findByName('test')
-                if (testTask != null && testTask.options != null) {
-                    def opts = testTask.options
-                    if (opts.metaClass.respondsTo(opts, 'getIncludeTags')) {
-                        def inc = opts.includeTags
-                        if (inc != null) {
-                            inc.findAll { it != null && !it.toString().trim().isEmpty() }.sort().each { tag ->
-                                includeTags.add(tag.toString().trim())
-                            }
-                        }
-                    }
-                    if (opts.metaClass.respondsTo(opts, 'getExcludeTags')) {
-                        def exc = opts.excludeTags
-                        if (exc != null) {
-                            exc.findAll { it != null && !it.toString().trim().isEmpty() }.sort().each { tag ->
-                                excludeTags.add(tag.toString().trim())
-                            }
+        }
+
+        proj.afterEvaluate {
+            def includeTags = new LinkedHashSet<String>()
+            def excludeTags = new LinkedHashSet<String>()
+            def testTask = proj.tasks.findByName('test')
+            if (testTask != null && testTask.options != null) {
+                def opts = testTask.options
+                if (opts.metaClass.respondsTo(opts, 'getIncludeTags')) {
+                    def inc = opts.includeTags
+                    if (inc != null) {
+                        inc.findAll { it != null && !it.toString().trim().isEmpty() }.sort().each { tag ->
+                            includeTags.add(tag.toString().trim())
                         }
                     }
                 }
-                if (includeTagsProp) {
-                    includeTagsProp.split(',').collect { it.trim() }.findAll { !it.isEmpty() }.each { tag ->
-                        includeTags.add(tag)
+                if (opts.metaClass.respondsTo(opts, 'getExcludeTags')) {
+                    def exc = opts.excludeTags
+                    if (exc != null) {
+                        exc.findAll { it != null && !it.toString().trim().isEmpty() }.sort().each { tag ->
+                            excludeTags.add(tag.toString().trim())
+                        }
                     }
                 }
-                if (excludeTagsProp) {
-                    excludeTagsProp.split(',').collect { it.trim() }.findAll { !it.isEmpty() }.each { tag ->
-                        excludeTags.add(tag)
-                    }
+            }
+            if (includeTagsProp) {
+                includeTagsProp.split(',').collect { it.trim() }.findAll { !it.isEmpty() }.each { tag ->
+                    includeTags.add(tag)
                 }
-                def forwarded = []
-                includeTags.each { tag -> forwarded.add("--include-tag=${tag}") }
-                excludeTags.each { tag -> forwarded.add("--exclude-tag=${tag}") }
-                if (!forwarded.isEmpty()) {
+            }
+            if (excludeTagsProp) {
+                excludeTagsProp.split(',').collect { it.trim() }.findAll { !it.isEmpty() }.each { tag ->
+                    excludeTags.add(tag)
+                }
+            }
+            def forwarded = []
+            includeTags.each { tag -> forwarded.add("--include-tag=${tag}") }
+            excludeTags.each { tag -> forwarded.add("--exclude-tag=${tag}") }
+            if (!forwarded.isEmpty()) {
+                discoverTaskProvider.configure { discoverTask ->
                     discoverTask.args(forwarded)
                 }
             }

@@ -7,12 +7,16 @@ import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
 import org.veridger.application.read.McpCatalogReadService;
 import org.veridger.application.read.TestReadService;
+import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.rule.TestCasePriority;
+import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestView;
 import org.veridger.mcp.tool.Choice;
+import org.veridger.mcp.tool.CommonCode;
 import org.veridger.mcp.tool.TestOutputs;
 import org.veridger.mcp.tool.ToolAdapter;
 
-/** MCP read tool {@code ledger_tests}: the test cases of a project, the plans and runs of its milestones. */
+/** MCP read tool {@code ledger_tests}: project-owned test cases, runs, gaps, scopes, and waivers. */
 @Component
 public class LedgerTestsTool implements ToolAdapter {
 
@@ -34,12 +38,18 @@ public class LedgerTestsTool implements ToolAdapter {
             @McpToolParam(description = "param.test_milestone_id", required = false) String milestone_id,
             @McpToolParam(description = "param.test_milestone", required = false) String milestone,
             @McpToolParam(description = "param.test_view_id", required = false) String id,
+            @McpToolParam(description = "param.tc_kind_filter", required = false)
+            @CommonCode(group = CodeGroup.TEST_CASE_KIND) String kind,
+            @McpToolParam(description = "param.tc_state_filter", required = false)
+            @Choice(from = TestCaseState.class) String state,
+            @McpToolParam(description = "param.tc_priority_filter", required = false)
+            @Choice(from = TestCasePriority.class) String priority,
             @McpToolParam(description = "param.test_contains", required = false) String contains,
             @McpToolParam(description = "param.test_unmet_only", required = false) Boolean unmet_only,
             @McpToolParam(description = "param.max_rows", required = false) Integer max_rows,
             @McpToolParam(description = "param.cursor", required = false) String cursor,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return TestOutputs.of(reads.tests(_hostAttestation, new TestReadService.Query(project, milestone_id, milestone,
-                view, id, contains, unmet_only, max_rows, cursor)));
+                view, id, kind, state, priority, contains, unmet_only, max_rows, cursor)));
     }
 }

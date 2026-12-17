@@ -20,7 +20,8 @@ import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.WriteResult.TestScopeResult;
 import org.veridger.database.repository.MilestoneRepository;
-import org.veridger.database.repository.TestPlanRepository;
+import org.veridger.database.repository.TestMilestonePin;
+import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
@@ -41,20 +42,21 @@ import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TaskId;
 import org.veridger.domain.value.TestCaseKey;
+import org.veridger.domain.value.TestCaseText;
 import org.veridger.domain.value.Token;
 import org.veridger.domain.value.Tokens;
 import org.springframework.stereotype.Component;
 
 /**
- * Adds a selector to the test scope of an issue or a task, or takes one away, and counts the scope again against the head
- * revision of the plan of its milestone. The owner must be an item of that milestone, and every selector of one owner reads the
- * plan of the same milestone. A change has no reviewer, so a change that would empty the scope of an open owner, or take from it
- * a case that is not met yet, is refused: an author narrows the work that is left by asking for a waiver of the case, which a
- * reviewer decides, not by changing the selectors. A change that takes only met cases, widens the scope, or touches an owner
- * that is done goes through.
+ * Adds a selector to the test scope of an issue or a task, or takes one away, and recalculates the scope against the
+ * active enabled test cases linked to its milestone. The owner must be an item of that milestone, and every selector of
+ * one owner evaluates the cases linked to the same milestone. A change has no reviewer, so a change that would empty the
+ * scope of an open owner, or drop from it a case that is not met yet, is refused: an author narrows remaining work by
+ * requesting a waiver of the case, which a reviewer decides, not by changing the selectors. A change that drops only met
+ * cases, widens the scope, or touches an owner that is done goes through.
  *
- * <p>Locks: the row of the project, then the grant {@code test_scope} of the project. One history row of entity
- * {@code test_scope} on the owner records the change.
+ * <p>Locks: the row of the project, the target milestone summary pin (Tier 9), and the grant {@code test_scope} of the
+ * project. One history row of entity {@code test_scope} on the owner records the change.
  */
 @Component
 public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestScopeResult> {
@@ -70,13 +72,16 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
     private final MilestoneRepository milestoneRows;
     private final TestScopeRepository scopes;
     private final TestScopes scoping;
+    private final TestRunRepository runs;
+    private final TestMilestonePin milestonePin;
     private final TestStandings standings;
+    private final TestGate testGate;
     private final HistoryWriter history;
     private final Clock clock;
 
     public TestScopeOperation(WriteGate gate, ReceiptService receipts, Rows rows, TestMilestones milestones,
-            MilestoneRepository milestoneRows, TestScopeRepository scopes, TestScopes scoping, TestStandings standings,
-            HistoryWriter history, Clock clock) {
+            MilestoneRepository milestoneRows, TestScopeRepository scopes, TestScopes scoping, TestRunRepository runs,
+            TestMilestonePin milestonePin, TestStandings standings, TestGate testGate, HistoryWriter history, Clock clock) {
         super(gate, receipts, ReceiptOperation.BATCH, TestScopeResult.class);
         this.gate = gate;
         this.rows = rows;
@@ -84,7 +89,10 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
         this.milestoneRows = milestoneRows;
         this.scopes = scopes;
         this.scoping = scoping;
+        this.runs = runs;
+        this.milestonePin = milestonePin;
         this.standings = standings;
+        this.testGate = testGate;
         this.history = history;
         this.clock = clock;
     }
@@ -162,14 +170,21 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
             after.remove(touched);
         }
 
-        TestPlanRepository.Head head = scoping.head(project.value(), milestone.id());
-        String headRevId = head == null ? null : head.headRevId();
+        runs.ensureSummary(project.value(), milestone.id());
+        milestonePin.pin(project.value(), milestone.id());
         Set<String> before = scopes.members(owner);
-        Set<String> members = scoping.select(TestScopes.rules(after), scoping.members(headRevId));
+        Set<String> members = scoping.select(TestScopes.rules(after), project.value(), milestone.id());
         if (!before.isEmpty() && !scoping.openOwners(List.of(owner)).isEmpty()) {
-            Map<String, TestStanding> standing = standings.of(project.value(), milestone.id());
-            long unmet = before.stream().filter(id -> !members.contains(id))
-                    .filter(id -> !standing.getOrDefault(id, TestStanding.NOT_RUN).satisfied()).count();
+            List<String> lost = before.stream().filter(id -> !members.contains(id)).toList();
+            long unmet = 0;
+            if (!lost.isEmpty()) {
+                Map<String, TestStanding> standing = testGate
+                        .returnedAt(HistoryEntity.valueOf(owner.entity()), owner.id())
+                        .map(since -> standings.ofScope(project.value(), milestone.id(), lost, since))
+                        .orElseGet(() -> standings.ofScope(project.value(), milestone.id(), lost, null));
+                unmet = lost.stream()
+                        .filter(id -> !standing.getOrDefault(id, TestStanding.NOT_RUN).satisfied()).count();
+            }
             if (unmet > 0 || members.isEmpty()) {
                 throw ValidationException.invalid("selector", ValidationReason.TEST_SCOPE_REDUCED, Long.toString(unmet),
                         Integer.toString(before.size()), Integer.toString(members.size()));
@@ -181,9 +196,7 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
         } else {
             scopes.deleteSelector(owner, touched.selectorNo());
         }
-        if (headRevId != null) {
-            scopes.replaceMembers(owner, project.value(), milestone.id(), headRevId, members);
-        }
+        scopes.replaceMembers(owner, project.value(), milestone.id(), members);
         int left = (int) before.stream().filter(id -> !members.contains(id)).count();
         String text = describe(touched);
         ChangeSet changes = ChangeSet.empty()
@@ -230,7 +243,9 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
                     throw ValidationException.invalid("kind", ValidationReason.REQUIRED);
                 }
                 TestPatternKind kind = Tokens.parse("kind", c.kind(), TestPatternKind.values());
-                String pattern = TestCaseKey.check(c.pattern(), "pattern");
+                String pattern = kind == TestPatternKind.KIND
+                        ? TestCaseText.requiredKindCode(c.pattern(), "pattern")
+                        : TestCaseKey.check(c.pattern(), "pattern");
                 if (pattern.codePointCount(0, pattern.length()) > TestSelector.MAX_PATTERN) {
                     throw ValidationException.invalid("pattern", ValidationReason.MUST_BE_AT_MOST_CHARS,
                             Integer.toString(TestSelector.MAX_PATTERN));

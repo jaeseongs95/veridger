@@ -7,11 +7,11 @@
   const navLinks = [...document.querySelectorAll("#sidebar .sidebar-nav a[href]")];
   const base = new URL(document.querySelector("#sidebar .brand-link").href);
   const detailPaths = ["specs/detail", "tasks/detail", "criteria/detail", "codes", "project-attributes",
-    "tests", "tests/new", "tests/plans", "tests/runs"];
+    "tests", "tests/new", "tests/waivers", "tests/runs"];
   const pages = new Set([...navLinks.map((link) => new URL(link.href).pathname),
     ...detailPaths.map((path) => new URL(path, base).pathname)]);
   const detailPrefixes = ["issues/", "milestones/", "deliverables/", "adrs/", "verifications/",
-    "tests/", "tests/revisions/", "tests/runs/"]
+    "tests/", "tests/runs/"]
     .map((path) => new URL(path, base).pathname);
   let displayed = new URL(window.location.href);
   let nextEntry = 0;
@@ -166,13 +166,21 @@
     try {
       if (region.matches(":popover-open")) { region.hidePopover(); }
       region.showPopover();
-    } catch (ignored) { /* popover unsupported */ }
+    } catch (err) {
+      if (!(err instanceof DOMException && (err.name === "NotSupportedError" || err.name === "InvalidStateError"))) {
+        console.error("Failed to show toast popover", err);
+      }
+    }
   }
   function hideToastPopoverIfEmpty(region) {
     if (!region || region.children.length > 0 || typeof region.hidePopover !== "function") { return; }
     try {
       if (region.matches(":popover-open")) { region.hidePopover(); }
-    } catch (ignored) { /* popover unsupported */ }
+    } catch (err) {
+      if (!(err instanceof DOMException && (err.name === "NotSupportedError" || err.name === "InvalidStateError"))) {
+        console.error("Failed to hide toast popover", err);
+      }
+    }
   }
 
   function announceResult() {
@@ -199,7 +207,12 @@
   });
 
   function decodeFragment(fragment) {
-    try { return decodeURIComponent(fragment); } catch { return fragment; }
+    try {
+      return decodeURIComponent(fragment);
+    } catch (err) {
+      if (err instanceof URIError) { return fragment; }
+      throw err;
+    }
   }
 
   async function navigate(url, { body, form, entry } = {}) {
@@ -218,11 +231,22 @@
         body,
         signal: request.controller.signal,
         cache: "no-store",
-        headers: { Accept: "text/html" }
+        headers: { Accept: "text/html", "X-Veridger-Spa": "1" }
       });
       const destination = new URL(response.url || url.href);
-      const incoming = new DOMParser().parseFromString(await response.text(), "text/html");
+      const text = await response.text();
       if (pending !== request) { return; }
+      if (response.status === 401) {
+        const authErr = new Error("Session expired");
+        authErr.spaMessage = status.dataset.sessionExpired || status.dataset.writeFailed;
+        throw authErr;
+      }
+      if (response.status === 403 && text.includes("CSRF_REJECTED")) {
+        const csrfErr = new Error("CSRF token expired");
+        csrfErr.spaMessage = status.dataset.csrfExpired || status.dataset.writeFailed;
+        throw csrfErr;
+      }
+      const incoming = new DOMParser().parseFromString(text, "text/html");
       if (destination.origin !== base.origin
           || !incoming.getElementById("navigation-status") || !incoming.getElementById("main")) {
         if (body && !response.redirected) { throw new Error("Expected an admin page or a redirect"); }
@@ -256,7 +280,7 @@
         const warning = document.createElement("p");
         warning.className = "alert alert-danger";
         warning.setAttribute("role", "alert");
-        warning.textContent = status.dataset.writeFailed;
+        warning.textContent = failure.spaMessage || status.dataset.writeFailed;
         form.querySelector("[data-spa-write-error]")?.remove();
         warning.dataset.spaWriteError = "";
         form.prepend(warning);
@@ -290,10 +314,10 @@
     const form = event.target;
     if (event.defaultPrevented || !form.closest("#main")) { return; }
     const button = event.submitter;
-    const method = (button?.getAttribute("formmethod") || form.method).toLowerCase();
-    const action = new URL(button?.getAttribute("formaction") || form.action, window.location.href);
-    const target = button?.getAttribute("formtarget") || form.target;
-    const encoding = button?.getAttribute("formenctype") || form.enctype;
+    const method = (button?.getAttribute("formmethod") || form.getAttribute("method") || "get").toLowerCase();
+    const action = new URL(button?.getAttribute("formaction") || form.getAttribute("action") || window.location.href, window.location.href);
+    const target = button?.getAttribute("formtarget") || form.getAttribute("target") || "";
+    const encoding = (button?.getAttribute("formenctype") || form.getAttribute("enctype") || "application/x-www-form-urlencoded").toLowerCase();
     if ((target && target !== "_self") || action.origin !== base.origin
         || !["get", "post"].includes(method) || encoding !== "application/x-www-form-urlencoded"
         || form.querySelector('input[type="file"]') || (method === "get" && !isPage(action))) { return; }
@@ -309,6 +333,10 @@
   });
 
   window.addEventListener("popstate", (event) => {
+    if (pending?.write) {
+      window.history.pushState({ veridgerEntry: currentEntry }, "", displayed);
+      return;
+    }
     const url = new URL(window.location.href);
     if (!isPage(url)) { window.location.reload(); return; }
     let entry = event.state?.veridgerEntry;

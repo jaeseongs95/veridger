@@ -187,8 +187,8 @@ public class HistoryQueryRepository {
     private static final String VERIFICATION_DIRECT = "h.entity_id IN (SELECT v.id FROM verification v "
             + "WHERE v.project_id = :project)";
     /**
-     * A row about the test cases of a project (a case, a revision of a plan, a run, the selectors of an issue or a task) is
-     * always written with the project of its record, and those records never move.
+     * A row about the test cases of a project (a case, a run, a waiver, the selectors of an issue or a task, or a
+     * historical pre-17.0.0 plan entry) is always written with the project of its record, and those records never move.
      */
     private static final String TEST_IN_PROJECT = "h.project_id = :project";
     private static final String ISSUE_CHILD = ownedByStoredOwner("issue",
@@ -567,17 +567,23 @@ public class HistoryQueryRepository {
             + "AND ref.item_kind = 'adr')))";
 
     /**
-     * The rows of the test cases of the milestone: a revision of its plan, a run published for it, a case waiver asked for it
-     * (written with the waiver as its owner), and a change of the test scope of one of its issues or tasks (written with the
-     * issue or task as its owner).
+     * The rows of the test cases of the milestone: a case linked to it or a waiver asked for it, a run published for it,
+     * and a change of the test scope of one of its issues or tasks (written with the issue or task as its owner).
      */
     private static final String IN_TEST_MILESTONE = "(h.project_id = :project AND ("
-            + "(h.entity = 'TEST_PLAN' AND h.entity_id IN (SELECT tr.id FROM test_plan_rev tr "
-            + "WHERE tr.project_id = :project AND tr.milestone_id = :milestoneId)) "
-            + "OR (h.entity = 'TEST_RUN' AND h.entity_id IN (SELECT tu.id FROM test_run tu "
+            + "(h.entity = 'TEST_RUN' AND h.entity_id IN (SELECT tu.id FROM test_run tu "
             + "WHERE tu.project_id = :project AND tu.milestone_id = :milestoneId)) "
-            + "OR (h.entity = 'TEST_CASE' AND h.owner_key IN (SELECT tw.id FROM test_case_waiver tw "
-            + "WHERE tw.project_id = :project AND tw.milestone_id = :milestoneId)) "
+            + "OR (h.entity = 'TEST_CASE' AND ("
+            + "h.owner_key = :milestoneId "
+            + "OR h.owner_key IN (SELECT tw.id FROM test_case_waiver tw "
+            + "WHERE tw.project_id = :project AND tw.milestone_id = :milestoneId) "
+            + "OR (h.op NOT IN ('LINK', 'UNLINK') "
+            + "AND (h.owner_key IS NULL OR h.owner_key = h.entity_id) "
+            + "AND (h.entity_id IN (SELECT tcm.case_id FROM test_case_milestone tcm "
+            + "WHERE tcm.project_id = :project AND tcm.milestone_id = :milestoneId) "
+            + "OR h.entity_id IN (SELECT tc.prior_id FROM test_case tc JOIN test_case_milestone tcm "
+            + "ON tcm.project_id = tc.project_id AND tcm.case_id = tc.id "
+            + "WHERE tc.project_id = :project AND tcm.milestone_id = :milestoneId AND tc.prior_id IS NOT NULL))))) "
             + "OR (h.entity = 'TEST_SCOPE' AND h.owner_key IN (SELECT ref.item_id FROM milestone_item ref "
             + "WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId AND ref.item_kind IN ('issue', 'task')))))";
 
@@ -1030,6 +1036,26 @@ public class HistoryQueryRepository {
                 .query(Long.class).list(), maxRows.value());
     }
 
+    /** Exact case IDs equivalent to {@code entityId} across v17 canonical {@code id} and pre-v17 {@code prior_id}. */
+    public Set<String> equivalentTestCaseIds(String entityId) {
+        Set<String> out = new java.util.LinkedHashSet<>();
+        out.add(entityId);
+        jdbc.sql("SELECT id, prior_id FROM test_case WHERE id = :id OR prior_id = :id")
+                .param("id", entityId)
+                .query((rs, n) -> {
+                    String id = rs.getString(1);
+                    String prior = rs.getString(2);
+                    if (id != null && (Objects.equals(entityId, id) || Objects.equals(entityId, prior))) {
+                        out.add(id);
+                        if (prior != null) {
+                            out.add(prior);
+                        }
+                    }
+                    return null;
+                }).list();
+        return out;
+    }
+
     /** The ids matching the filter in id order, after {@code afterId} (use 0 for the first page). */
     public KeysetPage<Long> page(Filter filter, long afterId, MaxRows maxRows) {
         var page = positions(filter, maxRows, DateQuery.NONE, new Position(afterId, null));
@@ -1153,7 +1179,14 @@ public class HistoryQueryRepository {
             sql.append(" AND h.entity = :entity");
         }
         if (filter.entityId() != null) {
-            sql.append(" AND h.entity_id = :entityId");
+            if (filter.entity() == HistoryEntity.TEST_CASE || filter.entity() == null) {
+                sql.append(" AND (h.entity_id = :entityId OR (h.entity = 'TEST_CASE' AND ("
+                        + "h.entity_id IN (SELECT tc.prior_id FROM test_case tc "
+                        + "WHERE tc.id = :entityId AND tc.prior_id IS NOT NULL) "
+                        + "OR h.entity_id IN (SELECT tc.id FROM test_case tc WHERE tc.prior_id = :entityId))))");
+            } else {
+                sql.append(" AND h.entity_id = :entityId");
+            }
         }
         if (milestoneId != null) {
             sql.append(" AND ").append(IN_MILESTONE);

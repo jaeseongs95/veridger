@@ -77,7 +77,7 @@ class MigrationDataCheckRepositoryTest {
     }
 
     @Test
-    @DisplayName("for every shipped schema file with data checks, each table that its checks read is locked before them (V32, V33 and V36)")
+    @DisplayName("for every shipped schema file with data checks, each table that its checks read is locked before them (V32, V33, V36 and V56)")
     void everyTableThatTheChecksOfAFileReadIsLocked() {
         Set<String> checked = new LinkedHashSet<>();
         for (MigrationFile file : MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION)) {
@@ -103,6 +103,6 @@ class MigrationDataCheckRepositoryTest {
             assertThat(locked).as(file.fileName()).containsAll(read);
         }
         assertThat(checked).containsExactly("V32__unify_milestones.sql", "V33__milestone_project_keys.sql",
-                "V36__milestone_order_and_criterion_keys.sql");
+                "V36__milestone_order_and_criterion_keys.sql", "V56__test_case_catalog_v17.sql");
     }
 }

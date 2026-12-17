@@ -32,6 +32,7 @@ class JUnitKeyBuilderTest {
     @interface RetryingTest {
     }
 
+    @VeridgerCase(kind = "INT", priority = "P2")
     static class FixtureClass {
         @RetryingTest
         void flakyMethod(String a, int b) {
@@ -39,6 +40,20 @@ class JUnitKeyBuilderTest {
         }
 
         void normalMethod() {
+            // fixture signature only
+        }
+
+        @VeridgerCase(
+                kind = "SEC",
+                testRef = "auth.guard.expired",
+                title = "Rejects expired token (ACME-S-0001)",
+                purpose = "Ensures expired tokens are refused",
+                preconditions = "Signed token older than TTL",
+                steps = "1. Call endpoint\n2. Check 401",
+                expectedResult = "HTTP 401 returned",
+                priority = "P1",
+                tags = {"security"})
+        void richMetadataMethod() {
             // fixture signature only
         }
 
@@ -81,7 +96,7 @@ class JUnitKeyBuilderTest {
     }
 
     @Test
-    @DisplayName("Builds stable keys, names, paths, and disabled flags across MethodSource, ClassSource, FileSource, and UniqueId fallback")
+    @DisplayName("Builds stable test_refs, QA metadata, paths, and disabled flags across MethodSource, ClassSource, FileSource, and UniqueId fallback")
     void buildsKeysAcrossAllTestSources() throws Exception {
         Path sourceFile = tmp.resolve("custom-tests/org/veridger/adapter/junit5/JUnitKeyBuilderTest.java");
         Files.createDirectories(sourceFile.getParent());
@@ -98,11 +113,40 @@ class JUnitKeyBuilderTest {
                 MethodSource.from(FixtureClass.class.getName(), "flakyMethod", "java.lang.String, int"),
                 TestDescriptor.Type.TEST, Set.of(TestTag.create("retry"))));
         assertThat(builder.keyOf(retryIdent))
-                .as("@RetryingTest folds all template invocations onto one base key")
+                .as("@RetryingTest folds all template invocations onto one base test_ref")
                 .isEqualTo(FixtureClass.class.getName() + ".flakyMethod(String, int)");
         assertThat(builder.pathOf(retryIdent))
                 .isEqualTo("custom-tests/org/veridger/adapter/junit5/JUnitKeyBuilderTest.java");
         assertThat(builder.tagsOf(retryIdent, null)).containsExactly("retry");
+
+        // Class-level @VeridgerCase(kind = "INT", priority = "P2") is inherited by normalMethod()
+        TestIdentifier normalMethod = TestIdentifier.from(new StubDescriptor(
+                UniqueId.forEngine("junit-jupiter").append("method", "normalMethod()"),
+                "normalMethod()", MethodSource.from(FixtureClass.class.getName(), "normalMethod"),
+                TestDescriptor.Type.TEST, Set.of()));
+        ManifestFormat.CaseEntry normalEntry = builder.buildCaseEntry(normalMethod, null, "junit5", "UNIT", false);
+        assertThat(normalEntry.caseKind()).isEqualTo("INT");
+        assertThat(normalEntry.priority()).isEqualTo("P2");
+        assertThat(normalEntry.title()).isEqualTo("normalMethod()");
+        assertThat(normalEntry.purpose()).isEqualTo("normalMethod()");
+        assertThat(builder.titleOf(normalMethod)).isEqualTo("normalMethod()");
+        assertThat(builder.isDisabledInSource(normalMethod, null)).isFalse();
+
+        // Method-level @VeridgerCase overrides class-level kind and priority and supplies full QA fields
+        TestIdentifier richMethod = TestIdentifier.from(new StubDescriptor(
+                UniqueId.forEngine("junit-jupiter").append("method", "richMetadataMethod()"),
+                "richMetadataMethod()", MethodSource.from(FixtureClass.class.getName(), "richMetadataMethod"),
+                TestDescriptor.Type.TEST, Set.of()));
+        ManifestFormat.CaseEntry richEntry = builder.buildCaseEntry(richMethod, null, "junit5", "UNIT", false);
+        assertThat(richEntry.caseKind()).isEqualTo("SEC");
+        assertThat(richEntry.testRef()).isEqualTo("auth.guard.expired");
+        assertThat(richEntry.title()).isEqualTo("Rejects expired token (ACME-S-0001)");
+        assertThat(richEntry.purpose()).isEqualTo("Ensures expired tokens are refused");
+        assertThat(richEntry.preconditions()).isEqualTo("Signed token older than TTL");
+        assertThat(richEntry.steps()).isEqualTo("1. Call endpoint\n2. Check 401");
+        assertThat(richEntry.expectedResult()).isEqualTo("HTTP 401 returned");
+        assertThat(richEntry.priority()).isEqualTo("P1");
+        assertThat(richEntry.tags()).containsExactly("security");
 
         UniqueId classId = UniqueId.forEngine("vintage")
                 .append("class", FixtureClass.class.getName())
@@ -114,6 +158,7 @@ class JUnitKeyBuilderTest {
         assertThat(builder.keyOf(classIdent)).isEqualTo(FixtureClass.class.getName() + ".scenario[#1/#3]");
         assertThat(builder.pathOf(classIdent))
                 .isEqualTo("custom-tests/org/veridger/adapter/junit5/JUnitKeyBuilderTest.java");
+        assertThat(builder.buildCaseEntry(classIdent, null, "junit5", "UNIT", false).caseKind()).isEqualTo("INT");
 
         TestIdentifier classSameName = TestIdentifier.from(new StubDescriptor(
                 UniqueId.forEngine("vintage").append("class", FixtureClass.class.getName()),
@@ -135,15 +180,8 @@ class JUnitKeyBuilderTest {
                 UniqueId.forEngine("custom").append("case", "alpha"),
                 "alpha", null, TestDescriptor.Type.TEST, Set.of()));
         assertThat(builder.keyOf(noSourceIdent)).isEqualTo("[engine:custom]/[case:alpha]");
-        assertThat(builder.nameOf(noSourceIdent)).isEqualTo("alpha");
+        assertThat(builder.titleOf(noSourceIdent)).isEqualTo("alpha");
         assertThat(builder.pathOf(noSourceIdent)).isNull();
-
-        TestIdentifier normalMethod = TestIdentifier.from(new StubDescriptor(
-                UniqueId.forEngine("junit-jupiter").append("method", "normalMethod()"),
-                "normalMethod()", MethodSource.from(FixtureClass.class.getName(), "normalMethod"),
-                TestDescriptor.Type.TEST, Set.of()));
-        assertThat(builder.nameOf(normalMethod)).isEqualTo("normalMethod()");
-        assertThat(builder.isDisabledInSource(normalMethod, null)).isFalse();
 
         TestIdentifier nestedDisabled = TestIdentifier.from(new StubDescriptor(
                 UniqueId.forEngine("junit-jupiter").append("method", "innerMethod"),

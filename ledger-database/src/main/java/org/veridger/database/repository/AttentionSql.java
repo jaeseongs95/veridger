@@ -31,34 +31,34 @@ final class AttentionSql {
     }
 
     /**
-     * A case of the test scope of the issue or task, enabled in the head revision of the plan of its milestone and not waived by
-     * a reviewer, failed or errored in a result published for the head after the latest completion of the issue or task: a
-     * failure that came after the completion, which the gate could not have seen.
+     * A case of the test scope of the issue or task, active and enabled in the milestone and not waived by a reviewer,
+     * failed or errored in a result published after the case was linked to the milestone and after the latest completion
+     * of the issue or task: a failure that came after the completion, which the gate could not have seen.
      */
     private static String failedAfterCompletion(String entity, String table, String completedState) {
         String completedAt = "(SELECT MAX(tc.occurred_at) FROM history tc WHERE tc.entity = " + entity
                 + " AND tc.entity_id = " + table + ".id AND tc.to_state = " + completedState + ")";
         String ciGateOn = "EXISTS (SELECT 1 FROM project_attr pa WHERE pa.project_id = tm.project_id "
                 + "AND pa.attr_name = 'test_ci_gate' AND pa.val_text = 'Y')";
-        return "EXISTS (SELECT 1 FROM test_scope_member tm JOIN test_plan_head tph ON tph.project_id = tm.project_id "
-                + "AND tph.milestone_id = tm.milestone_id AND tph.head_rev_id = tm.rev_id "
-                + "JOIN test_plan_member tpm ON tpm.rev_id = tm.rev_id AND tpm.case_id = tm.case_id AND tpm.disabled_flag = 0 "
+        return "EXISTS (SELECT 1 FROM test_scope_member tm "
+                + "JOIN test_case_milestone tcm ON tcm.project_id = tm.project_id "
+                + "AND tcm.milestone_id = tm.milestone_id AND tcm.case_id = tm.case_id AND tcm.disabled_flag = 0 "
+                + "JOIN test_case tc ON tc.project_id = tm.project_id AND tc.id = tm.case_id AND tc.state = 'ACTIVE' "
                 + "WHERE tm.owner_entity = " + entity + " AND tm.owner_id = " + table + ".id "
                 + "AND NOT EXISTS (SELECT 1 FROM test_case_waiver tcw WHERE tcw.project_id = tm.project_id "
-                + "AND tcw.milestone_id = tm.milestone_id AND tcw.case_id = tm.case_id "
-                + "AND tcw.plan_rev_id = tph.head_rev_id AND tcw.state = 'APPROVED') "
+                + "AND tcw.milestone_id = tm.milestone_id AND tcw.case_id = tm.case_id AND tcw.state = 'APPROVED') "
                 + "AND ((" + ciGateOn + " AND EXISTS (SELECT 1 FROM test_case_state ts "
                 + "WHERE ts.project_id = tm.project_id AND ts.milestone_id = tm.milestone_id "
-                + "AND ts.case_id = tm.case_id AND ts.plan_rev_id = tph.head_rev_id AND ts.publish_seq > tph.head_seq "
+                + "AND ts.case_id = tm.case_id AND ts.publish_seq > tcm.linked_seq "
                 + "AND ts.outcome IN ('FAIL', 'ERROR') AND ts.result_at > " + completedAt + ")) "
                 + "OR (NOT " + ciGateOn + " AND EXISTS (SELECT 1 FROM test_result r JOIN test_run u ON u.id = r.run_id "
                 + "WHERE u.project_id = tm.project_id AND u.milestone_id = tm.milestone_id "
-                + "AND u.plan_rev_id = tph.head_rev_id AND u.state = 'PUBLISHED' AND u.publish_seq > tph.head_seq "
+                + "AND u.state = 'PUBLISHED' AND u.publish_seq > tcm.linked_seq "
                 + "AND u.source <> 'CI' AND r.case_id = tm.case_id AND r.outcome IN ('FAIL', 'ERROR') "
                 + "AND u.published_at > " + completedAt
                 + " AND NOT EXISTS (SELECT 1 FROM test_result r2 JOIN test_run u2 ON u2.id = r2.run_id "
                 + "WHERE u2.project_id = tm.project_id AND u2.milestone_id = tm.milestone_id "
-                + "AND u2.plan_rev_id = tph.head_rev_id AND u2.state = 'PUBLISHED' AND u2.source <> 'CI' "
+                + "AND u2.state = 'PUBLISHED' AND u2.publish_seq > tcm.linked_seq AND u2.source <> 'CI' "
                 + "AND r2.case_id = tm.case_id AND u2.publish_seq > u.publish_seq)))))";
     }
 

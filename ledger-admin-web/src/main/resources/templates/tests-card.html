@@ -13,19 +13,15 @@
     <th:block th:if="${tc.hasScope()}">
       <p>
         <span id="tests-card-status"
-              th:class="${tc.members() > 0 and tc.unmet() == 0} ? 'badge badge-PASS' : (${tc.planRevId() == null} ? 'badge badge-PENDING' : 'badge badge-FAIL')"
-              th:text="${tc.planRevId() == null} ? #{testsCard.status.noPlan} : (${tc.members() == 0} ? #{testsCard.status.empty} : (${tc.unmet() == 0} ? #{testsCard.status.met} : #{testsCard.status.unmet(${tc.unmet()}, ${tc.members()})}))">Tests</span>
+              th:class="${tc.members() > 0 and tc.unmet() == 0} ? 'badge badge-PASS' : (${tc.members() == 0} ? 'badge badge-PENDING' : 'badge badge-FAIL')"
+              th:text="${tc.members() == 0} ? #{testsCard.status.empty} : (${tc.unmet() == 0} ? #{testsCard.status.met} : #{testsCard.status.unmet(${tc.unmet()}, ${tc.members()})})">Tests</span>
       </p>
       <p class="hint">
         <span th:text="#{milestones.column}">Milestone</span>:
-        <a th:href="@{/tests/plans(project=${tc.projectId()}, milestoneId=${tc.milestoneId()})}"
+        <a th:href="@{/tests/waivers(project=${tc.projectId()}, milestoneId=${tc.milestoneId()})}"
            th:text="${tc.milestoneName()}">1.0.0</a>
-        <th:block th:if="${tc.planRevId() != null}">
-          <span> · </span>
-          <a class="code" th:href="@{/tests/revisions/{id}(id=${tc.planRevId()})}" th:text="${tc.planRevId()}">TP</a>
-        </th:block>
       </p>
-      <div th:if="${tc.planRevId() != null and tc.members() > 0}" class="version-readiness-items">
+      <div th:if="${tc.members() > 0}" class="version-readiness-items">
         <span class="badge badge-PASS" th:text="#{tests.summary.met(${tc.met()})}">0 met</span>
         <span th:if="${tc.waived() > 0}" class="badge badge-APPROVED" th:text="#{tests.summary.waived(${tc.waived()})}">0 waived</span>
         <span th:if="${tc.unmet() > 0}" class="badge badge-FAIL" th:text="#{tests.summary.unmet(${tc.unmet()})}">0 unmet</span>
@@ -48,7 +44,7 @@
           <li th:each="u : ${tc.unmetPreview()}">
             <a class="code" th:href="@{/tests/{id}(id=${u.caseId()})}" th:text="${u.caseId()}">TC</a>
             <span th:class="${@testPages.badgeClass(u.standing())}" th:text="${@labels.testStanding(u.standing())}">FAIL</span>
-            <code th:text="${u.key()}">key</code>
+            <span th:text="${u.title()}">title</span>
           </li>
         </ul>
         <p th:if="${tc.hasMoreUnmet()}" class="hint" th:text="#{testsCard.moreUnmet}">More unmet cases in this scope.</p>

@@ -44,7 +44,7 @@
           <button type="submit" class="secondary btn-sm" th:text="#{milestones.action.restore}">Activate</button>
         </form>
       </div>
-      <p th:if="${milestone.description() != null}" class="prewrap" th:text="${milestone.description()}">Description</p>
+      <div th:if="${milestone.description() != null and !#strings.isEmpty(milestone.description())}" class="md-prose" th:utext="${markdown.render(milestone.description())}">Description</div>
     </div>
   </div>
 
@@ -71,22 +71,14 @@
 
   <section th:if="${milestoneTests != null and milestoneTests.enabled()}" id="milestone-tests" class="card" aria-labelledby="milestone-tests-heading">
     <div class="card-header">
-      <h2 id="milestone-tests-heading" th:text="#{milestones.tests.title}">Test plan &amp; status</h2>
+      <h2 id="milestone-tests-heading" th:text="#{milestones.tests.title}">Test coverage &amp; waivers</h2>
       <a class="button secondary btn-sm"
-         th:href="@{/tests/plans(project=${project}, milestoneId=${milestone.id()})}"
-         th:text="#{milestones.tests.openPlans}">Open milestone plan</a>
+         th:href="@{/tests/waivers(project=${project}, milestoneId=${milestone.id()})}"
+         th:text="#{milestones.tests.openWaivers}">Open coverage &amp; waivers</a>
     </div>
-    <p th:if="${milestoneTests.heldCount() > 0}" class="alert alert-warning" role="status">
-      <span th:text="#{milestones.tests.heldNotice(${milestoneTests.heldCount()})}">Held revisions await review.</span>
-      <a th:href="@{/tests/plans(project=${project}, milestoneId=${milestone.id()}, revState='HELD')}"
-         th:text="#{milestones.tests.reviewHeld}">Review held revisions</a>
-    </p>
-    <p th:unless="${milestoneTests.hasPlan()}" id="milestone-tests-no-plan" class="hint" th:text="#{milestones.tests.noPlan}">No test plan</p>
-    <th:block th:if="${milestoneTests.hasPlan()}">
+    <p th:unless="${milestoneTests.hasCases()}" id="milestone-tests-empty" class="hint" th:text="#{milestones.tests.noCases}">No linked test cases yet.</p>
+    <th:block th:if="${milestoneTests.hasCases()}">
       <div class="version-readiness-items">
-        <span><th:block th:text="#{tests.plans.head}">Head revision</th:block>
-          <a class="code" th:href="@{/tests/revisions/{id}(id=${milestoneTests.headRevId()})}" th:text="${milestoneTests.headRevId()}">PRJ-TP-0001</a>
-        </span>
         <span class="badge badge-PASS" th:text="#{tests.summary.met(${milestoneTests.met()})}">0 met</span>
         <span th:if="${milestoneTests.waived() > 0}" class="badge badge-APPROVED" th:text="#{tests.summary.waived(${milestoneTests.waived()})}">0 waived</span>
         <span th:if="${milestoneTests.failed() > 0}" class="badge badge-FAIL" th:text="#{tests.summary.failed(${milestoneTests.failed()})}">0 failed</span>
@@ -98,15 +90,16 @@
         <ul class="link-list">
           <li th:each="c : ${milestoneTests.unmetPreview()}">
             <a class="code" th:href="@{/tests/{id}(id=${c.caseId()})}" th:text="${c.caseId()}">TC</a>
+            <span class="badge" th:text="${@labels.codeName('TEST_CASE_KIND', c.kindCode())}">UNIT</span>
             <span th:class="${@testPages.badgeClass(c.standing())}" th:text="${@labels.testStanding(c.standing())}">NOT_RUN</span>
-            <code th:text="${c.key()}">key</code>
+            <span th:text="${c.title()}">title</span>
           </li>
         </ul>
         <p th:if="${milestoneTests.hasMoreUnmet()}" class="hint">
-          <a th:href="@{/tests/plans(project=${project}, milestoneId=${milestone.id()})}" th:text="#{milestones.tests.moreUnmet}">View all in milestone plans</a>
+          <a th:href="@{/tests/waivers(project=${project}, milestoneId=${milestone.id()})}" th:text="#{milestones.tests.moreUnmet}">View all in coverage &amp; waivers</a>
         </p>
       </th:block>
-      <p th:if="${milestoneTests.unmet() == 0 and milestoneTests.members() > 0}" class="hint" th:text="#{milestones.tests.allMet}">All test cases in the plan are met or waived.</p>
+      <p th:if="${milestoneTests.unmet() == 0 and milestoneTests.members() > 0}" class="hint" th:text="#{milestones.tests.allMet}">All linked test cases are met or waived.</p>
     </th:block>
   </section>
 
@@ -122,7 +115,7 @@
           <code th:text="${r.ruleId()}">R-1</code>
           <span class="badge" th:text="#{${'rules.level.' + r.level().name()}}">MUST</span>
           <strong th:text="${r.title()}">Rule</strong>
-          <p class="prewrap" th:text="${r.body()}">Body</p>
+          <div class="md-prose" th:utext="${markdown.render(r.body())}">Body</div>
         </div>
       </li>
     </ul>
@@ -144,7 +137,7 @@
       <li th:each="item : ${workspace.items()}" class="version-summary">
         <div>
           <a class="code" th:with="page=${@links.itemPage(kind)}" th:href="@{${page}(id=${item.id()})}" th:text="${item.id()}">Item ID</a>
-          <span class="badge" th:text="${item.state()}">STATE</span>
+          <span th:class="'badge badge-' + ${item.state()}" th:text="${@labels.historyState(kind, item.state())}">STATE</span>
           <p class="prewrap" th:text="${item.title()}">Title</p>
         </div>
         <form th:if="${kind != 'criterion'}" method="post" th:action="@{/milestones/workspace/relationships}">

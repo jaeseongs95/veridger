@@ -15,12 +15,14 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
+import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.attachment.AttachmentLinks;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.receipt.ReceiptService;
+import org.veridger.application.tests.TestStandings;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.HistoryQueryRepository;
@@ -29,6 +31,10 @@ import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.repository.MergeChainRepository;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.TestCaseRepository;
+import org.veridger.database.repository.TestMilestonePin;
+import org.veridger.database.repository.TestRunRepository;
+import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.model.Criterion;
@@ -100,7 +106,11 @@ class CriterionProjectPinRaceTest {
                 mock(CommonCodeRepository.class), mock(LinkRepository.class), mock(MilestoneRepository.class),
                 mock(org.veridger.database.repository.WorkRuleReadRepository.class),
                 mock(org.veridger.application.workrule.WorkRuleAckGate.class),
-                mock(HistoryRepository.class), mock(HistoryWriter.class));
+                mock(HistoryRepository.class), mock(HistoryWriter.class),
+                mock(TestCaseRepository.class), mock(TestRunRepository.class), mock(TestWaiverRepository.class),
+                mock(TestMilestonePin.class), mock(TestMilestones.class), mock(TestScopes.class),
+                mock(TestStandings.class), mock(ProjectAttributeService.class),
+                Clock.fixed(Instant.parse("2026-12-04T00:00:00Z"), ZoneOffset.UTC));
 
         var specPrepared = op.prepare(new LinkCommand(
                 CTX.operationKey().value(), "criterion_spec", CRITERION_ID.value(), SPEC_ID.value(),

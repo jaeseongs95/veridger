@@ -5,9 +5,6 @@ package org.veridger.application.read;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -24,7 +21,7 @@ import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.TestMilestones;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.ProjectRepository;
-import org.veridger.database.repository.TestPlanRepository;
+import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestWaiverRepository;
@@ -33,9 +30,11 @@ import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
-import org.veridger.domain.rule.TestPlanChange;
-import org.veridger.domain.rule.TestPlanState;
+import org.veridger.domain.rule.TestOutcome;
+import org.veridger.domain.rule.TestRunSource;
+import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestWaiverKind;
 import org.veridger.domain.rule.TestWaiverState;
@@ -46,14 +45,14 @@ class TestReadServiceBoundaryTest {
     private static final Instant NOW = Instant.parse("2026-12-01T12:00:00Z");
 
     private record Harness(TestReadService service, ProjectRepository projects, TestMilestones milestones,
-            TestPlanRepository plans, TestRunRepository runs, TestStandings standings, TestScopeRepository scopes,
+            TestCaseRepository cases, TestRunRepository runs, TestStandings standings, TestScopeRepository scopes,
             TestWaiverRepository waivers, EntityLookupRepository lookup) {
     }
 
     private static Harness harness() {
         ProjectRepository projects = mock(ProjectRepository.class);
         TestMilestones milestones = mock(TestMilestones.class);
-        TestPlanRepository plans = mock(TestPlanRepository.class);
+        TestCaseRepository cases = mock(TestCaseRepository.class);
         TestRunRepository runs = mock(TestRunRepository.class);
         TestStandings standings = mock(TestStandings.class);
         TestScopeRepository scopes = mock(TestScopeRepository.class);
@@ -61,9 +60,17 @@ class TestReadServiceBoundaryTest {
         EntityLookupRepository lookup = mock(EntityLookupRepository.class);
         when(projects.existsById(ProjectId.of("P1"))).thenReturn(true);
         when(milestones.milestone(eq("P1"), any(), any())).thenReturn(new TestMilestones.Milestone("M1", "1.0"));
-        TestReadService service = new TestReadService(projects, milestones, plans, runs, standings, scopes, waivers,
+        TestReadService service = new TestReadService(projects, milestones, cases, runs, standings, scopes, waivers,
                 lookup, new Cursors());
-        return new Harness(service, projects, milestones, plans, runs, standings, scopes, waivers, lookup);
+        return new Harness(service, projects, milestones, cases, runs, standings, scopes, waivers, lookup);
+    }
+
+    private static TestCaseRepository.Case tc(String id, String project, long no, String title, String testRef,
+            String tags, String priorId) {
+        return new TestCaseRepository.Case(id, project, "UNIT", no, no, title, "Purpose " + no, null, null, null,
+                TestCasePriority.P2, testRef, testRef == null ? null : "h" + no,
+                testRef == null ? "title:" + no : testRef, "junit5", null, tags, priorId, TestCaseState.ACTIVE, 1L,
+                "a", NOW, "a", NOW);
     }
 
     @Test
@@ -87,14 +94,52 @@ class TestReadServiceBoundaryTest {
                 new Query("P1", null, null, "catalog", null, "a".repeat(201), null, 10, null)))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS));
-        when(h.plans.casePage("P1", null, 0L, 11)).thenReturn(List.of(
-                new TestPlanRepository.Case("ACME-TC-000001", "P1", 1, "pkg.A.t1()", "h1", "junit5", "T1", null,
-                        null, "ACME-TP-0001", TestCaseState.ACTIVE, "a", NOW)));
+        TestCaseRepository.Case c1 = tc("ACME-TC-UNIT-0001", "P1", 1, "T1", "pkg.A.t1()", null, "ACME-TC-000001");
+        TestCaseRepository.Case cMultiTag = tc("ACME-TC-UNIT-0002", "P1", 2, "T2", "pkg.A.t2()", "alpha,beta,gamma", null);
+        when(h.cases.casePage("P1", null, null, null, null, null, null, 0L, 11)).thenReturn(List.of(c1, cMultiTag));
+        when(h.cases.milestonesByCases("P1", List.of("ACME-TC-UNIT-0001", "ACME-TC-UNIT-0002"))).thenReturn(Map.of());
         View catBlankContains = h.service.read(new Query("P1", null, null, null, "   ", "   ", null, 10, null));
         assertThat(catBlankContains.view()).isEqualTo("catalog");
-        assertThat(catBlankContains.cases().getFirst().tags()).isEmpty();
+        assertThat(catBlankContains.tally()).isNull();
+        assertThat(catBlankContains.cases().get(0).tags()).isEmpty();
+        assertThat(catBlankContains.cases().get(1).tags()).containsExactly("alpha", "beta", "gamma");
 
-        // Missing required id for RUN and SCOPE views.
+        // Default view selects RUN when id is a TR- run ID and CASE when id is a TC- case ID.
+        TestRunRepository.Run rDefault = new TestRunRepository.Run("ACME-TR-0001", "P1", "M1", 1, "rk-1", "sha", "ci",
+                TestRunSource.LOCAL, null, null, null, 1, TestRunState.PUBLISHED, 1L, 1, 0, 0, 0, 0, "a", NOW, NOW, 1L);
+        when(h.runs.run("ACME-TR-0001")).thenReturn(Optional.of(rDefault));
+        when(h.runs.resultPage("ACME-TR-0001", "", false, 11)).thenReturn(List.of());
+        View runByDefault = h.service.read(new Query("P1", null, null, null, "ACME-TR-0001", null, null, 10, null));
+        assertThat(runByDefault.view()).isEqualTo("run");
+        assertThat(runByDefault.run().id()).isEqualTo("ACME-TR-0001");
+
+        when(h.cases.findCase("P1", "ACME-TC-UNIT-0002")).thenReturn(Optional.of(cMultiTag));
+        when(h.cases.caseMilestones("P1", "ACME-TC-UNIT-0002")).thenReturn(List.of());
+        View caseByDefault = h.service.read(new Query("P1", null, null, null, "ACME-TC-UNIT-0002", null, null, 10, null));
+        assertThat(caseByDefault.view()).isEqualTo("case");
+        assertThat(caseByDefault.testCase().tags()).containsExactly("alpha", "beta", "gamma");
+
+        // Catalog filtered by milestone + kind/state/priority computes tally and returns linked milestone ids.
+        when(h.cases.casePage("P1", "M1", "UNIT", TestCaseState.ACTIVE, TestCasePriority.P2, null, "pkg", 0L, 11))
+                .thenReturn(List.of(c1));
+        when(h.cases.milestonesByCases("P1", List.of("ACME-TC-UNIT-0001"))).thenReturn(Map.of(
+                "ACME-TC-UNIT-0001", List.of(new TestCaseRepository.CaseMilestone("M1", false, 0L, "a", NOW))));
+        when(h.standings.of("P1", "M1")).thenReturn(Map.of("ACME-TC-UNIT-0001", TestStanding.MET));
+        // Lowercase kind is refused because TEST_CASE_KIND is uppercase-only.
+        assertThatThrownBy(() -> h.service.read(new Query("P1", null, "1.0", "catalog", null, "unit", null, null,
+                null, null, 10, null)))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_CASE_KIND_FORMAT));
+        View catFiltered = h.service.read(new Query("P1", null, "1.0", "catalog", null, "UNIT", "active", "P2",
+                "pkg", null, 10, null));
+        assertThat(catFiltered.milestoneId()).isEqualTo("M1");
+        assertThat(catFiltered.tally().met()).isEqualTo(1);
+        assertThat(catFiltered.cases().getFirst().milestoneIds()).containsExactly("M1");
+
+        // Missing required id for CASE, RUN, and SCOPE views.
+        assertThatThrownBy(() -> h.service.read(new Query("P1", null, null, "case", null, null, null, 10, null)))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED));
         assertThatThrownBy(() -> h.service.read(new Query("P1", null, null, "run", null, null, false, 10, null)))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED));
@@ -102,44 +147,58 @@ class TestReadServiceBoundaryTest {
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED));
 
-        // Default view with id given (no milestone) routes to REVISION by id; wrong project revision throws NOT_FOUND.
-        TestPlanRepository.Revision rev = new TestPlanRepository.Revision("ACME-TP-0001", "P1", "M1", 1, null,
-                "sha", "ref", 1, 1, 0, 0, 0, TestPlanState.PUBLISHED, null, "a", NOW);
-        when(h.plans.revision("ACME-TP-0001")).thenReturn(Optional.of(rev));
-        when(h.plans.head("P1", "M1")).thenReturn(Optional.empty());
-        when(h.standings.of("P1", "M1")).thenReturn(Map.of());
-        View revById = h.service.read(new Query("P1", null, null, null, " ACME-TP-0001 ", null, null, 10, null));
-        assertThat(revById.view()).isEqualTo("revision");
-        assertThat(revById.headRevisionId()).isNull();
+        // Default view with id given routes to CASE; supports canonical v17 id and pre-v17 prior id, enforcing project scope.
+        when(h.cases.findCase("P1", "ACME-TC-UNIT-0001")).thenReturn(Optional.of(c1));
+        when(h.cases.caseMilestones("P1", "ACME-TC-UNIT-0001")).thenReturn(List.of());
+        View caseById = h.service.read(new Query("P1", null, null, null, " ACME-TC-UNIT-0001 ", null, null, 10, null));
+        assertThat(caseById.view()).isEqualTo("case");
+        assertThat(caseById.testCase().id()).isEqualTo("ACME-TC-UNIT-0001");
 
-        // Default view with milestone name (no view, no id) routes to REVISION; when head is empty returns empty view.
-        View revNoHead = h.service.read(new Query("P1", null, "1.0", null, null, null, null, 10, null));
-        assertThat(revNoHead.revision()).isNull();
-        assertThat(revNoHead.headRevisionId()).isNull();
+        when(h.cases.findByPriorId("ACME-TC-000001")).thenReturn(Optional.of(c1));
+        View caseByPrior = h.service.read(new Query("P1", null, null, "case", "ACME-TC-000001", null, null, 10, null));
+        assertThat(caseByPrior.testCase().id()).isEqualTo("ACME-TC-UNIT-0001");
+
+        TestCaseRepository.Case otherProjCase = tc("OTHER-TC-UNIT-0001", "P2", 1, "Other", "pkg.O.t1()", null,
+                "OTHER-TC-000001");
+        when(h.cases.findByPriorId("OTHER-TC-000001")).thenReturn(Optional.of(otherProjCase));
+        assertThatThrownBy(() -> h.service.read(
+                new Query("P1", null, null, "case", "OTHER-TC-000001", null, null, 10, null)))
+                .isInstanceOfSatisfying(LookupException.class,
+                        e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
     }
 
     @Test
-    void coversDiffWithoutIdEmptyAndPopulatedScopeWithoutSelectorsAndCursorFiltering() {
+    void coversRunsRunScopeWithoutSelectorsAndCursorFiltering() {
         Harness h = harness();
 
-        // 1. DIFF without id when milestone has no head -> empty diff list.
-        when(h.plans.head("P1", "M1")).thenReturn(Optional.empty());
-        View diffEmpty = h.service.read(new Query("P1", "M1", null, "diff", null, null, null, 10, null));
-        assertThat(diffEmpty.diffs()).isEmpty();
+        // 1. RUNS and RUN views (with cursor paging, unmetOnly, wrong project rejection, missing catalog case fallback).
+        TestRunRepository.Run r1 = new TestRunRepository.Run("ACME-TR-0001", "P1", "M1", 1, "rk1", "sha", "env",
+                TestRunSource.LOCAL, null, null, null, 1, TestRunState.PUBLISHED, 1L, 1, 0, 0, 0, 0, "a", NOW, NOW, 1L);
+        TestRunRepository.Run r2 = new TestRunRepository.Run("ACME-TR-0002", "P1", "M1", 2, "rk2", "sha", "env",
+                TestRunSource.CI, null, null, null, 1, TestRunState.PUBLISHED, 2L, 0, 1, 0, 0, 0, "ci:1", NOW, NOW, 1L);
+        when(h.runs.runPage("P1", "M1", Long.MAX_VALUE, 2)).thenReturn(List.of(r2, r1));
+        View runsPage1 = h.service.read(new Query("P1", "M1", null, "runs", null, null, null, 1, null));
+        assertThat(runsPage1.truncated()).isTrue();
+        assertThat(runsPage1.runs()).singleElement().satisfies(r -> assertThat(r.id()).isEqualTo("ACME-TR-0002"));
 
-        // 2. DIFF without id when milestone has head -> loads diffs, handles missing case key gracefully.
-        TestPlanRepository.Head head = new TestPlanRepository.Head("P1", "M1", "ACME-TP-0002", 1, 1, 1);
-        TestPlanRepository.Revision rev = new TestPlanRepository.Revision("ACME-TP-0002", "P1", "M1", 2, "ACME-TP-0001",
-                "sha", "ref", 1, 1, 0, 0, 0, TestPlanState.PUBLISHED, null, "a", NOW);
-        when(h.plans.head("P1", "M1")).thenReturn(Optional.of(head));
-        when(h.plans.revision("ACME-TP-0002")).thenReturn(Optional.of(rev));
-        when(h.plans.diffs("ACME-TP-0002", "", 11))
-                .thenReturn(List.of(new TestPlanRepository.Diff("ACME-TC-000001", TestPlanChange.ADDED)));
-        when(h.plans.cases(List.of("ACME-TC-000001"))).thenReturn(Map.of());
-        View diffLoaded = h.service.read(new Query("P1", "M1", null, "diff", null, null, null, 10, null));
-        assertThat(diffLoaded.diffs()).singleElement().satisfies(d -> assertThat(d.key()).isNull());
+        when(h.runs.run("ACME-TR-0002")).thenReturn(Optional.of(r2));
+        when(h.runs.resultPage("ACME-TR-0002", "", true, 11)).thenReturn(List.of(
+                new TestRunRepository.Result("ACME-TC-UNIT-0001", 1, TestOutcome.FAIL, false, 1, 5L, "boom")));
+        when(h.cases.cases(List.of("ACME-TC-UNIT-0001"))).thenReturn(Map.of());
+        View runView = h.service.read(new Query("P1", null, null, "run", "ACME-TR-0002", null, true, 10, null));
+        assertThat(runView.results()).singleElement().satisfies(res -> {
+            assertThat(res.caseId()).isEqualTo("ACME-TC-UNIT-0001");
+            assertThat(res.title()).isNull();
+            assertThat(res.testRef()).isNull();
+        });
 
-        // 3. SCOPE on an issue with no selectors -> returns empty scope view without querying standings.
+        TestRunRepository.Run otherRun = new TestRunRepository.Run("OTHER-TR-0001", "P2", "M2", 1, "rk", "sha", "env",
+                TestRunSource.LOCAL, null, null, null, 1, TestRunState.PUBLISHED, 1L, 1, 0, 0, 0, 0, "a", NOW, NOW, 1L);
+        when(h.runs.run("OTHER-TR-0001")).thenReturn(Optional.of(otherRun));
+        assertThatThrownBy(() -> h.service.read(new Query("P1", null, null, "run", "OTHER-TR-0001", null, false, 10, null)))
+                .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
+
+        // 2. SCOPE on an issue with no selectors -> returns empty scope view without querying standings.
         EntityLookupRepository.Found issueRow = new EntityLookupRepository.Found("ACME-I-0001", "P1", "OPEN", 0L, null);
         EntityLookupRepository.Found taskRow = new EntityLookupRepository.Found("ACME-T-0001", "P1", "ACTIVE", 0L, null);
         EntityLookupRepository.Found specRow = new EntityLookupRepository.Found("ACME-S-0001", "P1", "ACTIVE", 0L, null);
@@ -164,18 +223,19 @@ class TestReadServiceBoundaryTest {
                 new TestScopeRepository.Selector("P1", "TASK", "ACME-T-0001", 1, "M1",
                         org.veridger.domain.rule.TestSelectorMode.INCLUDE, org.veridger.domain.rule.TestPatternKind.PREFIX,
                         "pkg.", "a", NOW)));
-        when(h.scopes.members(taskOwner)).thenReturn(Set.of("ACME-TC-000001", "ACME-TC-000002"));
+        when(h.scopes.members(taskOwner)).thenReturn(Set.of("ACME-TC-UNIT-0001", "ACME-TC-UNIT-0002"));
         when(h.standings.of("P1", "M1")).thenReturn(Map.of(
-                "ACME-TC-000001", TestStanding.FAIL,
-                "ACME-TC-000002", TestStanding.NOT_RUN));
+                "ACME-TC-UNIT-0001", TestStanding.FAIL,
+                "ACME-TC-UNIT-0002", TestStanding.NOT_RUN));
         when(h.waivers.ofMilestone("P1", "M1", List.of(TestWaiverState.REQUESTED, TestWaiverState.APPROVED)))
                 .thenReturn(List.of());
-        when(h.plans.cases(any())).thenReturn(Map.of());
+        when(h.cases.cases(any())).thenReturn(Map.of());
         View scopePage1 = h.service.read(new Query("P1", null, null, "scope", "ACME-T-0001", null, null, 1, null));
         assertThat(scopePage1.truncated()).isTrue();
         View scopePage2 = h.service.read(new Query("P1", null, null, "scope", "ACME-T-0001", null, null, 1,
                 scopePage1.nextCursor()));
-        assertThat(scopePage2.gaps()).singleElement().satisfies(g -> assertThat(g.caseId()).isEqualTo("ACME-TC-000002"));
+        assertThat(scopePage2.gaps()).singleElement()
+                .satisfies(g -> assertThat(g.caseId()).isEqualTo("ACME-TC-UNIT-0002"));
 
         // GAPS & WAIVERS paging with cursor exercises compareTo(after) false branch.
         View gapsPage1 = h.service.read(new Query("P1", "M1", null, "gaps", null, null, null, 1, null));
@@ -184,10 +244,10 @@ class TestReadServiceBoundaryTest {
         assertThat(gapsPage2.gaps()).singleElement();
 
         TestWaiverRepository.Waiver w1 = new TestWaiverRepository.Waiver("00000000-0000-0000-0000-000000000001",
-                "P1", "M1", "ACME-TC-000001", "ACME-TP-0002", TestWaiverKind.FLAKY, "r",
+                "P1", "M1", "ACME-TC-UNIT-0001", TestWaiverKind.FLAKY, "r",
                 TestWaiverState.REQUESTED, "a", NOW, null, null, null, 0L);
         TestWaiverRepository.Waiver w2 = new TestWaiverRepository.Waiver("00000000-0000-0000-0000-000000000002",
-                "P1", "M1", "ACME-TC-000002", "ACME-TP-0002", TestWaiverKind.FLAKY, "r",
+                "P1", "M1", "ACME-TC-UNIT-0002", TestWaiverKind.FLAKY, "r",
                 TestWaiverState.APPROVED, "a", NOW, "rev", NOW, "ok", 1L);
         when(h.waivers.ofMilestone("P1", "M1", List.of(TestWaiverState.REQUESTED, TestWaiverState.APPROVED)))
                 .thenReturn(List.of(w1, w2));

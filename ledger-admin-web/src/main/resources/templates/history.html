@@ -72,14 +72,11 @@
         <tr role="row">
           <th scope="col" role="columnheader" class="col-p1" th:text="#{history.target}">Target</th>
           <th scope="col" role="columnheader" class="col-p1" th:text="#{history.op}">Operation</th>
-          <th scope="col" role="columnheader" class="col-p3" th:text="#{history.states}">States</th>
           <th scope="col" role="columnheader" class="col-p1" th:text="#{history.reason}">Reason</th>
           <th scope="col" role="columnheader" class="col-p2" th:text="#{history.author}">Author</th>
           <th scope="col" role="columnheader" class="col-p2" th:text="#{common.project}">Project</th>
-          <th scope="col" role="columnheader" class="version-col col-p2" th:title="#{history.milestone.help}" th:text="#{milestones.column}">Milestone</th>
           <th th:replace="~{fragments :: dateHeader(#{col.created}, ${createdSort})}">Registered</th>
           <th scope="col" role="columnheader" class="col-p3" th:text="#{history.changes}">Changes</th>
-          <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
         </tr>
       </thead>
       <tbody role="rowgroup">
@@ -89,6 +86,9 @@
               <span class="cell-label" th:text="#{history.target}">Target</span>
               <span class="cell-target">
                 <span class="badge" th:attr="title=${h.entity()}" th:text="${@labels.entity(h.entity())}">Issue</span>
+                <a class="code" th:if="${targetHref != null}" th:href="@{${targetHref}}" th:text="${h.entityId()}">PRJ-I-0001</a>
+                <span class="code muted" th:unless="${targetHref != null}" th:text="${h.entityId()}">PRJ-I-0001</span>
+                <span class="code muted" th:text="'#' + ${h.id()}">#1</span>
                 <span class="attachment-actions" th:if="${h.attachmentId() != null}">
                   <button type="button" class="ghost attachment-action"
                           th:attr="data-attachment-url=@{/attachments/{id}/details(id=${h.attachmentId()}, preview=false)},
@@ -109,17 +109,18 @@
                 </span>
               </span>
             </td>
-            <td class="cell-nowrap col-p1" role="cell" th:attr="title=${h.op()}"><span class="cell-label" th:text="#{history.op}">Operation</span><th:block th:text="${@labels.historyOp(h.op())}">Create</th:block></td>
-            <td class="cell-nowrap col-p3" role="cell">
-              <span class="cell-label" th:text="#{history.states}">States</span>
-              <span class="state-transition" th:if="${h.fromState() != null or h.toState() != null}">
-                <span th:if="${h.fromState() != null}" th:class="'badge badge-' + ${h.fromState()}"
-                      th:text="${@labels.historyState(h.entity(), h.fromState())}">Open</span>
-                <span aria-hidden="true">&#8594;</span>
-                <span th:if="${h.toState() != null}" th:class="'badge badge-' + ${h.toState()}"
-                      th:text="${@labels.historyState(h.entity(), h.toState())}">Resolved</span>
-              </span>
-              <span th:unless="${h.fromState() != null or h.toState() != null}" class="muted" th:text="#{common.noneValue}">—</span>
+            <td class="col-p1" role="cell" th:attr="title=${h.op()}">
+              <span class="cell-label" th:text="#{history.op}">Operation</span>
+              <div>
+                <div th:text="${@labels.historyOp(h.op())}">Create</div>
+                <div class="state-transition" th:if="${h.fromState() != null or h.toState() != null}">
+                  <span th:if="${h.fromState() != null}" th:class="'badge badge-' + ${h.fromState()}"
+                        th:text="${@labels.historyState(h.entity(), h.fromState())}">Open</span>
+                  <span aria-hidden="true">&#8594;</span>
+                  <span th:if="${h.toState() != null}" th:class="'badge badge-' + ${h.toState()}"
+                        th:text="${@labels.historyState(h.entity(), h.toState())}">Resolved</span>
+                </div>
+              </div>
             </td>
             <td class="cell-reason col-p1" role="cell">
               <span class="cell-label" th:text="#{history.reason}">Reason</span>
@@ -131,11 +132,16 @@
             <td class="cell-owner col-p2" role="cell"><span class="cell-label" th:text="#{history.author}">Author</span><th:block th:text="${@sessionNames.labelHistory(h.authorId(), h.id())}">author</th:block></td>
             <td class="cell-project col-p2" role="cell">
               <span class="cell-label" th:text="#{common.project}">Project</span>
-              <a th:if="${pid != null}" th:href="@{/history(project=${pid})}"
-                 th:text="${projectNames[pid] != null ? projectNames[pid] : pid}">Project</a>
-              <span th:unless="${pid != null}" class="muted" th:text="#{common.noneValue}">—</span>
+              <div>
+                <a th:if="${pid != null}" th:href="@{/history(project=${pid})}"
+                   th:text="${projectNames[pid] != null ? projectNames[pid] : pid}">Project</a>
+                <span th:unless="${pid != null}" class="muted" th:text="#{common.noneValue}">—</span>
+                <div class="version-tags" th:if="${itemMilestones[h.id()] != null and !#lists.isEmpty(itemMilestones[h.id()])}"
+                     th:title="#{history.milestone.help}" th:attr="aria-label=#{history.milestone.help}">
+                  <span th:each="m : ${itemMilestones[h.id()]}" class="version-tag" th:text="${m}">1.0.0</span>
+                </div>
+              </div>
             </td>
-            <td th:replace="~{fragments :: milestoneCell(${itemMilestones[h.id()]}, null, null)}"></td>
             <td class="cell-time col-p3" role="cell"><span class="cell-label" th:text="#{col.created}">Registered</span><time th:replace="~{fragments :: time(${h.at()})}">t</time></td>
             <td class="cell-changes col-p3" role="cell">
               <span class="cell-label" th:text="#{history.changes}">Changes</span>
@@ -148,11 +154,6 @@
                              data-row-op=${rowOp},
                              data-row-author=${rowAuthor}"
                     th:text="${h.changes() == null} ? '' : ${h.changes().text()}">{}</span>
-            </td>
-            <td class="num cell-nowrap col-p1" role="cell">
-              <span class="cell-label" th:text="#{col.id}">ID</span>
-              <a th:if="${targetHref != null}" th:href="@{${targetHref}}" th:text="${h.id()}">1</a>
-              <span th:unless="${targetHref != null}" th:text="${h.id()}">1</span>
             </td>
           </tr>
         </th:block>

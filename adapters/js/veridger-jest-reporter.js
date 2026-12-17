@@ -34,16 +34,16 @@ function classifyFailureOutcome(assertionResult) {
   return 'FAIL';
 }
 
-function buildAssertionKey(assertionResult) {
+function buildAssertionTestRef(assertionResult, contextLabel) {
   if (typeof assertionResult.fullName === 'string' && assertionResult.fullName.trim().length > 0) {
-    return manifest.normalizeKey(assertionResult.fullName);
+    return manifest.normalizeDerivedTestRef(assertionResult.fullName, contextLabel || 'jest');
   }
   const ancestors = Array.isArray(assertionResult.ancestorTitles) ? assertionResult.ancestorTitles : [];
   const parts = ancestors.filter((s) => typeof s === 'string' && s.trim().length > 0);
   if (typeof assertionResult.title === 'string' && assertionResult.title.trim().length > 0) {
     parts.push(assertionResult.title.trim());
   }
-  return manifest.normalizeKey(parts.join(' '));
+  return manifest.normalizeDerivedTestRef(parts.join(' '), contextLabel || 'jest');
 }
 
 function extractRetryMessage(assertionResult) {
@@ -66,16 +66,19 @@ class VeridgerJestReporter {
       || (globalConfig && globalConfig.rootDir)
       || process.cwd();
     this._framework = manifest.sanitizeFramework(opts.framework || process.env.VERIDGER_FRAMEWORK || DEFAULT_FRAMEWORK);
+    this._defaultKind = manifest.normalizeCaseKind(
+      opts.defaultKind || process.env.VERIDGER_DEFAULT_KIND || manifest.DEFAULT_CASE_KIND
+    );
     this._toolName = opts.toolName || DEFAULT_TOOL;
     this._toolVersion = opts.toolVersion || manifest.DEFAULT_TOOL_VERSION;
     this._cases = new Map();
-    this._folds = new Map();
+    this._results = [];
     this._fileMetaCache = new Map();
   }
 
   onRunStart() {
     this._cases.clear();
-    this._folds.clear();
+    this._results = [];
     this._fileMetaCache.clear();
   }
 
@@ -87,7 +90,8 @@ class VeridgerJestReporter {
     if (cached === undefined) {
       cached = discover.loadFileCaseMetadata(rawFile, {
         projectRoot: this._projectRoot,
-        framework: this._framework
+        framework: this._framework,
+        defaultKind: this._defaultKind
       });
       this._fileMetaCache.set(rawFile, cached);
     }
@@ -104,32 +108,32 @@ class VeridgerJestReporter {
     const relPath = manifest.sanitizePath(testResult.testFilePath, this._projectRoot);
     const assertions = Array.isArray(testResult.testResults) ? testResult.testResults : [];
 
-    if (assertions.length === 0 && testResult.testExecError) {
-      const key = manifest.normalizeKey(relPath || 'jest-file-error');
-      this._recordCase(key, relPath || key, relPath, [], false);
-      const errMsg = testResult.testExecError.message || String(testResult.testExecError);
-      this._recordAttempt(key, {
-        outcome: 'ERROR',
-        flaky: false,
-        attempts: 1,
-        durationMs: null,
-        message: errMsg
-      });
-      return;
-    }
-
-    const fileMeta = this._getFileMeta(testResult.testFilePath);
+    const fileMeta = assertions.length > 0 ? this._getFileMeta(testResult.testFilePath) : null;
     for (const assertion of assertions) {
-      const defaultKey = buildAssertionKey(assertion);
-      const sdkMeta = fileMeta ? fileMeta.get(defaultKey) : null;
-      const key = sdkMeta && sdkMeta.key ? sdkMeta.key : defaultKey;
+      const defaultRef = buildAssertionTestRef(assertion, relPath);
+      const sdkMeta = fileMeta ? fileMeta.get(defaultRef) : null;
+      const testRef = sdkMeta && sdkMeta.testRef ? sdkMeta.testRef : defaultRef;
+      const caseKind = manifest.normalizeCaseKind((sdkMeta && sdkMeta.kind) || this._defaultKind);
       const status = assertion.status;
       const disabled = isDisabledStatus(status);
-      const name = sdkMeta && sdkMeta.name ? sdkMeta.name : (assertion.title || assertion.fullName || key);
+      const title = (sdkMeta && sdkMeta.title) || assertion.title || assertion.fullName || testRef;
+      const purpose = (sdkMeta && sdkMeta.purpose) || title;
       const assertionTags = Array.isArray(assertion.tags) ? assertion.tags : [];
       const sdkTags = sdkMeta && Array.isArray(sdkMeta.tags) ? sdkMeta.tags : [];
       const tags = sdkTags.length > 0 ? manifest.normalizeTags([...assertionTags, ...sdkTags]) : assertionTags;
-      this._recordCase(key, name, relPath, tags, disabled);
+      this._recordCase({
+        caseKind,
+        testRef,
+        title,
+        purpose,
+        preconditions: sdkMeta ? sdkMeta.preconditions : null,
+        steps: sdkMeta ? sdkMeta.steps : null,
+        expectedResult: sdkMeta ? sdkMeta.expectedResult : null,
+        priority: sdkMeta ? sdkMeta.priority : null,
+        path: relPath,
+        tags,
+        disabled
+      });
 
       const invocations = Number.isInteger(assertion.invocations) && assertion.invocations > 0
         ? assertion.invocations
@@ -142,7 +146,7 @@ class VeridgerJestReporter {
       if (status === 'passed') {
         const retried = invocations > 1 || retryReasonsCount > 0;
         const attempts = retried ? Math.max(2, invocations, retryReasonsCount + 1) : 1;
-        this._recordAttempt(key, {
+        this._recordAttempt(testRef, {
           outcome: 'PASS',
           flaky: retried,
           attempts,
@@ -154,7 +158,7 @@ class VeridgerJestReporter {
         const message = Array.isArray(assertion.failureMessages) && assertion.failureMessages.length > 0
           ? assertion.failureMessages[0]
           : null;
-        this._recordAttempt(key, {
+        this._recordAttempt(testRef, {
           outcome,
           flaky: false,
           attempts: Math.max(1, invocations, retryReasonsCount + 1),
@@ -162,7 +166,7 @@ class VeridgerJestReporter {
           message
         });
       } else {
-        this._recordAttempt(key, {
+        this._recordAttempt(testRef, {
           outcome: 'SKIP',
           flaky: false,
           attempts: 1,
@@ -170,6 +174,35 @@ class VeridgerJestReporter {
           message: disabled ? `disabled (${status})` : null
         });
       }
+    }
+
+    // Always record file/suite-level hook or execution errors (e.g. afterAll/beforeAll throwing)
+    // even when leaf assertions passed, so a failing Jest suite can never report 100% PASS.
+    if (testResult.testExecError) {
+      const baseRef = relPath || 'jest-file-error';
+      const testRef = manifest.normalizeTestRef(this._cases.has(baseRef) ? `${baseRef}#hook` : baseRef);
+      const fallbackTitle = relPath || testRef;
+      this._recordCase({
+        caseKind: this._defaultKind,
+        testRef,
+        title: fallbackTitle,
+        purpose: fallbackTitle,
+        preconditions: null,
+        steps: null,
+        expectedResult: null,
+        priority: null,
+        path: relPath,
+        tags: [],
+        disabled: false
+      });
+      const errMsg = testResult.testExecError.message || String(testResult.testExecError);
+      this._recordAttempt(testRef, {
+        outcome: 'ERROR',
+        flaky: false,
+        attempts: 1,
+        durationMs: null,
+        message: errMsg
+      });
     }
   }
 
@@ -187,47 +220,52 @@ class VeridgerJestReporter {
     }
     if (this._resultsOut) {
       const lines = [header];
-      for (const fold of this._folds.values()) {
-        lines.push(manifest.formatResultLine(manifest.finalizeFold(fold)));
+      for (const res of this._results) {
+        lines.push(manifest.formatResultLine(res));
       }
       manifest.writeNdjsonAtomically(this._resultsOut, lines);
     }
   }
 
-  _recordCase(key, name, relPath, tags, disabled) {
-    const existing = this._cases.get(key);
+  _recordCase(entry) {
+    const existing = this._cases.get(entry.testRef);
     if (!existing) {
       if (this._cases.size >= manifest.MAX_CASES) {
         throw new Error(`test case count exceeds limit ${manifest.MAX_CASES}`);
       }
-      this._cases.set(key, {
-        key,
+      this._cases.set(entry.testRef, {
+        caseKind: entry.caseKind,
+        testRef: entry.testRef,
+        title: entry.title,
+        purpose: entry.purpose,
+        preconditions: entry.preconditions,
+        steps: entry.steps,
+        expectedResult: entry.expectedResult,
+        priority: entry.priority,
         framework: this._framework,
-        name,
-        path: relPath,
-        tags,
-        disabled
+        path: entry.path,
+        tags: entry.tags,
+        disabled: entry.disabled
       });
     } else {
-      if (disabled && !existing.disabled) {
+      if (entry.disabled && !existing.disabled) {
         existing.disabled = true;
       }
-      if (Array.isArray(tags) && tags.length > 0) {
-        existing.tags = manifest.normalizeTags([...(existing.tags || []), ...tags]);
+      if (Array.isArray(entry.tags) && entry.tags.length > 0) {
+        existing.tags = manifest.normalizeTags([...(existing.tags || []), ...entry.tags]);
       }
     }
   }
 
-  _recordAttempt(key, attempt) {
-    let fold = this._folds.get(key);
-    if (!fold) {
-      if (this._folds.size >= manifest.MAX_CASES) {
-        throw new Error(`test result count exceeds limit ${manifest.MAX_CASES}`);
-      }
-      fold = manifest.createFold(key);
-      this._folds.set(key, fold);
+  _recordAttempt(testRef, attempt) {
+    // Jest already folds retries within each assertion (invocations/retryReasons).
+    // Never fold distinct assertions sharing testRef into flaky PASS.
+    if (this._results.length >= manifest.MAX_CASES) {
+      throw new Error(`test result count exceeds limit ${manifest.MAX_CASES}`);
     }
+    const fold = manifest.createFold(testRef);
     manifest.addAttemptToFold(fold, attempt);
+    this._results.push(manifest.finalizeFold(fold));
   }
 }
 

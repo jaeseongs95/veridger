@@ -76,9 +76,13 @@
             <td class="num col-p2" role="cell"><span class="cell-label" th:text="#{passkeys.registeredAt}">Registered</span><th:block th:replace="~{fragments :: time(${passkey.registeredAt()})}"></th:block></td>
             <td th:if="${!enrolling}" class="cell-actions col-p1" role="cell">
               <span class="cell-label" th:text="#{common.actions}">Actions</span>
-              <form method="post" th:action="@{/passkeys/revoke}" class="form-inline">
+              <form method="post" th:action="@{/passkeys/revoke}" class="form-inline"
+                    th:attr="data-confirm-title=#{confirm.passkeyRevoke.title},data-confirm-body=#{confirm.passkeyRevoke.body(${passkey.label()})},data-confirm-submit=#{confirm.passkeyRevoke.submit}">
                 <input type="hidden" name="credentialId" th:value="${passkey.credentialId()}">
-                <button type="submit" class="secondary btn-sm" th:text="#{passkeys.revoke}">Close</button>
+                <button type="submit" class="secondary btn-sm"
+                        th:disabled="${#lists.size(passkeys) <= 1}"
+                        th:attr="title=${#lists.size(passkeys) <= 1} ? #{passkeys.revoke.lastBlocked} : null,aria-label=#{confirm.passkeyRevoke.actionNamed(${passkey.label()})}"
+                        th:text="#{passkeys.revoke}">Close</button>
               </form>
             </td>
           </tr>

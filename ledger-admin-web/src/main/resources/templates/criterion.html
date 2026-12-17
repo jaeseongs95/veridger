@@ -44,7 +44,7 @@
     <div class="detail-main">
       <section class="card">
         <h2 th:text="#{criteria.detail.statement}">Acceptance gate</h2>
-        <p th:if="${criterion.criterionText() != null and !#strings.isEmpty(criterion.criterionText())}" class="prewrap" th:text="${criterion.criterionText()}">text</p>
+        <div th:if="${criterion.criterionText() != null and !#strings.isEmpty(criterion.criterionText())}" class="md-prose" th:utext="${markdown.render(criterion.criterionText())}">text</div>
         <p th:unless="${criterion.criterionText() != null and !#strings.isEmpty(criterion.criterionText())}" class="hint" th:text="#{item.noContent}">Not recorded.</p>
       </section>
 

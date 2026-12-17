@@ -30,7 +30,7 @@ public class ItemStatusService {
      */
     public record Choices(String entity, String id, String state, long version, List<String> targets,
             String reopen, String completion, String verificationGap, boolean testsBlocked, int testsUnmet,
-            int testsMembers, String testsPlanRevId) {
+            int testsMembers, String testsMilestoneId) {
 
         public Choices(String entity, String id, String state, long version, List<String> targets, String reopen) {
             this(entity, id, state, version, targets, reopen, null, null, false, 0, 0, null);
@@ -45,17 +45,17 @@ public class ItemStatusService {
         public Choices withVerification(String completionState, String gap) {
             boolean offered = completionState != null && targets.contains(completionState);
             return new Choices(entity, id, state, version, targets, reopen, offered ? completionState : null,
-                    offered ? gap : null, testsBlocked, testsUnmet, testsMembers, testsPlanRevId);
+                    offered ? gap : null, testsBlocked, testsUnmet, testsMembers, testsMilestoneId);
         }
 
         /** These choices with the test gate state of the record: kept only when the completion is offered and blocked. */
-        public Choices withTests(String completionState, boolean blocked, int unmet, int members, String planRevId) {
+        public Choices withTests(String completionState, boolean blocked, int unmet, int members, String milestoneId) {
             boolean offered = completionState != null && targets.contains(completionState);
             if (!offered || !blocked) {
                 return this;
             }
             return new Choices(entity, id, state, version, targets, reopen, completionState, verificationGap, true,
-                    unmet, members, planRevId);
+                    unmet, members, milestoneId);
         }
     }
 

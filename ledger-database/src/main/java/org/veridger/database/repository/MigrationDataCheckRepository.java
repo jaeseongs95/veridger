@@ -36,6 +36,9 @@ import org.springframework.stereotype.Repository;
  *     name: the milestone id becomes required and the code unique per milestone id. The checks count the criteria without a
  *     milestone of their own project, which the copy would refuse, and the criteria whose code is held twice by one milestone
  *     (possible only when the copies of the name had drifted apart), which the new key would refuse.
+ * <li>{@code V56__test_case_project_owned.sql} replaces the milestone-bound test plan tables with project-owned test cases and
+ *     N:M milestone links ({@code test_case_milestone}). Its pre-checks count orphan test cases, duplicate {@code test_ref}
+ *     keys within a project, cross-project milestone references, and unresolvable pre-v17 rows before the rebuild runs.
  * </ul>
  *
  * <p>The checks only hold when nothing writes the tables they read between the check and the statements of the file. So before
@@ -65,7 +68,10 @@ public class MigrationDataCheckRepository {
             "V32__unify_milestones.sql", List.of("milestone_archive", "milestone_criterion", "project", "project_version",
                     "project_version_item"),
             "V33__milestone_project_keys.sql", List.of("milestone", "milestone_criterion", "milestone_item"),
-            "V36__milestone_order_and_criterion_keys.sql", List.of("milestone", "milestone_criterion"));
+            "V36__milestone_order_and_criterion_keys.sql", List.of("milestone", "milestone_criterion"),
+            "V56__test_case_catalog_v17.sql", List.of("milestone", "project", "test_case", "test_case_state",
+                    "test_case_waiver", "test_plan_head", "test_plan_member", "test_plan_rev", "test_run",
+                    "test_scope_member"));
 
     private static final Map<String, List<Check>> CHECKS = Map.of(
             "V36__milestone_order_and_criterion_keys.sql", List.of(
@@ -149,6 +155,70 @@ public class MigrationDataCheckRepository {
                             WHERE c.milestone_id IS NOT NULL AND NOT EXISTS (
                               SELECT 1 FROM milestone m WHERE m.project_id = c.project_id AND m.id = c.milestone_id
                             )
+                            """)),
+            "V56__test_case_catalog_v17.sql", List.of(
+                    new Check("test_case.blank_key", """
+                            SELECT COUNT(*) FROM test_case tc
+                            WHERE TRIM(tc.case_key) = ''
+                            """),
+                    new Check("test_case.unknown_project", """
+                            SELECT COUNT(*) FROM test_case tc
+                            WHERE NOT EXISTS (SELECT 1 FROM project p WHERE p.id = tc.project_id)
+                            """),
+                    new Check("test_plan_head.other_project", """
+                            SELECT COUNT(*) FROM test_plan_head h
+                            WHERE NOT EXISTS (
+                              SELECT 1 FROM milestone m WHERE m.project_id = h.project_id AND m.id = h.milestone_id
+                            )
+                            """),
+                    new Check("test_run.other_project", """
+                            SELECT COUNT(*) FROM test_run r
+                            WHERE NOT EXISTS (
+                              SELECT 1 FROM milestone m WHERE m.project_id = r.project_id AND m.id = r.milestone_id
+                            )
+                            """),
+                    new Check("test_case_waiver.other_project", """
+                            SELECT COUNT(*) FROM test_case_waiver w
+                            WHERE NOT EXISTS (
+                              SELECT 1 FROM milestone m WHERE m.project_id = w.project_id AND m.id = w.milestone_id
+                            )
+                            """),
+                    new Check("test_plan_member.case_other_project", """
+                            SELECT COUNT(*) FROM test_plan_head h
+                            JOIN test_plan_member m ON m.rev_id = h.head_rev_id
+                            WHERE h.head_rev_id IS NOT NULL
+                              AND NOT EXISTS (
+                                SELECT 1 FROM test_case tc WHERE tc.project_id = h.project_id AND tc.id = m.case_id
+                              )
+                            """),
+                    new Check("test_scope_member.case_other_project", """
+                            SELECT COUNT(*) FROM test_scope_member sm
+                            JOIN test_plan_head h ON h.project_id = sm.project_id AND h.milestone_id = sm.milestone_id
+                            WHERE h.head_rev_id IS NOT NULL AND sm.rev_id = h.head_rev_id
+                              AND EXISTS (
+                                SELECT 1 FROM test_plan_member m WHERE m.rev_id = h.head_rev_id AND m.case_id = sm.case_id
+                              )
+                              AND NOT EXISTS (
+                                SELECT 1 FROM test_case tc WHERE tc.project_id = sm.project_id AND tc.id = sm.case_id
+                              )
+                            """),
+                    new Check("test_case_state.case_other_project", """
+                            SELECT COUNT(*) FROM test_case_state s
+                            JOIN test_plan_head h ON h.project_id = s.project_id AND h.milestone_id = s.milestone_id
+                            WHERE h.head_rev_id IS NOT NULL AND s.plan_rev_id = h.head_rev_id
+                              AND s.publish_seq > h.head_seq
+                              AND EXISTS (
+                                SELECT 1 FROM test_plan_member m WHERE m.rev_id = h.head_rev_id AND m.case_id = s.case_id
+                              )
+                              AND NOT EXISTS (
+                                SELECT 1 FROM test_case tc WHERE tc.project_id = s.project_id AND tc.id = s.case_id
+                              )
+                            """),
+                    new Check("test_case_waiver.case_other_project", """
+                            SELECT COUNT(*) FROM test_case_waiver w
+                            WHERE NOT EXISTS (
+                              SELECT 1 FROM test_case tc WHERE tc.project_id = w.project_id AND tc.id = w.case_id
+                            )
                             """)));
 
     private final JdbcClient jdbc;
@@ -178,6 +248,13 @@ public class MigrationDataCheckRepository {
 
     /** Runs the checks of the schema file of this name (none for most files) and returns the ones that found rows, in order. */
     public List<Conflict> conflictsBefore(String fileName) {
+        if ("V56__test_case_catalog_v17.sql".equals(fileName)) {
+            long held = jdbc.sql("SELECT COUNT(*) FROM test_plan_rev WHERE state = 'HELD'").query(Long.class).single();
+            if (held > 0) {
+                LOG.warn("{}: {} HELD/undecided pre-v17 test_plan_rev row(s) will be discarded when V56 drops test_plan_* tables (only published head links are migrated; see docs/compatibility.md)",
+                        fileName, held);
+            }
+        }
         List<Conflict> found = new ArrayList<>();
         for (Check check : CHECKS.getOrDefault(fileName, List.of())) {
             long rows = jdbc.sql(check.sql()).query(Long.class).single();

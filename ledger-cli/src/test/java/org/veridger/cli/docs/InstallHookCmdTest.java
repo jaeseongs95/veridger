@@ -200,8 +200,8 @@ class InstallHookCmdTest {
     }
 
     @Test
-    @DisplayName("a command that its host cannot run fails the installation: Antigravity runs a command in cmd.exe, and a folder named %PATH% is expanded there, so the stored command does not run and the installer says so")
-    void aStoredCommandThatCmdCannotRunFailsTheInstallation(@TempDir Path tmp) throws Exception {
+    @DisplayName("Antigravity paths containing % signs (such as %PATH%) use an encoded System32 PowerShell command so cmd.exe never expands environment variables")
+    void antigravityHandlesPercentInInstallPath(@TempDir Path tmp) throws Exception {
         requireWindows(tmp);
         Path home = Files.createDirectories(tmp.resolve("home"));
         Path local = Files.createDirectories(tmp.resolve("%PATH%").resolve("local"));
@@ -210,8 +210,36 @@ class InstallHookCmdTest {
 
         Run run = install(tmp, sandbox, environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString()), "--hosts=antigravity");
 
+        assertThat(run.exit()).as(run.output()).isZero();
+        String agy = json(home.resolve(".gemini/config/hooks.json")).at("/veridger-host-attestation/PreToolUse/0/hooks/0/command")
+                .stringValue();
+        assertThat(agy).startsWithIgnoringCase(systemPowerShellPrefix()).doesNotContain("%PATH%");
+        Run shell = inCmd(tmp, agy, AGY_WHOAMI);
+        assertThat(shell.exit()).as(shell.output()).isZero();
+        assertThat(shell.output()).contains("\"_hostAttestation\":\"ala5.MTUuMC4w." + PART_GEMINI + ".");
+    }
+
+    @Test
+    @DisplayName("a command that its host cannot run fails the installation and reports the smoke test failure; non-object host config JSON is rejected without overwriting")
+    void aStoredCommandThatCmdCannotRunFailsTheInstallation(@TempDir Path tmp) throws Exception {
+        requireWindows(tmp);
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        Path local = Files.createDirectories(tmp.resolve("local"));
+        InstallerSandbox sandbox = InstallerSandbox.in(tmp);
+
+        Map<String, String> env = environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString());
+        env.put("FAKE_HOOK_SMOKE_EXIT", "7");
+        Run run = install(tmp, sandbox, env, "--hosts=antigravity");
         assertThat(run.exit()).as(run.output()).isNotZero();
         assertThat(run.output()).contains("antigravity smoke test failed", "did not run in cmd.exe");
+
+        Path codexConfig = Files.createDirectories(home.resolve(".codex")).resolve("hooks.json");
+        Files.writeString(codexConfig, "[1, 2, 3]\n", StandardCharsets.UTF_8);
+        Map<String, String> env2 = environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString());
+        Run nonObject = install(tmp, sandbox, env2, "--hosts=codex");
+        assertThat(nonObject.exit()).as(nonObject.output()).isNotZero();
+        assertThat(nonObject.output()).contains("expected top-level JSON object");
+        assertThat(Files.readString(codexConfig, StandardCharsets.UTF_8)).isEqualTo("[1, 2, 3]\n");
     }
 
     @Test

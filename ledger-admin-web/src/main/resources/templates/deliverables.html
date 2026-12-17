@@ -154,9 +154,9 @@
           <td class="cell-owner col-p3" role="cell"><span class="cell-label" th:text="#{deliverables.by}">Recorded by</span><th:block th:text="${@sessionNames.label(d.by(), d.at())}">author</th:block></td>
           <td class="cell-time col-p1" role="cell">
             <span class="cell-label" th:text="#{deliverables.recordedAt}">Recorded at</span>
-            <a class="deliverable-link" th:href="${detailHref}"
-               th:attr="aria-label=#{deliverables.open(${d.id()})}">
+            <a class="deliverable-link" th:href="${detailHref}">
               <time th:replace="~{fragments :: time(${d.at()})}">t</time>
+              <span class="sr-only" th:text="' — ' + #{deliverables.open(${d.id()})}"></span>
             </a>
           </td>
         </tr>

@@ -1,13 +1,13 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
   Drop-in Maven profile for the Veridger JUnit 5 test client adapter.
-  Writes Veridger test manifest v1 (NDJSON) and result files locally with zero network calls.
+  Writes Veridger test manifest v2 (NDJSON) and result files locally with zero network calls.
 
   Prerequisites:
     Install ledger-test-adapter.jar into your local Maven repository:
       mvn install:install-file -Dfile=/path/to/ledger-test-adapter.jar \
         -DgroupId=org.veridger -DartifactId=ledger-test-adapter \
-        -Dversion=16.1.0 -Dpackaging=jar
+        -Dversion=17.0.0 -Dpackaging=jar
 
   Run tests and emit manifest + results:
     mvn test -Pveridger-tests
@@ -18,10 +18,16 @@
 <profile>
   <id>veridger-tests</id>
   <properties>
-    <veridger.adapter.version>16.1.0</veridger.adapter.version>
+    <veridger.adapter.version>17.0.0</veridger.adapter.version>
+    <veridger.junit.platform.version>1.11.4</veridger.junit.platform.version>
+    <veridger.surefire.version>3.5.2</veridger.surefire.version>
+    <veridger.exec.plugin.version>3.5.0</veridger.exec.plugin.version>
     <veridger.manifest.out>${project.build.directory}/veridger/manifest.ndjson</veridger.manifest.out>
     <veridger.results.out>${project.build.directory}/veridger/results.ndjson</veridger.results.out>
     <veridger.framework>junit5</veridger.framework>
+    <veridger.defaultKind>UNIT</veridger.defaultKind>
+    <groups></groups>
+    <excludedGroups></excludedGroups>
   </properties>
   <dependencies>
     <dependency>
@@ -30,12 +36,19 @@
       <version>${veridger.adapter.version}</version>
       <scope>test</scope>
     </dependency>
+    <dependency>
+      <groupId>org.junit.platform</groupId>
+      <artifactId>junit-platform-launcher</artifactId>
+      <version>${veridger.junit.platform.version}</version>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
   <build>
     <plugins>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
+        <version>${veridger.surefire.version}</version>
         <configuration>
           <!-- Keep retries inside one JVM so Surefire rerunFailingTestsCount folds into flaky=true, attempts>=2 -->
           <forkCount>1</forkCount>
@@ -45,6 +58,7 @@
             <veridger.results.out>${veridger.results.out}</veridger.results.out>
             <veridger.project.root>${project.basedir}</veridger.project.root>
             <veridger.framework>${veridger.framework}</veridger.framework>
+            <veridger.defaultKind>${veridger.defaultKind}</veridger.defaultKind>
             <veridger.tool.name>veridger-maven-adapter</veridger.tool.name>
           </systemPropertyVariables>
         </configuration>
@@ -52,6 +66,7 @@
       <plugin>
         <groupId>org.codehaus.mojo</groupId>
         <artifactId>exec-maven-plugin</artifactId>
+        <version>${veridger.exec.plugin.version}</version>
         <executions>
           <execution>
             <id>veridger-discover</id>
@@ -65,8 +80,12 @@
                 <argument>--out=${veridger.manifest.out}</argument>
                 <argument>--root=${project.basedir}</argument>
                 <argument>--framework=${veridger.framework}</argument>
+                <argument>--default-kind=${veridger.defaultKind}</argument>
                 <argument>--tool=veridger-maven-discovery</argument>
                 <argument>--classpath-root=${project.build.testOutputDirectory}</argument>
+                <argument>--include-tags=${groups}</argument>
+                <argument>--exclude-tags=${excludedGroups}</argument>
+                <argument>--maven-pom=${project.file}</argument>
               </arguments>
             </configuration>
           </execution>

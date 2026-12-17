@@ -606,6 +606,29 @@ class ToolDescriptionsTest {
         assertThat(FIELD_RULES.keySet()).containsAll(
                 Stream.of(EN.keySet(), KO.keySet()).flatMap(Set::stream).filter(key -> key.startsWith("field."))
                         .filter(key -> en(key).contains("characters")).toList());
+
+        // v17 test case parameter limits match domain/application constants in both EN and KO bundles
+        for (ResourceBundle bundle : List.of(EN, KO)) {
+            assertThat(bundle.getString("param.tc_title"))
+                    .contains(Integer.toString(org.veridger.domain.value.TestCaseText.MAX_TITLE));
+            assertThat(bundle.getString("param.tc_purpose"))
+                    .contains(Integer.toString(org.veridger.domain.value.TestCaseText.MAX_PURPOSE));
+            assertThat(bundle.getString("param.tc_preconditions"))
+                    .contains(Integer.toString(org.veridger.domain.value.TestCaseText.MAX_PRECONDITIONS));
+            assertThat(bundle.getString("param.tc_steps"))
+                    .contains(Integer.toString(org.veridger.domain.value.TestCaseText.MAX_STEPS));
+            assertThat(bundle.getString("param.tc_expected_result"))
+                    .contains(Integer.toString(org.veridger.domain.value.TestCaseText.MAX_EXPECTED_RESULT));
+            assertThat(bundle.getString("param.tc_test_ref"))
+                    .contains(Integer.toString(org.veridger.domain.value.TestCaseKey.MAX_BYTES), "UTF-8");
+            assertThat(bundle.getString("param.test_cases"))
+                    .contains(Integer.toString(org.veridger.domain.value.TestCaseKey.MAX_BYTES), "UTF-8");
+            assertThat(bundle.getString("param.tc_milestone_ids"))
+                    .contains(Integer.toString(org.veridger.application.write.TestCaseSaveCommand.MAX_MILESTONES));
+            assertThat(bundle.getString("param.sync_milestone_ids"))
+                    .contains(Integer.toString(org.veridger.application.write.TestCaseSaveCommand.MAX_MILESTONES));
+            assertThat(bundle.getString("param.tc_priority_filter")).doesNotContain("\"\"");
+        }
     }
 
     @Test
@@ -635,7 +658,7 @@ class ToolDescriptionsTest {
     }
 
     @Test
-    @DisplayName("MCC-029: the header counts of the bundles are the tools of the server: 49 in all, 22 write, 6 attachment, 21 read tools, and each section holds exactly those tools")
+    @DisplayName("MCC-029: the header counts of the bundles are the tools of the server: 50 in all, 23 write, 6 attachment, 21 read tools, and each section holds exactly those tools")
     void headerAndSectionCountsAreTheToolCounts() throws IOException {
         List<String> lines = new ArrayList<>();
         try (InputStream stream = ToolDescriptionsTest.class.getResourceAsStream("/messages/mcp.properties")) {
@@ -643,7 +666,7 @@ class ToolDescriptionsTest {
         }
         Matcher header = Pattern.compile("descriptions of all (\\d+) tools").matcher(lines.get(0));
         assertThat(header.find()).isTrue();
-        assertThat(Integer.parseInt(header.group(1))).isEqualTo(ToolNames.all().size()).isEqualTo(49);
+        assertThat(Integer.parseInt(header.group(1))).isEqualTo(ToolNames.all().size()).isEqualTo(50);
 
         Map<String, List<String>> sections = Map.of("write tools", ToolNames.WRITE, "attachment tools",
                 Stream.concat(ToolNames.ATTACHMENT.stream(), ToolContract.DOWNLOAD.stream()).toList(), "read tools",

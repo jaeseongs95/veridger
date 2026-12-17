@@ -79,13 +79,13 @@ class TestGateTest {
     }
 
     private static CaseInput tc(String key) {
-        return new CaseInput(key, "junit", null, null, null, null);
+        return new CaseInput("UNIT", key, key, "Verify " + key, null, null, null, null, "junit", null, null, null);
     }
 
     private static void sync(Scenario s, String... keys) {
         s.bean(TestSyncService.class).sync(Scenario.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(),
-                s.projectId(), null, MILESTONE, List.of(keys).stream().map(TestGateTest::tc).toList(), List.of(),
-                "commit abc", Scenario.REASON));
+                s.projectId(), null, MILESTONE, null, null, null, List.of(keys).stream().map(TestGateTest::tc).toList(),
+                List.of(), "commit abc", Scenario.REASON));
     }
 
     private static void publish(Scenario s, String outcome, String... keys) {
@@ -132,7 +132,7 @@ class TestGateTest {
         assertThat(refused.args()).first().isEqualTo("task");
         assertThat(refused.args().get(1)).isEqualTo(task);
         assertThat(refused.details()).containsEntry("members", List.of("3")).containsEntry("not_run", List.of("1"))
-                .containsEntry("fail", List.of("1")).containsKey("plan_revision");
+                .containsEntry("fail", List.of("1")).containsKey("milestone_id");
         assertThat(s.task(task).state().name()).isNotEqualTo("COMPLETED");
 
         TransitionResult waived = complete(s, task, null, "  " + WAIVER + "  ");
@@ -148,7 +148,7 @@ class TestGateTest {
             assertThat(w.unmet()).isEqualTo(2);
             assertThat(w.reason()).isEqualTo(WAIVER);
             assertThat(w.toState()).isEqualTo("COMPLETED");
-            assertThat(w.planRevId()).isNotNull();
+            assertThat(w.milestoneId()).isNotNull();
         });
 
         String met = taskIn(s);

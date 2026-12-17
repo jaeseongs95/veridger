@@ -13,7 +13,7 @@ rem   deploy\install.cmd --java <java-exe> [--stdin] <jars-dir> <winsw.exe> <dri
 rem
 rem One-stop interactive/release usage (downloads the release JARs from GitHub Releases, verifies the SSH signature of SHA256SUMS
 rem with the pinned release key and then the SHA-256 of each file, and installs nothing if either fails):
-rem   deploy\install.cmd --java <java-exe> --download [latest|v16.1.0]
+rem   deploy\install.cmd --java <java-exe> --download [latest|v17.0.0]
 rem The default version is the release this script belongs to; "latest" takes the newest release and verifies it the same way.
 rem
 rem The Java is required: give --java <path-to-java.exe> as the very first argument, before --stdin, --download and the others:
@@ -86,7 +86,7 @@ goto :run_install
 
 :download_mode
 set "VI_VER=%~2"
-if "%VI_VER%"=="" set "VI_VER=v16.1.0"
+if "%VI_VER%"=="" set "VI_VER=v17.0.0"
 set "DL_DIR="
 for /f "usebackq delims=" %%G in (`call "%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) ('veridger-release-' + [guid]::NewGuid().ToString('N'))"`) do set "DL_DIR=%%G"
 if not defined DL_DIR (
@@ -139,8 +139,13 @@ set "VI_MCP=%MCPPORT%"
 set "VI_ADMIN=%ADMINPORT%"
 "%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command ^
   "$n = $env:VI_NAME; if ($n -notmatch '^[a-z][a-z0-9-]{0,22}$' -or $n.EndsWith('-')) { exit 1 }" || (echo install.cmd: invalid instance name& exit /b 1)
+set "MCPPORT=" & set "ADMINPORT="
 for /f "usebackq tokens=1,2 delims=:" %%A in (`call "%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "$m=$env:VI_MCP; $a=$env:VI_ADMIN; $raw=$env:VI_MORE; if ($raw -match '--mcp-port(?:=|\s+)([0-9]+)') { $m=$Matches[1] }; if ($raw -match '--admin-port(?:=|\s+)([0-9]+)') { $a=$Matches[1] }; if ($m -notmatch '^[0-9]+$' -or [int]$m -lt 1 -or [int]$m -gt 65535) { exit 1 }; if ($a -notmatch '^[0-9]+$' -or [int]$a -lt 1 -or [int]$a -gt 65535) { exit 1 }; Write-Output ($m + ':' + $a)"`) do (set "MCPPORT=%%A" & set "ADMINPORT=%%B")
-if errorlevel 1 (
+if not defined MCPPORT (
+  echo install.cmd: invalid port value
+  exit /b 1
+)
+if not defined ADMINPORT (
   echo install.cmd: invalid port value
   exit /b 1
 )
@@ -163,10 +168,11 @@ exit /b 0
 set "VI_LIB=%WHOME%\lib"
 set "VI_JAVA=%JAVA%"
 "%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command ^
+  "$ErrorActionPreference='Stop';" ^
   "Add-Type -AssemblyName System.IO.Compression.FileSystem;" ^
   "[System.IO.File]::WriteAllText((Join-Path $env:VI_LIB '.updater-java'), $env:VI_JAVA);" ^
   "$jp = Join-Path $env:VI_LIB 'ledger-cli.jar';" ^
-  "if (Test-Path -LiteralPath $jp -PathType Leaf) { $z = [System.IO.Compression.ZipFile]::OpenRead($jp); try { $e = $z.GetEntry('META-INF/MANIFEST.MF'); if ($e) { $sr = New-Object System.IO.StreamReader($e.Open()); try { while ($null -ne ($ln = $sr.ReadLine())) { if ($ln -match '^Implementation-Version:\s*([0-9]+\.[0-9]+\.[0-9]+)') { [System.IO.File]::WriteAllText((Join-Path $env:VI_LIB '.installed-version'), ($Matches[1] + [Environment]::NewLine), [System.Text.UTF8Encoding]::new($false)); break } } } finally { $sr.Dispose() } } } finally { $z.Dispose() } }" >nul 2>&1
+  "if (Test-Path -LiteralPath $jp -PathType Leaf) { $z = [System.IO.Compression.ZipFile]::OpenRead($jp); try { $e = $z.GetEntry('META-INF/MANIFEST.MF'); if ($e) { $sr = New-Object System.IO.StreamReader($e.Open()); try { while ($null -ne ($ln = $sr.ReadLine())) { if ($ln -match '^Implementation-Version:\s*([0-9]+\.[0-9]+\.[0-9]+)') { [System.IO.File]::WriteAllText((Join-Path $env:VI_LIB '.installed-version'), ($Matches[1] + [Environment]::NewLine), [System.Text.UTF8Encoding]::new($false)); break } } } finally { $sr.Dispose() } } } finally { $z.Dispose() } }" || (echo install.cmd: failed to write updater metadata (.updater-java / .installed-version)& exit /b 1)
 %CLI% secret-set ledger.jdbc.password --if-absent %STDIN% || exit /b 1
 %CLI% token-generate ledger.admin.token --print || exit /b 1
 %CLI% token-generate ledger.mcp.token --print "--copy-to=ledger.admin.agent-token" || exit /b 1
@@ -271,7 +277,7 @@ if defined DL_DIR if exist "%DL_DIR%" rmdir /s /q "%DL_DIR%"
 exit /b 0
 
 :run_ps
-"%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$s=[System.IO.File]::ReadAllText($env:VI_SELF,[System.Text.Encoding]::UTF8); $m='#'+'__VERIDGER_INSTALL_PS__'; $i=$s.IndexOf($m); & ([scriptblock]::Create($s.Substring($i+$m.Length)))"
+"%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$s=[System.IO.File]::ReadAllText($env:VI_SELF,[System.Text.Encoding]::UTF8); $m='#'+'__VERIDGER_INSTALL_PS__'; $i=$s.IndexOf($m); $b=[Environment]::GetFolderPath('LocalApplicationData'); if(-not $b -or -not (Test-Path -LiteralPath $b)){$b=[Environment]::GetFolderPath('CommonApplicationData')}; $d=[System.IO.Path]::Combine($b,'veridger-ps-'+[guid]::NewGuid().ToString('N')); [System.IO.Directory]::CreateDirectory($d)|Out-Null; $f=[System.IO.Path]::Combine($d,'run.ps1'); try{[System.IO.File]::WriteAllText($f,$s.Substring($i+$m.Length),[System.Text.Encoding]::UTF8); $global:LASTEXITCODE=0; & $f; exit $LASTEXITCODE} finally{Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue}"
 exit /b %ERRORLEVEL%
 #__VERIDGER_INSTALL_PS__
 $ErrorActionPreference = 'Stop'

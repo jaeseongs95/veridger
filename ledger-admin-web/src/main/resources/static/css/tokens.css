@@ -27,7 +27,13 @@
     --text-primary: #0f172a;
     --text-secondary: #334155;
     --text-muted: #526074;
+    --text-on-accent-soft: #334155;
     --text-inverse: #ffffff;
+
+    /* Toggles (>= 3:1 thumb/track and track/surface in both themes) */
+    --toggle-track-off: #64748b;
+    --toggle-thumb: #ffffff;
+    --toggle-thumb-on: #ffffff;
 
     /* Borders (control & focus >= 3:1 against surfaces) */
     --border-subtle: #e2e8f0;
@@ -121,6 +127,10 @@
     --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
     --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
     --shadow-md: 0 10px 24px rgba(15, 23, 42, 0.12);
+    --shadow-scroll-edge: rgba(15, 23, 42, 0.14);
+    --shadow-sticky-top: 0 -6px 14px -10px rgba(15, 23, 42, 0.28);
+    --shadow-sticky-col-l: 6px 0 10px -8px rgba(15, 23, 42, 0.22);
+    --shadow-sticky-col-r: -6px 0 10px -8px rgba(15, 23, 42, 0.22);
 
     /* Z-index layers */
     --z-base: 1;
@@ -156,8 +166,13 @@
 
     --text-primary: #f1f5f9;
     --text-secondary: #cbd5e1;
-    --text-muted: #94a3b8;
+    --text-muted: #9ca8bd;
+    --text-on-accent-soft: #cbd5e1;
     --text-inverse: #0b0f17;
+
+    --toggle-track-off: #5b6b82;
+    --toggle-thumb: #f8fafc;
+    --toggle-thumb-on: #0b0f17;
 
     --border-subtle: #1f2937;
     --border-default: #334155;
@@ -202,6 +217,10 @@
     --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.25);
     --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
     --shadow-md: 0 12px 28px rgba(0, 0, 0, 0.48);
+    --shadow-scroll-edge: rgba(148, 163, 184, 0.28);
+    --shadow-sticky-top: 0 -8px 18px -8px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(148, 163, 184, 0.18);
+    --shadow-sticky-col-l: 6px 0 12px -6px rgba(0, 0, 0, 0.75);
+    --shadow-sticky-col-r: -6px 0 12px -6px rgba(0, 0, 0, 0.75);
   }
 
   @media (min-width: 37.5rem) {

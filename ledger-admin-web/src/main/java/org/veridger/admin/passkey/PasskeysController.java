@@ -41,9 +41,8 @@ public class PasskeysController {
     }
 
     @GetMapping("/passkeys")
-    String page(@RequestParam(name = "success", required = false) String success, Authentication authentication,
-            Model model) {
-        model.addAllAttributes(view.model(passkeys.live(), authentication, success));
+    String page(HttpServletRequest request, Authentication authentication, Model model) {
+        model.addAllAttributes(view.model(passkeys.live(), authentication, request));
         return "passkeys";
     }
 

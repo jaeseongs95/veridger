@@ -59,13 +59,13 @@
     <div class="detail-main">
       <section class="card">
         <h2 th:text="#{issue.symptom}">Symptom</h2>
-        <p th:if="${issue.symptom() != null and !#strings.isEmpty(issue.symptom())}" class="prewrap" th:text="${issue.symptom()}">symptom</p>
+        <div th:if="${issue.symptom() != null and !#strings.isEmpty(issue.symptom())}" class="md-prose" th:utext="${markdown.render(issue.symptom())}">symptom</div>
         <p th:unless="${issue.symptom() != null and !#strings.isEmpty(issue.symptom())}" class="hint" th:text="#{item.noContent}">Not recorded.</p>
       </section>
 
       <section class="card">
         <h2 th:text="#{issue.rootCause}">Root cause</h2>
-        <p th:if="${issue.rootCause() != null and !#strings.isEmpty(issue.rootCause())}" class="prewrap" th:text="${issue.rootCause()}">cause</p>
+        <div th:if="${issue.rootCause() != null and !#strings.isEmpty(issue.rootCause())}" class="md-prose" th:utext="${markdown.render(issue.rootCause())}">cause</div>
         <p th:unless="${issue.rootCause() != null and !#strings.isEmpty(issue.rootCause())}" class="hint" th:text="#{item.noContent}">Not recorded.</p>
       </section>
 
@@ -78,7 +78,7 @@
         <h2 th:text="#{issue.cases}">Observed cases</h2>
         <ul class="cases-list">
           <li th:each="c : ${issue.cases()}">
-            <p class="prewrap" th:text="${c.observation()}">observation</p>
+            <div class="md-prose" th:utext="${markdown.render(c.observation())}">observation</div>
             <div class="case-meta">
               <span th:text="${@sessionNames.label(c.by(), c.at())}">by</span>
               <time th:replace="~{fragments :: time(${c.observedAt()})}">t</time>

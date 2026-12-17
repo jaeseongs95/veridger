@@ -44,7 +44,7 @@ import tools.jackson.databind.json.JsonMapper;
 class TestsUploadCommandTest {
 
     private static final String TICKET = "ticket-of-the-staged-file.signature";
-    private static final String HEADER = "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"acme-runner\"}\n";
+    private static final String HEADER = "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"acme-runner\"}\n";
 
     @TempDir
     Path tmp;
@@ -56,7 +56,7 @@ class TestsUploadCommandTest {
     }
 
     private static String result(String key, String outcome) {
-        return "{\"format_version\":1,\"kind\":\"result\",\"key\":\"" + key + "\",\"outcome\":\"" + outcome + "\"}\n";
+        return "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"" + key + "\",\"outcome\":\"" + outcome + "\"}\n";
     }
 
     /** The staged file of the fake server: what it declared, the bytes it holds and the next chunk it expects. */
@@ -142,10 +142,11 @@ class TestsUploadCommandTest {
         assertThat(mergedPlan.path("sha256").asString()).isEqualTo(Sha256.ofBytes(Files.readAllBytes(out)).hex());
 
         Path cases = Files.writeString(tmp.resolve("cases.ndjson"),
-                HEADER + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"acme::one\"}\n");
+                HEADER + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"acme::one\",\"title\":\"one\",\"purpose\":\"one\"}\n");
         Outcome casesRefused = run(cli, new RecordingOutput(), "tests-upload", "plan", cases.toString());
         assertThat(casesRefused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
-        assertThat(casesRefused.refusal().orElseThrow().getCause()).isInstanceOf(IngestFormatException.class);
+        assertThat(casesRefused.refusal().orElseThrow().getCause()).isInstanceOfSatisfying(IngestFormatException.class,
+                ex -> assertThat(ex.problem()).isEqualTo(org.veridger.application.tests.ingest.IngestProblem.NOT_RESULTS));
         Outcome missingManifest = run(cli, new RecordingOutput(), "tests-upload", "--ci", "--sync", "--project=P1",
                 tmp.resolve("missing-manifest.ndjson").toString());
         assertThat(missingManifest.code()).contains(ErrorCode.TESTS_FILE_INVALID);
@@ -155,7 +156,15 @@ class TestsUploadCommandTest {
         Outcome wrongManifest = run(cli, new RecordingOutput(), "tests-upload", "--ci", "--sync", "--project=P1",
                 resultsAsManifest.toString());
         assertThat(wrongManifest.code()).contains(ErrorCode.TESTS_FILE_INVALID);
-        assertThat(wrongManifest.refusal().orElseThrow().getCause()).isInstanceOf(IngestFormatException.class);
+        assertThat(wrongManifest.refusal().orElseThrow().getCause()).isInstanceOfSatisfying(IngestFormatException.class,
+                ex -> assertThat(ex.problem()).isEqualTo(org.veridger.application.tests.ingest.IngestProblem.NOT_MANIFEST));
+
+        // Direct case_id result lines (manual test cases) are accepted by tests-upload plan
+        Path manualResults = Files.writeString(tmp.resolve("manual-results.ndjson"),
+                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"case_id\":\"ACME-TC-MANUAL-0001\",\"outcome\":\"PASS\",\"duration_ms\":5}\n");
+        RecordingOutput manualOut = new RecordingOutput();
+        assertThat(run(cli, manualOut, "tests-upload", "plan", manualResults.toString()).exitCode()).isZero();
+        assertThat(mapper.readTree(manualOut.info()).path("results").asInt()).isEqualTo(1);
         assertThatThrownBy(() -> TestStagingFile.read("bad\u0000path", mapper))
                 .isInstanceOfSatisfying(UsageException.class, e -> {
                     assertThat(e.code()).isEqualTo(ErrorCode.TESTS_STAGING_INVALID);

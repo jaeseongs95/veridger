@@ -16,7 +16,7 @@ public final class ToolContract {
             "ledger_transition", "ledger_record_deliverable", "ledger_record_case", "ledger_record_verification",
             "ledger_link",
             "ledger_correct", "ledger_batch", "ledger_review", "ledger_review_correct", "ledger_whoami",
-            "ledger_adr_save", "ledger_test_sync", "ledger_test_results",
+            "ledger_adr_save", "ledger_test_case_save", "ledger_test_sync", "ledger_test_results",
             "ledger_rule_propose", "ledger_rules_ack", "ledger_rule_drafts", "ledger_rule_decide",
             "ledger_rules_publish");
 

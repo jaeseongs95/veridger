@@ -202,11 +202,11 @@ class WorkRuleMcpTest {
         WorkRuleOutputs.Rules rules1 = session.ok("ledger_rules", Map.of("project", p1), WorkRuleOutputs.Rules.class);
         assertThat(rules1.rulesRev()).isEqualTo(1L);
 
-        // Unsigned ledger_rules_ack fails with HOST_ATTESTATION_REQUIRED + min_hook_version=16.0.0
+        // Unsigned ledger_rules_ack fails with HOST_ATTESTATION_REQUIRED + min_hook_version=17.0.0
         ToolError unsignedAck = session.failed("ledger_rules_ack",
                 Calls.RulesAck.of(p1, 1L, rules1.rulesSha256(), null));
         assertThat(unsignedAck.code()).isEqualTo("HOST_ATTESTATION_REQUIRED");
-        assertThat(unsignedAck.details()).containsEntry("min_hook_version", List.of("16.0.0"));
+        assertThat(unsignedAck.details()).containsEntry("min_hook_version", List.of("17.0.0"));
 
         // Mismatched rev/sha -> RULES_REV_MISMATCH with current_rev & rules_sha256
         ToolError mismatch = session.failed("ledger_rules_ack",
@@ -253,7 +253,7 @@ class WorkRuleMcpTest {
         ToolError blockedAck = session.failed("ledger_issue_save",
                 Calls.IssueSave.create(p1, "unacked under ACK", Scenario.AUTHOR));
         assertThat(blockedAck.code()).isEqualTo("RULES_NOT_ACKNOWLEDGED");
-        assertThat(blockedAck.details()).containsEntry("min_hook_version", List.of("16.0.0"));
+        assertThat(blockedAck.details()).containsEntry("min_hook_version", List.of("17.0.0"));
 
         WriteOutputs.Saved replayed = session.ok("ledger_issue_save", ackedSaveCall, WriteOutputs.Saved.class);
         assertThat(replayed.id()).isEqualTo(ackedSave.id());

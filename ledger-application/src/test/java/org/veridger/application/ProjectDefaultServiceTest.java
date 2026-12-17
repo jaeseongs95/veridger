@@ -221,7 +221,8 @@ class ProjectDefaultServiceTest {
             assertThat(choice.selected()).isEqualTo(zeta);
             assertThat(choice.projects().getFirst().id()).isEqualTo(zeta);
 
-            var casesScreen = testScreens.cases(new TestScreens.CaseListRequest(null, null, null, null, 10, null));
+            var casesScreen = testScreens.cases(new TestScreens.CaseListRequest(null, null, null, null, null, null,
+                    null, 10, null));
             assertThat(casesScreen.choice().selected()).isEqualTo(zeta);
             assertThat(casesScreen.choice().projects().getFirst().id()).isEqualTo(zeta);
             assertThat(casesScreen.testsEnabled()).isTrue();
@@ -269,7 +270,8 @@ class ProjectDefaultServiceTest {
                 new MilestoneRepository.Entry("p2", "m2", "v2.0", null, MilestoneStatus.CLOSED, 1L),
                 new MilestoneRepository.Entry("p3", "m3", "v3.0", null, MilestoneStatus.ARCHIVED, 1L)));
         MilestoneService msService = new MilestoneService(mock(ProjectPinner.class), milestoneRepo,
-                mock(EntityLookupRepository.class), mock(SaveService.class), audit, mock(ConsoleMilestoneHistory.class));
+                mock(EntityLookupRepository.class), mock(SaveService.class), audit, mock(ConsoleMilestoneHistory.class),
+                mock(org.veridger.database.repository.TestRunRepository.class));
         ChoiceLists batchChoices = new ChoiceLists(mock(CatalogService.class), msService);
 
         Map<String, String> resolved = batchChoices.milestoneNamesById(List.of("p1", "p2", "p3", "p1"));

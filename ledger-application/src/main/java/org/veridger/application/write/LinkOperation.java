@@ -2,10 +2,17 @@
 
 package org.veridger.application.write;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Component;
+import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.gate.Lookup;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
@@ -13,6 +20,7 @@ import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.history.Snapshot;
 import org.veridger.application.receipt.ReceiptService;
+import org.veridger.application.tests.TestStandings;
 import org.veridger.application.workrule.WorkRuleAckGate;
 import org.veridger.application.workrule.WorkRuleHeadCache.HeadSnapshot;
 import org.veridger.application.write.WriteResult.LinkResult;
@@ -20,6 +28,10 @@ import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.TestCaseRepository;
+import org.veridger.database.repository.TestMilestonePin;
+import org.veridger.database.repository.TestRunRepository;
+import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
 import org.veridger.domain.model.IssueRuleLink;
@@ -48,17 +60,18 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.LinkKind;
 import org.veridger.domain.rule.Scope;
-import org.veridger.domain.value.ActorId;
+import org.veridger.domain.rule.TestCaseState;
+import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
+import org.veridger.domain.value.MilestoneIds;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
-import org.springframework.dao.DuplicateKeyException;
-import org.springframework.stereotype.Component;
+import org.veridger.domain.value.TestCaseId;
 
 /**
  * Links or unlinks issues, specifications, tasks, milestone criteria, and issue-to-issue relations.
@@ -71,16 +84,31 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
     private final WriteGate gate;
     private final Rows rows;
     private final CommonCodeRepository codes;
+    private static final ScopedValue<String> CONSOLE_EVIDENCE = ScopedValue.newInstance();
+
     private final LinkRepository links;
     private final MilestoneRepository milestones;
     private final WorkRuleReadRepository workRules;
     private final WorkRuleAckGate ackGate;
     private final HistoryRepository historyRows;
     private final HistoryWriter history;
+    private final TestCaseRepository testCases;
+    private final TestRunRepository testRuns;
+    private final TestWaiverRepository testWaivers;
+    private final TestMilestonePin milestonePin;
+    private final TestMilestones testMilestones;
+    private final TestScopes testScopes;
+    private final TestStandings testStandings;
+    private final ProjectAttributeService attributes;
+    private final Clock clock;
 
+    @Autowired
     public LinkOperation(WriteGate gate, ReceiptService receipts, Rows rows, CommonCodeRepository codes,
             LinkRepository links, MilestoneRepository milestones, WorkRuleReadRepository workRules,
-            WorkRuleAckGate ackGate, HistoryRepository historyRows, HistoryWriter history) {
+            WorkRuleAckGate ackGate, HistoryRepository historyRows, HistoryWriter history,
+            TestCaseRepository testCases, TestRunRepository testRuns, TestWaiverRepository testWaivers,
+            TestMilestonePin milestonePin, TestMilestones testMilestones, TestScopes testScopes,
+            TestStandings testStandings, ProjectAttributeService attributes, Clock clock) {
         super(gate, receipts, ReceiptOperation.LINK, LinkResult.class);
         this.gate = gate;
         this.rows = rows;
@@ -91,6 +119,15 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
         this.ackGate = ackGate;
         this.historyRows = historyRows;
         this.history = history;
+        this.testCases = testCases;
+        this.testRuns = testRuns;
+        this.testWaivers = testWaivers;
+        this.milestonePin = milestonePin;
+        this.testMilestones = testMilestones;
+        this.testScopes = testScopes;
+        this.testStandings = testStandings;
+        this.attributes = attributes;
+        this.clock = clock;
     }
 
     private void requireActiveCriterionMilestone(Criterion row) {
@@ -127,7 +164,8 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 LinkKind.CRITERION_TASK.token(),
                 LinkKind.CRITERION_ISSUE.token(),
                 LinkKind.CRITERION_SPEC.token(),
-                LinkKind.ISSUE_RULE.token()));
+                LinkKind.ISSUE_RULE.token(),
+                LinkKind.TEST_CASE_MILESTONE.token()));
         catalog.validCodes().forEach(code -> allowed.add(code.value()));
         return ValidationException.invalid("kind", ValidationReason.UNKNOWN_VALUE, allowed, String.valueOf(token));
     }
@@ -159,6 +197,13 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             case ISSUE_RULE -> {
                 WorkRuleId.of(c.b());
                 yield List.of(new Target(rows.issue(IssueId.of(c.a())).projectId(), Scope.ISSUE_UPDATE));
+            }
+            case TEST_CASE_MILESTONE -> {
+                String caseId = TestCaseId.of(c.a()).value();
+                MilestoneIds.required("b", c.b());
+                TestCaseRepository.Case kase = testCases.findCase(caseId)
+                        .orElseThrow(() -> Rows.notFound("test_case", caseId));
+                yield List.of(new Target(ProjectId.of(kase.projectId()), Scope.TEST_SYNC));
             }
         });
     }
@@ -208,6 +253,11 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 WorkRuleId.of(c.b());
                 yield List.of(c.a(), c.b());
             }
+            case TEST_CASE_MILESTONE -> {
+                String caseId = TestCaseId.of(c.a()).value();
+                String msId = MilestoneIds.required("b", c.b());
+                yield List.of(caseId, msId);
+            }
         };
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty().text("kind", c.kind())
                 .text("a", ends.get(0)).text("b", ends.get(1)).text("remove", Boolean.toString(remove));
@@ -219,6 +269,9 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
 
     private LinkResult execute(WriteContext ctx, LinkKind kind, String token, String a, String b,
             CodeDirection direction, boolean remove) {
+        if (kind == LinkKind.TEST_CASE_MILESTONE) {
+            return executeTestCaseMilestone(ctx, TestCaseId.of(a).value(), MilestoneIds.required("b", b), remove);
+        }
         AuthorId author = ctx.author();
         // Canonical entity pin order: spec -> task -> criterion (issues cannot move projects), then session_grant asc.
         PreparedLink prepared = switch (kind) {
@@ -336,6 +389,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 }
                 yield new PreparedLink(new IssueRuleLink(issue, rule, author), issueProject);
             }
+            case TEST_CASE_MILESTONE -> throw new IllegalStateException("handled before switch");
         };
         Link link = prepared.link();
         HistoryWriter.Entry entry = HistoryWriter.Entry.of(link.historyEntity(), link.historyId(),
@@ -360,6 +414,89 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
         long historyId = ctx.appendHistory(history, entry);
         return new LinkResult(WriteStatus.COMMITTED, link.historyEntity().token(), link.historyId(), remove,
                 historyId, author.value(), ctx.login());
+    }
+
+    /** Runs a link/unlink from the authenticated owner console, recording console evidence in history. */
+    LinkResult runAsConsole(org.veridger.domain.value.OwnerIdentity owner, LinkCommand command) {
+        return ScopedValue.where(CONSOLE_EVIDENCE, ConsoleTransitionService.EVIDENCE_PREFIX + owner.value())
+                .call(() -> runAsConsole(command));
+    }
+
+    private LinkResult executeTestCaseMilestone(WriteContext ctx, String caseId, String milestoneId, boolean remove) {
+        TestCaseRepository.Case initial = testCases.findCase(caseId)
+                .orElseThrow(() -> Rows.notFound("test_case", caseId));
+        ProjectId project = ProjectId.of(initial.projectId());
+        ctx.pinProject(rows, project);
+        if (!ctx.session().console()) {
+            ctx.authorize(gate, List.of(new Target(project, Scope.TEST_SYNC)));
+        }
+        testMilestones.requireEnabled(project.value());
+        TestCaseRepository.Case kase = testCases.findCase(project.value(), caseId)
+                .orElseThrow(() -> Rows.notFound("test_case", caseId));
+        MilestoneRepository.Stored ms = milestones.findById(project.value(), milestoneId)
+                .orElseThrow(() -> Rows.notFound("milestone", milestoneId));
+        TestRunRepository.Summary summary = testRuns.ensureSummary(project.value(), ms.id());
+        milestonePin.pin(project.value(), ms.id());
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        if (remove) {
+            Optional<TestCaseRepository.MilestoneLink> existingLink = testCases.findMilestoneLink(project.value(),
+                    kase.id(), ms.id());
+            if (existingLink.isEmpty()) {
+                throw new TransitionException(TransitionCode.NOTHING_CHANGES, List.of());
+            }
+            if (!ctx.session().console()) {
+                if (!ms.status().acceptsWork()) {
+                    throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE,
+                            List.of(ms.name(), ms.status().name()));
+                }
+                if (!existingLink.orElseThrow().disabled()) {
+                    TestStanding standing = testStandings.ofScope(project.value(), ms.id(), List.of(kase.id()), null)
+                            .getOrDefault(kase.id(), TestStanding.NOT_RUN);
+                    if (attributes.of(project.value()).testGate() && !standing.satisfied()) {
+                        throw ValidationException.invalid("a", ValidationReason.TEST_CASE_UNMET_PROTECTED, kase.id(),
+                                ms.name());
+                    }
+                    TestScopes.ScopeReduction reduction = testScopes.checkSingleCaseReduction(project.value(), ms.id(),
+                            kase, false, standing);
+                    if (reduction.blocks()) {
+                        throw ValidationException.invalid("a", ValidationReason.TEST_SCOPE_REDUCED,
+                                Integer.toString(reduction.unmetLost()), Integer.toString(reduction.beforeSize()),
+                                Integer.toString(reduction.afterSize()));
+                    }
+                }
+            }
+            testCases.unlinkCase(project.value(), kase.id(), ms.id());
+            testRuns.deleteCaseState(project.value(), ms.id(), kase.id());
+            testWaivers.expireStandingOfCase(project.value(), ms.id(), kase.id(), ctx.author().value(), now,
+                    "unlinked from milestone");
+            testScopes.removeCaseFromMilestone(project.value(), ms.id(), kase.id());
+            testStandings.refreshSummary(project.value(), ms.id());
+        } else {
+            if (!ms.status().acceptsWork()) {
+                throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE,
+                        List.of(ms.name(), ms.status().name()));
+            }
+            if (kase.state() != TestCaseState.ACTIVE) {
+                throw ValidationException.invalid("a", ValidationReason.TEST_CASE_NOT_IN_MILESTONE, kase.id());
+            }
+            if (testCases.findMilestoneLink(project.value(), kase.id(), ms.id()).isPresent()) {
+                throw new TransitionException(TransitionCode.NOTHING_CHANGES, List.of());
+            }
+            testCases.linkCases(List.of(new TestCaseRepository.MilestoneLink(project.value(), kase.id(), ms.id(), false,
+                    summary.publishSeq(), ctx.author().value(), now)));
+            testScopes.updateCaseInMilestone(project.value(), ms.id(), kase, true);
+            testStandings.refreshSummary(project.value(), ms.id());
+        }
+        ChangeSet changes = ChangeSet.empty().with("milestone", remove ? ms.name() : null, remove ? null : ms.name());
+        HistoryWriter.Entry historyEntry = HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, kase.id(),
+                remove ? HistoryOp.UNLINK : HistoryOp.LINK, changes).withOwner(ms.id()).withProject(project.value());
+        if (ctx.session().console() && CONSOLE_EVIDENCE.isBound()) {
+            historyEntry = historyEntry.withEvidence(
+                    org.veridger.domain.value.Evidence.of(CONSOLE_EVIDENCE.get(), null, null));
+        }
+        long historyId = ctx.appendHistory(history, historyEntry);
+        return new LinkResult(WriteStatus.COMMITTED, HistoryEntity.TEST_CASE.token(), kase.id() + "@" + ms.id(),
+                remove, historyId, ctx.author().value(), ctx.login());
     }
 
     private boolean addLink(Link link) {

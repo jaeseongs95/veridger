@@ -50,6 +50,7 @@ import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestResultsCommand.ResultInput;
 import org.veridger.application.write.TestSyncCommand;
 import org.veridger.application.write.TestSyncCommand.CaseInput;
+import org.veridger.application.write.TestSyncCommand.RenameInput;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
@@ -59,6 +60,7 @@ import org.veridger.database.repository.TestRunRepository;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CiToken;
 import org.veridger.domain.model.OidcClaimRule;
 import org.veridger.domain.model.OidcTrustPolicy;
@@ -96,7 +98,9 @@ class CiAuthAndGateIntegrationTest {
 
         TestSyncService testSync = s.bean(TestSyncService.class);
         testSync.sync(Scenario.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), s.projectId(), ms1, null,
-                List.of(new CaseInput("suite::case1", "junit", "case1", "Test.java", List.of("fast"), false)),
+                null, null, null,
+                List.of(new CaseInput("UNIT", "suite::case1", "case1", "Verify case1", null, null, null, null, "junit",
+                        "Test.java", List.of("fast"), false)),
                 List.of(), "rev-1", Scenario.REASON));
 
         SaveService saves = s.bean(SaveService.class);
@@ -123,8 +127,9 @@ class CiAuthAndGateIntegrationTest {
 
         // Refused on test_sync
         Expect.failure(() -> testSync.syncAsCi(caller, new TestSyncCommand(UUID.randomUUID().toString(),
-                s.projectId(), ms1, null,
-                List.of(new CaseInput("suite::case2", "junit", "case2", "Test.java", null, false)),
+                s.projectId(), ms1, null, null, null, null,
+                List.of(new CaseInput("UNIT", "suite::case2", "case2", "Verify case2", null, null, null, null, "junit",
+                        "Test.java", null, false)),
                 List.of(), null, Scenario.REASON)), TrustCode.CI_SCOPE_FORBIDDEN);
 
         // Refused on another milestone (ms2)
@@ -281,7 +286,9 @@ class CiAuthAndGateIntegrationTest {
 
         TestSyncService testSync = s.bean(TestSyncService.class);
         testSync.syncAsCi(oidcCaller, new TestSyncCommand(UUID.randomUUID().toString(), s.projectId(), ms1, null,
-                List.of(new CaseInput("oidc::case1", "junit", "oidc case", "OidcTest.java", null, false)),
+                null, null, null,
+                List.of(new CaseInput("UNIT", "oidc::case1", "oidc case", "Verify oidc case", null, null, null, null,
+                        "junit", "OidcTest.java", null, false)),
                 List.of(), "main", Scenario.REASON));
         var runRes = testSync.resultsAsCi(oidcCaller, new TestResultsCommand(UUID.randomUUID().toString(),
                 s.projectId(), ms1, null, "oidc-run-1", "ci-oidc",
@@ -292,6 +299,28 @@ class CiAuthAndGateIntegrationTest {
         assertThat(run.ciSubject()).isEqualTo("job:release-99");
         assertThat(run.ciRef()).isEqualTo("main");
         assertThat(run.ciCommit()).isEqualTo("cafebabe5678");
+
+        // CI caller cannot abuse renames to drop an unmet case onto an already-linked passing case or a disabled target
+        testSync.syncAsCi(oidcCaller, new TestSyncCommand(UUID.randomUUID().toString(), s.projectId(), ms1, null,
+                null, null, false,
+                List.of(new CaseInput("UNIT", "oidc::case2", "oidc case 2", "Verify CI rename guard", null, null, null,
+                        null, "junit", "OidcTest.java", null, false)),
+                List.of(), "main", Scenario.REASON));
+        var ciRenameToPassing = Expect.failure(() -> testSync.syncAsCi(oidcCaller, new TestSyncCommand(
+                UUID.randomUUID().toString(), s.projectId(), ms1, null, null, null, false,
+                List.of(new CaseInput("UNIT", "oidc::case1", "oidc case", "Verify oidc case", null, null, null, null,
+                        "junit", "OidcTest.java", null, false)),
+                List.of(new RenameInput("oidc::case2", "oidc::case1")), "main", Scenario.REASON)),
+                ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(ciRenameToPassing).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
+
+        var ciRenameToDisabled = Expect.failure(() -> testSync.syncAsCi(oidcCaller, new TestSyncCommand(
+                UUID.randomUUID().toString(), s.projectId(), ms1, null, null, null, false,
+                List.of(new CaseInput("UNIT", "oidc::disabledTarget", "disabled target", "Disabled target", null, null,
+                        null, null, "junit", "OidcTest.java", null, true)),
+                List.of(new RenameInput("oidc::case2", "oidc::disabledTarget")), "main", Scenario.REASON)),
+                ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(ciRenameToDisabled).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
 
         // Pausing the policy immediately invalidates issued vdc_ tokens
         trustService.setState(policy.id(), OidcTrustState.PAUSED, policy.version(), TestOwners.OWNER);
@@ -388,7 +417,9 @@ class CiAuthAndGateIntegrationTest {
                 s.move("criterion", readyCriterion.id(), 2L, "MET", Scenario.EVIDENCE)));
 
         testSync.sync(Scenario.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), s.projectId(), msId, null,
-                List.of(new CaseInput("suite::ciOnly", "junit", "ciOnly", "Ci.java", null, false)),
+                null, null, null,
+                List.of(new CaseInput("UNIT", "suite::ciOnly", "ciOnly", "Verify ciOnly", null, null, null, null,
+                        "junit", "Ci.java", null, false)),
                 List.of(), "rev-edit", Scenario.REASON));
 
         CiTokenService.IssuedToken issued = ciTokens.issue(

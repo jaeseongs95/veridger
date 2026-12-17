@@ -138,6 +138,7 @@ public class WorkRuleNoticeService {
             case WriteResult.CorrectResult r -> addHistoryProject(r.historyId(), out);
             case WriteResult.AdrResult r -> addIfPresent(r.projectId(), out);
             case WriteResult.RecordVerificationResult r -> addIfPresent(r.projectId(), out);
+            case WriteResult.TestCaseSaveResult r -> addIfPresent(r.projectId(), out);
             case WriteResult.TestSyncResult r -> addIfPresent(r.projectId(), out);
             case WriteResult.TestResultsResult r -> addIfPresent(r.projectId(), out);
             case WriteResult.TestScopeResult r -> addIfPresent(r.projectId(), out);
@@ -174,6 +175,7 @@ public class WorkRuleNoticeService {
             case WriteResult.CorrectResult r -> r.author();
             case WriteResult.AdrResult r -> r.author();
             case WriteResult.RecordVerificationResult r -> r.author();
+            case WriteResult.TestCaseSaveResult r -> r.author();
             case WriteResult.TestSyncResult r -> r.author();
             case WriteResult.TestResultsResult r -> r.author();
             case WriteResult.TestScopeResult r -> r.author();

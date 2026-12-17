@@ -94,7 +94,7 @@ class TestFileReadersTest {
     void surefire() throws IOException {
         List<ResultLine> results = merged(SUREFIRE);
 
-        assertThat(results).extracting(r -> r.key().value()).containsExactly("org.example.CartTest.addsItem",
+        assertThat(results).extracting(r -> r.testRef().value()).containsExactly("org.example.CartTest.addsItem",
                 "org.example.CartTest.removesItem", "org.example.CartTest.totals", "org.example.CartTest.slow");
         assertThat(results.get(0)).satisfies(r -> {
             assertThat(r.outcome()).isEqualTo(TestOutcome.PASS);
@@ -122,7 +122,7 @@ class TestFileReadersTest {
     @DisplayName("TCM-ING-02 Gradle, jest-junit and pytest XML become the same results: a case written twice is one retry, the jest name is the key alone, a pytest rerun counts")
     void otherReporters() throws IOException {
         List<ResultLine> gradle = merged(GRADLE);
-        assertThat(gradle).extracting(r -> r.key().value()).containsExactly("org.example.CartTest.addsItem()",
+        assertThat(gradle).extracting(r -> r.testRef().value()).containsExactly("org.example.CartTest.addsItem()",
                 "org.example.CartTest.removesItem()", "org.example.CartTest.totals()");
         assertThat(gradle.get(1)).satisfies(r -> {
             assertThat(r.outcome()).isEqualTo(TestOutcome.PASS);
@@ -133,12 +133,12 @@ class TestFileReadersTest {
         assertThat(gradle.get(2).outcome()).isEqualTo(TestOutcome.FAIL);
 
         List<ResultLine> jest = merged(JEST);
-        assertThat(jest).extracting(r -> r.key().value()).containsExactly("Cart adds an item", "Cart totals", "Cart later");
+        assertThat(jest).extracting(r -> r.testRef().value()).containsExactly("Cart adds an item", "Cart totals", "Cart later");
         assertThat(jest).extracting(ResultLine::outcome).containsExactly(TestOutcome.PASS, TestOutcome.FAIL, TestOutcome.SKIP);
         assertThat(jest.get(1).message()).isEqualTo("Error: expect(received).toBe(expected)");
 
         List<ResultLine> pytest = merged(PYTEST);
-        assertThat(pytest).extracting(r -> r.key().value()).containsExactly("tests.test_cart.test_add[1-2]",
+        assertThat(pytest).extracting(r -> r.testRef().value()).containsExactly("tests.test_cart.test_add[1-2]",
                 "tests.test_cart.test_total", "tests.test_cart.test_db");
         assertThat(pytest.get(1)).satisfies(r -> {
             assertThat(r.flaky()).isTrue();
@@ -150,16 +150,19 @@ class TestFileReadersTest {
         XmlCaseMerger cases = new XmlCaseMerger();
         JUnitXmlReader.read(utf8(JEST), cases::add);
         assertThat(cases.cases("jest")).first().satisfies(c -> {
+            assertThat(c.caseKind()).isEqualTo("UNIT");
+            assertThat(c.title()).isEqualTo("Cart adds an item");
+            assertThat(c.purpose()).isEqualTo("Cart adds an item");
             assertThat(c.path()).isEqualTo("src/cart.test.ts");
             assertThat(c.framework()).isEqualTo("jest");
         });
     }
 
     @Test
-    @DisplayName("TCM-ING-03 the converted results write and read back as the same manifest lines, byte for byte the same each time")
+    @DisplayName("TCM-ING-03 the converted results write and read back as the same v2 manifest lines, byte for byte the same each time")
     void roundTrip() throws IOException {
         List<TestRecord> written = new ArrayList<>();
-        written.add(new TestRecord.Header("ledger-cli tests-convert", "15.1.0", 1));
+        written.add(new TestRecord.Header("ledger-cli tests-convert", "17.0.0", 1));
         written.addAll(merged(SUREFIRE));
         String first = ndjson(written);
         List<TestRecord> read = new ArrayList<>();
@@ -167,7 +170,7 @@ class TestFileReadersTest {
 
         assertThat(ndjson(read)).isEqualTo(first);
         assertThat(first.lines().toList()).hasSize(5)
-                .allSatisfy(line -> assertThat(line).startsWith("{\"format_version\":1,\"kind\":"));
+                .allSatisfy(line -> assertThat(line).startsWith("{\"format_version\":2,\"kind\":"));
         assertThat(first).contains("\"flaky\":true,\"attempts\":2,\"duration_ms\":1234500");
     }
 
@@ -250,7 +253,7 @@ class TestFileReadersTest {
             JUnitXmlReader.read(opened.content(), merger::add);
             assertThat(merger.results()).isEqualTo(merged(SUREFIRE));
         }
-        byte[] manifest = "﻿ {\"format_version\":1,\"kind\":\"header\"}\n".getBytes(StandardCharsets.UTF_8);
+        byte[] manifest = "\uFEFF {\"format_version\":2,\"kind\":\"header\"}\n".getBytes(StandardCharsets.UTF_8);
         assertThat(TestFileInput.open(new ByteArrayInputStream(manifest), manifest.length).syntax())
                 .isEqualTo(TestFileSyntax.NDJSON);
         byte[] other = "PK\u0003\u0004".getBytes(StandardCharsets.ISO_8859_1);
@@ -260,10 +263,10 @@ class TestFileReadersTest {
     }
 
     @Test
-    @DisplayName("TCM-ING-07 manifest: bad UTF-8, a field named twice (also inside a nested object), a missing or unknown format version and an unknown kind are refused with the line")
+    @DisplayName("TCM-ING-07 manifest v2: bad UTF-8, a field named twice (also inside a nested object), a missing or unknown format version and an unknown kind are refused with the line")
     void manifestRefusals() {
-        String header = "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"t\"}\n";
-        byte[] badUtf8 = (header + "{\"format_version\":1,\"kind\":\"result\",\"key\":\"a").getBytes(StandardCharsets.UTF_8);
+        String header = "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"t\"}\n";
+        byte[] badUtf8 = (header + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a").getBytes(StandardCharsets.UTF_8);
         byte[] broken = new byte[badUtf8.length + 3];
         System.arraycopy(badUtf8, 0, broken, 0, badUtf8.length);
         broken[badUtf8.length] = (byte) 0xC3;
@@ -273,68 +276,84 @@ class TestFileReadersTest {
             assertThat(e.problem()).isEqualTo(IngestProblem.BAD_ENCODING);
             assertThat(e.line()).isEqualTo(2);
         });
-        assertThat(manifestRefusal(header + "{\"format_version\":1,\"kind\":\"result\",\"key\":\"a\",\"key\":\"b\",\"outcome\":\"PASS\"}"))
+        assertThat(manifestRefusal(header + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a\",\"test_ref\":\"b\",\"outcome\":\"PASS\"}"))
                 .extracting(IngestFormatException::problem).isEqualTo(IngestProblem.DUPLICATE_FIELD);
-        assertThat(manifestRefusal(header + "{\"format_version\":1,\"kind\":\"result\",\"key\":\"a\",\"outcome\":\"PASS\",\"x\":{\"y\":1,\"y\":2}}"))
+        assertThat(manifestRefusal(header + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a\",\"outcome\":\"PASS\",\"x\":{\"y\":1,\"y\":2}}"))
                 .extracting(IngestFormatException::problem).isEqualTo(IngestProblem.DUPLICATE_FIELD);
         assertThat(manifestRefusal("{\"kind\":\"header\"}")).extracting(IngestFormatException::problem)
                 .isEqualTo(IngestProblem.NO_FORMAT_VERSION);
-        assertThat(manifestRefusal("{\"format_version\":2,\"kind\":\"header\"}")).extracting(IngestFormatException::problem)
+        assertThat(manifestRefusal("{\"format_version\":1,\"kind\":\"header\"}")).extracting(IngestFormatException::problem)
                 .isEqualTo(IngestProblem.UNKNOWN_FORMAT_VERSION);
-        assertThat(manifestRefusal("{\"format_version\":\"1\",\"kind\":\"header\"}"))
+        assertThat(manifestRefusal("{\"format_version\":3,\"kind\":\"header\"}")).extracting(IngestFormatException::problem)
+                .isEqualTo(IngestProblem.UNKNOWN_FORMAT_VERSION);
+        assertThat(manifestRefusal("{\"format_version\":\"2\",\"kind\":\"header\"}"))
                 .extracting(IngestFormatException::problem).isEqualTo(IngestProblem.UNKNOWN_FORMAT_VERSION);
-        assertThat(manifestRefusal(header + "{\"format_version\":1,\"kind\":\"suite\"}"))
+        assertThat(manifestRefusal(header + "{\"format_version\":2,\"kind\":\"suite\"}"))
                 .extracting(IngestFormatException::problem).isEqualTo(IngestProblem.UNKNOWN_KIND);
-        assertThat(manifestRefusal("{\"format_version\":1,\"kind\":\"result\",\"key\":\"a\",\"outcome\":\"PASS\"}"))
+        assertThat(manifestRefusal("{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a\",\"outcome\":\"PASS\"}"))
                 .extracting(IngestFormatException::problem).isEqualTo(IngestProblem.NO_HEADER);
         assertThat(manifestRefusal(header + header)).extracting(IngestFormatException::problem)
                 .isEqualTo(IngestProblem.HEADER_TWICE);
         assertThat(manifestRefusal(header + "[1,2]")).extracting(IngestFormatException::problem)
                 .isEqualTo(IngestProblem.BAD_JSON);
-        assertThat(manifestRefusal(header + "{\"format_version\":1} {}")).extracting(IngestFormatException::problem)
+        assertThat(manifestRefusal(header + "{\"format_version\":2} {}")).extracting(IngestFormatException::problem)
                 .isEqualTo(IngestProblem.BAD_JSON);
+        assertThat(manifestRefusal(header + "{\"format_version\":2,\"kind\":\"result\",\"outcome\":\"PASS\"}"))
+                .extracting(IngestFormatException::problem).isEqualTo(IngestProblem.BAD_KEY);
+        assertThat(manifestRefusal(header + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a\",\"case_id\":\"ACME-TC-UNIT-0001\",\"outcome\":\"PASS\"}"))
+                .extracting(IngestFormatException::problem).isEqualTo(IngestProblem.BAD_KEY);
     }
 
     @Test
-    @DisplayName("TCM-ING-08 manifest: a project field, a key that names a ledger id, a key listed twice, deep nesting and long strings are refused; a ledger id in a free text is masked")
+    @DisplayName("TCM-ING-08 manifest v2: a project field, a test_ref naming a ledger id, duplicates, deep nesting and long strings are refused; QA prose preserves ledger ids while message masks them")
     void manifestLimits() throws IOException {
-        String header = "{\"format_version\":1,\"kind\":\"header\"}\n";
-        assertThat(manifestRefusal(header + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"a\",\"project_id\":\"P\"}"))
+        String header = "{\"format_version\":2,\"kind\":\"header\"}\n";
+        assertThat(manifestRefusal(header + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"a\",\"title\":\"T\",\"purpose\":\"P\",\"project_id\":\"P\"}"))
                 .extracting(IngestFormatException::problem).isEqualTo(IngestProblem.PROJECT_FIELD);
-        assertThat(manifestRefusal("{\"format_version\":1,\"kind\":\"header\",\"project\":\"P\"}"))
+        assertThat(manifestRefusal("{\"format_version\":2,\"kind\":\"header\",\"project\":\"P\"}"))
                 .extracting(IngestFormatException::problem).isEqualTo(IngestProblem.PROJECT_FIELD);
-        assertThat(manifestRefusal(header + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"ACME-T-0092\"}"))
+        assertThat(manifestRefusal(header + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"ACME-T-0092\",\"title\":\"T\",\"purpose\":\"P\"}"))
                 .extracting(IngestFormatException::problem).isEqualTo(IngestProblem.BAD_KEY);
-        String twice = "{\"format_version\":1,\"kind\":\"case\",\"key\":\"a\"}\n";
+        String twice = "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"a\",\"title\":\"T\",\"purpose\":\"P\"}\n";
         assertThat(manifestRefusal(header + twice + twice)).satisfies(e -> {
             assertThat(e.problem()).isEqualTo(IngestProblem.KEY_TWICE);
             assertThat(e.line()).isEqualTo(3);
         });
         String nested = "[".repeat(20) + "]".repeat(20);
-        assertThat(manifestRefusal(header + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"a\",\"x\":" + nested + "}"))
+        assertThat(manifestRefusal(header + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"a\",\"title\":\"T\",\"purpose\":\"P\",\"x\":" + nested + "}"))
                 .extracting(IngestFormatException::problem).isEqualTo(IngestProblem.JSON_LIMIT);
         String longString = "\"" + "y".repeat(70_000) + "\"";
-        assertThat(manifestRefusal(header + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"a\",\"x\":" + longString + "}"))
+        assertThat(manifestRefusal(header + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"a\",\"title\":\"T\",\"purpose\":\"P\",\"x\":" + longString + "}"))
                 .extracting(IngestFormatException::problem).isEqualTo(IngestProblem.JSON_LIMIT);
-        assertThat(manifestRefusal(header + "{\"format_version\":1,\"kind\":\"result\",\"key\":\"a\",\"outcome\":\"FAIL\",\"flaky\":true}"))
+        assertThat(manifestRefusal(header + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a\",\"outcome\":\"FAIL\",\"flaky\":true}"))
                 .satisfies(e -> assertThat(e.field()).contains("flaky"));
-        assertThat(manifestRefusal(header + "{\"format_version\":1,\"kind\":\"result\",\"key\":\"a\",\"outcome\":\"PASS\",\"attempts\":101}"))
+        assertThat(manifestRefusal(header + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a\",\"outcome\":\"PASS\",\"attempts\":101}"))
                 .satisfies(e -> assertThat(e.field()).contains("attempts"));
 
         List<TestRecord> records = new ArrayList<>();
         int count = TestNdjsonReader.read(utf8(header
-                + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"a\",\"name\":\"fixes ACME-I-0007\",\"tags\":[\"slow\"],\"disabled\":true,\"future\":{\"z\":[1]}}\n"
-                + "\n{\"format_version\":1,\"kind\":\"result\",\"key\":\"a\",\"outcome\":\"PASS\",\"message\":\"see ACME-T-0092\"}\r\n"),
+                + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"a\",\"title\":\"fixes ACME-I-0007\",\"purpose\":\"Covers ACME-S-0001\",\"tags\":[\"slow\"],\"disabled\":true,\"future\":{\"z\":[1]}}\n"
+                + "\n{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a\",\"outcome\":\"PASS\",\"message\":\"see ACME-T-0092\"}\r\n"
+                + "{\"format_version\":2,\"kind\":\"result\",\"case_id\":\"ACME-TC-MANUAL-0001\",\"outcome\":\"PASS\"}\n"),
                 records::add);
-        assertThat(count).isEqualTo(2);
+        assertThat(count).isEqualTo(3);
         assertThat(records.get(1)).isInstanceOfSatisfying(CaseLine.class, c -> {
-            assertThat(c.name()).isEqualTo("fixes [id]");
+            assertThat(c.caseKind()).isEqualTo("UNIT");
+            assertThat(c.title()).isEqualTo("fixes ACME-I-0007");
+            assertThat(c.purpose()).isEqualTo("Covers ACME-S-0001");
             assertThat(c.tags()).containsExactly("slow");
             assertThat(c.disabled()).isTrue();
         });
         assertThat(records.get(2)).isInstanceOfSatisfying(ResultLine.class, r -> {
+            assertThat(r.testRef().value()).isEqualTo("a");
+            assertThat(r.caseId()).isNull();
             assertThat(r.message()).isEqualTo("see [id]");
             assertThat(r.line()).isEqualTo(4);
+        });
+        assertThat(records.get(3)).isInstanceOfSatisfying(ResultLine.class, r -> {
+            assertThat(r.testRef()).isNull();
+            assertThat(r.caseId()).isEqualTo("ACME-TC-MANUAL-0001");
+            assertThat(r.line()).isEqualTo(5);
         });
     }
 

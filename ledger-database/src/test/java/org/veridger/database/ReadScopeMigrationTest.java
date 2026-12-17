@@ -103,9 +103,9 @@ class ReadScopeMigrationTest {
         // Simulate id_counter behind MAX(session_grant.id) to verify V53 syncs it first
         jdbc.sql("UPDATE id_counter SET issued_no = 12 WHERE name = 'SESSION_GRANT'").update();
 
-        SchemaMigrator toLatest = TestSchemaServices.migrator(schema.dataSource(),
-                new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema.name()), new TestClock(T0));
-        assertThat(toLatest.migrate()).contains(53);
+        SchemaMigrator to53 = TestSchemaServices.migrator(schema.dataSource(),
+                new SchemaProperties(filesUpTo(53).toUri().toString(), true, schema.name()), new TestClock(T0));
+        assertThat(to53.migrate()).containsExactly(53);
 
         List<Map<String, Object>> reads = jdbc.sql(
                 "SELECT id, author_id, project_id, grant_scope, granted_by, granted_at, expires_at, revoked_at, active_key, session_no "

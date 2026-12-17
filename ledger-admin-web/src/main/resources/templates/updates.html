@@ -75,6 +75,16 @@
       <p th:text="${update.queueStatus().state().name() == 'STAGING'} ? #{updates.staging.help} : #{updates.pending.help}">Downloading and verifying the release in the background. This page refreshes automatically.</p>
     </div>
 
+    <div th:if="${update.queueStatus().state().name() == 'RECOVERY_REQUIRED'}" class="alert alert-danger" role="alert">
+      <div class="alert-title" th:text="#{updates.recoveryRequired.title}">Host recovery required</div>
+      <p th:text="#{updates.recoveryRequired.help}">The update could not finish cleanly and requires manual recovery on the host. Inspect the host updater logs and pre-upgrade backup directory, then restore or rerun install.sh / install.cmd.</p>
+    </div>
+
+    <div th:if="${update.queueStatus().state().name() == 'FAILED' or update.queueStatus().state().name() == 'ROLLED_BACK'}"
+         class="alert alert-warning" role="status">
+      <p th:text="#{updates.failedOrRolledBack.help}">Review the detail below and the host updater logs before retrying the update.</p>
+    </div>
+
     <dl class="facts" th:if="${update.queueStatus().state().name() != 'IDLE'}">
       <dt th:if="${!update.queueStatus().targetVersion().isEmpty()}" th:text="#{updates.queue.target}">Target version</dt>
       <dd th:if="${!update.queueStatus().targetVersion().isEmpty()}" class="code" th:text="${update.queueStatus().targetVersion()}">4.1.1</dd>

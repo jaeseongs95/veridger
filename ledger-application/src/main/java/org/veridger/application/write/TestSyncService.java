@@ -2,24 +2,31 @@
 
 package org.veridger.application.write;
 
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.ci.CiCaller;
+import org.veridger.application.write.WriteResult.TestCaseSaveResult;
 import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.domain.rule.Channel;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
-/** Syncs plans of test cases and records runs written inline, through the author channel or CI API. */
+/** Saves single test cases, syncs automated test case manifests, and records test runs. */
 @Service
 @Transactional
 public class TestSyncService {
 
+    private final TestCaseSaveOperation saveCase;
     private final TestSyncOperation sync;
     private final TestResultsOperation results;
 
-    public TestSyncService(TestSyncOperation sync, TestResultsOperation results) {
+    public TestSyncService(TestCaseSaveOperation saveCase, TestSyncOperation sync, TestResultsOperation results) {
+        this.saveCase = saveCase;
         this.sync = sync;
         this.results = results;
+    }
+
+    public TestCaseSaveResult saveCase(String actor, TestCaseSaveCommand command) {
+        return saveCase.run(actor, Channel.AUTHOR, command);
     }
 
     public TestSyncResult sync(String actor, TestSyncCommand command) {

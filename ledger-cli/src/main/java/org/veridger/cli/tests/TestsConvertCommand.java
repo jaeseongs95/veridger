@@ -8,7 +8,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.EnumMap;
@@ -37,16 +36,19 @@ import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.TemporaryFile;
 import org.veridger.cli.UsageException;
+import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.rule.TestOutcome;
+import org.veridger.domain.value.TestCaseText;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * {@code tests-convert <file-or-glob>... [--out=<file>] [--manifest] [--framework=<name>]}: reads JUnit XML files (Maven
- * Surefire, Gradle, jest-junit, the junit reporter of Vitest, pytest {@code --junitxml}), plain or gzip, and writes them as one
- * file of the Veridger test manifest v1: a header and one result line for each case key (or, with {@code --manifest}, one case
- * line, for {@code tests-sync}). A retry that the reporter records becomes PASS with {@code flaky} and the attempts. It works on
+ * {@code tests-convert <file-or-glob>... [--out=<file>] [--manifest] [--framework=<name>] [--default-kind=<CODE>]}:
+ * reads JUnit XML files (Maven Surefire, Gradle, jest-junit, the junit reporter of Vitest, pytest {@code --junitxml}),
+ * plain or gzip, and writes them as one file of the Veridger test manifest v2: a header and one result line for each
+ * {@code test_ref} (or, with {@code --manifest}, one v2 case line with {@code case_kind}/{@code title}/{@code purpose},
+ * for {@code tests-sync}). A retry that the reporter records becomes PASS with {@code flaky} and the attempts. It works on
  * this machine only: no server, no database and no project, since a file never names the project. Without {@code --out} it
- * writes nothing and only prints the counts and the first keys, to preview how the keys come out. A file that breaks a limit is
+ * writes nothing and only prints the counts and the first {@code test_ref} values. A file that breaks a limit is
  * refused with its line, and nothing is written.
  */
 @Component
@@ -55,6 +57,7 @@ public class TestsConvertCommand implements Command {
     static final String OUT = "out";
     static final String MANIFEST = "manifest";
     static final String FRAMEWORK = "framework";
+    static final String DEFAULT_KIND = "default-kind";
 
     static final String TOOL = "ledger-cli tests-convert";
     private static final int PREVIEW_KEYS = 5;
@@ -77,7 +80,7 @@ public class TestsConvertCommand implements Command {
 
     @Override
     public Set<String> options() {
-        return Set.of(OUT, MANIFEST, FRAMEWORK);
+        return Set.of(OUT, MANIFEST, FRAMEWORK, DEFAULT_KIND);
     }
 
     @Override
@@ -90,6 +93,15 @@ public class TestsConvertCommand implements Command {
         if (framework != null && !FRAMEWORK_NAME.matcher(framework).matches()) {
             throw new UsageException(ErrorCode.TESTS_FRAMEWORK_INVALID, framework);
         }
+        String defaultKindRaw = CliOptions.valueOrNull(arguments, DEFAULT_KIND);
+        String defaultKind = "UNIT";
+        if (defaultKindRaw != null) {
+            try {
+                defaultKind = TestCaseText.requiredKindCode(defaultKindRaw, DEFAULT_KIND);
+            } catch (ValidationException invalid) {
+                throw new UsageException(ErrorCode.INVALID_OPTION_VALUE, invalid);
+            }
+        }
         String outOption = CliOptions.valueOrNull(arguments, OUT);
         Path target = outOption == null ? null : target(outOption);
         List<Path> files = TestFileSet.expand(operands);
@@ -99,7 +111,7 @@ public class TestsConvertCommand implements Command {
             read(file, merger, messages);
         }
         List<ResultLine> results = merger.results();
-        List<? extends TestRecord> lines = manifest ? merger.cases(framework) : results;
+        List<? extends TestRecord> lines = manifest ? merger.cases(framework, defaultKind) : results;
         if (target != null) {
             write(target, lines);
         }
@@ -124,24 +136,15 @@ public class TestsConvertCommand implements Command {
         }
     }
 
-    /** The output file {@code raw}: a new file in an existing folder. */
+    /** The output file {@code raw}: a new file in an existing, non-link folder rejecting unsafe Windows/UNC paths. */
     static Path target(String raw) {
-        Path target;
-        try {
-            target = Path.of(raw).toAbsolutePath().normalize();
-        } catch (InvalidPathException invalid) {
-            throw new UsageException(ErrorCode.TESTS_OUT_INVALID, invalid, raw);
-        }
-        if (target.getParent() == null || !Files.isDirectory(target.getParent())
-                || Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
-            throw new UsageException(ErrorCode.TESTS_OUT_INVALID, target.toString());
-        }
-        return target;
+        return TestsScanCommand.checkedOutTarget(raw);
     }
 
     /** Writes the lines to a temporary file next to the target and moves it into place, so a refusal leaves nothing behind. */
     static void write(Path target, List<? extends TestRecord> lines) {
         try {
+            TestsScanCommand.assertOutTargetClear(target);
             try (TemporaryFile temp = new TemporaryFile(
                     Files.createTempFile(target.getParent(), ".veridger-tests-", ".part"))) {
                 Path temporary = temp.path();
@@ -152,6 +155,7 @@ public class TestsConvertCommand implements Command {
                         writer.write(line);
                     }
                 }
+                TestsScanCommand.assertOutTargetClear(target);
                 Files.move(temporary, target);
                 temp.moved();
             }
@@ -161,14 +165,15 @@ public class TestsConvertCommand implements Command {
         }
     }
 
-    private static Summary summary(int files, List<ResultLine> results, Path target) {
+    static Summary summary(int files, List<ResultLine> results, Path target) {
         Map<TestOutcome, Integer> outcomes = new EnumMap<>(TestOutcome.class);
         int flaky = 0;
         for (ResultLine result : results) {
             outcomes.merge(result.outcome(), 1, Integer::sum);
             flaky += result.flaky() ? 1 : 0;
         }
-        List<String> preview = results.stream().limit(PREVIEW_KEYS).map(r -> r.key().value()).toList();
+        List<String> preview = results.stream().limit(PREVIEW_KEYS)
+                .map(r -> r.testRef() != null ? r.testRef().value() : r.caseId()).toList();
         return new Summary(files, results.size(), outcomes.getOrDefault(TestOutcome.PASS, 0),
                 outcomes.getOrDefault(TestOutcome.FAIL, 0), outcomes.getOrDefault(TestOutcome.ERROR, 0),
                 outcomes.getOrDefault(TestOutcome.SKIP, 0), flaky, preview, target == null ? null : target.toString());

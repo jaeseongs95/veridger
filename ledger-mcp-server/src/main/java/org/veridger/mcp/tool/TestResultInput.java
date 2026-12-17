@@ -8,18 +8,18 @@ import org.veridger.application.write.TestResultsCommand;
 import org.veridger.domain.rule.TestOutcome;
 
 /**
- * One result on the wire: the case by its id or its key, the outcome, whether it passed only on a retry, the attempts, how long
- * it ran and a message.
+ * One result on the wire: the case by its id or its {@code test_ref}, the outcome, whether it passed only on a retry,
+ * the attempts, how long it ran and a message.
  */
-public record TestResultInput(@JsonProperty("case_id") String caseId, @JsonProperty("key") String key,
+public record TestResultInput(@JsonProperty("case_id") String caseId, @JsonProperty("test_ref") String testRef,
         @JsonProperty("outcome") @Choice(from = TestOutcome.class) String outcome, @JsonProperty("flaky") Boolean flaky,
         @JsonProperty("attempts") Integer attempts, @JsonProperty("duration_ms") Long durationMs,
         @JsonProperty("message") String message) {
 
     public static List<TestResultsCommand.ResultInput> inputs(List<TestResultInput> results) {
         return results == null ? null : results.stream()
-                .map(r -> r == null ? null : new TestResultsCommand.ResultInput(r.caseId(), r.key(), r.outcome(), r.flaky(),
-                        r.attempts(), r.durationMs(), r.message()))
+                .map(r -> r == null ? null : new TestResultsCommand.ResultInput(r.caseId(), r.testRef(), r.outcome(),
+                        r.flaky(), r.attempts(), r.durationMs(), r.message()))
                 .toList();
     }
 }

@@ -21,14 +21,22 @@ function initializeAdminPage() {
     try {
       if (region.matches(":popover-open")) { region.hidePopover(); }
       region.showPopover();
-    } catch (ignored) { /* popover unsupported */ }
+    } catch (err) {
+      if (!(err instanceof DOMException && (err.name === "NotSupportedError" || err.name === "InvalidStateError"))) {
+        console.error("Failed to show toast popover", err);
+      }
+    }
   }
 
   function hideToastPopoverIfEmpty(region) {
     if (!region || region.children.length > 0 || typeof region.hidePopover !== "function") { return; }
     try {
       if (region.matches(":popover-open")) { region.hidePopover(); }
-    } catch (ignored) { /* popover unsupported */ }
+    } catch (err) {
+      if (!(err instanceof DOMException && (err.name === "NotSupportedError" || err.name === "InvalidStateError"))) {
+        console.error("Failed to hide toast popover", err);
+      }
+    }
   }
 
   function showToast(message) {
@@ -145,7 +153,7 @@ function initializeAdminPage() {
     const summary = info.querySelector("[data-rules-enforce-summary]");
     if (summary && info.dataset.msgPattern) {
       summary.textContent = info.dataset.msgPattern
-        .replace("{0}", info.dataset.minHook || "16.0.0")
+        .replace("{0}", info.dataset.minHook || "17.0.0")
         .replace("{1}", unacked);
     }
     info.hidden = select.value !== "ACK" && select.value !== "CHECK" && verifyRequired;
@@ -281,7 +289,7 @@ function initializeAdminPage() {
     if (!dialog) { return; }
     clearModalStatus(dialog);
     delete dialog.dataset.dirty;
-    if (triggerEl) { dialogTriggerMap.set(dialog, triggerEl); }
+    dialogTriggerMap.set(dialog, triggerEl || null);
     if (!dialog.open) {
       if (typeof dialog.showModal === "function") {
         dialog.showModal();
@@ -318,12 +326,19 @@ function initializeAdminPage() {
   }
 
   function focusTrigger(dialog) {
+    if (!dialogTriggerMap.has(dialog)) { return; }
     const trigger = dialogTriggerMap.get(dialog);
-    if (!trigger) { return; }
     dialogTriggerMap.delete(dialog);
-    if (isFocusableElement(trigger)) {
+    if (trigger && isFocusableElement(trigger)) {
       trigger.focus();
       return;
+    }
+    if (!trigger && dialog && dialog.id) {
+      const opener = document.querySelector('[data-modal-open="' + CSS.escape(dialog.id) + '"]');
+      if (opener && isFocusableElement(opener)) {
+        opener.focus();
+        return;
+      }
     }
     const fallback = document.querySelector("#main h1, #main h2, #main");
     if (fallback) {
@@ -342,6 +357,10 @@ function initializeAdminPage() {
     }
     clearModalStatus(dialog);
     delete dialog.dataset.dirty;
+    if (dialog.id === "modal-test-case-edit") {
+      const editForm = dialog.querySelector("form");
+      if (editForm) { editForm.reset(); }
+    }
     if (typeof dialog.close === "function") {
       dialog.close();
     } else {
@@ -642,17 +661,37 @@ function initializeAdminPage() {
   const codeAffectedNotice = document.getElementById("code-affected-notice");
   const codeEditorForm = document.getElementById("code-editor-form");
 
-  function parseJsonObject(raw) {
-    if (!raw) { return {}; }
+  function parseJsonObjectStrict(raw) {
+    if (!raw) { return { ok: true, value: {} }; }
     try {
       const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return { ok: true, value: parsed };
+      }
+      return { ok: false, error: new SyntaxError("Expected JSON object") };
     } catch (err) {
       if (err instanceof SyntaxError) {
         console.error("Failed to parse JSON object attribute", err);
-        return {};
+        return { ok: false, error: err };
       }
       throw err;
+    }
+  }
+
+  function setCodeEditorCorrupt(corrupt) {
+    if (!codeEditorForm) { return; }
+    const dialog = codeEditorForm.closest("dialog");
+    const status = dialog ? dialog.querySelector("[data-modal-status]") : null;
+    const submitBtn = codeEditorForm.querySelector('button[type="submit"]');
+    if (submitBtn) { submitBtn.disabled = corrupt; }
+    if (status) {
+      if (corrupt) {
+        status.textContent = codeEditorForm.dataset.corruptError || "Corrupted attribute metadata; reload the page before saving.";
+        status.hidden = false;
+      } else {
+        status.hidden = true;
+        status.textContent = "";
+      }
     }
   }
 
@@ -671,7 +710,13 @@ function initializeAdminPage() {
   }
 
   function fillCodeAttributes(json) {
-    const values = parseJsonObject(json);
+    const parsed = parseJsonObjectStrict(json);
+    if (!parsed.ok) {
+      setCodeEditorCorrupt(true);
+      return;
+    }
+    setCodeEditorCorrupt(false);
+    const values = parsed.value;
     document.querySelectorAll("[data-code-slot] input[data-slot-column]").forEach((input) => {
       const value = values[input.dataset.slotColumn];
       input.value = typeof value === "string" ? value : "";
@@ -694,7 +739,14 @@ function initializeAdminPage() {
       codeReactivationWrap.hidden = !wasInactive;
     }
     if (codeEditorForm && codeGroupSelect) {
-      const opSlotsByGroup = parseJsonObject(codeEditorForm.dataset.operationalSlots);
+      const opSlotsParsed = parseJsonObjectStrict(codeEditorForm.dataset.operationalSlots);
+      const origAttrsParsed = parseJsonObjectStrict(codeEditorForm.dataset.originalAttrs);
+      if (!opSlotsParsed.ok || !origAttrsParsed.ok) {
+        setCodeEditorCorrupt(true);
+        return;
+      }
+      setCodeEditorCorrupt(false);
+      const opSlotsByGroup = opSlotsParsed.value;
       const opSlots = Array.isArray(opSlotsByGroup[codeGroupSelect.value]) ? opSlotsByGroup[codeGroupSelect.value] : [];
       const isEdit = codeEditorForm.dataset.codeAction === "edit";
       const affected = codeEditorForm.dataset.affectedProjects || "0";
@@ -706,7 +758,7 @@ function initializeAdminPage() {
         }
       }
       if (codeImpactWrap && codeImpactBox) {
-        const origAttrs = parseJsonObject(codeEditorForm.dataset.originalAttrs);
+        const origAttrs = origAttrsParsed.value;
         let opChanged = false;
         if (isEdit && opSlots.length > 0) {
           opSlots.forEach((col) => {
@@ -1268,9 +1320,16 @@ function initializeAdminPage() {
   });
 
   // Auto-open any modal flagged with data-open-on-load="true" (e.g., 4xx recovery or fingerprint preview)
-  document.querySelectorAll('dialog.modal-dialog[data-open-on-load="true"]').forEach((dialog) => {
+  const autoOpenModals = document.querySelectorAll('dialog.modal-dialog[data-open-on-load="true"]');
+  autoOpenModals.forEach((dialog) => {
     openModal(dialog, null);
   });
+  if (autoOpenModals.length === 0) {
+    const firstInvalid = document.querySelector('main [aria-invalid="true"]');
+    if (firstInvalid && typeof firstInvalid.focus === "function" && !firstInvalid.closest("dialog")) {
+      firstInvalid.focus({ preventScroll: false });
+    }
+  }
 
   // 10. Generic Table Search (Projects) & Active Filter Switch — Korean IME-safe
   document.querySelectorAll("[data-table-search]").forEach((input) => {
@@ -1542,8 +1601,9 @@ function initializeAdminPage() {
         body.replaceChildren(content);
         content.dispatchEvent(new Event("veridger:attachment", { bubbles: true }));
         if (!details) { openModal(attachmentDialog, trigger); }
-      } catch {
+      } catch (err) {
         if (signal.aborted || pendingTrigger !== trigger || (details && !attachmentDialog.open)) { return; }
+        console.error("Failed to load attachment details", err);
         showMessage(attachmentDialog.dataset.error, "alert");
         if (!details) { openModal(attachmentDialog, trigger); }
       } finally {
@@ -1810,6 +1870,66 @@ function initializeAdminPage() {
   }
 
   document.querySelectorAll("select[data-milestone-source]").forEach(initializeMilestoneFilter);
+
+  document.querySelectorAll("select[data-project-reload]").forEach((select) => {
+    const form = select.closest("form");
+    const isFilterForm = Boolean(form && form.classList.contains("list-filters"));
+    const draftKey = "veridger:draft:" + window.location.pathname;
+    if (!isFilterForm && form) {
+      try {
+        const saved = window.sessionStorage.getItem(draftKey);
+        if (saved) {
+          window.sessionStorage.removeItem(draftKey);
+          const draft = JSON.parse(saved);
+          if (draft && typeof draft === "object") {
+            Object.entries(draft).forEach(([name, value]) => {
+              if (name === "project" || name === "operationKey" || name === "_csrf" || name === "milestoneIds") { return; }
+              const field = form.elements.namedItem(name);
+              if (field && typeof value === "string" && "value" in field && !field.value) {
+                field.value = value;
+              }
+            });
+          }
+        }
+      } catch (err) {
+        if (!(err instanceof DOMException && err.name === "SecurityError") && !(err instanceof SyntaxError)) {
+          console.warn("Could not restore form draft", err);
+        }
+      }
+    }
+    select.addEventListener("change", () => {
+      if (isFilterForm && form) {
+        const ms = form.querySelector('select[name="milestoneId"]:not([data-milestone-source])');
+        if (ms) { ms.value = ""; }
+      }
+    }, { signal: pageListeners.signal });
+    const triggerBtn = form ? form.querySelector("[data-project-reload-trigger]") : null;
+    if (triggerBtn) {
+      triggerBtn.addEventListener("click", () => {
+        const target = select.dataset.projectReload;
+        if (!target || !select.value) { return; }
+        const url = new URL(target, window.location.href);
+        if (url.origin !== window.location.origin) { return; }
+        if (!isFilterForm && form) {
+          const snapshot = {};
+          new FormData(form).forEach((val, key) => {
+            if (typeof val === "string" && key !== "_csrf" && key !== "operationKey" && key !== "project" && key !== "milestoneIds") {
+              snapshot[key] = val;
+            }
+          });
+          try {
+            window.sessionStorage.setItem(draftKey, JSON.stringify(snapshot));
+          } catch (err) {
+            if (!(err instanceof DOMException && (err.name === "SecurityError" || err.name === "QuotaExceededError"))) {
+              console.warn("Could not preserve form draft across project switch", err);
+            }
+          }
+        }
+        url.searchParams.set("project", select.value);
+        window.location.assign(url.toString());
+      }, { signal: pageListeners.signal });
+    }
+  });
 
   const oauthConsentForm = document.getElementById("oauth-consent-form");
   if (oauthConsentForm) {
@@ -2190,6 +2310,7 @@ function initializeAdminPage() {
       const progressText = updateCard.querySelector("[data-update-progress] p");
       const pollAbort = new AbortController();
       let timerId = 0;
+      let pollFailures = 0;
       const stopPoll = () => {
         if (timerId) { window.clearTimeout(timerId); timerId = 0; }
         pollAbort.abort();
@@ -2218,23 +2339,34 @@ function initializeAdminPage() {
             triggerReload({ state: "UNAUTHORIZED", status: res.status });
             return;
           }
+          let pollDelayMs = 2000;
           if (res.ok) {
+            pollFailures = 0;
             const snap = await res.json();
             if (snap.state !== initialState || (snap.currentVersion && snap.currentVersion !== initialVersion)) {
               triggerReload(snap);
               return;
             }
-          } else if (res.status >= 500 && progressText && updateCard.dataset.updateRestarting) {
-            progressText.textContent = updateCard.dataset.updateRestarting;
+          } else if (res.status >= 500) {
+            pollFailures = Math.min(pollFailures + 1, 4);
+            pollDelayMs = Math.min(2000 * Math.pow(2, pollFailures - 1), 15000);
+            if (progressText && updateCard.dataset.updateRestarting) {
+              progressText.textContent = updateCard.dataset.updateRestarting;
+            }
+          }
+          if (!pollAbort.signal.aborted) {
+            timerId = window.setTimeout(poll, pollDelayMs);
           }
         } catch (err) {
           if (pollAbort.signal.aborted) { return; }
+          console.warn("Update status poll failed; backing off", err);
+          pollFailures = Math.min(pollFailures + 1, 4);
           if (progressText && updateCard.dataset.updateRestarting) {
             progressText.textContent = updateCard.dataset.updateRestarting;
           }
-        }
-        if (!pollAbort.signal.aborted) {
-          timerId = window.setTimeout(poll, 2000);
+          if (!pollAbort.signal.aborted) {
+            timerId = window.setTimeout(poll, Math.min(2000 * Math.pow(2, pollFailures - 1), 15000));
+          }
         }
       };
       timerId = window.setTimeout(poll, 2000);
@@ -2340,7 +2472,8 @@ function initializeAdminPage() {
         }
         syncAttentionChips(data.kind || "");
         if (countDisplay) {
-          countDisplay.textContent = rowCountPattern.replace("{0}", String((data.items || []).length));
+          const itemCount = (data.items || []).length;
+          countDisplay.textContent = rowCountPattern.replace("{0}", String(itemCount) + (data.truncated ? "+" : ""));
         }
         if (toolbar) {
           toolbar.hidden = !data.kind;
@@ -2405,6 +2538,111 @@ function initializeAdminPage() {
     document.addEventListener("veridger:before-page", abortPending, { once: true, signal: pageListeners.signal });
     syncAttentionChips(activeKind);
   }
+
+  // Client-side UTF-8 byte length validation for inputs carrying data-max-utf8-bytes (e.g. test_ref <= 512 bytes)
+  if (typeof TextEncoder === "function") {
+    const utf8Encoder = new TextEncoder();
+    document.querySelectorAll("input[data-max-utf8-bytes], textarea[data-max-utf8-bytes]").forEach((input) => {
+      const limit = Number.parseInt(input.dataset.maxUtf8Bytes || "", 10);
+      if (!Number.isFinite(limit) || limit <= 0) { return; }
+      const validateBytes = () => {
+        const bytes = utf8Encoder.encode(input.value || "").length;
+        input.setCustomValidity(bytes > limit ? (input.dataset.maxUtf8Msg || ("Maximum " + limit + " UTF-8 bytes.")) : "");
+      };
+      input.addEventListener("input", validateBytes, { signal: pageListeners.signal });
+      validateBytes();
+    });
+  }
+  // Reusable destructive-action confirmation modal (capture phase runs before SPA submit interceptor)
+  const confirmActionDialog = document.getElementById("modal-confirm-action");
+  if (confirmActionDialog) {
+    let pendingConfirmForm = null;
+    let pendingConfirmSubmitter = null;
+    const titleEl = document.getElementById("modal-confirm-action-title");
+    const bodyEl = document.getElementById("modal-confirm-action-body");
+    const cancelBtn = confirmActionDialog.querySelector("[data-confirm-cancel]");
+    const acceptBtn = confirmActionDialog.querySelector("[data-confirm-accept]");
+
+    document.addEventListener("submit", (event) => {
+      const form = event.target;
+      if (!(form instanceof HTMLFormElement) || !form.dataset.confirmTitle) { return; }
+      if (form.dataset.confirmAccepted === "1") {
+        delete form.dataset.confirmAccepted;
+        return;
+      }
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      pendingConfirmForm = form;
+      pendingConfirmSubmitter = event.submitter || null;
+      if (titleEl) { titleEl.textContent = form.dataset.confirmTitle; }
+      if (bodyEl) { bodyEl.textContent = form.dataset.confirmBody || ""; }
+      if (acceptBtn) { acceptBtn.textContent = form.dataset.confirmSubmit || acceptBtn.textContent; }
+      openModal(confirmActionDialog, event.submitter || form);
+      if (cancelBtn) { cancelBtn.focus(); }
+    }, { capture: true, signal: pageListeners.signal });
+
+    if (acceptBtn) {
+      acceptBtn.addEventListener("click", () => {
+        if (confirmActionDialog.dataset.modalLocked === "true") { return; }
+        const targetForm = pendingConfirmForm;
+        const targetSubmitter = pendingConfirmSubmitter;
+        pendingConfirmForm = null;
+        pendingConfirmSubmitter = null;
+        confirmActionDialog.dataset.modalLocked = "true";
+        confirmActionDialog.querySelectorAll("[data-modal-close], [data-confirm-accept]").forEach((btn) => {
+          btn.disabled = true;
+        });
+        const unlock = () => {
+          delete confirmActionDialog.dataset.modalLocked;
+          confirmActionDialog.querySelectorAll("[data-modal-close], [data-confirm-accept]").forEach((btn) => {
+            btn.disabled = false;
+          });
+        };
+        if (targetForm) {
+          targetForm.addEventListener("veridger:write-failed", unlock, { once: true, signal: pageListeners.signal });
+          unlock();
+          closeModal(confirmActionDialog, { force: true });
+          targetForm.dataset.confirmAccepted = "1";
+          if (targetSubmitter && targetForm.contains(targetSubmitter)) {
+            targetForm.requestSubmit(targetSubmitter);
+          } else {
+            targetForm.requestSubmit();
+          }
+        } else {
+          unlock();
+          closeModal(confirmActionDialog, { force: true });
+        }
+      }, { signal: pageListeners.signal });
+    }
+  }
+
+  // Waiver decision modal & carry-over distinct default milestone wiring
+  document.addEventListener("click", (event) => {
+    const waiverBtn = event.target.closest('[data-modal-open="modal-waiver-decide"]');
+    if (waiverBtn) {
+      const form = document.getElementById("waiver-decide-form");
+      const subtitle = document.getElementById("modal-waiver-decide-subtitle");
+      const versionInput = document.getElementById("waiver-decide-version");
+      const opKeyInput = document.getElementById("waiver-decide-opkey");
+      const reasonInput = document.getElementById("waiver-decide-reason");
+      if (form && waiverBtn.dataset.waiverAction) { form.action = waiverBtn.dataset.waiverAction; }
+      if (subtitle) {
+        subtitle.textContent = [waiverBtn.dataset.waiverCase, waiverBtn.dataset.waiverTitle].filter(Boolean).join(" — ");
+      }
+      if (versionInput && waiverBtn.dataset.waiverVersion != null) { versionInput.value = waiverBtn.dataset.waiverVersion; }
+      if (opKeyInput && waiverBtn.dataset.waiverOpkey != null) { opKeyInput.value = waiverBtn.dataset.waiverOpkey; }
+      if (reasonInput) { reasonInput.value = ""; }
+    }
+    const carryBtn = event.target.closest('[data-modal-open="modal-tests-carry-over"]');
+    if (carryBtn) {
+      const fromSel = document.getElementById("carry-from-ms");
+      const toSel = document.getElementById("carry-to-ms");
+      if (fromSel && toSel && fromSel.value === toSel.value && fromSel.options.length >= 2) {
+        const alt = Array.from(fromSel.options).find((opt) => opt.value !== toSel.value);
+        if (alt) { fromSel.value = alt.value; }
+      }
+    }
+  }, { capture: true, signal: pageListeners.signal });
 }
 
 function initializeMilestoneFilter(source) {
@@ -2428,7 +2666,8 @@ function initializeMilestoneFilter(source) {
       if (revision !== request) return;
       select.append(...names.map((name) => new Option(name, name)));
       select.disabled = false;
-    } catch {
+    } catch (err) {
+      console.error("Failed to load milestone options", err);
       if (revision === request) placeholder.text = select.dataset.loadError;
     }
   });

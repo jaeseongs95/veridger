@@ -331,7 +331,7 @@ class ConsoleFilterLinksAndSessionTest {
             assertThatThrownBy(() -> links.itemPage(entity.token())).isInstanceOf(IllegalArgumentException.class);
         }
 
-        // historyItemHref across all entity kinds including deliverable owners and unknown deliverable owner -> null
+        // historyItemHref across all entity kinds including test_plan (unlinked), test_case, test_run, adr, and deliverable owners
         assertThat(links.historyItemHref("issue", "P-I-0001")).isEqualTo("/issues/P-I-0001");
         assertThat(links.historyItemHref("issue_case", "P-I-0001|C1")).isEqualTo("/issues/P-I-0001");
         assertThat(links.historyItemHref("issue_task", "P-I-0001|P-T-0001")).isEqualTo("/issues/P-I-0001");
@@ -342,6 +342,11 @@ class ConsoleFilterLinksAndSessionTest {
         assertThat(links.historyItemHref("task", "P-T-0001")).isEqualTo("/tasks/detail?id=P-T-0001");
         assertThat(links.historyItemHref("criterion", "P-RC-0001")).isEqualTo("/criteria/detail?id=P-RC-0001");
         assertThat(links.historyItemHref("criterion_link", "P-RC-0001|P-T-0001")).isEqualTo("/criteria/detail?id=P-RC-0001");
+        assertThat(links.historyItemHref("adr", "P-ADR-0001")).isEqualTo("/adrs/P-ADR-0001");
+        assertThat(links.historyItemHref("test_case", "P-TC-UNIT-0001")).isEqualTo("/tests/P-TC-UNIT-0001");
+        assertThat(links.historyItemHref("test_case", "proj-1")).isEqualTo("/tests?project=proj-1");
+        assertThat(links.historyItemHref("test_run", "P-TR-0001")).isEqualTo("/tests/runs/P-TR-0001");
+        assertThat(links.historyItemHref("test_plan", "P-TP-0001")).isNull();
         assertThat(links.historyItemHref("deliverable", "issue:P-I-0001@pr:42")).isEqualTo("/issues/P-I-0001");
         assertThat(links.historyItemHref("deliverable", "task:P-T-0001@commit:abc")).isEqualTo("/tasks/detail?id=P-T-0001");
         assertThat(links.historyItemHref("deliverable", "unknown:X@pr:1")).isNull();

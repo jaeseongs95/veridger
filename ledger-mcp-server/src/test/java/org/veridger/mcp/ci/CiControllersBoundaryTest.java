@@ -178,8 +178,8 @@ class CiControllersBoundaryTest {
         // Ingest manifest (blank project/opKey/reason default cleanly) with STAGED open ticket + transferUrl
         Upload openUpload = new Upload("ing_1", 1024L, "a".repeat(64), "TEST_NDJSON", 0L, TestIngestState.STAGED.name(),
                 NOW.plusSeconds(300));
-        TestSyncResult manifestStaged = new TestSyncResult(WriteStatus.COMMITTED, "DEMO", "ms_1", null, "STAGED", null,
-                false, 0, 0, 0, 0, 0, 0, null, 1L, CALLER.authorId().value(), null, openUpload);
+        TestSyncResult manifestStaged = new TestSyncResult(WriteStatus.COMMITTED, "DEMO", List.of("ms_1"),
+                0, 0, 0, 0, 0, 0, 0, 1L, CALLER.authorId().value(), null, openUpload);
         when(syncService.syncAsCi(eq(CALLER), any())).thenReturn(manifestStaged);
 
         ResponseEntity<IngestResponse> manifestResp = full.ingest("Bearer vdc_ok",
@@ -194,7 +194,7 @@ class CiControllersBoundaryTest {
         CiTestsController openNoTransfer = new CiTestsController(ciAuth, syncService, providerOf(ingestService),
                 providerOf(manifestService), providerOf(ticketIssuer), providerOf(null), FIXED_CLOCK);
         TestResultsResult resStaged = new TestResultsResult(WriteStatus.COMMITTED, "DEMO", "ms_1", "run_1", "rk",
-                "rev_1", false, 1, 0, 0, 0, 0, 1, 1, 0, 1L, CALLER.authorId().value(), null, "STAGED", openUpload);
+                false, 1, 0, 0, 0, 0, 1, 1, 0, 1L, CALLER.authorId().value(), null, "STAGED", openUpload);
         when(syncService.resultsAsCi(eq(CALLER), any())).thenReturn(resStaged);
         assertThat(openNoTransfer.ingest("Bearer vdc_ok",
                 new IngestRequest("DEMO", "ms_1", null, "results", "rk", "linux", "TEST_NDJSON", 1024L, "a".repeat(64),
@@ -206,7 +206,7 @@ class CiControllersBoundaryTest {
                 new Upload("ing_3", 10L, "a".repeat(64), "TEST_NDJSON", 0L, TestIngestState.STAGED.name(), null),
                 new Upload("ing_4", 10L, "a".repeat(64), "TEST_NDJSON", 0L, TestIngestState.STAGED.name(), NOW.minusSeconds(1)))) {
             when(syncService.resultsAsCi(eq(CALLER), any())).thenReturn(new TestResultsResult(WriteStatus.COMMITTED,
-                    "DEMO", "ms_1", "run_1", "rk", "rev_1", false, 1, 0, 0, 0, 0, 1, 1, 0, 1L,
+                    "DEMO", "ms_1", "run_1", "rk", false, 1, 0, 0, 0, 0, 1, 1, 0, 1L,
                     CALLER.authorId().value(), null, "STAGED", closedUpload));
             assertThat(full.ingest("Bearer vdc_ok",
                     new IngestRequest(null, "ms_1", null, null, "rk", null, "TEST_NDJSON", 10L, "a".repeat(64),
@@ -228,15 +228,57 @@ class CiControllersBoundaryTest {
         assertThat(full.results("Bearer vdc_ok", stagedResults).getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThatThrownBy(() -> noIngest.results("Bearer vdc_ok", stagedResults)).isInstanceOf(ValidationException.class);
 
-        // sync: inline cases + renames without ingestId -> syncService.syncAsCi; with ingestId -> manifestService or TEST_INGEST_OFF
-        SyncRequest inlineSync = new SyncRequest("DEMO", "ms_1", null, "  ", "refs/heads/main",
-                List.of(new CaseItem("k1", "junit", "n1", "T.java", List.of("fast"), false)),
+        // sync: inline cases + renames without ingestId -> syncService.syncAsCi with full v2 field & milestone capture
+        org.mockito.ArgumentCaptor<org.veridger.application.write.TestSyncCommand> syncCaptor = org.mockito.ArgumentCaptor
+                .forClass(org.veridger.application.write.TestSyncCommand.class);
+        TestSyncResult detailedSyncResult = new TestSyncResult(WriteStatus.COMMITTED, "DEMO", List.of("ms_1", "ms_2"),
+                1, 2, 3, 4, 5, 6, 7, 10L, CALLER.authorId().value(), null, null);
+        when(syncService.syncAsCi(eq(CALLER), syncCaptor.capture())).thenReturn(detailedSyncResult);
+        SyncRequest inlineSync = new SyncRequest("DEMO", "ms_1", "v1.0", List.of("ms_2"), List.of("v2.0"), false, "  ",
+                "refs/heads/main",
+                List.of(new CaseItem("SEC", "k1", "Title k1", "Purpose k1", "Pre k1", "Steps k1", "Exp k1", "P1",
+                        "junit", "T.java", List.of("fast", "sec"), true)),
                 List.of(new RenameItem("old::k", "k1")), "op-4", "r");
         ResponseEntity<SyncResponse> inlineSyncResp = full.sync("Bearer vdc_ok", inlineSync);
         assertThat(inlineSyncResp.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(inlineSyncResp.getBody().projectId()).isEqualTo("DEMO");
+        SyncResponse sb = inlineSyncResp.getBody();
+        assertThat(sb.projectId()).isEqualTo("DEMO");
+        assertThat(sb.milestoneIds()).containsExactly("ms_1", "ms_2");
+        assertThat(sb.totalCases()).isEqualTo(1);
+        assertThat(sb.newCases()).isEqualTo(2);
+        assertThat(sb.updatedCases()).isEqualTo(3);
+        assertThat(sb.linked()).isEqualTo(4);
+        assertThat(sb.unlinked()).isEqualTo(5);
+        assertThat(sb.renamed()).isEqualTo(6);
+        assertThat(sb.disabled()).isEqualTo(7);
+        org.veridger.application.write.TestSyncCommand captured = syncCaptor.getValue();
+        assertThat(captured.milestoneId()).isEqualTo("ms_1");
+        assertThat(captured.milestone()).isEqualTo("v1.0");
+        assertThat(captured.milestoneIds()).containsExactly("ms_2");
+        assertThat(captured.milestones()).containsExactly("v2.0");
+        assertThat(captured.unlinkMissing()).isFalse();
+        assertThat(captured.sourceRef()).isEqualTo("refs/heads/main");
+        assertThat(captured.cases()).singleElement().satisfies(ci -> {
+            assertThat(ci.kind()).isEqualTo("SEC");
+            assertThat(ci.testRef()).isEqualTo("k1");
+            assertThat(ci.title()).isEqualTo("Title k1");
+            assertThat(ci.purpose()).isEqualTo("Purpose k1");
+            assertThat(ci.preconditions()).isEqualTo("Pre k1");
+            assertThat(ci.steps()).isEqualTo("Steps k1");
+            assertThat(ci.expectedResult()).isEqualTo("Exp k1");
+            assertThat(ci.priority()).isEqualTo("P1");
+            assertThat(ci.framework()).isEqualTo("junit");
+            assertThat(ci.path()).isEqualTo("T.java");
+            assertThat(ci.tags()).containsExactly("fast", "sec");
+            assertThat(ci.disabled()).isTrue();
+        });
+        assertThat(captured.renames()).singleElement().satisfies(ri -> {
+            assertThat(ri.from()).isEqualTo("old::k");
+            assertThat(ri.to()).isEqualTo("k1");
+        });
 
-        SyncRequest stagedSync = new SyncRequest("DEMO", "ms_1", null, "ing_1", "refs/heads/main", null, null, "op-5", "r");
+        SyncRequest stagedSync = new SyncRequest("DEMO", "ms_1", null, null, null, null, "ing_1", "refs/heads/main",
+                null, null, "op-5", "r");
         when(manifestService.syncAsCi(eq(CALLER), any())).thenReturn(manifestStaged);
         assertThat(full.sync("Bearer vdc_ok", stagedSync).getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThatThrownBy(() -> noIngest.sync("Bearer vdc_ok", stagedSync)).isInstanceOf(ValidationException.class);
@@ -260,7 +302,8 @@ class CiControllersBoundaryTest {
                 providerOf(manifestService), providerOf(null), providerOf(null), FIXED_CLOCK);
 
         ResultItem validResult = new ResultItem("c1", "suite::k1", "PASS", false, 1, 12L, "ok");
-        CaseItem validCase = new CaseItem("k1", "junit", "n1", "T.java", List.of("fast"), false);
+        CaseItem validCase = new CaseItem("UNIT", "k1", "Title k1", "Purpose k1", null, null, null, "P1", "junit",
+                "T.java", List.of("fast"), false);
         RenameItem validRename = new RenameItem("old::k", "k1");
 
         // Null elements in results -> ValidationException (results[0] / results[1]), HTTP 400 VALIDATION_FAILED
@@ -273,19 +316,19 @@ class CiControllersBoundaryTest {
 
         // Null elements in cases -> ValidationException (cases[0] / cases[1]), HTTP 400 VALIDATION_FAILED
         assertValidation400(controller, "cases[0]", ValidationReason.REQUIRED,
-                () -> controller.sync("Bearer vdc_ok", new SyncRequest("DEMO", "ms_1", null, null, null,
-                        Arrays.asList((CaseItem) null), null, "op-3", "r")));
+                () -> controller.sync("Bearer vdc_ok", new SyncRequest("DEMO", "ms_1", null, null, null, null, null,
+                        null, Arrays.asList((CaseItem) null), null, "op-3", "r")));
         assertValidation400(controller, "cases[1]", ValidationReason.REQUIRED,
-                () -> controller.sync("Bearer vdc_ok", new SyncRequest("DEMO", "ms_1", null, null, null,
-                        Arrays.asList(validCase, null), null, "op-4", "r")));
+                () -> controller.sync("Bearer vdc_ok", new SyncRequest("DEMO", "ms_1", null, null, null, null, null,
+                        null, Arrays.asList(validCase, null), null, "op-4", "r")));
 
         // Null elements in renames -> ValidationException (renames[0] / renames[1]), HTTP 400 VALIDATION_FAILED
         assertValidation400(controller, "renames[0]", ValidationReason.REQUIRED,
-                () -> controller.sync("Bearer vdc_ok", new SyncRequest("DEMO", "ms_1", null, null, null,
-                        List.of(validCase), Arrays.asList((RenameItem) null), "op-5", "r")));
+                () -> controller.sync("Bearer vdc_ok", new SyncRequest("DEMO", "ms_1", null, null, null, null, null,
+                        null, List.of(validCase), Arrays.asList((RenameItem) null), "op-5", "r")));
         assertValidation400(controller, "renames[1]", ValidationReason.REQUIRED,
-                () -> controller.sync("Bearer vdc_ok", new SyncRequest("DEMO", "ms_1", null, null, null,
-                        List.of(validCase), Arrays.asList(validRename, null), "op-6", "r")));
+                () -> controller.sync("Bearer vdc_ok", new SyncRequest("DEMO", "ms_1", null, null, null, null, null,
+                        null, List.of(validCase), Arrays.asList(validRename, null), "op-6", "r")));
 
         // Unknown ingest kinds (including typo) -> ValidationException (kind, UNKNOWN_VALUE), HTTP 400 VALIDATION_FAILED
         for (String badKind : List.of("bogus_kind", "manfiest")) {
@@ -300,11 +343,10 @@ class CiControllersBoundaryTest {
         Upload upload = new Upload("ing_1", 10L, "a".repeat(64), "TEST_NDJSON", 0L, TestIngestState.STAGED.name(),
                 NOW.plusSeconds(60));
         when(syncService.resultsAsCi(eq(CALLER), any())).thenReturn(new TestResultsResult(WriteStatus.COMMITTED,
-                "DEMO", "ms_1", "run_1", "rk", "rev_1", false, 0, 0, 0, 0, 0, 0, 0, 0, 1L,
+                "DEMO", "ms_1", "run_1", "rk", false, 0, 0, 0, 0, 0, 0, 0, 0, 1L,
                 CALLER.authorId().value(), null, "OPEN", upload));
         when(syncService.syncAsCi(eq(CALLER), any())).thenReturn(new TestSyncResult(WriteStatus.COMMITTED, "DEMO",
-                "ms_1", null, "STAGED", null, false, 0, 0, 0, 0, 0, 0, null, 1L, CALLER.authorId().value(), null,
-                upload));
+                List.of("ms_1"), 0, 0, 0, 0, 0, 0, 0, 1L, CALLER.authorId().value(), null, upload));
 
         for (String resultsKind : Arrays.asList("results", "RESULTS", null, "   ")) {
             assertThat(controller.ingest("Bearer vdc_ok", new IngestRequest("DEMO", "ms_1", null, resultsKind, "rk",

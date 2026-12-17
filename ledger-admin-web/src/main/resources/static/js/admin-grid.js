@@ -63,12 +63,24 @@
       if (cp > 0x2e7f) {
         px += wideScale ? 15.0 : 14.2;
       } else if (cp >= 65 && cp <= 90) {
-        px += wideScale ? 9.8 : 9.4;
+        px += wideScale ? 10.8 : 9.4;
       } else {
         px += wideScale ? 8.8 : 8.5;
       }
     }
     return Math.ceil(px);
+  }
+
+  function visibleTextOf(el) {
+    if (!el) { return ""; }
+    const parts = [];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement;
+      if (parent && parent.closest(".sr-only, .cell-label")) { continue; }
+      parts.push(node.data || "");
+    }
+    return parts.join(" ").replace(/\s+/g, " ").trim();
   }
 
   function measureContentMinWidth(sampleCells, isTokenCol) {
@@ -106,7 +118,7 @@
       }
       const toggleBtn = cell.querySelector(".project-toggle-btn");
       if (toggleBtn) {
-        const txt = (toggleBtn.textContent || "").replace(/\s+/g, " ").trim();
+        const txt = visibleTextOf(toggleBtn);
         const px = estimateTextPx(txt, false) + 80 + 28;
         if (px > maxNowrapPx) { maxNowrapPx = px; }
       }
@@ -122,7 +134,6 @@
       || sampleCells.some((c) => c.classList.contains("num"));
     const isTime = th.classList.contains("col-time")
       || th.classList.contains("col-expiry")
-      || th.classList.contains("col-recent")
       || sampleCells.some((c) => c.classList.contains("cell-time") || c.querySelector("time[datetime]") !== null);
     const isWide = sampleCells.some((c) =>
       c.classList.contains("cell-title")
@@ -139,7 +150,7 @@
 
     let responsive = colIndex === 0 ? 0 : 1;
     if (colIndex > 0) {
-      if (th.classList.contains("col-p3") || th.classList.contains("col-optional")) {
+      if (th.classList.contains("col-p3")) {
         responsive = 3;
       } else if (th.classList.contains("col-p2")) {
         responsive = 2;
@@ -150,10 +161,12 @@
 
     const sortLink = th.querySelector("a.date-sort");
     const titleText = (th.textContent || "").replace(/\s+/g, " ").trim();
-    const headerMin = Math.max(82, Math.min(210, estimateTextPx(titleText.toUpperCase(), true) + 48));
+    const headerWords = titleText.toUpperCase().split(/\s+/).filter(Boolean);
+    const longestHeaderWordPx = headerWords.reduce((max, word) => Math.max(max, estimateTextPx(word, true)), 0);
+    const headerMin = Math.max(68, Math.min(144, longestHeaderWordPx + 40));
     const contentMin = isAction ? 0 : measureContentMinWidth(sampleCells, isId && !isWide);
 
-    let minWidth = Math.max(headerMin, contentMin);
+    let minWidth = Math.max(headerMin, Math.min(172, contentMin));
     let widthGrow = 1;
     if (isAction) {
       const maxRowWidth = sampleCells.reduce((max, c) => {
@@ -164,35 +177,35 @@
               : child.querySelector("button, a.button, summary.button"))).filter(Boolean)
           : Array.from(c.querySelectorAll("button, a.button, summary.button"));
         const items = btns
-          .map((btn) => ({ txt: (btn.textContent || "").trim(), isSummary: btn.tagName === "SUMMARY" }))
+          .map((btn) => ({ txt: visibleTextOf(btn), isSummary: btn.tagName === "SUMMARY" }))
           .filter((item) => item.txt.length > 0);
-        const total = items.reduce((sum, item) => sum + estimateTextPx(item.txt, false) + 26 + (item.isSummary ? 16 : 0), 0)
-          + Math.max(0, items.length - 1) * 8 + 30;
+        const total = items.reduce((sum, item) => sum + estimateTextPx(item.txt, false) + 22 + (item.isSummary ? 14 : 0), 0)
+          + Math.max(0, items.length - 1) * 6 + 20;
         return Math.max(max, total);
       }, 0);
-      minWidth = Math.max(118, headerMin, Math.min(420, maxRowWidth));
+      minWidth = Math.max(106, headerMin, Math.min(372, maxRowWidth));
       widthGrow = 3;
     } else if (isWide) {
-      minWidth = Math.max(180, headerMin, contentMin);
+      minWidth = Math.max(118, headerMin, Math.min(172, contentMin));
       widthGrow = 3;
     } else if (isTime) {
-      minWidth = Math.max(132, headerMin, contentMin);
+      minWidth = Math.max(92, headerMin, Math.min(112, contentMin));
       widthGrow = 1;
     } else if (isNum) {
-      minWidth = Math.max(68, headerMin, contentMin);
+      minWidth = Math.max(52, headerMin, Math.min(82, contentMin));
       widthGrow = 1;
     } else if (isId) {
       const maxIdPx = sampleCells.reduce((max, c) => {
         const txt = textOfCell(c);
-        const px = Math.ceil(txt.length * 8.4) + 30;
+        const px = Math.ceil(txt.length * 7.8) + 20;
         return Math.max(max, px);
-      }, 136);
-      minWidth = Math.max(136, headerMin, Math.min(190, maxIdPx));
+      }, 100);
+      minWidth = Math.max(100, headerMin, Math.min(152, maxIdPx));
       widthGrow = 1;
     }
 
     if (colIndex === 0) {
-      minWidth = Math.min(minWidth, 210);
+      minWidth = Math.min(minWidth, 168);
     }
 
     const sortKind = isTime ? "time" : (isNum ? "number" : "text");
@@ -237,14 +250,157 @@
       colDef.sorter = (a, b) => String(a ?? "").localeCompare(String(b ?? ""), undefined, { numeric: true });
     }
 
-    return { colDef, sortKind };
+    const hasToggle = sampleCells.some((c) => c.querySelector(".project-toggle-btn") !== null);
+    const wordSafeMin = (isAction || hasToggle)
+      ? minWidth
+      : Math.max(headerMin, Math.min(172, contentMin));
+    return { colDef, sortKind, isAction, isWide, hasToggle, baseMinWidth: minWidth, wordSafeMin };
+  }
+
+  function isDesktopLayout() {
+    return Boolean(window.VeridgerShell && typeof window.VeridgerShell.isDesktopLayout === "function"
+      && window.VeridgerShell.isDesktopLayout());
+  }
+
+  function computeFittedMinWidths(specs, containerWidth) {
+    const widths = specs.map((s) => s.baseMinWidth);
+    if (!isDesktopLayout() || !Number.isFinite(containerWidth) || containerWidth < 280) {
+      return widths;
+    }
+    const target = Math.floor(containerWidth) - 12;
+    const sumOf = () => widths.reduce((acc, w) => acc + w, 0);
+    let total = sumOf();
+    if (total <= target) { return widths; }
+
+    // Pass 1: tighten extra slack down to each column's word-safe/control minimum.
+    const pass1Floor = (s) => (s.hasToggle || s.isAction) ? s.baseMinWidth : Math.min(s.baseMinWidth, Math.max(56, s.wordSafeMin));
+    let shrinkable = specs.reduce((acc, s, i) => acc + Math.max(0, widths[i] - pass1Floor(s)), 0);
+    if (shrinkable > 0) {
+      const ratio = Math.min(1, (total - target) / shrinkable);
+      specs.forEach((s, i) => {
+        const floor = pass1Floor(s);
+        const room = Math.max(0, widths[i] - floor);
+        if (room > 0) {
+          widths[i] = Math.max(floor, Math.floor(widths[i] - room * ratio));
+        }
+      });
+    }
+
+    // Pass 2: if still over target (dense 8-9 col tables at 1280px), shrink non-toggle, non-action, non-wide columns first.
+    total = sumOf();
+    if (total > target) {
+      const pass2Floor = (s) => {
+        if (s.hasToggle || s.isAction) { return s.baseMinWidth; }
+        if (s.isWide) { return Math.min(s.baseMinWidth, Math.max(114, s.wordSafeMin)); }
+        return 48;
+      };
+      shrinkable = specs.reduce((acc, s, i) => acc + Math.max(0, widths[i] - pass2Floor(s)), 0);
+      if (shrinkable > 0) {
+        const ratio = Math.min(1, (total - target) / shrinkable);
+        specs.forEach((s, i) => {
+          const floor = pass2Floor(s);
+          const room = Math.max(0, widths[i] - floor);
+          if (room > 0) {
+            widths[i] = Math.max(floor, Math.floor(widths[i] - room * ratio));
+          }
+        });
+      }
+    }
+
+    // Pass 3: shave any rounding pixels from widest non-toggle columns so Tabulator never collapses on desktop.
+    total = sumOf();
+    let guard = 400;
+    while (total > target && guard-- > 0) {
+      let widestIdx = -1;
+      for (let i = 0; i < specs.length; i++) {
+        const hardMin = specs[i].hasToggle ? specs[i].baseMinWidth : (specs[i].isAction ? 96 : 42);
+        if (widths[i] > hardMin && (widestIdx < 0 || widths[i] > widths[widestIdx])) {
+          widestIdx = i;
+        }
+      }
+      if (widestIdx < 0) { break; }
+      widths[widestIdx] -= 1;
+      total -= 1;
+    }
+    return widths;
+  }
+
+  function syncGridAria(host) {
+    if (!host) { return; }
+    host.setAttribute("role", "table");
+    host.querySelectorAll(".tabulator-header, .tabulator-table").forEach((el) => {
+      el.setAttribute("role", "rowgroup");
+    });
+    host.querySelectorAll(".tabulator-header > *, .tabulator-header-contents, .tabulator-col-resize-handle").forEach((el) => {
+      if (!el.classList.contains("tabulator-headers")) {
+        el.setAttribute("role", "none");
+      }
+    });
+    host.querySelectorAll(".tabulator-tableholder").forEach((el) => {
+      el.setAttribute("role", "none");
+      if (el.hasAttribute("tabindex")) {
+        el.removeAttribute("tabindex");
+      }
+    });
+    host.querySelectorAll(".tabulator-headers, .tabulator-row, .tabulator-placeholder").forEach((el) => {
+      el.setAttribute("role", "row");
+    });
+    host.querySelectorAll(".tabulator-col").forEach((el) => {
+      el.setAttribute("role", "columnheader");
+    });
+    host.querySelectorAll(".tabulator-cell, .tabulator-responsive-collapse, .waiver-inline-note, .tabulator-placeholder > *").forEach((el) => {
+      el.setAttribute("role", "cell");
+    });
+  }
+
+  function applyFittedMinWidths(record) {
+    if (!record || record.destroyed || !record.built) { return false; }
+    const hostWidth = Math.floor(record.host.getBoundingClientRect().width || record.wrap.getBoundingClientRect().width || 0);
+    if (hostWidth <= 0) { return false; }
+    const nextWidths = computeFittedMinWidths(record.specs, hostWidth);
+    let changed = false;
+    for (let i = 0; i < nextWidths.length; i++) {
+      if (record.appliedMinWidths[i] !== nextWidths[i]) {
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) { return false; }
+    record.appliedMinWidths = nextWidths;
+    const specByField = new Map();
+    record.specs.forEach((s, i) => {
+      s.colDef.minWidth = nextWidths[i];
+      specByField.set(s.colDef.field, s.colDef);
+    });
+    const currentCols = typeof record.tabulator.getColumns === "function" ? record.tabulator.getColumns() : [];
+    const orderedDefs = [];
+    const seenFields = new Set();
+    currentCols.forEach((col) => {
+      const field = typeof col.getField === "function" ? col.getField() : null;
+      const def = field ? specByField.get(field) : null;
+      if (def) {
+        orderedDefs.push(def);
+        seenFields.add(field);
+      }
+    });
+    record.specs.forEach((s) => {
+      if (!seenFields.has(s.colDef.field)) {
+        orderedDefs.push(s.colDef);
+      }
+    });
+    record.tabulator.setColumns(orderedDefs);
+    if (typeof record.enhanceSortableHeaders === "function") {
+      record.enhanceSortableHeaders();
+    }
+    syncGridAria(record.host);
+    return true;
   }
 
   function wrapCellDom(cellEl) {
     const holder = document.createElement("div");
     const classes = ["vg-cell-content"];
     cellEl.classList.forEach((cls) => {
-      if (cls !== "col-p1" && cls !== "col-p2" && cls !== "col-p3" && cls !== "col-optional") {
+      if (cls !== "col-p1" && cls !== "col-p2" && cls !== "col-p3") {
         classes.push(cls);
       }
     });
@@ -343,6 +499,11 @@
     const lang = (document.documentElement.lang || "en").toLowerCase().startsWith("ko") ? "ko" : "en";
     const emptyText = lang === "ko" ? "표시할 항목이 없습니다." : "No records to display.";
 
+    const isSessionTable = tableEl.classList.contains("session-table");
+    const initialHostWidth = Math.floor(host.getBoundingClientRect().width || wrap.getBoundingClientRect().width || 0);
+    const initialWidths = computeFittedMinWidths(specs, initialHostWidth);
+    specs.forEach((s, i) => { s.colDef.minWidth = initialWidths[i]; });
+
     const tabulator = new window.Tabulator(host, {
       data: rowsData,
       columns: specs.map((s) => s.colDef),
@@ -352,25 +513,23 @@
       responsiveLayoutCollapseUseFormatters: true,
       responsiveLayoutCollapseFormatter: (data) => {
         if (!Array.isArray(data) || data.length === 0) { return ""; }
-        const table = document.createElement("table");
+        const list = document.createElement("dl");
+        list.className = "vg-collapse-list";
         data.forEach((item) => {
-          const tr = document.createElement("tr");
-          const tdLabel = document.createElement("td");
-          const strong = document.createElement("strong");
-          strong.textContent = item.title == null ? "" : String(item.title);
-          tdLabel.appendChild(strong);
-          const tdVal = document.createElement("td");
+          const row = document.createElement("div");
+          row.className = "vg-collapse-item";
+          const dt = document.createElement("dt");
+          dt.textContent = item.title == null ? "" : String(item.title);
+          const dd = document.createElement("dd");
           if (item.value instanceof Node) {
-            const box = document.createElement("div");
-            box.appendChild(item.value);
-            tdVal.appendChild(box);
+            dd.appendChild(item.value);
           } else {
-            tdVal.textContent = item.value == null ? "" : String(item.value);
+            dd.textContent = item.value == null ? "" : String(item.value);
           }
-          tr.append(tdLabel, tdVal);
-          table.appendChild(tr);
+          row.append(dt, dd);
+          list.appendChild(row);
         });
-        return table;
+        return list;
       },
       movableColumns: true,
       resizableColumnFit: true,
@@ -380,7 +539,7 @@
       columnDefaults: {
         tooltip: false,
         vertAlign: "middle",
-        headerWordWrap: false
+        headerWordWrap: true
       },
       placeholder: () => {
         const el = document.createElement("div");
@@ -416,6 +575,9 @@
       host,
       wrap,
       tbodyId,
+      specs,
+      isSessionTable,
+      appliedMinWidths: initialWidths.slice(),
       rowsData,
       total: rowsData.length,
       showProjectCol: headerCells.length >= 7,
@@ -469,6 +631,7 @@
       });
       syncAriaSort();
     };
+    record.enhanceSortableHeaders = enhanceSortableHeaders;
 
     const settleBuild = () => {
       if (builtSettled) { return; }
@@ -487,6 +650,7 @@
       }
       record.built = true;
       enhanceSortableHeaders();
+      syncGridAria(host);
       if (record.pendingAttentionItems !== null) {
         const queuedItems = record.pendingAttentionItems;
         record.pendingAttentionItems = null;
@@ -499,7 +663,7 @@
       }
       if (record.wrap.hidden || host.offsetWidth === 0) {
         record.needsRedraw = true;
-      } else if (record.needsRedraw) {
+      } else if (!applyFittedMinWidths(record) && record.needsRedraw) {
         record.needsRedraw = false;
         tabulator.redraw(true);
       }
@@ -507,6 +671,8 @@
       settleBuild();
     });
     tabulator.on("dataSorted", syncAriaSort);
+    tabulator.on("renderComplete", () => syncGridAria(host));
+    tabulator.on("dataProcessed", () => syncGridAria(host));
     tabulator.on("columnVisibilityChanged", (column, visible) => {
       if (!visible) { return; }
       const field = column.getField();
@@ -555,9 +721,21 @@
       return false;
     }
     record.needsRedraw = false;
-    record.tabulator.redraw(true);
+    if (!applyFittedMinWidths(record)) {
+      record.tabulator.redraw(true);
+    }
     return true;
   }
+
+  let resizeRaf = 0;
+  function handleViewportResize() {
+    if (resizeRaf) { window.cancelAnimationFrame(resizeRaf); }
+    resizeRaf = window.requestAnimationFrame(() => {
+      resizeRaf = 0;
+      instances.forEach((record) => applyFittedMinWidths(record));
+    });
+  }
+  window.addEventListener("resize", handleViewportResize);
 
   function initAll(root) {
     if (typeof window.Tabulator !== "function") {

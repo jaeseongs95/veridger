@@ -63,8 +63,14 @@ final class JsSourceTestScanner {
     }
 
     private record CallExtras(
-            String key,
-            String name,
+            String kind,
+            String testRef,
+            String title,
+            String purpose,
+            String preconditions,
+            String steps,
+            String expectedResult,
+            String priority,
             List<String> tags,
             boolean disabled,
             String callbackParam,
@@ -80,16 +86,18 @@ final class JsSourceTestScanner {
             return List.of();
         }
         String content = SourceScanLex.stripBom(source);
-        List<Tok> tokens = tokenize(content);
+        Map<Integer, String> docsBeforeToken = new LinkedHashMap<>();
+        List<Tok> tokens = tokenize(content, docsBeforeToken);
         String framework = detectFramework(tokens);
         List<ScannedTestCase> cases = new ArrayList<>();
         List<SuiteFrame> suiteStack = new ArrayList<>();
-        scanRange(tokens, 0, tokens.size(), suiteStack, null, framework, relativePath, cases);
+        scanRange(tokens, docsBeforeToken, 0, tokens.size(), suiteStack, null, framework, relativePath, cases);
         return cases;
     }
 
-    private static void scanRange(List<Tok> tokens, int startIdx, int endIdx, List<SuiteFrame> suiteStack,
-            String subtestReceiver, String framework, String relativePath, List<ScannedTestCase> outCases) {
+    private static void scanRange(List<Tok> tokens, Map<Integer, String> docsBeforeToken, int startIdx, int endIdx,
+            List<SuiteFrame> suiteStack, String subtestReceiver, String framework, String relativePath,
+            List<ScannedTestCase> outCases) {
         int braceDepth = 0;
         int i = startIdx;
         int baseSuiteCount = suiteStack.size();
@@ -106,6 +114,10 @@ final class JsSourceTestScanner {
                 while (suiteStack.size() > baseSuiteCount && braceDepth < suiteStack.getLast().bodyDepth) {
                     suiteStack.removeLast();
                 }
+                i++;
+                continue;
+            }
+            if (tok.isPunct(";")) {
                 i++;
                 continue;
             }
@@ -181,8 +193,9 @@ final class JsSourceTestScanner {
                                     && extras.callbackBodyEnd <= callEnd) {
                                 List<ScannedTestCase> nestedCases = new ArrayList<>();
                                 suiteStack.add(new SuiteFrame(title, effectiveDisabled, extras.tags, -1));
-                                scanRange(tokens, extras.callbackBodyOpenBrace + 1, extras.callbackBodyEnd - 1,
-                                        suiteStack, extras.callbackParam, framework, relativePath, nestedCases);
+                                scanRange(tokens, docsBeforeToken, extras.callbackBodyOpenBrace + 1,
+                                        extras.callbackBodyEnd - 1, suiteStack, extras.callbackParam, framework,
+                                        relativePath, nestedCases);
                                 suiteStack.removeLast();
                                 if (!nestedCases.isEmpty()) {
                                     outCases.addAll(nestedCases);
@@ -191,15 +204,19 @@ final class JsSourceTestScanner {
                                 }
                             }
 
+                            String attachedDoc = immediateDocForCall(tokens, docsBeforeToken, startIdx, i,
+                                    subtestReceiver != null);
                             StringBuilder full = new StringBuilder();
                             for (SuiteFrame s : suiteStack) {
                                 full.append(s.title).append(' ');
                             }
                             full.append(title);
-                            String key = nonBlankOr(extras.key, full.toString());
-                            String name = nonBlankOr(extras.name, title);
-                            outCases.add(new ScannedTestCase(SourceScanLanguage.JS, key, framework, name, relativePath,
-                                    List.copyOf(combinedTags), effectiveDisabled));
+                            String testRef = nonBlankOr(extras.testRef, full.toString());
+                            String caseTitle = nonBlankOr(extras.title, title);
+                            String casePurpose = nonBlankOr(extras.purpose, nonBlankOr(attachedDoc, caseTitle));
+                            outCases.add(new ScannedTestCase(SourceScanLanguage.JS, extras.kind, testRef, framework,
+                                    caseTitle, casePurpose, extras.preconditions, extras.steps, extras.expectedResult,
+                                    extras.priority, relativePath, List.copyOf(combinedTags), effectiveDisabled));
                             i = callEnd;
                             continue;
                         }
@@ -208,6 +225,21 @@ final class JsSourceTestScanner {
             }
             i++;
         }
+    }
+
+    private static String immediateDocForCall(List<Tok> tokens, Map<Integer, String> docsBeforeToken,
+            int startIdx, int callTokIdx, boolean isSubtest) {
+        int anchor = isSubtest ? callTokIdx - 2 : callTokIdx;
+        if (anchor >= startIdx) {
+            String direct = docsBeforeToken.get(anchor);
+            if (direct != null) {
+                return direct;
+            }
+            if (anchor - 1 >= startIdx && tokens.get(anchor - 1).isIdent("await")) {
+                return docsBeforeToken.get(anchor - 1);
+            }
+        }
+        return null;
     }
 
     private static String nonBlankOr(String preferred, String fallback) {
@@ -343,8 +375,14 @@ final class JsSourceTestScanner {
     }
 
     private static CallExtras parseTestCallExtras(List<Tok> tokens, int openParenIndex, int callEndIndex) {
-        String key = null;
-        String name = null;
+        String kind = null;
+        String testRef = null;
+        String title = null;
+        String purpose = null;
+        String preconditions = null;
+        String steps = null;
+        String expectedResult = null;
+        String priority = null;
         List<String> tags = List.of();
         boolean disabled = false;
         String callbackParam = null;
@@ -379,12 +417,14 @@ final class JsSourceTestScanner {
                 if (!vcArgs.isEmpty() && isPunctAt(tokens, vcArgs.getFirst().start, vcArgs.getFirst().end, "{")) {
                     int objEnd = skipBalanced(tokens, vcArgs.getFirst().start, "{", "}");
                     Map<String, Object> meta = parseSimpleObjectLiteral(tokens, vcArgs.getFirst().start, objEnd);
-                    if (meta.get("key") instanceof String s && !s.isBlank()) {
-                        key = s.strip();
-                    }
-                    if (meta.get("name") instanceof String s && !s.isBlank()) {
-                        name = s.strip();
-                    }
+                    kind = stringProp(meta, "kind", kind);
+                    testRef = stringProp(meta, "testRef", testRef);
+                    title = stringProp(meta, "title", title);
+                    purpose = stringProp(meta, "purpose", purpose);
+                    preconditions = stringProp(meta, "preconditions", preconditions);
+                    steps = stringProp(meta, "steps", steps);
+                    expectedResult = stringProp(meta, "expectedResult", expectedResult);
+                    priority = stringProp(meta, "priority", priority);
                     if (meta.get("tags") instanceof List<?> list) {
                         List<String> extracted = new ArrayList<>();
                         for (Object item : list) {
@@ -412,7 +452,12 @@ final class JsSourceTestScanner {
                 callbackBodyEnd = cb.bodyEnd;
             }
         }
-        return new CallExtras(key, name, tags, disabled, callbackParam, callbackBodyOpenBrace, callbackBodyEnd);
+        return new CallExtras(kind, testRef, title, purpose, preconditions, steps, expectedResult, priority, tags,
+                disabled, callbackParam, callbackBodyOpenBrace, callbackBodyEnd);
+    }
+
+    private static String stringProp(Map<String, Object> meta, String key, String fallback) {
+        return meta.get(key) instanceof String s && !s.isBlank() ? s.strip() : fallback;
     }
 
     private static boolean isTruthyOption(Object value) {
@@ -519,7 +564,7 @@ final class JsSourceTestScanner {
         return i;
     }
 
-    private static List<Tok> tokenize(String source) {
+    private static List<Tok> tokenize(String source, Map<Integer, String> docsBeforeToken) {
         List<Tok> tokens = new ArrayList<>();
         int len = source.length();
         int i = 0;
@@ -534,7 +579,14 @@ final class JsSourceTestScanner {
                 continue;
             }
             if (source.startsWith("/*", i)) {
-                i = SourceScanLex.skipBlockComment(source, i + 2);
+                int end = SourceScanLex.skipBlockComment(source, i + 2);
+                if (source.startsWith("/**", i) && !source.startsWith("/**/", i) && end >= i + 5) {
+                    String cleaned = SourceScanLex.cleanDocComment(source.substring(i + 3, end - 2));
+                    if (cleaned != null) {
+                        docsBeforeToken.put(tokens.size(), cleaned);
+                    }
+                }
+                i = end;
                 continue;
             }
             if (ch == '\'' || ch == '"') {

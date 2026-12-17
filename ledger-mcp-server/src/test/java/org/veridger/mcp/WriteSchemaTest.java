@@ -27,14 +27,14 @@ import org.veridger.mcp.tool.ReadOutputs.CodeRow;
 class WriteSchemaTest {
 
     private static final List<String> FIXED_LINK_KINDS = List.of("issue_task", "issue_spec", "spec_task",
-            "criterion_task", "criterion_issue", "criterion_spec", "issue_rule");
+            "criterion_task", "criterion_issue", "criterion_spec", "issue_rule", "test_case_milestone");
 
     private static SchemaView input(McpSession session, String tool) {
         return SchemaView.of(session.mapper(), session.tool(tool).inputSchema());
     }
 
     @Test
-    @DisplayName("E-01 / E-02 / MCW-001: tools/list holds the 15 write tools and no tool that executes SQL or searches objects")
+    @DisplayName("E-01 / E-02 / MCW-001: tools/list holds all 23 write tools and no tool that executes SQL or searches objects")
     void listHoldsTheWriteToolsAndNoSqlTool(McpSession session) {
         List<String> names = session.tools().stream().map(Tool::name).toList();
 
@@ -62,7 +62,7 @@ class WriteSchemaTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("keyedWriteTools")
-    @DisplayName("MCW-002: the sixteen keyed write tools declare operationKey as a required string, 1..128 characters (ledger_batch: "
+    @DisplayName("MCW-002: the twenty-one keyed write tools declare operationKey as a required string, 1..128 characters (ledger_batch: "
             + "one key for the whole batch, the operations carry none; the others: the server never makes a key up)")
     void everyKeyedWriteToolRequiresAnOperationKey(String tool, McpSession session) {
         SchemaView schema = input(session, tool);
@@ -153,7 +153,7 @@ class WriteSchemaTest {
         assertThat(input(session, "ledger_transition").properties().get("entity").allowed())
                 .containsExactly("issue", "spec", "task", "criterion");
         assertThat(input(session, "ledger_review").properties().get("entity").allowed())
-                .containsExactly("test_waiver", "issue", "spec", "task", "criterion", "test_plan");
+                .containsExactly("test_waiver", "issue", "spec", "task", "criterion");
         assertThat(input(session, "ledger_record_deliverable").properties().get("target_entity").allowed())
                 .containsExactly("issue", "spec", "task");
         assertThat(input(session, "ledger_record_deliverable").properties().get("kind").allowed())
@@ -163,6 +163,15 @@ class WriteSchemaTest {
         assertThat(input(session, "ledger_link").properties().get("kind").allowed())
                 .containsExactlyElementsOf(java.util.stream.Stream.concat(FIXED_LINK_KINDS.stream(),
                         activeRelationKinds.stream()).toList());
+        List<String> activeTestCaseKinds = CodeListing.codes(CodeListing.active(session, "TEST_CASE_KIND"));
+        assertThat(activeTestCaseKinds).hasSize(8)
+                .containsExactly("UNIT", "INT", "E2E", "SEC", "UI", "CLI", "MIG", "MANUAL");
+        assertThat(input(session, "ledger_test_case_save").properties().get("kind").allowed())
+                .isEqualTo(activeTestCaseKinds);
+        assertThat(input(session, "ledger_test_case_save").properties().get("priority").allowed())
+                .containsExactly("P1", "P2", "P3");
+        assertThat(input(session, "ledger_test_case_save").properties().get("state").allowed())
+                .containsExactly("ACTIVE", "RETIRED");
     }
 
     @Test
@@ -184,7 +193,7 @@ class WriteSchemaTest {
             assertThat(CodeListing.line(row)).as(row.code())
                     .endsWith(directed ? "[directed: a->b]" : "[undirected]");
         }
-        // the six fixed kinds are no relation kind and carry no direction
+        // the eight fixed kinds are no relation kind and carry no direction
         assertThat(kinds).doesNotContain("issue_task [").doesNotContain("criterion_task [");
     }
 

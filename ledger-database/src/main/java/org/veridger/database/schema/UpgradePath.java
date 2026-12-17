@@ -17,10 +17,10 @@ import org.veridger.domain.value.Sha256;
  * of the previous major version, and when {@code requireReleaseMark} is true that release also marks the history when its
  * {@code migrate} completes.
  *
- * <p>For 16.x the last release of 15.x is 15.0.4, whose schema version is V41. Because 15.0.2..15.0.4 share V41 without a
- * separate release-line mark row, {@link #CURRENT} sets {@code requireReleaseMark} to {@code false}: any database at V41 or
- * beyond upgrades directly to 16.x, while a database at V40 or below that holds ledger data is refused before anything is
- * changed so the operator upgrades through 15.0.4 first.
+ * <p>For 17.x the last release of 16.x is 16.1.0, whose schema version is V55. Because 16.1.0 has no separate
+ * release-line mark row, {@link #CURRENT} sets {@code requireReleaseMark} to {@code false}: any database at V55 or
+ * beyond upgrades directly to 17.x, while a database at V54 or below that holds ledger data is refused before anything is
+ * changed so the operator upgrades through 16.1.0 first.
  *
  * <p>Ledger data is a project: every record of the ledger belongs to one. A database below the minimum without a project has
  * nothing that the upgrade could carry wrongly, and it cannot be told from a new installation that is being migrated: a second
@@ -33,8 +33,8 @@ import org.veridger.domain.value.Sha256;
  */
 public record UpgradePath(int minimumVersion, String minimumRelease, boolean requireReleaseMark) {
 
-    /** 16.x upgrades from 15.0.4, the last release of 15.x, whose schema version is V41. */
-    public static final UpgradePath CURRENT = new UpgradePath(41, "15.0.4", false);
+    /** 17.x upgrades from 16.1.0, the last release of 16.x, whose schema version is V55. */
+    public static final UpgradePath CURRENT = new UpgradePath(55, "16.1.0", false);
 
     public UpgradePath(int minimumVersion, String minimumRelease) {
         this(minimumVersion, minimumRelease, true);

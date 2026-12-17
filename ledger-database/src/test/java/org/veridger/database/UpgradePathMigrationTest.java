@@ -107,8 +107,8 @@ class UpgradePathMigrationTest {
     }
 
     @ParameterizedTest(name = "a database whose highest schema version is V{0}")
-    @ValueSource(ints = {28, 32, 35, 40})
-    @DisplayName("CMP-13 a database that a release before the last of the previous major version migrated (12.x V28, 13.x/14.0 V32, 14.2 V35, 15.0.1 V40) is refused with SCHEMA_UPGRADE_PATH naming its version, 15.0.4 and V41, and nothing is changed: no history row, no table, the data as it was")
+    @ValueSource(ints = {28, 32, 35, 41, 54})
+    @DisplayName("CMP-13 a database that a release before the last of the previous major version migrated (12.x V28, 13.x/14.0 V32, 14.2 V35, 15.0.4 V41, 16.0 V54) is refused with SCHEMA_UPGRADE_PATH naming its version, 16.1.0 and V55, and nothing is changed: no history row, no table, the data as it was")
     void anOlderDatabaseIsRefusedBeforeAnyChange(int last, Databases databases) {
         TestSchema schema = databases.newSchema();
         assertThat(upTo(schema, last).migrate()).hasSize(last);
@@ -119,25 +119,25 @@ class UpgradePathMigrationTest {
         InfrastructureException refused = catchThrowableOfType(InfrastructureException.class, shipped(schema)::migrate);
 
         assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_UPGRADE_PATH);
-        assertThat(refused.args()).containsExactly(String.valueOf(last), "15.0.4", "41");
+        assertThat(refused.args()).containsExactly(String.valueOf(last), "16.1.0", "55");
         assertThat(history(schema.dataSource())).isEqualTo(historyBefore);
         assertThat(tables(schema.dataSource(), schema.name())).isEqualTo(tablesBefore);
         assertThat(projects(schema.dataSource())).containsExactly("P1:Ledger");
     }
 
     @Test
-    @DisplayName("CMP-13 a 15.0 upgrade that stopped at V41 (its attempt FAILED, V40 the highest applied) is refused too: the operator finishes it with 15.0.4 first")
-    void aStoppedUpgradeOf15IsRefused(Databases databases) {
+    @DisplayName("CMP-13 a 16.1 upgrade that stopped at V55 (its attempt FAILED, V54 the highest applied) is refused too: the operator finishes it with 16.1.0 first")
+    void aStoppedUpgradeOf16IsRefused(Databases databases) {
         TestSchema schema = databases.newSchema();
-        upTo(schema, 40).migrate();
+        upTo(schema, 54).migrate();
         project(schema.dataSource());
-        MigrationFile v41 = SHIPPED.get(40);
+        MigrationFile v55 = SHIPPED.get(54);
         TestSchemaServices.history(schema.dataSource())
-                .append(new Row(41, 1, v41.fileName(), v41.digest(), T0, Outcome.FAILED));
+                .append(new Row(55, 1, v55.fileName(), v55.digest(), T0, Outcome.FAILED));
         List<String> historyBefore = history(schema.dataSource());
 
         assertThatThrownBy(shipped(schema)::migrate).isInstanceOfSatisfying(InfrastructureException.class,
-                refused -> assertThat(refused.args()).containsExactly("40", "15.0.4", "41"));
+                refused -> assertThat(refused.args()).containsExactly("54", "16.1.0", "55"));
         assertThat(history(schema.dataSource())).isEqualTo(historyBefore);
     }
 
@@ -145,33 +145,33 @@ class UpgradePathMigrationTest {
     @DisplayName("CMP-13 an older database without ledger data (no project) is migrated like a new installation: it holds nothing that the upgrade could carry wrongly, and a second migrate of an empty database that starts while the first is still at an early version sees the same history")
     void anOlderDatabaseWithoutDataIsMigratedLikeANewOne(Databases databases) {
         TestSchema schema = databases.newSchema();
-        upTo(schema, 40).migrate();
+        upTo(schema, 54).migrate();
         assertThat(TestSchemaServices.history(schema.dataSource()).holdsProject()).isFalse();
 
-        assertThat(shipped(schema).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(41, NEWEST).boxed().toList());
+        assertThat(shipped(schema).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(55, NEWEST).boxed().toList());
         project(schema.dataSource());
         assertThat(TestSchemaServices.history(schema.dataSource()).holdsProject()).isTrue();
     }
 
     @Test
-    @DisplayName("CMP-14 a database of 15.0.2..15.0.4 (V41 without a release-line mark) is migrated by 16.x to its newest version and keeps its data, and the new versions are recorded as usual")
+    @DisplayName("CMP-14 a database of 16.1.0 (V55 without a release-line mark) is migrated by 17.x to its newest version and keeps its data, and the new versions are recorded as usual")
     void theLastReleaseOfThePreviousMajorIsUpgraded(Databases databases) {
         TestSchema schema = databases.newSchema();
-        upTo(schema, 41).migrate();
+        upTo(schema, 55).migrate();
         project(schema.dataSource());
 
-        assertThat(shipped(schema).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(42, NEWEST).boxed().toList());
+        assertThat(shipped(schema).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(56, NEWEST).boxed().toList());
         assertThat(projects(schema.dataSource())).containsExactly("P1:Ledger");
         assertThat(shipped(schema).migrate()).isEmpty();
         TestSchemaServices.verifier(schema.dataSource(),
                 new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema.name())).verify();
-        assertThat(history(schema.dataSource())).filteredOn(row -> row.startsWith("42/")).containsExactly(
-                "42/1/SUCCEEDED/" + SHIPPED.get(41).digest().hex());
+        assertThat(history(schema.dataSource())).filteredOn(row -> row.startsWith("56/")).containsExactly(
+                "56/1/SUCCEEDED/" + SHIPPED.get(55).digest().hex());
     }
 
     @Test
-    @DisplayName("CMP-26 a database with ledger data at V35 even with the 14.2.2 release-line mark is refused by 16.x (below V41) before any change")
-    void aV35DatabaseIsRefusedBy16x(Databases databases) {
+    @DisplayName("CMP-26 a database with ledger data at V35 even with the 14.2.2 release-line mark is refused by 17.x (below V55) before any change")
+    void aV35DatabaseIsRefusedBy17x(Databases databases) {
         TestSchema schema = databases.newSchema();
         upTo(schema, 35).migrate();
         TestSchemaServices.markAs1422(schema.dataSource(), T0);
@@ -182,7 +182,7 @@ class UpgradePathMigrationTest {
         InfrastructureException refused = catchThrowableOfType(InfrastructureException.class, shipped(schema)::migrate);
 
         assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_UPGRADE_PATH);
-        assertThat(refused.args()).containsExactly("35", "15.0.4", "41");
+        assertThat(refused.args()).containsExactly("35", "16.1.0", "55");
         assertThat(history(schema.dataSource())).isEqualTo(historyBefore);
         assertThat(tables(schema.dataSource(), schema.name())).isEqualTo(tablesBefore);
         assertThat(projects(schema.dataSource())).containsExactly("P1:Ledger");
@@ -224,13 +224,12 @@ class UpgradePathMigrationTest {
     }
 
     @Test
-    @DisplayName("CMP-14 a database of this major version (an upgrade that applied V42 only) is migrated on; an up-to-date one applies nothing; a new database gets every version")
+    @DisplayName("CMP-14 a database of this major version (at V55/V56) is migrated on; an up-to-date one applies nothing; a new database gets every version")
     void thisMajorVersionAndANewDatabaseAreMigrated(Databases databases) {
         TestSchema partial = databases.newSchema();
-        upTo(partial, 41).migrate();
+        upTo(partial, 55).migrate();
         project(partial.dataSource());
-        upTo(partial, 42).migrate();
-        assertThat(shipped(partial).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(43, NEWEST).boxed().toList());
+        assertThat(shipped(partial).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(56, NEWEST).boxed().toList());
         assertThat(shipped(partial).migrate()).isEmpty();
 
         TestSchema fresh = databases.newSchema();
@@ -238,13 +237,13 @@ class UpgradePathMigrationTest {
     }
 
     @Test
-    @DisplayName("CMP-15 the files of an earlier release (up to V41) still migrate an older database: the check guards the files of this major version only")
+    @DisplayName("CMP-15 the files of an earlier release (up to V55) still migrate an older database: the check guards the files of this major version only")
     void theFilesOfAnEarlierReleaseAreNotRefused(Databases databases) {
         TestSchema schema = databases.newSchema();
-        upTo(schema, 35).migrate();
+        upTo(schema, 41).migrate();
         project(schema.dataSource());
-        assertThat(upTo(schema, 41).migrate()).containsExactly(36, 37, 38, 39, 40, 41);
-        assertThat(shipped(schema).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(42, NEWEST).boxed().toList());
+        assertThat(upTo(schema, 55).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(42, 55).boxed().toList());
+        assertThat(shipped(schema).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(56, NEWEST).boxed().toList());
     }
 
     @Test
@@ -287,20 +286,56 @@ class UpgradePathMigrationTest {
         assertThat(none.highestApplied()).isZero();
         assertThatThrownBy(() -> path.require(at34, beyond, () -> true)).isInstanceOfSatisfying(InfrastructureException.class,
                 refused -> assertThat(refused.args()).containsExactly("34", "14.2.2", "35"));
-        assertThat(UpgradePath.CURRENT).isEqualTo(new UpgradePath(41, "15.0.4", false));
-        UpgradePath unmarked = new UpgradePath(41, "15.0.4", false);
-        List<MigrationFile> beyond41 = SHIPPED.subList(0, 42);
-        SchemaHistory at41 = new SchemaHistory(List.of(new Row(41, 1, "V41", SHIPPED.get(40).digest(), T0, Outcome.SUCCEEDED)));
-        unmarked.require(at41, beyond41, notAsked);
+        assertThat(UpgradePath.CURRENT).isEqualTo(new UpgradePath(55, "16.1.0", false));
+        UpgradePath unmarked = new UpgradePath(55, "16.1.0", false);
+        List<MigrationFile> beyond55 = SHIPPED.subList(0, 56);
+        SchemaHistory at55 = new SchemaHistory(List.of(new Row(55, 1, "V55", SHIPPED.get(54).digest(), T0, Outcome.SUCCEEDED)));
+        unmarked.require(at55, beyond55, notAsked);
         assertThatThrownBy(() -> new UpgradePath(0, "14.2.2")).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new UpgradePath(35, " ")).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new UpgradePath(35, null)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
-    @DisplayName("CMP-16 the minimum of this release is the schema version of the last release of 15.x: a shipped file, below the newest one")
+    @DisplayName("CMP-16 the minimum of this release is the schema version of the last release of 16.x: a shipped file, below the newest one")
     void theMinimumIsAShippedVersionBelowTheNewest() {
         assertThat(SHIPPED.stream().map(MigrationFile::version)).contains(UpgradePath.CURRENT.minimumVersion());
         assertThat(UpgradePath.CURRENT.minimumVersion()).isLessThan(NEWEST);
+    }
+
+    @Test
+    @DisplayName("V56 precheck refuses cross-project case references in test_plan_member and test_case_waiver with SCHEMA_DATA_CONFLICT before mutating tables")
+    void v56PrecheckRefusesCrossProjectCaseReferencesBeforeMutatingTables(Databases databases) {
+        TestSchema schema = databases.newSchema();
+        upTo(schema, 55).migrate();
+        JdbcClient jdbc = JdbcClient.create(schema.dataSource());
+        jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('PA', 'PA', 'Proj A', 1, 'user:owner')").update();
+        jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('PB', 'PB', 'Proj B', 1, 'user:owner')").update();
+        jdbc.sql("INSERT INTO milestone (id, project_id, name, sort_order, status) "
+                + "VALUES ('ms-pa', 'PA', '1.0.0', 1, 'ACTIVE')").update();
+        jdbc.sql("INSERT INTO test_plan_rev (id, project_id, milestone_id, rev_no, manifest_sha256, source_ref, "
+                + "member_count, added_count, removed_count, renamed_count, disabled_count, state, created_by, created_at) "
+                + "VALUES ('PA-TP-0001', 'PA', 'ms-pa', 1, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', "
+                + "'s', 1, 1, 0, 0, 0, 'PUBLISHED', 'user:owner', CURRENT_TIMESTAMP)").update();
+        jdbc.sql("INSERT INTO test_plan_head (project_id, milestone_id, head_rev_id, head_seq, publish_seq, version) "
+                + "VALUES ('PA', 'ms-pa', 'PA-TP-0001', 1, 1, 1)").update();
+        // Case owned by PB referenced from PA's test_plan_member and PA's test_case_waiver
+        jdbc.sql("INSERT INTO test_case (id, project_id, case_no, case_key, key_hash, display_name, first_rev_id, state, "
+                + "created_by, created_at) VALUES ('PB-TC-000001', 'PB', 1, 'b::one', "
+                + "'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'b::one', 'PA-TP-0001', 'ACTIVE', "
+                + "'user:owner', CURRENT_TIMESTAMP)").update();
+        jdbc.sql("INSERT INTO test_plan_member (rev_id, case_id, disabled_flag) VALUES ('PA-TP-0001', 'PB-TC-000001', 0)").update();
+        jdbc.sql("INSERT INTO test_case_waiver (id, project_id, milestone_id, plan_rev_id, case_id, waiver_kind, reason, "
+                + "state, requested_by, requested_at, version) VALUES ('00000000-0000-0000-0000-000000000001', 'PA', 'ms-pa', "
+                + "'PA-TP-0001', 'PB-TC-000001', 'FAIL', 'r', 'REQUESTED', 'user:owner', CURRENT_TIMESTAMP, 0)").update();
+
+        List<String> tablesBefore = tables(schema.dataSource(), schema.name());
+        InfrastructureException conflict = catchThrowableOfType(InfrastructureException.class, shipped(schema)::migrate);
+        assertThat(conflict).isNotNull();
+        assertThat(conflict.code()).isEqualTo(InfrastructureCode.SCHEMA_DATA_CONFLICT);
+        assertThat(conflict.args().toString())
+                .contains("test_plan_member.case_other_project")
+                .contains("test_case_waiver.case_other_project");
+        assertThat(tables(schema.dataSource(), schema.name())).isEqualTo(tablesBefore);
     }
 }

@@ -18,7 +18,7 @@
     <div class="filter-grid">
       <div class="filter-field">
         <label for="project" th:text="#{common.project}">Project</label>
-        <select id="project" name="project">
+        <select id="project" name="project" th:attr="data-project-reload=@{/tests/runs}">
           <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
                   th:text="${p.defaultProject()} ? |${p.displayName()} (#{overview.defaultTag})| : ${p.displayName()}"
                   th:selected="${p.id() == choice.selected()}">p1</option>
@@ -123,7 +123,6 @@
               <span class="cell-label" th:text="#{tests.runs.run}">Run</span>
               <div>
                 <a class="code" th:href="@{/tests/runs/{id}(id=${r.id()}, from=${listHref})}" th:text="${r.id()}">PRJ-TR-0001</a>
-                <div class="hint"><code th:text="${r.planRevId()}">TP</code></div>
               </div>
             </td>
             <td class="cell-time col-p3" role="cell">

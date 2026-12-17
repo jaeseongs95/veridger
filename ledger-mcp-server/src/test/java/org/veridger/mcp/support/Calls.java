@@ -332,16 +332,36 @@ public final class Calls {
         }
     }
 
-    /** A test plan of a milestone ({@code ledger_test_sync}). */
+    /** A single project-owned test case ({@code ledger_test_case_save}). */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record TestCaseSave(String projectId, String id, Long expectedVersion, String kind, String title,
+            String purpose, String preconditions, String steps, String expectedResult, String priority, String testRef,
+            String framework, String sourcePath, List<String> tags, String state, List<String> milestoneIds,
+            List<String> milestones, String reason, @JsonProperty("operationKey") String operationKey,
+            @JsonProperty("_hostAttestation") String hostAttestation) {
+
+        public static TestCaseSave create(String projectId, String kind, String title, String purpose, String author) {
+            return new TestCaseSave(projectId, null, null, kind, title, purpose, null, null, null, null, null, null,
+                    null, null, null, null, null, Scenario.REASON, freshKey(), author);
+        }
+    }
+
+    /** Automated test cases synced into a project catalog ({@code ledger_test_sync}). */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     public record TestSync(String projectId, String milestone, List<java.util.Map<String, Object>> cases,
             String reason, @JsonProperty("operationKey") String operationKey,
             @JsonProperty("_hostAttestation") String hostAttestation) {
 
-        public static TestSync of(String projectId, String milestone, List<String> keys, String author) {
+        public static TestSync of(String projectId, String milestone, List<String> refs, String author) {
             return new TestSync(projectId, milestone,
-                    keys.stream().map(key -> java.util.Map.<String, Object>of("key", key, "framework", "junit")).toList(),
+                    refs.stream().map(ref -> java.util.Map.<String, Object>of(
+                            "kind", "UNIT",
+                            "test_ref", ref,
+                            "title", "Test " + ref,
+                            "purpose", "Verify " + ref,
+                            "framework", "junit")).toList(),
                     Scenario.REASON, freshKey(), author);
         }
     }
@@ -353,9 +373,9 @@ public final class Calls {
             String reason, @JsonProperty("operationKey") String operationKey,
             @JsonProperty("_hostAttestation") String hostAttestation) {
 
-        public static TestResults pass(String projectId, String milestone, String key, String author) {
+        public static TestResults pass(String projectId, String milestone, String testRef, String author) {
             return new TestResults(projectId, milestone,
-                    List.of(java.util.Map.<String, Object>of("key", key, "outcome", "PASS")), Scenario.REASON,
+                    List.of(java.util.Map.<String, Object>of("test_ref", testRef, "outcome", "PASS")), Scenario.REASON,
                     freshKey(), author);
         }
     }

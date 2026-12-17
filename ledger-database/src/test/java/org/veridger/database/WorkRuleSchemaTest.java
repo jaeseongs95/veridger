@@ -104,6 +104,7 @@ class WorkRuleSchemaTest {
     @DisplayName("Existing projects receive code_namespace, PROJECT set, and rev-0 head on V52 upgrade, and existing issue_rule RELATION_KIND fails V52 migration")
     void upgradeBackfillAndIssueRuleConflict() throws IOException {
         Path throughV51 = shippedFilesUpTo(51);
+        Path throughV52 = shippedFilesUpTo(52);
 
         // 1. Upgrade path with an existing project before V52
         try (TestSchema schema = TestDatabase.shared().newSchema()) {
@@ -115,7 +116,7 @@ class WorkRuleSchemaTest {
                     + "version, created_by) VALUES ('legacy-1', 'LEGACY', 'Legacy', 'Legacy Project', 0, 0, 0, 0, 'user:owner')")
                     .update();
 
-            TestSchemaServices.migrator(ds, new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema.name()),
+            TestSchemaServices.migrator(ds, new SchemaProperties(throughV52.toUri().toString(), true, schema.name()),
                     Clock.systemUTC()).migrate();
 
             assertThat(jdbc.sql("SELECT kind FROM code_namespace WHERE code = 'LEGACY'").query(String.class).single())
@@ -139,9 +140,20 @@ class WorkRuleSchemaTest {
                     .update();
 
             SchemaMigrator migrator = TestSchemaServices.migrator(ds,
-                    new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema.name()), Clock.systemUTC());
+                    new SchemaProperties(throughV52.toUri().toString(), true, schema.name()), Clock.systemUTC());
             Throwable failed = catchThrowable(migrator::migrate);
-            assertThat(failed).isNotNull();
+            assertThat(failed).isInstanceOfSatisfying(org.veridger.domain.error.InfrastructureException.class,
+                    e -> assertThat(e.code()).isEqualTo(org.veridger.domain.error.InfrastructureCode.SCHEMA_MIGRATION_FAILED));
+            Throwable root = failed;
+            while (root.getCause() != null) {
+                root = root.getCause();
+            }
+            assertThat(root).isInstanceOfSatisfying(java.sql.SQLException.class,
+                    sql -> assertThat(sql.getSQLState()).startsWith("23"));
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM schema_history WHERE version = 52 AND outcome = 'SUCCEEDED'")
+                    .query(Long.class).single()).isZero();
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM common_code WHERE code_group = 'RELATION_KIND' AND code = 'issue_rule'")
+                    .query(Long.class).single()).isOne();
         }
     }
 }

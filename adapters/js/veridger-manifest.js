@@ -5,12 +5,17 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
-const FORMAT_VERSION = 1;
-const DEFAULT_TOOL_VERSION = '16.1.0';
+const FORMAT_VERSION = 2;
+const DEFAULT_TOOL_VERSION = '17.0.0';
+const DEFAULT_CASE_KIND = 'UNIT';
 const MAX_KEY_BYTES = 512;
 const MAX_TOOL_CHARS = 100;
 const MAX_FRAMEWORK_CHARS = 32;
-const MAX_NAME_CHARS = 500;
+const MAX_TITLE_CHARS = 300;
+const MAX_PURPOSE_CHARS = 2000;
+const MAX_PRECONDITIONS_CHARS = 2000;
+const MAX_STEPS_CHARS = 4000;
+const MAX_EXPECTED_RESULT_CHARS = 2000;
 const MAX_PATH_CHARS = 1000;
 const MAX_TAG_COUNT = 100;
 const MAX_TAGS_JOINED_CHARS = 1000;
@@ -18,8 +23,10 @@ const MAX_MESSAGE_CHARS = 2000;
 const MAX_ATTEMPTS = 100;
 const MAX_CASES = 100000;
 
-const LEDGER_ID_RE = /(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TC|TP|TR)-[0-9]{1,18}(?![0-9])/g;
-const LEDGER_ID_TEST_RE = /(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TC|TP|TR)-[0-9]{1,18}(?![0-9])/;
+const LEDGER_ID_RE = /(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])/g;
+const LEDGER_ID_TEST_RE = /(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])/;
+const CASE_KIND_RE = /^[A-Z][A-Z0-9_]{0,31}$/;
+const PRIORITY_SET = new Set(['P1', 'P2', 'P3']);
 const CONTROLLING_RE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/u;
 const CONTROLLING_GLOBAL_RE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/gu;
 const ANSI_ESCAPE_RE = /\u001B\[[0-?]{0,32}[ -/]{0,8}[@-~]/g;
@@ -55,12 +62,44 @@ function checkIdentifierText(raw, field) {
   return normalized;
 }
 
-function normalizeKey(raw) {
-  const checked = checkIdentifierText(raw, 'key');
+function normalizeTestRef(raw) {
+  const checked = checkIdentifierText(raw, 'test_ref');
   if (Buffer.byteLength(checked, 'utf8') > MAX_KEY_BYTES) {
-    throw new Error(`test case key exceeds ${MAX_KEY_BYTES} UTF-8 bytes`);
+    throw new Error(`test_ref exceeds ${MAX_KEY_BYTES} UTF-8 bytes`);
   }
   return checked;
+}
+
+function normalizeKey(raw) {
+  return normalizeTestRef(raw);
+}
+
+function normalizeCaseKind(raw) {
+  if (raw == null) {
+    return DEFAULT_CASE_KIND;
+  }
+  const trimmed = String(raw).trim();
+  if (trimmed.length === 0) {
+    return DEFAULT_CASE_KIND;
+  }
+  if (!CASE_KIND_RE.test(trimmed)) {
+    throw new Error(`invalid case_kind: ${trimmed}`);
+  }
+  return trimmed;
+}
+
+function normalizePriority(raw) {
+  if (raw == null) {
+    return null;
+  }
+  const trimmed = String(raw).trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  if (!PRIORITY_SET.has(trimmed)) {
+    throw new Error(`invalid priority: ${trimmed}`);
+  }
+  return trimmed;
 }
 
 function containsLedgerId(text) {
@@ -83,6 +122,50 @@ function clipCodePoints(text, maxCodePoints) {
     return text;
   }
   return points.slice(0, maxCodePoints).join('');
+}
+
+function stripControllingMultiLine(text) {
+  return text.replace(CONTROLLING_GLOBAL_RE, (ch) => (ch === '\n' || ch === '\t' ? ch : ''));
+}
+
+function sanitizeQaSingleLine(raw, maxCodePoints) {
+  if (raw == null) {
+    return null;
+  }
+  const collapsed = String(raw)
+    .replace(/\r\n/g, ' ')
+    .replace(/[\r\n\t]/g, ' ')
+    .normalize('NFC')
+    .trim();
+  if (collapsed.length === 0) {
+    return null;
+  }
+  const cleaned = collapsed.replace(CONTROLLING_GLOBAL_RE, '').trim();
+  if (cleaned.length === 0) {
+    return null;
+  }
+  const clipped = clipCodePoints(cleaned, maxCodePoints).trim();
+  return clipped.length === 0 ? null : clipped;
+}
+
+function sanitizeQaMultiLine(raw, maxCodePoints) {
+  if (raw == null) {
+    return null;
+  }
+  const normalized = String(raw)
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .normalize('NFC')
+    .trim();
+  if (normalized.length === 0) {
+    return null;
+  }
+  const cleaned = stripControllingMultiLine(normalized).trim();
+  if (cleaned.length === 0) {
+    return null;
+  }
+  const clipped = clipCodePoints(cleaned, maxCodePoints).trim();
+  return clipped.length === 0 ? null : clipped;
 }
 
 function sanitizeFramework(raw) {
@@ -201,9 +284,9 @@ function normalizeTags(rawTags) {
   return sorted;
 }
 
-function createFold(key) {
+function createFold(testRef) {
   return {
-    key: normalizeKey(key),
+    testRef: normalizeTestRef(testRef),
     attempts: 0,
     passed: false,
     failed: false,
@@ -261,7 +344,7 @@ function finalizeFold(fold) {
     const flaky = fold.failed;
     const finalTries = flaky ? Math.max(2, tries) : tries;
     return {
-      key: fold.key,
+      testRef: fold.testRef,
       outcome: 'PASS',
       flaky,
       attempts: finalTries,
@@ -270,7 +353,7 @@ function finalizeFold(fold) {
     };
   }
   return {
-    key: fold.key,
+    testRef: fold.testRef,
     outcome: fold.worst || 'SKIP',
     flaky: false,
     attempts: tries,
@@ -296,18 +379,37 @@ function formatHeaderLine(tool, toolVersion) {
 }
 
 function formatCaseLine(entry) {
+  const caseKind = normalizeCaseKind(entry.caseKind != null ? entry.caseKind : entry.kind);
+  const testRef = normalizeTestRef(entry.testRef != null ? entry.testRef : entry.key);
+  const title = sanitizeQaSingleLine(entry.title, MAX_TITLE_CHARS) || sanitizeQaSingleLine(testRef, MAX_TITLE_CHARS);
+  const purpose = sanitizeQaMultiLine(entry.purpose, MAX_PURPOSE_CHARS) || title;
   const obj = {
     format_version: FORMAT_VERSION,
     kind: 'case',
-    key: normalizeKey(entry.key)
+    case_kind: caseKind,
+    test_ref: testRef,
+    title,
+    purpose
   };
+  const preconditions = sanitizeQaMultiLine(entry.preconditions, MAX_PRECONDITIONS_CHARS);
+  if (preconditions !== null) {
+    obj.preconditions = preconditions;
+  }
+  const steps = sanitizeQaMultiLine(entry.steps, MAX_STEPS_CHARS);
+  if (steps !== null) {
+    obj.steps = steps;
+  }
+  const expectedResult = sanitizeQaMultiLine(entry.expectedResult, MAX_EXPECTED_RESULT_CHARS);
+  if (expectedResult !== null) {
+    obj.expected_result = expectedResult;
+  }
+  const priority = normalizePriority(entry.priority);
+  if (priority !== null) {
+    obj.priority = priority;
+  }
   const fw = sanitizeFramework(entry.framework);
   if (fw !== null) {
     obj.framework = fw;
-  }
-  const name = sanitizeFreeText(entry.name, MAX_NAME_CHARS);
-  if (name !== null) {
-    obj.name = name;
   }
   const relPath = sanitizePath(entry.path, entry.projectRoot);
   if (relPath !== null) {
@@ -324,7 +426,7 @@ function formatCaseLine(entry) {
 }
 
 function formatResultLine(entry) {
-  const key = normalizeKey(entry.key);
+  const testRef = normalizeTestRef(entry.testRef != null ? entry.testRef : entry.key);
   const outcome = entry.outcome;
   if (!(outcome in OUTCOME_RANK)) {
     throw new Error(`invalid outcome: ${outcome}`);
@@ -340,7 +442,7 @@ function formatResultLine(entry) {
   const obj = {
     format_version: FORMAT_VERSION,
     kind: 'result',
-    key,
+    test_ref: testRef,
     outcome
   };
   if (flaky) {
@@ -503,6 +605,38 @@ function rejectSymlinkOrDirectory(target) {
   }
 }
 
+function attachSuppressed(primaryError, secondaryError) {
+  if (!primaryError) {
+    return;
+  }
+  if (!Array.isArray(primaryError.suppressed)) {
+    primaryError.suppressed = [];
+  }
+  primaryError.suppressed.push(secondaryError);
+}
+
+/**
+ * Normalizes a derived test title/fullName into a valid test_ref. If a test's display title embeds a Veridger
+ * ledger ID (e.g. `fix ACME-I-0001 regression`), emits a diagnostic warning for that single test and masks the
+ * ledger ID token instead of aborting the entire suite's output file.
+ */
+function normalizeDerivedTestRef(raw, contextLabel) {
+  try {
+    return normalizeTestRef(raw);
+  } catch (err) {
+    if (err && typeof err.message === 'string' && err.message.includes('ledger ID')) {
+      const masked = maskLedgerIds(String(raw));
+      const label = contextLabel ? ` (${contextLabel})` : '';
+      process.stderr.write(
+        `[veridger-js-adapter] WARN: derived test_ref${label} contained a ledger ID; masked to '${masked}'. `
+        + `Use veridgerCase({ testRef: '...' }) for a stable runner identifier.\n`
+      );
+      return normalizeTestRef(masked);
+    }
+    throw err;
+  }
+}
+
 function writeNdjsonAtomically(rawPath, lines) {
   const target = validateOutputPath(rawPath);
   const parent = path.dirname(target);
@@ -533,15 +667,23 @@ function writeNdjsonAtomically(rawPath, lines) {
     if (fd !== null) {
       try {
         fs.closeSync(fd);
-      } catch (_closeErr) {
-        // preserve primary error during descriptor cleanup
+      } catch (closeErr) {
+        if (primaryError) {
+          attachSuppressed(primaryError, closeErr);
+        } else {
+          throw closeErr;
+        }
       }
     }
     if (!moved) {
       try {
         fs.unlinkSync(tempPath);
       } catch (cleanupErr) {
-        if (!primaryError && (!cleanupErr || cleanupErr.code !== 'ENOENT')) {
+        if (primaryError) {
+          if (!cleanupErr || cleanupErr.code !== 'ENOENT') {
+            attachSuppressed(primaryError, cleanupErr);
+          }
+        } else if (!cleanupErr || cleanupErr.code !== 'ENOENT') {
           throw cleanupErr;
         }
       }
@@ -552,10 +694,15 @@ function writeNdjsonAtomically(rawPath, lines) {
 module.exports = {
   FORMAT_VERSION,
   DEFAULT_TOOL_VERSION,
+  DEFAULT_CASE_KIND,
   MAX_KEY_BYTES,
   MAX_TOOL_CHARS,
   MAX_FRAMEWORK_CHARS,
-  MAX_NAME_CHARS,
+  MAX_TITLE_CHARS,
+  MAX_PURPOSE_CHARS,
+  MAX_PRECONDITIONS_CHARS,
+  MAX_STEPS_CHARS,
+  MAX_EXPECTED_RESULT_CHARS,
   MAX_PATH_CHARS,
   MAX_TAG_COUNT,
   MAX_TAGS_JOINED_CHARS,
@@ -563,9 +710,15 @@ module.exports = {
   MAX_ATTEMPTS,
   MAX_CASES,
   checkIdentifierText,
+  normalizeTestRef,
+  normalizeDerivedTestRef,
   normalizeKey,
+  normalizeCaseKind,
+  normalizePriority,
   containsLedgerId,
   maskLedgerIds,
+  sanitizeQaSingleLine,
+  sanitizeQaMultiLine,
   sanitizeFramework,
   sanitizeFreeText,
   sanitizePath,

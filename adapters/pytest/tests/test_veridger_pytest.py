@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Unit and integration tests for the Veridger file-only pytest adapter."""
+"""Unit and integration tests for the Veridger v17 file-only pytest adapter."""
 
 from __future__ import annotations
 
@@ -27,27 +27,53 @@ def _read_ndjson(path: Path) -> list[dict]:
 
 
 def test_key_normalization_ledger_id_hygiene_and_sanitization() -> None:
-    assert vp.normalize_key("  cafe\u0301.test  ") == "caf\u00e9.test"
+    assert vp.FORMAT_VERSION == 2
+    assert vp.DEFAULT_TOOL_VERSION == "17.0.0"
+    assert vp.normalize_test_ref("  cafe\u0301.test  ") == "caf\u00e9.test"
     assert vp.nodeid_to_key("pkg/test_cart.py::TestCart::test_add[1-2]") == "pkg.test_cart.TestCart.test_add[1-2]"
     assert vp.nodeid_to_key("pkg/test_cart.py::test_simple") == "pkg.test_cart.test_simple"
 
-    assert len(vp.normalize_key("a" * 512)) == 512
+    assert len(vp.normalize_test_ref("a" * 512)) == 512
     with pytest.raises(ValueError):
-        vp.normalize_key("a" * 513)
+        vp.normalize_test_ref("a" * 513)
     with pytest.raises(ValueError):
-        vp.normalize_key("\u00e9" * 257)
+        vp.normalize_test_ref("\u00e9" * 257)
     with pytest.raises(ValueError):
-        vp.normalize_key("   ")
+        vp.normalize_test_ref("   ")
     with pytest.raises(ValueError):
-        vp.normalize_key("bad\u202ebidi")
+        vp.normalize_test_ref("bad\u202ebidi")
     with pytest.raises(ValueError):
-        vp.normalize_key("pkg.test_cart.ACME-T-0001")
+        vp.normalize_test_ref("pkg.test_cart.ACME-T-0001")
     with pytest.raises(ValueError):
-        vp.normalize_key("pkg.test_cart.test_case[ACME-T-0001]")
+        vp.normalize_test_ref("pkg.test_cart.test_case[ACME-T-0001]")
+    with pytest.raises(ValueError):
+        vp.normalize_test_ref("pkg.test_cart.ACME-TC-UNIT-0001")
+    with pytest.raises(ValueError):
+        vp.normalize_test_ref("pkg.test_cart.ACME-TC-0001")
 
-    assert vp.mask_ledger_ids("failed on ACME-I-0007 and STUDIO-ADR-0002") == "failed on [id] and [id]"
+    assert vp.normalize_case_kind(None) == "UNIT"
+    assert vp.normalize_case_kind(" IT_DB ") == "IT_DB"
+    with pytest.raises(ValueError):
+        vp.normalize_case_kind("unit")
+
+    assert vp.normalize_priority(None) is None
+    assert vp.normalize_priority("P1") == "P1"
+    with pytest.raises(ValueError):
+        vp.normalize_priority("P4")
+
+    # QA prose preserves ledger IDs while stripping disallowed control/Bidi chars
     assert (
-        vp.sanitize_message("\n\x1b[31mAssertionError: bad value ACME-I-0009\x1b[0m\ntraceback line")
+        vp.sanitize_qa_single_line("Check ACME-S-0001\nand\tACME-TC-UNIT-0002\u202e", 300)
+        == "Check ACME-S-0001 and ACME-TC-UNIT-0002"
+    )
+    assert vp.sanitize_qa_multi_line("Line 1 ACME-I-0005\r\n\tLine 2\u202e", 2000) == "Line 1 ACME-I-0005\n\tLine 2"
+
+    assert (
+        vp.mask_ledger_ids("failed on ACME-I-0007, STUDIO-ADR-0002, ACME-TC-SEC-0009")
+        == "failed on [id], [id], [id]"
+    )
+    assert (
+        vp.sanitize_message("\n\x1b[31mAssertionError: bad value ACME-TC-UNIT-0009\x1b[0m\ntraceback line")
         == "AssertionError: bad value [id]"
     )
     assert len(vp.sanitize_message("x" * 2500) or "") == 2000
@@ -56,6 +82,8 @@ def test_key_normalization_ledger_id_hygiene_and_sanitization() -> None:
         vp.normalize_tags(["a,b"])
     with pytest.raises(ValueError):
         vp.normalize_tags(["ACME-T-0005"])
+    with pytest.raises(ValueError):
+        vp.normalize_tags(["ACME-TC-SEC-0005"])
 
 
 def test_safe_atomic_writer_rejects_unc_reserved_names_and_links(tmp_path: Path) -> None:
@@ -84,7 +112,8 @@ def test_safe_atomic_writer_rejects_unc_reserved_names_and_links(tmp_path: Path)
         subprocess.run(
             ["cmd.exe", "/d", "/c", "mklink", "/J", str(link_dir), str(real_dir)],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             check=True,
         )
 
@@ -147,20 +176,20 @@ def test_rerun_folding_and_failure_precedence(tmp_path: Path) -> None:
     plugin.pytest_sessionfinish(session, 1)
 
     rows = _read_ndjson(results_out)
-    by_key = {r["key"]: r for r in rows[1:]}
-    assert by_key["pkg.test_flaky.test_retries"] == {
-        "format_version": 1,
+    by_ref = {r["test_ref"]: r for r in rows[1:]}
+    assert by_ref["pkg.test_flaky.test_retries"] == {
+        "format_version": 2,
         "kind": "result",
-        "key": "pkg.test_flaky.test_retries",
+        "test_ref": "pkg.test_flaky.test_retries",
         "outcome": "PASS",
         "flaky": True,
         "attempts": 2,
         "duration_ms": 90,
         "message": "AssertionError: attempt 1 failed for [id]",
     }
-    assert by_key["pkg.test_flaky.test_always_fails"]["outcome"] == "FAIL"
-    assert "flaky" not in by_key["pkg.test_flaky.test_always_fails"]
-    assert by_key["pkg.test_flaky.test_always_fails"]["attempts"] == 2
+    assert by_ref["pkg.test_flaky.test_always_fails"]["outcome"] == "FAIL"
+    assert "flaky" not in by_ref["pkg.test_flaky.test_always_fails"]
+    assert by_ref["pkg.test_flaky.test_always_fails"]["attempts"] == 2
 
 
 def test_real_pytest_collect_only_and_execution(tmp_path: Path) -> None:
@@ -179,6 +208,7 @@ def test_real_pytest_collect_only_and_execution(tmp_path: Path) -> None:
                 "",
                 "@pytest.mark.smoke",
                 "def test_pass():",
+                "    '''Verify addition works for ACME-S-0001.'''",
                 f"    Path({str(marker_file)!r}).write_text('ran', encoding='utf-8')",
                 "    assert 1 + 1 == 2",
                 "",
@@ -226,6 +256,7 @@ def test_real_pytest_collect_only_and_execution(tmp_path: Path) -> None:
             f"--veridger-manifest={collect_manifest}",
             f"--veridger-results={collect_results}",
             f"--veridger-project-root={tmp_path}",
+            "--veridger-default-kind=IT",
             "-o",
             "markers=smoke: smoke tests",
             str(suite_dir),
@@ -242,19 +273,22 @@ def test_real_pytest_collect_only_and_execution(tmp_path: Path) -> None:
     assert not collect_results.exists(), "--collect-only must not emit results file"
 
     collected = _read_ndjson(collect_manifest)
-    assert collected[0]["format_version"] == 1
+    assert collected[0]["format_version"] == 2
     assert collected[0]["kind"] == "header"
     assert collected[0]["tool"] == "veridger-pytest-plugin"
     assert collected[0]["tool_version"] == vp.DEFAULT_TOOL_VERSION
-    c_by_key = {row["key"]: row for row in collected[1:]}
-    assert c_by_key["pkg.test_sample.test_pass"]["tags"] == ["smoke"]
-    assert c_by_key["pkg.test_sample.test_pass"]["path"] == "pkg/test_sample.py"
-    assert "disabled" not in c_by_key["pkg.test_sample.test_pass"]
-    assert c_by_key["pkg.test_sample.test_disabled"]["disabled"] is True
-    assert c_by_key["pkg.test_sample.test_static_skipif"]["disabled"] is True
-    assert "disabled" not in c_by_key["pkg.test_sample.test_runtime_skip"]
-    assert "pkg.test_sample.test_param[1]" in c_by_key
-    assert "pkg.test_sample.test_param[2]" in c_by_key
+    c_by_ref = {row["test_ref"]: row for row in collected[1:]}
+    assert c_by_ref["pkg.test_sample.test_pass"]["case_kind"] == "IT"
+    assert c_by_ref["pkg.test_sample.test_pass"]["title"] == "test_pass"
+    assert c_by_ref["pkg.test_sample.test_pass"]["purpose"] == "Verify addition works for ACME-S-0001."
+    assert c_by_ref["pkg.test_sample.test_pass"]["tags"] == ["smoke"]
+    assert c_by_ref["pkg.test_sample.test_pass"]["path"] == "pkg/test_sample.py"
+    assert "disabled" not in c_by_ref["pkg.test_sample.test_pass"]
+    assert c_by_ref["pkg.test_sample.test_disabled"]["disabled"] is True
+    assert c_by_ref["pkg.test_sample.test_static_skipif"]["disabled"] is True
+    assert "disabled" not in c_by_ref["pkg.test_sample.test_runtime_skip"]
+    assert "pkg.test_sample.test_param[1]" in c_by_ref
+    assert "pkg.test_sample.test_param[2]" in c_by_ref
 
     run_manifest = tmp_path / "run-manifest.ndjson"
     run_results = tmp_path / "run-results.ndjson"
@@ -285,15 +319,15 @@ def test_real_pytest_collect_only_and_execution(tmp_path: Path) -> None:
     assert "ACME-I-0044" not in raw_results
     assert "project_id" not in raw_results
 
-    r_by_key = {row["key"]: row for row in _read_ndjson(run_results)[1:]}
-    assert r_by_key["pkg.test_sample.test_pass"]["outcome"] == "PASS"
-    assert r_by_key["pkg.test_sample.test_fail"]["outcome"] == "FAIL"
-    assert "[id]" in r_by_key["pkg.test_sample.test_fail"]["message"]
-    assert r_by_key["pkg.test_sample.test_setup_error"]["outcome"] == "ERROR"
-    assert r_by_key["pkg.test_sample.test_disabled"]["outcome"] == "SKIP"
-    assert r_by_key["pkg.test_sample.test_runtime_skip"]["outcome"] == "SKIP"
-    assert r_by_key["pkg.test_sample.test_param[1]"]["outcome"] == "PASS"
-    assert r_by_key["pkg.test_sample.test_param[2]"]["outcome"] == "PASS"
+    r_by_ref = {row["test_ref"]: row for row in _read_ndjson(run_results)[1:]}
+    assert r_by_ref["pkg.test_sample.test_pass"]["outcome"] == "PASS"
+    assert r_by_ref["pkg.test_sample.test_fail"]["outcome"] == "FAIL"
+    assert "[id]" in r_by_ref["pkg.test_sample.test_fail"]["message"]
+    assert r_by_ref["pkg.test_sample.test_setup_error"]["outcome"] == "ERROR"
+    assert r_by_ref["pkg.test_sample.test_disabled"]["outcome"] == "SKIP"
+    assert r_by_ref["pkg.test_sample.test_runtime_skip"]["outcome"] == "SKIP"
+    assert r_by_ref["pkg.test_sample.test_param[1]"]["outcome"] == "PASS"
+    assert r_by_ref["pkg.test_sample.test_param[2]"]["outcome"] == "PASS"
 
 
 def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_error(
@@ -334,8 +368,15 @@ def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_e
 def test_veridger_sdk_decorator_integrates_with_pytest_and_rejects_ledger_ids(tmp_path: Path) -> None:
     import veridger_sdk
 
+    assert veridger_sdk.SDK_VERSION == "17.0.0"
     with pytest.raises(ValueError, match="ledger ID"):
-        veridger_sdk.veridger_case(key="PRJ-I-0001")
+        veridger_sdk.veridger_case(test_ref="PRJ-I-0001")
+    with pytest.raises(ValueError, match="ledger ID"):
+        veridger_sdk.veridger_case(test_ref="PRJ-TC-UNIT-0001")
+    with pytest.raises(ValueError, match="case_kind"):
+        veridger_sdk.veridger_case(kind="unit")
+    with pytest.raises(ValueError, match="priority"):
+        veridger_sdk.veridger_case(priority="P9")
 
     pkg = tmp_path / "pkg"
     pkg.mkdir()
@@ -344,17 +385,28 @@ def test_veridger_sdk_decorator_integrates_with_pytest_and_rejects_ledger_ids(tm
         "import unittest\n"
         "import pytest\n"
         "from veridger_sdk import veridger_case\n\n"
-        "@veridger_case(tags=['suite'])\n"
+        "@veridger_case(kind='SEC', priority='P2', tags=['suite'])\n"
         "class TestAuth:\n"
-        "    @veridger_case(key='auth.login.stable', name='Stable login', tags=['security'])\n"
+        "    @veridger_case(\n"
+        "        test_ref='auth.login.stable',\n"
+        "        title='Stable login (PRJ-S-0001)',\n"
+        "        purpose='Verify login flow for PRJ-S-0001',\n"
+        "        preconditions='User registered',\n"
+        "        steps='1. Submit credentials',\n"
+        "        expected_result='200 OK',\n"
+        "        priority='P1',\n"
+        "        tags=['security'],\n"
+        "    )\n"
         "    def test_renamed(self):\n"
+        "        '''Ignored docstring because explicit purpose wins.'''\n"
         "        assert True\n\n"
         "    @pytest.mark.parametrize('val', ['a', 'b'])\n"
-        "    @veridger_case(key='auth.matrix', tags=['param'])\n"
+        "    @veridger_case(kind='IT', test_ref='auth.matrix', tags=['param'])\n"
         "    def test_param(self, val):\n"
+        "        '''Docstring purpose for matrix case.'''\n"
         "        assert val in ('a', 'b')\n\n"
         "class TestUnittestCompat(unittest.TestCase):\n"
-        "    @veridger_case(key='unittest.compat.one', name='Unittest compat', tags=['unit'])\n"
+        "    @veridger_case(test_ref='unittest.compat.one', title='Unittest compat', tags=['unit'])\n"
         "    def test_ok(self):\n"
         "        self.assertEqual(1 + 1, 2)\n\n"
         "@veridger_case(tags=['outer-tag'])\n"
@@ -385,23 +437,229 @@ def test_veridger_sdk_decorator_integrates_with_pytest_and_rejects_ledger_ids(tm
 
     m_lines = [json.loads(line) for line in manifest_out.read_text(encoding="utf-8").splitlines()]
     r_lines = [json.loads(line) for line in results_out.read_text(encoding="utf-8").splitlines()]
-    m_by_key = {row["key"]: row for row in m_lines[1:]}
-    r_by_key = {row["key"]: row for row in r_lines[1:]}
+    m_by_ref = {row["test_ref"]: row for row in m_lines[1:]}
+    r_by_ref = {row["test_ref"]: row for row in r_lines[1:]}
 
-    assert m_by_key["auth.login.stable"]["name"] == "Stable login"
-    assert m_by_key["auth.login.stable"]["tags"] == ["security", "suite"]
-    assert r_by_key["auth.login.stable"]["outcome"] == "PASS"
+    login = m_by_ref["auth.login.stable"]
+    assert login["case_kind"] == "SEC"
+    assert login["title"] == "Stable login (PRJ-S-0001)"
+    assert login["purpose"] == "Verify login flow for PRJ-S-0001"
+    assert login["preconditions"] == "User registered"
+    assert login["steps"] == "1. Submit credentials"
+    assert login["expected_result"] == "200 OK"
+    assert login["priority"] == "P1"
+    assert login["tags"] == ["security", "suite"]
+    assert r_by_ref["auth.login.stable"]["outcome"] == "PASS"
 
-    assert "auth.matrix[a]" in m_by_key and "auth.matrix[b]" in m_by_key
-    assert m_by_key["auth.matrix[a]"]["tags"] == ["param", "suite"]
-    assert r_by_key["auth.matrix[a]"]["outcome"] == "PASS"
-    assert r_by_key["auth.matrix[b]"]["outcome"] == "PASS"
+    assert "auth.matrix[a]" in m_by_ref and "auth.matrix[b]" in m_by_ref
+    assert m_by_ref["auth.matrix[a]"]["case_kind"] == "IT"
+    assert m_by_ref["auth.matrix[a]"]["priority"] == "P2"
+    assert m_by_ref["auth.matrix[a]"]["purpose"] == "Docstring purpose for matrix case."
+    assert m_by_ref["auth.matrix[a]"]["tags"] == ["param", "suite"]
+    assert r_by_ref["auth.matrix[a]"]["outcome"] == "PASS"
+    assert r_by_ref["auth.matrix[b]"]["outcome"] == "PASS"
 
-    assert m_by_key["unittest.compat.one"]["name"] == "Unittest compat"
-    assert m_by_key["unittest.compat.one"]["tags"] == ["unit"]
-    assert r_by_key["unittest.compat.one"]["outcome"] == "PASS"
+    assert m_by_ref["unittest.compat.one"]["case_kind"] == "UNIT"
+    assert m_by_ref["unittest.compat.one"]["title"] == "Unittest compat"
+    assert m_by_ref["unittest.compat.one"]["purpose"] == "Unittest compat"
+    assert m_by_ref["unittest.compat.one"]["tags"] == ["unit"]
+    assert r_by_ref["unittest.compat.one"]["outcome"] == "PASS"
 
-    nested_key = "pkg.test_sdk_sample.TestOuter.TestInner.test_nested_tags"
-    assert m_by_key[nested_key]["tags"] == ["inner-tag", "leaf-tag", "outer-tag"]
-    assert r_by_key[nested_key]["outcome"] == "PASS"
+    nested_ref = "pkg.test_sdk_sample.TestOuter.TestInner.test_nested_tags"
+    assert m_by_ref[nested_ref]["tags"] == ["inner-tag", "leaf-tag", "outer-tag"]
+    assert r_by_ref[nested_ref]["outcome"] == "PASS"
 
+
+def test_distinct_tests_sharing_test_ref_never_fold_to_flaky_pass_and_colon_params_stay_distinct(
+    tmp_path: Path,
+) -> None:
+    assert vp.nodeid_to_key("pkg/test_net.py::test_ip[fe80::1]") == "pkg.test_net.test_ip[fe80::1]"
+    assert vp.nodeid_to_key("pkg/test_net.py::test_ip[fe80::2]") == "pkg.test_net.test_ip[fe80::2]"
+
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    test_file = pkg / "test_collision.py"
+    test_file.write_text(
+        "import pytest\n"
+        "from veridger_sdk import veridger_case\n\n"
+        "@pytest.mark.parametrize('addr', ['fe80::1', 'fe80::2'])\n"
+        "@veridger_case(test_ref='net.connect')\n"
+        "def test_ipv6(addr):\n"
+        "    assert addr != 'fe80::1'\n\n"
+        "@veridger_case(test_ref='dup.ref')\n"
+        "def test_dup_pass():\n"
+        "    assert True\n\n"
+        "@veridger_case(test_ref='dup.ref')\n"
+        "def test_dup_fail():\n"
+        "    assert False, 'boom'\n\n"
+        "class BaseStore:\n"
+        "    ok = True\n"
+        "    @veridger_case(test_ref='store.roundtrip')\n"
+        "    def test_rt(self):\n"
+        "        assert self.ok\n\n"
+        "class TestGoodStore(BaseStore):\n"
+        "    ok = True\n\n"
+        "class TestBadStore(BaseStore):\n"
+        "    ok = False\n",
+        encoding="utf-8",
+    )
+
+    manifest_out = tmp_path / "manifest.ndjson"
+    results_out = tmp_path / "results.ndjson"
+    exit_code = pytest.main(
+        [
+            str(test_file),
+            f"--rootdir={tmp_path}",
+            "-p",
+            "veridger_pytest",
+            f"--veridger-manifest={manifest_out}",
+            f"--veridger-results={results_out}",
+            f"--veridger-project-root={tmp_path}",
+            "-q",
+        ]
+    )
+    assert exit_code == 1
+
+    r_lines = _read_ndjson(results_out)[1:]
+    by_ref_list: dict[str, list[dict]] = {}
+    for row in r_lines:
+        by_ref_list.setdefault(row["test_ref"], []).append(row)
+
+    # Parameterized values containing '::' keep distinct suffixes
+    assert [r["outcome"] for r in by_ref_list["net.connect[fe80::1]"]] == ["FAIL"]
+    assert [r["outcome"] for r in by_ref_list["net.connect[fe80::2]"]] == ["PASS"]
+
+    # Distinct tests colliding on the same test_ref are NOT folded into flaky PASS
+    assert sorted(r["outcome"] for r in by_ref_list["dup.ref"]) == ["FAIL", "PASS"]
+    assert all(not r.get("flaky") for r in by_ref_list["dup.ref"])
+    assert sorted(r["outcome"] for r in by_ref_list["store.roundtrip"]) == ["FAIL", "PASS"]
+    assert all(not r.get("flaky") for r in by_ref_list["store.roundtrip"])
+
+
+def test_teardown_error_promotion_setup_rerun_max_cases_and_keyword_skipif(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 1) Teardown failure promotes PASS/SKIP to ERROR, and setup rerun records ERROR
+    manifest_out = tmp_path / "m.ndjson"
+    results_out = tmp_path / "r.ndjson"
+    plugin = vp.VeridgerPytestPlugin(
+        manifest_out=str(manifest_out),
+        results_out=str(results_out),
+        project_root=tmp_path,
+    )
+    plugin.pytest_runtest_logreport(SimpleNamespace(nodeid="a/test_td.py::test_pass_then_td_fail", when="setup", outcome="passed", duration=0.01))
+    plugin.pytest_runtest_logreport(SimpleNamespace(nodeid="a/test_td.py::test_pass_then_td_fail", when="call", outcome="passed", duration=0.01))
+    plugin.pytest_runtest_logreport(SimpleNamespace(nodeid="a/test_td.py::test_pass_then_td_fail", when="teardown", outcome="failed", duration=0.01, longreprtext="E   RuntimeError: teardown boom"))
+
+    plugin.pytest_runtest_logreport(SimpleNamespace(nodeid="a/test_td.py::test_setup_rerun", when="setup", outcome="rerun", duration=0.02, longreprtext="E   ConnectionError: fixture unavailable"))
+    plugin.pytest_runtest_logreport(SimpleNamespace(nodeid="a/test_td.py::test_setup_rerun", when="setup", outcome="failed", duration=0.02, longreprtext="E   ConnectionError: still unavailable"))
+    plugin.pytest_runtest_logreport(SimpleNamespace(nodeid="a/test_td.py::test_setup_rerun", when="teardown", outcome="passed", duration=0.0))
+
+    plugin.pytest_sessionfinish(SimpleNamespace(config=SimpleNamespace(option=SimpleNamespace(collectonly=False))), 1)
+    by_ref = {r["test_ref"]: r for r in _read_ndjson(results_out)[1:]}
+    assert by_ref["a.test_td.test_pass_then_td_fail"]["outcome"] == "ERROR"
+    assert "teardown boom" in by_ref["a.test_td.test_pass_then_td_fail"]["message"]
+    assert by_ref["a.test_td.test_setup_rerun"]["outcome"] == "ERROR"
+    assert by_ref["a.test_td.test_setup_rerun"]["attempts"] == 2
+
+    # 2) MAX_CASES cap enforced cleanly
+    monkeypatch.setattr(vp, "MAX_CASES", 1)
+    capped = vp.VeridgerPytestPlugin(manifest_out=str(tmp_path / "cap-m.ndjson"), results_out=None, project_root=tmp_path)
+    capped.pytest_runtest_logreport(SimpleNamespace(nodeid="a/test_cap.py::test_one", when="call", outcome="passed", duration=0.0))
+    with pytest.raises(RuntimeError, match="exceeds limit 1"):
+        capped.pytest_runtest_logreport(SimpleNamespace(nodeid="a/test_cap.py::test_two", when="call", outcome="passed", duration=0.0))
+
+    # 3) @pytest.mark.skipif(condition=True, reason=...) keyword argument sets disabled=True
+    monkeypatch.setattr(vp, "MAX_CASES", 100_000)
+    kw_file = tmp_path / "test_kw_skipif.py"
+    kw_file.write_text(
+        "import pytest\n\n"
+        "@pytest.mark.skipif(condition=True, reason='kw static skip')\n"
+        "def test_kw_skipif():\n"
+        "    assert True\n",
+        encoding="utf-8",
+    )
+    kw_manifest = tmp_path / "kw-m.ndjson"
+    pytest.main([str(kw_file), f"--rootdir={tmp_path}", "-p", "veridger_pytest", f"--veridger-manifest={kw_manifest}", f"--veridger-project-root={tmp_path}", "--collect-only", "-q"])
+    kw_cases = {c["test_ref"]: c for c in _read_ndjson(kw_manifest)[1:]}
+    assert kw_cases["test_kw_skipif.test_kw_skipif"]["disabled"] is True
+
+
+def test_xdist_worker_controller_handoff_path_cache_and_cleanup_note(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 1) xdist worker attaches SDK metadata via user_properties and never writes files; controller hydrates & writes
+    m_out = tmp_path / "xdist-m.ndjson"
+    r_out = tmp_path / "xdist-r.ndjson"
+    worker = vp.VeridgerPytestPlugin(manifest_out=str(m_out), results_out=str(r_out), project_root=tmp_path, is_xdist_worker=True)
+    controller = vp.VeridgerPytestPlugin(manifest_out=str(m_out), results_out=str(r_out), project_root=tmp_path, is_xdist_worker=False)
+
+    def _fn() -> None:
+        """Docstring purpose."""
+
+    _fn.__veridger_case__ = {"kind": "SEC", "test_ref": "xdist.auth.guard", "title": "Auth guard", "priority": "P1", "tags": ["sec"]}
+    fake_file = tmp_path / "pkg" / "test_x.py"
+    fake_file.parent.mkdir(parents=True, exist_ok=True)
+    fake_file.write_text("# stub\n", encoding="utf-8")
+    fake_item = SimpleNamespace(
+        nodeid="pkg/test_x.py::test_guard",
+        name="test_guard",
+        obj=_fn,
+        function=_fn,
+        cls=None,
+        parent=None,
+        path=fake_file,
+        user_properties=[],
+        get_closest_marker=lambda _name: None,
+        iter_markers=lambda *_a: [],
+    )
+    worker.pytest_collection_modifyitems(None, None, [fake_item])
+    worker.pytest_runtest_setup(fake_item)
+    worker.pytest_sessionfinish(SimpleNamespace(config=SimpleNamespace(option=SimpleNamespace(collectonly=False))), 0)
+    assert not m_out.exists()
+    assert not r_out.exists()
+    assert any(k == "_veridger_meta" for k, _ in fake_item.user_properties)
+
+    # Path cache reuses resolved relative path across repeated items in the same file
+    assert worker._sanitize_item_path(fake_file) == "pkg/test_x.py"
+    assert str(fake_file) in worker._path_cache
+
+    # Controller receives xdist report carrying user_properties and writes exact SDK metadata
+    controller.pytest_runtest_logreport(SimpleNamespace(nodeid="pkg/test_x.py::test_guard", when="call", outcome="passed", duration=0.01, user_properties=list(fake_item.user_properties)))
+    controller.pytest_runtest_logreport(SimpleNamespace(nodeid="pkg/test_x.py::test_guard", when="teardown", outcome="passed", duration=0.0, user_properties=list(fake_item.user_properties)))
+    controller.pytest_sessionfinish(SimpleNamespace(config=SimpleNamespace(option=SimpleNamespace(collectonly=False))), 0)
+    c_rows = _read_ndjson(m_out)[1:]
+    r_rows = _read_ndjson(r_out)[1:]
+    assert c_rows[0]["test_ref"] == "xdist.auth.guard"
+    assert c_rows[0]["case_kind"] == "SEC"
+    assert c_rows[0]["priority"] == "P1"
+    assert c_rows[0]["purpose"] == "Docstring purpose."
+    assert r_rows[0]["test_ref"] == "xdist.auth.guard"
+    assert r_rows[0]["outcome"] == "PASS"
+
+    # 2) write_ndjson_atomically attaches temp cleanup failure as a note on primary error
+    orig_replace = os.replace
+    orig_unlink = Path.unlink
+    leaked: list[Path] = []
+
+    def fail_replace(src: Any, dst: Any) -> None:
+        leaked.append(Path(src))
+        raise OSError("simulated rename failure")
+
+    def fail_unlink(self: Path, missing_ok: bool = False) -> None:
+        if self in leaked:
+            raise OSError("simulated unlink failure")
+        orig_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(os, "replace", fail_replace)
+    monkeypatch.setattr(Path, "unlink", fail_unlink)
+    try:
+        with pytest.raises(OSError, match="simulated rename failure") as exc_info:
+            vp.write_ndjson_atomically(str(tmp_path / "fail.ndjson"), [vp.format_header_line()])
+        notes = getattr(exc_info.value, "__notes__", [])
+        assert any("simulated unlink failure" in n for n in notes)
+    finally:
+        monkeypatch.setattr(os, "replace", orig_replace)
+        monkeypatch.setattr(Path, "unlink", orig_unlink)
+        for p in leaked:
+            p.unlink(missing_ok=True)

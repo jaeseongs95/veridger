@@ -87,8 +87,10 @@ public class TestManifestService {
             }
             TestNdjsonReader.read(opened.content(), found -> {
                 switch (found) {
-                    case TestRecord.CaseLine c -> cases.add(new TestSyncCommand.CaseInput(c.key().value(), c.framework(),
-                            c.name(), c.path(), c.tags().isEmpty() ? null : c.tags(), c.disabled()));
+                    case TestRecord.CaseLine c -> cases.add(new TestSyncCommand.CaseInput(c.caseKind(),
+                            c.testRef().value(), c.title(), c.purpose(), c.preconditions(), c.steps(),
+                            c.expectedResult(), c.priority() == null ? null : c.priority().token(), c.framework(),
+                            c.path(), c.tags().isEmpty() ? null : c.tags(), c.disabled()));
                     case TestRecord.ResultLine r -> throw new IngestFormatException(IngestProblem.NOT_MANIFEST, r.line());
                     case TestRecord.Header h -> {
                         // the header names the tool that wrote the file; it holds nothing to keep

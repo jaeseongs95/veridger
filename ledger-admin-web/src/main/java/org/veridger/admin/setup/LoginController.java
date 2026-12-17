@@ -2,9 +2,9 @@
 
 package org.veridger.admin.setup;
 
+import jakarta.servlet.http.HttpServletRequest;
 import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.app.LedgerAdminProperties;
-import org.veridger.domain.error.AdminCode;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.stereotype.Controller;
@@ -28,9 +28,9 @@ public class LoginController {
     }
 
     @GetMapping("/login")
-    String page(@RequestParam(name = "error", required = false) AdminCode error,
-            @RequestParam(name = "logout", required = false) String logout, Model model) {
-        model.addAllAttributes(page.model(error, logout));
+    String page(@RequestParam(name = "error", required = false) String rawError,
+            HttpServletRequest request, Model model) {
+        model.addAllAttributes(page.model(rawError, request));
         return "login";
     }
 }

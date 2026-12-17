@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Lightweight, zero-dependency Python decorator SDK for Veridger test cases.
+"""Lightweight, zero-dependency Python decorator SDK for Veridger v17 QA test cases.
 
 Works with pytest and unittest without requiring network access or pytest installation at import time.
 Metadata attached by ``@veridger_case`` is recognized identically by the pytest runtime plugin
@@ -14,15 +14,27 @@ from typing import Any, Callable, Iterable, TypeVar
 
 _F = TypeVar("_F", bound=Callable[..., Any])
 
+SDK_VERSION = "17.0.0"
 VERIDGER_CASE_ATTR = "__veridger_case__"
 MAX_KEY_BYTES = 512
+MAX_TITLE_CHARS = 300
+MAX_PURPOSE_CHARS = 2000
+MAX_PRECONDITIONS_CHARS = 2000
+MAX_STEPS_CHARS = 4000
+MAX_EXPECTED_RESULT_CHARS = 2000
 MAX_TAG_COUNT = 100
 MAX_TAGS_JOINED_CHARS = 1000
 
 _LEDGER_ID_RE = re.compile(
-    r"(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TC|TP|TR)-[0-9]{1,18}(?![0-9])"
+    r"(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])"
 )
+_CASE_KIND_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,31}$")
+_PRIORITIES = frozenset({"P1", "P2", "P3"})
 _CONTROLLING_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
+
+
+def _is_controlling(ch: str) -> bool:
+    return unicodedata.category(ch) in _CONTROLLING_CATEGORIES
 
 
 def _check_identifier(raw: str, field_name: str) -> str:
@@ -32,20 +44,81 @@ def _check_identifier(raw: str, field_name: str) -> str:
     if not normalized:
         raise ValueError(f"{field_name} must not be blank")
     for ch in normalized:
-        if unicodedata.category(ch) in _CONTROLLING_CATEGORIES:
+        if _is_controlling(ch):
             raise ValueError(f"{field_name} contains forbidden control or format code point U+{ord(ch):04X}")
     if _LEDGER_ID_RE.search(normalized):
         raise ValueError(f"{field_name} must not contain a ledger ID")
     return normalized
 
 
-def _validate_key(key: str | None) -> str | None:
-    if key is None:
+def _validate_test_ref(test_ref: str | None) -> str | None:
+    if test_ref is None:
         return None
-    checked = _check_identifier(key, "key")
+    if isinstance(test_ref, str) and not test_ref.strip():
+        return None
+    checked = _check_identifier(test_ref, "test_ref")
     if len(checked.encode("utf-8")) > MAX_KEY_BYTES:
-        raise ValueError(f"test case key exceeds {MAX_KEY_BYTES} UTF-8 bytes")
+        raise ValueError(f"test_ref exceeds {MAX_KEY_BYTES} UTF-8 bytes")
     return checked
+
+
+def _validate_kind(kind: str | None) -> str | None:
+    if kind is None:
+        return None
+    if not isinstance(kind, str):
+        raise ValueError("kind must be a string")
+    trimmed = kind.strip()
+    if not trimmed:
+        return None
+    if not _CASE_KIND_RE.match(trimmed):
+        raise ValueError(f"invalid case_kind: {trimmed}")
+    return trimmed
+
+
+def _validate_priority(priority: str | None) -> str | None:
+    if priority is None:
+        return None
+    if not isinstance(priority, str):
+        raise ValueError("priority must be a string")
+    trimmed = priority.strip()
+    if not trimmed:
+        return None
+    if trimmed not in _PRIORITIES:
+        raise ValueError(f"invalid priority: {trimmed}")
+    return trimmed
+
+
+def _sanitize_qa_single_line(raw: str | None, max_chars: int) -> str | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise ValueError("QA text field must be a string")
+    collapsed = unicodedata.normalize(
+        "NFC",
+        raw.replace("\r\n", " ").replace("\r", " ").replace("\n", " ").replace("\t", " "),
+    ).strip()
+    if not collapsed:
+        return None
+    cleaned = "".join(ch for ch in collapsed if not _is_controlling(ch)).strip()
+    if not cleaned:
+        return None
+    clipped = cleaned[:max_chars].strip()
+    return clipped or None
+
+
+def _sanitize_qa_multi_line(raw: str | None, max_chars: int) -> str | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise ValueError("QA text field must be a string")
+    normalized = unicodedata.normalize("NFC", raw.replace("\r\n", "\n").replace("\r", "\n")).strip()
+    if not normalized:
+        return None
+    cleaned = "".join(ch for ch in normalized if ch in ("\n", "\t") or not _is_controlling(ch)).strip()
+    if not cleaned:
+        return None
+    clipped = cleaned[:max_chars].strip()
+    return clipped or None
 
 
 def _validate_tags(tags: Iterable[str] | None) -> tuple[str, ...]:
@@ -74,25 +147,44 @@ def _validate_tags(tags: Iterable[str] | None) -> tuple[str, ...]:
 
 def veridger_case(
     *,
-    key: str | None = None,
-    name: str | None = None,
+    kind: str | None = None,
+    test_ref: str | None = None,
+    title: str | None = None,
+    purpose: str | None = None,
+    preconditions: str | None = None,
+    steps: str | None = None,
+    expected_result: str | None = None,
+    priority: str | None = None,
     tags: Iterable[str] | None = None,
 ) -> Callable[[_F], _F]:
-    """Attach Veridger case metadata (stable key, display name, tags) to a test function or class.
+    """Attach Veridger v17 QA test case metadata to a test function or class.
 
     Example::
 
-        @veridger_case(key="auth.login.rejects_expired", name="Reject expired tokens", tags=["security"])
+        @veridger_case(
+            kind="SEC",
+            test_ref="auth.login.rejects_expired",
+            title="Reject expired tokens (PRJ-S-0001)",
+            purpose="Verify expired tokens return 401",
+            preconditions="Signed token older than TTL",
+            steps="1. Send request with expired token",
+            expected_result="HTTP 401 Unauthorized",
+            priority="P1",
+            tags=["security"],
+        )
         def test_expired_token():
             ...
     """
-    validated_key = _validate_key(key)
-    validated_name = name.strip() if isinstance(name, str) and name.strip() else None
-    validated_tags = _validate_tags(tags)
     meta = {
-        "key": validated_key,
-        "name": validated_name,
-        "tags": validated_tags,
+        "kind": _validate_kind(kind),
+        "test_ref": _validate_test_ref(test_ref),
+        "title": _sanitize_qa_single_line(title, MAX_TITLE_CHARS),
+        "purpose": _sanitize_qa_multi_line(purpose, MAX_PURPOSE_CHARS),
+        "preconditions": _sanitize_qa_multi_line(preconditions, MAX_PRECONDITIONS_CHARS),
+        "steps": _sanitize_qa_multi_line(steps, MAX_STEPS_CHARS),
+        "expected_result": _sanitize_qa_multi_line(expected_result, MAX_EXPECTED_RESULT_CHARS),
+        "priority": _validate_priority(priority),
+        "tags": _validate_tags(tags),
     }
 
     def decorator(target: _F) -> _F:

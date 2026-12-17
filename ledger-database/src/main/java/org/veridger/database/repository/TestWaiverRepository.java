@@ -25,12 +25,12 @@ import org.springframework.stereotype.Repository;
 public class TestWaiverRepository {
 
     /** One waiver. */
-    public record Waiver(String id, String projectId, String milestoneId, String caseId, String planRevId,
+    public record Waiver(String id, String projectId, String milestoneId, String caseId,
             TestWaiverKind kind, String reason, TestWaiverState state, String requestedBy, Instant requestedAt,
             String decidedBy, Instant decidedAt, String decideReason, long version) {
     }
 
-    private static final String COLUMNS = "id, project_id, milestone_id, case_id, plan_rev_id, waiver_kind, reason, state, "
+    private static final String COLUMNS = "id, project_id, milestone_id, case_id, waiver_kind, reason, state, "
             + "requested_by, requested_at, decided_by, decided_at, decide_reason, version";
 
     private final JdbcClient jdbc;
@@ -93,15 +93,13 @@ public class TestWaiverRepository {
                 .query(TestWaiverRepository::row).list();
     }
 
-    /** Case ids among {@code caseIds} that have an APPROVED waiver on {@code planRevId}. */
-    public Set<String> approvedCasesAmong(String project, String milestone, String planRevId,
-            Collection<String> caseIds) {
+    /** Case ids among {@code caseIds} that have an APPROVED waiver on the milestone. */
+    public Set<String> approvedCasesAmong(String project, String milestone, Collection<String> caseIds) {
         Set<String> out = new HashSet<>();
         for (List<String> chunk : InLists.chunks(caseIds)) {
             out.addAll(jdbc.sql("SELECT case_id FROM test_case_waiver WHERE project_id = :project "
-                    + "AND milestone_id = :milestone AND plan_rev_id = :rev AND state = 'APPROVED' "
-                    + "AND case_id IN (:ids)")
-                    .param("project", project).param("milestone", milestone).param("rev", planRevId).param("ids", chunk)
+                    + "AND milestone_id = :milestone AND state = 'APPROVED' AND case_id IN (:ids)")
+                    .param("project", project).param("milestone", milestone).param("ids", chunk)
                     .query(String.class).list());
         }
         return out;
@@ -116,10 +114,10 @@ public class TestWaiverRepository {
     }
 
     public void insert(Waiver w) {
-        jdbc.sql("INSERT INTO test_case_waiver (" + COLUMNS + ") VALUES (:id, :project, :milestone, :case, :rev, :kind, "
+        jdbc.sql("INSERT INTO test_case_waiver (" + COLUMNS + ") VALUES (:id, :project, :milestone, :case, :kind, "
                 + ":reason, :state, :by, :at, NULL, NULL, NULL, 0)")
                 .param("id", w.id()).param("project", w.projectId()).param("milestone", w.milestoneId())
-                .param("case", w.caseId()).param("rev", w.planRevId()).param("kind", w.kind().name())
+                .param("case", w.caseId()).param("kind", w.kind().name())
                 .param("reason", w.reason()).param("state", TestWaiverState.REQUESTED.name()).param("by", w.requestedBy())
                 .param("at", UtcTime.toDb(w.requestedAt())).update();
     }
@@ -135,9 +133,28 @@ public class TestWaiverRepository {
                 .param("id", id).param("version", version).update() == 1;
     }
 
+    /** Expires standing (REQUESTED or APPROVED) waivers of one case in a milestone. */
+    public int expireStandingOfCase(String project, String milestone, String caseId, String by, Instant at,
+            String reason) {
+        return jdbc.sql("UPDATE test_case_waiver SET state = 'EXPIRED', decided_by = :by, decided_at = :at, "
+                + "decide_reason = :reason, version = version + 1 WHERE project_id = :project "
+                + "AND milestone_id = :milestone AND case_id = :case AND state IN ('REQUESTED', 'APPROVED')")
+                .param("by", by).param("at", UtcTime.toDb(at)).param("reason", reason)
+                .param("project", project).param("milestone", milestone).param("case", caseId).update();
+    }
+
+    /** Expires standing (REQUESTED or APPROVED) waivers of one case across all milestones of a project. */
+    public int expireStandingOfCaseInProject(String project, String caseId, String by, Instant at, String reason) {
+        return jdbc.sql("UPDATE test_case_waiver SET state = 'EXPIRED', decided_by = :by, decided_at = :at, "
+                + "decide_reason = :reason, version = version + 1 WHERE project_id = :project "
+                + "AND case_id = :case AND state IN ('REQUESTED', 'APPROVED')")
+                .param("by", by).param("at", UtcTime.toDb(at)).param("reason", reason)
+                .param("project", project).param("case", caseId).update();
+    }
+
     private static Waiver row(ResultSet rs, int n) throws SQLException {
         return new Waiver(rs.getString("id"), rs.getString("project_id"), rs.getString("milestone_id"),
-                rs.getString("case_id"), rs.getString("plan_rev_id"), TestWaiverKind.valueOf(rs.getString("waiver_kind")),
+                rs.getString("case_id"), TestWaiverKind.valueOf(rs.getString("waiver_kind")),
                 rs.getString("reason"), TestWaiverState.valueOf(rs.getString("state")), rs.getString("requested_by"),
                 UtcTime.read(rs, "requested_at"), rs.getString("decided_by"), UtcTime.read(rs, "decided_at"),
                 rs.getString("decide_reason"), rs.getLong("version"));

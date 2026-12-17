@@ -4,7 +4,10 @@
   let stored = null;
   try {
     stored = window.localStorage.getItem("veridger.theme");
-  } catch (ignored) {
+  } catch (err) {
+    if (!(err instanceof DOMException && (err.name === "SecurityError" || err.name === "QuotaExceededError"))) {
+      console.error("Failed to read stored theme", err);
+    }
     stored = null;
   }
   const prefersDark = Boolean(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);

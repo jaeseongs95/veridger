@@ -29,6 +29,7 @@ import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.TestCaseText;
 import org.veridger.domain.value.Tokens;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
@@ -136,6 +137,9 @@ public class CommonCodeService {
     public CodeResult set(CodeCommand command, boolean confirmReactivation, boolean confirmImpact,
             OwnerIdentity actor) {
         CodeGroup group = Tokens.parse("group", command.group(), CodeGroup.values());
+        if (group == CodeGroup.TEST_CASE_KIND) {
+            TestCaseText.requiredKindCode(command.code(), "code");
+        }
         CodeValue code = CodeValue.of(command.code());
         CodeState state = stateOf(command);
         return codes.findVersioned(group, code)
@@ -161,6 +165,9 @@ public class CommonCodeService {
      */
     public Optional<CodeResult> addIfAbsent(CodeCommand command, OwnerIdentity actor) {
         CodeGroup group = Tokens.parse("group", command.group(), CodeGroup.values());
+        if (group == CodeGroup.TEST_CASE_KIND) {
+            TestCaseText.requiredKindCode(command.code(), "code");
+        }
         CodeValue code = CodeValue.of(command.code());
         if (codes.findVersioned(group, code).isPresent()) {
             return Optional.empty();
@@ -201,8 +208,12 @@ public class CommonCodeService {
         if (group.closed()) {
             throw ValidationException.invalid("code", ValidationReason.CLOSED_CODE_GROUP, group.name());
         }
-        if (group == CodeGroup.RELATION_KIND && "issue_rule".equals(code.value())) {
-            throw ValidationException.invalid("code", ValidationReason.RESERVED_LINK_TOKEN, "issue_rule");
+        if (group == CodeGroup.RELATION_KIND
+                && ("issue_rule".equals(code.value()) || "test_case_milestone".equals(code.value()))) {
+            throw ValidationException.invalid("code", ValidationReason.RESERVED_LINK_TOKEN, code.value());
+        }
+        if (group == CodeGroup.TEST_CASE_KIND) {
+            TestCaseText.requiredKindCode(code.value(), "code");
         }
         int sort = command.sortOrder() != null ? command.sortOrder() : DEFAULT_SORT_ORDER;
         CommonCode created = new CommonCode(group, code, command.nameKo(), command.nameEn(), command.descriptionKo(),

@@ -84,6 +84,9 @@ class GrantPresetMigrationAndRepositoryTest {
         SchemaMigrator to54 = TestSchemaServices.migrator(schema.dataSource(),
                 new SchemaProperties(filesUpTo(54).toUri().toString(), true, schema.name()), new TestClock(T0));
         assertThat(to54.migrate()).containsExactly(54);
+        SchemaMigrator to55 = TestSchemaServices.migrator(schema.dataSource(),
+                new SchemaProperties(filesUpTo(55).toUri().toString(), true, schema.name()), new TestClock(T0));
+        assertThat(to55.migrate()).containsExactly(55);
         SchemaMigrator toLatest = TestSchemaServices.migrator(schema.dataSource(),
                 new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema.name()), new TestClock(T0));
         toLatest.migrate();

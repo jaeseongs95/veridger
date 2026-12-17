@@ -88,17 +88,29 @@ class TestDatabaseTest {
     }
 
     @Test
-    @DisplayName("TDB-002 the sweep drops a schema of the name pattern older than one hour and keeps a younger one")
-    void theSweepDropsOnlyTheOldLeftovers(Databases databases) {
+    @DisplayName("TDB-002 the sweep drops a schema of the name pattern older than the cutoff and keeps younger or actively locked ones")
+    void theSweepDropsOnlyTheOldLeftovers(Databases databases) throws Exception {
         TestDatabase database = databases.database();
-        TestSchema old = database.newSchema(Instant.now().minus(Duration.ofHours(2)));
+        Duration cutoff = TestDatabase.LEFTOVER_AGE;
+        TestSchema old = database.newSchema(Instant.now().minus(cutoff.plus(Duration.ofHours(1))));
+        TestSchema oldButActive = database.newSchema(Instant.now().minus(cutoff.plus(Duration.ofHours(1))));
         TestSchema young = databases.newSchema();
 
-        List<String> dropped = database.sweep(Duration.ofHours(1));
+        try (Connection holder = database.pool().getConnection()) {
+            holder.setAutoCommit(false);
+            try (Statement st = holder.createStatement()) {
+                st.execute("CREATE TABLE " + oldButActive.name() + ".probe (id INT)");
+            }
+            List<String> dropped = database.sweep(cutoff);
+            holder.rollback();
 
-        assertThat(dropped).contains(old.name()).doesNotContain(young.name());
-        assertThat(database.exists(old.name())).isFalse();
-        assertThat(database.exists(young.name())).isTrue();
+            assertThat(dropped).contains(old.name()).doesNotContain(young.name(), oldButActive.name());
+            assertThat(database.exists(old.name())).isFalse();
+            assertThat(database.exists(oldButActive.name())).isTrue();
+            assertThat(database.exists(young.name())).isTrue();
+        } finally {
+            oldButActive.close();
+        }
     }
 
     @Test
@@ -169,7 +181,7 @@ class TestDatabaseTest {
     @DisplayName("TDB-005 a drop of a schema that another session drops at the same time ends without an error: two test JVMs sweep the same leftover")
     void aDropRacingAnotherDropOfTheSameSchemaEndsQuietly(Databases databases) throws Exception {
         TestDatabase database = databases.database();
-        String name = database.newSchema(Instant.now().minus(Duration.ofHours(2))).name();
+        String name = database.newSchema(Instant.now().minus(TestDatabase.LEFTOVER_AGE.plus(Duration.ofHours(1)))).name();
         try (Connection other = database.pool().getConnection()) {
             other.setAutoCommit(false);
             try (Statement statement = other.createStatement()) {

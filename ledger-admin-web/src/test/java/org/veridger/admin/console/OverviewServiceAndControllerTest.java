@@ -161,7 +161,7 @@ class OverviewServiceAndControllerTest {
         assertThat(pageModel.sessions()).containsExactly(session);
 
         SessionNames sessionNames = new SessionNames(aliasService);
-        OverviewController controller = new OverviewController(scopedService, new Pages(sessionNames));
+        OverviewController controller = new OverviewController(scopedService, new Pages(sessionNames, new SafeMarkdown()));
         ExtendedModelMap model = new ExtendedModelMap();
         assertThat(controller.page("p1", null, model)).isEqualTo("overview");
         assertThat(model.asMap()).containsKeys("console", "overview", "projectNames", "milestoneReadiness");

@@ -63,7 +63,7 @@
       <section class="card" th:each="part : ${ {'context', 'decision', 'alternatives', 'consequences'} }"
                th:with="text=${part == 'context'} ? ${adr.context()} : (${part == 'decision'} ? ${adr.decision()} : (${part == 'alternatives'} ? ${adr.alternatives()} : ${adr.consequences()}))">
         <h2 th:text="#{${'adr.' + part}}">Context</h2>
-        <p th:if="${!#strings.isEmpty(text)}" class="prewrap" th:text="${text}">text</p>
+        <div th:if="${!#strings.isEmpty(text)}" class="md-prose" th:utext="${markdown.render(text)}">text</div>
         <p th:if="${#strings.isEmpty(text)}" class="hint" th:text="#{item.noContent}">Not recorded.</p>
       </section>
 

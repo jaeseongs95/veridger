@@ -71,4 +71,40 @@ class InstallHookMatchersTest {
         assertThat(clientMatchers("clients/antigravity/hooks.json"))
                 .containsOnly(assigned("deploy/install-hook.cmd", "$agyMatcher", '\''));
     }
+
+    @Test
+    @DisplayName("All seven hook matchers select every attested write, read, and attachment tool from write-tool-vectors.json including ledger_test_case_save")
+    void allSevenMatchersCoverEveryContractTool() {
+        JsonNode vectors = JSON.readTree(Repository.read("ledger-attestation/src/testFixtures/resources/contract/write-tool-vectors.json"));
+        List<String> expectedTools = new ArrayList<>();
+        for (String group : List.of("write", "read", "attachment")) {
+            JsonNode arr = vectors.path(group);
+            assertThat(arr.isArray()).as("%s in write-tool-vectors.json", group).isTrue();
+            for (JsonNode item : arr) {
+                expectedTools.add(item.asString());
+            }
+        }
+        assertThat(expectedTools).contains("ledger_test_case_save", "ledger_test_sync", "ledger_test_results", "ledger_tests");
+
+        List<Pattern> flatMatchers = List.of(
+                Pattern.compile(clientMatchers("clients/claude/hooks/hooks.json").getFirst()),
+                Pattern.compile(clientMatchers("clients/codex/hooks/hooks.json").getFirst()),
+                Pattern.compile(assigned("deploy/install-hook.sh", "flat_matcher", '"')),
+                Pattern.compile(assigned("deploy/install-hook.cmd", "$flatMatcher", '\'')));
+        List<Pattern> agyMatchers = List.of(
+                Pattern.compile(clientMatchers("clients/antigravity/hooks.json").getFirst()),
+                Pattern.compile(assigned("deploy/install-hook.sh", "agy_matcher", '"')),
+                Pattern.compile(assigned("deploy/install-hook.cmd", "$agyMatcher", '\'')));
+
+        for (String tool : expectedTools) {
+            String flatName = "mcp__veridger__" + tool;
+            for (Pattern p : flatMatchers) {
+                assertThat(p.matcher(flatName).find()).as("flat matcher selects %s", flatName).isTrue();
+            }
+            String agyName = "mcp:veridger:" + tool;
+            for (Pattern p : agyMatchers) {
+                assertThat(p.matcher(agyName).find()).as("antigravity matcher selects %s", agyName).isTrue();
+            }
+        }
+    }
 }

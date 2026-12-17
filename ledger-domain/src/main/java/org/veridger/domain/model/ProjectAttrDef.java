@@ -50,8 +50,8 @@ public record ProjectAttrDef(String name, String nameKo, String nameEn, Attribut
         boolean multi = multiUse == 1;
         boolean main = mainUse == 1;
         name = checkedName("attr_name", name);
-        nameKo = TextRule.ATTRIBUTE_NAME.required(nameKo);
-        nameEn = nameEn == null || nameEn.isBlank() ? nameKo : TextRule.ATTRIBUTE_NAME.required(nameEn);
+        nameKo = TextRule.ATTRIBUTE_NAME.required("name_ko", nameKo);
+        nameEn = nameEn == null || nameEn.isBlank() ? nameKo : TextRule.ATTRIBUTE_NAME.required("name_en", nameEn);
         Objects.requireNonNull(type, "type");
         if ((type == AttributeFormat.CODE) != (codeGroup != null)) {
             throw ValidationException.invalid("code_group", ValidationReason.EXISTS_ONLY_FOR, AttributeFormat.CODE.name());
@@ -67,8 +67,8 @@ public record ProjectAttrDef(String name, String nameKo, String nameEn, Attribut
             throw ValidationException.invalid("max_count", ValidationReason.OUT_OF_RANGE, "1",
                     String.valueOf(MAX_COUNT_LIMIT));
         }
-        defaultValue = type == AttributeFormat.CODE ? TextRule.ATTRIBUTE_NAME.optional(defaultValue)
-                : type.normalize("default_val", TextRule.ATTRIBUTE_NAME.optional(defaultValue));
+        defaultValue = type == AttributeFormat.CODE ? TextRule.ATTRIBUTE_NAME.optional("default_val", defaultValue)
+                : type.normalize("default_val", TextRule.ATTRIBUTE_NAME.optional("default_val", defaultValue));
         showWhen = showWhen == null || showWhen.isBlank() ? null : checkedName("show_when", showWhen);
         if (Objects.equals(name, showWhen)) {
             throw ValidationException.invalid("show_when", ValidationReason.MUST_DIFFER_FROM, "attr_name");

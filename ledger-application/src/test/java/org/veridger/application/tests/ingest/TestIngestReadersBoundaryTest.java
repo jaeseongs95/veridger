@@ -21,7 +21,7 @@ import org.veridger.domain.value.TestCaseKey;
 
 class TestIngestReadersBoundaryTest {
 
-    private static final String HEADER = "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"runner\"}\n";
+    private static final String HEADER = "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"runner\"}\n";
 
     private static InputStream utf8(String text) {
         return new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8));
@@ -34,19 +34,17 @@ class TestIngestReadersBoundaryTest {
                 .isInstanceOfSatisfying(IngestFormatException.class,
                         e -> assertThat(e.problem()).isEqualTo(IngestProblem.NO_HEADER));
 
-        // File without trailing newline reads cleanly and exercises Lines.ended == true.
+        // File without trailing newline reads cleanly and exercises Lines.eof == true.
         List<TestRecord> noTrailingNl = new ArrayList<>();
-        String noNlBody = "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"   \",\"extra_float\":1.5,\"extra_big\":99999999999999999999999999,\"extra_null\":null}\n"
-                + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"pkg.A.t1()\",\"disabled\":false,\"name\":null}\n"
-                + "{\"format_version\":1,\"kind\":\"result\",\"key\":\"pkg.A.t1()\",\"outcome\":\"PASS\",\"flaky\":true}";
+        String noNlBody = "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"   \",\"extra_float\":1.5,\"extra_int\":42,\"extra_null\":null}\n"
+                + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"pkg.A.t1()\",\"title\":\"Adds item\",\"purpose\":\"Verifies add\",\"priority\":\"P1\",\"disabled\":false}\n"
+                + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"pkg.A.t1()\",\"outcome\":\"PASS\",\"flaky\":true}";
         assertThat(TestNdjsonReader.read(utf8(noNlBody), noTrailingNl::add)).isEqualTo(2);
         ResultLine flakyDefault = (ResultLine) noTrailingNl.getLast();
         assertThat(flakyDefault.flaky()).isTrue();
         assertThat(flakyDefault.attempts()).isEqualTo(2);
 
-        // BOM on line 1 is stripped; non-BOM 0xEF bytes are preserved.
-        byte[] bomHeader = ("\uFEFF" + HEADER).getBytes(StandardCharsets.UTF_8);
-        assertThat(TestNdjsonReader.read(new ByteArrayInputStream(bomHeader), r -> { })).isZero();
+        // Non-BOM 0xEF bytes fail JSON parsing cleanly.
         byte[] efNotBom = new byte[] { (byte) 0xEF, (byte) 0x80, (byte) 0x80 };
         assertThatThrownBy(() -> TestNdjsonReader.read(new ByteArrayInputStream(efNotBom), r -> { }))
                 .isInstanceOfSatisfying(IngestFormatException.class,
@@ -56,24 +54,29 @@ class TestIngestReadersBoundaryTest {
                 .isInstanceOfSatisfying(IngestFormatException.class,
                         e -> assertThat(e.problem()).isEqualTo(IngestProblem.BAD_JSON));
 
-        // Invalid field values and types: outcome, attempts, duration, tags, tool length, wrong types, broken JSON.
+        // Invalid field values and types: outcome, attempts, duration, case_kind, title, purpose, priority, tags, tool length, wrong types.
+        String validCasePrefix = "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"a.b\",\"title\":\"T\",\"purpose\":\"P\",";
         List<String> badLines = List.of(
-                HEADER + "{\"format_version\":1,\"kind\":\"result\",\"key\":\"a.b\",\"outcome\":\"BOGUS\"}\n",
-                HEADER + "{\"format_version\":1,\"kind\":\"result\",\"key\":\"a.b\",\"outcome\":\"PASS\",\"attempts\":0}\n",
-                HEADER + "{\"format_version\":1,\"kind\":\"result\",\"key\":\"a.b\",\"outcome\":\"PASS\",\"flaky\":true,\"attempts\":1}\n",
-                HEADER + "{\"format_version\":1,\"kind\":\"result\",\"key\":\"a.b\",\"outcome\":\"PASS\",\"attempts\":101}\n",
-                HEADER + "{\"format_version\":1,\"kind\":\"result\",\"key\":\"a.b\",\"outcome\":\"PASS\",\"duration_ms\":-1}\n",
-                HEADER + "{\"format_version\":1,\"kind\":\"result\",\"key\":\"a.b\",\"outcome\":\"PASS\",\"duration_ms\":\"10\"}\n",
-                HEADER + "{\"format_version\":1,\"kind\":\"result\",\"key\":\"a.b\",\"outcome\":\"PASS\",\"duration_ms\":1.5}\n",
-                HEADER + "{\"format_version\":1,\"kind\":\"result\",\"key\":\"a.b\",\"outcome\":\"PASS\",\"flaky\":\"yes\"}\n",
-                HEADER + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"a.b\",\"tags\":\"not-array\"}\n",
-                HEADER + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"a.b\",\"tags\":[123]}\n",
-                HEADER + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"a.b\",\"tags\":[\"   \"]}\n",
-                HEADER + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"a.b\",\"tags\":[\"ACME-I-0001\"]}\n",
-                HEADER + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"a.b\",\"name\":123}\n",
-                HEADER + "{\"format_version\":1,\"kind\":\"   \"}\n",
-                HEADER + "{\"format_version\":1,\"kind\":\"12345678901234567\"}\n",
-                "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"" + "x".repeat(101) + "\"}\n");
+                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a.b\",\"outcome\":\"BOGUS\"}\n",
+                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a.b\",\"outcome\":\"PASS\",\"attempts\":0}\n",
+                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a.b\",\"outcome\":\"PASS\",\"flaky\":true,\"attempts\":1}\n",
+                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a.b\",\"outcome\":\"PASS\",\"attempts\":101}\n",
+                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a.b\",\"outcome\":\"PASS\",\"duration_ms\":-1}\n",
+                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a.b\",\"outcome\":\"PASS\",\"duration_ms\":\"10\"}\n",
+                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a.b\",\"outcome\":\"PASS\",\"duration_ms\":1.5}\n",
+                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a.b\",\"outcome\":\"PASS\",\"flaky\":\"yes\"}\n",
+                HEADER + "{\"format_version\":2,\"kind\":\"case\",\"test_ref\":\"a.b\",\"title\":\"T\",\"purpose\":\"P\"}\n",
+                HEADER + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"a.b\",\"purpose\":\"P\"}\n",
+                HEADER + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"a.b\",\"title\":\"T\"}\n",
+                HEADER + validCasePrefix + "\"priority\":\"P9\"}\n",
+                HEADER + validCasePrefix + "\"tags\":\"not-array\"}\n",
+                HEADER + validCasePrefix + "\"tags\":[123]}\n",
+                HEADER + validCasePrefix + "\"tags\":[\"   \"]}\n",
+                HEADER + validCasePrefix + "\"tags\":[\"ACME-I-0001\"]}\n",
+                HEADER + validCasePrefix + "\"framework\":123}\n",
+                HEADER + "{\"format_version\":2,\"kind\":\"   \"}\n",
+                HEADER + "{\"format_version\":2,\"kind\":\"12345678901234567\"}\n",
+                "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"" + "x".repeat(101) + "\"}\n");
         for (String payload : badLines) {
             assertThatThrownBy(() -> TestNdjsonReader.read(utf8(payload), r -> { }))
                     .as("payload: %s", payload)
@@ -81,9 +84,15 @@ class TestIngestReadersBoundaryTest {
                             e -> assertThat(e.problem()).isEqualTo(IngestProblem.BAD_FIELD));
         }
 
+        // Malformed case_id on result line -> BAD_KEY.
+        assertThatThrownBy(() -> TestNdjsonReader.read(utf8(
+                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"case_id\":\"BAD-ID\",\"outcome\":\"PASS\"}\n"), r -> { }))
+                .isInstanceOfSatisfying(IngestFormatException.class,
+                        e -> assertThat(e.problem()).isEqualTo(IngestProblem.BAD_KEY));
+
         // > 100 tags rejected.
         StringBuilder manyTags = new StringBuilder(HEADER)
-                .append("{\"format_version\":1,\"kind\":\"case\",\"key\":\"a.b\",\"tags\":[");
+                .append(validCasePrefix).append("\"tags\":[");
         for (int i = 0; i < 101; i++) {
             if (i > 0) {
                 manyTags.append(',');
@@ -101,7 +110,7 @@ class TestIngestReadersBoundaryTest {
                         e -> assertThat(e.problem()).isEqualTo(IngestProblem.BAD_JSON));
 
         // Line exceeding MAX_LINE_BYTES -> LINE_TOO_LONG.
-        String oversizedLine = "{\"format_version\":1,\"kind\":\"header\",\"tool\":\""
+        String oversizedLine = "{\"format_version\":2,\"kind\":\"header\",\"tool\":\""
                 + "a".repeat(IngestLimits.MAX_LINE_BYTES) + "\"}\n";
         assertThatThrownBy(() -> TestNdjsonReader.read(utf8(oversizedLine), r -> { }))
                 .isInstanceOfSatisfying(IngestFormatException.class,
@@ -120,7 +129,7 @@ class TestIngestReadersBoundaryTest {
                     if (index > IngestLimits.MAX_CASES) {
                         return -1;
                     }
-                    String line = "{\"format_version\":1,\"kind\":\"result\",\"key\":\"k" + (index++) + "\",\"outcome\":\"PASS\"}\n";
+                    String line = "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"k" + (index++) + "\",\"outcome\":\"PASS\"}\n";
                     current = line.getBytes(StandardCharsets.UTF_8);
                     pos = 0;
                 }

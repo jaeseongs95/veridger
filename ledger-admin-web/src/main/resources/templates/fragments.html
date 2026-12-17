@@ -198,16 +198,16 @@
 
   <div class="global-alerts">
     <p th:if="${@ui.setup() and active != 'login' and active != 'oauth-entry' and active != 'oauth-flow' and active != 'public'}" class="alert alert-warning notice" role="status" th:text="#{setup.notice}">Setup mode.</p>
-    <p th:if="${flashKey != null}" class="alert alert-success" role="status"
+    <p th:if="${flashKey != null}" class="alert alert-success" role="status" tabindex="-1" data-flash-banner
        th:text="${flashArgs != null} ? ${#messages.msgWithParams(flashKey, flashArgs)} : #{${flashKey}}">Saved.</p>
     <p th:if="${flashWarningKey != null}" class="alert alert-warning" role="status"
        th:text="${flashWarningArgs != null} ? ${#messages.msgWithParams(flashWarningKey, flashWarningArgs)} : #{${flashWarningKey}}">Warning.</p>
-    <div th:if="${formErrorDetail != null}" class="alert alert-danger" role="alert">
+    <div th:if="${formErrorDetail != null and projectForm == null and attrForm == null and codeForm == null and syncForm == null and authorGrantForm == null and revokeGrantForm == null and aliasForm == null and deleteSessionForm == null and presetForm == null and deletePresetForm == null and registerForm == null and editClientForm == null and revokeClientForm == null and revokeFamilyForm == null and revokeAllForm == null and retireKeyForm == null and failedWaiverId == null and !#bools.isTrue(editFormFailed) and !#bools.isTrue(retractFailed)}" class="alert alert-danger" role="alert">
       <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
       <p th:text="${formErrorDetail}">Validation failed.</p>
     </div>
     <p id="passkey-status" class="alert alert-danger error" role="alert" tabindex="-1" hidden
-       th:attr="data-failed=#{passkey.failed},data-cancelled=#{passkey.cancelled},data-unsupported=#{passkey.unsupported},data-busy=#{passkey.busy},data-submitting=#{passkey.submitting}"></p>
+       th:attr="data-failed=#{passkey.failed},data-cancelled=#{passkey.cancelled},data-unsupported=#{passkey.unsupported},data-unauthorized=#{passkey.unauthorized},data-forbidden=#{passkey.forbidden},data-busy=#{passkey.busy},data-submitting=#{passkey.submitting}"></p>
   </div>
   <div id="ui-toast" class="toast-region" popover="manual" aria-live="polite" aria-atomic="true"
        th:attr="data-copied=#{common.copied},data-copy-failed=#{common.copyFailed},
@@ -220,6 +220,7 @@
   <p id="navigation-status" class="sr-only" role="status"
      th:if="${@ui.console() and !#bools.isTrue(enrolling) and active != 'login' and active != 'oauth-entry' and active != 'oauth-flow' and active != 'public'}"
      th:attr="data-loading=#{navigation.loading},data-write-failed=#{navigation.writeFailed},
+              data-session-expired=#{navigation.sessionExpired},data-csrf-expired=#{navigation.csrfExpired},
               data-load-failed=#{navigation.loadFailed},data-retry=#{navigation.retry},data-reload=#{navigation.reload}"></p>
 
   <!-- Compact bottom tab bar (< 37.5rem) -->
@@ -257,13 +258,13 @@
        th:attr="aria-current=${activeTab == 'cases'} ? 'page'"
        th:text="#{tests.tab.cases}">Cases</a>
     <a class="button secondary btn-sm"
-       th:with="href=${@links.projectHref('/tests/plans', testsNavProject)}" th:href="${href}"
-       th:attr="aria-current=${activeTab == 'plans'} ? 'page'"
-       th:text="#{tests.tab.plans}">Milestone plans</a>
-    <a class="button secondary btn-sm"
        th:with="href=${@links.projectHref('/tests/runs', testsNavProject)}" th:href="${href}"
        th:attr="aria-current=${activeTab == 'runs'} ? 'page'"
        th:text="#{tests.tab.runs}">Runs</a>
+    <a class="button secondary btn-sm"
+       th:with="href=${@links.projectHref('/tests/waivers', testsNavProject)}" th:href="${href}"
+       th:attr="aria-current=${activeTab == 'waivers'} ? 'page'"
+       th:text="#{tests.tab.waivers}">Waivers</a>
   </th:block>
   <a class="button secondary btn-sm"
      th:with="href=${@links.projectHref('/verifications', testsNavProject)}" th:href="${href}"
@@ -298,6 +299,29 @@
 </nav>
 
 <th:block th:fragment="footer">
+  <dialog id="modal-confirm-action" class="modal-dialog modal-dialog-sm modal-dialog-danger"
+          aria-labelledby="modal-confirm-action-title" aria-describedby="modal-confirm-action-body">
+    <div class="modal-header">
+      <div class="modal-title-group">
+        <h2 id="modal-confirm-action-title" th:text="#{confirm.defaultTitle}">Confirm action</h2>
+      </div>
+      <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"></path>
+        </svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <p id="modal-confirm-action-body" class="alert alert-warning" role="status"></p>
+      <div class="modal-footer">
+        <span class="muted"></span>
+        <div class="modal-footer-actions">
+          <button type="button" class="secondary" data-modal-close data-confirm-cancel th:text="#{common.cancel}">Cancel</button>
+          <button type="button" class="danger" data-confirm-accept th:text="#{confirm.defaultSubmit}">Confirm</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
   <footer class="site-footer" th:with="source=${@ui.sourceUrl()}">
     <span th:text="#{app.name}">Ledger admin</span>
     <a th:href="${source}" rel="noopener noreferrer" th:text="#{footer.source}">Source code</a>
@@ -367,7 +391,7 @@
       <div class="modal-footer">
         <span class="muted"></span>
         <div class="modal-footer-actions">
-          <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
+          <button type="button" class="secondary" data-modal-close data-initial-focus th:text="#{common.cancel}">Cancel</button>
           <button type="submit" data-ms-modal-submit th:text="#{milestones.modal.submit.CLOSED}">Confirm</button>
         </div>
       </div>
@@ -472,8 +496,8 @@
                 th:selected="${values.contains(c.code().value())}">Code</option>
       </select>
       <div th:if="${name == 'rules_enforce'}" class="alert alert-info" data-rules-enforce-info hidden
-           th:attr="data-min-hook=${minWorkRuleHookVersion ?: '16.0.0'},data-msg-pattern=#{projects.rulesEnforce.info('{0}', '{1}')}">
-        <p data-rules-enforce-summary th:text="#{projects.rulesEnforce.info(${minWorkRuleHookVersion ?: '16.0.0'}, 0)}">Minimum hook 16.0.0.</p>
+           th:attr="data-min-hook=${minWorkRuleHookVersion},data-msg-pattern=#{projects.rulesEnforce.info('{0}', '{1}')}">
+        <p data-rules-enforce-summary th:text="#{projects.rulesEnforce.info(${minWorkRuleHookVersion}, 0)}">Minimum hook version.</p>
         <p class="hint" data-rules-check-guard hidden th:text="#{projects.rulesEnforce.checkRequiresVerify}">
           CHECK mode requires verification records to be enabled on this project.
         </p>
@@ -535,7 +559,7 @@
         <th:block th:if="${d.at() != null}"><th:block th:replace="~{fragments :: time(${d.at()})}"></th:block></th:block>
       </div>
     </div>
-    <p th:if="${d.summary() != null and !#strings.isEmpty(d.summary())}" class="deliverable-card-summary prewrap" th:text="${d.summary()}">summary</p>
+    <div th:if="${d.summary() != null and !#strings.isEmpty(d.summary())}" class="deliverable-card-summary md-prose" th:utext="${markdown.render(d.summary())}">summary</div>
     <dl class="deliverable-facts">
       <dt th:text="#{deliverables.ref}">Reference</dt>
       <dd>

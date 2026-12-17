@@ -231,7 +231,8 @@
                       data-row-count-pattern=#{overview.attention.rowCountPattern}">
       <div class="card-header">
         <h2 th:text="#{overview.attention}">Needs attention</h2>
-        <span id="attention-row-count" class="muted" aria-live="polite" th:text="#{common.rowCount(${console.attentionItems().size()})}">25 records</span>
+        <span id="attention-row-count" class="muted" aria-live="polite"
+              th:text="#{overview.attention.rowCountPattern(${console.attentionItems().size()} + (${overview.moreAttention()} ? '+' : ''))}">25 records</span>
       </div>
       <p class="vg-attention-notice" role="note">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">

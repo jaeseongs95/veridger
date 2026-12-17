@@ -49,6 +49,7 @@ import org.veridger.cli.attachment.CiUploadClient;
 import org.veridger.cli.tests.ScannedTestCase.SourceScanLanguage;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.rule.TestIngestFormat;
+import org.veridger.domain.value.TestCaseText;
 import org.veridger.files.PrivateTemp;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -58,7 +59,7 @@ import tools.jackson.databind.json.JsonMapper;
  * [--oidc-token-file=<file>] [--url=<server>]]}: zero-compile, zero-execution static source analyzer that extracts
  * test cases from Java (JUnit 5/4, TestNG, {@code @VeridgerCase}), JS/TS (Jest, Vitest, {@code node:test},
  * {@code veridgerCase}), and Python (pytest, {@code unittest}, {@code @veridger_case}) source trees into a Veridger
- * test manifest v1 NDJSON file, optionally syncing directly via CI credentials ({@code --ci}).
+ * test manifest v2 NDJSON file, optionally syncing directly via CI credentials ({@code --ci}).
  */
 @Component
 public class TestsScanCommand implements Command {
@@ -69,6 +70,7 @@ public class TestsScanCommand implements Command {
     static final String OUT = "out";
     static final String LANG = "lang";
     static final String FRAMEWORK = "framework";
+    static final String DEFAULT_KIND = "default-kind";
     static final String EXCLUDE = "exclude";
     static final String CI = "ci";
     static final String PROJECT = "project";
@@ -124,7 +126,7 @@ public class TestsScanCommand implements Command {
 
     @Override
     public Set<String> options() {
-        return Set.of(ROOT, OUT, LANG, FRAMEWORK, EXCLUDE, CI, PROJECT, MILESTONE, MILESTONE_ID,
+        return Set.of(ROOT, OUT, LANG, FRAMEWORK, DEFAULT_KIND, EXCLUDE, CI, PROJECT, MILESTONE, MILESTONE_ID,
                 OIDC, OIDC_TOKEN_FILE, URL);
     }
 
@@ -141,6 +143,15 @@ public class TestsScanCommand implements Command {
         String framework = CliOptions.valueOrNull(arguments, FRAMEWORK);
         if (framework != null && !FRAMEWORK_NAME.matcher(framework).matches()) {
             throw new UsageException(ErrorCode.TESTS_FRAMEWORK_INVALID, framework);
+        }
+        String defaultKindRaw = CliOptions.valueOrNull(arguments, DEFAULT_KIND);
+        String defaultKind = null;
+        if (defaultKindRaw != null) {
+            try {
+                defaultKind = TestCaseText.requiredKindCode(defaultKindRaw, DEFAULT_KIND);
+            } catch (ValidationException invalid) {
+                throw new UsageException(ErrorCode.INVALID_OPTION_VALUE, invalid);
+            }
         }
 
         Set<SourceScanLanguage> languages = parseLanguages(CliOptions.valueOrNull(arguments, LANG));
@@ -175,7 +186,7 @@ public class TestsScanCommand implements Command {
             ciClient.validateUrl(url);
         }
 
-        ScanOutcome scanned = scanInputs(operands, projectRoot, languages, excludes, framework);
+        ScanOutcome scanned = scanInputs(operands, projectRoot, languages, excludes, framework, defaultKind);
 
         if (ci) {
             if (scanned.cases.isEmpty()) {
@@ -196,7 +207,7 @@ public class TestsScanCommand implements Command {
                     uploadFile = tempFile;
                 }
                 String response = ciClient.upload(new CiUploadClient.Request(uploadFile,
-                        TestIngestFormat.TEST_NDJSON.name(), projectId, milestone, milestoneId,
+                        TestIngestFormat.MANIFEST_NDJSON.name(), projectId, milestone, milestoneId,
                         null, null, true, oidc, oidcTokenFile, url));
                 output.info(response);
             } catch (IOException io) {
@@ -216,7 +227,7 @@ public class TestsScanCommand implements Command {
     }
 
     private ScanOutcome scanInputs(List<String> operands, Path projectRoot, Set<SourceScanLanguage> languages,
-            List<PathMatcher> excludes, String frameworkOverride) {
+            List<PathMatcher> excludes, String frameworkOverride, String defaultKindOverride) {
         List<FileToScan> files = collectSourceFiles(operands, projectRoot, languages, excludes);
         if (files.isEmpty()) {
             throw new UsageException(ErrorCode.TESTS_NO_FILES, String.join(", ", operands));
@@ -252,18 +263,19 @@ public class TestsScanCommand implements Command {
             for (ScannedTestCase raw : discovered) {
                 CaseLine line;
                 try {
-                    line = raw.toCaseLine(frameworkOverride, byKey.size() + 2L);
+                    line = raw.toCaseLine(frameworkOverride, defaultKindOverride, byKey.size() + 2L);
                 } catch (ValidationException | IllegalArgumentException invalid) {
                     throw new FailureException(ErrorCode.TESTS_FILE_INVALID, invalid, item.path.toString(),
                             messages.get("tests.problem." + IngestProblem.BAD_KEY.name()), "0");
                 }
-                CaseLine existing = byKey.get(line.key().value());
+                String refKey = line.testRef().value();
+                CaseLine existing = byKey.get(refKey);
                 if (existing == null) {
                     if (byKey.size() >= maxCases) {
                         throw new FailureException(ErrorCode.TESTS_FILE_INVALID, item.path.toString(),
                                 messages.get("tests.problem." + IngestProblem.TOO_MANY_CASES.name()), "0");
                     }
-                    byKey.put(line.key().value(), line);
+                    byKey.put(refKey, line);
                     byLanguage.merge(raw.language(), 1, Integer::sum);
                 } else {
                     // Merge tags and preserve disabled=true across duplicate occurrences
@@ -278,8 +290,10 @@ public class TestsScanCommand implements Command {
                             throw new FailureException(ErrorCode.TESTS_FILE_INVALID, invalid, item.path.toString(),
                                     messages.get("tests.problem." + IngestProblem.BAD_FIELD.name()), "0");
                         }
-                        byKey.put(line.key().value(), new CaseLine(existing.key(), existing.framework(),
-                                existing.name(), existing.path(), validatedTags, disabled, existing.line()));
+                        byKey.put(refKey, new CaseLine(existing.caseKind(), existing.testRef(), existing.title(),
+                                existing.purpose(), existing.preconditions(), existing.steps(),
+                                existing.expectedResult(), existing.priority(), existing.framework(), existing.path(),
+                                validatedTags, disabled, existing.line()));
                     }
                 }
             }
@@ -494,7 +508,7 @@ public class TestsScanCommand implements Command {
         return p;
     }
 
-    private static Path checkedOidcTokenFile(String raw) {
+    static Path checkedOidcTokenFile(String raw) {
         Path p = normalizeSafePath(raw, ErrorCode.INVALID_OPTION_VALUE);
         Path parent = p.getParent();
         if (parent != null) {
@@ -511,7 +525,7 @@ public class TestsScanCommand implements Command {
         return p;
     }
 
-    private static Path checkedOutTarget(String raw) {
+    static Path checkedOutTarget(String raw) {
         Path target = normalizeSafePath(raw, ErrorCode.TESTS_OUT_INVALID);
         Path parent = target.getParent();
         if (parent == null) {
@@ -563,8 +577,11 @@ public class TestsScanCommand implements Command {
     }
 
     private static void rejectUnsafeRawPath(String raw, ErrorCode code) {
-        if (raw == null || raw.isBlank() || raw.indexOf('\0') >= 0) {
+        if (raw == null || raw.isBlank()) {
             throw new UsageException(code, String.valueOf(raw));
+        }
+        if (raw.indexOf('\0') >= 0) {
+            throw new UsageException(code, new InvalidPathException(raw, "Nul character not allowed"), raw);
         }
         String trimmed = raw.strip();
         if (isUncOrDevicePrefix(raw) || isUncOrDevicePrefix(trimmed)) {
@@ -645,8 +662,11 @@ public class TestsScanCommand implements Command {
         }
     }
 
-    private static void assertOutTargetClear(Path target) throws IOException {
-        rejectLinksAlongAncestors(target.getParent(), target.toString(), ErrorCode.TESTS_OUT_INVALID, true);
+    static void assertOutTargetClear(Path target) throws IOException {
+        Path parent = target.getParent();
+        if (parent != null) {
+            rejectLinksAlongAncestors(parent, target.toString(), ErrorCode.TESTS_OUT_INVALID, false);
+        }
         if (readNoFollowOrNull(target) != null) {
             throw new UsageException(ErrorCode.TESTS_OUT_INVALID, target.toString());
         }
@@ -688,7 +708,7 @@ public class TestsScanCommand implements Command {
                     langCounts.put(lang.token(), count);
                 }
             }
-            List<String> firstKeys = cases.stream().limit(PREVIEW_KEYS).map(c -> c.key().value()).toList();
+            List<String> firstKeys = cases.stream().limit(PREVIEW_KEYS).map(c -> c.testRef().value()).toList();
             return new Summary(filesScanned, skippedLargeFiles, cases.size(), disabled, langCounts, firstKeys,
                     out == null ? null : out.toString());
         }

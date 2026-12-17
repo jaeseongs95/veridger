@@ -136,46 +136,49 @@ public enum ValidationReason {
     NOT_A_DATE,
     /** A system attribute that the program reads: its definition cannot be removed or change its form. */
     SYSTEM_ATTRIBUTE,
-    /** {0} = the form of the id, such as {@code <PROJECT_CODE>-TC-<number>}. */
+    /** {0} = the form of the id, such as {@code <PROJECT_CODE>-TC-<KIND_CODE>-<number>}. */
     TEST_ID_FORMAT,
-    /** {0} = the most bytes of UTF-8 of a normalized test case key. */
+    /** {0} = the most bytes of UTF-8 of a normalized test case runner reference. */
     TEST_KEY_TOO_LONG,
-    /** {0} = the code point of a control or bidirectional character that a test case key or selector holds. */
+    /** {0} = the code point of a control or bidirectional character that a test case runner reference or selector holds. */
     TEST_KEY_CONTROL,
-    /** A test case key or selector names an id of the ledger. */
+    /** A test case runner reference or selector names an id of the ledger. */
     TEST_KEY_LEDGER_ID,
-    /** {0} = the milestone: the issue or task is not in it, so its test scope cannot be taken from its plan. */
+    /** {0} = the code point of a disallowed control or bidirectional character in a test case text field. */
+    TEST_TEXT_CONTROL,
+    /** A {@code TEST_CASE_KIND} code must match {@code ^[A-Z][A-Z0-9_]{0,31}$}. */
+    TEST_CASE_KIND_FORMAT,
+    /** {0} = the milestone: the issue or task is not in it, so its test scope cannot be taken from that milestone. */
     TEST_SCOPE_MILESTONE,
-    /** {0} = the head revision of the plan: the revision is not waiting for a reviewer. */
-    TEST_PLAN_NOT_HELD,
-    /** {0} = the case: it is not a member of the head revision of the plan of the milestone. */
-    TEST_CASE_NOT_IN_PLAN,
+    /** {0} = the case: it is not an active enabled member linked to the milestone. */
+    TEST_CASE_NOT_IN_MILESTONE,
     /** {0} = the state of the waiver: only a requested waiver can be decided or withdrawn. */
     TEST_WAIVER_NOT_REQUESTED,
-    /** The milestone has no published plan of test cases yet. */
-    TEST_PLAN_MISSING,
+    /** The milestone has no active linked test cases yet. */
+    TEST_MILESTONE_EMPTY,
     /** {0} = the run: the run key was used by that run with other results. */
     TEST_RUN_KEY_REUSED,
-    /** {0} = the key: two cases of one manifest have the same key after normalization. */
+    /** {0} = the reference: two cases of one manifest have the same {@code test_ref} after normalization. */
     TEST_KEY_TWICE,
     /**
      * {0} = the cases not met yet that the change takes from the scope, {1} = the cases of the scope before it, {2} = the cases
-     * left after it: a selector change would empty the test scope of an open issue or task or take cases from it that are not met.
+     * left after it: a change would empty the test scope of an open issue or task or take cases from it that are not met.
      */
     TEST_SCOPE_REDUCED,
+    /**
+     * {0} = the case id, {1} = the active milestone name or id: an author or CI session cannot unlink, disable, retire,
+     * or clear/mutate {@code test_ref} of an unmet case on a gated active milestone; pass the test or request a waiver.
+     */
+    TEST_CASE_UNMET_PROTECTED,
     /** {0} = the waiver: a waiver of the case is already asked or approved for the milestone. */
     TEST_WAIVER_STANDING,
-    /** {0} = the head revision of the plan now: the held revision was made from another head and can no longer be published. */
-    TEST_PLAN_STALE,
-    /** {0} = the head revision of the plan now: the waiver was asked on another revision of the plan and cannot be approved. */
-    TEST_WAIVER_STALE,
+    /** {0} = the case id: the waiver cannot be approved because the case is no longer active and enabled in the milestone. */
+    TEST_WAIVER_CASE_INACTIVE,
     /**
      * {0} = what is wrong with an uploaded test file (a problem of the reader, such as {@code DOCTYPE}), {1} = its line (0 when no
      * line applies): the file was refused and nothing of it was published. Nothing of its content is named.
      */
     TEST_FILE_INVALID,
-    /** {0} = the head revision of the plan now: the run began on another revision, so its results can no longer be published. */
-    TEST_RUN_STALE,
     /** Uploaded test files are kept with the attachments, and attachments are not enabled on this server. */
     TEST_INGEST_OFF,
     /** {0} = the state of the uploaded file or its run: it cannot take this step in that state. */

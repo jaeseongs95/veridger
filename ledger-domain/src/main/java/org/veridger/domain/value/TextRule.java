@@ -85,9 +85,14 @@ public enum TextRule {
 
     /** The value, or a validation failure when it is blank or too long. */
     public String required(String raw) {
-        String value = optional(raw);
+        return required(path(), raw);
+    }
+
+    /** As {@link #required(String)} reporting {@code fieldPath} on validation failure. */
+    public String required(String fieldPath, String raw) {
+        String value = optional(fieldPath, raw);
         if (value == null) {
-            throw ValidationException.invalid(path(), ValidationReason.REQUIRED);
+            throw ValidationException.invalid(fieldPath, ValidationReason.REQUIRED);
         }
         return value;
     }
@@ -121,12 +126,17 @@ public enum TextRule {
 
     /** The value, or {@code null} when it is absent or blank; too long fails validation. */
     public String optional(String raw) {
+        return optional(path(), raw);
+    }
+
+    /** As {@link #optional(String)} reporting {@code fieldPath} when too long. */
+    public String optional(String fieldPath, String raw) {
         String value = normalized(raw);
         if (value == null) {
             return null;
         }
         if (value.codePointCount(0, value.length()) > max) {
-            throw ValidationException.invalid(path(), ValidationReason.MUST_BE_AT_MOST_CHARS, String.valueOf(max));
+            throw ValidationException.invalid(fieldPath, ValidationReason.MUST_BE_AT_MOST_CHARS, String.valueOf(max));
         }
         return value;
     }

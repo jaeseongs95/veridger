@@ -26,6 +26,11 @@ dependencies {
     implementation("tools.jackson.core:jackson-databind")
     // YAML writer of the driver registration file (the same Jackson 3 mapper family, version from the Boot BOM).
     implementation("tools.jackson.dataformat:jackson-dataformat-yaml")
+    // Safe server-side CommonMark/GFM renderer (BSD-2-Clause, zero transitive dependencies); escapes raw HTML and enforces CSP.
+    implementation(libs.commonmark)
+    implementation(libs.commonmark.ext.gfm.tables)
+    implementation(libs.commonmark.ext.gfm.strikethrough)
+    implementation(libs.commonmark.ext.task.list.items)
 
     // The shared architecture and source rules live in the attestation test fixtures; TestOwners and OwnerOnlyFiles
     // (they need a domain class) stay in the domain test fixtures.
@@ -50,6 +55,9 @@ tasks.test {
     // keep this module single-forked even when -Pledger.test.forks>1 is passed so concurrent browser trees do not
     // contend for runner CPU or commit memory.
     maxParallelForks = 1
+    // Cap Spring's LRU test context cache so one-off security/setup contexts are closed and GC'd promptly instead of
+    // retaining 32 full Spring Boot + Tomcat contexts in heap across the suite.
+    jvmArgs("-Dspring.test.context.cache.maxSize=10")
     // Tests reach the Windows well-known account SID boundary via JNA, which Java 25 restricts unless native access is
     // enabled; the executable jar allows it with its manifest, while a test JVM receives the flag explicitly.
     jvmArgs("--enable-native-access=ALL-UNNAMED")

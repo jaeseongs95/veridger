@@ -5,6 +5,7 @@ package org.veridger.domain.workrule;
 import java.text.Normalizer;
 import java.util.List;
 import java.util.Map;
+import org.veridger.attestation.ProductVersion;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
@@ -31,8 +32,8 @@ public final class WorkRuleText {
     /** Maximum canonical size in UTF-8 bytes of one effective project ruleset. */
     public static final int MAX_CANONICAL_BYTES = 65_536;
 
-    /** Minimum client hook release required for work-rule acknowledgement and delegated rule tools. */
-    public static final String MIN_HOOK_VERSION = "16.0.0";
+    /** Minimum client hook release required for work-rule acknowledgement and delegated rule tools (derived from build major version). */
+    public static final String MIN_HOOK_VERSION = ProductVersion.current().major() + ".0.0";
 
     private WorkRuleText() {
     }

@@ -41,15 +41,21 @@ class WriteAndReadOutputsBoundaryTest {
     void noticeablePayloadsAttachRulesNotice() {
         List<WorkRuleOutputs.RuleNotice> notices = List.of(new WorkRuleOutputs.RuleNotice("P1", 3L, 1L));
 
+        WriteResult.TestCaseSaveResult caseRes = new WriteResult.TestCaseSaveResult(
+                WriteStatus.COMMITTED, "P1", "P1-TC-UNIT-0001", "UNIT", "Title", "ACTIVE", 0L,
+                List.of("m-1"), 100L, "claude:s1", "author");
+        WriteOutputs.TestCaseSaved caseSaved = WriteOutputs.testCaseSaved(caseRes);
+        assertThat(caseSaved.milestoneIds()).containsExactly("m-1");
+        assertThat(caseSaved.withRulesNotice(notices).rulesNotice()).isEqualTo(notices);
+
         WriteResult.TestSyncResult syncRes = new WriteResult.TestSyncResult(
-                WriteStatus.COMMITTED, "P1", "m-1", "rev-1", "PUBLISHED", null, false,
-                10, 2, 1, 0, 0, 2, "rev-1", 101L, "claude:s1", "author", null);
+                WriteStatus.COMMITTED, "P1", List.of("m-1"), 10, 2, 1, 2, 0, 0, 0, 101L, "claude:s1", "author", null);
         WriteOutputs.TestSynced synced = WriteOutputs.testSynced(syncRes);
         assertThat(synced.upload()).isNull();
         assertThat(synced.withRulesNotice(notices).rulesNotice()).isEqualTo(notices);
 
         WriteResult.TestResultsResult runRes = new WriteResult.TestResultsResult(
-                WriteStatus.COMMITTED, "P1", "m-1", "run-1", "rk-1", "rev-1", false,
+                WriteStatus.COMMITTED, "P1", "m-1", "run-1", "rk-1", false,
                 8, 1, 0, 1, 0, 10, 8, 2, 102L, "claude:s1", "author", "PUBLISHED", null);
         WriteOutputs.TestResultsRecorded recorded = WriteOutputs.testResultsRecorded(runRes);
         assertThat(recorded.upload()).isNull();
@@ -97,16 +103,23 @@ class WriteAndReadOutputsBoundaryTest {
     @Test
     @DisplayName("WriteOutputs.of(BatchResult) maps test-management and work-rule WriteResult variants with hoisted author and login")
     void batchedWriteOutputsCoversAllTestAndWorkRuleVariants() {
+        WriteResult.TestCaseSaveResult caseRes = new WriteResult.TestCaseSaveResult(
+                WriteStatus.COMMITTED, "P1", "P1-TC-UNIT-0001", "UNIT", "Title", "ACTIVE", 0L,
+                List.of("m-1"), 200L, "claude:case", "author");
+        WriteOutputs.Batched caseBatch = WriteOutputs.of(new BatchResult(WriteStatus.COMMITTED, 1, List.of(caseRes)));
+        assertThat(caseBatch.author()).isEqualTo("claude:case");
+        assertThat(caseBatch.login()).isEqualTo("author");
+        assertThat(caseBatch.results()).singleElement().isInstanceOf(WriteOutputs.TestCaseSaved.class);
+
         WriteResult.TestSyncResult syncRes = new WriteResult.TestSyncResult(
-                WriteStatus.COMMITTED, "P1", "m-1", "rev-1", "PUBLISHED", null, false,
-                5, 5, 0, 0, 0, 5, "rev-1", 201L, "claude:sync", "author", null);
+                WriteStatus.COMMITTED, "P1", List.of("m-1"), 5, 5, 0, 5, 0, 0, 0, 201L, "claude:sync", "author", null);
         WriteOutputs.Batched syncBatch = WriteOutputs.of(new BatchResult(WriteStatus.COMMITTED, 1, List.of(syncRes)));
         assertThat(syncBatch.author()).isEqualTo("claude:sync");
         assertThat(syncBatch.login()).isEqualTo("author");
         assertThat(syncBatch.results()).singleElement().isInstanceOf(WriteOutputs.TestSynced.class);
 
         WriteResult.TestResultsResult runRes = new WriteResult.TestResultsResult(
-                WriteStatus.COMMITTED, "P1", "m-1", "run-1", "rk-1", "rev-1", false,
+                WriteStatus.COMMITTED, "P1", "m-1", "run-1", "rk-1", false,
                 5, 0, 0, 0, 0, 5, 5, 0, 202L, "claude:run", "author", "PUBLISHED", null);
         WriteOutputs.Batched runBatch = WriteOutputs.of(new BatchResult(WriteStatus.COMMITTED, 1, List.of(runRes)));
         assertThat(runBatch.author()).isEqualTo("claude:run");
@@ -211,7 +224,37 @@ class WriteAndReadOutputsBoundaryTest {
         assertThat(enriched.details()).containsKey("min_hook_version");
 
         ToolError preserved = mapper.map(new TrustException(TrustCode.HOST_ATTESTATION_REQUIRED, List.of(),
-                Map.of("min_hook_version", List.of("16.0.0"))));
-        assertThat(preserved.details().get("min_hook_version")).containsExactly("16.0.0");
+                Map.of("min_hook_version", List.of("99.0.0"))));
+        assertThat(preserved.details().get("min_hook_version")).containsExactly("99.0.0");
+
+        // Field-level round-trip mapping for WriteOutputs.TestSynced and WriteOutputs.ofBatchItem(TestCaseSaved)
+        var syncResult = new WriteResult.TestSyncResult(WriteStatus.COMMITTED, "P1",
+                List.of("M1", "M2"), 11, 22, 33, 44, 55, 66, 77, 88L, "claude:s", "author", null);
+        WriteOutputs.TestSynced syncedOut = WriteOutputs.testSynced(syncResult, null);
+        assertThat(syncedOut.status()).isEqualTo(WriteStatus.COMMITTED);
+        assertThat(syncedOut.projectId()).isEqualTo("P1");
+        assertThat(syncedOut.milestoneIds()).containsExactly("M1", "M2");
+        assertThat(syncedOut.totalCases()).isEqualTo(11);
+        assertThat(syncedOut.newCases()).isEqualTo(22);
+        assertThat(syncedOut.updatedCases()).isEqualTo(33);
+        assertThat(syncedOut.linked()).isEqualTo(44);
+        assertThat(syncedOut.unlinked()).isEqualTo(55);
+        assertThat(syncedOut.renamed()).isEqualTo(66);
+        assertThat(syncedOut.disabled()).isEqualTo(77);
+        assertThat(syncedOut.historyId()).isEqualTo(88L);
+
+        var savedCase = new WriteResult.TestCaseSaveResult(WriteStatus.COMMITTED, "P1",
+                "P1-TC-SEC-0007", "SEC", "Guard Title", "ACTIVE", 3L, List.of("M1", "M2"), 99L, "claude:s", "author");
+        WriteOutputs.Batched batchedCase = WriteOutputs.of(new BatchResult(WriteStatus.COMMITTED, 1, List.of(savedCase)));
+        assertThat(batchedCase.results()).singleElement().isInstanceOfSatisfying(WriteOutputs.TestCaseSaved.class, s -> {
+            assertThat(s.projectId()).isEqualTo("P1");
+            assertThat(s.id()).isEqualTo("P1-TC-SEC-0007");
+            assertThat(s.kind()).isEqualTo("SEC");
+            assertThat(s.title()).isEqualTo("Guard Title");
+            assertThat(s.state()).isEqualTo("ACTIVE");
+            assertThat(s.version()).isEqualTo(3L);
+            assertThat(s.milestoneIds()).containsExactly("M1", "M2");
+            assertThat(s.historyId()).isEqualTo(99L);
+        });
     }
 }

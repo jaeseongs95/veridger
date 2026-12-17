@@ -132,7 +132,7 @@ public class TestsUploadCommand implements Command {
         if (oidcTokenFileText != null && !oidc) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
-        Path oidcTokenFile = oidcTokenFileText == null ? null : Path.of(oidcTokenFileText);
+        Path oidcTokenFile = oidcTokenFileText == null ? null : TestsScanCommand.checkedOidcTokenFile(oidcTokenFileText);
         boolean sync = CliOptions.flag(arguments, SYNC);
         String runKey = CliOptions.valueOrNull(arguments, RUN_KEY);
         String environment = CliOptions.valueOrNull(arguments, ENVIRONMENT);
@@ -149,8 +149,9 @@ public class TestsUploadCommand implements Command {
             }
             Path manifest = Path.of(operands.getFirst()).toAbsolutePath().normalize();
             checkManifest(manifest);
-            String response = ciClient.upload(new CiUploadClient.Request(manifest, TestIngestFormat.TEST_NDJSON.name(),
-                    projectId, milestone, milestoneId, null, null, true, oidc, oidcTokenFile, url));
+            String response = ciClient.upload(new CiUploadClient.Request(manifest,
+                    TestIngestFormat.MANIFEST_NDJSON.name(), projectId, milestone, milestoneId, null, null, true, oidc,
+                    oidcTokenFile, url));
             output.info(response);
             return;
         }
@@ -295,7 +296,7 @@ public class TestsUploadCommand implements Command {
         try {
             Files.deleteIfExists(path);
         } catch (IOException cleanupFailure) {
-            LOG.debug("could not remove temporary file {}", path, cleanupFailure);
+            LOG.warn("could not remove temporary file {}", path, cleanupFailure);
         }
     }
 

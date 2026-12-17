@@ -365,7 +365,7 @@ class WorkRulesWebTest {
 
         String projectsHtml = owner.perform(owner.get("/projects")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(projectsHtml).contains("data-verify-required=\"false\"", "data-min-hook=\"16.0.0\"",
+        assertThat(projectsHtml).contains("data-verify-required=\"false\"", "data-min-hook=\"17.0.0\"",
                 "CHECK mode requires verification records to be enabled");
 
         // Create task before turning CHECK on (so author does not need an ACK yet), then set verification_required=Y + CHECK

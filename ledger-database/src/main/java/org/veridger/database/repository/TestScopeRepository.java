@@ -135,22 +135,63 @@ public class TestScopeRepository {
         return out;
     }
 
-    /** Replaces the membership of an owner with {@code caseIds}, counted against the revision {@code revId}. */
-    public void replaceMembers(Owner owner, String project, String milestone, String revId, Collection<String> caseIds) {
+    /** Issues and tasks in a milestone whose current test scope includes {@code caseId}, ordered by entity and id. */
+    public List<Owner> ownersOfCaseInMilestone(String project, String milestone, String caseId) {
+        return jdbc.sql("SELECT DISTINCT owner_entity, owner_id FROM test_scope_member "
+                + "WHERE project_id = :project AND milestone_id = :milestone AND case_id = :case "
+                + "ORDER BY owner_entity, owner_id")
+                .param("project", project).param("milestone", milestone).param("case", caseId)
+                .query((rs, n) -> new Owner(rs.getString(1), rs.getString(2))).list();
+    }
+
+    /** Replaces the membership of an owner with {@code caseIds} in the milestone. */
+    public void replaceMembers(Owner owner, String project, String milestone, Collection<String> caseIds) {
         jdbc.sql("DELETE FROM test_scope_member WHERE owner_entity = :entity AND owner_id = :id")
                 .param("entity", owner.entity()).param("id", owner.id()).update();
-        if (caseIds.isEmpty() || revId == null) {
+        if (caseIds.isEmpty()) {
             return;
         }
-        batchJdbc.batchUpdate("INSERT INTO test_scope_member (owner_entity, owner_id, case_id, project_id, milestone_id, "
-                + "rev_id) VALUES (?, ?, ?, ?, ?, ?)", List.copyOf(caseIds), BATCH, (ps, caseId) -> {
+        batchJdbc.batchUpdate("INSERT INTO test_scope_member (owner_entity, owner_id, case_id, project_id, milestone_id) "
+                + "VALUES (?, ?, ?, ?, ?)", List.copyOf(caseIds), BATCH, (ps, caseId) -> {
                     ps.setString(1, owner.entity());
                     ps.setString(2, owner.id());
                     ps.setString(3, caseId);
                     ps.setString(4, project);
                     ps.setString(5, milestone);
-                    ps.setString(6, revId);
                 });
+    }
+
+    /** Adds a single case to an owner's scope membership if not already present. */
+    public void addMember(Owner owner, String project, String milestone, String caseId) {
+        Integer seen = jdbc.sql("SELECT COUNT(*) FROM test_scope_member WHERE owner_entity = :entity "
+                + "AND owner_id = :id AND case_id = :case")
+                .param("entity", owner.entity()).param("id", owner.id()).param("case", caseId)
+                .query(Integer.class).single();
+        if (seen == 0) {
+            jdbc.sql("INSERT INTO test_scope_member (owner_entity, owner_id, case_id, project_id, milestone_id) "
+                    + "VALUES (:entity, :id, :case, :project, :milestone)")
+                    .param("entity", owner.entity()).param("id", owner.id()).param("case", caseId)
+                    .param("project", project).param("milestone", milestone).update();
+        }
+    }
+
+    /** Removes a single case from an owner's scope membership. */
+    public void removeMember(Owner owner, String caseId) {
+        jdbc.sql("DELETE FROM test_scope_member WHERE owner_entity = :entity AND owner_id = :id AND case_id = :case")
+                .param("entity", owner.entity()).param("id", owner.id()).param("case", caseId).update();
+    }
+
+    /** Removes a case from all scope memberships in a milestone. */
+    public void removeCaseFromMilestone(String project, String milestone, String caseId) {
+        jdbc.sql("DELETE FROM test_scope_member WHERE project_id = :project AND milestone_id = :milestone "
+                + "AND case_id = :case")
+                .param("project", project).param("milestone", milestone).param("case", caseId).update();
+    }
+
+    /** Removes a case from all scope memberships across a project. */
+    public void removeCaseFromProject(String project, String caseId) {
+        jdbc.sql("DELETE FROM test_scope_member WHERE project_id = :project AND case_id = :case")
+                .param("project", project).param("case", caseId).update();
     }
 
     private static Selector selectorRow(ResultSet rs, int n) throws SQLException {

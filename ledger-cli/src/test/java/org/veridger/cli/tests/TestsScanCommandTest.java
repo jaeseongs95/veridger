@@ -34,6 +34,7 @@ import org.veridger.cli.support.RecordingOutput;
 import org.veridger.cli.support.TransferTestServer;
 import org.veridger.cli.support.TransferTestServer.Reply;
 import org.veridger.cli.support.TransferTestServer.Request;
+import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.DirectoryLinks;
 import tools.jackson.databind.json.JsonMapper;
@@ -111,7 +112,7 @@ class TestsScanCommandTest {
                     }
 
                     @Test
-                    @VeridgerCase(key = "orders::custom-sdk-key", name = "Custom SDK Case", tags = {"sdk", "billing"})
+                    @VeridgerCase(testRef = "orders::custom-sdk-key", title = "Custom SDK Case", tags = {"sdk", "billing"})
                     @Disabled("pending")
                     void customSdkCase(int values[]) {
                     }
@@ -169,44 +170,45 @@ class TestsScanCommandTest {
         List<CaseLine> cases = records.stream().filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
         assertThat(cases).hasSize(7);
 
-        CaseLine creates = cases.stream().filter(c -> "org.example.OrderTest.createsOrder()".equals(c.key().value()))
+        CaseLine creates = cases.stream().filter(c -> "org.example.OrderTest.createsOrder()".equals(c.testRef().value()))
                 .findFirst().orElseThrow();
         assertThat(creates.framework()).isEqualTo("junit");
-        assertThat(creates.name()).isEqualTo("Creates order for [id]");
+        assertThat(creates.title()).isEqualTo("Creates order for ACME-I-0042");
+        assertThat(creates.purpose()).isEqualTo("Creates order for ACME-I-0042");
         assertThat(creates.path()).isEqualTo("src/test/java/org/example/OrderTest.java");
         assertThat(creates.tags()).containsExactly("class-sdk", "core", "fast", "suite-tag");
         assertThat(creates.disabled()).isFalse();
 
         CaseLine params = cases.stream()
-                .filter(c -> "org.example.OrderTest.computesTotals(Map, Path, String[])".equals(c.key().value()))
+                .filter(c -> "org.example.OrderTest.computesTotals(Map, Path, String[])".equals(c.testRef().value()))
                 .findFirst().orElseThrow();
-        assertThat(params.name()).isEqualTo("computesTotals(Map, Path, String[])");
+        assertThat(params.title()).isEqualTo("computesTotals(Map, Path, String[])");
 
-        CaseLine custom = cases.stream().filter(c -> "orders::custom-sdk-key".equals(c.key().value()))
+        CaseLine custom = cases.stream().filter(c -> "orders::custom-sdk-key".equals(c.testRef().value()))
                 .findFirst().orElseThrow();
-        assertThat(custom.name()).isEqualTo("Custom SDK Case");
+        assertThat(custom.title()).isEqualTo("Custom SDK Case");
         assertThat(custom.tags()).containsExactly("billing", "class-sdk", "sdk", "suite-tag");
         assertThat(custom.disabled()).isTrue();
 
         CaseLine nested = cases.stream()
-                .filter(c -> "org.example.OrderTest$Cancellation.cancelsPending()".equals(c.key().value()))
+                .filter(c -> "org.example.OrderTest$Cancellation.cancelsPending()".equals(c.testRef().value()))
                 .findFirst().orElseThrow();
         assertThat(nested.tags()).containsExactly("class-sdk", "nested", "suite-tag");
 
         CaseLine legacy = cases.stream()
-                .filter(c -> "org.example.LegacyJUnit4Test.legacyIgnored()".equals(c.key().value()))
+                .filter(c -> "org.example.LegacyJUnit4Test.legacyIgnored()".equals(c.testRef().value()))
                 .findFirst().orElseThrow();
         assertThat(legacy.disabled()).isTrue();
 
         CaseLine ngDisabled = cases.stream()
-                .filter(c -> "org.example.SmokeNgTest.disabledNgCase()".equals(c.key().value()))
+                .filter(c -> "org.example.SmokeNgTest.disabledNgCase()".equals(c.testRef().value()))
                 .findFirst().orElseThrow();
         assertThat(ngDisabled.framework()).isEqualTo("testng");
         assertThat(ngDisabled.tags()).containsExactly("ng", "smoke");
         assertThat(ngDisabled.disabled()).isTrue();
 
         CaseLine ngActive = cases.stream()
-                .filter(c -> "org.example.SmokeNgTest.activeNgCase()".equals(c.key().value()))
+                .filter(c -> "org.example.SmokeNgTest.activeNgCase()".equals(c.testRef().value()))
                 .findFirst().orElseThrow();
         assertThat(ngActive.framework()).isEqualTo("testng");
         assertThat(ngActive.disabled()).isFalse();
@@ -223,7 +225,7 @@ class TestsScanCommandTest {
                 const pattern = /test("not a test")/;
                 const ratio = 10 / 2;
                 describe('Cart', () => {
-                  it('adds item', veridgerCase({ key: 'cart::add', name: 'Add item', tags: ['smoke', 'cart'] }, () => {}));
+                  it('adds item', veridgerCase({ testRef: 'cart::add', title: 'Add item', tags: ['smoke', 'cart'] }, () => {}));
                   test.skip('skips checkout', () => {});
                   xdescribe('Legacy', () => {
                     it('inherited disabled', () => {});
@@ -253,30 +255,30 @@ class TestsScanCommandTest {
                 .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
         assertThat(cases).hasSize(8);
 
-        CaseLine custom = cases.stream().filter(c -> "cart::add".equals(c.key().value())).findFirst().orElseThrow();
+        CaseLine custom = cases.stream().filter(c -> "cart::add".equals(c.testRef().value())).findFirst().orElseThrow();
         assertThat(custom.framework()).isEqualTo("vitest");
-        assertThat(custom.name()).isEqualTo("Add item");
+        assertThat(custom.title()).isEqualTo("Add item");
         assertThat(custom.tags()).containsExactly("cart", "smoke");
         assertThat(custom.disabled()).isFalse();
 
-        CaseLine skipped = cases.stream().filter(c -> "Cart skips checkout".equals(c.key().value())).findFirst().orElseThrow();
+        CaseLine skipped = cases.stream().filter(c -> "Cart skips checkout".equals(c.testRef().value())).findFirst().orElseThrow();
         assertThat(skipped.disabled()).isTrue();
-        CaseLine inherited = cases.stream().filter(c -> "Cart Legacy inherited disabled".equals(c.key().value()))
+        CaseLine inherited = cases.stream().filter(c -> "Cart Legacy inherited disabled".equals(c.testRef().value()))
                 .findFirst().orElseThrow();
         assertThat(inherited.disabled()).isTrue();
 
-        CaseLine nodeDirect = cases.stream().filter(c -> "runs directly".equals(c.key().value())).findFirst().orElseThrow();
+        CaseLine nodeDirect = cases.stream().filter(c -> "runs directly".equals(c.testRef().value())).findFirst().orElseThrow();
         assertThat(nodeDirect.framework()).isEqualTo("node-test");
         assertThat(nodeDirect.disabled()).isFalse();
-        CaseLine nodeSkip = cases.stream().filter(c -> "skipped by option".equals(c.key().value())).findFirst().orElseThrow();
+        CaseLine nodeSkip = cases.stream().filter(c -> "skipped by option".equals(c.testRef().value())).findFirst().orElseThrow();
         assertThat(nodeSkip.disabled()).isTrue();
-        CaseLine nodeTodo = cases.stream().filter(c -> "todo by reason".equals(c.key().value())).findFirst().orElseThrow();
+        CaseLine nodeTodo = cases.stream().filter(c -> "todo by reason".equals(c.testRef().value())).findFirst().orElseThrow();
         assertThat(nodeTodo.disabled()).isTrue();
 
-        CaseLine jestEach = cases.stream().filter(c -> "Billing charges %i".equals(c.key().value())).findFirst().orElseThrow();
+        CaseLine jestEach = cases.stream().filter(c -> "Billing charges %i".equals(c.testRef().value())).findFirst().orElseThrow();
         assertThat(jestEach.framework()).isEqualTo("jest");
         assertThat(jestEach.disabled()).isFalse();
-        CaseLine jestTodo = cases.stream().filter(c -> "Billing refunds later".equals(c.key().value())).findFirst().orElseThrow();
+        CaseLine jestTodo = cases.stream().filter(c -> "Billing refunds later".equals(c.testRef().value())).findFirst().orElseThrow();
         assertThat(jestTodo.disabled()).isTrue();
     }
 
@@ -306,8 +308,8 @@ class TestsScanCommandTest {
                 @veridger_case(tags=["class-tag"])
                 class TestCheckout:
                     @veridger_case(
-                        key="py::checkout-ok",
-                        name="Checkout succeeds",
+                        test_ref="py::checkout-ok",
+                        title="Checkout succeeds",
                         tags=("payments", "fast")
                     )
                     def test_succeeds(self):
@@ -339,7 +341,7 @@ class TestsScanCommandTest {
         assertThat(outcome.exitCode()).isZero();
         List<CaseLine> cases = parseManifest(out).stream()
                 .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
-        assertThat(cases).extracting(c -> c.key().value()).containsExactlyInAnyOrder(
+        assertThat(cases).extracting(c -> c.testRef().value()).containsExactlyInAnyOrder(
                 "tests.test_orders.test_top_level",
                 "tests.test_orders.test_async_skipped",
                 "py::checkout-ok",
@@ -347,25 +349,25 @@ class TestsScanCommandTest {
                 "tests.unit_suite_test.AccountTests.test_opens_account",
                 "tests.unit_suite_test.AccountTests.test_closes_account");
 
-        CaseLine top = cases.stream().filter(c -> "tests.test_orders.test_top_level".equals(c.key().value()))
+        CaseLine top = cases.stream().filter(c -> "tests.test_orders.test_top_level".equals(c.testRef().value()))
                 .findFirst().orElseThrow();
         assertThat(top.framework()).isEqualTo("pytest");
         assertThat(top.tags()).containsExactly("slow");
         assertThat(top.disabled()).isFalse();
 
-        CaseLine custom = cases.stream().filter(c -> "py::checkout-ok".equals(c.key().value())).findFirst().orElseThrow();
-        assertThat(custom.name()).isEqualTo("Checkout succeeds");
+        CaseLine custom = cases.stream().filter(c -> "py::checkout-ok".equals(c.testRef().value())).findFirst().orElseThrow();
+        assertThat(custom.title()).isEqualTo("Checkout succeeds");
         assertThat(custom.tags()).containsExactly("class-tag", "fast", "payments");
         assertThat(custom.disabled()).isFalse();
 
         CaseLine unitOpen = cases.stream()
-                .filter(c -> "tests.unit_suite_test.AccountTests.test_opens_account".equals(c.key().value()))
+                .filter(c -> "tests.unit_suite_test.AccountTests.test_opens_account".equals(c.testRef().value()))
                 .findFirst().orElseThrow();
         assertThat(unitOpen.framework()).isEqualTo("unittest");
         assertThat(unitOpen.disabled()).isFalse();
 
         CaseLine unitClosed = cases.stream()
-                .filter(c -> "tests.unit_suite_test.AccountTests.test_closes_account".equals(c.key().value()))
+                .filter(c -> "tests.unit_suite_test.AccountTests.test_closes_account".equals(c.testRef().value()))
                 .findFirst().orElseThrow();
         assertThat(unitClosed.disabled()).isTrue();
     }
@@ -379,8 +381,8 @@ class TestsScanCommandTest {
                 import org.junit.jupiter.api.Test;
                 import org.veridger.adapter.junit5.VeridgerCase;
                 class OneTest {
-                    @Test @VeridgerCase(key = "shared::key", tags = {"a"}) void first() {}
-                    @Test @VeridgerCase(key = "shared::key", tags = {"b"}) @org.junit.jupiter.api.Disabled void second() {}
+                    @Test @VeridgerCase(testRef = "shared::key", tags = {"a"}) void first() {}
+                    @Test @VeridgerCase(testRef = "shared::key", tags = {"b"}) @org.junit.jupiter.api.Disabled void second() {}
                 }
                 """);
         write("mixed/ignored/SkippedTest.java", """
@@ -432,7 +434,7 @@ class TestsScanCommandTest {
                 import org.junit.jupiter.api.Test;
                 import org.veridger.adapter.junit5.VeridgerCase;
                 class BadKeyTest {
-                    @Test @VeridgerCase(key = "PRJ-I-0001") void bad() {}
+                    @Test @VeridgerCase(testRef = "PRJ-I-0001") void bad() {}
                 }
                 """);
         assertThat(run(cli, new RecordingOutput(), "tests-scan", badKeyFile.toString()).code())
@@ -485,9 +487,10 @@ class TestsScanCommandTest {
         List<String> seenPaths = new ArrayList<>();
         long[] declaredSize = { 0L };
         String[] declaredSha = { "" };
+        String[] declaredFormat = { "" };
 
         try (TransferTestServer server = TransferTestServer.start(req -> handleCiSync(
-                req, mapper, token, ticket, ingestId, declaredSize, declaredSha, uploadedBytes, seenPaths))) {
+                req, mapper, token, ticket, ingestId, declaredSize, declaredSha, declaredFormat, uploadedBytes, seenPaths))) {
             String prev = System.getProperty(CiUploadClient.CI_TOKEN_PROP);
             System.setProperty(CiUploadClient.CI_TOKEN_PROP, token);
             try {
@@ -498,6 +501,7 @@ class TestsScanCommandTest {
 
                 assertThat(outcome.exitCode()).isZero();
                 assertThat(output.info()).contains("\"synced\":true").doesNotContain(token).doesNotContain(ticket);
+                assertThat(declaredFormat[0]).isEqualTo("MANIFEST_NDJSON");
                 assertThat(seenPaths).containsExactly(
                         "POST /api/ci/tests/ingest",
                         "GET /tests/ingest-chunk",
@@ -508,7 +512,7 @@ class TestsScanCommandTest {
                 TestNdjsonReader.read(new ByteArrayInputStream(uploadedBytes.toByteArray()), parsed::add);
                 List<CaseLine> cases = parsed.stream()
                         .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
-                assertThat(cases).extracting(c -> c.key().value())
+                assertThat(cases).extracting(c -> c.testRef().value())
                         .containsExactly("test_ci_smoke.test_ci_alpha", "test_ci_smoke.test_ci_beta");
             } finally {
                 if (prev == null) {
@@ -521,7 +525,7 @@ class TestsScanCommandTest {
     }
 
     private static Reply handleCiSync(Request req, JsonMapper mapper, String expectedToken, String ticket,
-            String ingestId, long[] declaredSize, String[] declaredSha,
+            String ingestId, long[] declaredSize, String[] declaredSha, String[] declaredFormat,
             ByteArrayOutputStream uploadedBytes, List<String> seenPaths) {
         seenPaths.add(req.method() + " " + req.path());
         if ("/api/ci/tests/ingest".equals(req.path())) {
@@ -531,6 +535,7 @@ class TestsScanCommandTest {
             var body = mapper.readTree(req.body());
             declaredSize[0] = body.path("size").asLong();
             declaredSha[0] = body.path("sha256").asString();
+            declaredFormat[0] = body.path("format").asString();
             return Reply.json(200, "{\"ingest_id\":\"" + ingestId
                     + "\",\"state\":\"STAGED\",\"size\":" + declaredSize[0] + ",\"sha256\":\"" + declaredSha[0]
                     + "\",\"upload_ticket\":\"" + ticket + "\"}");
@@ -560,7 +565,7 @@ class TestsScanCommandTest {
     }
 
     @Test
-    @DisplayName("TSCAN-06 Static self-scan of Veridger's own ledger-domain Java tests and pytest adapter tests produces valid manifest v1 NDJSON")
+    @DisplayName("TSCAN-06 Static self-scan of Veridger's own ledger-domain Java tests and pytest adapter tests produces valid manifest v2 NDJSON")
     void selfScansRealRepositoryTests(Cli cli) throws Exception {
         Path repoRoot = Path.of("..").toAbsolutePath().normalize();
         Path domainTests = repoRoot.resolve("ledger-domain/src/test/java");
@@ -576,8 +581,8 @@ class TestsScanCommandTest {
         List<CaseLine> cases = records.stream()
                 .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
         assertThat(cases).isNotEmpty();
-        assertThat(cases).anyMatch(c -> "junit".equals(c.framework()) && c.key().value().contains("GrantPresetTest."));
-        assertThat(cases).anyMatch(c -> "pytest".equals(c.framework()) && c.key().value().contains("test_veridger_pytest"));
+        assertThat(cases).anyMatch(c -> "junit".equals(c.framework()) && c.testRef().value().contains("GrantPresetTest."));
+        assertThat(cases).anyMatch(c -> "pytest".equals(c.framework()) && c.testRef().value().contains("test_veridger_pytest"));
     }
 
     @Test
@@ -611,7 +616,7 @@ class TestsScanCommandTest {
 
                 @unittest.skip("not ready")
                 class TestUnitLex(unittest.TestCase):
-                    @veridger_case(name="Escaped \\"name\\" \\n\\t\\r\\\\\\'\\u0041", tags=["unit", "lex"])
+                    @veridger_case(title="Escaped \\"name\\" \\n\\t\\r\\\\\\'\\u0041", tags=["unit", "lex"])
                     def test_escaped(self):
                         pass
 
@@ -659,7 +664,7 @@ class TestsScanCommandTest {
                     @Disabled("class disabled")
                     class InnerDisabled {
                         @Test
-                        @VeridgerCase(key = "lex::nested", tags = {"inner"})
+                        @VeridgerCase(testRef = "lex::nested", tags = {"inner"})
                         void nestedOne() {}
                     }
                 }
@@ -672,7 +677,7 @@ class TestsScanCommandTest {
 
         List<CaseLine> cases = parseManifest(out).stream()
                 .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
-        assertThat(cases).extracting(c -> c.key().value())
+        assertThat(cases).extracting(c -> c.testRef().value())
                 .contains(
                         "Template Suite static template `case`",
                         "Template Suite Disabled group child inside skip",
@@ -684,20 +689,20 @@ class TestsScanCommandTest {
                         "lex::nested")
                 .doesNotContain(
                         "ignored line comment",
-                        "nope",
+                        "ignored block nope",
                         "not a test",
                         "still regex",
-                        "tests/test_lexical.py::test_in_comment",
-                        "tests/test_lexical.py::test_in_single_triple",
+                        "tests.test_lexical.test_in_comment",
+                        "tests.test_lexical.test_in_single_triple",
                         "org.example.LexicalTest.commentedOut()",
                         "org.example.LexicalTest.blockCommented()",
                         "org.example.LexicalTest.insideTextBlock()");
-        assertThat(cases.stream().filter(c -> "lex::nested".equals(c.key().value())).findFirst().orElseThrow())
+        assertThat(cases.stream().filter(c -> "lex::nested".equals(c.testRef().value())).findFirst().orElseThrow())
                 .satisfies(c -> {
                     assertThat(c.disabled()).isTrue();
                     assertThat(c.tags()).containsExactly("fast", "inner", "suite");
                 });
-        assertThat(cases.stream().filter(c -> "tests.test_lexical.TestUnitLex.test_escaped".equals(c.key().value()))
+        assertThat(cases.stream().filter(c -> "tests.test_lexical.TestUnitLex.test_escaped".equals(c.testRef().value()))
                 .findFirst().orElseThrow().disabled()).isTrue();
     }
 
@@ -710,7 +715,7 @@ class TestsScanCommandTest {
                 import org.junit.jupiter.api.Test;
                 import org.veridger.adapter.junit5.VeridgerCase;
                 class ATest {
-                    @Test @VeridgerCase(key = "shared::k", tags = {"alpha"}) void one() {}
+                    @Test @VeridgerCase(testRef = "shared::k", tags = {"alpha"}) void one() {}
                 }
                 """);
         Path f2 = write("dup-repo/b.java", """
@@ -719,7 +724,7 @@ class TestsScanCommandTest {
                 import org.junit.jupiter.api.Test;
                 import org.veridger.adapter.junit5.VeridgerCase;
                 class BTest {
-                    @Test @Disabled @VeridgerCase(key = "shared::k", tags = {"beta"}) void two() {}
+                    @Test @Disabled @VeridgerCase(testRef = "shared::k", tags = {"beta"}) void two() {}
                 }
                 """);
         Path pyFile = write("dup-repo/plain_script.py", "def test_explicit_py():\n    pass\n");
@@ -737,7 +742,7 @@ class TestsScanCommandTest {
         List<CaseLine> mergedCases = parseManifest(mergedOut).stream()
                 .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
         assertThat(mergedCases).hasSize(3);
-        CaseLine shared = mergedCases.stream().filter(c -> "shared::k".equals(c.key().value())).findFirst().orElseThrow();
+        CaseLine shared = mergedCases.stream().filter(c -> "shared::k".equals(c.testRef().value())).findFirst().orElseThrow();
         assertThat(shared.disabled()).isTrue();
         assertThat(shared.tags()).containsExactly("alpha", "beta");
 
@@ -775,19 +780,25 @@ class TestsScanCommandTest {
         assertThat(ScannedTestCase.SourceScanLanguage.parse("python")).isEqualTo(ScannedTestCase.SourceScanLanguage.PYTHON);
         assertThat(ScannedTestCase.SourceScanLanguage.parse("rust")).isNull();
 
-        assertThat(ScannedTestCase.sanitizeFreeText(null, 50)).isNull();
-        assertThat(ScannedTestCase.sanitizeFreeText("   ", 50)).isNull();
-        assertThat(ScannedTestCase.sanitizeFreeText("\u0000\u200B", 50)).isNull();
-        assertThat(ScannedTestCase.sanitizeFreeText("a".repeat(60), 10)).hasSize(10);
+        assertThat(ScannedTestCase.sanitizeSingleLineProse(null, 50)).isNull();
+        assertThat(ScannedTestCase.sanitizeSingleLineProse("   ", 50)).isNull();
+        assertThat(ScannedTestCase.sanitizeSingleLineProse("\u0000\u200B", 50)).isNull();
+        assertThat(ScannedTestCase.sanitizeSingleLineProse("a".repeat(60), 10)).hasSize(10);
+        assertThat(ScannedTestCase.sanitizeSingleLineProse("Covers ACME-S-0010\nnext", 50))
+                .isEqualTo("Covers ACME-S-0010 next");
+        assertThat(ScannedTestCase.sanitizeMultiLineProse("Line 1\r\nLine 2\u200B", 50))
+                .isEqualTo("Line 1\nLine 2");
         assertThat(ScannedTestCase.sanitizePath(null)).isNull();
         assertThat(ScannedTestCase.sanitizePath("././tests\\sample.java")).isEqualTo("tests/sample.java");
         assertThat(ScannedTestCase.sanitizePath("a".repeat(1005))).isNull();
 
-        ScannedTestCase fallbackName = new ScannedTestCase(ScannedTestCase.SourceScanLanguage.JAVA, "k::fallback",
-                "junit", "\u0000", "./src/A.java", List.of(" ", "smoke"), false);
-        CaseLine line = fallbackName.toCaseLine("custom-fw", 2L);
+        ScannedTestCase fallbackName = new ScannedTestCase(ScannedTestCase.SourceScanLanguage.JAVA, null, "k::fallback",
+                "junit", "\u0000", null, null, null, null, null, "./src/A.java", List.of(" ", "smoke"), false);
+        CaseLine line = fallbackName.toCaseLine("custom-fw", null, 2L);
         assertThat(line.framework()).isEqualTo("custom-fw");
-        assertThat(line.name()).isEqualTo("k::fallback");
+        assertThat(line.caseKind()).isEqualTo("UNIT");
+        assertThat(line.title()).isEqualTo("k::fallback");
+        assertThat(line.purpose()).isEqualTo("k::fallback");
         assertThat(line.path()).isEqualTo("src/A.java");
         assertThat(line.tags()).containsExactly("smoke");
 
@@ -870,7 +881,7 @@ class TestsScanCommandTest {
         assertThat(walkedOutcome.exitCode()).isZero();
         List<CaseLine> walkedCases = parseManifest(walkedOut).stream()
                 .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
-        assertThat(walkedCases).extracting(c -> c.key().value())
+        assertThat(walkedCases).extracting(c -> c.testRef().value())
                 .containsExactly("local.LocalTest.localOnly()");
 
         // Drive-relative paths and trailing-space/dot reserved Windows device names return USAGE exit code
@@ -906,8 +917,8 @@ class TestsScanCommandTest {
                 import org.junit.jupiter.api.Test;
                 import org.veridger.adapter.junit5.VeridgerCase;
                 class DupTagsTest {
-                    @Test @VeridgerCase(key = "dup::tags", tags = {%s}) void first() {}
-                    @Test @VeridgerCase(key = "dup::tags", tags = {%s}) void second() {}
+                    @Test @VeridgerCase(testRef = "dup::tags", tags = {%s}) void first() {}
+                    @Test @VeridgerCase(testRef = "dup::tags", tags = {%s}) void second() {}
                 }
                 """.formatted(tagsA, tagsB));
         assertThat(run(cli, new RecordingOutput(), "tests-scan", overTags.toString(),
@@ -940,7 +951,7 @@ class TestsScanCommandTest {
                 describe('SkippedSuite', { skip: true }, () => {
                   it('disabled child', () => {});
                 });
-                it('nested meta', veridgerCase({ key: 'real.key', nested: { key: 'hijacked.key' }, tags: ['k'] }, () => {}));
+                it('nested meta', veridgerCase({ testRef: 'real.key', nested: { testRef: 'hijacked.key' }, tags: ['k'] }, () => {}));
                 test('outer parent', async (t) => {
                   await t.test('inner child', () => {});
                 });
@@ -948,14 +959,14 @@ class TestsScanCommandTest {
                   t.test('func sub', t2 => { t2.test('arrow sub', () => 1); });
                 });
                 test('single arrow', t => doWork());
-                it('complex obj', veridgerCase({ key: 'obj.key', fn: helper(1, 2), tags: ['ok', { ignored: 1 }, ['nested'], ('p')], skip: false }, () => {}));
+                it('complex obj', veridgerCase({ testRef: 'obj.key', fn: helper(1, 2), tags: ['ok', { ignored: 1 }, ['nested'], ('p')], skip: false }, () => {}));
                 """);
         Path jsOut = tmp.resolve("js-edge.ndjson");
         assertThat(run(cli, new RecordingOutput(), "tests-scan", jsEdge.toString(),
                 "--root=" + tmp.resolve("js-edge"), "--out=" + jsOut).exitCode()).isZero();
         List<CaseLine> jsCases = parseManifest(jsOut).stream()
                 .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
-        assertThat(jsCases).extracting(c -> c.key().value())
+        assertThat(jsCases).extracting(c -> c.testRef().value())
                 .containsExactlyInAnyOrder(
                         "active with skip in body",
                         "empty skip string",
@@ -968,13 +979,13 @@ class TestsScanCommandTest {
                         "obj.key")
                 .doesNotContain("INJECTED_FAKE", "hijacked.key", "outer parent");
         assertThat(jsCases).allSatisfy(c -> assertThat(c.framework()).isEqualTo("node-test"));
-        assertThat(jsCases.stream().filter(c -> "active with skip in body".equals(c.key().value())).findFirst().orElseThrow()
+        assertThat(jsCases.stream().filter(c -> "active with skip in body".equals(c.testRef().value())).findFirst().orElseThrow()
                 .disabled()).isFalse();
-        assertThat(jsCases.stream().filter(c -> "empty skip string".equals(c.key().value())).findFirst().orElseThrow()
+        assertThat(jsCases.stream().filter(c -> "empty skip string".equals(c.testRef().value())).findFirst().orElseThrow()
                 .disabled()).isFalse();
-        assertThat(jsCases.stream().filter(c -> "SuiteOpts child".equals(c.key().value())).findFirst().orElseThrow()
+        assertThat(jsCases.stream().filter(c -> "SuiteOpts child".equals(c.testRef().value())).findFirst().orElseThrow()
                 .disabled()).isFalse();
-        assertThat(jsCases.stream().filter(c -> "SkippedSuite disabled child".equals(c.key().value())).findFirst().orElseThrow()
+        assertThat(jsCases.stream().filter(c -> "SkippedSuite disabled child".equals(c.testRef().value())).findFirst().orElseThrow()
                 .disabled()).isTrue();
 
         // Plain JS file mentioning 'vitest' as a string literal must remain 'jest'
@@ -990,24 +1001,24 @@ class TestsScanCommandTest {
         Path pyBom = write("py-edge/test_bom.py", "\uFEFF"
                 + "def test_bom_first():\n    assert True\n\n"
                 + "from veridger_sdk import veridger_case\n\n"
-                + "@veridger_case(key=r\"raw.string.key\", tags=[r\"raw-tag\"])\n"
+                + "@veridger_case(test_ref=r\"raw.string.key\", tags=[r\"raw-tag\"])\n"
                 + "def test_raw():\n    pass\n\n"
-                + "@veridger_case(key=\"\"\"triple.key\"\"\")\n"
+                + "@veridger_case(test_ref=\"\"\"triple.key\"\"\")\n"
                 + "def test_triple():\n    pass\n\n"
-                + "@veridger_case(key=\"concat.\" \"second_part\")\n"
+                + "@veridger_case(test_ref=\"concat.\" \"second_part\")\n"
                 + "def test_concat():\n    pass\n\n"
-                + "@veridger_case(key=(\"paren.\" \"concat\"))\n"
+                + "@veridger_case(test_ref=(\"paren.\" \"concat\"))\n"
                 + "def test_paren():\n    pass\n\n"
-                + "@veridger_case(key=r\"\"\"raw.triple\"\"\", tags=\"solo-tag\")\n"
+                + "@veridger_case(test_ref=r\"\"\"raw.triple\"\"\", tags=\"solo-tag\")\n"
                 + "def test_raw_triple():\n    pass\n\n"
-                + "@veridger_case(key=\"\"\"esc.\\u0061\\x\"\"\", name=r'raw\\nquote')\n"
+                + "@veridger_case(test_ref=\"\"\"esc.\\u0061\\x\"\"\", title=r'raw\\nquote')\n"
                 + "def test_esc_triple():\n    pass\n");
         Path pyOut = tmp.resolve("py-edge.ndjson");
         assertThat(run(cli, new RecordingOutput(), "tests-scan", pyBom.toString(),
                 "--root=" + tmp.resolve("py-edge"), "--out=" + pyOut).exitCode()).isZero();
         List<CaseLine> pyCases = parseManifest(pyOut).stream()
                 .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
-        assertThat(pyCases).extracting(c -> c.key().value()).containsExactlyInAnyOrder(
+        assertThat(pyCases).extracting(c -> c.testRef().value()).containsExactlyInAnyOrder(
                 "test_bom.test_bom_first",
                 "raw.string.key",
                 "triple.key",
@@ -1015,9 +1026,9 @@ class TestsScanCommandTest {
                 "paren.concat",
                 "raw.triple",
                 "esc.ax");
-        assertThat(pyCases.stream().filter(c -> "raw.triple".equals(c.key().value())).findFirst().orElseThrow()
+        assertThat(pyCases.stream().filter(c -> "raw.triple".equals(c.testRef().value())).findFirst().orElseThrow()
                 .tags()).containsExactly("solo-tag");
-        assertThat(pyCases.stream().filter(c -> "raw.string.key".equals(c.key().value())).findFirst().orElseThrow()
+        assertThat(pyCases.stream().filter(c -> "raw.string.key".equals(c.testRef().value())).findFirst().orElseThrow()
                 .tags()).containsExactly("raw-tag");
 
         // Missing --root, missing --out parent, and directory --oidc-token-file are refused as USAGE
@@ -1045,7 +1056,7 @@ class TestsScanCommandTest {
                 "--out=" + javaOut).exitCode()).isZero();
         CaseLine javaCase = parseManifest(javaOut).stream()
                 .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).findFirst().orElseThrow();
-        assertThat(javaCase.key().value())
+        assertThat(javaCase.testRef().value())
                 .isEqualTo("acme.ParamParityTest.handlesArraysAndNested(String[], int[][], byte[], Entry)");
     }
 
@@ -1062,8 +1073,9 @@ class TestsScanCommandTest {
         List<String> seenPaths = new ArrayList<>();
         long[] declaredSize = { 0L };
         String[] declaredSha = { "" };
+        String[] declaredFormat = { "" };
         try (TransferTestServer server = TransferTestServer.start(req -> handleCiSync(
-                req, mapper, token, ticket, ingestId, declaredSize, declaredSha, uploadedBytes, seenPaths))) {
+                req, mapper, token, ticket, ingestId, declaredSize, declaredSha, declaredFormat, uploadedBytes, seenPaths))) {
             String prev = System.getProperty(CiUploadClient.CI_TOKEN_PROP);
             System.setProperty(CiUploadClient.CI_TOKEN_PROP, token);
             try {
@@ -1073,6 +1085,7 @@ class TestsScanCommandTest {
                         "--out=" + ciOutFile,
                         "--ci", "--project=DEMO", "--milestone=1.0.0", "--url=" + server.url());
                 assertThat(outcome.exitCode()).isZero();
+                assertThat(declaredFormat[0]).isEqualTo("MANIFEST_NDJSON");
                 assertThat(ciOutFile).isRegularFile();
                 assertThat(uploadedBytes.toByteArray()).isEqualTo(Files.readAllBytes(ciOutFile));
             } finally {
@@ -1134,7 +1147,7 @@ class TestsScanCommandTest {
                 "--out=" + jsLexOut).exitCode()).isZero();
         List<CaseLine> jsLexCases = parseManifest(jsLexOut).stream()
                 .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
-        assertThat(jsLexCases).extracting(c -> c.key().value())
+        assertThat(jsLexCases).extracting(c -> c.testRef().value())
                 .containsExactly("truncu12", "after template");
 
         // Unterminated JS string / regex / template at EOF must not throw or hang
@@ -1145,15 +1158,15 @@ class TestsScanCommandTest {
         // 6. Python escape boundaries: invalid & truncated unicode escapes
         Path pyEsc = write("py-esc2/test_esc2.py",
                 "from veridger_sdk import veridger_case\n"
-                        + "@veridger_case(key=\"bad.\\uZZZZ\", name=\"short\\u12\")\n"
+                        + "@veridger_case(test_ref=\"bad.\\uZZZZ\", title=\"short\\u12\")\n"
                         + "def test_bad_unicode():\n    pass\n");
         Path pyEscOut = tmp.resolve("py-esc2.ndjson");
         assertThat(run(cli, new RecordingOutput(), "tests-scan", pyEsc.toString(),
                 "--root=" + tmp.resolve("py-esc2"), "--out=" + pyEscOut).exitCode()).isZero();
         CaseLine pyEscCase = parseManifest(pyEscOut).stream()
                 .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).findFirst().orElseThrow();
-        assertThat(pyEscCase.key().value()).isEqualTo("bad.uZZZZ");
-        assertThat(pyEscCase.name()).isEqualTo("shortu12");
+        assertThat(pyEscCase.testRef().value()).isEqualTo("bad.uZZZZ");
+        assertThat(pyEscCase.title()).isEqualTo("shortu12");
 
         // 7. Java syntax boundaries: generic class header, semicolon abstract/interface method, annotated param
         Path javaLex = write("java-lex2/GenericContractTest.java", """
@@ -1173,9 +1186,170 @@ class TestsScanCommandTest {
                 "--out=" + javaLexOut).exitCode()).isZero();
         List<CaseLine> javaLexCases = parseManifest(javaLexOut).stream()
                 .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
-        assertThat(javaLexCases).extracting(c -> c.key().value())
+        assertThat(javaLexCases).extracting(c -> c.testRef().value())
                 .containsExactly(
                         "acme.GenericContractTest.contractOnly()",
                         "acme.GenericContractTest.annotatedParam(String[])");
+    }
+
+    @Test
+    @DisplayName("TSCAN-12 Extracts Javadoc/JSDoc/Python docstring purpose, full QA metadata, and propagates or validates --default-kind")
+    void extractsDocCommentPurposeQaMetadataAndDefaultKind(Cli cli) throws Exception {
+        Path repo = tmp.resolve("v17-repo");
+        write("v17-repo/src/test/java/org/example/SecurityOrderTest.java", """
+                package org.example;
+
+                import org.junit.jupiter.api.DisplayName;
+                import org.junit.jupiter.api.Test;
+                import org.veridger.adapter.junit5.VeridgerCase;
+
+                class SecurityOrderTest {
+                    /**
+                     * Verifies PRJ-S-0010 order rejection for unsigned requests.
+                     *
+                     * @param ignored block tag stops extraction
+                     */
+                    @Test
+                    @DisplayName("Rejects unsigned order")
+                    void rejectsUnsigned() {}
+
+                    @Test
+                    @VeridgerCase(
+                        kind = "E2E",
+                        testRef = "orders::full-qa",
+                        title = "Full QA metadata for PRJ-I-0020",
+                        purpose = "Ensures PRJ-S-0010 checkout works end-to-end",
+                        preconditions = "Seeded catalog and logged-in buyer",
+                        steps = "1. Add item\\n2. Submit checkout",
+                        expectedResult = "Order confirmed with receipt",
+                        priority = "P1",
+                        tags = {"checkout"}
+                    )
+                    void fullQaMetadata() {}
+                }
+                """);
+        write("v17-repo/tests/cart.test.ts", """
+                import { it } from 'vitest';
+                import { veridgerCase } from './veridger-sdk.js';
+
+                /**
+                 * Confirms PRJ-S-0011 cart subtotal rounds half-up.
+                 */
+                it('rounds subtotal', () => {});
+
+                it('explicit meta', veridgerCase({
+                  kind: 'INT',
+                  testRef: 'cart::explicit',
+                  title: 'Explicit cart metadata',
+                  purpose: 'Validates PRJ-S-0012 tax line',
+                  preconditions: 'Tax table loaded',
+                  steps: 'Calculate cart total',
+                  expectedResult: 'Tax matches table',
+                  priority: 'P2',
+                  tags: ['tax']
+                }, () => {}));
+                """);
+        write("v17-repo/tests/test_py_qa.py", """
+                import pytest
+                from veridger_sdk import veridger_case
+
+                def test_doc_purpose():
+                    \"\"\"Checks PRJ-S-0013 idempotent retry.\"\"\"
+                    assert True
+
+                @pytest.mark.skipif(condition=True, reason="env gated")
+                @veridger_case(
+                    kind="CLI",
+                    test_ref="py::full-qa",
+                    title="Python full QA case",
+                    purpose="Covers PRJ-S-0014 CLI exit code",
+                    preconditions="CLI binary built",
+                    steps="Invoke command with bad flag",
+                    expected_result="Returns usage error",
+                    priority="P3",
+                    tags=["smoke"]
+                )
+                def test_full_meta():
+                    \"\"\"Ignored because explicit purpose is set.\"\"\"
+                    pass
+                """);
+
+        // 1. Without --default-kind: explicit kind wins, otherwise unified UNIT default applies (matching runtime SDKs)
+        Path inferredOut = tmp.resolve("v17-inferred.ndjson");
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", repo.toString(),
+                "--root=" + repo, "--out=" + inferredOut).exitCode()).isZero();
+        List<CaseLine> inferred = parseManifest(inferredOut).stream()
+                .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
+        assertThat(inferred).hasSize(6);
+
+        CaseLine javaDoc = inferred.stream()
+                .filter(c -> "org.example.SecurityOrderTest.rejectsUnsigned()".equals(c.testRef().value()))
+                .findFirst().orElseThrow();
+        assertThat(javaDoc.caseKind()).isEqualTo("UNIT");
+        assertThat(javaDoc.title()).isEqualTo("Rejects unsigned order");
+        assertThat(javaDoc.purpose()).isEqualTo("Verifies PRJ-S-0010 order rejection for unsigned requests.");
+
+        CaseLine javaFull = inferred.stream()
+                .filter(c -> "orders::full-qa".equals(c.testRef().value())).findFirst().orElseThrow();
+        assertThat(javaFull.caseKind()).isEqualTo("E2E");
+        assertThat(javaFull.title()).isEqualTo("Full QA metadata for PRJ-I-0020");
+        assertThat(javaFull.purpose()).isEqualTo("Ensures PRJ-S-0010 checkout works end-to-end");
+        assertThat(javaFull.preconditions()).isEqualTo("Seeded catalog and logged-in buyer");
+        assertThat(javaFull.steps()).isEqualTo("1. Add item\n2. Submit checkout");
+        assertThat(javaFull.expectedResult()).isEqualTo("Order confirmed with receipt");
+        assertThat(javaFull.priority()).isEqualTo(TestCasePriority.P1);
+        assertThat(javaFull.tags()).containsExactly("checkout");
+
+        CaseLine jsDoc = inferred.stream()
+                .filter(c -> "rounds subtotal".equals(c.testRef().value())).findFirst().orElseThrow();
+        assertThat(jsDoc.caseKind()).isEqualTo("UNIT");
+        assertThat(jsDoc.purpose()).isEqualTo("Confirms PRJ-S-0011 cart subtotal rounds half-up.");
+
+        CaseLine jsFull = inferred.stream()
+                .filter(c -> "cart::explicit".equals(c.testRef().value())).findFirst().orElseThrow();
+        assertThat(jsFull.caseKind()).isEqualTo("INT");
+        assertThat(jsFull.purpose()).isEqualTo("Validates PRJ-S-0012 tax line");
+        assertThat(jsFull.preconditions()).isEqualTo("Tax table loaded");
+        assertThat(jsFull.steps()).isEqualTo("Calculate cart total");
+        assertThat(jsFull.expectedResult()).isEqualTo("Tax matches table");
+        assertThat(jsFull.priority()).isEqualTo(TestCasePriority.P2);
+
+        CaseLine pyDoc = inferred.stream()
+                .filter(c -> "tests.test_py_qa.test_doc_purpose".equals(c.testRef().value()))
+                .findFirst().orElseThrow();
+        assertThat(pyDoc.caseKind()).isEqualTo("UNIT");
+        assertThat(pyDoc.purpose()).isEqualTo("Checks PRJ-S-0013 idempotent retry.");
+
+        CaseLine pyFull = inferred.stream()
+                .filter(c -> "py::full-qa".equals(c.testRef().value())).findFirst().orElseThrow();
+        assertThat(pyFull.caseKind()).isEqualTo("CLI");
+        assertThat(pyFull.disabled()).isTrue();
+        assertThat(pyFull.purpose()).isEqualTo("Covers PRJ-S-0014 CLI exit code");
+        assertThat(pyFull.preconditions()).isEqualTo("CLI binary built");
+        assertThat(pyFull.steps()).isEqualTo("Invoke command with bad flag");
+        assertThat(pyFull.expectedResult()).isEqualTo("Returns usage error");
+        assertThat(pyFull.priority()).isEqualTo(TestCasePriority.P3);
+
+        // 2. With --default-kind=SMOKE: overrides inferred cases while preserving explicit kind
+        Path overrideOut = tmp.resolve("v17-default-kind.ndjson");
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", repo.toString(),
+                "--root=" + repo, "--default-kind=SMOKE", "--out=" + overrideOut).exitCode()).isZero();
+        List<CaseLine> overridden = parseManifest(overrideOut).stream()
+                .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
+        assertThat(overridden.stream()
+                .filter(c -> "org.example.SecurityOrderTest.rejectsUnsigned()".equals(c.testRef().value()))
+                .findFirst().orElseThrow().caseKind()).isEqualTo("SMOKE");
+        assertThat(overridden.stream()
+                .filter(c -> "rounds subtotal".equals(c.testRef().value()))
+                .findFirst().orElseThrow().caseKind()).isEqualTo("SMOKE");
+        assertThat(overridden.stream()
+                .filter(c -> "orders::full-qa".equals(c.testRef().value()))
+                .findFirst().orElseThrow().caseKind()).isEqualTo("E2E");
+
+        // 3. Invalid --default-kind is refused with USAGE / INVALID_OPTION_VALUE
+        Outcome badKind = run(cli, new RecordingOutput(), "tests-scan", repo.toString(),
+                "--default-kind=bad-lower");
+        assertThat(badKind.exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(badKind.code()).contains(ErrorCode.INVALID_OPTION_VALUE);
     }
 }

@@ -21,7 +21,14 @@
   }
 
   let storedTheme = "system";
-  try { storedTheme = window.localStorage.getItem(THEME_KEY) || "system"; } catch (ignored) { storedTheme = "system"; }
+  try {
+    storedTheme = window.localStorage.getItem(THEME_KEY) || "system";
+  } catch (err) {
+    if (!(err instanceof DOMException && (err.name === "SecurityError" || err.name === "QuotaExceededError"))) {
+      console.error("Failed to read theme preference", err);
+    }
+    storedTheme = "system";
+  }
   applyTheme(storedTheme);
 
   prefersDark.addEventListener("change", () => {
@@ -37,7 +44,11 @@
       try {
         if (next === "system") { window.localStorage.removeItem(THEME_KEY); }
         else { window.localStorage.setItem(THEME_KEY, next); }
-      } catch (ignored) { /* storage disabled */ }
+      } catch (err) {
+        if (!(err instanceof DOMException && (err.name === "SecurityError" || err.name === "QuotaExceededError"))) {
+          console.error("Failed to save theme preference", err);
+        }
+      }
       applyTheme(next);
     });
   }
@@ -48,6 +59,9 @@
   const openBtn = document.getElementById("sidebar-open");
   const closeBtn = document.getElementById("sidebar-close");
   const desktopSidebar = window.matchMedia("(min-width: 75rem)");
+  window.VeridgerShell = {
+    isDesktopLayout: () => desktopSidebar.matches
+  };
   let drawerBackground = [];
   let drawerTrigger = openBtn;
 
@@ -163,9 +177,21 @@
     }
   });
 
+  function scrollActiveNavIntoView() {
+    if (!sidebar) { return; }
+    const activeLink = sidebar.querySelector('a[aria-current="page"]');
+    if (activeLink && typeof activeLink.scrollIntoView === "function") {
+      activeLink.scrollIntoView({ block: "nearest", behavior: "auto" });
+    }
+  }
+
+  scrollActiveNavIntoView();
+  window.addEventListener("resize", scrollActiveNavIntoView);
+
   document.addEventListener("veridger:before-page", () => {
     document.body.classList.remove("is-input-focused");
     setDrawer(false, false);
     document.documentElement.classList.remove("has-scroll-lock");
   });
+  document.addEventListener("veridger:page", scrollActiveNavIntoView);
 })();

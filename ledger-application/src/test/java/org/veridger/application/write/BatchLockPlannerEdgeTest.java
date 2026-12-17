@@ -22,7 +22,11 @@ import org.veridger.application.write.WriteResult.MilestoneResult;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.EntityLookupRepository;
+import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectRepository;
+import org.veridger.database.repository.TestCaseRepository;
+import org.veridger.database.repository.TestMilestonePin;
+import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.model.Criterion;
@@ -111,7 +115,9 @@ class BatchLockPlannerEdgeTest {
 
     private BatchLockPlanner plannerWith(Scenario s, Rows customRows) {
         return new BatchLockPlanner(customRows, s.bean(ProjectRepository.class), s.bean(CorrectOperation.class),
-                s.bean(WriteGate.class), s.bean(CommonCodeRepository.class), s.bean(EntityLookupRepository.class));
+                s.bean(WriteGate.class), s.bean(CommonCodeRepository.class), s.bean(EntityLookupRepository.class),
+                s.bean(TestCaseRepository.class), s.bean(TestScopeRepository.class),
+                s.bean(MilestoneRepository.class), s.bean(TestMilestonePin.class));
     }
 
     @Test
@@ -186,7 +192,22 @@ class BatchLockPlannerEdgeTest {
                 new BatchOpInput.Correct(999_999_999L, Scenario.REASON, null),
                 // Milestone with null/invalid projectId
                 new BatchOpInput.Milestone(null, "1.0", Scenario.REASON, true, null, null, null),
-                new BatchOpInput.Milestone("bad project!", "1.0", Scenario.REASON, true, null, null, null));
+                new BatchOpInput.Milestone("bad project!", "1.0", Scenario.REASON, true, null, null, null),
+                // v17 test_case_milestone link, TestCaseSave, TestScope, and TestWaiver defensive cases
+                new BatchOpInput.Link("test_case_milestone", " ", " ", Scenario.REASON, false),
+                new BatchOpInput.Link("test_case_milestone", s.code() + "-TC-UNIT-0001", "M1", Scenario.REASON, false),
+                new BatchOpInput.TestCaseSave(s.projectId(), null, null, "UNIT", "Title", "Purpose", null, null, null,
+                        null, null, null, null, null, null, List.of("M1"), List.of("1.0"), Scenario.REASON),
+                new BatchOpInput.TestCaseSave(s.projectId(), s.code() + "-TC-UNIT-0001", 1L, null, "Title", null, null,
+                        null, null, null, null, null, null, null, null, null, null, Scenario.REASON),
+                new BatchOpInput.TestScope(s.projectId(), "task", task.id(), "add", null, "M1", "include", "glob", "*",
+                        null, Scenario.REASON),
+                new BatchOpInput.TestScope(s.projectId(), "task", task.id(), "remove", null, null, null, null, null, 1,
+                        Scenario.REASON),
+                new BatchOpInput.TestWaiver(s.projectId(), "request", "M1", null, null, "k", "FLAKY", null, null,
+                        Scenario.REASON),
+                new BatchOpInput.TestWaiver(s.projectId(), "request", null, "M1", null, "k", "FLAKY", null, null,
+                        Scenario.REASON));
 
         BatchBuffer buffer = s.ctx().tx(() -> planner.acquireLocks(author, ops));
 
@@ -202,6 +223,58 @@ class BatchLockPlannerEdgeTest {
         assertThat(buffer.isAuthorized(new Target(project, Scope.SPEC_UPDATE))).isTrue();
         assertThat(buffer.isAuthorized(new Target(project, Scope.DELIVERABLE_ADD))).isTrue();
         assertThat(buffer.isAuthorized(new Target(project, Scope.DELIVERABLE_EDIT))).isTrue();
+    }
+
+    @Test
+    @DisplayName("Tier 9 planner pins exact (project, milestone) keys in ascending order across all v17 ops including milestone-omitted test_scope")
+    void plannerPinsTier9MilestonesInCanonicalOrderAcrossAllV17Ops(Scenario s) {
+        s.bean(org.veridger.application.admin.ProjectAttributeService.class).set(s.projectId(),
+                List.of(new org.veridger.domain.model.ProjectAttrInput("test_cases", List.of("Y"), null)),
+                null, org.veridger.testing.TestOwners.OWNER);
+        s.grant(Scenario.AUTHOR, s.projectId(), "task", "test_sync", "test_scope", "test_upload");
+        s.ensureMilestone("1.0");
+        s.ensureMilestone("2.0");
+        s.ensureMilestone("3.0");
+        var msList = s.bean(org.veridger.application.admin.MilestoneService.class).list(s.projectId(), true);
+        String m1 = msList.stream().filter(m -> "1.0".equals(m.name())).findFirst().orElseThrow().id();
+        String m2 = msList.stream().filter(m -> "2.0".equals(m.name())).findFirst().orElseThrow().id();
+        String m3 = msList.stream().filter(m -> "3.0".equals(m.name())).findFirst().orElseThrow().id();
+
+        // Create a task assigned only to milestone "3.0" (so milestone-omitted test_scope must resolve m3!)
+        SaveResult scopedTask = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(),
+                "task", null, 0L, Fields.of(s.taskFields("omitted-ms-task")), Scenario.REASON, "3.0"));
+        // Create a case linked to m2
+        var createdCase = s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), s.projectId(), null, null, "UNIT", "Tier9 Case", "Verify Tier 9 pin order",
+                null, null, null, null, "t9::c1", "junit", null, null, null, List.of(m2), null, Scenario.REASON));
+
+        TestMilestonePin spyPin = org.mockito.Mockito.mock(TestMilestonePin.class);
+        org.mockito.Mockito.when(spyPin.pin(org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        BatchLockPlanner planner = new BatchLockPlanner(s.bean(Rows.class), s.bean(ProjectRepository.class),
+                s.bean(CorrectOperation.class), s.bean(WriteGate.class), s.bean(CommonCodeRepository.class),
+                s.bean(EntityLookupRepository.class), s.bean(TestCaseRepository.class),
+                s.bean(TestScopeRepository.class), s.bean(MilestoneRepository.class), spyPin);
+
+        // Intentionally submit ops referencing milestones in reverse / mixed order: m3 (omitted on test_scope), m2 (edit), m1 (link + waiver by name)
+        List<BatchOpInput> ops = List.of(
+                new BatchOpInput.TestScope(s.projectId(), "task", scopedTask.id(), "add", null, null, "include",
+                        "prefix", "t9::", null, Scenario.REASON),
+                new BatchOpInput.TestCaseSave(s.projectId(), createdCase.id(), createdCase.version(), null,
+                        "Tier9 Case Edited", null, null, null, null, null, null, null, null, null, null, null, null,
+                        Scenario.REASON),
+                new BatchOpInput.Link("test_case_milestone", createdCase.id(), m1, Scenario.REASON, false),
+                new BatchOpInput.TestWaiver(s.projectId(), "request", null, "1.0", createdCase.id(), null, "NOT_RUN",
+                        null, null, Scenario.REASON));
+
+        s.ctx().tx(() -> planner.acquireLocks(AuthorId.of(Scenario.AUTHOR), ops));
+
+        List<String> expectedSorted = java.util.stream.Stream.of(m1, m2, m3).sorted().toList();
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(spyPin);
+        for (String msId : expectedSorted) {
+            order.verify(spyPin).pin(s.projectId(), msId);
+        }
+        order.verifyNoMoreInteractions();
     }
 
     @Test
@@ -403,5 +476,45 @@ class BatchLockPlannerEdgeTest {
                     assertThat(e.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION);
                     assertThat(e.args()).containsExactly("spec", specP1.id());
                 });
+    }
+
+    @Test
+    @DisplayName("Planner pre-pins implicit item milestones for TestScope ops omitting milestone in canonical ascending order")
+    void plannerPrePinsImplicitMilestonesForTestScopeInOrder(Scenario s) {
+        s.ensureMilestone("ms-a");
+        s.ensureMilestone("ms-b");
+        String msA = s.bean(MilestoneRepository.class).find(s.projectId(), "ms-a").orElseThrow().id();
+        String msB = s.bean(MilestoneRepository.class).find(s.projectId(), "ms-b").orElseThrow().id();
+        SaveResult taskA = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task",
+                null, 0L, Fields.of(s.taskFields("implicit-ms-task-a")), Scenario.REASON, "ms-a"));
+        SaveResult taskB = s.newTask("explicit-ms-task-b");
+
+        List<String> pinnedOrder = new java.util.ArrayList<>();
+        TestMilestonePin realPin = s.bean(TestMilestonePin.class);
+        TestMilestonePin recordingPin = new TestMilestonePin(s.ctx().jdbc()) {
+            @Override
+            public boolean pin(String projectId, String milestoneId) {
+                pinnedOrder.add(projectId + ":" + milestoneId);
+                return realPin.pin(projectId, milestoneId);
+            }
+        };
+        BatchLockPlanner planner = new BatchLockPlanner(s.bean(Rows.class), s.bean(ProjectRepository.class),
+                s.bean(CorrectOperation.class), s.bean(WriteGate.class), s.bean(CommonCodeRepository.class),
+                s.bean(EntityLookupRepository.class), s.bean(TestCaseRepository.class),
+                s.bean(TestScopeRepository.class), s.bean(MilestoneRepository.class), recordingPin);
+
+        // Pass msB explicitly first, and taskA without milestone (resolves implicitly to msA) second
+        List<BatchOpInput> ops = List.of(
+                new BatchOpInput.TestScope(s.projectId(), "task", taskB.id(), "add", msB, null, "INCLUDE", "GLOB", "*",
+                        null, Scenario.REASON),
+                new BatchOpInput.TestScope(s.projectId(), "task", taskA.id(), "add", null, null, "INCLUDE", "GLOB", "*",
+                        null, Scenario.REASON));
+        s.ctx().tx(() -> planner.acquireLocks(AuthorId.of(Scenario.AUTHOR), ops));
+
+        List<String> expectedSorted = java.util.stream.Stream.of(msA, msB)
+                .sorted()
+                .map(id -> s.projectId() + ":" + id)
+                .toList();
+        assertThat(pinnedOrder).containsExactlyElementsOf(expectedSorted);
     }
 }

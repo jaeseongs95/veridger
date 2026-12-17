@@ -151,9 +151,11 @@ class AdminCssArchitectureTest {
     }
 
     @Test
-    @DisplayName("JavaScript has exactly one width matchMedia boundary: (min-width: 75rem) in admin-shell.js")
+    @DisplayName("JavaScript has exactly one width matchMedia boundary: (min-width: 75rem) in admin-shell.js and zero innerWidth breakpoints")
     void jsUsesSingleWidthMatchMediaBoundary() throws IOException {
         List<String> widthQueries = new ArrayList<>();
+        List<String> innerWidthChecks = new ArrayList<>();
+        Pattern innerWidthCompare = Pattern.compile("\\binnerWidth\\s*(?:<=|>=|<|>|===|!==|==|!=)");
         try (Stream<Path> files = Files.list(JS_DIR)) {
             for (Path file : files.filter(path -> path.toString().endsWith(".js")).sorted().toList()) {
                 String js = read(file);
@@ -164,9 +166,14 @@ class AdminCssArchitectureTest {
                         widthQueries.add(file.getFileName() + ":" + query);
                     }
                 }
+                if (innerWidthCompare.matcher(js).find()) {
+                    innerWidthChecks.add(file.getFileName().toString());
+                }
             }
         }
         assertThat(widthQueries).containsExactly("admin-shell.js:(min-width: 75rem)");
+        assertThat(innerWidthChecks).as("JS files must share admin-shell.js matchMedia instead of innerWidth comparisons")
+                .isEmpty();
     }
 
     @Test
@@ -298,12 +305,31 @@ class AdminCssArchitectureTest {
         Set<String> tabulatorClasses = extractTabulatorClasses(JS_DIR.resolve("vendor").resolve("tabulator.min.js"));
         assertThat(tabulatorClasses).as("Tabulator classes extracted from vendor/tabulator.min.js").isNotEmpty();
 
+        // Classes emitted programmatically by SafeMarkdown.java (GFM table wrapper and alignment classes).
+        String safeMarkdownSource = read(Path.of("src", "main", "java", "org", "veridger", "admin", "console",
+                "SafeMarkdown.java"));
+        Matcher mdClassMatcher = Pattern.compile("\"(md-[a-z0-9-]+)\"").matcher(safeMarkdownSource);
+        while (mdClassMatcher.find()) {
+            used.add(mdClassMatcher.group(1));
+        }
+
         Set<String> undefined = new TreeSet<>(used);
         undefined.removeAll(defined);
 
+        Set<String> validDynamicBadges = Set.of(
+                "badge-OPEN", "badge-IN_PROGRESS", "badge-RESOLVED", "badge-BLOCKED", "badge-DUPLICATE", "badge-WONT_FIX",
+                "badge-ACTIVE", "badge-COMPLETED", "badge-PLANNED", "badge-CANCELLED", "badge-INACTIVE", "badge-ARCHIVED",
+                "badge-CLOSED", "badge-RETIRED", "badge-DRAFT", "badge-PENDING", "badge-APPROVED", "badge-REJECTED",
+                "badge-WITHDRAWN", "badge-REQUESTED", "badge-PROPOSED", "badge-ACCEPTED", "badge-DEPRECATED",
+                "badge-P1", "badge-P2", "badge-P3", "badge-PASS", "badge-FAIL", "badge-ERROR", "badge-SKIP",
+                "badge-NA", "badge-MET", "badge-NOT_MET", "badge-PUBLISHED", "badge-FAILED", "badge-FAILED_IMPORT",
+                "badge-WARNING", "badge-REVOKED", "badge-EXPIRED", "badge-SUPERSEDED", "badge-CURRENT", "badge-host",
+                "badge-MUST", "badge-SHOULD", "badge-NEVER", "badge-PREFER", "badge-INFO",
+                "badge-EMPTY", "badge-MERGED", "badge-NOT_AN_ISSUE", "badge-NOT_CONFIGURED", "badge-READY_TO_CLOSE",
+                "badge-UNKNOWN", "badge-UP", "badge-VERIFIED", "badge-cancelled", "badge-failed", "badge-passed");
         Set<String> unused = new TreeSet<>();
         for (String cls : defined) {
-            if (!used.contains(cls) && !cls.startsWith("badge-") && !cls.startsWith("status-")
+            if (!used.contains(cls) && !validDynamicBadges.contains(cls) && !cls.startsWith("status-")
                     && !tabulatorClasses.contains(cls)) {
                 unused.add(cls);
             }
@@ -311,6 +337,18 @@ class AdminCssArchitectureTest {
 
         assertThat(undefined).as("classes used in templates/JS without CSS definition").isEmpty();
         assertThat(unused).as("CSS classes unused by templates/JS").isEmpty();
+
+        // Component and page stylesheets must use design tokens rather than hardcoded hex colors
+        Pattern hexColor = Pattern.compile("#[0-9a-fA-F]{3,8}\\b");
+        List<String> hardcodedColors = new ArrayList<>();
+        for (String name : List.of("components.css", "pages.css")) {
+            String css = stripComments(read(CSS_DIR.resolve(name)));
+            Matcher m = hexColor.matcher(css);
+            while (m.find()) {
+                hardcodedColors.add(name + ":" + m.group());
+            }
+        }
+        assertThat(hardcodedColors).as("hardcoded hex colors in components.css/pages.css").isEmpty();
     }
 
     private static Set<String> extractTabulatorClasses(Path vendorBundle) throws IOException {
@@ -365,7 +403,10 @@ class AdminCssArchitectureTest {
                 new String[]{"--sidebar-muted", "--bg-sidebar"},
                 new String[]{"--sidebar-text", "--sidebar-active"},
                 new String[]{"--workspace-text", "--workspace-surface"},
-                new String[]{"--workspace-muted", "--workspace-surface"});
+                new String[]{"--workspace-muted", "--workspace-surface"},
+                new String[]{"--workspace-muted", "--workspace-end"},
+                new String[]{"--text-on-accent-soft", "--accent-soft"},
+                new String[]{"--text-inverse", "--success-border"});
 
         for (String[] pair : textPairs) {
             Rgb fg = resolved.get(pair[0]);
@@ -388,12 +429,16 @@ class AdminCssArchitectureTest {
                 new String[]{"--warning-border", "--bg-surface"},
                 new String[]{"--danger-border", "--bg-surface"},
                 new String[]{"--info-border", "--bg-surface"},
-                new String[]{"--neutral-border", "--bg-surface"});
+                new String[]{"--neutral-border", "--bg-surface"},
+                new String[]{"--toggle-thumb", "--toggle-track-off"},
+                new String[]{"--toggle-thumb-on", "--accent"},
+                new String[]{"--toggle-track-off", "--bg-surface"});
 
         for (String[] pair : uiPairs) {
             Rgb fg = resolved.get(pair[0]);
-            Rgb bg = "--bg-canvas".equals(pair[1]) ? canvas : ("--bg-surface-subtle".equals(pair[1]) ? subtle : surface);
+            Rgb bg = resolved.get(pair[1]);
             assertThat(fg).as(theme + " missing token " + pair[0]).isNotNull();
+            assertThat(bg).as(theme + " missing token " + pair[1]).isNotNull();
             double ratio = contrastRatio(fg, bg);
             if (ratio < 3.0) {
                 failures.add(String.format(Locale.ROOT, "%s UI contrast %s on %s = %.2f (< 3.0)",

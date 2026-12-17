@@ -21,6 +21,7 @@ import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.workrule.WorkRuleText;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -209,7 +210,7 @@ public class ProjectScreens {
             }
         }
         model.put("projectUnackedCounts", unackedCounts);
-        model.put("minWorkRuleHookVersion", "16.0.0");
+        model.put("minWorkRuleHookVersion", WorkRuleText.MIN_HOOK_VERSION);
         if (formKey != null) {
             model.put(formKey, form);
             List<ProjectAttrInput> typed = form instanceof ProjectCommand add ? add.attributes()

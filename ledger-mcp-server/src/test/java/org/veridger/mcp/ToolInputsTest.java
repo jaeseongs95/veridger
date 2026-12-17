@@ -33,7 +33,10 @@ class ToolInputsTest {
         SaveFields fields = titled("t");
         List<BatchOp> ops = Arrays.asList(new BatchOp.Save("ISSUE", fields, null, "I-1", 3L, "1.0.0", "ms-1"), null,
                 new BatchOp.Link("issue_task", "a", "b", "own reason", true), new BatchOp.Correct(9L, null, "att"),
-                new BatchOp.Save("TASK", null, null, null, null, null, null));
+                new BatchOp.Save("TASK", null, null, null, null, null, null),
+                new BatchOp.TestWaiver("p1", "request", null, "M1", null, "a.Test#one", "FAIL", null, null, null),
+                new BatchOp.TestCaseSave("p1", null, null, "UNIT", "Title", "Purpose", null, null, null, "P1",
+                        "a.Test#one", "junit", "src/T.java", List.of("fast"), null, List.of("ms-1"), null, null));
 
         List<BatchOpInput> inputs = BatchOp.inputs(ops, "default");
 
@@ -41,7 +44,11 @@ class ToolInputsTest {
                 new BatchOpInput.Save("ISSUE", fields.toInput(), "default", "I-1", 3L, "1.0.0", "ms-1"), null,
                 new BatchOpInput.Link("issue_task", "a", "b", "own reason", true),
                 new BatchOpInput.Correct(9L, "default", "att"),
-                new BatchOpInput.Save("TASK", null, "default", null, null, null));
+                new BatchOpInput.Save("TASK", null, "default", null, null, null),
+                new BatchOpInput.TestWaiver("p1", "request", null, "M1", null, "a.Test#one", "FAIL", null, null,
+                        "default"),
+                new BatchOpInput.TestCaseSave("p1", null, null, "UNIT", "Title", "Purpose", null, null, null, "P1",
+                        "a.Test#one", "junit", "src/T.java", List.of("fast"), null, List.of("ms-1"), null, "default"));
         assertThat(((BatchOpInput.Save) inputs.getFirst()).fields().title()).isEqualTo(Patch.set("t"));
         assertThat(BatchOp.inputs(List.of(), "default")).isEmpty();
         assertThat(BatchOp.inputs(List.of(new BatchOp.Correct(1L, null, null)), null))

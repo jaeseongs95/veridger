@@ -108,6 +108,7 @@
           <div class="form-field">
             <label for="attr-def-type" th:text="#{attrs.type}">Format</label>
             <select id="attr-def-type" name="type"
+                   th:aria-describedby="${attrErrors != null and attrErrors.containsKey('type')} ? 'attr-def-type-error'"
                    th:aria-invalid="${attrErrors != null and attrErrors.containsKey('type')} ? 'true'">
               <option th:each="t : ${types}" th:value="${t.name()}" th:text="#{'attrs.type.' + ${t.name()}}"
                       th:selected="${attrForm != null and attrForm.type() == t.name()}">TEXT</option>
@@ -119,6 +120,7 @@
             <label for="attr-def-nameKo" th:text="#{attrs.nameKo}">Name (ko)</label>
             <input id="attr-def-nameKo" name="nameKo" type="text" required maxlength="200" autocomplete="off"
                    th:value="${attrForm != null} ? ${attrForm.nameKo()}"
+                   th:aria-describedby="${attrErrors != null and attrErrors.containsKey('nameKo')} ? 'attr-def-nameKo-error'"
                    th:aria-invalid="${attrErrors != null and attrErrors.containsKey('nameKo')} ? 'true'">
             <p th:if="${attrErrors != null and attrErrors.containsKey('nameKo')}" id="attr-def-nameKo-error" class="field-error"
                th:text="${attrErrors.get('nameKo')}">Not valid.</p>
@@ -127,6 +129,7 @@
             <label for="attr-def-nameEn" th:text="#{attrs.nameEn}">Name (en)</label>
             <input id="attr-def-nameEn" name="nameEn" type="text" maxlength="200" autocomplete="off"
                    th:value="${attrForm != null} ? ${attrForm.nameEn()}"
+                   th:aria-describedby="${attrErrors != null and attrErrors.containsKey('nameEn')} ? 'attr-def-nameEn-error'"
                    th:aria-invalid="${attrErrors != null and attrErrors.containsKey('nameEn')} ? 'true'">
             <p th:if="${attrErrors != null and attrErrors.containsKey('nameEn')}" id="attr-def-nameEn-error" class="field-error"
                th:text="${attrErrors.get('nameEn')}">Not valid.</p>
@@ -134,6 +137,7 @@
           <div class="form-field">
             <label for="attr-def-codeGroup" th:text="#{attrs.codeGroup}">Code group</label>
             <select id="attr-def-codeGroup" name="codeGroup"
+                   th:aria-describedby="${attrErrors != null and attrErrors.containsKey('codeGroup')} ? 'attr-def-codeGroup-error'"
                    th:aria-invalid="${attrErrors != null and attrErrors.containsKey('codeGroup')} ? 'true'">
               <option value="" th:text="#{common.noneValue}">—</option>
               <option th:each="g : ${groups}" th:value="${g.token()}" th:text="${@labels.codeGroup(g.token())}"
@@ -146,6 +150,7 @@
             <label for="attr-def-maxCount" th:text="#{attrs.maxCount}">Most values</label>
             <input id="attr-def-maxCount" name="maxCount" type="number" inputmode="numeric" min="1" max="50"
                    th:value="${attrForm != null} ? ${attrForm.maxCount()}"
+                   th:aria-describedby="${attrErrors != null and attrErrors.containsKey('maxCount')} ? 'attr-def-maxCount-error'"
                    th:aria-invalid="${attrErrors != null and attrErrors.containsKey('maxCount')} ? 'true'">
             <p th:if="${attrErrors != null and attrErrors.containsKey('maxCount')}" id="attr-def-maxCount-error" class="field-error"
                th:text="${attrErrors.get('maxCount')}">Not valid.</p>
@@ -153,6 +158,7 @@
           <div class="form-field">
             <label for="attr-def-multi" th:text="#{attrs.multiLabel}">Several values</label>
             <select id="attr-def-multi" name="multi"
+                   th:aria-describedby="${attrErrors != null and attrErrors.containsKey('multi')} ? 'attr-def-multi-error'"
                    th:aria-invalid="${attrErrors != null and attrErrors.containsKey('multi')} ? 'true'">
               <option value="false" th:text="#{projects.attributes.no}">No</option>
               <option value="true" th:text="#{projects.attributes.yes}"
@@ -164,6 +170,7 @@
           <div class="form-field">
             <label for="attr-def-main" th:text="#{attrs.mainLabel}">One main value</label>
             <select id="attr-def-main" name="main"
+                   th:aria-describedby="${attrErrors != null and attrErrors.containsKey('main')} ? 'attr-def-main-error'"
                    th:aria-invalid="${attrErrors != null and attrErrors.containsKey('main')} ? 'true'">
               <option value="false" th:text="#{projects.attributes.no}">No</option>
               <option value="true" th:text="#{projects.attributes.yes}"
@@ -184,6 +191,7 @@
             <label for="attr-def-defaultValue" th:text="#{attrs.default}">Default</label>
             <input id="attr-def-defaultValue" name="defaultValue" type="text" maxlength="200" autocomplete="off"
                    th:value="${attrForm != null} ? ${attrForm.defaultValue()}"
+                   th:aria-describedby="${attrErrors != null and attrErrors.containsKey('defaultValue')} ? 'attr-def-defaultValue-error'"
                    th:aria-invalid="${attrErrors != null and attrErrors.containsKey('defaultValue')} ? 'true'">
             <p th:if="${attrErrors != null and attrErrors.containsKey('defaultValue')}" id="attr-def-defaultValue-error" class="field-error"
                th:text="${attrErrors.get('defaultValue')}">Not valid.</p>
@@ -191,6 +199,7 @@
           <div class="form-field">
             <label for="attr-def-showWhen" th:text="#{attrs.showWhen}">Shown when</label>
             <select id="attr-def-showWhen" name="showWhen"
+                   th:aria-describedby="${attrErrors != null and attrErrors.containsKey('showWhen')} ? 'attr-def-showWhen-error'"
                    th:aria-invalid="${attrErrors != null and attrErrors.containsKey('showWhen')} ? 'true'">
               <option value="" th:text="#{attrs.showWhen.always}">always</option>
               <option th:each="f : ${flags}" th:value="${f.name()}" th:text="${@labels.attrDefLabel(flags, f.name()) + ' = ' + @labels.flag('Y')}"

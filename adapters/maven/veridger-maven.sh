@@ -6,13 +6,14 @@
 #
 # Usage:
 #   veridger-maven.sh [--manifest-out=<file>] [--results-out=<file>] [--framework=<name>]
-#                     [--project-root=<dir>] [--mvn=<binary>] [--] [extra mvn args...]
+#                     [--default-kind=<code>] [--project-root=<dir>] [--mvn=<binary>] [--] [extra mvn args...]
 
 set -eu
 
 MANIFEST_OUT=""
 RESULTS_OUT=""
 FRAMEWORK="junit5"
+DEFAULT_KIND=""
 PROJECT_ROOT="$(pwd)"
 MVN_BIN="mvn"
 
@@ -28,6 +29,10 @@ while [ "$#" -gt 0 ]; do
       ;;
     --framework=*)
       FRAMEWORK="${1#--framework=}"
+      shift
+      ;;
+    --default-kind=*)
+      DEFAULT_KIND="${1#--default-kind=}"
       shift
       ;;
     --project-root=*)
@@ -59,6 +64,9 @@ set -- \
   "-Dveridger.tool.name=veridger-maven-adapter" \
   "$@"
 
+if [ -n "$DEFAULT_KIND" ]; then
+  set -- "-Dveridger.defaultKind=$DEFAULT_KIND" "$@"
+fi
 if [ -n "$MANIFEST_OUT" ]; then
   set -- "-Dveridger.manifest.out=$MANIFEST_OUT" "$@"
 fi
@@ -66,4 +74,17 @@ if [ -n "$RESULTS_OUT" ]; then
   set -- "-Dveridger.results.out=$RESULTS_OUT" "$@"
 fi
 
-exec "$MVN_BIN" test "$@"
+"$MVN_BIN" test "$@"
+rc=$?
+if [ "$rc" -ne 0 ]; then
+  exit "$rc"
+fi
+if [ -n "$MANIFEST_OUT" ] && [ ! -f "$MANIFEST_OUT" ]; then
+  echo "veridger-maven: expected manifest output was not created: $MANIFEST_OUT (ensure ledger-test-adapter is on the Maven test classpath, e.g. via -Pveridger-tests)" >&2
+  exit 1
+fi
+if [ -n "$RESULTS_OUT" ] && [ ! -f "$RESULTS_OUT" ]; then
+  echo "veridger-maven: expected results output was not created: $RESULTS_OUT (ensure ledger-test-adapter is on the Maven test classpath, e.g. via -Pveridger-tests)" >&2
+  exit 1
+fi
+exit 0

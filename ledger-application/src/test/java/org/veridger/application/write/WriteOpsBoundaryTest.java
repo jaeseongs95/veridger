@@ -22,6 +22,7 @@ import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.OwnerAuditWriter;
+import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.attachment.AttachmentLinks;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.gate.Resolution;
@@ -30,6 +31,7 @@ import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.receipt.ReceiptService;
+import org.veridger.application.tests.TestStandings;
 import org.veridger.application.tests.ingest.TestIngestStore;
 import org.veridger.application.workrule.WorkRuleAckGate;
 import org.veridger.application.workrule.WorkRuleHeadCache.HeadSnapshot;
@@ -45,7 +47,12 @@ import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.repository.MergeChainRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectRepository;
+import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
+import org.veridger.database.repository.TestMilestonePin;
+import org.veridger.database.repository.TestRunRepository;
+import org.veridger.database.repository.TestScopeRepository;
+import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.domain.error.ValidationException;
@@ -107,11 +114,13 @@ class WriteOpsBoundaryTest {
         assertThat(buffer.recordedVerificationItems("V-2").orElseThrow()).containsExactly(item);
         assertThat(buffer.recordedVerificationItems("V-MISSING")).isEmpty();
 
+        WriteResult.TestCaseSaveResult caseSaveRes = new WriteResult.TestCaseSaveResult(
+                WriteStatus.COMMITTED, "P1", "P1-TC-UNIT-0001", "UNIT", "Case 1", "ACTIVE", 0L, List.of("m-1"),
+                9L, AUTHOR.value(), "author");
         WriteResult.TestSyncResult syncRes = new WriteResult.TestSyncResult(
-                WriteStatus.COMMITTED, "P1", "m-1", "rev-1", "PUBLISHED", null, false,
-                1, 1, 0, 0, 0, 1, "rev-1", 10L, AUTHOR.value(), "author", null);
+                WriteStatus.COMMITTED, "P1", List.of("m-1"), 1, 1, 0, 1, 0, 0, 0, 10L, AUTHOR.value(), "author", null);
         WriteResult.TestResultsResult runRes = new WriteResult.TestResultsResult(
-                WriteStatus.COMMITTED, "P1", "m-1", "run-1", "rk-1", "rev-1", false,
+                WriteStatus.COMMITTED, "P1", "m-1", "run-1", "rk-1", false,
                 1, 0, 0, 0, 0, 1, 1, 0, 11L, AUTHOR.value(), "author", "PUBLISHED", null);
         WriteResult.RuleProposeResult propRes = new WriteResult.RuleProposeResult(
                 WriteStatus.COMMITTED, "prop-1", "P1", "P1", "ADD", 12L, AUTHOR.value(), "author");
@@ -123,6 +132,7 @@ class WriteOpsBoundaryTest {
                 WriteStatus.COMMITTED, "P1", "P1", 2L, "b".repeat(64), 2L, "c".repeat(64), List.of(),
                 AUTHOR.value(), "reviewer");
 
+        buffer.recordPendingReceipt(new OperationKey("k0"), AUTHOR, caseSaveRes);
         buffer.recordPendingReceipt(new OperationKey("k1"), AUTHOR, syncRes);
         buffer.recordPendingReceipt(new OperationKey("k2"), AUTHOR, runRes);
         buffer.recordPendingReceipt(new OperationKey("k3"), AUTHOR, propRes);
@@ -136,7 +146,7 @@ class WriteOpsBoundaryTest {
 
         List<WriteResult> flushed = buffer.flush(mock(IdAllocator.class), mock(IssueCaseRepository.class),
                 historyWriter, receipts);
-        assertThat(flushed).containsExactly(syncRes, runRes, propRes, ackRes, decRes, pubRes);
+        assertThat(flushed).containsExactly(caseSaveRes, syncRes, runRes, propRes, ackRes, decRes, pubRes);
 
         // BatchOpInput.RecordDeliverable 14-arg constructor defaults rulesWaivedReason to null
         BatchOpInput.RecordDeliverable rd = new BatchOpInput.RecordDeliverable(
@@ -209,7 +219,9 @@ class WriteOpsBoundaryTest {
         when(rows.findIssue(issueId)).thenReturn(Optional.of(issue));
         when(gate.authorizeAvailable(eq(AUTHOR), any())).thenReturn(Set.of());
 
-        BatchLockPlanner planner = new BatchLockPlanner(rows, projects, mockCorrect, gate, codes, lookup);
+        BatchLockPlanner planner = new BatchLockPlanner(rows, projects, mockCorrect, gate, codes, lookup,
+                mock(TestCaseRepository.class), mock(TestScopeRepository.class), mock(MilestoneRepository.class),
+                mock(TestMilestonePin.class));
         BatchOpInput.Link issueRuleLink = new BatchOpInput.Link("issue_rule", issueId.value(), "CORE-R-0001",
                 "link work rule to issue", false);
         BatchBuffer acquired = planner.acquireLocks(AUTHOR, List.of(issueRuleLink));
@@ -236,7 +248,9 @@ class WriteOpsBoundaryTest {
         when(ackGate.loadHead(P1)).thenReturn(new HeadSnapshot("P1", 0L, null, RulesEnforce.NONE, 0));
         LinkOperation linkOp = new LinkOperation(gate, mock(ReceiptService.class), rows, codes,
                 mock(LinkRepository.class), mock(MilestoneRepository.class), workRules, ackGate, historyRows,
-                mock(HistoryWriter.class));
+                mock(HistoryWriter.class), mock(TestCaseRepository.class), mock(TestRunRepository.class),
+                mock(TestWaiverRepository.class), mock(TestMilestonePin.class), mock(TestMilestones.class),
+                mock(TestScopes.class), mock(TestStandings.class), mock(ProjectAttributeService.class), FIXED_CLOCK);
         WriteContext ctx = new WriteContext(new GateSession(AUTHOR, Channel.AUTHOR),
                 new Reason("linking issue to work rule"), new OperationKey("op-l"),
                 new BatchBuffer(Set.of(), Set.of(issueId), Set.of(), Set.of(), Set.of(),
@@ -356,7 +370,7 @@ class WriteOpsBoundaryTest {
                         null, "sum", null, null, null, null, AUTHOR, T0)));
         when(verificationGate.requireForCompletion(any(), eq(HistoryEntity.ISSUE), eq(issueId.value()), eq(P1),
                 eq(IssueStatus.RESOLVED), any())).thenReturn(Optional.empty());
-        TestGate.Status testWaiverStatus = new TestGate.Status(true, "m-1", "rev-1",
+        TestGate.Status testWaiverStatus = new TestGate.Status(true, "m-1",
                 new TestTally(2, 1, 0, 0, 1, 0, 0, 0));
         when(testGate.waiverOf(HistoryEntity.ISSUE, issueId.value(), P1, IssueStatus.RESOLVED, "test-waive"))
                 .thenReturn(testWaiverStatus);

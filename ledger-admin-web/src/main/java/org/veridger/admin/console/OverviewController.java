@@ -16,7 +16,7 @@ public class OverviewController {
     private final Pages pages;
 
     public OverviewController(OverviewService overview) {
-        this(overview, new Pages(new SessionNames(null)));
+        this(overview, new Pages(new SessionNames(null), new SafeMarkdown()));
     }
 
     @Autowired

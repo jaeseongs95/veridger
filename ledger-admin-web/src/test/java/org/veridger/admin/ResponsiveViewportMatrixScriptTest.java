@@ -73,7 +73,8 @@ import org.veridger.application.write.TestSyncCommand;
 import org.veridger.application.write.TestSyncCommand.CaseInput;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.WorkRuleWriteService;
-import org.veridger.application.write.WriteResult.TestSyncResult;
+import org.veridger.application.write.WriteResult.TestResultsResult;
+import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.domain.model.OidcClaimRule;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.OidcClaimMatch;
@@ -260,14 +261,61 @@ class ResponsiveViewportMatrixScriptTest {
                 }
               }
 
-              // Desktop fixed sidebar fit and topbar-to-main alignment (>= 1200px)
+              // Desktop fixed sidebar ergonomics, zero-collapse Tabulator grids, and topbar-to-main alignment (>= 1200px)
               if (vw >= 1200) {
                 const sidebar = document.getElementById("sidebar");
                 if (sidebar && getComputedStyle(sidebar).display !== "none"
                     && getComputedStyle(sidebar).visibility !== "hidden") {
-                  const sidebarOverflow = sidebar.scrollHeight - sidebar.clientHeight;
-                  if (sidebarOverflow > 2) {
-                    problems.push("sidebar-overflow: " + sidebarOverflow + "px");
+                  const oy = getComputedStyle(sidebar).overflowY;
+                  if (oy !== "auto" && oy !== "scroll") {
+                    problems.push("sidebar-not-scrollable: overflowY=" + oy);
+                  }
+                  const navLink = sidebar.querySelector(".nav-list a");
+                  if (navLink) {
+                    const navFs = parseFloat(getComputedStyle(navLink).fontSize);
+                    const navH = navLink.getBoundingClientRect().height;
+                    if (navFs < 14.9) {
+                      problems.push("sidebar-font-small: fontSize=" + navFs);
+                    }
+                    if (navH < 35.5) {
+                      problems.push("sidebar-item-short: height=" + Math.round(navH));
+                    }
+                  }
+                  if (vh >= 1080 && sidebar.scrollHeight > sidebar.clientHeight + 2) {
+                    problems.push("sidebar-scrolls-at-1080p: scrollH=" + sidebar.scrollHeight + " clientH=" + sidebar.clientHeight);
+                  }
+                  const activeNav = sidebar.querySelector('.nav-list a[aria-current="page"]');
+                  if (activeNav) {
+                    const sr = sidebar.getBoundingClientRect();
+                    const ar = activeNav.getBoundingClientRect();
+                    if (ar.height > 0 && (ar.top < sr.top - 2 || ar.bottom > sr.bottom + 2)) {
+                      problems.push("sidebar-active-item-clipped: top=" + Math.round(ar.top) + " bottom=" + Math.round(ar.bottom));
+                    }
+                  }
+                }
+                for (const grid of document.querySelectorAll(".veridger-grid")) {
+                  if (grid.getAttribute("role") !== "table") {
+                    problems.push("grid-role-not-table: " + grid.getAttribute("role"));
+                  }
+                  const badHolder = grid.querySelector(".tabulator-tableholder[tabindex]");
+                  if (badHolder) {
+                    problems.push("grid-tableholder-has-tabindex");
+                  }
+                  for (const col of grid.querySelectorAll(".tabulator-col")) {
+                    if (getComputedStyle(col).display === "none") {
+                      problems.push("desktop-tabulator-hidden-col: " + (col.textContent || "").trim().slice(0, 40));
+                      break;
+                    }
+                  }
+                }
+                for (const collapse of document.querySelectorAll(".tabulator-responsive-collapse")) {
+                  if (collapse.querySelector("table")) {
+                    problems.push("collapse-contains-nested-table");
+                  }
+                  if (collapse.textContent && collapse.textContent.trim().length > 0
+                      && getComputedStyle(collapse).display !== "none") {
+                    problems.push("desktop-tabulator-collapse: " + collapse.textContent.trim().slice(0, 60));
+                    break;
                   }
                 }
                 const topbarInner = document.querySelector(".topbar-inner");
@@ -342,6 +390,9 @@ class ResponsiveViewportMatrixScriptTest {
 
     @Autowired
     private TestSyncService testSync;
+
+    @Autowired
+    private TestCaseRepository testCases;
 
     @Autowired
     private CiTokenService ciTokens;
@@ -432,10 +483,12 @@ class ResponsiveViewportMatrixScriptTest {
             screens.put("oauth-audit", "/oauth?tab=audit");
             screens.put("oauth-consent", data.consentPath());
             screens.put("tests", "/tests?project=" + data.project().project());
-            screens.put("tests-plans", "/tests/plans?project=" + data.project().project()
+            screens.put("tests-new", "/tests/new?project=" + data.project().project());
+            screens.put("tests-case", "/tests/" + encode(data.testCaseId()));
+            screens.put("tests-waivers", "/tests/waivers?project=" + data.project().project()
                     + "&milestoneId=" + encode(data.milestoneId()));
-            screens.put("tests-revision", "/tests/revisions/" + encode(data.heldTestRevId()));
             screens.put("tests-runs", "/tests/runs?project=" + data.project().project());
+            screens.put("tests-run", "/tests/runs/" + encode(data.testRunId()));
             screens.put("project-rules", "/projects/" + encode(data.project().project()) + "/rules?tab=rules");
             screens.put("project-rules-publish", "/projects/" + encode(data.project().project()) + "/rules?tab=publish");
             screens.put("project-rules-revisions", "/projects/" + encode(data.project().project()) + "/rules?tab=revisions");
@@ -546,7 +599,7 @@ class ResponsiveViewportMatrixScriptTest {
                   return { mounted: Boolean(grid), cols, rows, quickRuleLink };
                 })()""");
         assertThat(projCheck.get("mounted").asBoolean()).as("Tabulator mounted on /projects").isTrue();
-        assertThat(projCheck.get("cols").asInt()).isEqualTo(7);
+        assertThat(projCheck.get("cols").asInt()).isEqualTo(6);
         assertThat(projCheck.get("rows").asInt()).isPositive();
         assertThat(projCheck.get("quickRuleLink").asBoolean()).isTrue();
 
@@ -970,14 +1023,17 @@ class ResponsiveViewportMatrixScriptTest {
     }
 
     private void verifyDesktop720pAndGrantPresets(DevToolsBrowser browser, String base, SeededData data) {
-        // 11a. Sidebar fits cleanly at 1280x720 without vertical clipping and excludes /codes
+        // 11a. Sidebar uses 15px/36px scrollable nav at 1280x720 and excludes /codes
         browser.setViewport(1280, 720, false);
         browser.open(base + "/projects");
         JsonNode projectsCheck = browser.evaluate("""
                 (() => {
                   const sidebar = document.getElementById("sidebar");
                   const hasCodes = Boolean(sidebar && sidebar.querySelector('a[href="/codes"]'));
-                  const sidebarOverflow = sidebar ? sidebar.scrollHeight - sidebar.clientHeight : 0;
+                  const navLink = sidebar ? sidebar.querySelector(".nav-list a") : null;
+                  const navFontSize = navLink ? parseFloat(getComputedStyle(navLink).fontSize) : 0;
+                  const navHeight = navLink ? navLink.getBoundingClientRect().height : 0;
+                  const sidebarOverflowY = sidebar ? getComputedStyle(sidebar).overflowY : "";
                   const actions = document.querySelector(".projects-table .project-actions");
                   const rulesLink = actions ? actions.querySelector('a[href*="/rules"]') : null;
                   const actionRects = actions ? [...actions.children].map((c) => Math.round(c.getBoundingClientRect().top)) : [];
@@ -989,11 +1045,13 @@ class ResponsiveViewportMatrixScriptTest {
                   const sr = submit.getBoundingClientRect();
                   const submitVisible = sr.bottom <= window.innerHeight + 1 && sr.top >= 0;
                   dlg.querySelector('[data-modal-close]').click();
-                  return { hasCodes, sidebarOverflow, hasRulesBtn: Boolean(rulesLink), allSameRow, submitVisible };
+                  return { hasCodes, navFontSize, navHeight, sidebarOverflowY, hasRulesBtn: Boolean(rulesLink), allSameRow, submitVisible };
                 })()
                 """);
         assertThat(projectsCheck.get("hasCodes").asBoolean()).as("sidebar excludes /codes").isFalse();
-        assertThat(projectsCheck.get("sidebarOverflow").asInt()).as("sidebar fits at 1280x720").isLessThanOrEqualTo(2);
+        assertThat(projectsCheck.get("navFontSize").asDouble()).as("sidebar font >= 15px").isGreaterThanOrEqualTo(14.9);
+        assertThat(projectsCheck.get("navHeight").asDouble()).as("sidebar item >= 36px").isGreaterThanOrEqualTo(35.5);
+        assertThat(projectsCheck.get("sidebarOverflowY").asString()).as("sidebar scrollable").isEqualTo("auto");
         assertThat(projectsCheck.get("hasRulesBtn").asBoolean()).as("promoted Work rules button").isTrue();
         assertThat(projectsCheck.get("allSameRow").asBoolean()).as("project actions stay on one row").isTrue();
         assertThat(projectsCheck.get("submitVisible").asBoolean()).as("modal-project-add footer visible at 720p").isTrue();
@@ -1518,7 +1576,7 @@ class ResponsiveViewportMatrixScriptTest {
 
     private record SeededData(Seeded project, String milestoneId, String issueId, String specId, String taskId,
             String criterionId, String adrId, long deliverableId, String verificationId, String consentPath,
-            String heldTestRevId, String sharedRuleSetCode) {
+            String testCaseId, String testRunId, String sharedRuleSetCode) {
     }
 
     private SeededData seedAllScreens() throws Exception {
@@ -1558,22 +1616,23 @@ class ResponsiveViewportMatrixScriptTest {
         attributes.define(new DefinitionCommand("deploy_env", "배포 환경", "Deploy environment", "TEXT", null,
                 false, false, false, 1, null, null, 20, "ACTIVE", null), TestOwners.OWNER);
 
-        // Seed 15.1.0 Test cases, published plan, HELD revision, and test run
-        testSync.sync(Seeds.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), project.project(), null, "1.0.0",
-                List.of(new CaseInput("suite::responsive_layout_case", "junit", "Responsive layout check",
+        // Seed 17.0.0 Test cases and test run
+        testSync.sync(Seeds.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), project.project(), null, null,
+                null, List.of("1.0.0"), false,
+                List.of(new CaseInput("UI", "suite::responsive_layout_case", "Responsive layout check",
+                                "Verify zero horizontal overflow across responsive viewports.",
+                                "Signed in as owner", "1. Open page\n2. Resize across viewports",
+                                "No overflow or clipped cells", "P1", "junit",
                                 "src/test/ResponsiveTest.java", List.of("ui", "mobile"), false),
-                        new CaseInput("suite::adaptive_table_case", "junit", "Adaptive table check",
+                        new CaseInput("UI", "suite::adaptive_table_case", "Adaptive table check",
+                                "Verify all desktop columns stay visible without collapse.",
+                                null, null, null, "P2", "junit",
                                 "src/test/TableTest.java", List.of("ui"), false)),
                 List.of(), "rev-initial", Seeds.REASON));
-        TestSyncResult heldRev = testSync.sync(Seeds.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(),
-                project.project(), null, "1.0.0",
-                List.of(new CaseInput("suite::responsive_layout_case", "junit", "Responsive layout check",
-                                "src/test/ResponsiveTest.java", List.of("ui", "mobile"), false),
-                        new CaseInput("suite::adaptive_table_case", "junit", "Adaptive table check",
-                                "src/test/TableTest.java", List.of("ui"), true)),
-                List.of(), "rev-held", Seeds.REASON));
-        testSync.results(Seeds.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(), project.project(), null,
-                "1.0.0", "rk-vp-1", "ubuntu-24.04",
+        String testCaseId = testCases.casePage(project.project(), milestoneId, null, null, null, null,
+                "suite::responsive_layout_case", 0L, 1).getFirst().id();
+        TestResultsResult runResult = testSync.results(Seeds.AUTHOR, new TestResultsCommand(
+                UUID.randomUUID().toString(), project.project(), null, "1.0.0", "rk-vp-1", "ubuntu-24.04",
                 List.of(new ResultInput(null, "suite::responsive_layout_case", "PASS", false, 1, 24L, null),
                         new ResultInput(null, "suite::adaptive_table_case", "FAIL", false, 1, 88L,
                                 "Simulated failure detail message for responsive table wrapping")),
@@ -1666,7 +1725,7 @@ class ResponsiveViewportMatrixScriptTest {
                 .build().toUriString();
 
         return new SeededData(project, milestoneId, issueId, specId, taskId, criterionId, adrId, deliverableId,
-                verificationId, consentPath, heldRev.revisionId(), sharedRuleSetCode);
+                verificationId, consentPath, testCaseId, runResult.runId(), sharedRuleSetCode);
     }
 
     private static String encode(String value) {

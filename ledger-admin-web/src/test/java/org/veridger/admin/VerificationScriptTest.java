@@ -280,8 +280,11 @@ class VerificationScriptTest {
                 List.of("test_sync", "test_scope"), null, null), TestOwners.OWNER);
         milestones.add(project.project(), "15.1.0", null);
         String msId = milestones.list(project.project(), true).getFirst().id();
-        testSync.sync(Seeds.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), project.project(), null, "15.1.0",
-                List.of(new CaseInput("ui::gate", "junit", null, null, null, false)), List.of(), "c1", Seeds.REASON));
+        testSync.sync(Seeds.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), project.project(), null, null,
+                null, List.of("15.1.0"), false,
+                List.of(new CaseInput("UI", "ui::gate", "UI gate check", "Verify task test gate UI flow.",
+                        null, null, null, "P1", "junit", null, null, false)),
+                List.of(), "c1", Seeds.REASON));
         String task = seeds.task(project, "Task blocked by test gate");
         milestones.changeItemLink(project.project(), msId, HistoryEntity.TASK, task, true);
         batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(

@@ -55,6 +55,7 @@ public class WorkRuleNoticeEnricher {
             case WriteOutputs.Linked r -> r.author();
             case WriteOutputs.Corrected r -> r.author();
             case WriteOutputs.VerificationRecorded r -> r.author();
+            case WriteOutputs.TestCaseSaved r -> r.author();
             case WriteOutputs.TestSynced r -> r.author();
             case WriteOutputs.TestResultsRecorded r -> r.author();
             case WriteOutputs.Batched r -> r.author();
@@ -94,6 +95,11 @@ public class WorkRuleNoticeEnricher {
             case WriteOutputs.VerificationRecorded r -> {
                 addText(projects, r.projectId());
                 addHistory(historyIds, r.historyId());
+            }
+            case WriteOutputs.TestCaseSaved r -> {
+                addText(projects, r.projectId());
+                addHistory(historyIds, r.historyId());
+                addText(entities, r.id());
             }
             case WriteOutputs.TestSynced r -> {
                 addText(projects, r.projectId());

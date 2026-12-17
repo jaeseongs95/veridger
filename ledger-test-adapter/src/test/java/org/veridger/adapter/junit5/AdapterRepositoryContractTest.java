@@ -220,7 +220,31 @@ class AdapterRepositoryContractTest {
         assertThat(mavenProfile)
                 .as("adapters/maven/veridger-profile.xml")
                 .contains("-Dversion=" + expected + " -Dpackaging=jar")
-                .contains("<veridger.adapter.version>" + expected + "</veridger.adapter.version>");
+                .contains("<veridger.adapter.version>" + expected + "</veridger.adapter.version>")
+                .contains("<artifactId>junit-platform-launcher</artifactId>")
+                .contains("<version>${veridger.surefire.version}</version>")
+                .contains("<version>${veridger.exec.plugin.version}</version>")
+                .contains("--include-tags=${groups}")
+                .contains("--exclude-tags=${excludedGroups}")
+                .contains("--maven-pom=${project.file}");
+
+        String mavenSh = Files.readString(root.resolve("adapters/maven/veridger-maven.sh"), StandardCharsets.UTF_8);
+        assertThat(mavenSh)
+                .doesNotContain("exec \"$MVN_BIN\"")
+                .contains("expected manifest output was not created", "expected results output was not created");
+        String mavenPs1 = Files.readString(root.resolve("adapters/maven/veridger-maven.ps1"), StandardCharsets.UTF_8);
+        assertThat(mavenPs1)
+                .contains("expected manifest output was not created", "expected results output was not created");
+
+        String gradleInit = Files.readString(root.resolve("adapters/gradle/veridger-init.gradle"), StandardCharsets.UTF_8);
+        assertThat(gradleInit)
+                .as("veridger-init.gradle must be configuration-cache safe (no doFirst referencing tasks) and respect multi-project outputs")
+                .doesNotContain("discoverTask.doFirst")
+                .contains("resolveMultiProjectTarget");
+        String gradleTests = Files.readString(root.resolve("adapters/gradle/veridger-tests.gradle"), StandardCharsets.UTF_8);
+        assertThat(gradleTests)
+                .as("veridger-tests.gradle must be configuration-cache safe (no doFirst referencing tasks)")
+                .doesNotContain("discoverTask.doFirst");
 
         String pyproject = Files.readString(root.resolve("adapters/pytest/pyproject.toml"), StandardCharsets.UTF_8);
         assertThat(pyproject)
@@ -243,6 +267,27 @@ class AdapterRepositoryContractTest {
                 .as("docs/test-adapters.ko.md")
                 .contains("(기본값 `" + expected + "`)")
                 .contains("-Dversion=" + expected + " -Dpackaging=jar");
+    }
+
+    @Test
+    @DisplayName("JS adapter regression suite (adapters/js/test_adapters.js) executes under Node.js and passes cleanly")
+    void jsAdapterRegressionSuitePassesUnderNode() throws Exception {
+        Path script = repoRoot().resolve("adapters/js/test_adapters.js");
+        ProcessBuilder pb = new ProcessBuilder("node", script.toString())
+                .directory(repoRoot().toFile())
+                .redirectErrorStream(true);
+        Process proc;
+        try {
+            proc = pb.start();
+        } catch (IOException noNode) {
+            org.junit.jupiter.api.Assumptions.assumeTrue(false, "node executable not available: " + noNode.getMessage());
+            return;
+        }
+        String output = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        boolean finished = proc.waitFor(60, java.util.concurrent.TimeUnit.SECONDS);
+        assertThat(finished).as("node adapters/js/test_adapters.js timed out:\n%s", output).isTrue();
+        assertThat(proc.exitValue()).as("node adapters/js/test_adapters.js failed:\n%s", output).isZero();
+        assertThat(output).contains("JS ADAPTER TESTS PASSED");
     }
 
     private static boolean isInSkippedDir(Path base, Path file) {

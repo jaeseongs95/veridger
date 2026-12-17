@@ -343,7 +343,7 @@ class LabelsAndPasskeyUnitTest {
 
         assertThat(labels.ciPermission("")).isEmpty();
         assertThat(labels.ciPermission("test_upload")).isEqualTo("테스트 결과 업로드");
-        assertThat(labels.ciPermission("test_sync")).isEqualTo("테스트 계획 동기화");
+        assertThat(labels.ciPermission("test_sync")).isEqualTo("테스트 카탈로그 동기화");
 
         assertThat(labels.signInMethod("")).isEmpty();
         assertThat(labels.signInMethod("TOKEN")).isEqualTo("소유자 토큰");

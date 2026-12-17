@@ -2,139 +2,256 @@
 
 package org.veridger.application.write;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import org.springframework.stereotype.Component;
+import org.veridger.application.tests.TestStandings;
 import org.veridger.database.repository.EntityLookupRepository;
-import org.veridger.database.repository.TestPlanRepository;
+import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestScopeRepository;
-import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.TaskState;
+import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestSelector;
-import org.veridger.domain.rule.TestWaiverState;
-import org.springframework.stereotype.Component;
+import org.veridger.domain.rule.TestStanding;
 
 /**
- * The test scopes of the issues and tasks of a milestone against a plan: which cases the selectors of an owner pick from the
- * enabled members of a revision, which open owners a new revision would take cases from (such a revision waits for a
- * reviewer), and the work that follows when a revision becomes the head: the membership counted again and the waivers of the
- * cases that left the plan ended. Runs inside the transaction of its caller, which holds the row of the project.
+ * Evaluates and maintains {@code test_scope_member} for issues and tasks against the active enabled test cases linked
+ * to each milestone, and enforces Anti-Gaming guards whenever a case is unlinked, disabled, retired, or has selector-
+ * matched fields mutated. Runs inside the caller's transaction under the project lock.
  */
 @Component
 class TestScopes {
 
-    /** The states in which an issue still waits for its resolution: a scope of it still has to be met. */
-    private static final Set<String> OPEN_ISSUE = Set.of(IssueStatus.OPEN.name(), IssueStatus.DISPUTED.name());
+    /**
+     * Non-final issue states whose test scope is protected against author/CI narrowing. Includes {@code RESOLVED}
+     * because an unverified completion may still be returned by a reviewer.
+     */
+    private static final Set<String> OPEN_ISSUE = Set.of(IssueStatus.OPEN.name(), IssueStatus.DISPUTED.name(),
+            IssueStatus.RESOLVED.name());
 
-    /** The states in which a task is not done yet. */
+    /**
+     * Non-final task states whose test scope is protected against author/CI narrowing. Includes {@code COMPLETED}
+     * because an unverified completion may still be returned by a reviewer.
+     */
     private static final Set<String> OPEN_TASK = Set.of(TaskState.UNKNOWN.name(), TaskState.PLANNED.name(),
-            TaskState.ACTIVE.name(), TaskState.BLOCKED.name());
+            TaskState.ACTIVE.name(), TaskState.BLOCKED.name(), TaskState.COMPLETED.name());
 
-    private final TestPlanRepository plans;
-    private final TestScopeRepository scopes;
-    private final TestWaiverRepository waivers;
-    private final EntityLookupRepository lookup;
-
-    TestScopes(TestPlanRepository plans, TestScopeRepository scopes, TestWaiverRepository waivers,
-            EntityLookupRepository lookup) {
-        this.plans = plans;
-        this.scopes = scopes;
-        this.waivers = waivers;
-        this.lookup = lookup;
+    /** Summary of protected work that would lose unmet cases or become empty under a candidate mutation. */
+    record ScopeReduction(int unmetLost, int beforeSize, int afterSize, List<String> owners) {
+        boolean blocks() {
+            return !owners.isEmpty();
+        }
     }
 
-    /** The selectors of the scope as the rule of selection reads them. */
+    private final TestCaseRepository cases;
+    private final TestScopeRepository scopes;
+    private final EntityLookupRepository lookup;
+    private final TestGate testGate;
+    private final TestStandings standings;
+
+    TestScopes(TestCaseRepository cases, TestScopeRepository scopes, EntityLookupRepository lookup,
+            TestGate testGate, TestStandings standings) {
+        this.cases = cases;
+        this.scopes = scopes;
+        this.lookup = lookup;
+        this.testGate = testGate;
+        this.standings = standings;
+    }
+
+    /** The selectors of the scope as the domain rule reads them. */
     static List<TestSelector> rules(List<TestScopeRepository.Selector> selectors) {
         return selectors.stream().map(s -> new TestSelector(s.mode(), s.kind(), s.pattern())).toList();
     }
 
-    /** The cases of {@code members} (case id to member) that {@code selectors} pick; a case that its source turned off is never picked. */
-    Set<String> select(List<TestSelector> selectors, Map<String, TestPlanRepository.Member> members) {
-        List<String> enabled = members.values().stream().filter(m -> !m.disabled())
-                .map(TestPlanRepository.Member::caseId).toList();
-        if (selectors.isEmpty() || enabled.isEmpty()) {
+    /** Converts a catalog case to a {@link TestSelector.Candidate} (null-safe for manual cases). */
+    static TestSelector.Candidate candidate(TestCaseRepository.Case c) {
+        return new TestSelector.Candidate(c.testRef(), c.sourcePath(), tags(c.tags()), c.kindCode());
+    }
+
+    /** Selects matching case ids from {@code enabledCases} (caller guarantees cases are ACTIVE & enabled). */
+    Set<String> select(List<TestSelector> selectors, Collection<TestCaseRepository.Case> enabledCases) {
+        if (selectors.isEmpty() || enabledCases.isEmpty()) {
             return Set.of();
         }
-        Map<String, TestPlanRepository.Case> cases = plans.cases(enabled);
-        List<TestPlanRepository.Case> picked = TestSelector.select(selectors, cases.values(),
-                c -> new TestSelector.Candidate(c.caseKey(), c.sourcePath(), tags(c.tags())));
-        Set<String> out = new LinkedHashSet<>();
+        List<TestCaseRepository.Case> picked = TestSelector.select(selectors, enabledCases, TestScopes::candidate);
+        Set<String> out = new LinkedHashSet<>(picked.size());
         picked.forEach(c -> out.add(c.id()));
         return out;
     }
 
-    /** The head of the plan of a milestone, or null when the milestone has none. */
-    TestPlanRepository.Head head(String project, String milestone) {
-        var head = plans.head(project, milestone);
-        return head.isPresent() ? head.orElseThrow() : null;
+    /** Selects matching active enabled case ids currently linked to {@code (project, milestone)}. */
+    Set<String> select(List<TestSelector> selectors, String project, String milestone) {
+        if (selectors.isEmpty()) {
+            return Set.of();
+        }
+        return select(selectors, cases.enabledCasesOfMilestone(project, milestone));
     }
 
-    /** The members of a revision, or none when there is no revision. */
-    Map<String, TestPlanRepository.Member> members(String revId) {
-        return revId == null ? Map.of() : plans.members(revId);
+    /** Whether {@code selectors} match one single active enabled case. */
+    static boolean matchesSingle(List<TestSelector> selectors, TestCaseRepository.Case c) {
+        if (selectors.isEmpty() || c.state() != TestCaseState.ACTIVE) {
+            return false;
+        }
+        return !TestSelector.select(selectors, List.of(c), TestScopes::candidate).isEmpty();
+    }
+
+    /** Recomputes scope membership for every owner targeting {@code milestone}. */
+    void refreshMilestone(String project, String milestone) {
+        Map<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> all = scopes.selectorsOfMilestone(project,
+                milestone);
+        if (all.isEmpty()) {
+            return;
+        }
+        List<TestCaseRepository.Case> enabled = cases.enabledCasesOfMilestone(project, milestone);
+        for (Map.Entry<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> e : all.entrySet()) {
+            scopes.replaceMembers(e.getKey(), project, milestone, select(rules(e.getValue()), enabled));
+        }
     }
 
     /**
-     * The open owners of the milestone whose scope would lose cases if {@code candidate} (case id to member) were the head, with
-     * how many it would lose; an owner whose scope would become empty loses all of its cases.
+     * Incrementally updates membership of one single case across all owners targeting {@code milestone} in
+     * O(selectors) without loading every case of the milestone.
      */
-    Map<String, Integer> losses(String project, String milestone, Map<String, TestPlanRepository.Member> candidate) {
-        Map<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> selectors = scopes.selectorsOfMilestone(project,
+    void updateCaseInMilestone(String project, String milestone, TestCaseRepository.Case c, boolean enabledInMilestone) {
+        Map<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> all = scopes.selectorsOfMilestone(project,
                 milestone);
-        if (selectors.isEmpty()) {
-            return Map.of();
+        if (all.isEmpty()) {
+            return;
         }
-        Map<TestScopeRepository.Owner, Set<String>> now = scopes.membersOfMilestone(milestone);
+        boolean activeAndEnabled = enabledInMilestone && c.state() == TestCaseState.ACTIVE;
+        for (Map.Entry<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> e : all.entrySet()) {
+            if (activeAndEnabled && matchesSingle(rules(e.getValue()), c)) {
+                scopes.addMember(e.getKey(), project, milestone, c.id());
+            } else {
+                scopes.removeMember(e.getKey(), c.id());
+            }
+        }
+    }
+
+    /** Removes a case from all scopes targeting {@code milestone}. */
+    void removeCaseFromMilestone(String project, String milestone, String caseId) {
+        scopes.removeCaseFromMilestone(project, milestone, caseId);
+    }
+
+    /** Removes a retired case from all scopes in the project. */
+    void removeCaseFromProject(String project, String caseId) {
+        scopes.removeCaseFromProject(project, caseId);
+    }
+
+    /**
+     * Checks whether removing or altering one case in {@code milestone} would drop an unmet case from, or empty, any
+     * open issue/task scope in that milestone.
+     */
+    ScopeReduction checkSingleCaseReduction(String project, String milestone, TestCaseRepository.Case candidateAfter,
+            boolean stillEnabledInMilestone, TestStanding currentStanding) {
+        List<TestScopeRepository.Owner> holders = scopes.ownersOfCaseInMilestone(project, milestone,
+                candidateAfter.id());
+        if (holders.isEmpty()) {
+            return new ScopeReduction(0, 0, 0, List.of());
+        }
+        Set<String> open = openOwners(holders);
+        if (open.isEmpty()) {
+            return new ScopeReduction(0, 0, 0, List.of());
+        }
+        Map<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> selectors = scopes.selectorsOfMilestone(
+                project, milestone);
+        boolean satisfied = currentStanding != null && currentStanding.satisfied();
+        List<String> blocked = new ArrayList<>();
+        int unmetOwners = 0;
+        int maxBefore = 0;
+        int minAfter = Integer.MAX_VALUE;
+        for (TestScopeRepository.Owner owner : holders) {
+            if (!open.contains(owner.id())) {
+                continue;
+            }
+            List<TestScopeRepository.Selector> ownerSelectors = selectors.getOrDefault(owner, List.of());
+            boolean keeps = stillEnabledInMilestone && matchesSingle(rules(ownerSelectors), candidateAfter);
+            if (keeps) {
+                continue;
+            }
+            boolean ownerSatisfied = satisfied;
+            if (ownerSatisfied) {
+                Optional<Instant> returned = testGate.returnedAt(HistoryEntity.valueOf(owner.entity()), owner.id());
+                if (returned.isPresent()) {
+                    ownerSatisfied = standings.ofScope(project, milestone, List.of(candidateAfter.id()),
+                            returned.orElseThrow()).getOrDefault(candidateAfter.id(), TestStanding.NOT_RUN).satisfied();
+                }
+            }
+            int beforeCount = scopes.memberCount(owner);
+            int afterCount = Math.max(0, beforeCount - 1);
+            if (!ownerSatisfied || afterCount == 0) {
+                blocked.add(owner.id());
+                if (!ownerSatisfied) {
+                    unmetOwners++;
+                }
+                maxBefore = Math.max(maxBefore, beforeCount);
+                minAfter = Math.min(minAfter, afterCount);
+            }
+        }
+        if (blocked.isEmpty()) {
+            return new ScopeReduction(0, 0, 0, List.of());
+        }
+        return new ScopeReduction(unmetOwners > 0 ? 1 : 0, maxBefore, minAfter == Integer.MAX_VALUE ? 0 : minAfter,
+                List.copyOf(blocked));
+    }
+
+    /**
+     * Checks whether replacing the active enabled cases of {@code milestone} with {@code afterEnabled} (e.g. during
+     * {@code test_sync} with {@code unlink_missing} or {@code disabled=true}) would drop unmet cases from, or empty,
+     * any open issue/task scope in that milestone.
+     */
+    ScopeReduction checkMilestoneReduction(String project, String milestone,
+            Collection<TestCaseRepository.Case> afterEnabled, Map<String, TestStanding> currentStandings) {
+        Map<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> selectors = scopes.selectorsOfMilestone(
+                project, milestone);
+        if (selectors.isEmpty()) {
+            return new ScopeReduction(0, 0, 0, List.of());
+        }
+        Map<TestScopeRepository.Owner, Set<String>> beforeByOwner = scopes.membersOfMilestone(milestone);
         Set<String> open = openOwners(selectors.keySet());
-        Map<String, Integer> out = new LinkedHashMap<>();
+        List<String> blocked = new ArrayList<>();
+        int totalUnmetLost = 0;
+        int maxBefore = 0;
+        int minAfter = Integer.MAX_VALUE;
         for (Map.Entry<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> e : selectors.entrySet()) {
             TestScopeRepository.Owner owner = e.getKey();
-            Set<String> before = now.getOrDefault(owner, Set.of());
+            Set<String> before = beforeByOwner.getOrDefault(owner, Set.of());
             if (!open.contains(owner.id()) || before.isEmpty()) {
                 continue;
             }
-            Set<String> after = select(rules(e.getValue()), candidate);
-            int lost = (int) before.stream().filter(id -> !after.contains(id)).count();
-            if (lost > 0) {
-                out.put(owner.id(), lost);
+            Set<String> after = select(rules(e.getValue()), afterEnabled);
+            List<String> lost = before.stream().filter(id -> !after.contains(id)).toList();
+            int unmetLost = 0;
+            if (!lost.isEmpty()) {
+                Optional<Instant> returned = testGate.returnedAt(HistoryEntity.valueOf(owner.entity()), owner.id());
+                Map<String, TestStanding> ownerStandings = returned.isEmpty()
+                        ? currentStandings
+                        : standings.ofScope(project, milestone, lost, returned.orElseThrow());
+                unmetLost = (int) lost.stream()
+                        .filter(id -> !ownerStandings.getOrDefault(id, TestStanding.NOT_RUN).satisfied()).count();
+            }
+            if (unmetLost > 0 || after.isEmpty()) {
+                blocked.add(owner.id());
+                totalUnmetLost += unmetLost;
+                maxBefore = Math.max(maxBefore, before.size());
+                minAfter = Math.min(minAfter, after.size());
             }
         }
-        return out;
-    }
-
-    /**
-     * Follows a new head of the plan of a milestone: counts the scope of every owner again against it, and ends the waivers of
-     * the cases that are not enabled members of it any more. Answers how many waivers ended.
-     */
-    int followHead(String project, String milestone, String headRevId, String by, java.time.Instant at) {
-        Map<String, TestPlanRepository.Member> members = members(headRevId);
-        for (Map.Entry<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> e
-                : scopes.selectorsOfMilestone(project, milestone).entrySet()) {
-            scopes.replaceMembers(e.getKey(), project, milestone, headRevId, select(rules(e.getValue()), members));
+        if (blocked.isEmpty()) {
+            return new ScopeReduction(0, 0, 0, List.of());
         }
-        int ended = 0;
-        for (TestWaiverRepository.Waiver w : waivers.ofMilestone(project, milestone,
-                List.of(TestWaiverState.REQUESTED, TestWaiverState.APPROVED))) {
-            if (Objects.equals(w.planRevId(), headRevId)) {
-                continue;
-            }
-            // a waiver holds for the revision it was asked on only: a new head ends it, and says why
-            TestPlanRepository.Member m = members.get(w.caseId());
-            String why = m == null || m.disabled() ? "left the plan" : "the plan has a new revision";
-            if (waivers.decide(w.id(), w.version(), TestWaiverState.EXPIRED, by, at, why)) {
-                ended++;
-            }
-        }
-        return ended;
+        return new ScopeReduction(totalUnmetLost, maxBefore, minAfter == Integer.MAX_VALUE ? 0 : minAfter,
+                List.copyOf(blocked));
     }
 
     /** The ids among {@code owners} that are issues or tasks still open. */

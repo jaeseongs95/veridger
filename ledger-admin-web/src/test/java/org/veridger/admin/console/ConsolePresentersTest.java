@@ -94,7 +94,7 @@ class ConsolePresentersTest {
     @DisplayName("a page is put into the model with the sessions it carries (a page without sessions leaves the labels to read every session); the page of a refusal is registered, and an input failure that was found before is raised after the registration")
     void pages() {
         SessionNames names = new SessionNames(null);
-        Pages pages = new Pages(names);
+        Pages pages = new Pages(names, new SafeMarkdown());
         ExtendedModelMap model = new ExtendedModelMap();
         LedgerSession session = new LedgerSession("claude:pages09", 1, "Pages nine", Flag.YES, Flag.NO, 0,
                 Instant.parse("2026-11-30T00:00:00Z"));
@@ -106,8 +106,23 @@ class ConsolePresentersTest {
         pages.failure(request, "view", Map.of("path", "input")).show(() -> PageModel.of(Map.of("gamma", 3)));
 
         assertThat(model.asMap()).containsEntry("alpha", 1).containsEntry("beta", 2);
+        assertThat(model.asMap().get("markdown")).isInstanceOf(SafeMarkdown.class);
         assertThat(names.label("claude:pages09")).isEqualTo("Pages nine");
         assertThat(Collections.list(request.getAttributeNames())).hasSize(1);
+        // Verify the registered HtmlRecovery supplier for failure pages also injects SafeMarkdown
+        Object recovery = request.getAttribute(request.getAttributeNames().nextElement());
+        try {
+            var modelMethod = recovery.getClass().getDeclaredMethod("model");
+            modelMethod.setAccessible(true);
+            var supplier = (java.util.function.Supplier<?>) modelMethod.invoke(recovery);
+            Object failureModelObj = supplier.get();
+            assertThat(failureModelObj).isInstanceOf(Map.class);
+            Map<?, ?> failureModel = (Map<?, ?>) failureModelObj;
+            assertThat(failureModel.get("gamma")).isEqualTo(3);
+            assertThat(failureModel.get("markdown")).isInstanceOf(SafeMarkdown.class);
+        } catch (ReflectiveOperationException ex) {
+            throw new AssertionError("Failed to inspect HtmlRecovery model supplier", ex);
+        }
         MockHttpServletRequest pending = new MockHttpServletRequest();
         assertThatThrownBy(() -> pages.failureAfter(pending, "view", () -> {
             throw new IllegalStateException("the input failed");

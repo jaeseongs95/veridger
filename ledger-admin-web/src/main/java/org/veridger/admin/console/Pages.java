@@ -3,6 +3,7 @@
 package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -27,14 +28,17 @@ public class Pages {
     };
 
     private final SessionNames sessionNames;
+    private final SafeMarkdown markdown;
 
-    public Pages(SessionNames sessionNames) {
+    public Pages(SessionNames sessionNames, SafeMarkdown markdown) {
         this.sessionNames = sessionNames;
+        this.markdown = markdown;
     }
 
     /** Puts the page into the model of the template. */
     public void fill(Model model, PageModel page) {
         sessionNames.use(page.sessions());
+        model.addAttribute("markdown", markdown);
         model.addAllAttributes(page.attributes());
     }
 
@@ -82,13 +86,21 @@ public class Pages {
         return failure(request, view, null, NO_PENDING_FAILURE, present);
     }
 
+    /** As {@link #failureFrom(HttpServletRequest, String, Function)} with wire-path to form-input error mapping. */
+    public <T> FailurePage<T> failureFrom(HttpServletRequest request, String view, Map<String, String> inputs,
+            Function<T, PageModel> present) {
+        return failure(request, view, inputs, NO_PENDING_FAILURE, present);
+    }
+
     private <T> FailurePage<T> failure(HttpServletRequest request, String view, Map<String, String> inputs,
             Runnable pending, Function<T, PageModel> present) {
         return page -> {
             Supplier<Map<String, Object>> model = () -> {
                 PageModel shown = present.apply(page.get());
                 sessionNames.use(shown.sessions());
-                return shown.attributes();
+                Map<String, Object> attrs = new LinkedHashMap<>(shown.attributes());
+                attrs.putIfAbsent("markdown", markdown);
+                return attrs;
             };
             if (inputs == null) {
                 AdminHttpExceptionAdvice.recoverHtml(request, view, model);

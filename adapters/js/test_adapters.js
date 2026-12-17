@@ -32,21 +32,47 @@ function readNdjson(filePath) {
 }
 
 try {
-  test('manifest normalizes NFC, enforces 512 bytes, rejects control/bidi chars and ledger IDs', () => {
-    assert.strictEqual(manifest.normalizeKey('  cafe\u0301 totals  '), 'caf\u00e9 totals');
-    assert.strictEqual(manifest.normalizeKey('a'.repeat(512)).length, 512);
-    assert.throws(() => manifest.normalizeKey('a'.repeat(513)));
-    assert.throws(() => manifest.normalizeKey('\u00e9'.repeat(257)));
-    assert.throws(() => manifest.normalizeKey('   '));
-    assert.throws(() => manifest.normalizeKey('bad\u202ebidi'));
-    assert.throws(() => manifest.normalizeKey('Cart ACME-T-0001 works'));
-    assert.strictEqual(manifest.maskLedgerIds('see ACME-I-0042 and STUDIO-ADR-0001'), 'see [id] and [id]');
+  test('manifest normalizes NFC, enforces 512 bytes, rejects control/bidi chars and pre-v17/v17 ledger IDs', () => {
+    assert.strictEqual(manifest.FORMAT_VERSION, 2);
+    assert.strictEqual(manifest.DEFAULT_TOOL_VERSION, '17.0.0');
+    assert.strictEqual(manifest.normalizeTestRef('  cafe\u0301 totals  '), 'caf\u00e9 totals');
+    assert.strictEqual(manifest.normalizeTestRef('a'.repeat(512)).length, 512);
+    assert.throws(() => manifest.normalizeTestRef('a'.repeat(513)));
+    assert.throws(() => manifest.normalizeTestRef('\u00e9'.repeat(257)));
+    assert.throws(() => manifest.normalizeTestRef('   '));
+    assert.throws(() => manifest.normalizeTestRef('bad\u202ebidi'));
+    assert.throws(() => manifest.normalizeTestRef('Cart ACME-T-0001 works'));
+    assert.throws(() => manifest.normalizeTestRef('Cart ACME-TC-UNIT-0001 works'));
+    assert.throws(() => manifest.normalizeTestRef('Cart ACME-TC-0001 works'));
+    assert.throws(() => manifest.normalizeTags(['ACME-TC-SEC-0002']));
     assert.strictEqual(
-      manifest.sanitizeMessage('\n\u001B[31mError: expected 3 for ACME-I-0001\u001B[0m\n  at cart.test.ts:9'),
+      manifest.maskLedgerIds('see ACME-I-0042, STUDIO-ADR-0001, ACME-TC-E2E-0005'),
+      'see [id], [id], [id]'
+    );
+    assert.strictEqual(
+      manifest.sanitizeMessage('\n\u001B[31mError: expected 3 for ACME-TC-UNIT-0001\u001B[0m\n  at cart.test.ts:9'),
       'Error: expected 3 for [id]'
     );
     const longEmoji = '\uD83D\uDE00'.repeat(2010);
     assert.strictEqual(Array.from(manifest.sanitizeMessage(longEmoji)).length, 2000);
+
+    // case_kind and priority validation
+    assert.strictEqual(manifest.normalizeCaseKind(null), 'UNIT');
+    assert.strictEqual(manifest.normalizeCaseKind(' IT_DB '), 'IT_DB');
+    assert.throws(() => manifest.normalizeCaseKind('unit'));
+    assert.strictEqual(manifest.normalizePriority(null), null);
+    assert.strictEqual(manifest.normalizePriority('P1'), 'P1');
+    assert.throws(() => manifest.normalizePriority('P4'));
+
+    // QA prose preserves ledger IDs while stripping control/Bidi chars
+    assert.strictEqual(
+      manifest.sanitizeQaSingleLine('Check ACME-S-0001\nand\tACME-TC-UNIT-0002\u202E', 300),
+      'Check ACME-S-0001 and ACME-TC-UNIT-0002'
+    );
+    assert.strictEqual(
+      manifest.sanitizeQaMultiLine('Line 1 ACME-I-0007\r\n\tLine 2\u202E', 2000),
+      'Line 1 ACME-I-0007\n\tLine 2'
+    );
   });
 
   test('safe atomic writer rejects UNC, mixed-slash UNC, reserved device names, and directory junctions/symlinks', () => {
@@ -78,12 +104,12 @@ try {
     }
     assert.throws(() => {
       manifest.writeNdjsonAtomically(path.join(linkDir, 'escape.ndjson'), [
-        manifest.formatHeaderLine('test', '16.0.0')
+        manifest.formatHeaderLine('test', '17.0.0')
       ]);
     });
     assert.throws(() => {
       manifest.writeNdjsonAtomically(path.join(linkDir, 'sub', 'escape.ndjson'), [
-        manifest.formatHeaderLine('test', '16.0.0')
+        manifest.formatHeaderLine('test', '17.0.0')
       ]);
     });
     assert.strictEqual(fs.existsSync(path.join(realDir, 'escape.ndjson')), false);
@@ -125,23 +151,21 @@ try {
     try {
       assert.throws(
         () => manifest.writeNdjsonAtomically(outPath, [manifest.formatHeaderLine('test')]),
-        (thrown) => thrown === primaryErr
+        (thrown) => thrown === primaryErr && Array.isArray(thrown.suppressed) && thrown.suppressed.includes(cleanupErr)
       );
       assert.strictEqual(leftoverTemps.length, 1);
     } finally {
       fs.renameSync = origRename;
       fs.unlinkSync = origUnlink;
       for (const tempFile of leftoverTemps) {
-        try {
+        if (fs.existsSync(tempFile)) {
           fs.unlinkSync(tempFile);
-        } catch (_ignored) {
-          // temp file already absent
         }
       }
     }
   });
 
-  test('Jest reporter writes manifest and results with flaky retries, disabled tests, and masked ledger IDs', () => {
+  test('Jest reporter writes v2 manifest and results with flaky retries, disabled tests, QA prose preservation, and masked failure messages', () => {
     const projectRoot = path.join(tmpRoot, 'jest-proj');
     const manifestOut = path.join(projectRoot, 'out', 'jest-manifest.ndjson');
     const resultsOut = path.join(projectRoot, 'out', 'jest-results.ndjson');
@@ -221,52 +245,53 @@ try {
 
     const rawManifest = fs.readFileSync(manifestOut, 'utf8');
     const rawResults = fs.readFileSync(resultsOut, 'utf8');
-    assert.strictEqual(rawManifest.includes('ACME-'), false);
     assert.strictEqual(rawResults.includes('ACME-'), false);
     assert.strictEqual(rawManifest.includes('project_id'), false);
     assert.strictEqual(rawResults.includes('project_id'), false);
 
     const mLines = readNdjson(manifestOut);
-    assert.strictEqual(mLines[0].format_version, 1);
+    assert.strictEqual(mLines[0].format_version, 2);
     assert.strictEqual(mLines[0].kind, 'header');
     assert.strictEqual(mLines[0].tool, 'veridger-jest-reporter');
     assert.strictEqual(mLines[0].tool_version, manifest.DEFAULT_TOOL_VERSION);
-    const mByKey = new Map(mLines.slice(1).map((r) => [r.key, r]));
-    assert.strictEqual(mByKey.get('Cart adds item').name, 'adds item ([id])');
-    assert.strictEqual(mByKey.get('Cart adds item').path, 'src/cart.test.ts');
-    assert.deepStrictEqual(mByKey.get('Cart adds item').tags, ['fast', 'unit']);
-    assert.strictEqual(mByKey.get('Cart adds item').disabled, undefined);
-    assert.strictEqual(mByKey.get('Cart disabled case').disabled, true);
-    assert.strictEqual(mByKey.get('Cart todo case').disabled, true);
+    const mByRef = new Map(mLines.slice(1).map((r) => [r.test_ref, r]));
+    assert.strictEqual(mByRef.get('Cart adds item').case_kind, 'UNIT');
+    assert.strictEqual(mByRef.get('Cart adds item').title, 'adds item (ACME-T-0001)');
+    assert.strictEqual(mByRef.get('Cart adds item').purpose, 'adds item (ACME-T-0001)');
+    assert.strictEqual(mByRef.get('Cart adds item').path, 'src/cart.test.ts');
+    assert.deepStrictEqual(mByRef.get('Cart adds item').tags, ['fast', 'unit']);
+    assert.strictEqual(mByRef.get('Cart adds item').disabled, undefined);
+    assert.strictEqual(mByRef.get('Cart disabled case').disabled, true);
+    assert.strictEqual(mByRef.get('Cart todo case').disabled, true);
 
     const rLines = readNdjson(resultsOut);
-    const rByKey = new Map(rLines.slice(1).map((r) => [r.key, r]));
-    assert.deepStrictEqual(rByKey.get('Cart adds item'), {
-      format_version: 1,
+    const rByRef = new Map(rLines.slice(1).map((r) => [r.test_ref, r]));
+    assert.deepStrictEqual(rByRef.get('Cart adds item'), {
+      format_version: 2,
       kind: 'result',
-      key: 'Cart adds item',
+      test_ref: 'Cart adds item',
       outcome: 'PASS',
       duration_ms: 12
     });
-    assert.deepStrictEqual(rByKey.get('Cart retries network mock'), {
-      format_version: 1,
+    assert.deepStrictEqual(rByRef.get('Cart retries network mock'), {
+      format_version: 2,
       kind: 'result',
-      key: 'Cart retries network mock',
+      test_ref: 'Cart retries network mock',
       outcome: 'PASS',
       flaky: true,
       attempts: 3,
       duration_ms: 34,
       message: 'Error: timed out [id]'
     });
-    assert.strictEqual(rByKey.get('Cart disabled case').outcome, 'SKIP');
-    assert.strictEqual(rByKey.get('Cart fails assertion').outcome, 'FAIL');
-    assert.strictEqual(rByKey.get('Cart fails assertion').attempts, 2);
-    assert.strictEqual(rByKey.get('Cart fails assertion').message, 'Error: expect(received).toBe(expected) [id]');
-    assert.strictEqual(rByKey.get('Cart crashes with type error').outcome, 'ERROR');
-    assert.strictEqual(rByKey.get('src/broken.test.ts').outcome, 'ERROR');
+    assert.strictEqual(rByRef.get('Cart disabled case').outcome, 'SKIP');
+    assert.strictEqual(rByRef.get('Cart fails assertion').outcome, 'FAIL');
+    assert.strictEqual(rByRef.get('Cart fails assertion').attempts, 2);
+    assert.strictEqual(rByRef.get('Cart fails assertion').message, 'Error: expect(received).toBe(expected) [id]');
+    assert.strictEqual(rByRef.get('Cart crashes with type error').outcome, 'ERROR');
+    assert.strictEqual(rByRef.get('src/broken.test.ts').outcome, 'ERROR');
   });
 
-  test('Vitest reporter handles both v1/v2 onFinished and v3/v4 onTestRunEnd APIs', () => {
+  test('Vitest reporter handles both v1/v2 onFinished and v3/v4 onTestRunEnd APIs in NDJSON v2', () => {
     const projectRoot = path.join(tmpRoot, 'vitest-proj');
     const m1 = path.join(projectRoot, 'out', 'v2-manifest.ndjson');
     const r1 = path.join(projectRoot, 'out', 'v2-results.ndjson');
@@ -287,7 +312,7 @@ try {
                 type: 'test',
                 name: 'creates order',
                 mode: 'run',
-                meta: { tags: ['checkout'] },
+                meta: { tags: ['checkout'], veridger: { kind: 'E2E', priority: 'P1' } },
                 result: { state: 'pass', duration: 9, retryCount: 0 }
               },
               {
@@ -314,18 +339,20 @@ try {
       }
     ]);
 
-    const m1ByKey = new Map(readNdjson(m1).slice(1).map((r) => [r.key, r]));
-    const r1ByKey = new Map(readNdjson(r1).slice(1).map((r) => [r.key, r]));
-    assert.strictEqual(m1ByKey.get('Order creates order').framework, 'vitest');
-    assert.deepStrictEqual(m1ByKey.get('Order creates order').tags, ['checkout']);
-    assert.strictEqual(m1ByKey.get('Order skipped in source').disabled, true);
-    assert.strictEqual(m1ByKey.get('Order skipped at runtime').disabled, undefined);
-    assert.strictEqual(r1ByKey.get('Order retries payment').outcome, 'PASS');
-    assert.strictEqual(r1ByKey.get('Order retries payment').flaky, true);
-    assert.strictEqual(r1ByKey.get('Order retries payment').attempts, 2);
-    assert.strictEqual(r1ByKey.get('Order retries payment').message, 'gateway busy [id]');
-    assert.strictEqual(r1ByKey.get('Order skipped in source').outcome, 'SKIP');
-    assert.strictEqual(r1ByKey.get('Order skipped at runtime').outcome, 'SKIP');
+    const m1ByRef = new Map(readNdjson(m1).slice(1).map((r) => [r.test_ref, r]));
+    const r1ByRef = new Map(readNdjson(r1).slice(1).map((r) => [r.test_ref, r]));
+    assert.strictEqual(m1ByRef.get('Order creates order').case_kind, 'E2E');
+    assert.strictEqual(m1ByRef.get('Order creates order').priority, 'P1');
+    assert.strictEqual(m1ByRef.get('Order creates order').framework, 'vitest');
+    assert.deepStrictEqual(m1ByRef.get('Order creates order').tags, ['checkout']);
+    assert.strictEqual(m1ByRef.get('Order skipped in source').disabled, true);
+    assert.strictEqual(m1ByRef.get('Order skipped at runtime').disabled, undefined);
+    assert.strictEqual(r1ByRef.get('Order retries payment').outcome, 'PASS');
+    assert.strictEqual(r1ByRef.get('Order retries payment').flaky, true);
+    assert.strictEqual(r1ByRef.get('Order retries payment').attempts, 2);
+    assert.strictEqual(r1ByRef.get('Order retries payment').message, 'gateway busy [id]');
+    assert.strictEqual(r1ByRef.get('Order skipped in source').outcome, 'SKIP');
+    assert.strictEqual(r1ByRef.get('Order skipped at runtime').outcome, 'SKIP');
 
     const m2 = path.join(projectRoot, 'out', 'v3-manifest.ndjson');
     const r2 = path.join(projectRoot, 'out', 'v3-results.ndjson');
@@ -337,16 +364,18 @@ try {
         children: {
           allTests: () => [
             {
-              fullName: 'Cart v3 flaky',
+              fullName: 'Cart > v3 flaky',
               name: 'v3 flaky',
+              parent: { type: 'suite', name: 'Cart', parent: null },
               options: { mode: 'run' },
               meta: () => ({ tags: ['e2e'] }),
               result: () => ({ state: 'passed', errors: [{ message: 'retry once' }] }),
               diagnostic: () => ({ duration: 22, retryCount: 1, flaky: true })
             },
             {
-              fullName: 'Cart v3 todo',
+              fullName: 'Cart > v3 todo',
               name: 'v3 todo',
+              parent: { type: 'suite', name: 'Cart', parent: null },
               options: { mode: 'todo' },
               meta: () => ({}),
               result: () => ({ state: 'skipped' }),
@@ -357,14 +386,14 @@ try {
       }
     ]);
 
-    const m2ByKey = new Map(readNdjson(m2).slice(1).map((r) => [r.key, r]));
-    const r2ByKey = new Map(readNdjson(r2).slice(1).map((r) => [r.key, r]));
-    assert.strictEqual(m2ByKey.get('Cart v3 todo').disabled, true);
-    assert.strictEqual(r2ByKey.get('Cart v3 flaky').flaky, true);
-    assert.strictEqual(r2ByKey.get('Cart v3 flaky').attempts, 2);
+    const m2ByRef = new Map(readNdjson(m2).slice(1).map((r) => [r.test_ref, r]));
+    const r2ByRef = new Map(readNdjson(r2).slice(1).map((r) => [r.test_ref, r]));
+    assert.strictEqual(m2ByRef.get('Cart v3 todo').disabled, true);
+    assert.strictEqual(r2ByRef.get('Cart v3 flaky').flaky, true);
+    assert.strictEqual(r2ByRef.get('Cart v3 flaky').attempts, 2);
   });
 
-  test('Static JS/TS test discovery collects nested suites, skip/xit/todo, and never executes user code', () => {
+  test('Static JS/TS test discovery collects nested suites, JSDoc purposes, skip/xit/todo, and never executes user code', () => {
     const projectRoot = path.join(tmpRoot, 'discover-proj');
     const srcDir = path.join(projectRoot, 'src');
     fs.mkdirSync(srcDir, { recursive: true });
@@ -376,14 +405,18 @@ try {
         "// it('commented out', () => {});",
         "/* test('block commented', () => {}); */",
         "describe('Cart', () => {",
+        "  /**",
+        "   * Ensures cart increments count when adding an item for ACME-S-0005.",
+        "   * @owner qa",
+        "   */",
         "  it('adds an item', () => { const re = /foo\\/bar/; });",
         "  test.skip('skips directly', () => {});",
-        "  xit('legacy xit', () => {});",
+        "  xit('classic xit', () => {});",
         "  test.todo('planned todo');",
         "  describe.skip('Disabled group', () => {",
         "    it('inherits disabled', () => {});",
         "  });",
-        "  xdescribe('Legacy disabled group', () => {",
+        "  xdescribe('Classic disabled group', () => {",
         "    test('also disabled', () => {});",
         "  });",
         "  it.each([1, 2])('handles %i', () => {});",
@@ -393,59 +426,95 @@ try {
     );
 
     const out = path.join(projectRoot, 'manifest.ndjson');
-    const count = discover.runCli([`--out=${out}`, `--root=${projectRoot}`, srcDir], 'jest');
+    const count = discover.runCli([`--out=${out}`, `--root=${projectRoot}`, '--default-kind=IT', srcDir], 'jest');
     assert.strictEqual(count, 7);
 
     const lines = readNdjson(out);
+    assert.strictEqual(lines[0].format_version, 2);
     assert.strictEqual(lines[0].tool, 'veridger-jest-discover');
-    const byKey = new Map(lines.slice(1).map((r) => [r.key, r]));
-    assert.strictEqual(byKey.get('Cart adds an item').disabled, undefined);
-    assert.strictEqual(byKey.get('Cart adds an item').path, 'src/cart.test.ts');
-    assert.strictEqual(byKey.get('Cart skips directly').disabled, true);
-    assert.strictEqual(byKey.get('Cart legacy xit').disabled, true);
-    assert.strictEqual(byKey.get('Cart planned todo').disabled, true);
-    assert.strictEqual(byKey.get('Cart Disabled group inherits disabled').disabled, true);
-    assert.strictEqual(byKey.get('Cart Legacy disabled group also disabled').disabled, true);
-    assert.strictEqual(byKey.get('Cart handles %i').disabled, undefined);
+    const byRef = new Map(lines.slice(1).map((r) => [r.test_ref, r]));
+    assert.strictEqual(byRef.get('Cart adds an item').case_kind, 'IT');
+    assert.strictEqual(
+      byRef.get('Cart adds an item').purpose,
+      'Ensures cart increments count when adding an item for ACME-S-0005.'
+    );
+    assert.strictEqual(byRef.get('Cart adds an item').disabled, undefined);
+    assert.strictEqual(byRef.get('Cart adds an item').path, 'src/cart.test.ts');
+    assert.strictEqual(byRef.get('Cart skips directly').disabled, true);
+    assert.strictEqual(byRef.get('Cart classic xit').disabled, true);
+    assert.strictEqual(byRef.get('Cart planned todo').disabled, true);
+    assert.strictEqual(byRef.get('Cart Disabled group inherits disabled').disabled, true);
+    assert.strictEqual(byRef.get('Cart Classic disabled group also disabled').disabled, true);
+    assert.strictEqual(byRef.get('Cart handles %i').disabled, undefined);
   });
 
-  test('veridgerCase SDK attaches normalized metadata, wraps frozen functions, and rejects ledger IDs', () => {
+  test('veridgerCase SDK attaches normalized v17 QA metadata, wraps frozen functions, and rejects ledger IDs in testRef', () => {
+    assert.strictEqual(sdk.SDK_VERSION, '17.0.0');
     const fn = sdk.veridgerCase(
-      { key: 'auth.login.stable', name: 'Login check', tags: ['security', 'auth', 'security'] },
+      {
+        kind: 'SEC',
+        testRef: 'auth.login.stable',
+        title: 'Login check (PRJ-S-0001)',
+        purpose: 'Verify login flow for PRJ-S-0001',
+        preconditions: 'Account exists',
+        steps: '1. Submit credentials',
+        expectedResult: '200 OK',
+        priority: 'P1',
+        tags: ['security', 'auth', 'security']
+      },
       (x) => x * 2
     );
     assert.strictEqual(fn(21), 42);
     const meta = sdk.getVeridgerCaseMeta(fn);
-    assert.deepStrictEqual(meta, { key: 'auth.login.stable', name: 'Login check', tags: ['auth', 'security'] });
+    assert.deepStrictEqual(meta, {
+      kind: 'SEC',
+      testRef: 'auth.login.stable',
+      title: 'Login check (PRJ-S-0001)',
+      purpose: 'Verify login flow for PRJ-S-0001',
+      preconditions: 'Account exists',
+      steps: '1. Submit credentials',
+      expectedResult: '200 OK',
+      priority: 'P1',
+      tags: ['auth', 'security']
+    });
     assert.strictEqual(sdk.getVeridgerCaseMeta(() => {}), null);
 
     const frozen = Object.freeze(() => 'ok');
-    const wrapped = sdk.veridgerCase({ key: 'frozen.case' }, frozen);
+    const wrapped = sdk.veridgerCase({ testRef: 'frozen.case' }, frozen);
     assert.strictEqual(wrapped(), 'ok');
-    assert.strictEqual(sdk.getVeridgerCaseMeta(wrapped).key, 'frozen.case');
+    assert.strictEqual(sdk.getVeridgerCaseMeta(wrapped).testRef, 'frozen.case');
 
     const sealed = () => 'sealed-ok';
     sealed.tag = 7;
     Object.seal(sealed);
-    const registeredSealed = sdk.veridgerCase({ key: 'sealed.case', tags: ['safe'] }, sealed);
+    const registeredSealed = sdk.veridgerCase({ testRef: 'sealed.case', tags: ['safe'] }, sealed);
     assert.strictEqual(registeredSealed(), 'sealed-ok');
     assert.strictEqual(registeredSealed.tag, 7);
     assert.deepStrictEqual(sdk.getVeridgerCaseMeta(registeredSealed), {
-      key: 'sealed.case',
-      name: null,
+      kind: null,
+      testRef: 'sealed.case',
+      title: null,
+      purpose: null,
+      preconditions: null,
+      steps: null,
+      expectedResult: null,
+      priority: null,
       tags: ['safe']
     });
 
     const nonExt = Object.preventExtensions(() => 'nonext-ok');
-    const registeredNonExt = sdk.veridgerCase({ key: 'nonext.case' }, nonExt);
+    const registeredNonExt = sdk.veridgerCase({ testRef: 'nonext.case' }, nonExt);
     assert.strictEqual(registeredNonExt(), 'nonext-ok');
-    assert.strictEqual(sdk.getVeridgerCaseMeta(registeredNonExt).key, 'nonext.case');
+    assert.strictEqual(sdk.getVeridgerCaseMeta(registeredNonExt).testRef, 'nonext.case');
 
-    assert.throws(() => sdk.veridgerCase({ key: 'PRJ-I-0001' }, () => {}), /ledger ID/i);
-    assert.throws(() => sdk.veridgerCase({ key: 'valid' }, 'not-a-fn'), TypeError);
+    assert.throws(() => sdk.veridgerCase({ testRef: 'PRJ-I-0001' }, () => {}), /ledger ID/i);
+    assert.throws(() => sdk.veridgerCase({ testRef: 'PRJ-TC-UNIT-0001' }, () => {}), /ledger ID/i);
+    assert.throws(() => sdk.veridgerCase({ kind: 'unit' }, () => {}), /case_kind/i);
+    assert.throws(() => sdk.veridgerCase({ priority: 'P9' }, () => {}), /priority/i);
+    assert.throws(() => sdk.veridgerCase({ testRef: 'valid' }, 'not-a-fn'), TypeError);
   });
 
-  test('discoverInSource extracts veridgerCase metadata and node:test { skip: true } / { todo: true } options', () => {
+  test('discoverInSource extracts v17 veridgerCase QA metadata and node:test { skip: true } / { todo: true } options', () => {
     const projectRoot = path.join(tmpRoot, 'sdk-discover');
     const srcDir = path.join(projectRoot, 'test');
     fs.mkdirSync(srcDir, { recursive: true });
@@ -458,7 +527,7 @@ try {
         "const fakeRegex = /test(\"not a test\")/;",
         "const ratio = 10 / 2;",
         "describe('Auth', () => {",
-        "  it('rejects expired', veridgerCase({ key: 'auth.expired', name: 'Expired token rejected', tags: ['sec', 'fast'] }, () => {}));",
+        "  it('rejects expired', veridgerCase({ kind: 'SEC', testRef: 'auth.expired', title: 'Expired token rejected (PRJ-S-0010)', purpose: 'Reject expired JWT', preconditions: 'Expired token', steps: '1. Call API', expectedResult: '401', priority: 'P1', tags: ['sec', 'fast'] }, () => {}));",
         "  test('skipped node test', { skip: true }, () => {});",
         "  test('todo node test', { todo: 'later' }, () => {});",
         "});"
@@ -466,13 +535,19 @@ try {
       'utf8'
     );
     const discovered = discover.discoverFiles([srcDir], { projectRoot, framework: 'node-test' });
-    const byKey = new Map(discovered.map((c) => [c.key, c]));
+    const byRef = new Map(discovered.map((c) => [c.testRef, c]));
     assert.strictEqual(discovered.length, 3);
-    assert.strictEqual(byKey.get('auth.expired').name, 'Expired token rejected');
-    assert.deepStrictEqual(byKey.get('auth.expired').tags, ['fast', 'sec']);
-    assert.strictEqual(byKey.get('auth.expired').disabled, false);
-    assert.strictEqual(byKey.get('Auth skipped node test').disabled, true);
-    assert.strictEqual(byKey.get('Auth todo node test').disabled, true);
+    assert.strictEqual(byRef.get('auth.expired').caseKind, 'SEC');
+    assert.strictEqual(byRef.get('auth.expired').title, 'Expired token rejected (PRJ-S-0010)');
+    assert.strictEqual(byRef.get('auth.expired').purpose, 'Reject expired JWT');
+    assert.strictEqual(byRef.get('auth.expired').preconditions, 'Expired token');
+    assert.strictEqual(byRef.get('auth.expired').steps, '1. Call API');
+    assert.strictEqual(byRef.get('auth.expired').expectedResult, '401');
+    assert.strictEqual(byRef.get('auth.expired').priority, 'P1');
+    assert.deepStrictEqual(byRef.get('auth.expired').tags, ['fast', 'sec']);
+    assert.strictEqual(byRef.get('auth.expired').disabled, false);
+    assert.strictEqual(byRef.get('Auth skipped node test').disabled, true);
+    assert.strictEqual(byRef.get('Auth todo node test').disabled, true);
   });
 
   test('node:test custom reporter collects leaf events and skips parent suite wrappers', () => {
@@ -498,13 +573,13 @@ try {
     ];
     const out = nodeReporter.collectNodeTestEvents(events, { projectRoot });
     assert.strictEqual(out.cases.length, 3);
-    const byKey = new Map(out.results.map((r) => [r.key, r]));
-    assert.strictEqual(byKey.get('Math adds').outcome, 'PASS');
-    assert.strictEqual(byKey.get('Math fails assertion').outcome, 'FAIL');
-    assert.strictEqual(byKey.get('Math skipped case').outcome, 'SKIP');
-    const caseByKey = new Map(out.cases.map((c) => [c.key, c]));
-    assert.strictEqual(caseByKey.get('Math skipped case').disabled, true);
-    assert.strictEqual(caseByKey.get('Math adds').path, 'test/math.test.js');
+    const byRef = new Map(out.results.map((r) => [r.testRef, r]));
+    assert.strictEqual(byRef.get('Math adds').outcome, 'PASS');
+    assert.strictEqual(byRef.get('Math fails assertion').outcome, 'FAIL');
+    assert.strictEqual(byRef.get('Math skipped case').outcome, 'SKIP');
+    const caseByRef = new Map(out.cases.map((c) => [c.testRef, c]));
+    assert.strictEqual(caseByRef.get('Math skipped case').disabled, true);
+    assert.strictEqual(caseByRef.get('Math adds').path, 'test/math.test.js');
 
     // Parallel test files interleaving events must keep independent nesting stacks
     const fileA = path.join(projectRoot, 'test', 'alpha.test.js');
@@ -520,7 +595,7 @@ try {
       { type: 'test:pass', data: { name: 'Beta', nesting: 0, file: fileB } }
     ];
     const parallelOut = nodeReporter.collectNodeTestEvents(interleaved, { projectRoot });
-    assert.deepStrictEqual(parallelOut.cases.map((c) => c.key).sort(), ['Alpha case A', 'Beta case B']);
+    assert.deepStrictEqual(parallelOut.cases.map((c) => c.testRef).sort(), ['Alpha case A', 'Beta case B']);
   });
 
   test('JS static parser handles options, arrow bodies, nested objects, templates, subtests, and tag merges accurately', () => {
@@ -542,10 +617,10 @@ try {
         'describe(\'SkippedSuite\', { skip: true }, () => {',
         '  it(\'disabled child\', () => {});',
         '});',
-        'it(\'nested object meta\', veridgerCase({ key: \'real.key\', nested: { key: \'hijacked.key\' }, tags: [\'one\'] }, () => {}));',
+        'it(\'nested object meta\', veridgerCase({ testRef: \'real.ref\', tags: [\'one\', { testRef: \'hijacked.ref\' }] }, () => {}));',
         'test(\'outer parent\', async (t) => {',
         '  await t.test(\'inner child\', () => {});',
-        '  await t.test(\'inner custom\', veridgerCase({ key: \'sub.custom\', name: \'Custom Sub\', tags: [\'sub\'] }, () => {}));',
+        '  await t.test(\'inner custom\', veridgerCase({ testRef: \'sub.custom\', title: \'Custom Sub\', tags: [\'sub\'] }, () => {}));',
         '});'
       ].join('\n'),
       'utf8'
@@ -553,26 +628,26 @@ try {
     const f2 = path.join(srcDir, 'test_dup.js');
     fs.writeFileSync(
       f2,
-      "it('dup meta', veridgerCase({ key: 'real.key', tags: ['two'] }, () => {}));\n",
+      "it('dup meta', veridgerCase({ testRef: 'real.ref', tags: ['two'] }, () => {}));\n",
       'utf8'
     );
 
     const discovered = discover.discoverFiles([srcDir], { projectRoot, framework: 'node-test' });
-    const byKey = new Map(discovered.map((c) => [c.key, c]));
-    assert.strictEqual(byKey.has('INJECTED_FAKE'), false);
-    assert.strictEqual(byKey.has('hijacked.key'), false);
-    assert.strictEqual(byKey.has('outer parent'), false);
-    assert.strictEqual(byKey.get('active with skip in body').disabled, false);
-    assert.strictEqual(byKey.get('empty skip string').disabled, false);
-    assert.strictEqual(byKey.get('SuiteOpts child').disabled, false);
-    assert.strictEqual(byKey.get('SkippedSuite disabled child').disabled, true);
-    assert.deepStrictEqual(byKey.get('real.key').tags, ['one', 'two']);
-    assert.strictEqual(byKey.get('outer parent inner child').disabled, false);
-    assert.strictEqual(byKey.get('sub.custom').name, 'Custom Sub');
-    assert.deepStrictEqual(byKey.get('sub.custom').tags, ['sub']);
+    const byRef = new Map(discovered.map((c) => [c.testRef, c]));
+    assert.strictEqual(byRef.has('INJECTED_FAKE'), false);
+    assert.strictEqual(byRef.has('hijacked.ref'), false);
+    assert.strictEqual(byRef.has('outer parent'), false);
+    assert.strictEqual(byRef.get('active with skip in body').disabled, false);
+    assert.strictEqual(byRef.get('empty skip string').disabled, false);
+    assert.strictEqual(byRef.get('SuiteOpts child').disabled, false);
+    assert.strictEqual(byRef.get('SkippedSuite disabled child').disabled, true);
+    assert.deepStrictEqual(byRef.get('real.ref').tags, ['one', 'two']);
+    assert.strictEqual(byRef.get('outer parent inner child').disabled, false);
+    assert.strictEqual(byRef.get('sub.custom').title, 'Custom Sub');
+    assert.deepStrictEqual(byRef.get('sub.custom').tags, ['sub']);
   });
 
-  test('Jest and Vitest reporters honor veridgerCase metadata from source files', () => {
+  test('Jest and Vitest reporters honor v17 veridgerCase metadata and JSDoc from source files', () => {
     const projectRoot = path.join(tmpRoot, 'sdk-reporters');
     const srcFile = path.join(projectRoot, 'src', 'auth.test.js');
     fs.mkdirSync(path.dirname(srcFile), { recursive: true });
@@ -580,7 +655,8 @@ try {
       srcFile,
       [
         "describe('Auth', () => {",
-        "  it('rejects expired', veridgerCase({ key: 'auth.expired', name: 'Expired rejected', tags: ['sec'] }, () => {}));",
+        "  /** Ensures expired tokens are refused for ACME-S-0009. */",
+        "  it('rejects expired', veridgerCase({ kind: 'SEC', testRef: 'auth.expired', title: 'Expired rejected', priority: 'P1', tags: ['sec'] }, () => {}));",
         "});"
       ].join('\n'),
       'utf8'
@@ -598,10 +674,13 @@ try {
     });
     jestRep.onRunComplete();
     const jCases = readNdjson(jMan).slice(1);
-    assert.strictEqual(jCases[0].key, 'auth.expired');
-    assert.strictEqual(jCases[0].name, 'Expired rejected');
+    assert.strictEqual(jCases[0].case_kind, 'SEC');
+    assert.strictEqual(jCases[0].test_ref, 'auth.expired');
+    assert.strictEqual(jCases[0].title, 'Expired rejected');
+    assert.strictEqual(jCases[0].purpose, 'Ensures expired tokens are refused for ACME-S-0009.');
+    assert.strictEqual(jCases[0].priority, 'P1');
     assert.deepStrictEqual(jCases[0].tags, ['sec']);
-    assert.strictEqual(readNdjson(jRes)[1].key, 'auth.expired');
+    assert.strictEqual(readNdjson(jRes)[1].test_ref, 'auth.expired');
 
     const vMan = path.join(projectRoot, 'out', 'v-manifest.ndjson');
     const vRes = path.join(projectRoot, 'out', 'v-results.ndjson');
@@ -622,10 +701,12 @@ try {
       }
     ]);
     const vCases = readNdjson(vMan).slice(1);
-    assert.strictEqual(vCases[0].key, 'auth.expired');
-    assert.strictEqual(vCases[0].name, 'Expired rejected');
+    assert.strictEqual(vCases[0].case_kind, 'SEC');
+    assert.strictEqual(vCases[0].test_ref, 'auth.expired');
+    assert.strictEqual(vCases[0].title, 'Expired rejected');
+    assert.strictEqual(vCases[0].purpose, 'Ensures expired tokens are refused for ACME-S-0009.');
     assert.deepStrictEqual(vCases[0].tags, ['sec']);
-    assert.strictEqual(readNdjson(vRes)[1].key, 'auth.expired');
+    assert.strictEqual(readNdjson(vRes)[1].test_ref, 'auth.expired');
 
     const v3Man = path.join(projectRoot, 'out', 'v3-manifest.ndjson');
     const v3Res = path.join(projectRoot, 'out', 'v3-results.ndjson');
@@ -648,8 +729,8 @@ try {
         }
       }
     ]);
-    assert.strictEqual(readNdjson(v3Man)[1].key, 'auth.expired');
-    assert.strictEqual(readNdjson(v3Res)[1].key, 'auth.expired');
+    assert.strictEqual(readNdjson(v3Man)[1].test_ref, 'auth.expired');
+    assert.strictEqual(readNdjson(v3Res)[1].test_ref, 'auth.expired');
   });
 
   test('Real node --test with veridger-node-reporter matches veridgerCase, nested subtests, hook failures, and 2nd-file crashes', () => {
@@ -666,7 +747,8 @@ try {
         "const { test } = require('node:test');",
         "const assert = require('node:assert');",
         `const { veridgerCase } = require('${sdkPath}');`,
-        "test('custom key test', veridgerCase({ key: 'auth.custom_key', name: 'Custom Auth', tags: ['sec'] }, () => {",
+        "/** Verifies custom auth flow for ACME-S-0020. */",
+        "test('custom key test', veridgerCase({ kind: 'SEC', testRef: 'auth.custom_ref', title: 'Custom Auth', priority: 'P1', tags: ['sec'] }, () => {",
         "  assert.strictEqual(1 + 1, 2);",
         "}));",
         "test('outer parent', async (t) => {",
@@ -718,25 +800,234 @@ try {
     assert.strictEqual(fs.existsSync(resultsOut), true, `results missing; stderr=${proc.stderr}`);
 
     const discovered = discover.discoverFiles([okAndSubFile], { projectRoot, framework: 'node-test' });
-    const discoveredKeys = discovered.map((c) => c.key).sort();
-    assert.deepStrictEqual(discoveredKeys, ['auth.custom_key', 'outer parent inner child']);
+    const discoveredRefs = discovered.map((c) => c.testRef).sort();
+    assert.deepStrictEqual(discoveredRefs, ['auth.custom_ref', 'outer parent inner child']);
 
-    const mByKey = new Map(readNdjson(manifestOut).slice(1).map((r) => [r.key, r]));
-    const rByKey = new Map(readNdjson(resultsOut).slice(1).map((r) => [r.key, r]));
+    const mByRef = new Map(readNdjson(manifestOut).slice(1).map((r) => [r.test_ref, r]));
+    const rByRef = new Map(readNdjson(resultsOut).slice(1).map((r) => [r.test_ref, r]));
 
-    assert.strictEqual(mByKey.get('auth.custom_key').name, 'Custom Auth');
-    assert.deepStrictEqual(mByKey.get('auth.custom_key').tags, ['sec']);
-    assert.strictEqual(rByKey.get('auth.custom_key').outcome, 'PASS');
-    assert.strictEqual(rByKey.get('outer parent inner child').outcome, 'PASS');
+    assert.strictEqual(mByRef.get('auth.custom_ref').case_kind, 'SEC');
+    assert.strictEqual(mByRef.get('auth.custom_ref').title, 'Custom Auth');
+    assert.strictEqual(mByRef.get('auth.custom_ref').purpose, 'Verifies custom auth flow for ACME-S-0020.');
+    assert.strictEqual(mByRef.get('auth.custom_ref').priority, 'P1');
+    assert.deepStrictEqual(mByRef.get('auth.custom_ref').tags, ['sec']);
+    assert.strictEqual(rByRef.get('auth.custom_ref').outcome, 'PASS');
+    assert.strictEqual(rByRef.get('outer parent inner child').outcome, 'PASS');
 
     // Hook failure after passing leaf MUST be recorded as ERROR, never false 100% PASS
-    assert.strictEqual(rByKey.get('HookSuite passes leaf').outcome, 'PASS');
-    assert.strictEqual(rByKey.get('HookSuite').outcome, 'ERROR');
-    assert.strictEqual(rByKey.get('HookSuite').message, 'teardown explosion');
+    assert.strictEqual(rByRef.get('HookSuite passes leaf').outcome, 'PASS');
+    assert.strictEqual(rByRef.get('HookSuite').outcome, 'ERROR');
+    assert.strictEqual(rByRef.get('HookSuite').message, 'teardown explosion');
 
     // 2nd/3rd file top-level load crash MUST be recorded as failure
-    assert.ok(rByKey.has('test/03_crash.test.js'), 'crashed file must be present in results');
-    assert.notStrictEqual(rByKey.get('test/03_crash.test.js').outcome, 'PASS');
+    assert.ok(rByRef.has('test/03_crash.test.js'), 'crashed file must be present in results');
+    assert.notStrictEqual(rByRef.get('test/03_crash.test.js').outcome, 'PASS');
+  });
+
+  test('Distinct tests sharing test_ref never fold to flaky PASS and Jest/Vitest/node hook failures are always recorded', () => {
+    const projectRoot = path.join(tmpRoot, 'hook-and-dup-proj');
+
+    // 1) node:test: distinct files with same test name (PASS + FAIL) must NOT fold to flaky PASS,
+    //    and a suite with BOTH a failing leaf AND a failing after() hook must still record the hook ERROR.
+    const fileA = path.join(projectRoot, 'test', 'a.test.js');
+    const fileB = path.join(projectRoot, 'test', 'b.test.js');
+    const dupNodeOut = nodeReporter.collectNodeTestEvents([
+      { type: 'test:start', data: { name: 'renders', nesting: 0, file: fileA } },
+      { type: 'test:pass', data: { name: 'renders', nesting: 0, file: fileA } },
+      { type: 'test:start', data: { name: 'renders', nesting: 0, file: fileB } },
+      { type: 'test:fail', data: { name: 'renders', nesting: 0, file: fileB, details: { error: { code: 'ERR_ASSERTION', message: 'mismatch' } } } },
+      { type: 'test:start', data: { name: 'BothFail', nesting: 0, file: fileB } },
+      { type: 'test:start', data: { name: 'leaf fails', nesting: 1, file: fileB } },
+      { type: 'test:fail', data: { name: 'leaf fails', nesting: 1, file: fileB, details: { error: { code: 'ERR_ASSERTION', message: 'leaf bad' } } } },
+      { type: 'test:fail', data: { name: 'BothFail', nesting: 0, file: fileB, details: { error: { failureType: 'hookFailed', message: 'after hook boom' } } } }
+    ], { projectRoot });
+    const renderOutcomes = dupNodeOut.results.filter((r) => r.testRef === 'renders');
+    assert.deepStrictEqual(renderOutcomes.map((r) => r.outcome), ['PASS', 'FAIL']);
+    assert.strictEqual(renderOutcomes.some((r) => r.flaky), false);
+    const hookRow = dupNodeOut.results.find((r) => r.testRef === 'BothFail');
+    assert.ok(hookRow, 'suite hook failure must be recorded even when a child leaf also failed');
+    assert.strictEqual(hookRow.outcome, 'ERROR');
+    assert.strictEqual(hookRow.message, 'after hook boom');
+
+    // 2) Jest: afterAll testExecError WITH passing assertions must record ERROR, and duplicate test_refs must not fold to flaky PASS
+    const jRes = path.join(projectRoot, 'out', 'jest-hook-dup.ndjson');
+    const jRep = new VeridgerJestReporter({ rootDir: projectRoot }, { resultsOut: jRes, projectRoot });
+    jRep.onRunStart();
+    jRep.onTestFileResult(null, {
+      testFilePath: path.join(projectRoot, 'src', 'hooky.test.js'),
+      testResults: [
+        { fullName: 'Hooky passes leaf', ancestorTitles: ['Hooky'], title: 'passes leaf', status: 'passed', duration: 2, failureMessages: [] },
+        { fullName: 'dup.case', ancestorTitles: [], title: 'dup.case', status: 'passed', duration: 1, failureMessages: [] },
+        { fullName: 'dup.case', ancestorTitles: [], title: 'dup.case', status: 'failed', duration: 1, failureMessages: ['assert fail'] }
+      ],
+      testExecError: { message: 'afterAll teardown failed' }
+    });
+    jRep.onRunComplete();
+    const jRows = readNdjson(jRes).slice(1);
+    const jDup = jRows.filter((r) => r.test_ref === 'dup.case');
+    assert.deepStrictEqual(jDup.map((r) => r.outcome), ['PASS', 'FAIL']);
+    assert.strictEqual(jDup.some((r) => r.flaky), false);
+    const jHook = jRows.find((r) => r.test_ref === 'src/hooky.test.js');
+    assert.ok(jHook, 'Jest testExecError must be recorded even when assertions.length > 0');
+    assert.strictEqual(jHook.outcome, 'ERROR');
+    assert.strictEqual(jHook.message, 'afterAll teardown failed');
+
+    // 3) Vitest v2: suite afterAll/beforeAll errors with child tasks must record ERROR
+    const v2Res = path.join(projectRoot, 'out', 'vitest-v2-hook.ndjson');
+    const v2Rep = new VeridgerVitestReporter({ resultsOut: v2Res, projectRoot });
+    v2Rep.onInit({ config: { root: projectRoot } });
+    v2Rep.onFinished([
+      {
+        filepath: path.join(projectRoot, 'src', 'v2hook.test.js'),
+        mode: 'run',
+        tasks: [
+          {
+            type: 'suite',
+            name: 'Hooky',
+            mode: 'run',
+            result: { state: 'fail', errors: [{ message: 'v2 afterAll boom' }] },
+            tasks: [{ type: 'test', name: 'passes leaf', mode: 'run', result: { state: 'pass', duration: 1 } }]
+          }
+        ]
+      }
+    ]);
+    const v2Rows = readNdjson(v2Res).slice(1);
+    const v2Hook = v2Rows.find((r) => r.test_ref === 'Hooky');
+    assert.ok(v2Hook, 'Vitest v2 suite hook error must be recorded');
+    assert.strictEqual(v2Hook.outcome, 'ERROR');
+    assert.strictEqual(v2Hook.message, 'v2 afterAll boom');
+
+    // 4) Vitest v3: module/suite errors with passing tests must record ERROR
+    const v3Res = path.join(projectRoot, 'out', 'vitest-v3-hook.ndjson');
+    const v3Rep = new VeridgerVitestReporter({ resultsOut: v3Res, projectRoot });
+    v3Rep.onInit({ config: { root: projectRoot } });
+    v3Rep.onTestRunEnd([
+      {
+        relativeModuleId: 'src/v3hook.test.js',
+        errors: () => [{ message: 'v3 module hook boom' }],
+        children: {
+          allTests: () => [
+            {
+              fullName: 'Suite passes',
+              name: 'passes',
+              options: { mode: 'run' },
+              meta: () => ({}),
+              result: () => ({ state: 'passed' }),
+              diagnostic: () => ({ duration: 1 })
+            }
+          ],
+          allSuites: () => [
+            {
+              fullName: 'Suite',
+              name: 'Suite',
+              errors: () => [{ message: 'v3 suite afterAll boom' }]
+            }
+          ]
+        }
+      }
+    ]);
+    const v3Rows = readNdjson(v3Res).slice(1);
+    assert.strictEqual(v3Rows.find((r) => r.test_ref === 'src/v3hook.test.js').outcome, 'ERROR');
+    assert.strictEqual(v3Rows.find((r) => r.test_ref === 'Suite').outcome, 'ERROR');
+  });
+
+  test('Vitest 3/4 TestCase fullName with " > " aligns with static discovery, preserves ">" in titles, and applies veridgerCase metadata', () => {
+    const projectRoot = path.join(tmpRoot, 'vitest34-parity');
+    const srcDir = path.join(projectRoot, 'src');
+    fs.mkdirSync(srcDir, { recursive: true });
+    const specFile = path.join(srcDir, 'auth.spec.ts');
+    fs.writeFileSync(
+      specFile,
+      [
+        "const { veridgerCase } = require('./sdk');",
+        "describe('Auth', () => {",
+        "  describe('Tokens', () => {",
+        "    test('rejects expired', veridgerCase({ kind: 'SEC', testRef: 'auth.tokens.expired', title: 'Reject expired' }, () => {}));",
+        "    test('a > b comparison', () => {});",
+        "  });",
+        "});"
+      ].join('\n'),
+      'utf8'
+    );
+
+    const discovered = discover.discoverFiles([srcDir], { projectRoot, framework: 'vitest' });
+    const discRefs = discovered.map((c) => c.testRef);
+    assert.deepStrictEqual(discRefs, ['auth.tokens.expired', 'Auth Tokens a > b comparison']);
+
+    const mOut = path.join(projectRoot, 'out', 'v34-m.ndjson');
+    const rOut = path.join(projectRoot, 'out', 'v34-r.ndjson');
+    const reporter = new VeridgerVitestReporter({ manifestOut: mOut, resultsOut: rOut, projectRoot });
+    reporter.onInit({ config: { root: projectRoot } });
+    const outerSuite = { type: 'suite', name: 'Auth', parent: null };
+    const innerSuite = { type: 'suite', name: 'Tokens', parent: outerSuite };
+    reporter.onTestRunEnd([
+      {
+        moduleId: specFile,
+        relativeModuleId: 'src/auth.spec.ts',
+        children: {
+          allTests: () => [
+            {
+              fullName: 'Auth > Tokens > rejects expired',
+              name: 'rejects expired',
+              parent: innerSuite,
+              options: { mode: 'run' },
+              meta: () => ({}),
+              result: () => ({ state: 'passed' }),
+              diagnostic: () => ({ duration: 3 })
+            },
+            {
+              // No parent chain: exercises fallback " > " stripping while keeping ">" inside test name
+              fullName: 'Auth > Tokens > a > b comparison',
+              name: 'a > b comparison',
+              options: { mode: 'run' },
+              meta: () => ({}),
+              result: () => ({ state: 'passed' }),
+              diagnostic: () => ({ duration: 2 })
+            },
+            {
+              // Embedded ledger ID in a derived test title must be diagnosed & masked without dropping sibling results
+              fullName: 'Auth > fix ACME-I-0001 regression',
+              name: 'fix ACME-I-0001 regression',
+              parent: outerSuite,
+              options: { mode: 'run' },
+              meta: () => ({}),
+              result: () => ({ state: 'passed' }),
+              diagnostic: () => ({ duration: 1 })
+            }
+          ]
+        }
+      }
+    ]);
+
+    const mRows = readNdjson(mOut).slice(1);
+    const rRows = readNdjson(rOut).slice(1);
+    const mByRef = new Map(mRows.map((c) => [c.test_ref, c]));
+    assert.strictEqual(mByRef.get('auth.tokens.expired').case_kind, 'SEC');
+    assert.strictEqual(mByRef.get('auth.tokens.expired').title, 'Reject expired');
+    assert.ok(mByRef.has('Auth Tokens a > b comparison'));
+    assert.ok(mByRef.has('Auth fix [id] regression'));
+    assert.strictEqual(rRows.length, 3);
+  });
+
+  test('veridgerCase SDK and static discovery both reject legacy v16 key/name fields, unknown keys, and object spread', () => {
+    const sdk = require('./veridger-sdk.js');
+    assert.throws(() => sdk.veridgerCase({ key: 'old.ref' }, () => {}), /legacy v16 field 'key'.*testRef/);
+    assert.throws(() => sdk.veridgerCase({ name: 'old title' }, () => {}), /legacy v16 field 'name'.*title/);
+    assert.throws(() => sdk.veridgerCase({ key: 'old.ref', testRef: 'new.ref' }, () => {}), /legacy v16 field 'key'/);
+    assert.throws(() => sdk.veridgerCase({ unknownProp: 'x' }, () => {}), /unknown metadata field 'unknownProp'/);
+
+    const scanDir = path.join(tmpRoot, 'legacy-scan');
+    fs.mkdirSync(scanDir, { recursive: true });
+    for (const [fname, snippet, expectedRe] of [
+      ['legacy-key.test.js', "test('a', veridgerCase({ key: 'old.ref' }, () => {}));", /legacy v16 field 'key'/],
+      ['legacy-name.test.js', "test('a', veridgerCase({ name: 'old' }, () => {}));", /legacy v16 field 'name'/],
+      ['unknown.test.js', "test('a', veridgerCase({ bogus: '1' }, () => {}));", /unknown metadata field 'bogus'/],
+      ['spread.test.js', "test('a', veridgerCase({ ...baseMeta, kind: 'UNIT' }, () => {}));", /object spread/]
+    ]) {
+      const f = path.join(scanDir, fname);
+      fs.writeFileSync(f, snippet, 'utf8');
+      assert.throws(() => discover.discoverFiles([f], { projectRoot: scanDir, framework: 'jest' }), expectedRe);
+    }
   });
 
   process.stdout.write(`ALL ${passed} JS ADAPTER TESTS PASSED\n`);

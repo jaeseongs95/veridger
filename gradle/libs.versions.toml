@@ -30,6 +30,8 @@ pitestPlugin = "1.19.0"
 pitest = "1.30.2"
 pitestJunit5 = "1.2.3"
 jna = "5.19.1"
+# CommonMark Java 0.33.0 (BSD-2-Clause, zero transitive dependencies): safe server-side GFM rendering in ledger-admin-web.
+commonmark = "0.33.0"
 
 [plugins]
 spring-boot = { id = "org.springframework.boot", version.ref = "springBoot" }
@@ -64,3 +66,11 @@ archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" 
 mcp-sdk = { module = "io.modelcontextprotocol.sdk:mcp", version.ref = "mcpSdk" }
 # Java Native Access 5.19.1 (Apache-2.0 OR LGPL-2.1-or-later): Win32 API calls without javac restricted-method annotations.
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
+# CommonMark Java core parser and HTML renderer (BSD-2-Clause, zero transitive dependencies).
+commonmark = { module = "org.commonmark:commonmark", version.ref = "commonmark" }
+# CommonMark GFM tables extension (BSD-2-Clause).
+commonmark-ext-gfm-tables = { module = "org.commonmark:commonmark-ext-gfm-tables", version.ref = "commonmark" }
+# CommonMark GFM strikethrough extension (BSD-2-Clause).
+commonmark-ext-gfm-strikethrough = { module = "org.commonmark:commonmark-ext-gfm-strikethrough", version.ref = "commonmark" }
+# CommonMark GFM task list items extension (BSD-2-Clause).
+commonmark-ext-task-list-items = { module = "org.commonmark:commonmark-ext-task-list-items", version.ref = "commonmark" }

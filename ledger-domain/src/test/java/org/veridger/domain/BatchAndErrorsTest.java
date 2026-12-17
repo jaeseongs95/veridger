@@ -44,7 +44,12 @@ class BatchAndErrorsTest {
     @Test
     void dom025_batchOperationKindsCarryTheOldKeySets() {
         assertThat(Tokens.allowed(BatchOpKind.values())).containsExactly("save", "transition", "record_deliverable",
-                "record_case", "link", "correct", "milestone", "record_verification", "test_scope", "test_waiver");
+                "record_case", "link", "correct", "milestone", "record_verification", "test_scope", "test_waiver",
+                "test_case_save");
+        assertThat(BatchOpKind.TEST_CASE_SAVE.requiredKeys()).containsExactlyInAnyOrder("project_id", "reason");
+        assertThat(BatchOpKind.TEST_CASE_SAVE.allowedKeys()).contains("id", "expected_version", "kind", "title",
+                "purpose", "preconditions", "steps", "expected_result", "priority", "test_ref", "framework",
+                "source_path", "tags", "state", "milestone_ids", "milestones", "op");
         // The verification record op of a batch takes the arguments of ledger_record_verification, and both completion
         // operations take the waiver reason of a completion without a passing record
         assertThat(BatchOpKind.RECORD_VERIFICATION.requiredKeys()).containsExactlyInAnyOrder("project_id", "targets",

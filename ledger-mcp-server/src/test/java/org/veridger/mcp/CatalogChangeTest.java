@@ -101,6 +101,22 @@ class CatalogChangeTest {
         SchemaView deliverableKind = SchemaView.of(session.mapper(),
                 session.tool("ledger_record_deliverable").inputSchema()).at("kind").orElseThrow();
 
+        codes(context).set(CodeChanges.active(org.veridger.domain.rule.CodeGroup.TEST_CASE_KIND.name(), "PERF"),
+                TestOwners.OWNER);
+        session.awaitListChange(NOTIFICATION);
+        SchemaView testCaseKind = SchemaView.of(session.mapper(),
+                session.tool("ledger_test_case_save").inputSchema()).at("kind").orElseThrow();
+        SchemaView testFilterKind = SchemaView.of(session.mapper(),
+                session.tool("ledger_tests").inputSchema()).at("kind").orElseThrow();
+        assertThat(testCaseKind.allowed()).contains("UNIT", "PERF");
+        assertThat(testFilterKind.allowed()).contains("UNIT", "PERF");
+
+        codes(context).set(CodeChanges.inactive(org.veridger.domain.rule.CodeGroup.TEST_CASE_KIND.name(), "PERF"),
+                TestOwners.OWNER);
+        session.awaitListChange(NOTIFICATION);
+        assertThat(SchemaView.of(session.mapper(), session.tool("ledger_test_case_save").inputSchema())
+                .at("kind").orElseThrow().allowed()).doesNotContain("PERF");
+
         assertThat(kinds).contains("issue_task", "issue_spec", "spec_task", "criterion_task", "criterion_issue",
                 "criterion_spec", "BLOCKS_NEW");
         assertThat(severity.allowed()).contains("P1", "P2", "P3", "P7");
@@ -132,7 +148,7 @@ class CatalogChangeTest {
         try (McpSession fourth = McpSession.open(context)) {
             assertThat(issueSaveField(fourth, "category").allowed()).contains("FOR_THREE");
         }
-        assertThat(announced).hasSize(3).allSatisfy(tools -> assertThat(tools).hasSize(49));
+        assertThat(announced).hasSize(3).allSatisfy(tools -> assertThat(tools).hasSize(50));
     }
 
     @Test
@@ -180,8 +196,8 @@ class CatalogChangeTest {
         List<Outcome<List<Integer>>> outcomes = Parallel.all(List.of(listing, changing));
 
         assertThat(outcomes).allMatch(Outcome::succeeded);
-        assertThat(outcomes.get(0).value()).hasSize(200).containsOnly(49);
-        assertThat(outcomes.get(1).value()).hasSize(12).containsOnly(49);
+        assertThat(outcomes.get(0).value()).hasSize(200).containsOnly(50);
+        assertThat(outcomes.get(1).value()).hasSize(12).containsOnly(50);
     }
 
     @Test

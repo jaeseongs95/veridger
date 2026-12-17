@@ -7,6 +7,7 @@ import org.veridger.application.history.HistoryKey;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.value.Tokens;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -74,10 +75,14 @@ public class Links {
             return UriComponentsBuilder.fromPath("/verifications/{id}").encode().buildAndExpand(id).toUriString();
         }
         if (kind == HistoryEntity.TEST_CASE) {
-            return UriComponentsBuilder.fromPath("/tests/{id}").encode().buildAndExpand(id).toUriString();
+            if (TestCaseId.isValid(id) || TestCaseId.isPreV17Format(id)) {
+                return UriComponentsBuilder.fromPath("/tests/{id}").encode().buildAndExpand(id).toUriString();
+            }
+            return projectHref("/tests", id);
         }
         if (kind == HistoryEntity.TEST_PLAN) {
-            return UriComponentsBuilder.fromPath("/tests/revisions/{id}").encode().buildAndExpand(id).toUriString();
+            // Pre-v17 test plan revisions are preserved in immutable history as read-only rows without detail pages.
+            return null;
         }
         if (kind == HistoryEntity.TEST_RUN) {
             return UriComponentsBuilder.fromPath("/tests/runs/{id}").encode().buildAndExpand(id).toUriString();

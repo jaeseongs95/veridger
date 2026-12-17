@@ -26,37 +26,74 @@ class ManifestFormatTest {
     Path tmp;
 
     @Test
-    @DisplayName("Key normalization strips whitespace, applies NFC, enforces 512 UTF-8 bytes, and rejects control chars and ledger IDs")
+    @DisplayName("test_ref normalization strips whitespace, applies NFC, enforces 512 UTF-8 bytes, and rejects control chars and pre-v17/v17 ledger IDs")
     void keyNormalizationAndValidation() {
         String nfd = "  cafe\u0301.test()  ";
+        assertThat(ManifestFormat.normalizeTestRef(nfd)).isEqualTo("caf\u00e9.test()");
         assertThat(ManifestFormat.normalizeKey(nfd)).isEqualTo("caf\u00e9.test()");
 
         String exact512 = "a".repeat(512);
-        assertThat(ManifestFormat.normalizeKey(exact512)).hasSize(512);
-        assertThatThrownBy(() -> ManifestFormat.normalizeKey("a".repeat(513)))
+        assertThat(ManifestFormat.normalizeTestRef(exact512)).hasSize(512);
+        assertThatThrownBy(() -> ManifestFormat.normalizeTestRef("a".repeat(513)))
                 .isInstanceOf(IllegalArgumentException.class);
         String multibyteOver = "\u00e9".repeat(257); // 514 UTF-8 bytes
-        assertThatThrownBy(() -> ManifestFormat.normalizeKey(multibyteOver))
+        assertThatThrownBy(() -> ManifestFormat.normalizeTestRef(multibyteOver))
                 .isInstanceOf(IllegalArgumentException.class);
 
-        assertThatThrownBy(() -> ManifestFormat.normalizeKey(null)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> ManifestFormat.normalizeKey("   ")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> ManifestFormat.normalizeKey("a\nb")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> ManifestFormat.normalizeKey("a\u202eb")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> ManifestFormat.normalizeKey("org.example.ACME-T-0001.test()"))
+        assertThatThrownBy(() -> ManifestFormat.normalizeTestRef(null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ManifestFormat.normalizeTestRef("   ")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ManifestFormat.normalizeTestRef("a\nb")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ManifestFormat.normalizeTestRef("a\u202eb")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ManifestFormat.normalizeTestRef("org.example.ACME-T-0001.test()"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ManifestFormat.normalizeTestRef("org.example.ACME-TC-UNIT-0001.test()"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ManifestFormat.normalizeTestRef("org.example.ACME-TC-0001.test()"))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(ManifestFormat.containsLedgerId("see ACME-I-0001")).isTrue();
+        assertThat(ManifestFormat.containsLedgerId("see ACME-TC-UNIT-0001")).isTrue();
+        assertThat(ManifestFormat.containsLedgerId("see ACME-TC-SEC_API-42")).isTrue();
         assertThat(ManifestFormat.containsLedgerId("plain text")).isFalse();
         assertThat(ManifestFormat.containsLedgerId(null)).isFalse();
     }
 
     @Test
-    @DisplayName("Free text masking, ANSI stripping, first-line extraction, path normalization, and code-point clipping match server limits")
+    @DisplayName("case_kind, priority, QA prose preservation of ledger IDs, and message masking match v17 server contracts")
     void sanitizationAndClipping() {
-        assertThat(ManifestFormat.maskLedgerIds("fix ACME-I-0001 and STUDIO-ADR-0012")).isEqualTo("fix [id] and [id]");
+        assertThat(ManifestFormat.normalizeCaseKind(null)).isEqualTo("UNIT");
+        assertThat(ManifestFormat.normalizeCaseKind("   ")).isEqualTo("UNIT");
+        assertThat(ManifestFormat.normalizeCaseKind(" IT_DB ")).isEqualTo("IT_DB");
+        assertThatThrownBy(() -> ManifestFormat.normalizeCaseKind("unit"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ManifestFormat.normalizeCaseKind("1BAD"))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        assertThat(ManifestFormat.normalizePriority(null)).isNull();
+        assertThat(ManifestFormat.normalizePriority("   ")).isNull();
+        assertThat(ManifestFormat.normalizePriority(" P1 ")).isEqualTo("P1");
+        assertThat(ManifestFormat.normalizePriority("P2")).isEqualTo("P2");
+        assertThat(ManifestFormat.normalizePriority("P3")).isEqualTo("P3");
+        assertThatThrownBy(() -> ManifestFormat.normalizePriority("P4"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ManifestFormat.normalizePriority("p1"))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        // QA prose preserves ledger IDs while stripping disallowed control/Bidi chars
+        assertThat(ManifestFormat.sanitizeQaSingleLine("  Verify ACME-S-0001\nand\tACME-TC-UNIT-0002\u202E  ", 300))
+                .isEqualTo("Verify ACME-S-0001 and ACME-TC-UNIT-0002");
+        assertThat(ManifestFormat.sanitizeQaSingleLine(null, 300)).isNull();
+        assertThat(ManifestFormat.sanitizeQaSingleLine("  \u0000\u202E  ", 300)).isNull();
+
+        assertThat(ManifestFormat.sanitizeQaMultiLine("Line 1 ACME-I-0005\r\n\tStep 2\u202E", 2000))
+                .isEqualTo("Line 1 ACME-I-0005\n\tStep 2");
+        assertThat(ManifestFormat.sanitizeQaMultiLine(null, 2000)).isNull();
+        assertThat(ManifestFormat.sanitizeQaMultiLine("  \u0000  ", 2000)).isNull();
+
+        assertThat(ManifestFormat.maskLedgerIds("fix ACME-I-0001, STUDIO-ADR-0012, ACME-TC-E2E-0003"))
+                .isEqualTo("fix [id], [id], [id]");
         assertThat(ManifestFormat.maskLedgerIds(null)).isNull();
 
-        String ansiMultiline = "\n  \n\u001B[31mAssertionError: expected 1 for ACME-T-0007\u001B[0m\n\tat CartTest.java:42\n";
+        String ansiMultiline = "\n  \n\u001B[31mAssertionError: expected 1 for ACME-TC-UNIT-0007\u001B[0m\n\tat CartTest.java:42\n";
         assertThat(ManifestFormat.sanitizeMessage(ansiMultiline)).isEqualTo("AssertionError: expected 1 for [id]");
         assertThat(ManifestFormat.sanitizeMessage("   \n\t\n")).isNull();
         assertThat(ManifestFormat.sanitizeMessage(null)).isNull();
@@ -91,6 +128,8 @@ class ManifestFormatTest {
         assertThatThrownBy(() -> ManifestFormat.normalizeTags(List.of("a,b")))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> ManifestFormat.normalizeTags(List.of("ACME-T-0001")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ManifestFormat.normalizeTags(List.of("ACME-TC-SEC-0001")))
                 .isInstanceOf(IllegalArgumentException.class);
 
         List<String> tooMany = new ArrayList<>();
@@ -178,21 +217,31 @@ class ManifestFormatTest {
     }
 
     @Test
-    @DisplayName("JSON formatting preserves canonical field order and escapes quotes, backslashes, and control characters")
+    @DisplayName("JSON formatting preserves canonical v2 field order and escapes quotes, backslashes, and control characters")
     void jsonFormattingAndEscaping() {
-        String header = ManifestFormat.formatHeader("tool \"a\"\\b", "16.0.0");
+        String header = ManifestFormat.formatHeader("tool \"a\"\\b", "17.0.0");
         assertThat(header).isEqualTo(
-                "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"tool \\\"a\\\"\\\\b\",\"tool_version\":\"16.0.0\"}");
+                "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"tool \\\"a\\\"\\\\b\",\"tool_version\":\"17.0.0\"}");
 
-        CaseEntry c = new CaseEntry("org.example.T.m()", "junit5", "m()", "src/test/java/T.java",
-                List.of("b", "a"), true);
+        CaseEntry c = new CaseEntry("SEC", "org.example.T.m()", "Check ACME-S-0001", "Verify guard",
+                "User signed in", "1. Send request", "403 returned", "P1",
+                "junit5", "src/test/java/T.java", List.of("b", "a"), true);
         assertThat(ManifestFormat.formatCase(c)).isEqualTo(
-                "{\"format_version\":1,\"kind\":\"case\",\"key\":\"org.example.T.m()\",\"framework\":\"junit5\","
-                        + "\"name\":\"m()\",\"path\":\"src/test/java/T.java\",\"tags\":[\"a\",\"b\"],\"disabled\":true}");
+                "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"SEC\",\"test_ref\":\"org.example.T.m()\","
+                        + "\"title\":\"Check ACME-S-0001\",\"purpose\":\"Verify guard\","
+                        + "\"preconditions\":\"User signed in\",\"steps\":\"1. Send request\","
+                        + "\"expected_result\":\"403 returned\",\"priority\":\"P1\",\"framework\":\"junit5\","
+                        + "\"path\":\"src/test/java/T.java\",\"tags\":[\"a\",\"b\"],\"disabled\":true}");
+
+        // Fallback title=testRef and purpose=title when blank
+        CaseEntry minimal = new CaseEntry(null, "org.example.T.minimal()", null, null, "junit5", null, null, false);
+        assertThat(minimal.caseKind()).isEqualTo("UNIT");
+        assertThat(minimal.title()).isEqualTo("org.example.T.minimal()");
+        assertThat(minimal.purpose()).isEqualTo("org.example.T.minimal()");
 
         ResultEntry r = new ResultEntry("org.example.T.m()", Outcome.PASS, true, 2, 12L, "err \"x\"");
         assertThat(ManifestFormat.formatResult(r)).isEqualTo(
-                "{\"format_version\":1,\"kind\":\"result\",\"key\":\"org.example.T.m()\",\"outcome\":\"PASS\","
+                "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"org.example.T.m()\",\"outcome\":\"PASS\","
                         + "\"flaky\":true,\"attempts\":2,\"duration_ms\":12,\"message\":\"err \\\"x\\\"\"}");
 
         StringBuilder escaped = new StringBuilder();
@@ -204,11 +253,11 @@ class ManifestFormatTest {
     @DisplayName("SafeFileWriter writes atomically and rejects UNC, mixed-slash UNC, device, reserved names, directories, and junctions/symlinks")
     void safeFileWriterGuards() throws Exception {
         Path out = tmp.resolve("nested/sub/results.ndjson");
-        SafeFileWriter.writeLinesAtomically(out.toString(), List.of("{\"format_version\":1,\"kind\":\"header\"}"));
+        SafeFileWriter.writeLinesAtomically(out.toString(), List.of("{\"format_version\":2,\"kind\":\"header\"}"));
         assertThat(Files.readString(out, StandardCharsets.UTF_8))
-                .isEqualTo("{\"format_version\":1,\"kind\":\"header\"}\n");
+                .isEqualTo("{\"format_version\":2,\"kind\":\"header\"}\n");
 
-        SafeFileWriter.writeLinesAtomically(out.toString(), List.of("{\"format_version\":1,\"kind\":\"header\",\"tool\":\"v2\"}"));
+        SafeFileWriter.writeLinesAtomically(out.toString(), List.of("{\"format_version\":2,\"kind\":\"header\",\"tool\":\"v2\"}"));
         assertThat(Files.readString(out, StandardCharsets.UTF_8)).contains("\"tool\":\"v2\"");
 
         assertThatThrownBy(() -> SafeFileWriter.validateOutputPath("")).isInstanceOf(IOException.class);
@@ -242,14 +291,14 @@ class ManifestFormatTest {
 
         Path regularFileAsParent = Files.writeString(tmp.resolve("not-a-dir"), "x");
         assertThatThrownBy(() -> SafeFileWriter.writeLinesAtomically(
-                regularFileAsParent.resolve("child.ndjson").toString(), List.of("{\"format_version\":1,\"kind\":\"header\"}")))
+                regularFileAsParent.resolve("child.ndjson").toString(), List.of("{\"format_version\":2,\"kind\":\"header\"}")))
                 .isInstanceOf(IOException.class);
 
         Path realTargetDir = Files.createDirectories(tmp.resolve("real-target"));
         Path linkDir = tmp.resolve("linked-dir");
         DirectoryLinks.createDirectoryLink(linkDir, realTargetDir);
         assertThatThrownBy(() -> SafeFileWriter.writeLinesAtomically(
-                linkDir.resolve("escaped.ndjson").toString(), List.of("{\"format_version\":1,\"kind\":\"header\"}")))
+                linkDir.resolve("escaped.ndjson").toString(), List.of("{\"format_version\":2,\"kind\":\"header\"}")))
                 .isInstanceOf(IOException.class);
         assertThat(realTargetDir.resolve("escaped.ndjson")).doesNotExist();
     }
@@ -262,7 +311,7 @@ class ManifestFormatTest {
         IOException cleanup = new IOException("cleanup temp delete failed");
         assertThatThrownBy(() -> SafeFileWriter.writeLinesAtomically(
                 out.toString(),
-                List.of("{\"format_version\":1,\"kind\":\"header\"}"),
+                List.of("{\"format_version\":2,\"kind\":\"header\"}"),
                 (temp, target) -> {
                     throw primary;
                 },

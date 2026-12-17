@@ -16,7 +16,7 @@
 # One-stop convenience usage (when --jars is omitted it downloads the release of the pinned version, verifies the SSH signature
 # of SHA256SUMS with the pinned release key and then the SHA-256 of every file, and installs nothing if either fails; it prompts
 # for missing required values when running in an interactive terminal without --stdin):
-#   sudo sh install.sh [--version=latest|v16.1.0] [--repo=jaeseongs95/veridger]
+#   sudo sh install.sh [--version=latest|v17.0.0] [--repo=jaeseongs95/veridger]
 # The default version is the release this script belongs to; --version=latest takes the newest release and verifies it the same way.
 #
 # Passwords are never accepted on a command line: Java reads them hidden from the terminal or via --stdin.
@@ -35,7 +35,7 @@ JVM_OPTS=-Duser.timezone=UTC
 NAME=
 JAVA=
 JARS=
-VERSION=v16.1.0
+VERSION=v17.0.0
 VERSION_GIVEN=
 REPO=jaeseongs95/veridger
 DRIVER_JAR=
@@ -62,7 +62,14 @@ prompt_if_empty() {
   var_name=$1
   label=$2
   default_val=$3
-  eval "cur_val=\$$var_name"
+  case "$var_name" in
+    JDBC_URL) cur_val=$JDBC_URL ;;
+    DRIVER_JAR) cur_val=$DRIVER_JAR ;;
+    DRIVER_CLASS) cur_val=$DRIVER_CLASS ;;
+    OWNER) cur_val=$OWNER ;;
+    APP_ACCOUNT) cur_val=$APP_ACCOUNT ;;
+    *) die "unknown prompt variable: $var_name" ;;
+  esac
   [ -n "$cur_val" ] && return 0
   if [ -n "$STDIN" ] || [ ! -t 0 ]; then
     return 0
@@ -74,7 +81,13 @@ prompt_if_empty() {
   fi
   IFS= read -r answer
   [ -n "$answer" ] || answer=$default_val
-  eval "$var_name=\$answer"
+  case "$var_name" in
+    JDBC_URL) JDBC_URL=$answer ;;
+    DRIVER_JAR) DRIVER_JAR=$answer ;;
+    DRIVER_CLASS) DRIVER_CLASS=$answer ;;
+    OWNER) OWNER=$answer ;;
+    APP_ACCOUNT) APP_ACCOUNT=$answer ;;
+  esac
 }
 
 verify_sha256_entry() {
@@ -397,6 +410,9 @@ if [ -n "$UPDATER_SRC" ]; then
   [ ! -L "$ETC" ] && [ ! -L "$ETC/update" ] || die "refused symbolic link at $ETC/update"
   install -m 0755 -o root -g root "$UPDATER_SRC" "$LIB/veridger-updater.sh"
   install -d -m 0700 -o "$SVC" -g "$SVC" "$ETC/update"
+  systemd_quote() {
+    printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/%/%%/g')"
+  }
   cat > "/etc/systemd/system/$UPDATER.service" <<EOF
 [Unit]
 Description=$NAME host updater with SHA-256 verification
@@ -405,7 +421,7 @@ After=network-online.target
 [Service]
 Type=oneshot
 TimeoutStartSec=30min
-ExecStart=$LIB/veridger-updater.sh --name=$NAME --mcp-port=$MCP_PORT_VAL --admin-port=$ADMIN_PORT_VAL --repo=$REPO --java=$JAVA
+ExecStart=$(systemd_quote "$LIB/veridger-updater.sh") --name=$NAME --mcp-port=$MCP_PORT_VAL --admin-port=$ADMIN_PORT_VAL --repo=$REPO $(systemd_quote "--java=$JAVA")
 EOF
   cat > "/etc/systemd/system/$UPDATER.path" <<EOF
 [Unit]

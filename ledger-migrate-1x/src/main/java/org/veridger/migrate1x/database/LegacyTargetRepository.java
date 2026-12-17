@@ -87,12 +87,9 @@ public class LegacyTargetRepository {
         names.add("attachment");
         names.add("attachment_file");
         names.add("project_attr");
+        names.add("test_case_seq");
         names.add("test_case");
-        names.add("test_plan_rev");
-        names.add("test_plan_decision");
-        names.add("test_plan_head");
-        names.add("test_plan_member");
-        names.add("test_plan_diff");
+        names.add("test_case_milestone");
         names.add("test_case_alias");
         names.add("test_selector");
         names.add("test_scope_member");
@@ -314,6 +311,12 @@ public class LegacyTargetRepository {
                     INSERT INTO milestone (id, project_id, name, description, status, sort_order)
                     SELECT :id, :project, :name, NULL, 'ACTIVE', 0 - COUNT(*) FROM milestone WHERE project_id = :project
                     """).param("id", id).param("project", project).param("name", name).update();
+            jdbc.sql("""
+                    INSERT INTO test_ms_summary (project_id, milestone_id, member_count, pass_count, fail_count,
+                        not_run_count, waived_count, publish_seq, version)
+                    SELECT :project, :id, 0, 0, 0, 0, 0, 0, 0
+                    WHERE NOT EXISTS (SELECT 1 FROM test_ms_summary WHERE project_id = :project AND milestone_id = :id)
+                    """).param("project", project).param("id", id).update();
         }
     }
 

@@ -4,7 +4,7 @@ package org.veridger.domain.rule;
 
 import org.veridger.domain.value.Token;
 
-/** What an uploaded file holds: JUnit XML results, results of the Veridger test manifest v1, or a manifest of cases. */
+/** What an uploaded file holds: JUnit XML results, results of the Veridger test manifest v2, or a v2 manifest of cases. */
 public enum TestIngestFormat implements Token {
     JUNIT_XML,
     TEST_NDJSON,

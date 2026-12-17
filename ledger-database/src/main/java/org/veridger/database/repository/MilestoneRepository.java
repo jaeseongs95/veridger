@@ -51,7 +51,7 @@ public class MilestoneRepository {
             long sortOrder, long testsUnmet) {
 
         /**
-         * A milestone without test counts: of a project whose test gate is off, or whose plan has no head yet.
+         * A milestone without test counts: of a project whose test gate is off, or with no linked test cases yet.
          */
         public Readiness(String id, String name, String description, MilestoneStatus status,
                 long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
@@ -94,7 +94,7 @@ public class MilestoneRepository {
                    COALESCE(ck.not_met_n, 0) AS criteria_not_met,
                    COALESCE(ck.awaiting_n, 0) AS criteria_awaiting,
                    CASE WHEN COALESCE(atc.val_text, dtc.default_val) = 'Y' AND COALESCE(atg.val_text, dtg.default_val) = 'Y'
-                        AND ts.head_rev_id IS NOT NULL
+                        AND ts.milestone_id IS NOT NULL
                         THEN ts.member_count - ts.pass_count - ts.waived_count ELSE 0 END AS tests_unmet
             FROM milestone m
             LEFT JOIN (

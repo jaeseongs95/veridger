@@ -54,7 +54,6 @@
           <th scope="col" role="columnheader" class="col-p2" th:text="#{projects.status}">Usage status</th>
           <th scope="col" role="columnheader" class="col-p2" th:text="#{projects.verifyColumn}">Verification</th>
           <th scope="col" role="columnheader" class="col-p3" th:text="#{projects.description}">Project description</th>
-          <th scope="col" role="columnheader" class="col-p3" th:text="#{col.id}">ID</th>
           <th scope="col" role="columnheader" class="col-actions col-p1" th:text="#{projects.actions}">Actions</th>
         </tr>
       </thead>
@@ -67,6 +66,7 @@
             <div>
               <a class="project-name-link" th:href="@{/(project=${p.id()})}" th:text="${p.displayName()}">P1</a>
               <span th:if="${p.defaultProject()}" class="badge badge-ACTIVE" th:text="#{projects.default.badge}">Default</span>
+              <div><code class="project-id-sub" th:text="${p.id()}">p1</code></div>
               <div class="pill-list" th:if="${p.testsEnabled() or !p.attributes().isEmpty()}">
                 <span th:each="def : ${attributeHeaders}" th:if="${p.attributes().containsKey(def.name())}" class="project-attr"
                       th:attr="data-attr=${def.name()}">
@@ -85,7 +85,8 @@
               <input type="hidden" name="primary" th:value="${!p.defaultProject()}">
               <button type="submit" class="ghost btn-sm project-toggle-btn"
                       th:disabled="${!p.active() and !p.defaultProject()}"
-                      th:attr="aria-pressed=${p.defaultProject()},title=${!p.active() and !p.defaultProject()} ? #{projects.default.inactiveHint} : (${p.defaultProject()} ? #{projects.default.clear} : #{projects.default.set}),aria-label=${p.displayName()} + ' ' + (${p.defaultProject()} ? #{projects.default.clear} : #{projects.default.set})">
+                      th:attr="aria-pressed=${p.defaultProject()},title=${!p.active() and !p.defaultProject()} ? #{projects.default.inactiveHint} : (${p.defaultProject()} ? #{projects.default.clear} : #{projects.default.set})">
+                <span class="sr-only" th:text="|${p.displayName()} #{projects.default}: |">Project Default: </span>
                 <span th:class="'toggle-track toggle-track-sm' + (${p.defaultProject()} ? ' is-on' : '')" aria-hidden="true">
                   <span class="toggle-thumb"></span>
                 </span>
@@ -101,7 +102,8 @@
               <input type="hidden" name="version" th:value="${p.version()}">
               <input type="hidden" name="active" th:value="${!p.active()}">
               <button type="submit" class="ghost btn-sm project-toggle-btn"
-                      th:attr="aria-pressed=${p.active()},title=${p.active()} ? #{projects.action.deactivate} : #{projects.action.activate},aria-label=${p.displayName()} + ' ' + (${p.active()} ? #{projects.action.deactivate} : #{projects.action.activate})">
+                      th:attr="aria-pressed=${p.active()},title=${p.active()} ? #{projects.action.deactivate} : #{projects.action.activate}">
+                <span class="sr-only" th:text="|${p.displayName()} #{projects.status}: |">Project Usage status: </span>
                 <span th:class="'toggle-track toggle-track-sm' + (${p.active()} ? ' is-on' : '')" aria-hidden="true">
                   <span class="toggle-thumb"></span>
                 </span>
@@ -117,7 +119,8 @@
               <input type="hidden" name="id" th:value="${p.id()}">
               <input type="hidden" name="required" th:value="${!required}">
               <button type="submit" class="ghost btn-sm project-toggle-btn"
-                      th:attr="aria-pressed=${required},title=#{projects.verifyRequired.hint},aria-label=${p.displayName()} + ' ' + #{projects.verifyRequired}">
+                      th:attr="aria-pressed=${required},title=#{projects.verifyRequired.hint}">
+                <span class="sr-only" th:text="|${p.displayName()} #{projects.verifyColumn}: |">Project Verification: </span>
                 <span th:class="'toggle-track toggle-track-sm' + (${required} ? ' is-on' : '')" aria-hidden="true">
                   <span class="toggle-thumb"></span>
                 </span>
@@ -127,7 +130,6 @@
             </form>
           </td>
           <td class="project-description col-p3" role="cell"><span class="cell-label" th:text="#{projects.description}">Project description</span><span th:text="${p.title()}">Title</span></td>
-          <td class="code col-p3" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><span th:text="${p.id()}">p1</span></td>
           <td class="cell-actions col-p1" role="cell">
             <span class="cell-label" th:text="#{projects.actions}">Actions</span>
             <div class="project-actions">
@@ -136,10 +138,6 @@
                       th:text="#{projects.action.edit}">Edit</button>
               <a class="button secondary btn-sm" th:href="@{/projects/{id}/rules(id=${p.id()})}"
                  th:text="#{projects.quick.workRules}">Rules</a>
-              <a th:if="${p.testsEnabled()}" class="button secondary btn-sm" th:href="@{/tests(project=${p.id()})}"
-                 th:text="#{projects.quick.tests}">Tests</a>
-              <a class="button secondary btn-sm" th:href="@{/projects/{id}/ci(id=${p.id()})}"
-                 th:text="#{projects.quick.ci}">CI</a>
               <details class="disclosure project-links">
                 <summary class="button secondary btn-sm" th:text="#{projects.open}">Quick links</summary>
                 <div class="project-links-list">
@@ -150,6 +148,7 @@
                   <a class="button secondary btn-sm" th:href="@{/adrs(project=${p.id()})}" th:text="#{nav.adrs}">Decisions (ADR)</a>
                   <a class="button secondary btn-sm" th:href="@{/tasks(project=${p.id()})}" th:text="#{nav.tasks}">Tasks</a>
                   <a class="button secondary btn-sm" th:href="@{/criteria(project=${p.id()})}" th:text="#{nav.criteria}">Release gates</a>
+                  <a th:if="${p.testsEnabled()}" class="button secondary btn-sm" th:href="@{/tests(project=${p.id()})}" th:text="#{projects.quick.tests}">Tests</a>
                   <a class="button secondary btn-sm" th:href="@{/verifications(project=${p.id()})}" th:text="#{nav.verifications}">Verifications</a>
                   <a class="button secondary btn-sm" th:href="@{/projects/{id}/ci(id=${p.id()})}" th:text="#{nav.projectCi}">CI credentials</a>
                   <a class="button secondary btn-sm" th:href="@{/history(project=${p.id()})}" th:text="#{nav.history}">History</a>

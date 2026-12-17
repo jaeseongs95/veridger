@@ -73,7 +73,7 @@ class TestMcpUploadBoundaryTest {
         WriteResult.TestResultsResult.Upload openUpload = new WriteResult.TestResultsResult.Upload("ing-1", 10L, SHA,
                 "JUNIT_XML", 0L, TestIngestState.STAGED.name(), NOW.plusSeconds(60));
         WriteResult.TestResultsResult openRun = new WriteResult.TestResultsResult(WriteStatus.COMMITTED, "P1", "M1",
-                "ACME-TR-0001", "rk", "ACME-TP-0001", false, 0, 0, 0, 0, 0, 0, 0, 0, 1L, "codex:a", "a",
+                "ACME-TR-0001", "rk", false, 0, 0, 0, 0, 0, 0, 0, 0, 1L, "codex:a", "a",
                 TestRunState.OPEN.name(), openUpload);
         var openOut = answers.answer(openRun);
         assertThat(openOut.upload().ticket()).isNotNull();
@@ -85,21 +85,21 @@ class TestMcpUploadBoundaryTest {
         WriteResult.TestResultsResult.Upload expired = new WriteResult.TestResultsResult.Upload("ing-1", 10L, SHA,
                 "JUNIT_XML", 0L, TestIngestState.STAGED.name(), NOW.minusSeconds(1));
         for (WriteResult.TestResultsResult res : List.of(
-                new WriteResult.TestResultsResult(WriteStatus.COMMITTED, "P1", "M1", "ACME-TR-0001", "rk", "ACME-TP-0001",
+                new WriteResult.TestResultsResult(WriteStatus.COMMITTED, "P1", "M1", "ACME-TR-0001", "rk",
                         false, 0, 0, 0, 0, 0, 0, 0, 0, 1L, "codex:a", "a", TestRunState.PUBLISHED.name(), openUpload),
-                new WriteResult.TestResultsResult(WriteStatus.COMMITTED, "P1", "M1", "ACME-TR-0001", "rk", "ACME-TP-0001",
+                new WriteResult.TestResultsResult(WriteStatus.COMMITTED, "P1", "M1", "ACME-TR-0001", "rk",
                         false, 0, 0, 0, 0, 0, 0, 0, 0, 1L, "codex:a", "a", TestRunState.OPEN.name(), nullUntil),
-                new WriteResult.TestResultsResult(WriteStatus.COMMITTED, "P1", "M1", "ACME-TR-0001", "rk", "ACME-TP-0001",
+                new WriteResult.TestResultsResult(WriteStatus.COMMITTED, "P1", "M1", "ACME-TR-0001", "rk",
                         false, 0, 0, 0, 0, 0, 0, 0, 0, 1L, "codex:a", "a", TestRunState.OPEN.name(), expired))) {
             assertThat(answers.answer(res).upload().ticket()).isNull();
         }
 
         // Sync result with non-STAGED upload and null upload.
-        WriteResult.TestSyncResult noUploadSync = new WriteResult.TestSyncResult(WriteStatus.COMMITTED, "P1", "M1",
-                "ACME-TP-0001", "PUBLISHED", null, false, 1, 1, 0, 0, 0, 1, "ACME-TP-0001", 1L, "codex:a", "a", null);
+        WriteResult.TestSyncResult noUploadSync = new WriteResult.TestSyncResult(WriteStatus.COMMITTED, "P1",
+                List.of("M1"), 1, 1, 0, 1, 0, 0, 0, 1L, "codex:a", "a", null);
         assertThat(answers.answer(noUploadSync).upload()).isNull();
 
-        // Wire input adapters preserve null list and null entries inside lists.
+        // Wire input adapters preserve null list and null entries inside lists and map v2 fields.
         assertThat(TestRenameInput.inputs(null)).isNull();
         assertThat(TestRenameInput.inputs(List.of(new TestRenameInput("old", "new")))).singleElement()
                 .satisfies(r -> {
@@ -108,6 +108,20 @@ class TestMcpUploadBoundaryTest {
                 });
         assertThat(TestRenameInput.inputs(Collections.singletonList(null))).containsExactly((org.veridger.application.write.TestSyncCommand.RenameInput) null);
         assertThat(TestResultInput.inputs(Collections.singletonList(null))).containsExactly((org.veridger.application.write.TestResultsCommand.ResultInput) null);
+        assertThat(TestResultInput.inputs(List.of(new TestResultInput("ACME-TC-UNIT-0001", "a.T#one", "PASS", false, 1,
+                12L, "ok")))).singleElement().satisfies(r -> {
+                    assertThat(r.caseId()).isEqualTo("ACME-TC-UNIT-0001");
+                    assertThat(r.testRef()).isEqualTo("a.T#one");
+                    assertThat(r.outcome()).isEqualTo("PASS");
+                });
         assertThat(TestCaseInput.inputs(Collections.singletonList(null))).containsExactly((org.veridger.application.write.TestSyncCommand.CaseInput) null);
+        assertThat(TestCaseInput.inputs(List.of(new TestCaseInput("UNIT", "a.T#one", "Title", "Purpose", "Pre",
+                "Steps", "Expected", "P1", "junit", "src/T.java", List.of("fast"), false)))).singleElement()
+                .satisfies(c -> {
+                    assertThat(c.kind()).isEqualTo("UNIT");
+                    assertThat(c.testRef()).isEqualTo("a.T#one");
+                    assertThat(c.title()).isEqualTo("Title");
+                    assertThat(c.purpose()).isEqualTo("Purpose");
+                });
     }
 }

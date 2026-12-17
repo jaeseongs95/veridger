@@ -60,9 +60,9 @@ class CatalogTextsTest {
     }
 
     @Test
-    @DisplayName("1.5/MCW-017 texts: the tools of the server are 49 and each has a clear domain-neutral description")
+    @DisplayName("1.5/MCW-017 texts: the tools of the server are 50 and each has a clear domain-neutral description")
     void everyToolHasADescription(McpSession session) {
-        assertThat(session.tools()).extracting(Tool::name).hasSize(49)
+        assertThat(session.tools()).extracting(Tool::name).hasSize(50)
                 .containsExactlyInAnyOrderElementsOf(ToolNames.all());
         assertThat(session.tools()).allSatisfy(tool -> assertThat(tool.description()).isNotBlank());
     }

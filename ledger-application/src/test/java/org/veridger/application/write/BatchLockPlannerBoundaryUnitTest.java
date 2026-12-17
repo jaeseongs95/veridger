@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.application.write;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
+import org.veridger.application.gate.WriteGate;
+import org.veridger.database.repository.CommonCodeRepository;
+import org.veridger.database.repository.EntityLookupRepository;
+import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.ProjectRepository;
+import org.veridger.database.repository.TestCaseRepository;
+import org.veridger.database.repository.TestMilestonePin;
+import org.veridger.database.repository.TestScopeRepository;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.model.CodeCatalog;
+import org.veridger.domain.model.CommonCode;
+import org.veridger.domain.model.Project;
+import org.veridger.domain.rule.CodeDirection;
+import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.MilestoneStatus;
+import org.veridger.domain.rule.TestCaseState;
+import org.veridger.domain.rule.TestPatternKind;
+import org.veridger.domain.rule.TestSelectorMode;
+import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.CodeValue;
+import org.veridger.domain.value.ProjectCode;
+import org.veridger.domain.value.ProjectId;
+
+class BatchLockPlannerBoundaryUnitTest {
+
+    private static final Instant T0 = Instant.parse("2026-12-16T00:00:00Z");
+
+    @Test
+    @DisplayName("BatchLockPlanner pins milestones in canonical order across Deliverable, Link, TestCaseSave, TestScope, TestWaiver, and null-target Verification")
+    void pinsMilestonesAcrossAllTestAndDeliverableBatchOps() {
+        Rows rows = mock(Rows.class);
+        ProjectRepository projects = mock(ProjectRepository.class);
+        CorrectOperation correctOp = mock(CorrectOperation.class);
+        WriteGate gate = mock(WriteGate.class);
+        CommonCodeRepository codes = mock(CommonCodeRepository.class);
+        EntityLookupRepository lookup = mock(EntityLookupRepository.class);
+        TestCaseRepository testCases = mock(TestCaseRepository.class);
+        TestScopeRepository testScopes = mock(TestScopeRepository.class);
+        MilestoneRepository milestoneRows = mock(MilestoneRepository.class);
+        TestMilestonePin milestonePin = mock(TestMilestonePin.class);
+
+        when(codes.catalog(CodeGroup.RELATION_KIND))
+                .thenReturn(new CodeCatalog(CodeGroup.RELATION_KIND, List.of()));
+        when(projects.existsById(ProjectId.of("p1"))).thenReturn(true);
+        Project demoProj = mock(Project.class);
+        when(demoProj.id()).thenReturn(ProjectId.of("p1"));
+        when(projects.findByCode(ProjectCode.of("DEMO"))).thenReturn(Optional.of(demoProj));
+
+        TestCaseRepository.Case tc = new TestCaseRepository.Case("DEMO-TC-UNIT-0001", "p1", "UNIT", 1, 1,
+                "T1", "P1", null, null, null, null, "pkg.A.t1", "h1", "h1", "junit5", null, null, null,
+                TestCaseState.ACTIVE, 0, "user:a", T0, "user:a", T0);
+        when(testCases.findCase("DEMO-TC-UNIT-0001")).thenReturn(Optional.of(tc));
+        when(testCases.caseMilestones("p1", "DEMO-TC-UNIT-0001"))
+                .thenReturn(List.of(new TestCaseRepository.CaseMilestone("ms-2", false, 1L, "u", T0)));
+
+        MilestoneRepository.Stored m3 = new MilestoneRepository.Stored("ms-3", "3.0", null, MilestoneStatus.ACTIVE, 3);
+        MilestoneRepository.Stored m5 = new MilestoneRepository.Stored("ms-5", "5.0", null, MilestoneStatus.ACTIVE, 5);
+        MilestoneRepository.Stored m6 = new MilestoneRepository.Stored("ms-6", "6.0", null, MilestoneStatus.ACTIVE, 6);
+        when(milestoneRows.find("p1", "3.0")).thenReturn(Optional.of(m3));
+        when(milestoneRows.find("p1", "5.0")).thenReturn(Optional.of(m5));
+        when(milestoneRows.find("p1", "6.0")).thenReturn(Optional.of(m6));
+        when(milestoneRows.milestonesForItem("p1", HistoryEntity.TASK, "DEMO-T-0001"))
+                .thenReturn(List.of(m6));
+
+        when(testScopes.selectors(new TestScopeRepository.Owner("ISSUE", "DEMO-I-0001")))
+                .thenReturn(List.of(new TestScopeRepository.Selector("p1", "ISSUE", "DEMO-I-0001", 1, "ms-1",
+                        TestSelectorMode.INCLUDE, TestPatternKind.KEY, "pkg.A.t1", "u", T0)));
+        when(testScopes.selectors(new TestScopeRepository.Owner("TASK", "DEMO-T-0001")))
+                .thenReturn(List.of());
+
+        BatchLockPlanner planner = new BatchLockPlanner(rows, projects, correctOp, gate, codes, lookup,
+                testCases, testScopes, milestoneRows, milestonePin);
+
+        List<BatchOpInput> ops = List.of(
+                new BatchOpInput.RecordDeliverable("issue", "DEMO-I-0001", "code_change", "ref1", "r",
+                        null, "sum", null, null, null, Boolean.TRUE, null),
+                new BatchOpInput.RecordDeliverable("issue", null, "code_change", "ref2", "r",
+                        null, "sum", null, null, null, Boolean.TRUE, null),
+                new BatchOpInput.RecordDeliverable("issue", "UNKNOWN-I-0001", "code_change", "ref3", "r",
+                        null, "sum", null, null, null, Boolean.TRUE, null),
+                new BatchOpInput.Link("test_case_milestone", "DEMO-TC-UNIT-0001", "ms-4", "r", Boolean.FALSE),
+                new BatchOpInput.Link("test_case_milestone", "   ", "ms-4", "r", Boolean.FALSE),
+                new BatchOpInput.Link("test_case_milestone", "DEMO-TC-UNIT-0001", "   ", "r", Boolean.FALSE),
+                new BatchOpInput.Link("test_case_milestone", null, null, "r", Boolean.FALSE),
+                new BatchOpInput.TestCaseSave("p1", "DEMO-TC-UNIT-0001", 0L, null, "T", "P", null, null, null,
+                        null, null, null, null, null, null, null, null, "r"),
+                new BatchOpInput.TestCaseSave("p1", "   ", null, "UNIT", "T2", "P2", null, null, null,
+                        null, null, null, null, null, null, java.util.Arrays.asList("ms-7", "   ", null),
+                        java.util.Arrays.asList("3.0", "   ", null), "r"),
+                new BatchOpInput.TestScope("p1", "task", "DEMO-T-0001", "add", "   ", "5.0", "include", "key", "a",
+                        null, "r"),
+                new BatchOpInput.TestScope("p1", "task", "DEMO-T-0001", "add", null, "   ", "include", "key", "b",
+                        null, "r"),
+                new BatchOpInput.TestScope("p1", "spec", "DEMO-S-0001", "add", null, null, "include", "key", "c",
+                        null, "r"),
+                new BatchOpInput.TestScope("p1", "issue", "   ", "add", null, null, "include", "key", "d",
+                        null, "r"),
+                new BatchOpInput.TestScope("p1", null, "DEMO-I-0001", "add", null, null, "include", "key", "e",
+                        null, "r"),
+                new BatchOpInput.TestWaiver("p1", "request", "ms-8", null, "DEMO-TC-UNIT-0001", null, "deferred",
+                        null, null, "r"),
+                new BatchOpInput.TestWaiver("p1", "request", "   ", "6.0", "DEMO-TC-UNIT-0001", null, "deferred",
+                        null, null, "r"),
+                new BatchOpInput.TestWaiver("p1", "request", "   ", "   ", "DEMO-TC-UNIT-0001", null, "deferred",
+                        null, null, "r"),
+                new BatchOpInput.RecordVerification("p1", null, "summary", List.of(), "PASS", "r", null, null, null));
+
+        planner.acquireLocks(AuthorId.of("claude:a"), ops);
+
+        InOrder order = inOrder(milestonePin);
+        order.verify(milestonePin).pin("p1", "ms-1");
+        order.verify(milestonePin).pin("p1", "ms-2");
+        order.verify(milestonePin).pin("p1", "ms-3");
+        order.verify(milestonePin).pin("p1", "ms-4");
+        order.verify(milestonePin).pin("p1", "ms-5");
+        order.verify(milestonePin).pin("p1", "ms-6");
+        order.verify(milestonePin).pin("p1", "ms-7");
+        order.verify(milestonePin).pin("p1", "ms-8");
+        verify(rows).pinProject(ProjectId.of("p1"));
+    }
+
+    @Test
+    @DisplayName("BatchLockPlanner throws CONCURRENT_MODIFICATION when relation kind direction lock fails")
+    void throwsConcurrentModificationWhenHoldDirectionFails() {
+        Rows rows = mock(Rows.class);
+        ProjectRepository projects = mock(ProjectRepository.class);
+        CorrectOperation correctOp = mock(CorrectOperation.class);
+        WriteGate gate = mock(WriteGate.class);
+        CommonCodeRepository codes = mock(CommonCodeRepository.class);
+        EntityLookupRepository lookup = mock(EntityLookupRepository.class);
+        TestCaseRepository testCases = mock(TestCaseRepository.class);
+        TestScopeRepository testScopes = mock(TestScopeRepository.class);
+        MilestoneRepository milestoneRows = mock(MilestoneRepository.class);
+        TestMilestonePin milestonePin = mock(TestMilestonePin.class);
+
+        CommonCode blocks = new CommonCode(CodeGroup.RELATION_KIND, CodeValue.of("BLOCKS"), "차단", "Blocks",
+                null, null, 1, CodeState.ACTIVE, CodeDirection.GIVEN, AuthorId.OWNER);
+        when(codes.catalog(CodeGroup.RELATION_KIND))
+                .thenReturn(new CodeCatalog(CodeGroup.RELATION_KIND, List.of(blocks)));
+        when(codes.holdDirection(CodeGroup.RELATION_KIND, CodeValue.of("BLOCKS"), CodeDirection.GIVEN))
+                .thenReturn(false);
+
+        BatchLockPlanner planner = new BatchLockPlanner(rows, projects, correctOp, gate, codes, lookup,
+                testCases, testScopes, milestoneRows, milestonePin);
+
+        List<BatchOpInput> ops = List.of(
+                new BatchOpInput.Link("BLOCKS", "DEMO-I-0001", "DEMO-I-0002", "r", Boolean.FALSE));
+
+        assertThatThrownBy(() -> planner.acquireLocks(AuthorId.of("claude:a"), ops))
+                .isInstanceOfSatisfying(ConflictException.class,
+                        e -> assertThat(e.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
+    }
+}

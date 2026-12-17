@@ -17,6 +17,7 @@ import org.veridger.application.write.TestSyncOperation;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.value.TestCaseKey;
+import org.veridger.domain.value.TestCaseText;
 
 /**
  * Reads the test cases of a JUnit XML file (Maven Surefire, Gradle, jest-junit, the junit reporter of Vitest, pytest
@@ -277,7 +278,7 @@ public final class JUnitXmlReader {
             } catch (ValidationException | IllegalArgumentException refused) {
                 throw new IngestFormatException(IngestProblem.BAD_KEY, line);
             }
-            return new XmlCase(key, clipped(TestCaseKey.withoutLedgerIds(testName), TestSyncOperation.MAX_NAME),
+            return new XmlCase(key, clipped(TestCaseKey.withoutLedgerIds(testName), TestCaseText.MAX_TITLE),
                     path(file), outcome, Math.min(failedAttempts, 99), millis(time),
                     clipped(TestCaseKey.withoutLedgerIds(message != null ? message : retryMessage),
                             TestResultsOperation.MAX_MESSAGE), line);

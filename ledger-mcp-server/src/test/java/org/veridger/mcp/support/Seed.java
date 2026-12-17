@@ -16,7 +16,7 @@ import org.veridger.testing.TestOwners;
 /**
  * Seeded baseline entities for parameterized read and write contract tests: an OPEN issue, a PLANNED spec, a PLANNED
  * task, an UNKNOWN criterion, a RESOLVED issue (version 2), a VERIFIED issue (with its verification history row), a
- * PROPOSED architecture decision record, a PASS verification record on the seeded spec, a two-case test plan of
+ * PROPOSED architecture decision record, a PASS verification record on the seeded spec, two automated test cases linked to
  * milestone M1 (test cases enabled), a pending work-rule proposal by {@link Scenario#RULE_PROPOSER}, and an owner
  * staged work-rule draft on the project set (unpublished so head stays at rev 0).
  */
@@ -26,10 +26,10 @@ public record Seed(String project, String setCode, String issue, long issueHisto
 
     public static final String DELIVERABLE_REF = "rev-seed-0001";
 
-    /** The milestone of the seeded test plan. */
+    /** The milestone of the seeded test cases. */
     public static final String TEST_MILESTONE = "M1";
 
-    /** The cases of the seeded test plan. */
+    /** The test_refs of the seeded test cases. */
     public static final java.util.List<String> TEST_CASES = java.util.List.of("seed.CaseTest#first",
             "seed.CaseTest#second");
 

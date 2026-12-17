@@ -23,8 +23,9 @@ import org.junit.platform.launcher.TestIdentifier;
 import org.junit.platform.launcher.TestPlan;
 
 /**
- * Derives stable Veridger test case keys, display names, source paths, tags, and source-disabled markers from
- * JUnit Platform {@link TestIdentifier} metadata without depending on engine-specific APIs at compile time.
+ * Derives stable Veridger v17 test references, QA metadata (case kind, title, purpose, preconditions, steps,
+ * expected result, priority), source paths, tags, and source-disabled markers from JUnit Platform
+ * {@link TestIdentifier} metadata without depending on engine-specific APIs at compile time.
  */
 final class JUnitKeyBuilder {
 
@@ -51,11 +52,38 @@ final class JUnitKeyBuilder {
                 : Collections.unmodifiableList(new ArrayList<>(sourceRoots));
     }
 
-    /** Builds a deterministic Veridger test case key matching Gradle/Surefire JUnit naming conventions. */
+    /** Builds a normalized v2 {@link ManifestFormat.CaseEntry} from {@code identifier} and {@code plan}. */
+    ManifestFormat.CaseEntry buildCaseEntry(TestIdentifier identifier, TestPlan plan, String framework,
+            String defaultKind, boolean disabled) {
+        String testRef = keyOf(identifier);
+        VeridgerCase methodAnn = methodAnnotation(identifier);
+        String caseKind = resolveCaseKind(identifier, methodAnn, defaultKind);
+        String title = resolveTitle(identifier, methodAnn);
+        String purpose = nonBlankOr(methodAnn == null ? null : methodAnn.purpose(), title);
+        String preconditions = nonBlankOrNull(methodAnn == null ? null : methodAnn.preconditions());
+        String steps = nonBlankOrNull(methodAnn == null ? null : methodAnn.steps());
+        String expectedResult = nonBlankOrNull(methodAnn == null ? null : methodAnn.expectedResult());
+        String priority = resolvePriority(identifier, methodAnn);
+        return new ManifestFormat.CaseEntry(
+                caseKind,
+                testRef,
+                title,
+                purpose,
+                preconditions,
+                steps,
+                expectedResult,
+                priority,
+                framework,
+                pathOf(identifier),
+                tagsOf(identifier, plan),
+                disabled);
+    }
+
+    /** Builds a deterministic Veridger test reference matching Gradle/Surefire JUnit naming conventions. */
     String keyOf(TestIdentifier identifier) {
         Optional<TestSource> maybeSource = identifier.getSource();
         if (!maybeSource.isPresent()) {
-            return ManifestFormat.normalizeKey(identifier.getUniqueId());
+            return ManifestFormat.normalizeTestRef(identifier.getUniqueId());
         }
         TestSource source = maybeSource.get();
         if (source instanceof MethodSource) {
@@ -67,31 +95,45 @@ final class JUnitKeyBuilder {
         if (source instanceof FileSource) {
             return fileKey(identifier, (FileSource) source);
         }
-        return ManifestFormat.normalizeKey(identifier.getUniqueId());
+        return ManifestFormat.normalizeTestRef(identifier.getUniqueId());
     }
 
     private String methodKey(TestIdentifier identifier, MethodSource ms) {
-        String customKey = customMethodKey(ms);
-        String base = customKey != null
-                ? customKey
+        String customRef = customMethodTestRef(ms);
+        String base = customRef != null
+                ? customRef
                 : ms.getClassName() + "." + ms.getMethodName()
                         + "(" + simpleParameterList(ms.getMethodParameterTypes()) + ")";
-        if (isRetryTemplateMethod(ms)) {
-            return ManifestFormat.normalizeKey(base);
-        }
-        return withInvocationSuffix(base, identifier);
+        return ManifestFormat.normalizeTestRef(base);
     }
 
-    private static String customMethodKey(MethodSource ms) {
+    /**
+     * Returns the sub-invocation bucket key for folding attempts under one method {@code test_ref}. Retry-template
+     * methods ({@code @RetryingTest}) return {@code ""} so fail-then-pass retries fold into {@code flaky=true};
+     * distinct parameterized/repeated/dynamic invocations return their invocation suffix so any failing sub-invocation
+     * marks the folded test case as FAIL/ERROR instead of a false flaky PASS.
+     */
+    String invocationBucket(TestIdentifier identifier) {
+        Optional<TestSource> maybeSource = identifier.getSource();
+        if (maybeSource.isPresent() && maybeSource.get() instanceof MethodSource) {
+            if (isRetryTemplateMethod((MethodSource) maybeSource.get())) {
+                return "";
+            }
+            return invocationSuffix(identifier);
+        }
+        return "";
+    }
+
+    private static String customMethodTestRef(MethodSource ms) {
         Method method = resolveJavaMethod(ms);
         if (method == null) {
             return null;
         }
         VeridgerCase annotation = method.getAnnotation(VeridgerCase.class);
-        if (annotation == null || annotation.key().isBlank()) {
+        if (annotation == null || annotation.testRef().isBlank()) {
             return null;
         }
-        return ManifestFormat.normalizeKey(annotation.key());
+        return ManifestFormat.normalizeTestRef(annotation.testRef());
     }
 
     private String classKey(TestIdentifier identifier, ClassSource cs) {
@@ -108,22 +150,130 @@ final class JUnitKeyBuilder {
 
     private static String withInvocationSuffix(String base, TestIdentifier identifier) {
         String suffix = invocationSuffix(identifier);
-        return ManifestFormat.normalizeKey(suffix.isEmpty() ? base : base + "[" + suffix + "]");
+        return ManifestFormat.normalizeTestRef(suffix.isEmpty() ? base : base + "[" + suffix + "]");
     }
 
-    /** Extracts a human-readable test name ({@link VeridgerCase#name()} when declared, else JUnit display name). */
-    String nameOf(TestIdentifier identifier) {
+    /** Extracts a human-readable QA title ({@link VeridgerCase#title()} when declared, else JUnit display name). */
+    String titleOf(TestIdentifier identifier) {
+        return resolveTitle(identifier, methodAnnotation(identifier));
+    }
+
+    private static String resolveTitle(TestIdentifier identifier, VeridgerCase methodAnn) {
+        if (methodAnn != null && !methodAnn.title().isBlank()) {
+            return methodAnn.title().strip();
+        }
+        Optional<TestSource> maybeSource = identifier.getSource();
+        if (maybeSource.isPresent() && maybeSource.get() instanceof MethodSource && !invocationSuffix(identifier).isEmpty()) {
+            MethodSource ms = (MethodSource) maybeSource.get();
+            String methodDisplayName = methodDisplayNameAnnotation(ms);
+            if (methodDisplayName != null && !methodDisplayName.isBlank()) {
+                return methodDisplayName.strip();
+            }
+            return ms.getMethodName() + "(" + simpleParameterList(ms.getMethodParameterTypes()) + ")";
+        }
+        return identifier.getDisplayName();
+    }
+
+    private static String methodDisplayNameAnnotation(MethodSource ms) {
+        Method method = resolveJavaMethod(ms);
+        if (method == null) {
+            return null;
+        }
+        Class<?> displayNameType;
+        try {
+            displayNameType = Class.forName("org.junit.jupiter.api.DisplayName", false,
+                    method.getDeclaringClass().getClassLoader());
+        } catch (ClassNotFoundException ignored) {
+            return null;
+        }
+        for (java.lang.annotation.Annotation ann : method.getAnnotations()) {
+            if (displayNameType.isInstance(ann)) {
+                try {
+                    Object val = displayNameType.getMethod("value").invoke(ann);
+                    return val instanceof String ? (String) val : null;
+                } catch (ReflectiveOperationException ignored) {
+                    return null;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String resolveCaseKind(TestIdentifier identifier, VeridgerCase methodAnn, String defaultKind) {
+        if (methodAnn != null && !methodAnn.kind().isBlank()) {
+            return ManifestFormat.normalizeCaseKind(methodAnn.kind());
+        }
+        String inherited = inheritedClassKind(identifier.getSource().orElse(null));
+        if (inherited != null) {
+            return ManifestFormat.normalizeCaseKind(inherited);
+        }
+        return ManifestFormat.normalizeCaseKind(defaultKind);
+    }
+
+    private static String resolvePriority(TestIdentifier identifier, VeridgerCase methodAnn) {
+        if (methodAnn != null && !methodAnn.priority().isBlank()) {
+            return ManifestFormat.normalizePriority(methodAnn.priority());
+        }
+        String inherited = inheritedClassPriority(identifier.getSource().orElse(null));
+        return ManifestFormat.normalizePriority(inherited);
+    }
+
+    private static VeridgerCase methodAnnotation(TestIdentifier identifier) {
         Optional<TestSource> maybeSource = identifier.getSource();
         if (maybeSource.isPresent() && maybeSource.get() instanceof MethodSource) {
             Method method = resolveJavaMethod((MethodSource) maybeSource.get());
             if (method != null) {
-                VeridgerCase annotation = method.getAnnotation(VeridgerCase.class);
-                if (annotation != null && !annotation.name().isBlank()) {
-                    return annotation.name().strip();
-                }
+                return method.getAnnotation(VeridgerCase.class);
             }
         }
-        return identifier.getDisplayName();
+        return null;
+    }
+
+    private static String inheritedClassKind(TestSource source) {
+        Class<?> current = resolveSourceClass(source);
+        while (current != null) {
+            VeridgerCase ann = current.getAnnotation(VeridgerCase.class);
+            if (ann != null && !ann.kind().isBlank()) {
+                return ann.kind().strip();
+            }
+            current = current.getEnclosingClass();
+        }
+        return null;
+    }
+
+    private static String inheritedClassPriority(TestSource source) {
+        Class<?> current = resolveSourceClass(source);
+        while (current != null) {
+            VeridgerCase ann = current.getAnnotation(VeridgerCase.class);
+            if (ann != null && !ann.priority().isBlank()) {
+                return ann.priority().strip();
+            }
+            current = current.getEnclosingClass();
+        }
+        return null;
+    }
+
+    private static Class<?> resolveSourceClass(TestSource source) {
+        if (source instanceof MethodSource) {
+            return resolveJavaClass((MethodSource) source);
+        }
+        if (source instanceof ClassSource) {
+            return resolveJavaClass((ClassSource) source);
+        }
+        return null;
+    }
+
+    private static String nonBlankOr(String preferred, String fallback) {
+        String trimmed = nonBlankOrNull(preferred);
+        return trimmed != null ? trimmed : fallback;
+    }
+
+    private static String nonBlankOrNull(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.strip();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     /** Extracts a normalized relative source path when available. */

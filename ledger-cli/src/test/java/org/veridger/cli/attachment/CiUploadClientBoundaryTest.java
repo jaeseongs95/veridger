@@ -46,7 +46,7 @@ class CiUploadClientBoundaryTest {
     @DisplayName("Resolves credentials from fallback properties and skips chunk transfer when state != STAGED or upload_ticket is blank")
     void fallbackPropertiesAndSkippedChunkTransfer() throws Exception {
         Path payload = Files.writeString(tmp.resolve("results.ndjson"),
-                "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"junit\"}\n");
+                "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"junit\"}\n");
         TestUploadClient chunkUploader = mock(TestUploadClient.class);
 
         AtomicReference<String> ingestReply = new AtomicReference<>(
@@ -144,7 +144,8 @@ class CiUploadClientBoundaryTest {
                 exchangeReply.set(Reply.json(200, body));
                 assertThatThrownBy(() -> uploader.upload(new CiUploadClient.Request(payload, "TEST_NDJSON", "DEMO",
                         null, null, null, null, false, true, null, server.url())))
-                        .isInstanceOf(FailureException.class);
+                        .isInstanceOfSatisfying(FailureException.class, f -> assertThat(f.code())
+                                .isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED));
             }
 
             // Valid exchange, bad ingest_id (null & blank)
@@ -153,7 +154,8 @@ class CiUploadClientBoundaryTest {
                 ingestReply.set(Reply.json(200, body));
                 assertThatThrownBy(() -> uploader.upload(new CiUploadClient.Request(payload, "TEST_NDJSON", "DEMO",
                         null, null, null, null, false, true, null, server.url())))
-                        .isInstanceOf(FailureException.class);
+                        .isInstanceOfSatisfying(FailureException.class, f -> assertThat(f.code())
+                                .isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED));
             }
 
             // Valid ingest, oversized finalize response (> 131,072 bytes) & truncated finalize response (IOException)
@@ -161,7 +163,8 @@ class CiUploadClientBoundaryTest {
             resultsReply.set(Reply.json(200, "x".repeat(131_073)));
             assertThatThrownBy(() -> uploader.upload(new CiUploadClient.Request(payload, "TEST_NDJSON", "DEMO",
                     null, null, null, null, false, true, null, server.url())))
-                    .isInstanceOf(FailureException.class);
+                    .isInstanceOfSatisfying(FailureException.class, f -> assertThat(f.code())
+                            .isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED));
 
             resultsReply.set(Reply.truncated("{\"state\":\"PUB".getBytes()));
             assertThatThrownBy(() -> uploader.upload(new CiUploadClient.Request(payload, "TEST_NDJSON", "DEMO",

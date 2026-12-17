@@ -76,7 +76,7 @@ class OperationKeyTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#keyed")
-    @DisplayName("OPK-001: each of the sixteen keyed write tools called without operationKey is VALIDATION_FAILED at operationKey "
+    @DisplayName("OPK-001: each keyed write tool called without operationKey is VALIDATION_FAILED at operationKey "
             + "(is required) and writes nothing: no history row, no receipt")
     void noWriteWithoutAnOperationKey(WriteCase write, McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
@@ -110,7 +110,7 @@ class OperationKeyTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("badKeys")
-    @DisplayName("OPK-002: each of the sixteen keyed write tools with an operationKey that is empty, blank or 129 characters is "
+    @DisplayName("OPK-002: each keyed write tool with an operationKey that is empty, blank or 129 characters is "
             + "VALIDATION_FAILED at operationKey (must be 1..128 characters) and writes nothing")
     void aKeyOutsideTheRangeIsRefused(BadKey bad, McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
@@ -127,7 +127,7 @@ class OperationKeyTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.WriteCase#keyed")
-    @DisplayName("OPK-002: an operationKey of exactly 128 characters is accepted by each of the sixteen keyed write tools and is "
+    @DisplayName("OPK-002: an operationKey of exactly 128 characters is accepted by each keyed write tool and is "
             + "the key of the receipt")
     void aKeyOf128CharactersIsAccepted(WriteCase write, McpSession session, Scenario scenario) {
         Seed seed = Seed.create(session, scenario);
@@ -166,7 +166,16 @@ class OperationKeyTest {
                         .with("method_summary", "checked")
                         .with("items", List.of(java.util.Map.of("what", "c", "how", "h", "expected", "e",
                                 "actual", "e", "outcome", "PASS")))
-                        .with("result", "PASS").with("reason", Scenario.REASON), null))
+                        .with("result", "PASS").with("reason", Scenario.REASON), null),
+                new OpWithKey("test_case_save", Args.of().with("op", "test_case_save").with("project_id", "p")
+                        .with("kind", "UNIT").with("title", "t").with("purpose", "p").with("reason", Scenario.REASON), null),
+                new OpWithKey("test_scope", Args.of().with("op", "test_scope").with("project_id", "p")
+                        .with("action", "ADD").with("entity", "task").with("id", "T-1")
+                        .with("kind", "KEY").with("pattern", "P-TC-UNIT-0001")
+                        .with("reason", Scenario.REASON), null),
+                new OpWithKey("test_waiver", Args.of().with("op", "test_waiver").with("project_id", "p")
+                        .with("action", "REQUEST").with("milestone", "M1").with("case_id", "P-TC-UNIT-0001")
+                        .with("kind", "FAIL").with("reason", Scenario.REASON), null))
                 .flatMap(op -> Stream.of(KEY, "request_id").map(key -> new OpWithKey(op.op(), op.operation(), key)));
     }
 
@@ -407,10 +416,10 @@ class OperationKeyTest {
     }
 
     @Test
-    @DisplayName("OPK-022 (server): the vectors name the sixteen keyed ledger write tools and artifact_begin as the tools "
-            + "with an operationKey argument, and ledger_whoami, artifact_chunk, artifact_finish, artifact_status, "
-            + "artifact_read and artifact_download_chunk as the ones without; the claim list is the sixteen without "
-            + "artifact_begin")
+    @DisplayName("OPK-022 (server): the vectors name the twenty-one keyed ledger write tools and artifact_begin as the tools "
+            + "with an operationKey argument, and ledger_whoami, ledger_rule_drafts, artifact_chunk, artifact_finish, "
+            + "artifact_status, artifact_read and artifact_download_chunk as the ones without; the claim list is the "
+            + "twenty-one without artifact_begin")
     void theVectorListsNameTheTools() {
         List<String> argument = vector("operationKeyArgument");
         List<String> without = writeAndAttachmentTools().filter(tool -> !argument.contains(tool)).toList();
@@ -418,9 +427,9 @@ class OperationKeyTest {
         assertThat(argument).containsExactlyInAnyOrder("ledger_issue_save", "ledger_spec_save", "ledger_task_save",
                 "ledger_criterion_save", "ledger_transition", "ledger_record_deliverable", "ledger_record_case",
                 "ledger_record_verification", "ledger_link", "ledger_correct", "ledger_batch", "ledger_review",
-                "ledger_review_correct", "ledger_adr_save", "ledger_test_sync", "ledger_test_results",
-                "ledger_rule_propose", "ledger_rules_ack", "ledger_rule_decide", "ledger_rules_publish",
-                "artifact_begin");
+                "ledger_review_correct", "ledger_adr_save", "ledger_test_case_save", "ledger_test_sync",
+                "ledger_test_results", "ledger_rule_propose", "ledger_rules_ack", "ledger_rule_decide",
+                "ledger_rules_publish", "artifact_begin");
         assertThat(without).containsExactlyInAnyOrder("ledger_whoami", "ledger_rule_drafts", "artifact_chunk",
                 "artifact_finish", "artifact_status", "artifact_read", "artifact_download_chunk");
         assertThat(vector("operationKeyClaim")).containsExactlyInAnyOrderElementsOf(

@@ -1103,11 +1103,11 @@ class DocsTest {
 
         // the supported release line is the one of the coming major version (docs/compatibility.md, support)
         assertThat(en).contains("[한국어](SECURITY.ko.md)")
-                .contains("`16.0.x`").contains("docs/compatibility.md")
+                .contains("`17.0.x`").contains("docs/compatibility.md")
                 .containsIgnoringCase("do not report security vulnerabilities through public GitHub issues")
                 .contains("https://github.com/jaeseongs95/veridger/security/advisories/new");
         assertThat(ko).contains("[English](SECURITY.md)")
-                .contains("`16.0.x`").contains("docs/compatibility.ko.md")
+                .contains("`17.0.x`").contains("docs/compatibility.ko.md")
                 .contains("공개 GitHub Issue")
                 .contains("https://github.com/jaeseongs95/veridger/security/advisories/new");
 
@@ -1205,5 +1205,70 @@ class DocsTest {
         assertThat(sample.headingSlugs())
                 .contains("upgrading--breaking-changes", "windows-설치기의-알려진-한계", "security", "security-1")
                 .doesNotContain("windows-설치기의-알려진-제한");
+    }
+
+    @Test
+    @DisplayName("v17 upgrade path, attested tool counts, CLI message bundles, and documented NDJSON examples match live code constants")
+    void v17DocsAndMessagesMatchCodeConstants() throws IOException {
+        var path = org.veridger.database.schema.UpgradePath.CURRENT;
+        String minRel = path.minimumRelease();
+        String minVer = "V" + path.minimumVersion();
+        for (String doc : List.of("README.md", "README.ko.md", "docs/compatibility.md", "docs/compatibility.ko.md",
+                "docs/installation.md", "docs/installation.ko.md", "docs/operations.md", "docs/operations.ko.md")) {
+            String text = Repository.read(doc);
+            assertThat(text).as(doc).contains(minRel, minVer);
+        }
+
+        int attested = ToolContract.WRITE.size() + ToolContract.ATTACHMENT.size() + ToolContract.READ.size();
+        int writes = ToolContract.WRITE.size();
+        for (String doc : List.of("docs/mcp.md", "docs/mcp.ko.md", "docs/client-hooks.md", "docs/client-hooks.ko.md",
+                "docs/compatibility.md", "docs/compatibility.ko.md")) {
+            assertThat(Repository.read(doc)).as(doc).contains(Integer.toString(attested));
+        }
+        for (String clientReadme : List.of("clients/claude/README.md", "clients/claude/README.ko.md",
+                "clients/codex/README.md", "clients/codex/README.ko.md",
+                "clients/antigravity/README.md", "clients/antigravity/README.ko.md")) {
+            assertThat(Repository.read(clientReadme)).as(clientReadme).contains("test_case_save");
+            if (clientReadme.endsWith(".ko.md")) {
+                assertThat(Repository.read(clientReadme)).as(clientReadme).contains(writes + "종");
+            }
+        }
+
+        for (String bundleName : List.of("messages.properties", "messages_ko.properties")) {
+            Properties props = new Properties();
+            try (InputStream stream = new ClassPathResource(bundleName).getInputStream()) {
+                props.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
+            }
+            assertThat(props.getProperty("tests.problem.UNKNOWN_FORMAT_VERSION")).as(bundleName)
+                    .contains(Integer.toString(org.veridger.application.tests.ingest.TestNdjsonReader.FORMAT_VERSION));
+            if (!path.requireReleaseMark()) {
+                assertThat(props.getProperty("error.UPGRADE_PATH_REFUSED")).as(bundleName)
+                        .doesNotContain("mark that a completed migrate")
+                        .doesNotContain("남기는 표지가 없습니다");
+            }
+        }
+
+        // Documented NDJSON v2 manifest/result examples in docs/administration.md and .ko.md parse cleanly
+        for (String adminDoc : List.of("docs/administration.md", "docs/administration.ko.md")) {
+            String text = Repository.read(adminDoc);
+            List<String> jsonLines = text.lines().filter(l -> l.startsWith("{\"format_version\":")).toList();
+            assertThat(jsonLines).as("NDJSON examples in " + adminDoc).hasSize(3);
+            String manifestSample = jsonLines.get(0) + "\n" + jsonLines.get(1) + "\n";
+            String resultSample = jsonLines.get(0) + "\n" + jsonLines.get(2) + "\n";
+            var manifestRecords = new ArrayList<org.veridger.application.tests.ingest.TestRecord>();
+            int manifestCount = org.veridger.application.tests.ingest.TestNdjsonReader.read(
+                    new java.io.ByteArrayInputStream(manifestSample.getBytes(StandardCharsets.UTF_8)),
+                    manifestRecords::add);
+            assertThat(manifestCount).isEqualTo(1);
+            assertThat(manifestRecords).anySatisfy(r -> assertThat(r).isInstanceOf(
+                    org.veridger.application.tests.ingest.TestRecord.CaseLine.class));
+            var resultRecords = new ArrayList<org.veridger.application.tests.ingest.TestRecord>();
+            int resultCount = org.veridger.application.tests.ingest.TestNdjsonReader.read(
+                    new java.io.ByteArrayInputStream(resultSample.getBytes(StandardCharsets.UTF_8)),
+                    resultRecords::add);
+            assertThat(resultCount).isEqualTo(1);
+            assertThat(resultRecords).anySatisfy(r -> assertThat(r).isInstanceOf(
+                    org.veridger.application.tests.ingest.TestRecord.ResultLine.class));
+        }
     }
 }

@@ -114,7 +114,7 @@
             </div>
           </div>
           <h3 th:text="${r.title()}">Rule title</h3>
-          <p class="prewrap" th:text="${r.body()}">Rule body</p>
+          <div class="md-prose" th:utext="${markdown.render(r.body())}">Rule body</div>
           <th:block th:if="${ruleSet.state().name() == 'ACTIVE'}">
             <th:block th:replace="~{rule-fragments :: ruleOwnerControls(${r}, @{/rule-sets/{code}/drafts(code=${ruleSet.setCode()})}, ${levels}, ${phases}, ${roles}, ${kinds})}"></th:block>
           </th:block>

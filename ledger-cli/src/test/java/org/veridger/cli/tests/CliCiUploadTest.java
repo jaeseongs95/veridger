@@ -46,7 +46,7 @@ class CliCiUploadTest {
     private static final String OIDC_JWT = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ3b3JrZmxvdyJ9.sig";
     private static final String EXCHANGED_TOKEN = "vdc_shortlivedtoken0123456789abcdef";
     private static final String UPLOAD_TICKET = "ci-staged-ticket.signature";
-    private static final String HEADER = "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"runner\"}\n";
+    private static final String HEADER = "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"runner\"}\n";
 
     @TempDir
     Path tmp;
@@ -94,7 +94,7 @@ class CliCiUploadTest {
     void ciUploadWithOidcFileExchangesAndSyncsManifest(Cli cli) throws Exception {
         Path tokenFile = Files.writeString(tmp.resolve("oidc.jwt"), OIDC_JWT + "\n");
         Path manifest = Files.writeString(tmp.resolve("manifest.ndjson"),
-                HEADER + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"acme.OneTest.adds\",\"name\":\"adds\"}\n");
+                HEADER + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"acme.OneTest.adds\",\"title\":\"adds\",\"purpose\":\"adds\"}\n");
 
         FakeCiServer state = new FakeCiServer(EXCHANGED_TOKEN, OIDC_JWT, EXCHANGED_TOKEN);
         try (TransferTestServer server = TransferTestServer.start(state::handle)) {
@@ -116,6 +116,7 @@ class CliCiUploadTest {
                     "/tests/ingest-chunk",
                     "/api/ci/tests/sync");
             assertThat(state.lastIngestBody.get().path("kind").asString()).isEqualTo("manifest");
+            assertThat(state.lastIngestBody.get().path("format").asString()).isEqualTo("MANIFEST_NDJSON");
             assertThat(state.lastIngestBody.get().path("milestone_id").asString()).isEqualTo("ms-1");
         }
     }

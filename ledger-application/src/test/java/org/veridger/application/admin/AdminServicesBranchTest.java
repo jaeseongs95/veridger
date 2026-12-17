@@ -313,8 +313,10 @@ class AdminServicesBranchTest {
         EntityLookupRepository lookup = mock(EntityLookupRepository.class);
         SaveService saves = mock(SaveService.class);
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
+        org.veridger.database.repository.TestRunRepository testRuns = mock(
+                org.veridger.database.repository.TestRunRepository.class);
         MilestoneService service = new MilestoneService(projectPinner, milestones, lookup, saves, audit,
-                mock(ConsoleMilestoneHistory.class));
+                mock(ConsoleMilestoneHistory.class), testRuns);
 
         MilestoneRepository.Stored m1 = new MilestoneRepository.Stored("mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1L);
 
@@ -452,7 +454,6 @@ class AdminServicesBranchTest {
         when(choiceLists.project("p1")).thenReturn(new ChoiceLists.ProjectChoice(List.of(), "p1"));
         MilestoneScreens msScreens = new MilestoneScreens(choiceLists, service,
                 mock(ProjectAttributeService.class),
-                mock(org.veridger.database.repository.TestPlanRepository.class),
                 mock(org.veridger.database.repository.TestRunRepository.class),
                 mock(org.veridger.application.tests.TestStandings.class));
         java.util.List<String> recoveredTabs = new java.util.ArrayList<>();
@@ -532,7 +533,7 @@ class AdminServicesBranchTest {
         MilestoneRepository milestones = mock(MilestoneRepository.class);
         MilestoneService service = new MilestoneService(mock(ProjectPinner.class), milestones,
                 mock(EntityLookupRepository.class), mock(SaveService.class), mock(OwnerAuditWriter.class),
-                mock(ConsoleMilestoneHistory.class));
+                mock(ConsoleMilestoneHistory.class), mock(org.veridger.database.repository.TestRunRepository.class));
         String grinning = Character.toString(0x1F600);
         String widest = grinning.repeat(200);
         when(milestones.findById("p1", widest)).thenReturn(Optional.empty());

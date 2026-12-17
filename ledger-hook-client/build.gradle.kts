@@ -54,6 +54,8 @@ val clientJar = tasks.register<Jar>("clientJar") {
 tasks.assemble { dependsOn(clientJar) }
 
 tasks.test {
+    // Subprocess budget and concurrent NTFS replacement tests need steady CPU scheduling without sibling fork contention.
+    maxParallelForks = 1
     jvmArgs("--enable-native-access=ALL-UNNAMED")
 }
 

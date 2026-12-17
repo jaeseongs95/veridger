@@ -117,7 +117,7 @@
                 <span th:class="'badge badge-' + ${m.readinessState().name()}"
                       th:text="#{${'milestones.readiness.' + m.readinessState().name()}}">Ready</span>
               </div>
-              <p th:if="${m.description() != null}" class="prewrap" th:text="${m.description()}">Description</p>
+              <div th:if="${m.description() != null}" class="md-prose" th:utext="${markdown.render(m.description())}">Description</div>
               <div class="version-readiness-items">
                 <span><th:block th:text="#{nav.issues}">Issues</th:block> <b th:text="${m.openIssues()} + ' / ' + ${m.totalIssues()}">0 / 0</b></span>
                 <span><th:block th:text="#{nav.specs}">Specs</th:block> <b th:text="${m.openSpecs()} + ' / ' + ${m.totalSpecs()}">0 / 0</b></span>

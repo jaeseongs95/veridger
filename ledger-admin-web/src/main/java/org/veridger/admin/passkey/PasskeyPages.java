@@ -2,6 +2,7 @@
 
 package org.veridger.admin.passkey;
 
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +25,10 @@ public class PasskeyPages {
         this.party = party;
     }
 
+    Map<String, Object> model(List<OwnerPasskey> live, Authentication authentication, HttpServletRequest request) {
+        return model(live, authentication, hasQueryFlag(request, "success") ? "1" : null);
+    }
+
     Map<String, Object> model(List<OwnerPasskey> live, Authentication authentication, String success) {
         Map<String, Object> model = new LinkedHashMap<>();
         model.put("passkeys", live);
@@ -33,5 +38,22 @@ public class PasskeyPages {
         model.put("rpId", party.rpId());
         model.put("registered", success != null);
         return model;
+    }
+
+    private static boolean hasQueryFlag(HttpServletRequest request, String name) {
+        if (request.getParameterMap().containsKey(name)) {
+            return true;
+        }
+        String qs = request.getQueryString();
+        if (qs == null || qs.isEmpty()) {
+            return false;
+        }
+        for (String part : qs.split("&")) {
+            int eq = part.indexOf('=');
+            if (Objects.equals(name, eq >= 0 ? part.substring(0, eq) : part)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

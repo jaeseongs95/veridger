@@ -76,11 +76,17 @@ class InstallHookShTest {
         return file;
     }
 
-    /** The folder with the systemctl, the launchctl and the uname of the test; each logs its arguments to a file of the test. */
+    /**
+     * The folder with the fake service manager and uname of the test; each logs its arguments to a file of the test.
+     * Only the capability matching {@code system} is placed on PATH so capability detection picks the expected manager.
+     */
     private static Path fakeBin(Path tmp, String system) throws IOException {
         Path bin = Files.createDirectories(tmp.resolve("fakebin"));
-        write(bin.resolve("systemctl"), "#!/bin/sh\necho \"$*\" >> \"$FAKE_SYSTEMCTL_LOG\"\nexit \"${FAKE_SYSTEMCTL_EXIT:-0}\"\n");
-        write(bin.resolve("launchctl"), "#!/bin/sh\necho \"$*\" >> \"$FAKE_LAUNCHCTL_LOG\"\nexit \"${FAKE_LAUNCHCTL_EXIT:-0}\"\n");
+        if ("Darwin".equals(system)) {
+            write(bin.resolve("launchctl"), "#!/bin/sh\necho \"$*\" >> \"$FAKE_LAUNCHCTL_LOG\"\nexit \"${FAKE_LAUNCHCTL_EXIT:-0}\"\n");
+        } else {
+            write(bin.resolve("systemctl"), "#!/bin/sh\necho \"$*\" >> \"$FAKE_SYSTEMCTL_LOG\"\nexit \"${FAKE_SYSTEMCTL_EXIT:-0}\"\n");
+        }
         write(bin.resolve("uname"), "#!/bin/sh\nif [ \"$1\" = \"-s\" ]; then echo " + system + "; else exec /usr/bin/uname \"$@\"; fi\n");
         return bin;
     }

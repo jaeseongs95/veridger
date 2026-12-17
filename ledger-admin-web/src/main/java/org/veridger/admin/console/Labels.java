@@ -25,9 +25,8 @@ import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
+import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestOutcome;
-import org.veridger.domain.rule.TestPlanChange;
-import org.veridger.domain.rule.TestPlanState;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestStanding;
@@ -212,22 +211,21 @@ public class Labels {
         return message("tests.caseState." + value, value);
     }
 
-    /** Localized label for a {@link TestPlanState}. */
+    /** Localized label for a test case priority ({@code P1}, {@code P2}, {@code P3}). */
+    public String testCasePriority(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        Optional<TestCasePriority> parsed = Tokens.find(value, TestCasePriority.values());
+        return parsed.isPresent() ? message("tests.priority." + parsed.orElseThrow().name(), value) : value;
+    }
+
+    /** Localized label for archived pre-v17 {@code TEST_PLAN} history states (read-only display). */
     public String testPlanState(String value) {
         if (!StringUtils.hasText(value)) {
             return "";
         }
-        Optional<TestPlanState> parsed = Tokens.find(value, TestPlanState.values());
-        return parsed.isPresent() ? message("tests.planState." + parsed.orElseThrow().name(), value) : value;
-    }
-
-    /** Localized label for a {@link TestPlanChange}. */
-    public String testPlanChange(String value) {
-        if (!StringUtils.hasText(value)) {
-            return "";
-        }
-        Optional<TestPlanChange> parsed = Tokens.find(value, TestPlanChange.values());
-        return parsed.isPresent() ? message("tests.change." + parsed.orElseThrow().name(), value) : value;
+        return message("tests.planState." + value, value);
     }
 
     /** Localized label for a {@link TestRunState}. */

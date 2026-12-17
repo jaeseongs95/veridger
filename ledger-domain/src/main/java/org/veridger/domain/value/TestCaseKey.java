@@ -20,9 +20,9 @@ public record TestCaseKey(String value) {
     /** The most bytes of UTF-8 of a normalized key. */
     public static final int MAX_BYTES = 512;
 
-    /** An id of the ledger anywhere in a text: an issue, defect, spec, task, decision record, verification or test id. */
+    /** An id of the ledger anywhere in a text: an issue, defect, spec, task, decision record, verification or test id (both pre-v17 and v17 kind-coded TC IDs). */
     private static final Pattern LEDGER_ID = Pattern.compile(
-            "(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TC|TP|TR)-[0-9]{1,18}(?![0-9])");
+            "(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])");
 
     public TestCaseKey {
         if (value == null || value.isEmpty() || !Objects.equals(value, normalized(value))) {
@@ -52,7 +52,7 @@ public record TestCaseKey(String value) {
             throw ValidationException.invalid(path, ValidationReason.REQUIRED);
         }
         String text = normalized(raw);
-        if (text.isEmpty()) {
+        if (text.isEmpty() || !VisibleText.hasVisibleGlyph(text)) {
             throw ValidationException.invalid(path, ValidationReason.MUST_NOT_BE_BLANK);
         }
         for (int i = 0; i < text.length(); ) {
@@ -83,14 +83,11 @@ public record TestCaseKey(String value) {
     }
 
     private static String normalized(String raw) {
-        return Normalizer.normalize(raw.strip(), Normalizer.Form.NFC);
+        return VisibleText.stripEdges(Normalizer.normalize(raw, Normalizer.Form.NFC));
     }
 
     private static boolean controlling(int cp) {
-        int type = Character.getType(cp);
-        return type == Character.CONTROL || type == Character.FORMAT || type == Character.SURROGATE
-                || type == Character.UNASSIGNED || type == Character.PRIVATE_USE
-                || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR;
+        return VisibleText.isDisallowedSingleLine(cp);
     }
 
     /** The SHA-256 of the key, in lower-case hex. */

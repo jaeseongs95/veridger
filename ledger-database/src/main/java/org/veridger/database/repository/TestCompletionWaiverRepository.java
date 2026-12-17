@@ -20,11 +20,11 @@ import org.springframework.stereotype.Repository;
 public class TestCompletionWaiverRepository {
 
     /**
-     * One waiver: the completion it belongs to, the revision of the plan and the counts it was decided on (the milestone and the
-     * revision are null when the scope had no plan to count against), the reason and who gave it.
+     * One waiver: the completion it belongs to, the milestone and the counts it was decided on (the milestone is null
+     * when the scope had no milestone to count against), the reason and who gave it.
      */
     public record Waiver(long historyId, String projectId, DeliverableTarget targetEntity, String targetId, String toState,
-            String milestoneId, String planRevId, int members, int notRun, int failed, int errored, int skipped,
+            String milestoneId, int members, int notRun, int failed, int errored, int skipped,
             int unstable, String reason, String waivedBy, Instant waivedAt) {
 
         /** How many cases of the scope were not met. */
@@ -34,7 +34,7 @@ public class TestCompletionWaiverRepository {
     }
 
     private static final String COLUMNS = "history_id, project_id, target_entity, target_id, to_state, milestone_id, "
-            + "plan_rev_id, member_count, not_run_count, fail_count, error_count, skip_count, unstable_count, reason, "
+            + "member_count, not_run_count, fail_count, error_count, skip_count, unstable_count, reason, "
             + "waived_by, waived_at";
 
     private final JdbcClient jdbc;
@@ -46,10 +46,10 @@ public class TestCompletionWaiverRepository {
     /** Writes the waiver of a completion. */
     public void insert(Waiver w) {
         jdbc.sql("INSERT INTO test_completion_waiver (" + COLUMNS + ") VALUES (:history, :project, :entity, :target, "
-                + ":state, :milestone, :rev, :members, :notRun, :failed, :errored, :skipped, :unstable, :reason, :by, :at)")
+                + ":state, :milestone, :members, :notRun, :failed, :errored, :skipped, :unstable, :reason, :by, :at)")
                 .param("history", w.historyId()).param("project", w.projectId()).param("entity", w.targetEntity().name())
                 .param("target", w.targetId()).param("state", w.toState()).param("milestone", w.milestoneId())
-                .param("rev", w.planRevId()).param("members", w.members()).param("notRun", w.notRun())
+                .param("members", w.members()).param("notRun", w.notRun())
                 .param("failed", w.failed()).param("errored", w.errored()).param("skipped", w.skipped())
                 .param("unstable", w.unstable()).param("reason", w.reason()).param("by", w.waivedBy())
                 .param("at", UtcTime.toDb(w.waivedAt())).update();
@@ -65,7 +65,7 @@ public class TestCompletionWaiverRepository {
     private static Waiver row(ResultSet rs) throws SQLException {
         return new Waiver(rs.getLong("history_id"), rs.getString("project_id"),
                 DeliverableTarget.valueOf(rs.getString("target_entity")), rs.getString("target_id"),
-                rs.getString("to_state"), rs.getString("milestone_id"), rs.getString("plan_rev_id"),
+                rs.getString("to_state"), rs.getString("milestone_id"),
                 rs.getInt("member_count"), rs.getInt("not_run_count"), rs.getInt("fail_count"), rs.getInt("error_count"),
                 rs.getInt("skip_count"), rs.getInt("unstable_count"), rs.getString("reason"), rs.getString("waived_by"),
                 UtcTime.read(rs, "waived_at"));

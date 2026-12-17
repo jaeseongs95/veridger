@@ -36,8 +36,9 @@ import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.testing.TestOwners;
 
 /**
- * Test cases of a project: syncing the plan of a milestone from a manifest (the catalog, revisions, differences, renames
- * and the hold on large removals) and runs written inline (results, replays and what counts toward the milestone).
+ * Test cases of a project: syncing automated cases into the project catalog and milestone links (idempotency, renames,
+ * Anti-Gaming hard refusals, and unlink/relink linked_seq guards) and runs written inline (results, replays, and
+ * standings).
  */
 @LedgerServiceTest
 class TestCaseCoreTest {
@@ -56,11 +57,11 @@ class TestCaseCoreTest {
     }
 
     private static CaseInput tc(String key) {
-        return new CaseInput(key, "junit", null, null, null, null);
+        return new CaseInput("UNIT", key, key, "Verify " + key, null, null, null, null, "junit", null, null, null);
     }
 
     private static CaseInput off(String key) {
-        return new CaseInput(key, "junit", null, null, null, true);
+        return new CaseInput("UNIT", key, key, "Verify " + key, null, null, null, null, "junit", null, null, true);
     }
 
     private static List<CaseInput> keys(int count) {
@@ -68,8 +69,12 @@ class TestCaseCoreTest {
     }
 
     private static TestSyncResult sync(Scenario s, List<CaseInput> cases, RenameInput... renames) {
+        return sync(s, false, cases, renames);
+    }
+
+    private static TestSyncResult sync(Scenario s, boolean unlinkMissing, List<CaseInput> cases, RenameInput... renames) {
         return tests(s).sync(Scenario.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), s.projectId(), null,
-                MILESTONE, cases, List.of(renames), "commit abc", Scenario.REASON));
+                MILESTONE, null, null, unlinkMissing, cases, List.of(renames), "commit abc", Scenario.REASON));
     }
 
     private static TestResultsResult run(Scenario s, String runKey, ResultInput... results) {
@@ -90,60 +95,68 @@ class TestCaseCoreTest {
     }
 
     @Test
-    @DisplayName("TCM-APP-01: a project without test cases refuses a sync and a run; the first sync makes the catalog and a published revision, and the same manifest again answers it unchanged")
+    @DisplayName("TCM-APP-01: a project without test cases refuses a sync; the first sync populates the catalog with <CODE>-TC-<KIND>-<NNNN> ids and milestone links, and the same manifest again adds no duplicates")
     void firstSyncAndReplay(Scenario s) {
         s.grant(Scenario.AUTHOR, s.projectId(), "test_sync");
         Expect.failure(() -> sync(s, keys(2)), TransitionCode.TESTS_DISABLED);
         enable(s);
 
         TestSyncResult first = sync(s, List.of(tc("b::two"), tc("a::one"), off("c::three")));
-        assertThat(first.state()).isEqualTo("PUBLISHED");
-        assertThat(first.unchanged()).isFalse();
-        assertThat(first.revisionId()).isEqualTo(s.code() + "-TP-0001");
-        assertThat(first.headRevisionId()).isEqualTo(first.revisionId());
-        assertThat(first.members()).isEqualTo(3);
-        assertThat(first.added()).isEqualTo(3);
-        assertThat(first.disabled()).isEqualTo(1);
+        assertThat(first.totalCases()).isEqualTo(3);
         assertThat(first.newCases()).isEqualTo(3);
+        assertThat(first.updatedCases()).isZero();
+        assertThat(first.linked()).isEqualTo(3);
+        assertThat(first.unlinked()).isZero();
+        assertThat(first.disabled()).isEqualTo(1);
+        assertThat(first.milestoneIds()).hasSize(1);
         assertThat(first.historyId()).isNotNull();
         assertThat(s.count("SELECT COUNT(*) FROM test_case WHERE project_id = ?", s.projectId())).isEqualTo(3);
         assertThat(s.count("SELECT COUNT(*) FROM test_case WHERE project_id = ? AND id = ?", s.projectId(),
-                s.code() + "-TC-000001")).isEqualTo(1);
+                s.code() + "-TC-UNIT-0001")).isEqualTo(1);
+        assertThat(s.count("SELECT COUNT(*) FROM test_case_milestone WHERE project_id = ?", s.projectId()))
+                .isEqualTo(3);
 
-        // the same cases in another order are the same manifest: nothing new is written
+        // the same cases in another order create no new cases or links
         TestSyncResult again = sync(s, List.of(off("c::three"), tc("a::one"), tc("b::two")));
-        assertThat(again.unchanged()).isTrue();
-        assertThat(again.revisionId()).isEqualTo(first.revisionId());
-        assertThat(again.historyId()).isNull();
-        assertThat(s.count("SELECT COUNT(*) FROM test_plan_rev WHERE project_id = ?", s.projectId())).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM history WHERE entity = 'TEST_PLAN' AND entity_id = ?",
-                first.revisionId())).isEqualTo(1);
+        assertThat(again.totalCases()).isEqualTo(3);
+        assertThat(again.newCases()).isZero();
+        assertThat(again.updatedCases()).isZero();
+        assertThat(again.linked()).isZero();
+        assertThat(again.unlinked()).isZero();
+        assertThat(again.disabled()).isEqualTo(1);
+        assertThat(s.count("SELECT COUNT(*) FROM test_case WHERE project_id = ?", s.projectId())).isEqualTo(3);
+        assertThat(s.count("SELECT COUNT(*) FROM test_case_milestone WHERE project_id = ?", s.projectId()))
+                .isEqualTo(3);
     }
 
     @Test
-    @DisplayName("TCM-APP-02: a revision records what it adds, removes, turns off and on, and a declared rename keeps the case's history; a key given twice, a rename to a key not in the manifest and a ledger id as a key are refused")
+    @DisplayName("TCM-APP-02: sync records new cases, links, unlinks, disabled state, and rename aliases while refusing unmet disables, duplicate refs, bad rename targets, and ledger ids")
     void differencesAndRenames(Scenario s) {
         enable(s);
         List<CaseInput> base = new ArrayList<>(keys(20));
         base.add(tc("old::name"));
         sync(s, base);
 
+        // Disabling an unmet case on a gated active milestone is refused immediately by Anti-Gaming
+        List<CaseInput> unmetOff = new ArrayList<>(base);
+        unmetOff.set(1, off("suite::case2"));
+        var blockedOff = Expect.failure(() -> sync(s, unmetOff), ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(blockedOff).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
+
+        // Once case1 and case20 are met, disabling case1, unlinking case20, and renaming old::name -> new::name succeed
+        run(s, null, pass("suite::case1"), pass("suite::case20"));
         List<CaseInput> next = new ArrayList<>(keys(19));
         next.add(tc("new::name"));
         next.add(tc("suite::extra"));
         next.set(0, off("suite::case1"));
-        TestSyncResult r = sync(s, next, new RenameInput("old::name", "new::name"));
-        // a case turned off in the source leaves what the milestone counts only by review
-        assertThat(r.state()).isEqualTo("HELD");
-        assertThat(r.heldReason()).isEqualTo("turns off 1 case in the source");
+        TestSyncResult r = sync(s, true, next, new RenameInput("old::name", "new::name"));
+        assertThat(r.totalCases()).isEqualTo(21);
+        assertThat(r.newCases()).isEqualTo(2);
+        assertThat(r.linked()).isEqualTo(2);
+        assertThat(r.unlinked()).isEqualTo(2);
         assertThat(r.renamed()).isEqualTo(1);
-        assertThat(r.added()).isEqualTo(1);
-        assertThat(r.removed()).isEqualTo(1);
         assertThat(r.disabled()).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM test_plan_diff WHERE rev_id = ?", r.revisionId())).isEqualTo(5);
-        assertThat(s.count("SELECT COUNT(*) FROM test_plan_diff WHERE rev_id = ? AND change_kind = 'DISABLED'",
-                r.revisionId())).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM test_case_alias WHERE rev_id = ?", r.revisionId())).isEqualTo(1);
+        assertThat(s.count("SELECT COUNT(*) FROM test_case_alias WHERE project_id = ?", s.projectId())).isEqualTo(1);
 
         var twice = Expect.failure(() -> sync(s, List.of(tc("x::1"), tc("x::1"))), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(twice).reason()).isEqualTo(ValidationReason.TEST_KEY_TWICE);
@@ -155,46 +168,46 @@ class TestCaseCoreTest {
     }
 
     @Test
-    @DisplayName("TCM-APP-03: a revision that removes or turns off more than 10 percent of the head waits for a reviewer and leaves the head; the same manifest again answers the held revision, and an older manifest makes a new revision")
-    void heldAndRevert(Scenario s) {
+    @DisplayName("TCM-APP-03: Anti-Gaming refuses unlinking or disabling unmet cases on a gated active milestone; met cases can be unlinked and relinking them resets their standing via linked_seq")
+    void antiGamingUnlinkAndRelink(Scenario s) {
         enable(s);
-        TestSyncResult first = sync(s, keys(20));
+        sync(s, keys(20));
 
-        // 20 cases allow 2 removals: 2 removed and 1 turned off is 3
+        // Dropping unmet cases via unlinkMissing=true is refused without changing milestone links
         List<CaseInput> cut = new ArrayList<>(keys(18));
         cut.set(0, off("suite::case1"));
-        TestSyncResult held = sync(s, cut);
-        assertThat(held.state()).isEqualTo("HELD");
-        assertThat(held.heldReason()).contains("3 of the 20");
-        assertThat(held.headRevisionId()).isEqualTo(first.revisionId());
-        assertThat(sync(s, cut).revisionId()).isEqualTo(held.revisionId());
+        var blocked = Expect.failure(() -> sync(s, true, cut), ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(blocked).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
+        assertThat(s.count("SELECT COUNT(*) FROM test_case_milestone WHERE project_id = ?", s.projectId()))
+                .isEqualTo(20);
 
-        // two removals of met cases pass; a removed case that is not met would wait for a reviewer
-        run(s, null, keys(20).stream().map(c -> pass(c.key())).toArray(ResultInput[]::new));
-        TestSyncResult small = sync(s, keys(18));
-        assertThat(small.state()).isEqualTo("PUBLISHED");
-        assertThat(small.headRevisionId()).isEqualTo(small.revisionId());
+        // Passing all 20 cases lets 2 met cases be unlinked with unlinkMissing=true
+        run(s, null, keys(20).stream().map(c -> pass(c.testRef())).toArray(ResultInput[]::new));
+        TestSyncResult small = sync(s, true, keys(18));
+        assertThat(small.unlinked()).isEqualTo(2);
+        assertThat(small.linked()).isZero();
+        assertThat(s.count("SELECT COUNT(*) FROM test_case_milestone WHERE project_id = ?", s.projectId()))
+                .isEqualTo(18);
 
-        // back to the first manifest: a new revision that adds the two again
+        // Syncing all 20 cases again re-links the 2 existing cases (newCases=0) with a fresh linked_seq (NOT_RUN)
         TestSyncResult back = sync(s, keys(20));
-        assertThat(back.unchanged()).isFalse();
-        assertThat(back.revisionId()).isNotEqualTo(first.revisionId());
-        assertThat(back.added()).isEqualTo(2);
+        assertThat(back.linked()).isEqualTo(2);
         assertThat(back.newCases()).isZero();
-        assertThat(back.headRevisionId()).isEqualTo(back.revisionId());
+        assertThat(back.totalCases()).isEqualTo(20);
+        assertThat(s.count("SELECT COUNT(*) FROM test_ms_summary WHERE project_id = ? AND pass_count = 18 "
+                + "AND not_run_count = 2", s.projectId())).isEqualTo(1);
     }
 
     @Test
-    @DisplayName("TCM-APP-04: a run needs a plan; its results count toward the head, a case left out of the run is not run, and a run of an earlier revision stops counting once the head moves")
-    void runsCountTowardTheHead(Scenario s) {
+    @DisplayName("TCM-APP-04: a run requires linked cases on the milestone; adding another case preserves prior passes on existing cases while the new case starts not run")
+    void runsCountTowardTheMilestone(Scenario s) {
         enable(s);
         var none = Expect.failure(() -> run(s, null, pass("a::one")), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(none).reason()).isEqualTo(ValidationReason.TEST_PLAN_MISSING);
+        assertThat(Expect.firstIssue(none).reason()).isEqualTo(ValidationReason.TEST_MILESTONE_EMPTY);
 
-        TestSyncResult plan = sync(s, List.of(tc("a::one"), tc("b::two"), tc("c::three")));
+        sync(s, List.of(tc("a::one"), tc("b::two"), tc("c::three")));
         TestResultsResult r = run(s, null, pass("a::one"), fail("b::two"));
         assertThat(r.runId()).isEqualTo(s.code() + "-TR-0001");
-        assertThat(r.revisionId()).isEqualTo(plan.revisionId());
         assertThat(r.pass()).isEqualTo(1);
         assertThat(r.fail()).isEqualTo(1);
         assertThat(r.members()).isEqualTo(3);
@@ -208,12 +221,14 @@ class TestCaseCoreTest {
         assertThat(later.met()).isEqualTo(3);
         assertThat(later.unmet()).isZero();
 
-        // a new revision starts the count again
+        // linking a 4th case preserves passes on existing cases while the newly linked case starts not run
         sync(s, List.of(tc("a::one"), tc("b::two"), tc("c::three"), tc("d::four")));
+        assertThat(s.count("SELECT COUNT(*) FROM test_ms_summary WHERE project_id = ? AND member_count = 4 "
+                + "AND pass_count = 3 AND not_run_count = 1", s.projectId())).isEqualTo(1);
         TestResultsResult after = run(s, null, pass("d::four"));
         assertThat(after.members()).isEqualTo(4);
-        assertThat(after.met()).isEqualTo(1);
-        assertThat(after.unmet()).isEqualTo(3);
+        assertThat(after.met()).isEqualTo(4);
+        assertThat(after.unmet()).isZero();
     }
 
     @Test
@@ -230,7 +245,7 @@ class TestCaseCoreTest {
         assertThat(Expect.firstIssue(reused).reason()).isEqualTo(ValidationReason.TEST_RUN_KEY_REUSED);
 
         var outside = Expect.failure(() -> run(s, null, pass("z::none")), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(outside).reason()).isEqualTo(ValidationReason.TEST_CASE_NOT_IN_PLAN);
+        assertThat(Expect.firstIssue(outside).reason()).isEqualTo(ValidationReason.TEST_CASE_NOT_IN_MILESTONE);
         var twice = Expect.failure(() -> run(s, null, pass("a::one"), fail("a::one")), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(twice).reason()).isEqualTo(ValidationReason.LISTED_TWICE);
         var flakyFail = Expect.failure(() -> run(s, null, new ResultInput(null, "a::one", "FAIL", true, null, null, null)),
@@ -274,8 +289,9 @@ class TestCaseCoreTest {
         String legacyActor = s.actorWith("issue", "spec", "task", "deliverable");
 
         var syncDenied = Expect.failure(() -> tests(s).sync(legacyActor, new TestSyncCommand(
-                UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, List.of(tc("a::one"), tc("b::two")),
-                List.of(), "commit legacy", Scenario.REASON)), TrustCode.SESSION_NOT_GRANTED);
+                UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, null, null, null,
+                List.of(tc("a::one"), tc("b::two")), List.of(), "commit legacy", Scenario.REASON)),
+                TrustCode.SESSION_NOT_GRANTED);
         assertThat(syncDenied.details()).containsEntry("scope", List.of("test_sync"));
 
         var uploadDenied = Expect.failure(() -> tests(s).results(legacyActor, new TestResultsCommand(

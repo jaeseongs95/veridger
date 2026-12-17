@@ -104,7 +104,10 @@ class LoginTest {
         String html = browser.perform(browser.get("/passkeys?success").accept(MediaType.TEXT_HTML))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(html).doesNotContain("href=\"/projects\"").doesNotContain("/passkeys/revoke")
-                .contains("action=\"/logout\"");
+                .contains("alert-success", "The passkey is registered.", "Go to sign in", "step-done");
+        String loggedOutHtml = browser.perform(browser.get("/login?logout").accept(MediaType.TEXT_HTML))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(loggedOutHtml).contains("alert-success", "You are signed out.");
     }
 
     @Test
