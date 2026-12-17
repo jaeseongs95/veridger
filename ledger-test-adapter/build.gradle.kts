@@ -14,6 +14,8 @@ dependencies {
     testImplementation(project(":ledger-domain"))
     testImplementation(project(":ledger-application"))
     testImplementation(project(":ledger-attestation"))
+    // The shared architecture and source rules (package org.veridger.testing) of the test platform.
+    testImplementation(project(":ledger-test-platform"))
     testImplementation(testFixtures(project(":ledger-files")))
     testImplementation(libs.archunit)
 }

@@ -173,6 +173,11 @@ class BoundariesAndExceptionsTest {
                     .sorted().toList()) {
                 Path mainJava = module.resolve("src").resolve("main").resolve("java");
                 Path testJava = module.resolve("src").resolve("test").resolve("java");
+                if (module.getFileName().toString().equals("ledger-test-platform")) {
+                    // the main code of the test platform is the rule library: it names the forbidden detections as data
+                    problems.addAll(SourceRules.operatingSystemDetection(testJava));
+                    continue;
+                }
                 problems.addAll(SourceRules.operatingSystemDetection(mainJava, testJava));
             }
         }

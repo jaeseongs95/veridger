@@ -19,6 +19,8 @@ dependencies {
     // YAML reader and writer (Jackson 3, Boot BOM) of the driver registration file that the admin web and the CLI write.
     api("tools.jackson.dataformat:jackson-dataformat-yaml")
 
+    // The shared architecture and source rules (package org.veridger.testing) of the test platform.
+    testImplementation(project(":ledger-test-platform"))
     testImplementation(testFixtures(project(":ledger-domain")))
     testImplementation(testFixtures(project(":ledger-files")))
     testImplementation("org.springframework.boot:spring-boot-starter-test")

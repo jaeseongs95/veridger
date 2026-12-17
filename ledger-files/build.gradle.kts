@@ -9,6 +9,8 @@ plugins {
 dependencies {
     implementation(libs.jna)
     testImplementation(libs.archunit)
+    // The shared architecture and source rules (package org.veridger.testing) of the test platform.
+    testImplementation(project(":ledger-test-platform"))
     testImplementation(testFixtures(project(":ledger-attestation")))
 }
 

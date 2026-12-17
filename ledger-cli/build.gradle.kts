@@ -34,7 +34,9 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     // ArchUnit 1.5.1: see gradle/libs.versions.toml
     testImplementation(libs.archunit)
-    // The shared architecture and source rules (ARC-033: no operating system detection) live in the attestation test fixtures.
+    // The shared architecture and source rules (package org.veridger.testing) of the test platform.
+    testImplementation(project(":ledger-test-platform"))
+    // The child JVM, installer sandbox and contract vector fixtures.
     testImplementation(testFixtures(project(":ledger-attestation")))
     // Shared test fixtures for directory links, host shell probes, and broad-access helpers.
     testImplementation(testFixtures(project(":ledger-files")))

@@ -17,7 +17,8 @@ dependencies {
     implementation("com.h2database:h2")
 
     testImplementation(libs.archunit)
-    // The shared architecture rules (the file system capability and the permissions of a file are asked and made in ledger-files only).
+    // The shared architecture and source rules (package org.veridger.testing) of the test platform.
+    testImplementation(project(":ledger-test-platform"))
     testImplementation(testFixtures(project(":ledger-attestation")))
     testImplementation(testFixtures(project(":ledger-files")))
 }

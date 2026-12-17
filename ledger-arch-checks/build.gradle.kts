@@ -17,6 +17,8 @@ dependencies {
     testImplementation(project(":ledger-migrate-1x"))
     testImplementation(project(":ledger-test-adapter"))
 
+    // The shared architecture and source rules (package org.veridger.testing) of the test platform.
+    testImplementation(project(":ledger-test-platform"))
     testImplementation(testFixtures(project(":ledger-attestation")))
     testImplementation(libs.archunit)
     testImplementation("org.springframework.boot:spring-boot-starter")

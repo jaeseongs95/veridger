@@ -50,8 +50,10 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     // ArchUnit 1.5.1: not in the Boot BOM, see gradle/libs.versions.toml; checks the hook's no-network/no-file rules.
     testImplementation(libs.archunit)
-    // The shared architecture and source rules (no operating system detection) and the contract vectors (author
-    // format, tool names) live in the attestation test fixtures; the server tests against the same vectors: the hook and
+    // The shared architecture and source rules (package org.veridger.testing) of the test platform.
+    testImplementation(project(":ledger-test-platform"))
+    // The contract vectors (author format, tool names) live in the attestation test fixtures; the server tests against the
+    // same vectors: the hook and
     // the server are two programs that each define those, so one set of files keeps them equal. Test classpath only.
     // The hook uses nothing of the domain module, not even in its tests (the hook jar is built from the runtime classpath).
     testImplementation(testFixtures(project(":ledger-attestation")))

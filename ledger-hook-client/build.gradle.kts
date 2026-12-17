@@ -15,7 +15,9 @@ dependencies {
     implementation(libs.jna)
 
     testImplementation(libs.archunit)
-    // The shared architecture and source rules (no operating system detection, the principle rules).
+    // The shared architecture and source rules (package org.veridger.testing) of the test platform.
+    testImplementation(project(":ledger-test-platform"))
+    // The child JVM and contract vector fixtures.
     testImplementation(testFixtures(project(":ledger-attestation")))
     testImplementation(testFixtures(project(":ledger-files")))
 }

@@ -29,7 +29,9 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     // ArchUnit 1.5.1: see gradle/libs.versions.toml
     testImplementation(libs.archunit)
-    // The shared architecture and source rules (no operating system detection) live in the attestation test fixtures.
+    // The shared architecture and source rules (package org.veridger.testing) of the test platform.
+    testImplementation(project(":ledger-test-platform"))
+    // The child JVM fixtures.
     testImplementation(testFixtures(project(":ledger-attestation")))
     // OwnerOnlyFiles (owner-only file rights) needs a domain class, so it stays in the domain test fixtures.
     testImplementation(testFixtures(project(":ledger-domain")))

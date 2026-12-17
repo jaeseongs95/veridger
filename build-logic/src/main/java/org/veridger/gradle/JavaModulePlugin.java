@@ -60,6 +60,14 @@ public class JavaModulePlugin implements Plugin<Project> {
             if (sonar != null) {
                 sonar.properties(properties -> properties.property("sonar.coverage.jacoco.xmlReportPaths",
                         aggregatedXml.get().getAsFile().getAbsolutePath()));
+                if (project.getPath().equals(VerifyRuntimeClasspath.TEST_PLATFORM)) {
+                    // test code: analysed as tests, not counted as product code that the tests must cover
+                    sonar.properties(properties -> {
+                        properties.property("sonar.sources", "");
+                        properties.property("sonar.tests", project.getLayout().getProjectDirectory().dir("src").getAsFile()
+                                .getAbsolutePath());
+                    });
+                }
             }
         }
 

@@ -12,13 +12,15 @@ dependencies {
     implementation(project(":ledger-attestation"))
 
     testFixturesImplementation(platform(libs.spring.boot.bom))
-    // The shared rules (ArchitectureRules, PrincipleRules, SourceRules, CodingScan) live in the attestation test fixtures,
-    // not here: a test dependency of ledger-attestation on this module would close a project cycle with the main
-    // dependency above. These fixtures keep what needs a domain class (TestOwners, OwnerOnlyFiles) and hand the rules on.
+    // These fixtures keep what needs a domain class (TestOwners, OwnerOnlyFiles) and hand on the other attestation fixtures
+    // and the shared rules of the test platform.
     testFixturesApi(testFixtures(project(":ledger-attestation")))
+    testFixturesApi(project(":ledger-test-platform"))
     testFixturesApi("org.assertj:assertj-core")
     testFixturesApi("org.junit.jupiter:junit-jupiter")
 
+    // The shared architecture and source rules (package org.veridger.testing) of the test platform.
+    testImplementation(project(":ledger-test-platform"))
     // ArchUnit 1.5.1: see gradle/libs.versions.toml
     testImplementation(libs.archunit)
 }

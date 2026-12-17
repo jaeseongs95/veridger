@@ -34,8 +34,9 @@ dependencies {
     implementation(libs.commonmark.ext.gfm.strikethrough)
     implementation(libs.commonmark.ext.task.list.items)
 
-    // The shared architecture and source rules live in the attestation test fixtures; TestOwners and OwnerOnlyFiles
-    // (they need a domain class) stay in the domain test fixtures.
+    // The shared architecture and source rules (package org.veridger.testing) of the test platform.
+    testImplementation(project(":ledger-test-platform"))
+    // TestOwners and OwnerOnlyFiles (they need a domain class) stay in the domain test fixtures.
     testImplementation(testFixtures(project(":ledger-attestation")))
     testImplementation(testFixtures(project(":ledger-files")))
     testImplementation(testFixtures(project(":ledger-domain")))

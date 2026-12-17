@@ -79,7 +79,8 @@ sonar {
     }
 }
 
-val javaSourceSubprojects = subprojects.filter { it.file("src/main/java").isDirectory }
+// The test platform is test code: its classes are not product code that the coverage counts.
+val javaSourceSubprojects = subprojects.filter { it.file("src/main/java").isDirectory && it.path != ":ledger-test-platform" }
 val jacocoAggregateReport = tasks.register<JacocoReport>("jacocoAggregateReport") {
     group = "verification"
     description = "Generates an aggregated JaCoCo XML coverage report across all subproject test suites (including serverTest and cross-module integration tests)."

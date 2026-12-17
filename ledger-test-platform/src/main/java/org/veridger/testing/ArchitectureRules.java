@@ -30,10 +30,15 @@ public final class ArchitectureRules {
     private ArchitectureRules() {
     }
 
-    /** The production classes (no test classes) of a package tree. */
+    private static final java.util.Map<String, JavaClasses> PRODUCTION_CLASSES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * The production classes (no test classes) of a package tree, imported once per test JVM: the classes do not change while the
+     * tests run, and importing them is the slow part of an architecture test.
+     */
     public static JavaClasses productionClasses(String rootPackage) {
-        return new ClassFileImporter().withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-                .importPackages(rootPackage);
+        return PRODUCTION_CLASSES.computeIfAbsent(rootPackage, root -> new ClassFileImporter()
+                .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS).importPackages(root));
     }
 
     /** ARC-001. */
