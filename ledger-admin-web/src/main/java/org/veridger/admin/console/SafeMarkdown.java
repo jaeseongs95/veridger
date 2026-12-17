@@ -67,13 +67,17 @@ public class SafeMarkdown {
     /** Maximum output-to-input expansion multiplier above {@link #MIN_OUTPUT_BUDGET}. */
     private static final int MAX_EXPANSION_FACTOR = 8;
 
+    private static final Extension STRIKETHROUGH = StrikethroughExtension.builder()
+            .requireTwoTildes(true)
+            .build();
+
     private static final List<Extension> EXTENSIONS = List.of(
             TablesExtension.create(),
-            StrikethroughExtension.create(),
+            STRIKETHROUGH,
             TaskListItemsExtension.create());
 
     private static final List<Extension> NON_TABLE_EXTENSIONS = List.of(
-            StrikethroughExtension.create(),
+            STRIKETHROUGH,
             TaskListItemsExtension.create());
 
     private static final Parser PARSER = Parser.builder()

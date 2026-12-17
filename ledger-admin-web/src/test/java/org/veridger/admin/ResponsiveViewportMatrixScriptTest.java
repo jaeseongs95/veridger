@@ -709,7 +709,7 @@ class ResponsiveViewportMatrixScriptTest {
                   const noticeStyle = notice ? getComputedStyle(notice) : null;
                   const grid = document.querySelector("#attention-table-wrap .veridger-grid.tabulator");
                   const select = document.getElementById("project");
-                  const quickNav = document.querySelector(".vg-quick-actions");
+                  const quickNav = document.querySelector(".vg-quick-actions, .topbar-quick-nav");
                   const resetEl = document.getElementById("attention-filter-reset");
                   return {
                     selectedProject: select ? select.value : "",
@@ -727,7 +727,7 @@ class ResponsiveViewportMatrixScriptTest {
                   };
                 })()""");
         assertThat(overviewInit.get("selectedProject").asString()).isEqualTo(data.project().project());
-        assertThat(overviewInit.get("quickActionsCount").asInt()).isGreaterThanOrEqualTo(6);
+        assertThat(overviewInit.get("quickActionsCount").asInt()).isZero();
         assertThat(overviewInit.get("gridMounted").asBoolean()).isTrue();
         assertThat(overviewInit.get("initialRows").asInt()).isPositive();
         assertThat(overviewInit.get("noticeExists").asBoolean()).isTrue();

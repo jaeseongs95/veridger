@@ -146,14 +146,16 @@
             <td class="cell-changes col-p3" role="cell">
               <span class="cell-label" th:text="#{history.changes}">Changes</span>
               <span data-changes-json
-                    th:with="rowTarget=${@labels.entity(h.entity()) + ' ' + h.entityId()}, rowOp=${@labels.historyOp(h.op())}, rowAuthor=${@sessionNames.labelHistory(h.authorId(), h.id())}"
-                    th:attr="data-change-count=#{history.changes.count},
+                    th:with="rowTarget=${@labels.entity(h.entity()) + ' ' + h.entityId()}, rowOp=${@labels.historyOp(h.op())}, rowAuthor=${@sessionNames.labelHistory(h.authorId(), h.id())}, rawJson=${h.changes() == null ? '' : h.changes().text()}"
+                    th:attr="data-changes-payload=${rawJson},
+                             data-change-count=#{history.changes.count},
                              data-none-label=#{history.changes.none},
                              data-row-id='#' + ${h.id()},
                              data-row-target=${rowTarget},
                              data-row-op=${rowOp},
-                             data-row-author=${rowAuthor}"
-                    th:text="${h.changes() == null} ? '' : ${h.changes().text()}">{}</span>
+                             data-row-author=${rowAuthor}">
+                <span class="muted" th:text="#{history.changes.none}">—</span>
+              </span>
             </td>
           </tr>
         </th:block>

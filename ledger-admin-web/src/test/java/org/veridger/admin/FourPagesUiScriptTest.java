@@ -225,26 +225,29 @@ class FourPagesUiScriptTest {
                     const verifyButtons = grid ? [...grid.querySelectorAll(".project-verify-cell .project-toggle-btn")] : [];
                     const maxToggleHeight = Math.max(...statusButtons.concat(verifyButtons).map((b) => Math.round(b.getBoundingClientRect().height)));
                     const editBtn = grid ? grid.querySelector(".project-actions > button[data-modal-open='modal-project-edit']") : null;
-                    const details = grid ? grid.querySelector(".disclosure.project-links") : null;
-                    const summary = details.querySelector("summary.button");
-                    const quickLinks = [...details.querySelectorAll(".project-links-list a")].map((a) => a.getAttribute("href"));
+                    const quickBtn = grid ? grid.querySelector(".project-actions > button[data-open-project-links]") : null;
+                    const quickLinks = grid ? [...grid.querySelectorAll(".cell-actions .project-links-list a")].map((a) => a.getAttribute("href")) : [];
                     const editCloseSvg = Boolean(document.querySelector("#modal-project-edit .modal-close svg"));
-                    const dStyle = getComputedStyle(details);
-                    const sStyle = getComputedStyle(summary);
+                    const qStyle = getComputedStyle(quickBtn);
                     const eRect = editBtn.getBoundingClientRect();
-                    const sRect = summary.getBoundingClientRect();
+                    const qRect = quickBtn.getBoundingClientRect();
+                    quickBtn.click();
+                    const linksModal = document.getElementById("modal-project-links");
+                    const linksModalOpen = Boolean(linksModal && linksModal.open);
+                    const modalLinksCount = linksModal ? linksModal.querySelectorAll("#modal-project-links-grid a").length : 0;
+                    if (linksModal && linksModal.open) { linksModal.querySelector("[data-modal-close]")?.click(); }
                     window.uip.done({
                       gridMounted: Boolean(grid),
                       overflow: document.documentElement.scrollWidth - window.innerWidth,
                       headerCount: headers.length,
                       hasSeparateVerifyCells: statusButtons.length > 0 && statusButtons.length === verifyButtons.length,
                       maxToggleHeight,
-                      detailsBorderTop: dStyle.borderTopWidth,
-                      detailsPaddingTop: dStyle.paddingTop,
-                      summaryBorderStyle: sStyle.borderTopStyle,
-                      heightDiff: Math.abs(Math.round(eRect.height - sRect.height)),
+                      quickBtnBorderStyle: qStyle.borderTopStyle,
+                      heightDiff: Math.abs(Math.round(eRect.height - qRect.height)),
                       hasAdrQuickLink: quickLinks.some((h) => h && h.startsWith("/adrs?project=")),
                       hasVerificationQuickLink: quickLinks.some((h) => h && h.startsWith("/verifications?project=")),
+                      linksModalOpen,
+                      modalLinksCount,
                       editCloseSvg
                     });
                     """);
@@ -253,12 +256,12 @@ class FourPagesUiScriptTest {
             assertThat(res.get("headerCount").asInt()).isEqualTo(6);
             assertThat(res.get("hasSeparateVerifyCells").asBoolean()).isTrue();
             assertThat(res.get("maxToggleHeight").asInt()).isLessThanOrEqualTo(40);
-            assertThat(res.get("detailsBorderTop").asString()).isEqualTo("0px");
-            assertThat(res.get("detailsPaddingTop").asString()).isEqualTo("0px");
-            assertThat(res.get("summaryBorderStyle").asString()).isEqualTo("solid");
+            assertThat(res.get("quickBtnBorderStyle").asString()).isEqualTo("solid");
             assertThat(res.get("heightDiff").asInt()).isLessThanOrEqualTo(2);
             assertThat(res.get("hasAdrQuickLink").asBoolean()).isTrue();
             assertThat(res.get("hasVerificationQuickLink").asBoolean()).isTrue();
+            assertThat(res.get("linksModalOpen").asBoolean()).isTrue();
+            assertThat(res.get("modalLinksCount").asInt()).isGreaterThanOrEqualTo(10);
             assertThat(res.get("editCloseSvg").asBoolean()).isTrue();
         }
     }
@@ -456,7 +459,7 @@ class FourPagesUiScriptTest {
                   activeSwitch: getComputedStyle(document.querySelector("label.toggle-switch")).cursor,
                   rowToggle: getComputedStyle(document.querySelector(".project-toggle-btn")).cursor,
                   verifyToggle: getComputedStyle(document.querySelector(".project-verify-cell .project-toggle-btn")).cursor,
-                  quickLinksSummary: getComputedStyle(document.querySelector(".disclosure.project-links > summary")).cursor,
+                  quickLinksSummary: getComputedStyle(document.querySelector(".project-actions > button[data-open-project-links]")).cursor,
                   editActiveSelect: getComputedStyle(document.getElementById("edit-project-active")).cursor
                 });
                 """);

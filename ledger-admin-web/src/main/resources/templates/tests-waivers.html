@@ -12,7 +12,6 @@
   </div>
 
   <th:block th:replace="~{fragments :: testsNav('waivers')}"></th:block>
-  <th:block th:replace="~{fragments :: projectQuickNav(${choice.selected()}, 'verifications')}"></th:block>
 
   <form method="get" th:action="@{/tests/waivers}" class="filters list-filters">
     <div class="filter-grid">

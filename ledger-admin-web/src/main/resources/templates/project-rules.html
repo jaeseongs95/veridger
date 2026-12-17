@@ -26,8 +26,6 @@
     </div>
   </div>
 
-  <th:block th:replace="~{fragments :: projectQuickNav(${project.id()}, 'rules')}"></th:block>
-
   <nav class="version-kinds" th:attr="aria-label=#{rules.tabs.label}">
     <a class="button secondary" th:href="@{/projects/{id}/rules(id=${project.id()},tab='rules')}"
        th:attr="aria-current=${activeTab == 'rules'} ? 'page'" th:text="#{rules.tab.rules}">Rules</a>

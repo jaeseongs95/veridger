@@ -46,14 +46,14 @@ class ProjectAttributesPageTest {
     }
 
     @Test
-    @DisplayName("PAT-ADM-01: the definitions page lists the three system attributes with their labels, in Korean too, and the projects page links to it")
+    @DisplayName("PAT-ADM-01: the definitions page lists the system attributes directly at /project-attributes, in Korean too, while /projects hides the management button")
     void listsTheDefinitions() throws Exception {
         Browser browser = Browser.signedIn(mvc);
         String english = page(browser, "/project-attributes", "en");
         assertThat(english).contains("test_cases").contains("test_gate").contains(">kind<").contains("Test cases")
                 .contains("id=\"modal-attr-def\"");
         assertThat(page(browser, "/project-attributes", "ko")).contains("테스트 케이스");
-        assertThat(page(browser, "/projects", "en")).contains("href=\"/project-attributes\"");
+        assertThat(page(browser, "/projects", "en")).doesNotContain("href=\"/project-attributes\"");
     }
 
     @Test
