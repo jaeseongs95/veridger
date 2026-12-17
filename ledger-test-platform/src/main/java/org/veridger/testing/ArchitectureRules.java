@@ -38,8 +38,17 @@ public final class ArchitectureRules {
      */
     public static JavaClasses productionClasses(String rootPackage) {
         return PRODUCTION_CLASSES.computeIfAbsent(rootPackage, root -> new ClassFileImporter()
-                .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS).importPackages(root));
+                .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS).withImportOption(NO_OTHER_SOURCE_SET)
+                .importPackages(root));
     }
+
+    /**
+     * Leaves out the classes of every source set but main ({@code build/classes/java/<source set>}): ArchUnit's own option knows the
+     * built-in test source set only, and the test suites by size (integrationTest, processTest, repositoryScanTest) are not production
+     * code either. Classes in jars (the other modules) are kept.
+     */
+    private static final ImportOption NO_OTHER_SOURCE_SET = location -> !location.matches(
+            java.util.regex.Pattern.compile(".*/build/classes/[^/]+/(?!main/)[^/]+/.*"));
 
     /** ARC-001. */
     public static ArchRule noLombok() {

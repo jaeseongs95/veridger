@@ -147,9 +147,6 @@ public class JavaModulePlugin implements Plugin<Project> {
                 test.setTestClassesDirs(suite.getOutput().getClassesDirs());
                 test.setClasspath(suite.getRuntimeClasspath());
                 test.shouldRunAfter(project.getTasks().named("test"));
-                test.getInputs().files(project.fileTree(project.getLayout().getProjectDirectory(),
-                                tree -> tree.include("src/" + name + "/java/**")))
-                        .withPropertyName("suiteSourceScans").withPathSensitivity(PathSensitivity.RELATIVE);
             }));
         }
         project.getTasks().named("check", check -> check.dependsOn(suiteTasks));
@@ -169,11 +166,17 @@ public class JavaModulePlugin implements Plugin<Project> {
         BuildProperties.ledgerTestProperty(project, "ledger.test.activeProcessorCount").ifPresent(value -> test.jvmArgs(
                 "-XX:ActiveProcessorCount=" + BuildProperties.positiveInt("ledger.test.activeProcessorCount", value)));
         // The architecture and source rule tests read the sources and the build script of their module by a path relative to the
-        // module (src/main/java, src/test/java, build.gradle.kts): they are inputs, so a change that no class file shows (a comment, a
-        // build switch) runs the tests again and a cached result is never reused for other sources.
-        test.getInputs().files(project.fileTree(project.getLayout().getProjectDirectory(),
-                        tree -> tree.include("src/main/java/**", "src/test/java/**", "build.gradle.kts")))
-                .withPropertyName("sourceScans").withPathSensitivity(PathSensitivity.RELATIVE);
+        // module (src/<source set>/java, build.gradle.kts): they are inputs, so a change that no class file shows (a comment, a build
+        // switch) runs the tests again and a cached result is never reused for other sources. Those tests are the repositoryScanTest
+        // suite; only in a module whose tests are not split by size yet (no src/repositoryScanTest) are they in the built-in suite.
+        // Every other suite has the source text as no input, so a comment does not run it again.
+        boolean readsTheSources = test.getName().equals(TestSuites.REPOSITORY_SCAN) || test.getName().equals("test")
+                && !project.file("src/" + TestSuites.REPOSITORY_SCAN + "/java").isDirectory();
+        if (readsTheSources) {
+            test.getInputs().files(project.fileTree(project.getLayout().getProjectDirectory(),
+                            tree -> tree.include("src/*/java/**", "build.gradle.kts")))
+                    .withPropertyName("sourceScans").withPathSensitivity(PathSensitivity.RELATIVE);
+        }
         test.testLogging(logging -> {
             logging.events("passed", "failed", "skipped");
             logging.setShowStandardStreams(false);
