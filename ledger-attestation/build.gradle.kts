@@ -12,10 +12,11 @@ plugins {
 }
 
 dependencies {
-    // The shared architecture and source rules (package org.veridger.testing) of the test platform.
-    testImplementation(project(":ledger-test-platform"))
-    // ArchUnit 1.5.1: not in the Boot BOM, see gradle/libs.versions.toml
-    testImplementation(libs.archunit)
+    // The tests by size (src/test: small, src/repositoryScanTest: the architecture and source rules) use the main part of the test
+    // platform (the rules, @VeridgerCase), which needs no module of the product.
+    for (suite in listOf("testImplementation", "repositoryScanTestImplementation")) {
+        suite(project(":ledger-test-platform"))
+    }
 }
 
 // The version of the build as a resource of this module (org/veridger/attestation/product-version.properties): every program
