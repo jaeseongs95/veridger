@@ -75,8 +75,8 @@ class ViewModeServiceTest {
         ViewModeService svc = service(Boolean.FALSE);
 
         MockHttpServletResponse resMobile = new MockHttpServletResponse();
-        assertThat(svc.applyPreference("mobile", "/issues?project=PG_LEDGER_MCP", resMobile))
-                .isEqualTo("redirect:/issues?project=PG_LEDGER_MCP");
+        assertThat(svc.applyPreference("mobile", "/issues?project=DEMO", resMobile))
+                .isEqualTo("redirect:/issues?project=DEMO");
         assertThat(resMobile.getHeader(HttpHeaders.SET_COOKIE))
                 .contains("LEDGER_ADMIN_VIEW=mobile")
                 .contains("HttpOnly")

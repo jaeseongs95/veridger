@@ -194,13 +194,13 @@
       minWidth = Math.max(196, headerMin, Math.min(260, contentMin));
       widthGrow = 1.8;
     } else if (isTargetCol) {
-      minWidth = Math.max(176, headerMin, Math.min(230, contentMin));
+      minWidth = Math.max(156, headerMin, Math.min(230, contentMin));
       widthGrow = 2;
     } else if (isChecks) {
       minWidth = Math.max(152, headerMin, Math.min(196, contentMin));
       widthGrow = 1.25;
     } else if (isChanges) {
-      minWidth = Math.max(144, headerMin, Math.min(180, contentMin));
+      minWidth = Math.max(160, headerMin, Math.min(188, contentMin));
       widthGrow = 1;
     } else if (isTime) {
       const hasVerificationLink = sampleCells.some((c) => c.querySelector(".verification-link") !== null);

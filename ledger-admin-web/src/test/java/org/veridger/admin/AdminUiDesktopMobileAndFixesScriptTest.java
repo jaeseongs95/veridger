@@ -108,7 +108,7 @@ class AdminUiDesktopMobileAndFixesScriptTest {
         seeds.criterion(project, "01", "16.1.0", "UI-01");
         adrs.save(Seeds.AUTHOR, new AdrSaveCommand(UUID.randomUUID().toString(), null, null, project.project(),
                 "데스크톱·모바일 셸 UA 분리 결정", "컨텍스트 설명",
-                "결정 본문 WS-1~WS-6 범위와 I-0513~0515 유지, ~~구식~~ 제거",
+                "결정 본문 WS-1~WS-6 범위와 ITEM13~15 유지, ~~구식~~ 제거",
                 "대안 설명", "결과 요약", Seeds.AUTHOR, null, "ACCEPTED", null, null, null, Seeds.REASON));
         deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(
                 UUID.randomUUID().toString(), "task", taskId, "code_change", "a".repeat(40), Seeds.REASON,
@@ -117,7 +117,7 @@ class AdminUiDesktopMobileAndFixesScriptTest {
 
         // Seed a realistic Korean milestone description with multiple single-tilde ranges (must NOT strike through)
         jdbc.sql("UPDATE milestone SET description = :desc WHERE project_id = :pid")
-                .param("desc", "v16.1.0 정식 릴리스 발행 완료. WS-1~WS-6 범위 작업 및 잔여 8건(I-0513~0515)과 ~~취소선~~ 확인.")
+                .param("desc", "v16.1.0 정식 릴리스 발행 완료. WS-1~WS-6 범위 작업 및 잔여 8건(ITEM13~15)과 ~~취소선~~ 확인.")
                 .param("pid", project.project())
                 .update();
 
@@ -346,7 +346,7 @@ class AdminUiDesktopMobileAndFixesScriptTest {
                     (() => {
                       const dels = [...document.querySelectorAll(".md-prose del")].map((d) => d.textContent.trim());
                       const text = document.querySelector("main").textContent;
-                      return { dels, hasRange1: text.includes("WS-1~WS-6"), hasRange2: text.includes("I-0513~0515") };
+                      return { dels, hasRange1: text.includes("WS-1~WS-6"), hasRange2: text.includes("ITEM13~15") };
                     })()""");
             assertThat(msCheck.get("hasRange1").asBoolean()).isTrue();
             assertThat(msCheck.get("hasRange2").asBoolean()).isTrue();
