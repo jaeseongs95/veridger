@@ -66,6 +66,25 @@ cache or stored in it. Because each test class or Spring context isolates itself
 test JVMs, the heap, the processors) are not repository settings: give them as command arguments, for example `--max-workers=1`
 together with the properties above.
 
+### Dependency verification
+
+`gradle/verification-metadata.xml` turns on Gradle dependency verification: every jar, POM and module file that the build resolves
+must match a recorded SHA-256 checksum, or the build fails. Source jars (`*-sources.jar`) are the one trusted exception. An IDE such
+as IntelliJ IDEA downloads them during Gradle sync so that you can browse library code, and they are never on a compile or runtime
+classpath or in a release artifact. Javadoc jars and every other artifact stay verified. Because Gradle matches a trust rule
+against the file name alone, `./gradlew check` runs `verifyTrustedArtifactsOffClasspath`, which fails when a file that a trust rule
+matches is resolved on any configuration of a module or on the build script classpath, and the build accepts only trust rules by
+file name.
+
+When you add or upgrade a dependency, record the checksums of the new artifacts:
+
+```shell
+./gradlew --write-verification-metadata sha256 help verifyRuntimeClasspath
+```
+
+Review the diff of `gradle/verification-metadata.xml` before you commit it: only the artifacts of the dependencies that you changed
+should be added, and the entries of versions that are no longer used can be removed.
+
 ### README screenshots
 
 The admin console images of the README (`docs/screenshots/*.png`) are made by one Gradle task, with the same test database

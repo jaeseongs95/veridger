@@ -58,6 +58,24 @@ JVM이 인식하는 프로세서 수(`-Pledger.test.activeProcessorCount`)를 �
 매번 실행하며, 빌드 캐시에서 가져오지도 않고 캐시에 저장하지도 않습니다. 각 시험 클래스와 Spring 컨텍스트는 독립 PostgreSQL 스키마로 격리되고 JVM당 연결을 10개 이내로 유지하므로, 기본값으로 최대 2개의 데이터베이스 시험 태스크가 동시에 실행되며(역할 연결 수 제한이 좁은 환경에서는 `-Pledger.test.dbParallel=1`로 제한), 테스트 연결은 세션 수준 `synchronous_commit = off`로 빠른 DDL·쓰기 검증을 수행합니다. 데이터베이스를 쓰지 않는 태스크(`scriptTest`, `serverTest` 및 기타 모듈)는 함께 병렬 실행되며 빌드 캐시에서 가져올 수 있습니다. 기계의 제한(워커 수,
 시험 JVM, 힙, 프로세서)은 저장소 설정이 아니므로, 위 속성과 함께 예를 들어 `--max-workers=1`처럼 명령 인자로 줍니다.
 
+### 의존성 검증
+
+`gradle/verification-metadata.xml`은 Gradle 의존성 검증을 켭니다. 빌드가 해석하는 모든 jar, POM, 모듈 파일은 기록된 SHA-256 체크섬과
+일치해야 하며, 일치하지 않으면 빌드가 실패합니다. 소스 jar(`*-sources.jar`)만 신뢰 예외입니다. IntelliJ IDEA 같은 IDE는 라이브러리 코드를
+열람할 수 있도록 Gradle 동기화 때 소스 jar를 받으며, 소스 jar는 컴파일·런타임 클래스패스와 릴리스 산출물에 들어가지 않습니다. Javadoc jar와
+그 밖의 모든 산출물은 계속 검증합니다. Gradle은 신뢰 규칙을 파일 이름만으로 판단하므로, `./gradlew check`는 `verifyTrustedArtifactsOffClasspath`를
+실행합니다. 이 태스크는 신뢰 규칙에 해당하는 파일이 모듈의 어떤 구성이나 빌드 스크립트 클래스패스에서 해석되면 실패하며, 빌드는 파일 이름 기준
+신뢰 규칙만 받아들입니다.
+
+의존성을 추가하거나 버전을 올리면 새 산출물의 체크섬을 기록합니다.
+
+```shell
+./gradlew --write-verification-metadata sha256 help verifyRuntimeClasspath
+```
+
+커밋하기 전에 `gradle/verification-metadata.xml`의 변경을 검토합니다. 바꾼 의존성의 산출물만 추가되어야 하며, 더 이상 쓰지 않는 버전의 항목은
+지울 수 있습니다.
+
 ### README 스크린숏
 
 README의 관리자 화면 이미지(`docs/screenshots/*.png`)는 Gradle 태스크 하나로 만듭니다. 시험 데이터베이스 속성은 시험과 같습니다.

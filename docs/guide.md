@@ -59,6 +59,7 @@ for a client is stated in the release notes ([1.0.0](release-notes/1.0.0.md), [1
 - <a id="the-test-database"></a>[The test database](development.md#the-test-database)
 - <a id="optional-properties-for-machines-with-few-resources"></a>[Optional properties for machines with few resources](development.md#optional-properties-for-machines-with-few-resources)
 - <a id="build-speed"></a>[Build speed](development.md#build-speed)
+- <a id="dependency-verification"></a>[Dependency verification](development.md#dependency-verification)
 - <a id="layout"></a>[Layout](development.md#layout)
 
 </details>

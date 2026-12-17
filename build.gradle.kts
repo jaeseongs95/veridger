@@ -221,6 +221,67 @@ abstract class VerifyRuntimeClasspath : DefaultTask() {
     }
 }
 
+// The trust rules of gradle/verification-metadata.xml skip checksum verification for the files they match. They exist only for
+// the source jars that an IDE downloads during Gradle sync. Gradle matches a rule against the file name alone, so a jar with a
+// "sources" classifier, or a jar whose version ends in "-sources", would also skip verification if it reached a classpath. The
+// rules are read from the metadata file, so this guard follows any change to them. Only file rules are accepted: a rule by group,
+// name or version would trust whole artifacts that this guard cannot tell apart from source jars.
+val verificationTrustPatterns: List<String> = run {
+    val metadata = providers.fileContents(layout.projectDirectory.file("gradle/verification-metadata.xml")).asText.get()
+    Regex("""<trust\b([^>]*?)\s*/?>""").findAll(metadata).map { rule ->
+        val attributes = Regex("""(\w+)="([^"]*)"""").findAll(rule.groupValues[1]).associate { it.groupValues[1] to it.groupValues[2] }
+        val file = attributes["file"]
+        require(file != null && attributes.keys.all { it in setOf("file", "regex", "reason") }) {
+            "gradle/verification-metadata.xml: only <trust file=\"...\"> rules are allowed, but found <trust${rule.groupValues[1]}>"
+        }
+        if (attributes["regex"] == "true") file else Regex.escape(file)
+    }.toList()
+}
+
+// Fails when a file that a trust rule matches is resolved on a configuration, that is, when an artifact that skips checksum
+// verification could reach a build. The file names of the resolved artifacts are an input (a provider), as in VerifyRuntimeClasspath.
+abstract class VerifyTrustedArtifactsOffClasspath : DefaultTask() {
+    /** "configuration: file name" of every artifact resolved on the checked configurations. */
+    @get:Input
+    abstract val resolvedFiles: SetProperty<String>
+
+    @get:Input
+    abstract val trustedFilePatterns: ListProperty<String>
+
+    @get:Input
+    abstract val checkedScope: Property<String>
+
+    @TaskAction
+    fun verify() {
+        val patterns = trustedFilePatterns.get().map(::Regex)
+        val problems = resolvedFiles.get().sorted().filter { entry ->
+            val fileName = entry.substringAfter(": ")
+            patterns.any { it.matches(fileName) }
+        }.map { "${checkedScope.get()} $it" }
+        if (problems.isNotEmpty()) {
+            throw GradleException("artifacts that skip dependency verification (trust rules of gradle/verification-metadata.xml) " +
+                "were resolved: $problems")
+        }
+    }
+}
+
+// The name is taken out first: the provider must not hold the configuration, which the configuration cache cannot store.
+fun resolvedFileNames(configuration: Configuration): Provider<List<String>> {
+    val configurationName = configuration.name
+    return configuration.incoming.artifacts.resolvedArtifacts.map { artifacts ->
+        artifacts.map { "$configurationName: ${it.file.name}" }
+    }
+}
+
+// The plugins and their dependencies (the build script classpath of the root project, which `./gradlew buildEnvironment` lists).
+val verifyBuildscriptTrustedArtifacts = tasks.register<VerifyTrustedArtifactsOffClasspath>("verifyTrustedArtifactsOffClasspath") {
+    group = "verification"
+    description = "Fails when an artifact that a trust rule of gradle/verification-metadata.xml matches is on the build script classpath."
+    checkedScope = "buildscript"
+    trustedFilePatterns = verificationTrustPatterns
+    resolvedFiles.addAll(resolvedFileNames(buildscript.configurations.getByName("classpath")))
+}
+
 // A system property that holds the absolute path of one jar of a file collection. The path is found when the test JVM is
 // started, not while the build is configured and not by a task action that holds a configuration (the configuration cache
 // refuses that); the jars themselves are the input (by content, not by location).
@@ -437,9 +498,19 @@ subprojects {
                 artifacts.map { (it.id.componentIdentifier as ModuleComponentIdentifier).group }
             })
     }
-    tasks.named("check") { dependsOn(verifyRuntimeClasspath, checkThirdPartyNotices) }
+    // Every resolvable configuration of the module: the compile, runtime, test and annotation processor classpaths and the
+    // configurations the build adds (postgresDriverJar, pitest). Their set is read when the task is configured, after the plugins
+    // of the module have added theirs.
+    val verifyTrustedArtifacts = tasks.register<VerifyTrustedArtifactsOffClasspath>("verifyTrustedArtifactsOffClasspath") {
+        group = "verification"
+        description = "Fails when an artifact that a trust rule of gradle/verification-metadata.xml matches is resolved on a configuration of the module."
+        checkedScope = projectName
+        trustedFilePatterns = verificationTrustPatterns
+        configurations.filter { it.isCanBeResolved }.forEach { resolvedFiles.addAll(resolvedFileNames(it)) }
+    }
+    tasks.named("check") { dependsOn(verifyRuntimeClasspath, checkThirdPartyNotices, verifyTrustedArtifacts) }
 }
 
 tasks.named("check") {
-    dependsOn("spotlessCheck")
+    dependsOn("spotlessCheck", verifyBuildscriptTrustedArtifacts)
 }
