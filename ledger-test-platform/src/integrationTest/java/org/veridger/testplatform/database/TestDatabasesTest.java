@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.testplatform.database;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.database.schema.MigrationFile;
+import org.veridger.database.schema.SchemaProperties;
+
+class TestDatabasesTest {
+
+    private static final TestDatabases DATABASES = TestDatabases.shared();
+    private static com.zaxxer.hikari.HikariDataSource base;
+
+    @BeforeAll
+    static void openBase() {
+        DatabaseSettings settings = DATABASES.settings();
+        base = Pools.open(settings, settings.baseDatabase(), settings.user(), settings.ownerPassword().orElse(null), 1,
+                DatabaseSettings.USER_PROPERTY);
+    }
+
+    @AfterAll
+    static void closeBase() {
+        base.close();
+    }
+
+    private static JdbcClient onBase() {
+        return JdbcClient.create(base);
+    }
+
+    private static boolean exists(String database) {
+        return onBase().sql("SELECT count(*) FROM pg_database WHERE datname = ?").param(database).query(Integer.class).single() == 1;
+    }
+
+    @Test
+    @DisplayName("a new database holds the schema of the product at the version of the newest schema file, in the schema ledger")
+    void aNewDatabaseIsMigrated() {
+        int newest = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION).stream()
+                .mapToInt(MigrationFile::version).max().orElseThrow();
+
+        try (ClonedDatabase database = DATABASES.newDatabase()) {
+            JdbcClient owner = JdbcClient.create(new SchemaDataSource(database.owner(), database.schema()));
+
+            assertThat(database.schema()).isEqualTo(TestDatabases.SCHEMA);
+            assertThat(owner.sql("SELECT max(version) FROM schema_history WHERE outcome = 'SUCCEEDED'").query(Integer.class).single())
+                    .isEqualTo(newest);
+            assertThat(owner.sql("SELECT current_setting('TimeZone')").query(String.class).single()).isEqualTo("UTC");
+        }
+    }
+
+    @Test
+    @DisplayName("two databases are independent: a table that one test creates and fills is not in the other one")
+    void databasesAreIndependent() {
+        try (ClonedDatabase first = DATABASES.newDatabase(); ClonedDatabase second = DATABASES.newDatabase()) {
+            JdbcClient one = JdbcClient.create(new SchemaDataSource(first.owner(), first.schema()));
+            JdbcClient two = JdbcClient.create(new SchemaDataSource(second.owner(), second.schema()));
+            one.sql("CREATE TABLE probe_only_here (n integer)").update();
+            one.sql("INSERT INTO probe_only_here VALUES (1)").update();
+
+            assertThat(first.name()).isNotEqualTo(second.name());
+            assertThat(one.sql("SELECT count(*) FROM probe_only_here").query(Integer.class).single()).isEqualTo(1);
+            assertThat(two.sql("SELECT count(*) FROM information_schema.tables WHERE table_name = 'probe_only_here'")
+                    .query(Integer.class).single()).isZero();
+        }
+    }
+
+    @Test
+    @DisplayName("closing a database closes its pools and drops it; closing it twice does nothing")
+    void closeDropsTheDatabase() {
+        ClonedDatabase database = DATABASES.newDatabase();
+        String name = database.name();
+        JdbcClient.create(database.owner()).sql("SELECT 1").query(Integer.class).single();
+        assertThat(exists(name)).isTrue();
+        assertThat(DATABASES.openDatabases()).contains(name);
+
+        database.close();
+        database.close();
+
+        assertThat(exists(name)).isFalse();
+        assertThat(DATABASES.openDatabases()).doesNotContain(name);
+        assertThatThrownBy(database::owner).isInstanceOf(IllegalStateException.class).hasMessageContaining("closed");
+    }
+
+    @Test
+    @DisplayName("only the owner and the application account may connect: PUBLIC holds no right on a new database")
+    void onlyTheTwoAccountsMayConnect() throws SQLException {
+        DatabaseSettings settings = DATABASES.settings();
+        try (ClonedDatabase database = DATABASES.newDatabase()) {
+            String acl = onBase().sql("SELECT datacl::text FROM pg_database WHERE datname = ?").param(database.name())
+                    .query(String.class).single();
+
+            assertThat(acl).doesNotContain("{=").doesNotContain(",=").contains(settings.appUser() + "=c/");
+            try (Connection app = database.app().getConnection()) {
+                assertThat(app.getMetaData().getUserName()).isEqualTo(settings.appUser());
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("an empty database has no schema of the product and the encoding and collation of the base database")
+    void anEmptyDatabaseHasTheLocaleOfTheBase() {
+        String locale = "SELECT pg_encoding_to_char(encoding) || '/' || datcollate || '/' || datctype FROM pg_database WHERE datname = ?";
+        try (ClonedDatabase database = DATABASES.newEmptyDatabase()) {
+            JdbcClient owner = JdbcClient.create(database.owner());
+
+            assertThat(database.schema()).isNull();
+            assertThat(owner.sql("SELECT count(*) FROM information_schema.schemata WHERE schema_name = ?").param(TestDatabases.SCHEMA)
+                    .query(Integer.class).single()).isZero();
+            assertThat(onBase().sql(locale).param(database.name()).query(String.class).single())
+                    .isEqualTo(onBase().sql(locale).param(DATABASES.settings().baseDatabase()).query(String.class).single());
+        }
+    }
+
+    @Test
+    @DisplayName("the template is named after the digest of the schema files, built once and reused: another JVM's view copies the same one")
+    void theTemplateIsReused() {
+        String template = DATABASES.template();
+        Long oid = onBase().sql("SELECT oid FROM pg_database WHERE datname = ?").param(template).query(Long.class).single();
+
+        TestDatabases other = new TestDatabases(DATABASES.settings());
+        try (ClonedDatabase copy = other.newDatabase()) {
+            assertThat(copy.name()).startsWith(DATABASES.settings().baseDatabase() + "_c");
+            assertThat(other.template()).isEqualTo(template);
+            assertThat(template).isEqualTo(DATABASES.settings().baseDatabase() + "_tpl_" + TestDatabases.schemaDigest());
+            assertThat(onBase().sql("SELECT oid FROM pg_database WHERE datname = ?").param(template).query(Long.class).single())
+                    .isEqualTo(oid);
+        }
+    }
+
+    @Test
+    @DisplayName("the sweep drops a copy of an earlier run and the template of other schema files, and keeps a young copy and the current template")
+    void theSweepDropsLeftovers() {
+        String baseName = DATABASES.settings().baseDatabase();
+        String stamp = LocalDateTime.now(ZoneOffset.UTC).minusHours(3).format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
+        String old = baseName + "_c" + stamp + "_0badc0de";
+        String otherTemplate = baseName + "_tpl_000000000000";
+        DATABASES.execute("CREATE DATABASE " + old);
+        DATABASES.execute("CREATE DATABASE " + otherTemplate);
+        try (ClonedDatabase young = DATABASES.newDatabase()) {
+            List<String> dropped = DATABASES.sweep(Duration.ofHours(2));
+
+            assertThat(dropped).contains(old, otherTemplate).doesNotContain(young.name(), DATABASES.template());
+            assertThat(exists(old)).isFalse();
+            assertThat(exists(otherTemplate)).isFalse();
+            assertThat(exists(young.name())).isTrue();
+            assertThat(exists(DATABASES.template())).isTrue();
+        } finally {
+            DATABASES.execute("DROP DATABASE IF EXISTS " + old);
+            DATABASES.execute("DROP DATABASE IF EXISTS " + otherTemplate);
+        }
+    }
+
+    @Test
+    @DisplayName("a copy takes a fraction of the time of the migration it replaces (printed, not asserted: the time is the machine's)")
+    void copyTimeIsPrinted() {
+        DATABASES.template();
+        long started = System.nanoTime();
+        int copies = 5;
+        for (int i = 0; i < copies; i++) {
+            try (ClonedDatabase database = DATABASES.newDatabase()) {
+                JdbcClient.create(database.owner()).sql("SELECT 1").query(Integer.class).single();
+            }
+        }
+        long perCopy = (System.nanoTime() - started) / 1_000_000 / copies;
+
+        started = System.nanoTime();
+        try (ClonedDatabase empty = DATABASES.newEmptyDatabase()) {
+            SchemaServices.migrator(new SchemaDataSource(empty.owner(), "ledger"),
+                    new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, "ledger"), java.time.Clock.systemUTC()).migrate();
+        }
+        long migration = (System.nanoTime() - started) / 1_000_000;
+        System.err.println("TEST-DATABASE-TIMING copy+connect+drop=" + perCopy + "ms emptyDatabase+migration+drop=" + migration + "ms");
+        assertThat(perCopy).isPositive();
+    }
+}

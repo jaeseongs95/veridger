@@ -35,6 +35,14 @@ public abstract class VerifyRuntimeClasspath extends DefaultTask {
     static final String EMBEDDED_DRIVER_GROUP = "com.h2database";
     static final Set<String> EMBEDDED_DRIVER_MODULES = Set.of("ledger-seed", "ledger-cli");
 
+    /**
+     * The test platform is test code only: the support that the tests of every module share. It connects to the test PostgreSQL
+     * instance, so its runtime classpath holds the PostgreSQL driver; in return no module may have it on the runtime classpath of its
+     * main code ({@link #getRuntimeProjects()}).
+     */
+    static final String TEST_PLATFORM = ":ledger-test-platform";
+    static final String TEST_PLATFORM_DRIVER_GROUP = "org.postgresql";
+
     @Input
     public abstract Property<String> getModuleName();
 
@@ -44,6 +52,10 @@ public abstract class VerifyRuntimeClasspath extends DefaultTask {
 
     @Input
     public abstract SetProperty<String> getForbiddenGroups();
+
+    /** The paths of the projects of the build on the runtime classpath. */
+    @Input
+    public abstract SetProperty<String> getRuntimeProjects();
 
     /** Groups that are allowed on this module although they are forbidden on the others (the H2 driver of the seed bundle). */
     @Input
@@ -58,6 +70,10 @@ public abstract class VerifyRuntimeClasspath extends DefaultTask {
             String group = coordinates.substring(0, coordinates.indexOf(':'));
             return !allowed.contains(group) && forbidden.stream().anyMatch(f -> group.equals(f) || group.startsWith(f + "."));
         }).map(coordinates -> module + ": " + coordinates).toList();
+        if (getRuntimeProjects().get().contains(TEST_PLATFORM)) {
+            problems = new java.util.ArrayList<>(problems);
+            problems.add(module + ": project " + TEST_PLATFORM + " (test code only)");
+        }
         if (!problems.isEmpty()) {
             throw new GradleException("forbidden runtime dependencies: " + problems);
         }

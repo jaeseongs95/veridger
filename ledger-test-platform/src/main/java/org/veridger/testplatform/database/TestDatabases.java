@@ -1,0 +1,417 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.testplatform.database;
+
+import com.zaxxer.hikari.HikariDataSource;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.veridger.database.schema.MigrationFile;
+import org.veridger.database.schema.SchemaProperties;
+
+/**
+ * The databases of the tests of one JVM on the test PostgreSQL instance.
+ *
+ * <p>The schema files of the product are applied once, to a template database whose name carries the digest of the files
+ * ({@code <base>_tpl_<digest>}); every test, test class or Spring context then gets a database of its own copied from it
+ * ({@code CREATE DATABASE ... TEMPLATE}, {@link #newDatabase()}), which takes a fraction of the time the migration takes. The template
+ * outlives the run: the next run with the same schema files copies it at once, and a change of a file makes a new one. The test JVMs
+ * of a run build a missing template under one advisory lock, so it is built once. The databases are named after the base database of
+ * the settings ({@code <base>_...}) and need the owner account to be allowed to create databases.
+ *
+ * <p>A copy is dropped when its owner closes it; what is left when the JVM ends is dropped by a shutdown hook, and the copies of an
+ * interrupted earlier run, the templates of other schema files and an unfinished template build are dropped when the instance is
+ * first used ({@link #sweep}).
+ */
+public final class TestDatabases {
+
+    /** The schema of the product's tables in the template and in every copy. */
+    public static final String SCHEMA = "ledger";
+    /** A copy older than this belongs to a run that ended without dropping it. */
+    public static final Duration LEFTOVER_AGE = Duration.ofHours(2);
+    /** Connections of the pool of the owner account on the base database (the statements that make and drop databases). */
+    static final int ADMIN_POOL_SIZE = 2;
+
+    private static final Logger LOG = LoggerFactory.getLogger(TestDatabases.class);
+    private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+    private static final TestDatabases SHARED = new TestDatabases(DatabaseSettings.fromSystemProperties());
+
+    private final DatabaseSettings settings;
+    private final Pattern clonePattern;
+    private final Pattern templatePattern;
+    private final Pattern buildPattern;
+    private final SecureRandom random = new SecureRandom();
+    private final Set<String> open = ConcurrentHashMap.newKeySet();
+    private final Object lock = new Object();
+    private HikariDataSource admin;
+    private String template;
+    private boolean hookInstalled;
+
+    public TestDatabases(DatabaseSettings settings) {
+        this.settings = settings;
+        String base = Pattern.quote(settings.baseDatabase());
+        this.clonePattern = Pattern.compile(base + "_c(\\d{14})_[0-9a-f]{8}");
+        this.templatePattern = Pattern.compile(base + "_tpl_[0-9a-f]{12}");
+        this.buildPattern = Pattern.compile(base + "_tpb_[0-9a-f]{12}");
+    }
+
+    /** The databases of this test JVM, configured by the system properties of the build. */
+    public static TestDatabases shared() {
+        return SHARED;
+    }
+
+    public DatabaseSettings settings() {
+        return settings;
+    }
+
+    // ---- copies --------------------------------------------------------------------------------------------------
+
+    /** A database of its own with the schema of the product, copied from the template (built first when it is missing). */
+    public ClonedDatabase newDatabase() {
+        String source = template();
+        String name = newName();
+        open.add(name);
+        try {
+            execute("CREATE DATABASE " + name + " TEMPLATE " + source + copyStrategy());
+            restrictConnect(name);
+        } catch (RuntimeException e) {
+            open.remove(name);
+            throw e;
+        }
+        return new ClonedDatabase(this, name, SCHEMA);
+    }
+
+    /** A database of its own without any table (no schema of the product): for the tests of the migration itself. */
+    public ClonedDatabase newEmptyDatabase() {
+        String name = newName();
+        open.add(name);
+        try {
+            execute("CREATE DATABASE " + name + " TEMPLATE template0" + localeOfBase());
+            restrictConnect(name);
+        } catch (RuntimeException e) {
+            open.remove(name);
+            throw e;
+        }
+        return new ClonedDatabase(this, name, null);
+    }
+
+    /** The name of the template of the schema files on the class path (built when it is missing). */
+    public String template() {
+        synchronized (lock) {
+            if (template == null) {
+                template = ensureTemplate();
+            }
+            return template;
+        }
+    }
+
+    private String newName() {
+        byte[] bytes = new byte[4];
+        random.nextBytes(bytes);
+        return settings.baseDatabase() + "_c" + STAMP.format(LocalDateTime.now(ZoneOffset.UTC)) + "_" + HexFormat.of().formatHex(bytes);
+    }
+
+    /**
+     * Only the owner and the application account may connect to a database of the tests: the rights on a database are not copied
+     * from its template, and a new database lets every account connect.
+     */
+    private void restrictConnect(String name) {
+        execute("REVOKE CONNECT, TEMPORARY ON DATABASE " + name + " FROM PUBLIC");
+        execute("GRANT CONNECT ON DATABASE " + name + " TO " + settings.appUser());
+    }
+
+    void drop(ClonedDatabase database) {
+        dropDatabase(database.name());
+        open.remove(database.name());
+    }
+
+    /**
+     * Drops a database of the tests. A session that is still connected (a pool the test did not close) is ended first: an account may
+     * end its own sessions, so a session of another account that is still there makes the drop fail, and the failure says so.
+     */
+    private void dropDatabase(String name) {
+        try {
+            execute("DROP DATABASE IF EXISTS " + name);
+        } catch (IllegalStateException first) {
+            execute("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)");
+        }
+    }
+
+    // ---- the template --------------------------------------------------------------------------------------------
+
+    /**
+     * The template of the schema files on the class path: found by its name, or built under an advisory lock that the test JVMs of a
+     * run share, so that one JVM builds it and the others wait and then copy it. It is built under another name and renamed when it is
+     * complete, so a template that exists is a complete one.
+     */
+    private String ensureTemplate() {
+        String digest = schemaDigest();
+        String name = settings.baseDatabase() + "_tpl_" + digest;
+        String build = settings.baseDatabase() + "_tpb_" + digest;
+        try (Connection connection = admin().getConnection()) {
+            long key = lockKey(name);
+            try (PreparedStatement acquire = connection.prepareStatement("SELECT pg_advisory_lock(?)")) {
+                acquire.setLong(1, key);
+                acquire.execute();
+            }
+            try {
+                if (!databaseExists(connection, name)) {
+                    long started = System.nanoTime();
+                    dropDatabase(build);
+                    execute("CREATE DATABASE " + build + " TEMPLATE template0" + localeOfBase());
+                    migrate(build);
+                    execute("ALTER DATABASE " + build + " RENAME TO " + name);
+                    LOG.info("built the test template database {} in {} ms", name, (System.nanoTime() - started) / 1_000_000);
+                }
+            } finally {
+                try (PreparedStatement release = connection.prepareStatement("SELECT pg_advisory_unlock(?)")) {
+                    release.setLong(1, key);
+                    release.execute();
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("the test template database " + name + " cannot be made: " + Pools.reasonOf(e), e);
+        }
+        return name;
+    }
+
+    /** Applies the schema files with the product's migrator, as the owner account, into the schema {@link #SCHEMA}. */
+    private void migrate(String database) {
+        try (HikariDataSource pool = Pools.open(settings, database, settings.user(), settings.ownerPassword().orElse(null), 2,
+                DatabaseSettings.USER_PROPERTY)) {
+            SchemaServices.migrator(new SchemaDataSource(pool, SCHEMA),
+                    new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, SCHEMA), Clock.systemUTC()).migrate();
+        }
+    }
+
+    /** The first twelve hex digits of the SHA-256 of the versions and digests of the schema files on the class path. */
+    static String schemaDigest() {
+        StringBuilder text = new StringBuilder();
+        for (MigrationFile file : MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION)) {
+            text.append(file.version()).append(':').append(file.digest().hex()).append('\n');
+        }
+        return HexFormat.of().formatHex(sha256(text.toString())).substring(0, 12);
+    }
+
+    private static long lockKey(String name) {
+        byte[] hash = sha256("ledger-test-template:" + name);
+        long key = 0;
+        for (int i = 0; i < Long.BYTES; i++) {
+            key = (key << 8) | (hash[i] & 0xFF);
+        }
+        return key;
+    }
+
+    private static byte[] sha256(String text) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("the JDK has no SHA-256", e);
+        }
+    }
+
+    /**
+     * PostgreSQL 15 and later copy a template by writing its pages to the write-ahead log unless told to copy the files; for the small
+     * databases of the tests copying the files is the faster of the two (measured on the test PC with PostgreSQL 18: about 290 ms for a
+     * copy, a connection and a drop with FILE_COPY, about 390 ms with WAL_LOG, against 1.1 to 1.7 s for the migration it replaces).
+     */
+    private String copyStrategy() {
+        return serverVersion() >= 150_000 ? " STRATEGY = FILE_COPY" : "";
+    }
+
+    /**
+     * The encoding and the locale of the base database, for a database made from {@code template0}: the template and an empty
+     * database collate and compare text as the database the instance was set up with does.
+     */
+    private String localeOfBase() {
+        int version = serverVersion();
+        String localeColumn = version >= 170_000 ? "datlocale" : version >= 150_000 ? "daticulocale" : "NULL";
+        String providerColumn = version >= 150_000 ? "datlocprovider" : "'c'";
+        String sql = "SELECT pg_encoding_to_char(encoding), datcollate, datctype, " + providerColumn + ", " + localeColumn
+                + " FROM pg_database WHERE datname = current_database()";
+        try (Connection connection = admin().getConnection(); Statement statement = connection.createStatement();
+                ResultSet row = statement.executeQuery(sql)) {
+            row.next();
+            StringBuilder clause = new StringBuilder(" ENCODING ").append(literal(row.getString(1)));
+            String provider = row.getString(4);
+            String locale = row.getString(5);
+            if ("b".equals(provider)) {
+                clause.append(" LOCALE_PROVIDER builtin BUILTIN_LOCALE ").append(literal(locale));
+            } else if ("i".equals(provider)) {
+                clause.append(" LOCALE_PROVIDER icu ICU_LOCALE ").append(literal(locale));
+            }
+            clause.append(" LC_COLLATE ").append(literal(row.getString(2))).append(" LC_CTYPE ").append(literal(row.getString(3)));
+            return clause.toString();
+        } catch (SQLException e) {
+            throw new IllegalStateException("cannot read the encoding and locale of the base test database: " + Pools.reasonOf(e), e);
+        }
+    }
+
+    private static String literal(String value) {
+        return "'" + value.replace("'", "''") + "'";
+    }
+
+    private int serverVersion() {
+        try (Connection connection = admin().getConnection(); Statement statement = connection.createStatement();
+                ResultSet row = statement.executeQuery("SHOW server_version_num")) {
+            row.next();
+            return Integer.parseInt(row.getString(1));
+        } catch (SQLException e) {
+            throw new IllegalStateException("cannot read the version of the test PostgreSQL instance: " + Pools.reasonOf(e), e);
+        }
+    }
+
+    private static boolean databaseExists(Connection connection, String name) throws SQLException {
+        try (PreparedStatement query = connection.prepareStatement("SELECT 1 FROM pg_database WHERE datname = ?")) {
+            query.setString(1, name);
+            try (ResultSet found = query.executeQuery()) {
+                return found.next();
+            }
+        }
+    }
+
+    // ---- the base database and the end of the JVM ------------------------------------------------------------------
+
+    /** The pool of the owner account on the base database; the first use sweeps the leftovers of earlier runs. */
+    private HikariDataSource admin() {
+        synchronized (lock) {
+            if (admin == null) {
+                admin = Pools.open(settings, settings.baseDatabase(), settings.user(), settings.ownerPassword().orElse(null),
+                        ADMIN_POOL_SIZE, DatabaseSettings.USER_PROPERTY);
+                installHook();
+                sweep(LEFTOVER_AGE);
+            }
+            return admin;
+        }
+    }
+
+    /**
+     * Drops what earlier runs left behind: the copies older than {@code age} that no session uses, and, when no other JVM holds their
+     * lock, the templates of other schema files and an unfinished template build. Returns the dropped names.
+     */
+    public List<String> sweep(Duration age) {
+        LocalDateTime limit = LocalDateTime.now(ZoneOffset.UTC).minus(age);
+        String current = settings.baseDatabase() + "_tpl_" + schemaDigest();
+        List<String> dropped = new ArrayList<>();
+        try (Connection connection = admin().getConnection()) {
+            Map<String, Boolean> databases = databasesInUse(connection);
+            for (Map.Entry<String, Boolean> database : databases.entrySet()) {
+                String name = database.getKey();
+                boolean inUse = database.getValue();
+                Matcher copy = clonePattern.matcher(name);
+                if (copy.matches() && !inUse && !open.contains(name)
+                        && LocalDateTime.parse(copy.group(1), STAMP).isBefore(limit)) {
+                    dropDatabase(name);
+                    dropped.add(name);
+                } else if ((templatePattern.matcher(name).matches() && !name.equals(current)
+                        || buildPattern.matcher(name).matches()) && !inUse && dropUnderLock(connection, name)) {
+                    dropped.add(name);
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("cannot sweep the databases of earlier test runs: " + Pools.reasonOf(e), e);
+        }
+        if (!dropped.isEmpty()) {
+            LOG.warn("dropped {} test databases of earlier runs: {}", dropped.size(), dropped);
+        }
+        return dropped;
+    }
+
+    /** The databases of the instance whose names the tests make, with whether a session is connected to each. */
+    private Map<String, Boolean> databasesInUse(Connection connection) throws SQLException {
+        Map<String, Boolean> found = new java.util.TreeMap<>();
+        try (PreparedStatement query = connection.prepareStatement("SELECT d.datname, EXISTS (SELECT 1 FROM pg_stat_activity a "
+                + "WHERE a.datname = d.datname) FROM pg_database d WHERE d.datname LIKE ?")) {
+            query.setString(1, settings.baseDatabase().replace("_", "\\_") + "\\_%");
+            try (ResultSet rows = query.executeQuery()) {
+                while (rows.next()) {
+                    found.put(rows.getString(1), rows.getBoolean(2));
+                }
+            }
+        }
+        return found;
+    }
+
+    private boolean dropUnderLock(Connection connection, String name) throws SQLException {
+        String templateName = name.replace("_tpb_", "_tpl_");
+        long key = lockKey(templateName);
+        try (PreparedStatement acquire = connection.prepareStatement("SELECT pg_try_advisory_lock(?)")) {
+            acquire.setLong(1, key);
+            try (ResultSet got = acquire.executeQuery()) {
+                got.next();
+                if (!got.getBoolean(1)) {
+                    return false;
+                }
+            }
+        }
+        try {
+            dropDatabase(name);
+            return true;
+        } finally {
+            try (PreparedStatement release = connection.prepareStatement("SELECT pg_advisory_unlock(?)")) {
+                release.setLong(1, key);
+                release.execute();
+            }
+        }
+    }
+
+    /** Runs one statement with the owner account on the base database. */
+    void execute(String sql) {
+        try (Connection connection = admin().getConnection(); Statement statement = connection.createStatement()) {
+            statement.execute(sql);
+        } catch (SQLException e) {
+            throw new IllegalStateException("the test database refused a statement of the test support: " + sql + ": "
+                    + Pools.reasonOf(e), e);
+        }
+    }
+
+    /** The names of the copies of this JVM that are not dropped yet. */
+    public Set<String> openDatabases() {
+        return Set.copyOf(open);
+    }
+
+    private void installHook() {
+        if (!hookInstalled) {
+            hookInstalled = true;
+            Runtime.getRuntime().addShutdownHook(new Thread(this::shutDown, "ledger-test-databases-shutdown"));
+        }
+    }
+
+    /** Drops the copies that are still there, then closes the pool: one hook, so the order is fixed. */
+    private void shutDown() {
+        synchronized (lock) {
+            for (String name : List.copyOf(open)) {
+                try {
+                    dropDatabase(name);
+                } catch (IllegalStateException e) {
+                    LOG.warn("the test database {} could not be dropped at the end of the test JVM; a later run sweeps it", name, e);
+                }
+            }
+            if (admin != null) {
+                admin.close();
+            }
+        }
+    }
+}

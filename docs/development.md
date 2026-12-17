@@ -27,6 +27,13 @@ is used by the tests of the account rights. Each test works in a schema of its o
 except inside that database, and one test JVM holds at most 10 connections. A test that cannot reach the database fails with a
 connection error; it is not skipped and does not fall back to another database.
 
+The tests of the test platform (`ledger-test-platform`), and the tests of the other modules as they move to it, apply the schema files
+once to a template database named after their digest (`<database>_tpl_<digest>`) and give each test, test class or Spring context a
+database of its own copied from it (`<database>_c<time>_<random>`), which is several times faster than applying the schema files again.
+The template stays for the next run and a change of a schema file makes a new one; the copies are dropped when their test ends, and
+the leftovers of an interrupted run are dropped by a later one. The owner account must therefore be allowed to create databases
+(`CREATEDB`).
+
 The connection is set with Gradle properties, on the command line or in `gradle.properties`. The JDBC URL and account names below are
 the defaults; the two password file properties have no repository default (no machine path is hardcoded in the build, `build-logic/`):
 
@@ -60,7 +67,7 @@ number, or is smaller than 1, fails the build at configuration time.
 `gradle.properties` switches on the Gradle configuration cache, the build cache and parallel execution (`org.gradle.configuration-cache`,
 `org.gradle.caching`, `org.gradle.parallel`), and parallel model building for IDE sync (`org.gradle.tooling.parallel`); the Gradle daemon and file watching keep their defaults. A second `./gradlew build` with
 nothing changed reuses the configuration and runs only the tasks whose inputs changed. The tests of the modules that use the test
-database (`ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`, `ledger-cli`, `ledger-migrate-1x` and `ledger-system-test`) are the
+database (`ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`, `ledger-cli`, `ledger-migrate-1x`, `ledger-system-test` and `ledger-test-platform`) are the
 exception: the state of the database is an input that Gradle cannot see, so they run every time and are never taken from the build
 cache or stored in it. Because each test class or Spring context isolates itself in its own PostgreSQL schema and stays within 10 connections per JVM, up to 2 database test tasks run concurrently by default (set `-Pledger.test.dbParallel=1` if your test database role has a tight connection limit), and test connections enable session-level `synchronous_commit = off` for fast DDL and write tests. Non-database tasks (`scriptTest`, `serverTest`, and the other modules) run alongside them and can be taken from the cache. The limits of a machine (the number of workers, the
 test JVMs, the heap, the processors) are not repository settings: give them as command arguments, for example `--max-workers=1`
@@ -118,7 +125,7 @@ it must show no token, path, e-mail address or real name. The alternative text a
 ## Layout
 
 - `ledger-domain`, `ledger-attestation`, `ledger-files`, `ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`,
-  `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-hook`, `ledger-migrate-1x`, `ledger-test-adapter`: the modules above, each with `src/main` and `src/test`; `ledger-system-test` and `ledger-arch-checks` have `src/test` only.
+  `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-hook`, `ledger-migrate-1x`, `ledger-test-adapter`: the modules above, each with `src/main` and `src/test`; `ledger-system-test` and `ledger-arch-checks` have `src/test` only. `ledger-test-platform` is test code only: the support that the tests of every module share (the template and copied test databases first); no main code depends on it.
 - `adapters/`: file-only test client adapter wrappers and plugins for Gradle (`adapters/gradle`), Maven (`adapters/maven`), Jest and Vitest (`adapters/js`), and pytest (`adapters/pytest`).
 - `clients/claude`, `clients/codex`, `clients/antigravity`: the manifests and README of each client plugin; the build stages them with
   the hook jar into `ledger-client-hook/build/client-plugins`, with both jars of the hook.

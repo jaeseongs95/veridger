@@ -10,6 +10,9 @@ import org.gradle.api.artifacts.MinimalExternalModuleDependency;
 import org.gradle.api.artifacts.VersionCatalog;
 import org.gradle.api.artifacts.VersionCatalogsExtension;
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier;
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier;
+import org.gradle.api.artifacts.result.ResolvedComponentResult;
+import org.gradle.api.artifacts.result.ResolvedDependencyResult;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
 import org.gradle.api.file.RegularFile;
 import org.gradle.api.plugins.JavaPluginExtension;
@@ -185,16 +188,25 @@ public class JavaModulePlugin implements Plugin<Project> {
             if (VerifyRuntimeClasspath.EMBEDDED_DRIVER_MODULES.contains(projectName)) {
                 task.getAllowedGroups().add(VerifyRuntimeClasspath.EMBEDDED_DRIVER_GROUP);
             }
+            if (project.getPath().equals(VerifyRuntimeClasspath.TEST_PLATFORM)) {
+                task.getAllowedGroups().add(VerifyRuntimeClasspath.TEST_PLATFORM_DRIVER_GROUP);
+            }
+            task.getRuntimeProjects().addAll(project.getConfigurations().getByName("runtimeClasspath").getIncoming()
+                    .getResolutionResult().getRootComponent().map(root -> projectPaths(root)));
             task.getRuntimeArtifacts().addAll(externalArtifacts(project.getConfigurations().getByName("runtimeClasspath"))
                     .map(ids -> ids.stream().map(id -> id.getGroup() + ":" + id.getModule() + ":" + id.getVersion()).toList()));
         });
-        var checkThirdPartyNotices = project.getTasks().register("checkThirdPartyNotices", VerifyThirdPartyNotices.class, task -> {
-            task.setGroup("verification");
-            task.setDescription("Verifies that THIRD_PARTY_NOTICES.md covers every external runtime dependency group of the module.");
-            task.getNoticesFile().set(project.getRootProject().getLayout().getProjectDirectory().file("THIRD_PARTY_NOTICES.md"));
-            task.getRuntimeGroups().addAll(externalArtifacts(project.getConfigurations().getByName("runtimeClasspath"))
-                    .map(ids -> ids.stream().map(ModuleComponentIdentifier::getGroup).toList()));
-        });
+        // The notices cover what a release ships; the test platform is test code that no release artifact holds, so it has no such check.
+        if (!project.getPath().equals(VerifyRuntimeClasspath.TEST_PLATFORM)) {
+            var checkThirdPartyNotices = project.getTasks().register("checkThirdPartyNotices", VerifyThirdPartyNotices.class, task -> {
+                task.setGroup("verification");
+                task.setDescription("Verifies that THIRD_PARTY_NOTICES.md covers every external runtime dependency group of the module.");
+                task.getNoticesFile().set(project.getRootProject().getLayout().getProjectDirectory().file("THIRD_PARTY_NOTICES.md"));
+                task.getRuntimeGroups().addAll(externalArtifacts(project.getConfigurations().getByName("runtimeClasspath"))
+                        .map(ids -> ids.stream().map(ModuleComponentIdentifier::getGroup).toList()));
+            });
+            project.getTasks().named("check", check -> check.dependsOn(checkThirdPartyNotices));
+        }
         // Every resolvable configuration of the module: the compile, runtime, test and annotation processor classpaths and the
         // configurations the build adds (postgresDriverJar, pitest). Their set is read when the task is configured, after the plugins of
         // the module have added theirs.
@@ -208,7 +220,29 @@ public class JavaModulePlugin implements Plugin<Project> {
                     project.getConfigurations().stream().filter(Configuration::isCanBeResolved).forEach(configuration ->
                             task.getResolvedFiles().addAll(VerifyTrustedArtifactsOffClasspath.resolvedFileNames(configuration)));
                 });
-        project.getTasks().named("check", check -> check.dependsOn(verifyRuntimeClasspath, checkThirdPartyNotices, verifyTrustedArtifacts));
+        project.getTasks().named("check", check -> check.dependsOn(verifyRuntimeClasspath, verifyTrustedArtifacts));
+    }
+
+    /** The paths of the projects of the build in a resolved dependency graph. */
+    private static List<String> projectPaths(ResolvedComponentResult root) {
+        java.util.Set<String> paths = new java.util.TreeSet<>();
+        java.util.Deque<ResolvedComponentResult> pending = new java.util.ArrayDeque<>(List.of(root));
+        java.util.Set<ResolvedComponentResult> seen = new java.util.HashSet<>();
+        while (!pending.isEmpty()) {
+            ResolvedComponentResult component = pending.pop();
+            if (!seen.add(component)) {
+                continue;
+            }
+            if (component != root && component.getId() instanceof ProjectComponentIdentifier projectId) {
+                paths.add(projectId.getProjectPath());
+            }
+            for (var dependency : component.getDependencies()) {
+                if (dependency instanceof ResolvedDependencyResult resolved) {
+                    pending.push(resolved.getSelected());
+                }
+            }
+        }
+        return List.copyOf(paths);
     }
 
     private static Provider<List<ModuleComponentIdentifier>> externalArtifacts(Configuration configuration) {

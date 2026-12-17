@@ -42,7 +42,8 @@ spotless {
 
 licenseReport {
     outputDir = layout.buildDirectory.dir("reports/dependency-license").get().asFile.absolutePath
-    projects = arrayOf(project) + subprojects.toTypedArray()
+    // The test platform is test code that no release artifact holds, so its libraries are not those of the product.
+    projects = arrayOf(project) + subprojects.filter { it.path != ":ledger-test-platform" }.toTypedArray()
     configurations = arrayOf("runtimeClasspath")
     renderers = arrayOf<ReportRenderer>(JsonReportRenderer("index.json", false), InventoryMarkdownReportRenderer())
     filters = arrayOf<DependencyFilter>(LicenseBundleNormalizer())
