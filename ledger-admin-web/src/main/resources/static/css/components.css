@@ -2323,14 +2323,20 @@
       gap: var(--space-2) var(--space-3);
     }
 
-    .results-table .cell-id > a:not(.criterion-id-link) {
-      white-space: nowrap;
-    }
-  }
-
-  @media (min-width: 100rem) {
     .project-actions {
       flex-wrap: nowrap;
+    }
+
+    .projects-table .project-actions {
+      gap: var(--space-1);
+    }
+
+    .projects-table .project-actions :is(button.btn-sm, a.button.btn-sm, summary.button.btn-sm) {
+      padding-inline: var(--space-2);
+    }
+
+    .results-table .cell-id > a:not(.criterion-id-link) {
+      white-space: nowrap;
     }
   }
 

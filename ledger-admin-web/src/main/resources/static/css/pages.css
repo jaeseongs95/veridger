@@ -993,7 +993,7 @@
     width: 100%;
   }
 
-  .projects-table :is(.project-status-cell, .project-verify-cell) {
+  .projects-table :is(.project-default-cell, .project-status-cell, .project-verify-cell, .cell-actions) {
     padding-inline: var(--space-2);
   }
 
@@ -1012,7 +1012,7 @@
     align-items: center;
     gap: 6px;
     min-height: var(--control-h-sm);
-    padding: var(--space-1) var(--space-2);
+    padding: var(--space-1);
     border-radius: var(--radius-md);
   }
 
