@@ -43,6 +43,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.ObjectProvider;
@@ -71,6 +72,7 @@ import tools.jackson.databind.json.JsonMapper;
  * session IDs, isolating distinct OAuth clients sharing an author, enforcing per-principal caps, and deduplicating
  * concurrent recovery of the same session ID.
  */
+@Isolated("captures the shared log of the bounded transport, which the other transport tests write to")
 class BoundedTransportSessionRecoveryTest {
 
     private static final String INITIALIZE = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\","

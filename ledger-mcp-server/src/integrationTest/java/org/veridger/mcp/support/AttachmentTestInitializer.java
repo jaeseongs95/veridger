@@ -31,7 +31,7 @@ import org.springframework.util.unit.DataSize;
  * (the tests move bytes through {@code artifact_chunk}; a test class can still say otherwise). Without the directory setting the attachments (and their five tools) do not exist; with it
  * the server runs the start check of the attachments like a deployed one, which is why the key is made before the context starts.
  * The temporary folder is removed when the context closes. Used as {@code initializers} of the test annotations of the server, next to
- * the {@link org.veridger.testing.database.TestSchemaInitializer}, so the contexts that share a configuration share the folders.
+ * the {@link org.veridger.testplatform.database.ClonedDatabaseInitializer}, so the contexts that share a configuration share the folders.
  */
 public final class AttachmentTestInitializer implements ApplicationContextInitializer<ConfigurableApplicationContext> {
 

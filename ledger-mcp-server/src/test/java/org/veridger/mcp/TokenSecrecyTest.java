@@ -11,6 +11,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.mcp.config.LedgerMcpProperties;
@@ -36,6 +37,7 @@ import org.springframework.security.oauth2.server.resource.authentication.Bearer
 import org.springframework.util.unit.DataSize;
 
 /** MCC-015 and MCC-027, the parts that need no server: the comparison of the token and what prints it. */
+@Isolated("captures System.out and System.err of the JVM")
 @ExtendWith(OutputCaptureExtension.class)
 class TokenSecrecyTest {
 

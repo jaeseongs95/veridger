@@ -4,8 +4,8 @@ package org.veridger.mcp.support;
 
 /**
  * The configuration properties of the MCP test contexts: a quiet log, the test token of the agents and a fast poll of
- * the common-code revision. The database is not set here: the contexts use the PostgreSQL of the test PC through the
- * shared pool of the test database support (a {@code TestSchemaInitializer} gives each context a schema of its own).
+ * the common-code revision. The database is not set here: each context gets a database of its own on the PostgreSQL of
+ * the test PC, copied from the migrated template of the test platform ({@code ClonedDatabaseInitializer}).
  */
 public final class McpTestSettings {
 
@@ -26,7 +26,7 @@ public final class McpTestSettings {
     public static final String ORIGIN_PROPERTY = "ledger.mcp.allowed-origins=" + ALLOWED_ORIGIN;
 
     /**
-     * The settings of the attachments. Their values are made per context by {@link AttachmentTestInitializer} (a temporary
+     * The settings of the attachments. Their values are made per context by {@code AttachmentTestInitializer} (a temporary
      * folder and a key of its own), so only the names are constants here.
      */
     public static final String ATTACHMENTS_DIRECTORY = "ledger.attachments.directory";
@@ -35,7 +35,7 @@ public final class McpTestSettings {
 
     /**
      * The owner's switch of {@code artifact_chunk} (off in a real installation). The test contexts turn it on, because many tests move
-     * bytes through that tool; {@link AttachmentTestInitializer} sets it with the lowest priority, so a test class that states the
+     * bytes through that tool; {@code AttachmentTestInitializer} sets it with the lowest priority, so a test class that states the
      * setting itself (an {@code @TestPropertySource}) wins.
      */
     public static final String ATTACHMENTS_MCP_CHUNKS = "ledger.attachments.transfer.mcp-chunks";

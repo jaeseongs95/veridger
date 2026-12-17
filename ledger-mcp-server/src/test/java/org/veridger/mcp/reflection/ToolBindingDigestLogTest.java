@@ -14,6 +14,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
@@ -24,6 +25,7 @@ import tools.jackson.databind.json.JsonMapper;
  * digest (the call goes on, the gate refuses it for the missing digest), and the reason is kept at debug level with the
  * exception as its cause, for whoever looks at why the attestation did not match.
  */
+@Isolated("captures the shared log of the tool binding, which the other binding tests write to")
 class ToolBindingDigestLogTest {
 
     /** A tool that takes the attestation and one free value, as the write tools take theirs. */

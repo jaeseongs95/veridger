@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.beans.BeansException;
@@ -40,6 +41,7 @@ import org.veridger.application.oauth.OAuthTokenService.TokenPolicy;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.mcp.config.LedgerMcpProperties;
 
+@Isolated("captures the shared log of the OAuth entry point, which the other OAuth tests write to")
 class OAuthEndpointPolicyDynamicTtlTest {
 
     private static <T> ObjectProvider<T> providerOf(T value) {

@@ -40,6 +40,7 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
@@ -634,7 +635,9 @@ class BoundedTransportEdgeTest {
     @DisplayName("idle sweep continues after a transient exception and an unstarted SSE POST does not leak inFlight")
     void idleSweepSurvivesExceptionAndUnstartedSseDoesNotLeakInFlight() throws Exception {
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-01T00:00:00Z"));
-        AtomicInteger clockCalls = new AtomicInteger();
+        // The first reading of the clock by the idle sweep (a thread of the transport, never the thread of this test) fails once.
+        Thread testThread = Thread.currentThread();
+        AtomicBoolean sweepFaulted = new AtomicBoolean();
         Clock flakyClock = new Clock() {
             @Override
             public ZoneId getZone() {
@@ -648,8 +651,7 @@ class BoundedTransportEdgeTest {
 
             @Override
             public Instant instant() {
-                int call = clockCalls.incrementAndGet();
-                if (call == 3) {
+                if (Thread.currentThread() != testThread && sweepFaulted.compareAndSet(false, true)) {
                     throw new IllegalStateException("transient clock fault");
                 }
                 return now.get();
@@ -679,6 +681,7 @@ class BoundedTransportEdgeTest {
 
         now.set(now.get().plusSeconds(10));
         assertThat(evicted.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(sweepFaulted).isTrue();
         assertThat(transport.activeSessionCount()).isZero();
     }
 

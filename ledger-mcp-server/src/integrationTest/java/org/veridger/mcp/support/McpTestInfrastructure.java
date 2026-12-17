@@ -4,7 +4,6 @@ package org.veridger.mcp.support;
 
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
-import org.veridger.mcp.support.McpTestSchema.SchemaMigrated;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.ApplicationListener;
@@ -20,11 +19,11 @@ import org.springframework.web.bind.annotation.RestController;
 import org.veridger.testing.TestOwners;
 
 /**
- * What the MCP tests add to the server under test: the schema ({@link McpTestSchema}) and the defect categories of
+ * What the MCP tests add to the server under test: the database ({@link McpTestDatabase}) and the defect categories of
  * an installation that has been set up (one active, one retired).
  */
 @TestConfiguration(proxyBeanMethods = false)
-@Import(McpTestSchema.class)
+@Import(McpTestDatabase.class)
 public class McpTestInfrastructure {
 
     /** Present once the categories are in the database. */
@@ -48,8 +47,8 @@ public class McpTestInfrastructure {
     }
 
     /**
-     * Stops the scheduler of the server (the poll of the code revision) when the context starts to close, before the schema
-     * of the context is dropped: the initializer of the test schema drops it on the same event, and a poll that runs between
+     * Stops the scheduler of the server (the poll of the code revision) when the context starts to close, before the database
+     * of the context is dropped: the initializer of the copied database drops it on the same event, and a poll that runs between
      * the drop and the stop of the scheduler finds no table and logs an error that is no failure of the product (the log of
      * a failed poll is the behaviour that the product has, SchedulingErrorConfiguration). The listener has the highest
      * precedence, the initializer's is unordered, so this one runs first.
@@ -79,7 +78,7 @@ public class McpTestInfrastructure {
     }
 
     @Bean
-    CategoriesSeeded categoriesSeeded(CommonCodeService codes, SchemaMigrated schema) {
+    CategoriesSeeded categoriesSeeded(CommonCodeService codes) {
         codes.set(new CodeCommand("ISSUE_CATEGORY", "ARC", "구조", "Architecture", null, null, 1, "ACTIVE"), TestOwners.OWNER);
         codes.set(new CodeCommand("ISSUE_CATEGORY", "RETIRED", "폐기", "Retired", null, null, 9, "INACTIVE"), TestOwners.OWNER);
         return new CategoriesSeeded();

@@ -30,18 +30,36 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-jackson")
     implementation("tools.jackson.core:jackson-databind")
 
-    // The shared architecture and source rules (package org.veridger.testing) of the test platform.
-    testImplementation(project(":ledger-test-platform"))
+    // The tests by size, each suite with what it needs:
+    //  - src/test (small): the tool catalog, the descriptions, the inputs and outputs of the tools, the transport, the OAuth and
+    //    security boundaries on plain values, without the database, a server or a child process;
+    //  - src/integrationTest: the real server in a Spring Boot context on a random port, each context on a database copied from the
+    //    migrated template of the test platform (its feature "database"), and the round trip through the built client hook;
+    //  - src/repositoryScanTest: the architecture rules, the rules of the sources and the fingerprints of the tool descriptions.
+    for (suite in listOf("testImplementation", "integrationTestImplementation", "repositoryScanTestImplementation")) {
+        suite(project(":ledger-test-platform"))
+    }
     // The contract vectors live in the attestation test fixtures; TestOwners (it needs a domain class) stays in the domain
     // test fixtures.
     testImplementation(testFixtures(project(":ledger-attestation")))
     testImplementation(testFixtures(project(":ledger-domain")))
-    // The tests play the client hook (they sign attestations with the shared token format) and start the built hook jar.
+    // Mockito and the Spring test support (versions of the Boot BOM).
     testImplementation("org.springframework.boot:spring-boot-starter-test")
+
+    integrationTestImplementation(project(":ledger-test-platform")) {
+        capabilities {
+            requireFeature("database")
+        }
+    }
+    // The tests play the client hook (they sign attestations with the shared token format) and start the built hook jar.
+    integrationTestImplementation(testFixtures(project(":ledger-attestation")))
+    integrationTestImplementation(testFixtures(project(":ledger-domain")))
+    // The scan filter that leaves the product's own data source out of a test context (it names a class of ledger-database).
+    integrationTestImplementation(testFixtures(project(":ledger-database")))
+    integrationTestImplementation("org.springframework.boot:spring-boot-starter-test")
+
     // ArchUnit 1.5.1: not in the Boot BOM, see gradle/libs.versions.toml
-    testImplementation(libs.archunit)
-    // The test database support (the PostgreSQL of the test PC: settings, pools, schema per test, PostgreSQL driver).
-    testImplementation(testFixtures(project(":ledger-database")))
+    repositoryScanTestImplementation(libs.archunit)
 }
 
 val veridgerVersion = project.version.toString()
@@ -54,17 +72,29 @@ tasks.processResources {
     from(generateVersionProperties)
 }
 
-tasks.test {
+// The DB-free helpers of the small tests (the tool names, the settings, the failures, the description fingerprints) are used by the
+// integration and the scan tests too.
+for (suite in listOf("integrationTest", "repositoryScanTest")) {
+    sourceSets.named(suite) {
+        compileClasspath += sourceSets.test.get().output
+        runtimeClasspath += sourceSets.test.get().output
+    }
+}
+
+tasks.withType<Test>().configureEach {
     // Tests reach the Windows well-known account SID boundary via JNA, which Java 25 restricts unless native access is
     // enabled; the executable jar allows it with its manifest, while a test JVM receives the flag explicitly.
     jvmArgs("--enable-native-access=ALL-UNNAMED")
+    systemProperty("ledger.test.project-version", veridgerVersion)
+}
+
+tasks.named<Test>("integrationTest") {
     dependsOn(hookRuntime)
     // the path of the hook jar is passed in, never guessed (it is the light client of the hook, the resident program is beside it)
     systemProperty("ledger.hook.jar", hookRuntime.get().destinationDir.resolve("ledger-client-hook.jar").absolutePath)
     // The JDK HttpClient refuses to send a Host header unless the property allows it. The Host allow list test
     // must send a Host that differs from the address it connects to.
     jvmArgs("-Djdk.httpclient.allowRestrictedHeaders=host")
-    systemProperty("ledger.test.project-version", veridgerVersion)
 }
 
 tasks.register<JavaExec>("inspectToolDescription") {

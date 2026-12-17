@@ -29,6 +29,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -59,6 +60,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Verifies that MCP bearer authentication, 401 challenges, OAuth token rejections, and 404 session rejections
  * emit concise reason-code logs without leaking raw tokens, secrets, or session IDs.
  */
+@Isolated("captures the shared logs of the bearer authentication, the OAuth entry point, the token endpoint and the transport")
 class McpRejectionLoggingTest {
 
     private final List<Logger> loggers = List.of(

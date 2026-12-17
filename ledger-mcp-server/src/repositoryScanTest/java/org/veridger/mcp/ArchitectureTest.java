@@ -33,6 +33,7 @@ import org.veridger.testing.CodingScan;
 import org.veridger.testing.NoOneXRules;
 import org.veridger.testing.PrincipleRules;
 import org.veridger.testing.SourceRules;
+import org.veridger.testing.TestSources;
 import java.util.Map;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.stereotype.Component;
@@ -73,7 +74,6 @@ class ArchitectureTest {
             }).toList()).isEmpty();
         }
     }
-    private static final Path TEST_JAVA = Path.of("src", "test", "java");
 
     /** One rule of the catalogue under its ID. */
     private record Rule(String id, ArchRule rule) {
@@ -265,7 +265,9 @@ class ArchitectureTest {
     @DisplayName("ARC-008/025/032 and the text part of ARC-002: sources of the server and of its tests")
     void sourceRules() {
         assertThat(SourceRules.swallowedOrBroadCatches(MAIN_JAVA, Set.of())).isEmpty();
-        assertThat(SourceRules.swallowedOrBroadCatches(TEST_JAVA, Set.of())).isEmpty();
+        for (Path tests : TestSources.javaRoots()) {
+            assertThat(SourceRules.swallowedOrBroadCatches(tests, Set.of())).isEmpty();
+        }
         assertThat(SourceRules.utilityNames(MAIN_JAVA)).isEmpty();
         assertThat(SourceRules.vendorNames(MAIN_JAVA)).isEmpty();
         assertThat(SourceRules.forbiddenBuildSwitches(java.util.List.of(Path.of("build.gradle.kts")))).isEmpty();
@@ -274,7 +276,7 @@ class ArchitectureTest {
     @Test
     @DisplayName("ARC-036 catch rules: no empty catch, no broad catch outside the MCP boundary ToolResults.run")
     void arc036_catchRules() {
-        assertThat(CodingScan.catchProblems(Set.of("ToolResults.java"), null, MAIN_JAVA, TEST_JAVA)).isEmpty();
+        assertThat(CodingScan.catchProblems(Set.of("ToolResults.java"), null, TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
     @Test
@@ -285,13 +287,13 @@ class ArchitectureTest {
                 .orShould().callConstructor(String.class, byte[].class)
                 .orShould().callConstructor(String.class, byte[].class, java.nio.charset.Charset.class)
                 .check(MAIN);
-        assertThat(CodingScan.stringProblems(Set.of(), MAIN_JAVA, TEST_JAVA)).isEmpty();
+        assertThat(CodingScan.stringProblems(Set.of(), TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
     @Test
     @DisplayName("ARC-033: neither the sources nor the tests detect the operating system")
     void noOperatingSystemDetectionInSources() {
-        assertThat(SourceRules.operatingSystemDetection(MAIN_JAVA, TEST_JAVA)).isEmpty();
+        assertThat(SourceRules.operatingSystemDetection(TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
     @Test
