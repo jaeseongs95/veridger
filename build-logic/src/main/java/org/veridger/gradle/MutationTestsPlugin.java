@@ -9,6 +9,7 @@ import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.VersionCatalog;
 import org.gradle.api.artifacts.VersionCatalogsExtension;
+import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.testing.Test;
 
 /**
@@ -36,13 +37,25 @@ public class MutationTestsPlugin implements Plugin<Project> {
             pitest.getThreads().set(2);
             pitest.getOutputFormats().set(Set.of("XML", "HTML"));
             pitest.getTimestampedReports().set(false);
-            // The mutants are run by the tests of the built-in suite, so their JVM gets the system properties that the module gives
-            // that suite (such as the version a test compares a generated resource with), read when PIT starts.
+            // The mutants are run by the small tests and, where the module has them, its integration tests (src/integrationTest/java):
+            // a database module proves much of its logic on the test database. The JVM of the mutants gets what the test tasks of those
+            // suites give theirs (system properties such as the test database settings, JVM arguments such as native access, and the
+            // values of their argument providers such as the path of a driver jar), read when PIT starts, without a Java agent of the
+            // coverage report.
+            List<String> suites = project.file("src/" + TestSuites.INTEGRATION + "/java").isDirectory()
+                    ? List.of("test", TestSuites.INTEGRATION) : List.of("test");
+            SourceSetContainer sourceSets = project.getExtensions().getByType(SourceSetContainer.class);
+            pitest.getTestSourceSets().set(suites.stream().map(sourceSets::getByName).toList());
             pitest.getJvmArgs().set(project.provider(() -> {
-                List<String> arguments = new java.util.ArrayList<>(List.of("-Duser.timezone=UTC", "-Dfile.encoding=UTF-8"));
-                project.getTasks().named("test", Test.class).get().getSystemProperties()
-                        .forEach((name, value) -> arguments.add("-D" + name + "=" + value));
-                return arguments;
+                Set<String> arguments = new java.util.LinkedHashSet<>(List.of("-Duser.timezone=UTC", "-Dfile.encoding=UTF-8"));
+                for (String suite : suites) {
+                    Test test = project.getTasks().named(suite, Test.class).get();
+                    test.getSystemProperties().forEach((name, value) -> arguments.add("-D" + name + "=" + value));
+                    arguments.addAll(test.getJvmArgs());
+                    test.getJvmArgumentProviders().forEach(provider -> provider.asArguments().forEach(arguments::add));
+                }
+                arguments.removeIf(argument -> argument.startsWith("-javaagent:"));
+                return List.copyOf(arguments);
             }));
             pitest.getFailWhenNoMutations().set(false);
         });

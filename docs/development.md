@@ -30,9 +30,11 @@ connection error; it is not skipped and does not fall back to another database.
 The tests of the test platform (`ledger-test-platform`), and the tests of the other modules as they move to it, apply the schema files
 once to a template database named after their digest (`<database>_tpl_<digest>`) and give each test, test class or Spring context a
 database of its own copied from it (`<database>_c<time>_<random>`), which is several times faster than applying the schema files again.
-The template stays for the next run and a change of a schema file makes a new one; the copies are dropped when their test ends, and
-the leftovers of an interrupted run are dropped by a later one. The owner account must therefore be allowed to create databases
-(`CREATEDB`).
+A test of an upgrade gets a copy of a template of an earlier schema version instead (`<database>_tpv<version>_<digest>`, built the
+first time a version is asked for). The templates stay for the next run and a change of a schema file makes new ones; the copies are
+dropped when their test ends, and the leftovers of an interrupted run are dropped by a later one. The owner account must therefore be
+allowed to create databases (`CREATEDB`). The integration tests of a module run in two test JVMs at the same time, each with copies of
+its own; `-Pledger.test.forks=1` runs them in one, for an instance that allows few connections.
 
 The connection is set with Gradle properties, on the command line or in `gradle.properties`. The JDBC URL and account names below are
 the defaults; the two password file properties have no repository default (no machine path is hardcoded in the build, `build-logic/`):

@@ -26,6 +26,9 @@ public class DatabaseTestsPlugin implements Plugin<Project> {
     /** Portable defaults of the local test PostgreSQL instance. */
     static final Map<String, String> TEST_DATABASE = defaults();
 
+    /** The test JVMs of an integration test task at the same time, unless -Pledger.test.forks says otherwise. */
+    static final int INTEGRATION_FORKS = 2;
+
     static final List<String> PASSWORD_FILES = List.of("ledger.test.jdbc-password-file", "ledger.test.app-password-file");
 
     /**
@@ -65,8 +68,11 @@ public class DatabaseTestsPlugin implements Plugin<Project> {
                 project.getDependencies().platform(JavaModulePlugin.library(libs, "spring-boot-bom")));
         project.getDependencies().add(postgresDriverJar.getName(), JavaModulePlugin.library(libs, "postgresql"));
 
+        // The small tests (src/test) of a module whose tests are split by size never open the test database: the integration tests
+        // (src/integrationTest) do. Until a module is split, its built-in suite holds its database tests.
         project.getTasks().withType(Test.class).configureEach(test -> {
-            if (DATABASE_FREE_TEST_TASKS.contains(test.getName()) || TestSuites.DATABASE_FREE.contains(test.getName())) {
+            if (DATABASE_FREE_TEST_TASKS.contains(test.getName()) || TestSuites.DATABASE_FREE.contains(test.getName())
+                    || test.getName().equals("test") && project.file("src/" + TestSuites.INTEGRATION + "/java").isDirectory()) {
                 return;
             }
             TEST_DATABASE.forEach((name, fallback) ->
@@ -85,6 +91,13 @@ public class DatabaseTestsPlugin implements Plugin<Project> {
             test.getOutputs().upToDateWhen(task -> false);
             test.getOutputs().doNotCacheIf("the state of the test database is an input that Gradle cannot see", task -> true);
             test.usesService(testDatabase);
+            // The integration tests run in two test JVMs at the same time, each with databases of its own copied from the template and
+            // its tests one after the other (the Spring and database tests are never run at the same time in one JVM). Two keep the
+            // connections of a run within the budget of the test instance (max_connections 100) while another database task runs
+            // beside them; -Pledger.test.forks=N sets another number for every test task.
+            if (test.getName().equals(TestSuites.INTEGRATION) && BuildProperties.ledgerTestProperty(project, "ledger.test.forks").isEmpty()) {
+                test.setMaxParallelForks(INTEGRATION_FORKS);
+            }
         });
     }
 }
