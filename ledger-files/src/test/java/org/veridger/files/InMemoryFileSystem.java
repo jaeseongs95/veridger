@@ -41,6 +41,7 @@ import java.nio.file.attribute.UserPrincipalLookupService;
 import java.nio.file.attribute.UserPrincipalNotFoundException;
 import java.nio.file.spi.FileSystemProvider;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -101,6 +102,8 @@ final class InMemoryFileSystem extends FileSystem {
     private boolean offersDosView = true;
     private boolean offersAclView = true;
     private UserPrincipal persistentExposure;
+    private boolean unreadableStore;
+    private boolean relativePathsStayRelative;
 
     InMemoryFileSystem(Set<String> views) {
         this.views = views;
@@ -122,6 +125,18 @@ final class InMemoryFileSystem extends FileSystem {
     /** Causes {@link AclFileAttributeView#getAcl()} to always include a read grant to {@code strangerName}. */
     InMemoryFileSystem withPersistentExposure(String strangerName) {
         this.persistentExposure = new Account(strangerName);
+        return this;
+    }
+
+    /** The file store of every path cannot be read ({@link FileSystemProvider#getFileStore} fails with an IOException). */
+    InMemoryFileSystem withUnreadableStore() {
+        this.unreadableStore = true;
+        return this;
+    }
+
+    /** {@link Path#toAbsolutePath()} of a relative path is the path itself, so its root is null (a path without a root). */
+    InMemoryFileSystem withRelativePathsAsTheyAre() {
+        this.relativePathsStayRelative = true;
         return this;
     }
 
@@ -158,7 +173,15 @@ final class InMemoryFileSystem extends FileSystem {
                     } else if ("isAbsolute".equals(called)) {
                         return name.startsWith("/");
                     } else if ("toAbsolutePath".equals(called)) {
-                        return name.startsWith("/") ? proxy : path("/" + name);
+                        return name.startsWith("/") || relativePathsStayRelative ? proxy : path("/" + name);
+                    } else if ("normalize".equals(called)) {
+                        return proxy;
+                    } else if ("getRoot".equals(called)) {
+                        return name.startsWith("/") ? path("/") : null;
+                    } else if ("getNameCount".equals(called)) {
+                        return segments(name).size();
+                    } else if ("getName".equals(called)) {
+                        return path(segments(name).get((Integer) args[0]));
                     } else if ("getParent".equals(called)) {
                         int slash = name.lastIndexOf('/');
                         if (slash < 0 || "/".equals(name)) {
@@ -174,6 +197,10 @@ final class InMemoryFileSystem extends FileSystem {
                     }
                     throw new UnsupportedOperationException(called);
                 });
+    }
+
+    private static List<String> segments(String name) {
+        return Arrays.stream(name.split("/")).filter(segment -> !segment.isEmpty()).toList();
     }
 
     /** Puts a file or a directory in, and gives it back for the test to read and set. */
@@ -631,6 +658,9 @@ final class InMemoryFileSystem extends FileSystem {
         @Override
         public FileStore getFileStore(Path path) throws IOException {
             existing(path);
+            if (unreadableStore) {
+                throw new IOException("the file store cannot be read");
+            }
             Set<String> effective = storeViews;
             return new FileStore() {
                 @Override

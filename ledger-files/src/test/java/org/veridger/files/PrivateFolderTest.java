@@ -4,145 +4,199 @@ package org.veridger.files;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.files.FilesFixtures.OWNER;
+import static org.veridger.files.FilesFixtures.allow;
+import static org.veridger.files.FilesFixtures.deny;
+import static org.veridger.files.FilesFixtures.fullControl;
 
 import java.io.IOException;
-import java.nio.file.FileSystem;
 import java.nio.file.FileSystemException;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryPermission;
-import java.nio.file.attribute.AclEntryType;
-import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
-import java.nio.file.attribute.UserPrincipal;
-import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.veridger.testing.DirectoryLinks;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.files.FileProtection.Exposure;
+import org.veridger.files.InMemoryFileSystem.Account;
+import org.veridger.files.InMemoryFileSystem.Node;
 
 /**
- * The private folder of a program of the host (the folder with the owner password of the schema
- * updates) is made by the kind of the file system: {@code rwx------} and a refusal of a folder that group or other reach where there
- * are POSIX permissions, the ACL that the caller names where there are ACLs, and a refusal where there is neither. The caller's
- * accounts are looked up on a file system with ACLs only.
+ * The private folder of a program of the host: rwx------ and a report of a folder that group or other reach where there are POSIX
+ * permissions, the ACL that the caller names where there are ACLs (the accounts are looked up there only), a refusal where there is
+ * neither.
  */
 class PrivateFolderTest {
 
-    private static final FileSystem HOST = FileSystems.getDefault();
+    private static final String REF = "org.veridger.files.PrivateFolderTest.";
 
-    /** The ACL of the folder: its owner alone (what the host has, so the test is as true on any host as it can be). */
+    /** The ACL of the folder is its owner alone (the owner of {@code near} on the host); counts how often it is asked for. */
     private static PrivateFolder.AclEntries ownerOnly(Path near, AtomicInteger asked) {
         return fileSystem -> {
             asked.incrementAndGet();
-            UserPrincipal owner = Files.getOwner(near);
-            return ServicePrincipalAcl.ownerOnly(owner, true);
+            return ServicePrincipalAcl.ownerOnly(Files.getOwner(near), true);
+        };
+    }
+
+    private static PrivateFolder.AclEntries counted(List<AclEntry> entries, AtomicInteger asked) {
+        return fileSystem -> {
+            asked.incrementAndGet();
+            return entries;
         };
     }
 
     @Test
-    @DisplayName("A folder that is missing is made private: rwx------ where there are POSIX permissions (the accounts are not looked up), an ACL of the named entries where there are ACLs, and no exposure is reported")
-    void aMissingFolderIsMadePrivate(@TempDir Path temp) throws IOException {
-        Assumptions.assumeTrue(FileKind.of(HOST) != FileKind.OTHER, "the file system has neither POSIX permissions nor ACLs");
+    @VeridgerCase(testRef = "org.veridger.files.InMemoryViewsTest.privateFolderOnPosix()")
+    @DisplayName("POSIX: a missing folder is made rwx------ and is private, an existing private one is used as it is, an open one is "
+            + "reported with its mode and not changed; no account is looked up")
+    void onPosix() throws IOException {
+        InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
+        AtomicInteger asked = new AtomicInteger();
+        PrivateFolder.AclEntries acl = counted(List.of(), asked);
+        Path made = files.path("/etc/veridger/update");
+        Path open = files.path("/etc/veridger/open");
+        files.add(open, true).permissions = PosixFilePermissions.fromString("rwxr-xr-x");
+
+        assertThat(PrivateFolder.ensure(made, acl)).isEmpty();
+        assertThat(PosixFilePermissions.toString(files.node(made).permissions)).isEqualTo("rwx------");
+        assertThat(PrivateFolder.ensure(made, acl)).isEmpty();
+        assertThat(PrivateFolder.ensure(open, acl)).contains(new Exposure.PosixMode("rwxr-xr-x"));
+        assertThat(files.node(open).permissionChanges).isZero();
+        assertThat(asked).hasValue(0);
+    }
+
+    @Test
+    @VeridgerCase(testRef = "org.veridger.files.InMemoryViewsTest.privateFolderOnAcl()")
+    @DisplayName("ACL: a missing folder is made with the ACL of the caller and an existing one gets it, and nothing is reported")
+    void onAcl() throws IOException {
+        InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL);
+        List<AclEntry> entries = new FileProtection.Acl(OWNER).entries(true);
+        AtomicInteger asked = new AtomicInteger();
+        Path made = files.path("C:/update");
+        Path existing = files.path("C:/existing");
+        Node node = files.add(existing, true);
+        node.acl.add(fullControl(FilesFixtures.OTHER));
+
+        assertThat(PrivateFolder.ensure(made, counted(entries, asked))).isEmpty();
+        assertThat(PrivateFolder.ensure(existing, counted(entries, asked))).isEmpty();
+        assertThat(files.node(made).acl).isEqualTo(entries);
+        assertThat(files.node(made).directory).isTrue();
+        assertThat(node.acl).isEqualTo(entries);
+        assertThat(asked).hasValue(2);
+    }
+
+    @Test
+    @DisplayName("ACL: what the folder still grants beyond the entries the caller named is reported: another account, more than its "
+            + "entry allows, or an account that the caller only denied; an empty ACL is reported as such")
+    void anAclThatGrantsMoreIsReported() throws IOException {
+        Account stranger = new Account("stranger");
+        InMemoryFileSystem leaky = new InMemoryFileSystem(InMemoryFileSystem.ACL).withPersistentExposure("stranger");
+        InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL);
+        AtomicInteger asked = new AtomicInteger();
+
+        assertThat(PrivateFolder.ensure(leaky.path("/a"), counted(List.of(fullControl(OWNER)), asked)))
+                .contains(new Exposure.AclPrincipal("stranger"));
+        assertThat(PrivateFolder.ensure(leaky.path("/b"), counted(List.of(fullControl(OWNER), deny(stranger,
+                AclEntryPermission.READ_DATA)), asked))).contains(new Exposure.AclPrincipal("stranger"));
+        assertThat(PrivateFolder.ensure(leaky.path("/c"), counted(List.of(fullControl(OWNER), allow(stranger,
+                EnumSet.of(AclEntryPermission.READ_ATTRIBUTES))), asked))).contains(new Exposure.AclPrincipal("stranger"));
+        assertThat(PrivateFolder.ensure(leaky.path("/d"), counted(List.of(fullControl(OWNER), allow(stranger,
+                EnumSet.of(AclEntryPermission.READ_DATA, AclEntryPermission.WRITE_DATA))), asked))).isEmpty();
+        assertThat(PrivateFolder.ensure(files.path("/e"), counted(List.of(fullControl(OWNER), allow(FilesFixtures.OTHER,
+                ServicePrincipalAcl.HARMLESS), deny(FilesFixtures.OTHER, AclEntryPermission.WRITE_DATA)), asked))).isEmpty();
+        assertThat(PrivateFolder.ensure(files.path("/empty"), counted(List.of(), asked))).contains(new Exposure.EmptyAcl());
+    }
+
+    @Test
+    @VeridgerCase(testRef = REF + "aFileSystemWithNeitherIsRefused(Path)")
+    @DisplayName("a file system with neither POSIX permissions nor ACLs is refused before anything is made or looked up")
+    void aFileSystemWithNeitherIsRefused(@TempDir Path temp) {
+        Path folder = temp.resolve("schema-update");
+        AtomicInteger asked = new AtomicInteger();
+        InMemoryFileSystem neither = new InMemoryFileSystem(FileSystemWithViews.NEITHER);
+
+        assertThatThrownBy(() -> PrivateFolder.ensure(folder, FileKind.OTHER, ownerOnly(temp, asked))).isInstanceOf(IOException.class)
+                .hasMessageContaining("neither POSIX permissions nor ACLs");
+        assertThatThrownBy(() -> PrivateFolder.ensure(neither.path("/f"), ownerOnly(temp, asked))).isInstanceOf(IOException.class)
+                .hasMessageContaining("neither POSIX permissions nor ACLs");
+        assertThat(folder).doesNotExist();
+        assertThat(neither.nodePaths()).isEmpty();
+        assertThat(asked).hasValue(0);
+    }
+
+    @Test
+    @DisplayName("a reparse point and a regular file are refused on either kind, before the ACL is looked up or anything changes")
+    void aReparsePointOrAFileIsRefused() {
+        AtomicInteger asked = new AtomicInteger();
+        for (InMemoryFileSystem files : new InMemoryFileSystem[] {new InMemoryFileSystem(InMemoryFileSystem.ACL),
+                new InMemoryFileSystem(InMemoryFileSystem.POSIX)}) {
+            Path junction = files.path("/junction");
+            Node junctionNode = files.add(junction, true);
+            junctionNode.other = true;
+            Path file = files.path("/regular");
+            files.add(file, false);
+
+            assertThatThrownBy(() -> PrivateFolder.ensure(junction, counted(List.of(), asked))).isInstanceOf(FileSystemException.class);
+            assertThatThrownBy(() -> PrivateFolder.ensure(file, counted(List.of(), asked))).isInstanceOf(FileSystemException.class)
+                    .hasMessageContaining("not a directory");
+            assertThat(junctionNode.aclChanges + junctionNode.permissionChanges).isZero();
+        }
+        assertThat(asked).hasValue(0);
+    }
+
+    @Test
+    @VeridgerCase(testRef = REF + "aMissingFolderIsMadePrivate(Path)")
+    @DisplayName("on the host a missing folder is made private: rwx------ without a lookup where there are modes, the named ACL where "
+            + "there are ACLs")
+    void aMissingFolderOfTheHost(@TempDir Path temp) throws IOException {
         Path folder = temp.resolve("schema-update");
         AtomicInteger asked = new AtomicInteger();
 
         assertThat(PrivateFolder.ensure(folder, ownerOnly(temp, asked))).isEmpty();
 
         assertThat(folder).isDirectory();
-        if (FileKind.of(HOST) == FileKind.POSIX) {
+        if (FilesFixtures.hostKind() == FileKind.POSIX) {
             assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(folder))).isEqualTo(FileModes.PRIVATE_DIRECTORY);
-            assertThat(asked.get()).as("the accounts are looked up on a file system with ACLs only").isZero();
+            assertThat(asked).hasValue(0);
         } else {
-            assertThat(asked.get()).isOne();
+            assertThat(asked).hasValue(1);
             assertThat(new FileProtection.Acl(Files.getOwner(temp)).openExposure(folder)).isEmpty();
         }
     }
 
     @Test
-    @DisplayName("A folder that exists is used as it is where there are ACLs (the ACL replaces what it had) and is private afterwards")
-    void anExistingFolderGetsTheAcl(@TempDir Path temp) throws IOException {
-        Assumptions.assumeTrue(FileKind.of(HOST) == FileKind.ACL, "ACLs are replaced on a file system with ACLs only");
+    @VeridgerCase(testRef = REF + "anExistingFolderGetsTheAcl(Path)")
+    @DisplayName("on an ACL host an existing folder gets the named ACL in place of what it had and is private afterwards")
+    void anExistingFolderOfAnAclHost(@TempDir Path temp) throws IOException {
+        Assumptions.assumeTrue(FilesFixtures.hostKind() == FileKind.ACL, "ACLs are replaced on a file system with ACLs only");
         Path folder = Files.createDirectory(temp.resolve("schema-update"));
         AtomicInteger asked = new AtomicInteger();
 
         assertThat(PrivateFolder.ensure(folder, ownerOnly(temp, asked))).isEmpty();
-
-        assertThat(asked.get()).isOne();
+        assertThat(asked).hasValue(1);
         assertThat(new FileProtection.Acl(Files.getOwner(temp)).openExposure(folder)).isEmpty();
     }
 
     @Test
-    @DisplayName("An existing folder that group or other can reach is refused, with the mode it has, and is not changed (POSIX); one that only its owner reaches passes")
-    void anExistingOpenFolderIsRefused(@TempDir Path temp) throws IOException {
-        Assumptions.assumeTrue(FileKind.of(HOST) == FileKind.POSIX, "modes exist on a POSIX file system only");
+    @VeridgerCase(testRef = REF + "anExistingOpenFolderIsRefused(Path)")
+    @DisplayName("on a POSIX host an existing folder that group or other can reach is reported with its mode and not changed; a "
+            + "private one passes")
+    void anExistingOpenFolderOfAPosixHost(@TempDir Path temp) throws IOException {
+        Assumptions.assumeTrue(FilesFixtures.hostKind() == FileKind.POSIX, "modes exist on a POSIX file system only");
         Path open = Files.createDirectory(temp.resolve("open"));
         Files.setPosixFilePermissions(open, PosixFilePermissions.fromString("rwxr-xr-x"));
         Path closed = Files.createDirectory(temp.resolve("closed"));
         Files.setPosixFilePermissions(closed, PosixFilePermissions.fromString(FileModes.PRIVATE_DIRECTORY));
 
-        assertThat(PrivateFolder.ensure(open, ownerOnly(temp, new AtomicInteger())))
-                .contains(new FileProtection.Exposure.PosixMode("rwxr-xr-x"));
+        assertThat(PrivateFolder.ensure(open, ownerOnly(temp, new AtomicInteger()))).contains(new Exposure.PosixMode("rwxr-xr-x"));
         assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(open))).isEqualTo("rwxr-xr-x");
         assertThat(PrivateFolder.ensure(closed, ownerOnly(temp, new AtomicInteger()))).isEmpty();
-    }
-
-    @Test
-    @DisplayName("A file system with neither POSIX permissions nor ACLs is refused before anything is created or looked up")
-    void aFileSystemWithNeitherIsRefused(@TempDir Path temp) {
-        Path folder = temp.resolve("schema-update");
-        AtomicInteger asked = new AtomicInteger();
-
-        assertThatThrownBy(() -> PrivateFolder.ensure(folder, FileKind.OTHER, ownerOnly(temp, asked)))
-                .isInstanceOf(IOException.class).hasMessageContaining("neither POSIX permissions nor ACLs");
-
-        assertThat(folder).doesNotExist();
-        assertThat(asked.get()).isZero();
-    }
-
-    @Test
-    @DisplayName("ensure refuses symbolic links, directory junctions, and existing regular files without altering the target")
-    void refusesLinksJunctionsAndRegularFiles(@TempDir Path temp) throws IOException {
-        Assumptions.assumeTrue(FileKind.of(HOST) != FileKind.OTHER, "the file system has neither POSIX permissions nor ACLs");
-        Path regularFile = Files.createFile(temp.resolve("plain-file"));
-        assertThatThrownBy(() -> PrivateFolder.ensure(regularFile, ownerOnly(temp, new AtomicInteger())))
-                .isInstanceOf(FileSystemException.class);
-
-        Path target = Files.createDirectory(temp.resolve("real-target"));
-        List<AclEntry> targetAclBefore = null;
-        if (FileKind.of(HOST) == FileKind.ACL) {
-            UserPrincipal everyone = HOST.getUserPrincipalLookupService().lookupPrincipalByName("Everyone");
-            AclFileAttributeView view = Files.getFileAttributeView(target, AclFileAttributeView.class);
-            List<AclEntry> widened = new ArrayList<>(view.getAcl());
-            widened.add(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(everyone)
-                    .setPermissions(Set.of(AclEntryPermission.READ_DATA)).build());
-            view.setAcl(widened);
-            targetAclBefore = AclAccess.read(target);
-        } else {
-            Files.setPosixFilePermissions(target, PosixFilePermissions.fromString("rwxr-xr-x"));
-        }
-
-        Path link = temp.resolve("linked-folder");
-        DirectoryLinks.createDirectoryLink(link, target);
-        try {
-            AtomicInteger asked = new AtomicInteger();
-            assertThatThrownBy(() -> PrivateFolder.ensure(link, ownerOnly(temp, asked)))
-                    .isInstanceOf(FileSystemException.class);
-            assertThat(asked.get()).isZero();
-            if (FileKind.of(HOST) == FileKind.ACL) {
-                assertThat(AclAccess.read(target)).isEqualTo(targetAclBefore);
-            } else {
-                assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(target)))
-                        .isEqualTo("rwxr-xr-x");
-            }
-        } finally {
-            Files.deleteIfExists(link);
-        }
     }
 }

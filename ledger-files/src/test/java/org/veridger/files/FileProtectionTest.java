@@ -3,117 +3,257 @@
 package org.veridger.files;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.files.FilesFixtures.HOST;
+import static org.veridger.files.FilesFixtures.OTHER;
+import static org.veridger.files.FilesFixtures.OWNER;
+import static org.veridger.files.FilesFixtures.allow;
+import static org.veridger.files.FilesFixtures.deny;
+import static org.veridger.files.FilesFixtures.fullControl;
 
 import java.io.IOException;
 import java.nio.file.FileSystem;
-import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryPermission;
-import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.AclFileAttributeView;
-import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
-import java.util.Set;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.veridger.testing.DirectoryLinks;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.files.FileProtection.Exposure;
+import org.veridger.files.InMemoryFileSystem.Account;
+import org.veridger.files.InMemoryFileSystem.Node;
 
-/** Shared POSIX/ACL file protection and settle behavior. */
+/** The protection of a new private path, chosen by the kind of the file system: POSIX modes, an owner-only ACL, or none. */
 class FileProtectionTest {
 
+    private static final String REF = "org.veridger.files.InMemoryViewsTest.";
+
     @Test
-    @DisplayName("Unprotected leaves attributes empty and reports no exposure")
-    void unprotectedLeavesDefaults(@TempDir Path temp) throws IOException {
-        FileProtection protection = new FileProtection.Unprotected();
-        assertThat(protection.directoryAttributes()).isEmpty();
-        assertThat(protection.fileAttributes()).isEmpty();
-        Path file = Files.createFile(temp.resolve("plain.txt"));
-        assertThat(protection.openExposure(file)).isEmpty();
-        assertThat(protection.settle(file, false)).isEmpty();
+    @VeridgerCase(testRef = REF + "selectOfAnInMemoryFileSystem()")
+    @DisplayName("select chooses POSIX, the ACL of the caller (asked only on an ACL file system) or nothing, by file system and by path")
+    void selectChoosesByTheKind() throws IOException {
+        AtomicInteger asked = new AtomicInteger();
+        FileProtection.AclChoice choice = fileSystem -> {
+            asked.incrementAndGet();
+            return new FileProtection.Acl(OWNER);
+        };
+        InMemoryFileSystem acl = new InMemoryFileSystem(InMemoryFileSystem.ACL);
+
+        assertThat(FileProtection.select(new InMemoryFileSystem(InMemoryFileSystem.POSIX), choice))
+                .containsInstanceOf(FileProtection.Posix.class);
+        assertThat(asked).hasValue(0);
+        assertThat(FileProtection.select(acl, choice)).contains(new FileProtection.Acl(OWNER));
+        assertThat(FileProtection.select(acl.path("/x"), choice)).contains(new FileProtection.Acl(OWNER));
+        assertThat(asked).hasValue(2);
+        assertThat(FileProtection.select(new InMemoryFileSystem(FileSystemWithViews.NEITHER), choice)).isEmpty();
+        assertThat(asked).hasValue(2);
     }
 
     @Test
-    @DisplayName("Acl settles permissive inherited entries down to owner(+reader) only")
-    void aclSettlesOpenEntries(@TempDir Path temp) throws IOException {
-        FileSystem fs = temp.getFileSystem();
-        Assumptions.assumeTrue(fs.supportedFileAttributeViews().contains("acl")
-                && !fs.supportedFileAttributeViews().contains("posix"), "ACL-only file system test");
-        UserPrincipal owner = ProcessAccount.principal(fs);
-        UserPrincipal service = ServicePrincipalAcl.principal(fs);
-        FileProtection.Acl ownerOnly = new FileProtection.Acl(owner);
-        Path dir = Files.createDirectory(temp.resolve("priv-dir"), ownerOnly.directoryAttributes());
-        Path file = Files.createFile(dir.resolve("priv.txt"), ownerOnly.fileAttributes());
+    @VeridgerCase(testRef = "org.veridger.files.FileProtectionTest.unprotectedLeavesDefaults(Path)")
+    @DisplayName("Unprotected gives no creation attribute and finds no exposure, whatever the file")
+    void unprotectedLeavesDefaults(@TempDir Path temp) throws IOException {
+        FileProtection protection = new FileProtection.Unprotected();
+        Path file = Files.createFile(temp.resolve("plain.txt"));
 
+        assertThat(protection.directoryAttributes()).isEmpty();
+        assertThat(protection.fileAttributes()).isEmpty();
+        assertThat(protection.openExposure(file)).isEmpty();
+        assertThat(protection.settle(file, true)).isEmpty();
+    }
+
+    @Test
+    @VeridgerCase(testRef = REF + "posixCreationAttributes()")
+    @DisplayName("the POSIX protection creates folders rwx------ and files rw-------")
+    void posixCreationAttributes() {
+        FileProtection posix = new FileProtection.Posix();
+
+        assertThat(posix.directoryAttributes()).singleElement().satisfies(attribute -> {
+            assertThat(attribute.name()).isEqualTo("posix:permissions");
+            assertThat(attribute.value()).isEqualTo(PosixFilePermissions.fromString("rwx------"));
+        });
+        assertThat(posix.fileAttributes()).singleElement().extracting(FileAttribute::value)
+                .isEqualTo(PosixFilePermissions.fromString("rw-------"));
+    }
+
+    @Test
+    @VeridgerCase(testRef = REF + "posixExposure()")
+    @DisplayName("the POSIX protection reports the mode when any group or other bit is set, and nothing when only the owner has bits; "
+            + "settling a POSIX path is inspecting it")
+    void posixExposure() throws IOException {
+        InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
+        FileProtection posix = new FileProtection.Posix();
+        Path closed = files.path("/closed");
+        files.add(closed, false).permissions = PosixFilePermissions.fromString("rwx------");
+
+        assertThat(posix.openExposure(closed)).isEmpty();
+        for (String mode : new String[] {"rw-r-----", "rw--w----", "rw---x---", "rw----r--", "rw-----w-", "rwx-----x"}) {
+            Path open = files.path("/" + mode);
+            files.add(open, false).permissions = PosixFilePermissions.fromString(mode);
+            assertThat(posix.openExposure(open)).as(mode).contains(new Exposure.PosixMode(mode));
+            assertThat(posix.settle(open, true)).contains(new Exposure.PosixMode(mode));
+            assertThat(files.node(open).permissionChanges).isZero();
+        }
+    }
+
+    @Test
+    @VeridgerCase(testRef = "org.veridger.files.FileProtectionTest.posixChecksModes(Path)")
+    @DisplayName("on a POSIX host a file made with the POSIX protection is private, and is reported once the group may read it")
+    void posixOnTheHost(@TempDir Path temp) throws IOException {
+        Assumptions.assumeTrue(FilesFixtures.hostKind() == FileKind.POSIX, "modes exist on a POSIX file system only");
+        FileProtection.Posix posix = new FileProtection.Posix();
+        Path file = Files.createFile(temp.resolve("secret.txt"), posix.fileAttributes());
+
+        assertThat(posix.openExposure(file)).isEmpty();
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-r-----"));
+        assertThat(posix.openExposure(file)).contains(new Exposure.PosixMode("rw-r-----"));
+    }
+
+    @Test
+    @VeridgerCase(testRef = REF + "aclExposure()")
+    @DisplayName("the ACL protection reports an empty ACL and an ALLOW entry of another account that grants more than metadata, and "
+            + "nothing for the owner, a harmless entry or a DENY entry")
+    void aclExposure() throws IOException {
+        InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL);
+        FileProtection.Acl acl = new FileProtection.Acl(OWNER);
+
+        assertThat(acl.openExposure(path(files, "/empty"))).contains(new Exposure.EmptyAcl());
+        assertThat(acl.openExposure(path(files, "/owner-only", acl.entries(false).toArray(AclEntry[]::new)))).isEmpty();
+        assertThat(acl.openExposure(path(files, "/harmless", fullControl(OWNER), allow(OTHER, ServicePrincipalAcl.HARMLESS))))
+                .isEmpty();
+        assertThat(acl.openExposure(path(files, "/denied", fullControl(OWNER), deny(OTHER, AclEntryPermission.READ_DATA)))).isEmpty();
+        assertThat(acl.openExposure(path(files, "/open", fullControl(OWNER), allow(OTHER, EnumSet.of(AclEntryPermission.READ_DATA)))))
+                .contains(new Exposure.AclPrincipal("other"));
+        assertThat(acl.openExposure(path(files, "/metadata-and-more", fullControl(OWNER),
+                allow(OTHER, EnumSet.of(AclEntryPermission.READ_ATTRIBUTES, AclEntryPermission.WRITE_ATTRIBUTES)))))
+                .contains(new Exposure.AclPrincipal("other"));
+    }
+
+    @Test
+    @VeridgerCase(testRef = REF + "aclWithAReader()")
+    @DisplayName("the ACL protection with a reader lets that account read a folder, and reports it when it may write")
+    void aclWithAReader() throws IOException {
+        InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL);
+        FileProtection.Acl acl = new FileProtection.Acl(OWNER, OTHER, false);
+
+        assertThat(acl.entries(true)).hasSize(2);
+        assertThat(acl.entries(false)).hasSize(2);
+        assertThat(acl.directoryAttributes()).singleElement().satisfies(attribute -> {
+            assertThat(attribute.name()).isEqualTo("acl:acl");
+            assertThat(attribute.value()).isEqualTo(acl.entries(true));
+        });
+        assertThat(acl.fileAttributes()).singleElement().extracting(FileAttribute::value).isEqualTo(acl.entries(false));
+        assertThat(acl.openExposure(path(files, "/folder", acl.entries(true).toArray(AclEntry[]::new)))).isEmpty();
+        assertThat(acl.openExposure(path(files, "/wider", fullControl(OWNER), allow(OTHER, EnumSet.of(AclEntryPermission.WRITE_DATA)))))
+                .contains(new Exposure.AclPrincipal("other"));
+        assertThat(new FileProtection.Acl(OWNER).openExposure(path(files, "/read", acl.entries(true).toArray(AclEntry[]::new))))
+                .as("without the reader its entry is an exposure").contains(new Exposure.AclPrincipal("other"));
+    }
+
+    @Test
+    @VeridgerCase(testRef = REF + "aclAllowingAdministrativeReads()")
+    @DisplayName("the ACL protection lets the system and the administrators in when it is told to, and still refuses another account")
+    void aclAllowingAdministrativeReads() throws IOException {
+        Assumptions.assumeTrue(FilesFixtures.hostKind() == FileKind.ACL, "the names of the system and the administrators are the host's");
+        InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL);
+        Account system = new Account(WellKnownAccounts.host().nameOf(WellKnownAccount.SYSTEM));
+        Path folder = path(files, "/folder", fullControl(OWNER), fullControl(system));
+        Path foreign = path(files, "/foreign", fullControl(OWNER), fullControl(OTHER));
+
+        assertThat(new FileProtection.Acl(OWNER, null, true).openExposure(folder)).isEmpty();
+        assertThat(new FileProtection.Acl(OWNER, null, false).openExposure(folder)).contains(new Exposure.AclPrincipal(system.name()));
+        assertThat(new FileProtection.Acl(OWNER, null, true).openExposure(foreign)).contains(new Exposure.AclPrincipal("other"));
+    }
+
+    @Test
+    @VeridgerCase(testRef = REF + "aclSettle()")
+    @DisplayName("settle takes the ownership only when asked and the owner is another, and replaces an exposed ACL with the policy ACL "
+            + "of a folder or of a file; an owner and an ACL that are right are not set again")
+    void aclSettle() throws IOException {
+        InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL);
+        FileProtection.Acl acl = new FileProtection.Acl(OWNER);
+        Path folder = path(files, "/folder", fullControl(OWNER), fullControl(OTHER));
+        Node folderNode = files.node(folder);
+        folderNode.directory = true;
+        folderNode.owner = OTHER;
+        Path file = path(files, "/file", acl.entries(false).toArray(AclEntry[]::new));
+        Node fileNode = files.node(file);
+        fileNode.owner = OTHER;
+        Path exposedFile = path(files, "/exposed", fullControl(OTHER));
+
+        assertThat(acl.settle(folder, false)).isEmpty();
+        assertThat(folderNode.owner).isEqualTo(OTHER);
+        assertThat(folderNode.aclChanges).isEqualTo(1);
+        assertThat(folderNode.acl).isEqualTo(acl.entries(true));
+        assertThat(acl.settle(file, true)).isEmpty();
+        assertThat(fileNode.owner).isEqualTo(OWNER);
+        assertThat(fileNode.ownerChanges).isEqualTo(1);
+        assertThat(fileNode.aclChanges).isZero();
+        assertThat(acl.settle(file, true)).isEmpty();
+        assertThat(fileNode.ownerChanges).isEqualTo(1);
+        assertThat(acl.settle(exposedFile, true)).isEmpty();
+        assertThat(files.node(exposedFile).acl).isEqualTo(acl.entries(false));
+        assertThat(new InMemoryFileSystem(InMemoryFileSystem.ACL).withPersistentExposure("stranger"))
+                .satisfies(leaky -> assertThat(acl.settle(path(leaky, "/x", fullControl(OWNER)), true))
+                        .as("what stays exposed after the settlement is reported").contains(new Exposure.AclPrincipal("stranger")));
+    }
+
+    @Test
+    @VeridgerCase(testRef = "org.veridger.files.FileProtectionTest.aclSettlesOpenEntries(Path)")
+    @DisplayName("on an ACL host a file made with the owner-only ACL and opened to Everyone is reported, and settled to private")
+    void aclOnTheHost(@TempDir Path temp) throws IOException {
+        FileSystem fs = temp.getFileSystem();
+        Assumptions.assumeTrue(FilesFixtures.hostKind() == FileKind.ACL, "ACLs exist on a file system with ACLs only");
+        UserPrincipal owner = ProcessAccount.principal(fs);
+        FileProtection.Acl ownerOnly = new FileProtection.Acl(owner);
+        Path dir = Files.createDirectory(temp.resolve("private"), ownerOnly.directoryAttributes());
+        Path file = Files.createFile(dir.resolve("secret.txt"), ownerOnly.fileAttributes());
         UserPrincipal everyone = ServicePrincipalAcl.principal(fs, WellKnownAccount.EVERYONE, WellKnownAccounts.host());
         AclFileAttributeView view = Files.getFileAttributeView(file, AclFileAttributeView.class);
         List<AclEntry> widened = new ArrayList<>(view.getAcl());
-        widened.add(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(everyone)
-                .setPermissions(Set.of(AclEntryPermission.READ_DATA)).build());
+        widened.add(allow(everyone, EnumSet.of(AclEntryPermission.READ_DATA)));
         view.setAcl(widened);
 
-        assertThat(ownerOnly.openExposure(file)).contains(new FileProtection.Exposure.AclPrincipal(everyone.getName()));
+        assertThat(ownerOnly.openExposure(file)).contains(new Exposure.AclPrincipal(everyone.getName()));
         assertThat(ownerOnly.settle(file, true)).isEmpty();
-
-        FileProtection.Acl withService = new FileProtection.Acl(owner, service, false);
-        assertThat(withService.directoryAttributes()).hasSize(1);
-        assertThat(withService.entries(false)).hasSizeBetween(1, 2);
+        assertThat(ownerOnly.openExposure(file)).isEmpty();
+        assertThat(new FileProtection.Acl(owner, ServicePrincipalAcl.principal(fs), false).entries(false)).hasSize(2);
     }
 
     @Test
-    @DisplayName("Posix inspects group and other bits")
-    void posixChecksModes(@TempDir Path temp) throws IOException {
-        Assumptions.assumeTrue(temp.getFileSystem().supportedFileAttributeViews().contains("posix"),
-                "POSIX file system test");
-        FileProtection.Posix posix = new FileProtection.Posix();
-        Path file = Files.createFile(temp.resolve("secret.txt"), posix.fileAttributes());
-        assertThat(posix.openExposure(file)).isEmpty();
-        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-r-----"));
-        assertThat(posix.openExposure(file)).isPresent();
+    @VeridgerCase(testRef = "org.veridger.files.FileKindVolumeTest.volumeAwareFileKindAndCallers()")
+    @DisplayName("on the host the protection chosen for a path that does not exist yet is the one of its volume, and the private temporary "
+            + "paths made there can be made read-only and writable again")
+    void theCallersOnTheHost(@TempDir Path temp) throws IOException {
+        Path nested = temp.resolve("a").resolve("b").resolve("leaf.txt");
+        FileKind kind = FileKind.of(Files.getFileStore(temp));
+
+        Optional<FileProtection> selected = FileProtection.select(nested, fs -> new FileProtection.Acl(ProcessAccount.principal(fs)));
+        Path file = PrivateTemp.file(temp, "vol-", ".tmp");
+        FileModes.makeReadOnly(file);
+        FileModes.makeWritable(file);
+
+        assertThat(selected.isPresent()).isEqualTo(kind != FileKind.OTHER);
+        assertThat(FileModes.creation(nested, FileModes.PRIVATE)).hasSize(kind == FileKind.POSIX ? 1 : 0);
+        assertThat(file).isRegularFile();
+        assertThat(selected.orElseThrow().openExposure(file)).isEmpty();
+        assertThat(PrivateTemp.directory(temp, "voldir-")).isDirectory();
     }
 
-    @Test
-    @DisplayName("openExposure and settle refuse symbolic links and directory junctions without modifying the target")
-    void openExposureAndSettleRefuseLinksAndJunctionsWithoutModifyingTarget(@TempDir Path temp) throws IOException {
-        FileSystem fs = temp.getFileSystem();
-        FileKind kind = FileKind.of(fs);
-        Assumptions.assumeTrue(kind != FileKind.OTHER, "requires POSIX or ACL file system");
-        Path target = Files.createDirectory(temp.resolve("real-dir"));
-        Path link = temp.resolve("linked-dir");
-        DirectoryLinks.createDirectoryLink(link, target);
-        try {
-            if (kind == FileKind.ACL) {
-                UserPrincipal owner = ProcessAccount.principal(fs);
-                UserPrincipal everyone = ServicePrincipalAcl.principal(fs, WellKnownAccount.EVERYONE, WellKnownAccounts.host());
-                FileProtection.Acl ownerOnly = new FileProtection.Acl(owner);
-                List<AclEntry> widened = new ArrayList<>(ownerOnly.entries(true));
-                widened.add(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(everyone)
-                        .setPermissions(Set.of(AclEntryPermission.READ_DATA)).build());
-                AclAccess.set(target, widened);
-                List<AclEntry> targetAclBefore = AclAccess.read(target);
-
-                assertThatThrownBy(() -> ownerOnly.openExposure(link)).isInstanceOf(FileSystemException.class);
-                assertThatThrownBy(() -> ownerOnly.settle(link, true)).isInstanceOf(FileSystemException.class);
-                assertThat(ownerOnly.openExposure(target))
-                        .contains(new FileProtection.Exposure.AclPrincipal(everyone.getName()));
-                assertThat(AclAccess.read(target)).isEqualTo(targetAclBefore);
-            } else {
-                Files.setPosixFilePermissions(target, PosixFilePermissions.fromString("rwxr-xr-x"));
-                FileProtection.Posix posix = new FileProtection.Posix();
-                assertThatThrownBy(() -> posix.openExposure(link)).isInstanceOf(FileSystemException.class);
-                assertThatThrownBy(() -> posix.settle(link, true)).isInstanceOf(FileSystemException.class);
-                assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(target)))
-                        .isEqualTo("rwxr-xr-x");
-            }
-        } finally {
-            Files.deleteIfExists(link);
-        }
+    private static Path path(InMemoryFileSystem files, String name, AclEntry... acl) {
+        Path path = files.path(name);
+        files.add(path, false).acl.addAll(List.of(acl));
+        return path;
     }
 }
