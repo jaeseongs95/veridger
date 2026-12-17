@@ -1,0 +1,215 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.domain.value;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.Instant;
+import java.util.List;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.domain.DomainFixtures;
+import org.veridger.domain.Expect;
+import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.model.CommonCode;
+import org.veridger.domain.model.Deliverable;
+import org.veridger.domain.model.IssueCase;
+import org.veridger.domain.rule.CheckResult;
+import org.veridger.domain.rule.CodeDirection;
+import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.rule.DeliverableTarget;
+
+/** DOM-029, DOM-033: the limits and the normalisation of the free texts. */
+class TextRuleTest {
+
+    private static ValidationIssue onlyIssue(Throwable failure) {
+        assertThat(failure).isInstanceOf(ValidationException.class);
+        List<ValidationIssue> issues = ((ValidationException) failure).issues();
+        assertThat(issues).hasSize(1);
+        return issues.get(0);
+    }
+
+    private static IssueCase observed(String observation, String evidence) {
+        return IssueCase.observe(1L, IssueId.of("E2E-I-0001"), observation, evidence, null, DomainFixtures.NOW,
+                AuthorId.OWNER, DomainFixtures.NOW);
+    }
+
+    private static final Instant NOW = Instant.parse("2026-11-12T00:00:00Z");
+
+    @DisplayName("DOM-029: in-range text passes and out-of-range text fails VALIDATION_FAILED; Korean text counts characters")
+    @Test
+    @VeridgerCase(testRef = "org.veridger.domain.ValuesTest.dom029_limitsAtTheBoundaries()")
+    void dom029_limitsAtTheBoundaries() {
+        for (TextRule rule : new TextRule[] {TextRule.TITLE, TextRule.SYMPTOM, TextRule.ROOT_CAUSE, TextRule.SUMMARY,
+                TextRule.ACCEPTANCE_CRITERIA, TextRule.PURPOSE, TextRule.SUCCESS_CONDITION, TextRule.ORIGIN_QUOTE,
+                TextRule.CRITERION_TEXT, TextRule.OBSERVATION, TextRule.EVIDENCE, TextRule.SOURCE_QUOTE,
+                TextRule.GRANT_NOTE}) {
+            assertThat(rule.optional("x".repeat(rule.max()))).hasSize(rule.max());
+            assertThat(rule.optional("가".repeat(rule.max()))).hasSize(rule.max());
+            Expect.invalid(() -> rule.optional("x".repeat(rule.max() + 1)));
+        }
+        assertThat(TextRule.TITLE.max()).isEqualTo(300);
+        assertThat(TextRule.SYMPTOM.max()).isEqualTo(4000);
+        assertThat(TextRule.SUMMARY.max()).isEqualTo(4000);
+        assertThat(TextRule.ACCEPTANCE_CRITERIA.max()).isEqualTo(4000);
+        assertThat(TextRule.ORIGIN_QUOTE.max()).isEqualTo(2000);
+        assertThat(TextRule.EVIDENCE.max()).isEqualTo(2000);
+        assertThat(TextRule.GRANT_NOTE.max()).isEqualTo(500);
+        Expect.invalid(() -> TextRule.TITLE.required(""));
+        assertThat(TextRule.CHECK_REF.optional("   ")).isNull();
+        assertThat(TextRule.CHECK_REF.optional(" run-1 ")).isEqualTo("run-1");
+        assertThat(Sha256.of("b".repeat(64)).hex()).hasSize(64);
+        for (String bad : List.of("b".repeat(63), "b".repeat(65), "B".repeat(64))) {
+            Expect.invalid(() -> Sha256.of(bad));
+        }
+        Expect.invalid(() -> Evidence.of("https://x", "b".repeat(63)));
+        // check_result requires check_ref
+        Expect.invalid(() -> Deliverable.record(1L, DeliverableTarget.ISSUE, "E2E-I-0001", CodeValue.of("CODE_PATCH"),
+                "ref-1", null, "summary", "  ", CheckResult.PASSED, null, null, AuthorId.OWNER, DomainFixtures.NOW));
+    }
+
+    @DisplayName("DOM-029: the shortest value, the blank value and the path of a limit failure")
+    @Test
+    @VeridgerCase(testRef = "org.veridger.domain.ValuesTest.dom029_shortestBlankAndPathOfTheLimits()")
+    void dom029_shortestBlankAndPathOfTheLimits() {
+        assertThat(TextRule.TITLE.required("x")).isEqualTo("x");
+        assertThat(TextRule.TITLE.required("x".repeat(300))).hasSize(300);
+        ValidationIssue tooLong = onlyIssue(Expect.invalid(() -> TextRule.TITLE.required("x".repeat(301))));
+        assertThat(tooLong.path()).isEqualTo("title");
+        assertThat(tooLong.reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
+        assertThat(tooLong.reasonArgs()).containsExactly("300");
+        for (String empty : new String[] {"", "   "}) {
+            ValidationIssue blank = onlyIssue(Expect.invalid(() -> TextRule.TITLE.required(empty)));
+            assertThat(blank.path()).isEqualTo("title");
+            assertThat(blank.reason()).isEqualTo(ValidationReason.REQUIRED);
+        }
+        // Korean and supplementary characters count as one character each, not as bytes or UTF-16 units
+        assertThat(TextRule.TITLE.required("가".repeat(300))).hasSize(300);
+        String emoji = new String(Character.toChars(0x1F600));
+        assertThat(TextRule.TITLE.required(emoji.repeat(300)).codePointCount(0, emoji.repeat(300).length()))
+                .isEqualTo(300);
+        Expect.invalid(() -> TextRule.TITLE.required("가".repeat(301)));
+        Expect.invalid(() -> TextRule.TITLE.required(emoji.repeat(301)));
+
+        assertThat(observed("x", null).observation()).isEqualTo("x");
+        assertThat(observed("x".repeat(4000), null).observation()).hasSize(4000);
+        ValidationIssue observationTooLong = onlyIssue(Expect.invalid(() -> observed("x".repeat(4001), null)));
+        assertThat(observationTooLong.path()).isEqualTo("observation");
+        assertThat(observationTooLong.reasonArgs()).containsExactly("4000");
+        for (String empty : new String[] {"", "   ", null}) {
+            ValidationIssue blank = onlyIssue(Expect.invalid(() -> observed(empty, null)));
+            assertThat(blank.path()).isEqualTo("observation");
+            assertThat(blank.reason()).isEqualTo(ValidationReason.REQUIRED);
+        }
+
+        assertThat(observed("o", "e").evidence()).isEqualTo("e");
+        assertThat(observed("o", "e".repeat(2000)).evidence()).hasSize(2000);
+        ValidationIssue evidenceTooLong = onlyIssue(Expect.invalid(() -> observed("o", "e".repeat(2001))));
+        assertThat(evidenceTooLong.path()).isEqualTo("evidence");
+        assertThat(evidenceTooLong.reasonArgs()).containsExactly("2000");
+        assertThat(observed("o", "  ").evidence()).as("blank optional evidence is absent").isNull();
+        for (TextRule quote : new TextRule[] {TextRule.ORIGIN_QUOTE, TextRule.SOURCE_QUOTE}) {
+            assertThat(quote.optional("q".repeat(2000))).hasSize(2000);
+            assertThat(onlyIssue(Expect.invalid(() -> quote.optional("q".repeat(2001)))).path())
+                    .isEqualTo(quote.path());
+        }
+        assertThat(TextRule.GRANT_NOTE.optional("n".repeat(500))).hasSize(500);
+        assertThat(onlyIssue(Expect.invalid(() -> TextRule.GRANT_NOTE.optional("n".repeat(501)))).path())
+                .isEqualTo("grant_note");
+        // evidence_sha256: 63 and 65 characters and upper case are refused with the path of the digest
+        for (String bad : List.of("b".repeat(63), "b".repeat(65), "B".repeat(64))) {
+            assertThat(onlyIssue(Expect.invalid(() -> Sha256.of(bad))).path()).isEqualTo("sha256");
+        }
+    }
+
+    @DisplayName("DOM-033: text normalisation")
+    @Test
+    @VeridgerCase(testRef = "org.veridger.domain.ValuesTest.dom033_textNormalisation()")
+    void dom033_textNormalisation() {
+        for (String blank : new String[] {"", "   ", null}) {
+            assertThat(TextRule.SOURCE_QUOTE.optional(blank)).isNull();
+            Expect.invalid(() -> TextRule.TITLE.required(blank));
+        }
+        assertThat(TextRule.TITLE.optional(" x ")).isEqualTo(" x ");
+        assertThat(TextRule.EVIDENCE.optional(" x ")).isEqualTo("x");
+        assertThat(Evidence.of("  ", null).provided()).isFalse();
+        assertThat(Evidence.of("", null)).isEqualTo(Evidence.NONE);
+        for (String blank : new String[] {"", "   ", "\t\n", "\u3000"}) {
+            Evidence emptyAttachment = Evidence.of(null, null, blank);
+            assertThat(emptyAttachment.provided()).as("blank attachmentId '%s'", blank).isFalse();
+            assertThat(emptyAttachment.attachmentId()).isNull();
+            assertThat(emptyAttachment).isEqualTo(Evidence.NONE);
+            assertThat(new Evidence(null, null, blank)).isEqualTo(Evidence.NONE);
+        }
+        Evidence withAttachment = Evidence.of(null, null, "  att-42  ");
+        assertThat(withAttachment.provided()).isTrue();
+        assertThat(withAttachment.attachmentId()).isEqualTo("att-42");
+        assertThat(Evidence.of("https://x", "   ").sha256()).isNull();
+        assertThat(Evidence.of("https://x", "a".repeat(64)).sha256()).isEqualTo(Sha256.of("a".repeat(64)));
+        CommonCode code = new CommonCode(CodeGroup.ISSUE_CATEGORY, CodeValue.of("DESIGN"), "설계", null, "설명", " ",
+                25, CodeState.ACTIVE, null, AuthorId.OWNER);
+        assertThat(code.direction()).as("no direction is the canonical order").isEqualTo(CodeDirection.CANONICAL);
+        assertThat(code.nameEn()).isEqualTo("설계");
+        assertThat(code.descriptionEn()).isEqualTo("설명");
+        assertThat(ValidationCode.VALIDATION_FAILED.token()).isEqualTo("VALIDATION_FAILED");
+    }
+
+    @Test
+    @VeridgerCase(testRef = "org.veridger.domain.EmptyTextTest.theOriginReferenceHoldsALongImportedValue()")
+    void theOriginReferenceHoldsALongImportedValue() {
+        assertThat(TextRule.ORIGIN_REF.max()).isEqualTo(20000);
+        assertThat(TextRule.ORIGIN_REF.optional("o".repeat(9408))).hasSize(9408);
+        assertThat(TextRule.ORIGIN_REF.optional("o".repeat(20000))).hasSize(20000);
+        Expect.invalid(() -> TextRule.ORIGIN_REF.optional("o".repeat(20001)));
+    }
+
+    @Test
+    @VeridgerCase(testRef = "org.veridger.domain.EmptyTextTest.theLimitsLeaveRoomForImportedValues()")
+    void theLimitsLeaveRoomForImportedValues() {
+        assertThat(TextRule.CRITERION_CODE.max()).isEqualTo(200);
+        assertThat(TextRule.CHECK_REF.max()).isEqualTo(2000);
+        assertThat(TextRule.CRITERION_CODE.required("c".repeat(200))).hasSize(200);
+        assertThat(TextRule.CHECK_REF.optional("r".repeat(2000))).hasSize(2000);
+        Expect.invalid(() -> TextRule.CRITERION_CODE.required("c".repeat(201)));
+        Expect.invalid(() -> TextRule.CHECK_REF.optional("r".repeat(2001)));
+        ValidationException refused = (ValidationException) Expect.invalid(
+                () -> TextRule.CHECK_REF.optional("r".repeat(2001)));
+        assertThat(refused.issues().getFirst().reasonArgs()).containsExactly("2000");
+    }
+
+    @Test
+    @VeridgerCase(testRef = "org.veridger.domain.EmptyTextTest.aStoredNameHoldsTheRuleExactlyWhenRequiredKeepsIt()")
+    @DisplayName("A stored milestone name holds the rule exactly when required() would store it unchanged")
+    void aStoredNameHoldsTheRuleExactlyWhenRequiredKeepsIt() {
+        for (String name : new String[] {"1.0", "v 1.0", "m".repeat(100), "\uD83D\uDE80".repeat(100)}) {
+            assertThat(TextRule.MILESTONE_NAME.isNormalized(name)).as(name).isTrue();
+            assertThat(TextRule.MILESTONE_NAME.required(name)).isEqualTo(name);
+        }
+        for (String name : new String[] {null, "", "   ", " 1.0", "1.0 ", "1.0\u3000", "\t1.0", "m".repeat(101)}) {
+            assertThat(TextRule.MILESTONE_NAME.isNormalized(name)).as(String.valueOf(name)).isFalse();
+        }
+        assertThat(TextRule.CRITERION_TEXT.isNormalized(" kept as typed ")).as("a rule that does not trim").isTrue();
+    }
+
+    @Test
+    @VeridgerCase(testRef = "org.veridger.domain.TextRuleNormalizedTest.normalizedIsTheNormalizationOfOptional()")
+    @DisplayName("normalized strips Unicode white space of a trimmed field as optional does, keeps an untrimmed field and checks no length")
+    void normalizedIsTheNormalizationOfOptional() {
+        String padded = "　  v1.0\t　";
+        assertThat(TextRule.MILESTONE_NAME.normalized(padded)).isEqualTo("v1.0")
+                .isEqualTo(TextRule.MILESTONE_NAME.optional(padded));
+        assertThat(TextRule.MILESTONE_NAME.normalized(null)).isNull();
+        assertThat(TextRule.MILESTONE_NAME.normalized("　  ")).isNull();
+        assertThat(TextRule.TITLE.normalized(" a ")).isEqualTo(" a ");
+
+        String tooLong = "m".repeat(TextRule.MILESTONE_NAME.max() + 1);
+        assertThat(TextRule.MILESTONE_NAME.normalized(" " + tooLong + " ")).isEqualTo(tooLong);
+        assertThatThrownBy(() -> TextRule.MILESTONE_NAME.optional(tooLong)).isInstanceOf(ValidationException.class);
+    }
+}

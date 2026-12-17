@@ -11,14 +11,18 @@ import org.junit.jupiter.api.Test;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.domain.rule.Deprecation.Kind;
 
-/** CMP-18, CMP-19: the one list of deprecations and the rule that every entry of this release keeps. */
+/** The deprecations of this release. */
 class DeprecationsTest {
 
     private static final Deprecation TOOL = new Deprecation(Kind.TOOL, "ledger_old", "15.1.0", "ledger_new");
+
     private static final Deprecation PARAMETER = new Deprecation(Kind.PARAMETER, "ledger_issue_save.oldKey", "15.2.0",
             "newKey");
+
     private static final Deprecation COMMAND = new Deprecation(Kind.CLI_COMMAND, "old-command", "15.1.0", "new-command");
+
     private static final Deprecation OPTION = new Deprecation(Kind.CLI_OPTION, "migrate --old-flag", "15.3.1", "--new-flag");
+
     private static final Deprecation SETTING = new Deprecation(Kind.SETTING, "ledger.old.key", "15.1.0", "ledger.new.key");
 
     @Test

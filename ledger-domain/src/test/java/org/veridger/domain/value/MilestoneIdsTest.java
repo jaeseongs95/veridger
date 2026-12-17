@@ -14,10 +14,7 @@ import org.veridger.domain.model.CriterionFields;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.Scope;
 
-/**
- * The rule of a milestone id as a caller gives it, the scopes of the history rows of a milestone, and whether the fields of a
- * criterion name a milestone.
- */
+/** MSO-20: the id of a milestone as a caller gives it. */
 class MilestoneIdsTest {
 
     private static ValidationIssue refusal(String field, String raw) {

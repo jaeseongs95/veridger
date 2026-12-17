@@ -14,20 +14,20 @@ import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
 
 /** Small builders shared by the domain tests. */
-final class DomainFixtures {
+public final class DomainFixtures {
 
-    static final Instant NOW = Instant.parse("2026-11-05T10:00:00Z");
+    public static final Instant NOW = Instant.parse("2026-11-05T10:00:00Z");
 
     private DomainFixtures() {
     }
 
-    static Issue issue(IssueStatus status, IssueId mergedInto) {
+    public static Issue issue(IssueStatus status, IssueId mergedInto) {
         return new Issue(IssueId.of("E2E-I-0001"), ProjectId.of("e2e"), "title", CodeValue.of("PROCESS"),
                 CodeValue.of("P2"), status, mergedInto, "symptom", "cause", AuthorId.of("claude:me"), 0, 1, NOW, NOW,
                 AuthorId.of("claude:me"));
     }
 
-    static Spec spec(SpecStatus status) {
+    public static Spec spec(SpecStatus status) {
         return new Spec(SpecId.of("E2E-S-0001"), ProjectId.of("e2e"), null, "spec title", "summary",
                 "acceptance", status, "P1", AuthorId.of("claude:me"), null, null, 1, NOW, NOW,
                 AuthorId.of("claude:me"), null);

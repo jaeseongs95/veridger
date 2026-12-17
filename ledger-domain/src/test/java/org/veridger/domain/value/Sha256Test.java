@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.domain.value;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+
+/** HLP-001: the SHA-256 digest value. */
+class Sha256Test {
+
+    @DisplayName("HLP-001: sha256 has fixed vectors and is the attestation helper")
+    @Test
+    @VeridgerCase(testRef = "org.veridger.domain.ValuesTest.hlp001_sha256HasFixedVectorsAndIsTheAttestationHelper()")
+    void hlp001_sha256HasFixedVectorsAndIsTheAttestationHelper() {
+        assertThat(Sha256.ofText("abc").hex()).isEqualTo("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assertThat(Sha256.ofBytes(new byte[0]).hex())
+                .isEqualTo("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        byte[] bytes = {0, 1, 2, (byte) 0xff};
+        assertThat(Sha256.ofBytes(bytes).hex()).isEqualTo(org.veridger.attestation.Sha256Hex.of(bytes));
+    }
+}

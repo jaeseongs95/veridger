@@ -19,8 +19,9 @@ dependencies {
     testFixturesApi("org.assertj:assertj-core")
     testFixturesApi("org.junit.jupiter:junit-jupiter")
 
-    // The shared architecture and source rules (package org.veridger.testing) of the test platform.
-    testImplementation(project(":ledger-test-platform"))
-    // ArchUnit 1.5.1: see gradle/libs.versions.toml
-    testImplementation(libs.archunit)
+    // The tests by size (src/test: small, src/repositoryScanTest: the architecture and source rules and their controls) use the
+    // main part of the test platform (the rules, ArchUnit, @VeridgerCase).
+    for (suite in listOf("testImplementation", "repositoryScanTestImplementation")) {
+        suite(project(":ledger-test-platform"))
+    }
 }

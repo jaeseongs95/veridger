@@ -5,15 +5,14 @@ package org.veridger.domain.workrule;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.text.Normalizer;
+import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.domain.value.Sha256;
 
-/**
- * Verifies the exact version-1 canonical serialization and fixed SHA-256 vectors for work rule sets and project
- * compositions, plus field-boundary collision resistance and normalization invariance.
- */
+/** The canonical bytes and digest of a work rule set. */
 class WorkRuleCanonicalTest {
 
     private static WorkRuleCanonical.RuleEntry demoRule() {
@@ -120,5 +119,15 @@ class WorkRuleCanonicalTest {
                 .isEqualTo(WorkRuleCanonical.setHash("DEMO", List.of(noQuote, second)));
         assertThat(WorkRuleCanonical.totalCanonicalBytes(List.of(
                 WorkRuleCanonical.setBytes("DEMO", List.of(noQuote))))).isPositive();
+    }
+
+    @Test
+    @VeridgerCase(testRef = "org.veridger.domain.workrule.WorkRuleDomainBoundaryTest.canonicalByteTotalClampsAtIntegerMax()")
+    @DisplayName("WorkRuleCanonical clamps totalCanonicalBytes at Integer.MAX_VALUE without overflow")
+    void canonicalByteTotalClampsAtIntegerMax() {
+        byte[] oneMegabyte = new byte[1_000_000];
+        List<byte[]> repeated = Collections.nCopies(2_148, oneMegabyte);
+        assertThat(WorkRuleCanonical.totalCanonicalBytes(repeated)).isEqualTo(Integer.MAX_VALUE);
+        assertThat(WorkRuleCanonical.totalCanonicalBytes(List.of(new byte[10], new byte[25]))).isEqualTo(35);
     }
 }
