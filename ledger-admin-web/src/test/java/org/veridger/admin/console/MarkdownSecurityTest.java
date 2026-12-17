@@ -99,6 +99,10 @@ class MarkdownSecurityTest {
         String emptyTasks = markdown.render("- [x] ![](https://example.test/a.png)\n- [ ] ![](https://example.test/b.png)");
         assertThat(emptyTasks).contains("aria-label=\"Completed task\"", "aria-label=\"Open task\"");
         assertThat(emptyTasks).doesNotContain("style=");
+        // Single tilde Korean range notation must never be mistaken for GFM strikethrough
+        String koreanRanges = markdown.render("WS-1~WS-6 범위 작업 및 잔여 8건(ITEM13~15)과 ~~취소선~~ 확인");
+        assertThat(koreanRanges).contains("WS-1~WS-6").contains("ITEM13~15").contains("<del>취소선</del>");
+        assertThat(koreanRanges).doesNotContain("<del>WS-6");
     }
 
     @ParameterizedTest

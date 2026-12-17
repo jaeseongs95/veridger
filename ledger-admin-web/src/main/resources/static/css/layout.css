@@ -493,6 +493,15 @@
     color: var(--text-muted);
   }
 
+  form.view-mode-switch {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+    max-width: none;
+    margin: 0;
+  }
+
   /* Page header & breadcrumb */
   .page-header {
     display: flex;
@@ -500,7 +509,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
-    margin-bottom: var(--space-5);
+    margin-bottom: var(--space-3);
   }
 
   .page-header-text {
@@ -626,15 +635,15 @@
       white-space: nowrap;
     }
 
-    .bottom-nav {
+    :root:not([data-view-mode="mobile"]) .bottom-nav {
       display: none;
     }
 
-    body:has(.bottom-nav) {
+    :root:not([data-view-mode="mobile"]) body:has(.bottom-nav) {
       padding-bottom: 0;
     }
 
-    html:has(.bottom-nav) {
+    :root:not([data-view-mode="mobile"]):has(.bottom-nav) {
       scroll-padding-bottom: 0;
     }
 
@@ -676,13 +685,13 @@
     }
   }
 
-  /* Large (>= 75rem / 1200px): fixed left sidebar with readable 15px typography and smooth internal scroll */
+  /* Large (>= 75rem / 1200px): dedicated desktop fixed sidebar + topbar quick-nav (never forced in mobile view mode) */
   @media (min-width: 75rem) {
-    body:has(.sidebar) {
+    :root:not([data-view-mode="mobile"]) body:has(.sidebar) {
       padding-left: var(--sidebar-width);
     }
 
-    .sidebar {
+    :root:not([data-view-mode="mobile"]) .sidebar {
       width: var(--sidebar-width);
       visibility: visible;
       transform: none;
@@ -692,14 +701,12 @@
       padding-bottom: 0;
     }
 
-    .sidebar-brand {
+    :root:not([data-view-mode="mobile"]) .sidebar-brand {
       min-height: 56px;
       padding: 10px var(--space-4);
     }
 
-    .sidebar-close,
-    .sidebar-backdrop,
-    .menu-toggle {
+    :root:not([data-view-mode="mobile"]) :is(.sidebar-close, .sidebar-backdrop, .menu-toggle) {
       display: none;
     }
 

@@ -169,10 +169,21 @@ public final class DevToolsBrowser implements AutoCloseable {
         call("Network.setExtraHTTPHeaders", headers);
     }
 
-    /** Switches the viewport size and mobile/coarse-pointer emulation and waits until layout and media queries settle. */
+    private static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    private static final String MOBILE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+
+    /** Switches the viewport size, mobile/coarse-pointer emulation, and matching User-Agent/Client-Hint headers. */
     public void setViewport(int newWidth, int newHeight, boolean newMobile) {
         this.width = newWidth;
         this.mobile = newMobile;
+        ObjectNode uaParams = object().put("userAgent", mobile ? MOBILE_UA : DESKTOP_UA);
+        ObjectNode meta = uaParams.putObject("userAgentMetadata");
+        meta.put("platform", "Linux");
+        meta.put("platformVersion", "6.0");
+        meta.put("architecture", "x86");
+        meta.put("model", mobile ? "Mobile" : "");
+        meta.put("mobile", mobile);
+        call("Emulation.setUserAgentOverride", uaParams);
         ObjectNode touch = object().put("enabled", mobile);
         if (mobile) {
             touch.put("maxTouchPoints", 5);
@@ -269,6 +280,15 @@ public final class DevToolsBrowser implements AutoCloseable {
         Files.createDirectories(file.toAbsolutePath().getParent());
         Files.write(file, Base64.getDecoder().decode(picture.path("data").asString()));
         metrics(minimumHeight);
+    }
+
+    /** Writes a picture of the exact current fixed viewport (width x height) without stretching the height. */
+    public void captureViewport(Path file) throws IOException {
+        settle();
+        ObjectNode parameters = object().put("format", "png").put("fromSurface", true).put("captureBeyondViewport", false);
+        JsonNode picture = call("Page.captureScreenshot", parameters);
+        Files.createDirectories(file.toAbsolutePath().getParent());
+        Files.write(file, Base64.getDecoder().decode(picture.path("data").asString()));
     }
 
     private int contentHeight() {

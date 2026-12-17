@@ -7,7 +7,7 @@
     Install ledger-test-adapter.jar into your local Maven repository:
       mvn install:install-file -Dfile=/path/to/ledger-test-adapter.jar \
         -DgroupId=org.veridger -DartifactId=ledger-test-adapter \
-        -Dversion=17.0.1 -Dpackaging=jar
+        -Dversion=17.0.2 -Dpackaging=jar
 
   Run tests and emit manifest + results:
     mvn test -Pveridger-tests
@@ -18,7 +18,7 @@
 <profile>
   <id>veridger-tests</id>
   <properties>
-    <veridger.adapter.version>17.0.1</veridger.adapter.version>
+    <veridger.adapter.version>17.0.2</veridger.adapter.version>
     <veridger.junit.platform.version>1.11.4</veridger.junit.platform.version>
     <veridger.surefire.version>3.5.2</veridger.surefire.version>
     <veridger.exec.plugin.version>3.5.0</veridger.exec.plugin.version>

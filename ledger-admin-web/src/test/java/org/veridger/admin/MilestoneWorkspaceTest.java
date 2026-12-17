@@ -260,7 +260,9 @@ class MilestoneWorkspaceTest {
         String cursor = project.issueId(25);
         String last = project.issueId(26);
         assertThat(html(browser, page)).contains("rel=\"next\"", "after=" + cursor).doesNotContain(last);
-        assertThat(html(browser, page + "&after=" + cursor)).contains(last).doesNotContain("rel=\"next\"", cursor);
+        String secondPage = html(browser, page + "&after=" + cursor);
+        String secondPageMain = secondPage.substring(secondPage.indexOf("<main"), secondPage.indexOf("</main>"));
+        assertThat(secondPageMain).contains(last).doesNotContain("rel=\"next\"", cursor);
     }
 
     @Test

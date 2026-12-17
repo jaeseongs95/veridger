@@ -126,12 +126,25 @@
             </td>
             <td class="cell-targets col-p1" role="cell">
               <span class="cell-label" th:text="#{verifications.targets}">Targets</span>
-              <div class="verification-targets">
-                <span th:each="t : ${r.targets()}" class="verification-target-item">
-                  <span class="badge" th:text="${@labels.entity(t.entity())}">Issue</span>
-                  <a th:if="${t.found()}" class="code" th:with="targetHref=${@links.historyItemHref(t.entity(), t.id())}" th:href="@{${targetHref}}" th:text="${t.id()}">ID</a>
-                  <span th:unless="${t.found()}" class="code" th:text="|${t.id()} (#{verifications.targetMissing})|">ID</span>
+              <div class="verification-targets" th:if="${!#lists.isEmpty(r.targets())}"
+                   th:with="first=${r.targets().get(0)}, extraCount=${r.targets().size() - 1}">
+                <span class="verification-target-item verification-targets-primary">
+                  <span class="badge" th:text="${@labels.entity(first.entity())}">Issue</span>
+                  <a th:if="${first.found()}" class="code" th:with="targetHref=${@links.historyItemHref(first.entity(), first.id())}" th:href="@{${targetHref}}" th:text="${first.id()}">ID</a>
+                  <span th:unless="${first.found()}" class="code" th:text="|${first.id()} (#{verifications.targetMissing})|">ID</span>
                 </span>
+                <button th:if="${extraCount > 0}" type="button" class="secondary btn-sm verification-targets-more"
+                        data-open-verification-targets aria-haspopup="dialog" aria-controls="modal-verification-targets"
+                        th:attr="aria-label=#{verifications.targets.moreAria(${r.targets().size()})},
+                                 data-targets-meta=${(r.id() != null ? r.id() + ' · ' : '') + #messages.msg('verifications.targets.modalMeta', r.targets().size())}"
+                        th:text="#{verifications.targets.more(${extraCount})}">+1 more</button>
+                <ul th:if="${extraCount > 0}" class="verification-targets-full" hidden>
+                  <li th:each="t : ${r.targets()}" class="verification-target-item">
+                    <span class="badge" th:text="${@labels.entity(t.entity())}">Issue</span>
+                    <a th:if="${t.found()}" class="code" th:with="targetHref=${@links.historyItemHref(t.entity(), t.id())}" th:href="@{${targetHref}}" th:text="${t.id()}">ID</a>
+                    <span th:unless="${t.found()}" class="code" th:text="|${t.id()} (#{verifications.targetMissing})|">ID</span>
+                  </li>
+                </ul>
               </div>
             </td>
             <td class="cell-nowrap cell-checks col-p2" role="cell">
@@ -174,6 +187,29 @@
   <th:block th:if="${!#lists.isEmpty(page.items()) or paging.hasPrevious() or paging.hasNext()}">
     <nav th:replace="~{fragments :: pager(${paging})}"></nav>
   </th:block>
+
+  <dialog id="modal-verification-targets" class="modal-dialog" aria-labelledby="verification-targets-title">
+    <div class="modal-header">
+      <div class="modal-title-group">
+        <h2 id="verification-targets-title" th:text="#{verifications.targets.modalTitle}">Verification targets</h2>
+        <p id="verification-targets-meta" class="hint" hidden></p>
+      </div>
+      <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"></path>
+        </svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <ul id="verification-targets-modal-list" class="verification-targets-modal-list"></ul>
+      <div class="modal-footer">
+        <span class="muted"></span>
+        <div class="modal-footer-actions">
+          <button type="button" data-modal-close th:text="#{common.close}">Close</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
 </main>
 <th:block th:replace="~{fragments :: footer}"></th:block>
 </body>

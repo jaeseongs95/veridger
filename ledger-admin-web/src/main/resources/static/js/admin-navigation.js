@@ -96,8 +96,8 @@
     document.dispatchEvent(new Event("veridger:before-page"));
     document.title = incoming.title;
     document.documentElement.lang = incoming.documentElement.lang;
-    for (const selector of ["#main", ".topbar-location", ".global-alerts", ".topbar .logout", "#bottom-nav",
-      'meta[name="_csrf"]', 'meta[name="_csrf_header"]']) {
+    for (const selector of ["#main", ".topbar-location", ".global-alerts", ".topbar .logout",
+      "#bottom-nav", ".view-mode-switch", 'meta[name="_csrf"]', 'meta[name="_csrf_header"]']) {
       const previous = document.querySelector(selector);
       const fresh = incoming.querySelector(selector);
       if (previous && fresh) { previous.replaceWith(fresh); }

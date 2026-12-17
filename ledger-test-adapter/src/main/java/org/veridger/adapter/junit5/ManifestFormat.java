@@ -25,7 +25,7 @@ public final class ManifestFormat {
     public static final int FORMAT_VERSION = 2;
 
     /** Default tool version reported in the header line when none is configured. */
-    public static final String DEFAULT_TOOL_VERSION = "17.0.1";
+    public static final String DEFAULT_TOOL_VERSION = "17.0.2";
 
     /** Default test case kind code when none is declared. */
     public static final String DEFAULT_CASE_KIND = "UNIT";

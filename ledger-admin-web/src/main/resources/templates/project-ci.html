@@ -18,8 +18,6 @@
     </div>
   </div>
 
-  <th:block th:replace="~{fragments :: projectQuickNav(${projectId}, 'ci')}"></th:block>
-
   <section th:if="${createdCiToken != null}" class="secret-once alert alert-warning" role="alert"
            aria-labelledby="ci-created-heading" data-secret-once>
     <h2 id="ci-created-heading" tabindex="-1" data-form-result data-grants-focus th:text="#{ci.created.title}">Issued CI upload token</h2>

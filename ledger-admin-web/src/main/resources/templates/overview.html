@@ -36,19 +36,6 @@
     </form>
   </div>
 
-  <nav th:if="${!#lists.isEmpty(overview.projects())}" class="vg-quick-actions" th:attr="aria-label=#{overview.quickActions}">
-    <span class="vg-quick-actions-label" th:text="#{overview.quickActions}">Quick access</span>
-    <a class="button secondary btn-sm" th:with="href=${@links.projectHref('/issues', overview.project())}" th:href="${href}" th:text="#{nav.issues}">Issues</a>
-    <a class="button secondary btn-sm" th:with="href=${@links.projectHref('/specs', overview.project())}" th:href="${href}" th:text="#{nav.specs}">Specs</a>
-    <a class="button secondary btn-sm" th:with="href=${@links.projectHref('/tasks', overview.project())}" th:href="${href}" th:text="#{nav.tasks}">Tasks</a>
-    <a class="button secondary btn-sm" th:with="href=${@links.projectHref('/milestones', overview.project())}" th:href="${href}" th:text="#{nav.milestones}">Milestones</a>
-    <a class="button secondary btn-sm" th:with="href=${@links.projectHref('/verifications', overview.project())}" th:href="${href}" th:text="#{nav.verifications}">Verifications</a>
-    <a th:if="${overview.project() != null}" class="button secondary btn-sm" th:href="@{/projects/{id}/rules(id=${overview.project()})}" th:text="#{nav.projectRules}">Work rules</a>
-    <a th:if="${overview.project() == null}" class="button secondary btn-sm" th:href="@{/rule-sets}" th:text="#{nav.rule-sets}">Rule sets</a>
-    <a class="button secondary btn-sm" th:href="@{/grants}" th:text="#{nav.grants}">Session grants</a>
-    <a class="button secondary btn-sm" th:href="@{/projects}" th:text="#{nav.projects}">Projects</a>
-  </nav>
-
   <section th:if="${overview.mcp().state().name() == 'DOWN'}" id="mcp-status"
            class="alert alert-danger mcp-banner status-DOWN" role="alert" th:attr="aria-label=#{overview.mcp}">
     <div class="alert-title">
