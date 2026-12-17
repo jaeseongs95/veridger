@@ -12,6 +12,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -185,5 +186,52 @@ class TestDatabasesTest {
         long migration = (System.nanoTime() - started) / 1_000_000;
         System.err.println("TEST-DATABASE-TIMING copy+connect+drop=" + perCopy + "ms emptyDatabase+migration+drop=" + migration + "ms");
         assertThat(perCopy).isPositive();
+    }
+
+    @Test
+    @DisplayName("a database at a version holds exactly the schema files up to it, from a template named after that version and the digest "
+            + "of those files; a version without a template (none, the newest or beyond) is refused")
+    void aDatabaseAtAVersionHoldsTheFilesUpToIt() {
+        int newest = TestDatabases.newestVersion();
+        int last = newest - 1;
+
+        try (ClonedDatabase database = DATABASES.newDatabaseAt(last)) {
+            JdbcClient owner = JdbcClient.create(new SchemaDataSource(database.owner(), database.schema()));
+
+            assertThat(owner.sql("SELECT version FROM schema_history WHERE outcome = 'SUCCEEDED' ORDER BY version").query(Integer.class)
+                    .list()).containsExactlyElementsOf(IntStream.rangeClosed(1, last).boxed().toList());
+            assertThat(exists(DATABASES.settings().baseDatabase() + "_tpv" + last + "_" + TestDatabases.schemaDigest(last))).isTrue();
+            assertThat(TestDatabases.schemaDigest(last)).isNotEqualTo(TestDatabases.schemaDigest());
+        }
+        for (int none : new int[] {0, newest, newest + 1}) {
+            assertThatThrownBy(() -> DATABASES.newDatabaseAt(none)).as("%d", none).isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
+    @DisplayName("a template of a version is kept by the sweep while its files are those on the class path; one of other files is dropped")
+    void theSweepKeepsTheTemplatesOfTheCurrentFiles() {
+        int last = TestDatabases.newestVersion() - 1;
+        DATABASES.newDatabaseAt(last).close();
+        String current = DATABASES.settings().baseDatabase() + "_tpv" + last + "_" + TestDatabases.schemaDigest(last);
+        String stale = DATABASES.settings().baseDatabase() + "_tpv" + last + "_000000000000";
+        onBase().sql("CREATE DATABASE " + stale).update();
+
+        List<String> dropped = DATABASES.sweep(TestDatabases.LEFTOVER_AGE);
+
+        assertThat(dropped).contains(stale).doesNotContain(current);
+        assertThat(exists(current)).isTrue();
+        assertThat(exists(stale)).isFalse();
+    }
+
+    @Test
+    @DisplayName("a pool of its own runs its sessions in the zone asked for; a text that is no zone name is refused")
+    void aPoolOfItsOwnRunsInItsZone() {
+        try (ClonedDatabase database = DATABASES.newDatabase(); var seoul = database.newOwnerPool("Asia/Seoul")) {
+            assertThat(JdbcClient.create(seoul).sql("SELECT current_setting('TimeZone')").query(String.class).single())
+                    .isEqualTo("Asia/Seoul");
+            assertThat(seoul.getMaximumPoolSize()).isEqualTo(ClonedDatabase.EXTRA_POOL_SIZE);
+            assertThatThrownBy(() -> database.newOwnerPool("UTC'; DROP")).isInstanceOf(IllegalArgumentException.class);
+        }
     }
 }

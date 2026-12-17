@@ -16,6 +16,8 @@ public final class ClonedDatabase implements AutoCloseable {
     public static final int OWNER_POOL_SIZE = 4;
     /** Connections of the pool of the application account. */
     public static final int APP_POOL_SIZE = 2;
+    /** Connections of a pool of its own that a test opens ({@link #newOwnerPool(String)}). */
+    public static final int EXTRA_POOL_SIZE = 2;
 
     private final TestDatabases databases;
     private final String name;
@@ -77,6 +79,19 @@ public final class ClonedDatabase implements AutoCloseable {
                         DatabaseSettings.APP_USER_PROPERTY);
             }
             return appPool;
+        }
+    }
+
+    /**
+     * A pool of the owner account of its own whose sessions run in the time zone {@code zone} (the tests of the session time zone), at
+     * most {@value #EXTRA_POOL_SIZE} connections. The caller closes it before the database is closed.
+     */
+    public HikariDataSource newOwnerPool(String zone) {
+        synchronized (lock) {
+            requireOpen();
+            DatabaseSettings settings = databases.settings();
+            return Pools.open(settings, name, settings.user(), settings.ownerPassword().orElse(null), EXTRA_POOL_SIZE,
+                    DatabaseSettings.USER_PROPERTY, zone);
         }
     }
 

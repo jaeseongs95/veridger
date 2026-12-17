@@ -3,7 +3,11 @@
 package org.veridger.testplatform.database;
 
 import com.zaxxer.hikari.HikariDataSource;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -18,6 +22,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -61,12 +66,14 @@ public final class TestDatabases {
     private final DatabaseSettings settings;
     private final Pattern clonePattern;
     private final Pattern templatePattern;
+    private final Pattern versionTemplatePattern;
     private final Pattern buildPattern;
     private final SecureRandom random = new SecureRandom();
     private final Set<String> open = ConcurrentHashMap.newKeySet();
     private final Object lock = new Object();
     private HikariDataSource admin;
     private String template;
+    private final Map<Integer, String> versionTemplates = new HashMap<>();
     private boolean hookInstalled;
 
     public TestDatabases(DatabaseSettings settings) {
@@ -74,7 +81,8 @@ public final class TestDatabases {
         String base = Pattern.quote(settings.baseDatabase());
         this.clonePattern = Pattern.compile(base + "_c(\\d{14})_[0-9a-f]{8}");
         this.templatePattern = Pattern.compile(base + "_tpl_[0-9a-f]{12}");
-        this.buildPattern = Pattern.compile(base + "_tpb_[0-9a-f]{12}");
+        this.versionTemplatePattern = Pattern.compile(base + "_tpv(\\d{1,4})_([0-9a-f]{12})");
+        this.buildPattern = Pattern.compile(base + "_(?:tpb|tpw\\d{1,4})_[0-9a-f]{12}");
     }
 
     /** The databases of this test JVM, configured by the system properties of the build. */
@@ -90,7 +98,30 @@ public final class TestDatabases {
 
     /** A database of its own with the schema of the product, copied from the template (built first when it is missing). */
     public ClonedDatabase newDatabase() {
-        String source = template();
+        return copyOf(template());
+    }
+
+    /**
+     * A database of its own with the schema files up to the version {@code last} applied, as a release that shipped those files left it:
+     * for the tests of an upgrade. It is copied from a template of that version, built first when it is missing, like the template of
+     * every file; the migration history of the copy records the time the template was built.
+     */
+    public ClonedDatabase newDatabaseAt(int last) {
+        if (last < 1 || last >= newestVersion()) {
+            throw new IllegalArgumentException("a version between 1 and " + (newestVersion() - 1) + " has a template: " + last);
+        }
+        String source;
+        synchronized (lock) {
+            source = versionTemplates.get(last);
+            if (source == null) {
+                source = ensureTemplate(settings.baseDatabase() + "_tpv" + last + "_" + schemaDigest(last), last);
+                versionTemplates.put(last, source);
+            }
+        }
+        return copyOf(source);
+    }
+
+    private ClonedDatabase copyOf(String source) {
         String name = newName();
         open.add(name);
         try {
@@ -121,7 +152,7 @@ public final class TestDatabases {
     public String template() {
         synchronized (lock) {
             if (template == null) {
-                template = ensureTemplate();
+                template = ensureTemplate(settings.baseDatabase() + "_tpl_" + schemaDigest(), Integer.MAX_VALUE);
             }
             return template;
         }
@@ -166,10 +197,8 @@ public final class TestDatabases {
      * run share, so that one JVM builds it and the others wait and then copy it. It is built under another name and renamed when it is
      * complete, so a template that exists is a complete one.
      */
-    private String ensureTemplate() {
-        String digest = schemaDigest();
-        String name = settings.baseDatabase() + "_tpl_" + digest;
-        String build = settings.baseDatabase() + "_tpb_" + digest;
+    private String ensureTemplate(String name, int last) {
+        String build = buildName(name);
         try (Connection connection = admin().getConnection()) {
             long key = lockKey(name);
             try (PreparedStatement acquire = connection.prepareStatement("SELECT pg_advisory_lock(?)")) {
@@ -181,7 +210,7 @@ public final class TestDatabases {
                     long started = System.nanoTime();
                     dropDatabase(build);
                     execute("CREATE DATABASE " + build + " TEMPLATE template0" + localeOfBase());
-                    migrate(build);
+                    migrate(build, last);
                     execute("ALTER DATABASE " + build + " RENAME TO " + name);
                     LOG.info("built the test template database {} in {} ms", name, (System.nanoTime() - started) / 1_000_000);
                 }
@@ -197,20 +226,67 @@ public final class TestDatabases {
         return name;
     }
 
-    /** Applies the schema files with the product's migrator, as the owner account, into the schema {@link #SCHEMA}. */
-    private void migrate(String database) {
+    /** The name a template is built under before it is renamed to {@code template}. */
+    private static String buildName(String template) {
+        return template.replace("_tpl_", "_tpb_").replaceFirst("_tpv(\\d+)_", "_tpw$1_");
+    }
+
+    /**
+     * Applies the schema files up to the version {@code last} with the product's migrator, as the owner account, into the schema
+     * {@link #SCHEMA}. A part of the files is applied from a directory of its own that holds a copy of them, as the release that shipped
+     * them would.
+     */
+    private void migrate(String database, int last) {
         try (HikariDataSource pool = Pools.open(settings, database, settings.user(), settings.ownerPassword().orElse(null), 2,
                 DatabaseSettings.USER_PROPERTY)) {
-            SchemaServices.migrator(new SchemaDataSource(pool, SCHEMA),
-                    new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, SCHEMA), Clock.systemUTC()).migrate();
+            if (last >= newestVersion()) {
+                SchemaServices.migrator(new SchemaDataSource(pool, SCHEMA),
+                        new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, SCHEMA), Clock.systemUTC()).migrate();
+                return;
+            }
+            Path directory = Files.createTempDirectory("ledger-schema-v" + last + "-");
+            try {
+                for (MigrationFile file : shippedFiles()) {
+                    if (file.version() <= last) {
+                        Files.writeString(directory.resolve(file.fileName()), file.text(), StandardCharsets.UTF_8);
+                    }
+                }
+                SchemaServices.migrator(new SchemaDataSource(pool, SCHEMA),
+                        new SchemaProperties(directory.toUri().toString(), true, SCHEMA), Clock.systemUTC()).migrate();
+            } finally {
+                try (var files = Files.list(directory)) {
+                    for (Path file : files.toList()) {
+                        Files.delete(file);
+                    }
+                }
+                Files.delete(directory);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("the schema files up to V" + last + " cannot be copied for the template", e);
         }
+    }
+
+    private static List<MigrationFile> shippedFiles() {
+        return MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
+    }
+
+    /** The version of the newest schema file on the class path. */
+    static int newestVersion() {
+        return shippedFiles().stream().mapToInt(MigrationFile::version).max().orElse(0);
     }
 
     /** The first twelve hex digits of the SHA-256 of the versions and digests of the schema files on the class path. */
     static String schemaDigest() {
+        return schemaDigest(Integer.MAX_VALUE);
+    }
+
+    /** As {@link #schemaDigest()} over the schema files up to the version {@code last}. */
+    static String schemaDigest(int last) {
         StringBuilder text = new StringBuilder();
-        for (MigrationFile file : MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION)) {
-            text.append(file.version()).append(':').append(file.digest().hex()).append('\n');
+        for (MigrationFile file : shippedFiles()) {
+            if (file.version() <= last) {
+                text.append(file.version()).append(':').append(file.digest().hex()).append('\n');
+            }
         }
         return HexFormat.of().formatHex(sha256(text.toString())).substring(0, 12);
     }
@@ -325,7 +401,7 @@ public final class TestDatabases {
                         && LocalDateTime.parse(copy.group(1), STAMP).isBefore(limit)) {
                     dropDatabase(name);
                     dropped.add(name);
-                } else if ((templatePattern.matcher(name).matches() && !name.equals(current)
+                } else if ((templatePattern.matcher(name).matches() && !name.equals(current) || isStaleVersionTemplate(name)
                         || buildPattern.matcher(name).matches()) && !inUse && dropUnderLock(connection, name)) {
                     dropped.add(name);
                 }
@@ -337,6 +413,12 @@ public final class TestDatabases {
             LOG.warn("dropped {} test databases of earlier runs: {}", dropped.size(), dropped);
         }
         return dropped;
+    }
+
+    /** Whether {@code name} is a template of a version whose schema files are no longer those on the class path. */
+    private boolean isStaleVersionTemplate(String name) {
+        Matcher version = versionTemplatePattern.matcher(name);
+        return version.matches() && !version.group(2).equals(schemaDigest(Integer.parseInt(version.group(1))));
     }
 
     /** The databases of the instance whose names the tests make, with whether a session is connected to each. */
@@ -355,7 +437,7 @@ public final class TestDatabases {
     }
 
     private boolean dropUnderLock(Connection connection, String name) throws SQLException {
-        String templateName = name.replace("_tpb_", "_tpl_");
+        String templateName = name.replace("_tpb_", "_tpl_").replaceFirst("_tpw(\\d+)_", "_tpv$1_");
         long key = lockKey(templateName);
         try (PreparedStatement acquire = connection.prepareStatement("SELECT pg_try_advisory_lock(?)")) {
             acquire.setLong(1, key);

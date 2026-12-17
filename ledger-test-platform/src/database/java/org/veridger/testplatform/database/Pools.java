@@ -25,6 +25,15 @@ final class Pools {
     }
 
     static HikariDataSource open(DatabaseSettings settings, String database, String account, String password, int size, String property) {
+        return open(settings, database, account, password, size, property, "UTC");
+    }
+
+    /** As {@link #open(DatabaseSettings, String, String, String, int, String)} with the sessions in the time zone {@code zone}. */
+    static HikariDataSource open(DatabaseSettings settings, String database, String account, String password, int size, String property,
+            String zone) {
+        if (!zone.matches("[A-Za-z_/+\\-0-9]+")) {
+            throw new IllegalArgumentException("not a time zone name: " + zone);
+        }
         HikariConfig config = new HikariConfig();
         config.setJdbcUrl(settings.urlOf(database));
         config.setUsername(account);
@@ -35,7 +44,7 @@ final class Pools {
         config.setMinimumIdle(0);
         config.setIdleTimeout(IDLE_TIMEOUT.toMillis());
         config.setConnectionTimeout(CONNECTION_TIMEOUT.toMillis());
-        config.setConnectionInitSql("SET TIME ZONE 'UTC'; SET synchronous_commit = off");
+        config.setConnectionInitSql("SET TIME ZONE '" + zone + "'; SET synchronous_commit = off");
         config.setPoolName("ledger-test-" + database + "-" + account + "-" + NUMBER.incrementAndGet());
         try {
             return new HikariDataSource(config);
