@@ -24,15 +24,15 @@ import org.junit.jupiter.api.Test;
  * SHA-256 sum, the wrapper jar of the repository is the one that Gradle published, and every job that runs Gradle validates the
  * wrapper first.
  *
- * <p>Where the values come from (read 2026-11-30): the sum of the distribution is the text of
- * {@code https://services.gradle.org/distributions/gradle-9.9.0-bin.zip.sha256} (and the download of that zip hashes to it); the
- * sum of the wrapper jar is the text of {@code https://services.gradle.org/distributions/gradle-9.9.0-wrapper.jar.sha256}.
+ * <p>Where the values come from (read 2026-12-17): the sum of the distribution is the text of
+ * {@code https://services.gradle.org/distributions/gradle-9.9.4-bin.zip.sha256} (and the download of that zip hashes to it); the
+ * sum of the wrapper jar is the text of {@code https://services.gradle.org/distributions/gradle-9.9.4-wrapper.jar.sha256}.
  * Moving to another Gradle version means taking both from the same place.
  */
 class GradleWrapperIntegrityTest {
 
-    private static final String VERSION = "9.9.0";
-    private static final String DISTRIBUTION_SHA256 = "0b00b0ffe07c4d4789c12d4935a44a7057d55774b7540bd4a3f76f336deb177a";
+    private static final String VERSION = "9.9.4";
+    private static final String DISTRIBUTION_SHA256 = "b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b";
     private static final String WRAPPER_JAR_SHA256 = "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8";
     private static final List<String> WORKFLOWS = List.of(".github/workflows/repository-checks.yml",
             ".github/workflows/release-candidate-verification.yml", ".github/workflows/release-publish.yml");
