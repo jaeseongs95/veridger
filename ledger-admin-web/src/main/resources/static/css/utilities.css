@@ -91,10 +91,6 @@
     overflow-wrap: anywhere;
   }
 
-  .cell-actions {
-    white-space: nowrap;
-  }
-
   .cell-code {
     display: inline-flex;
     align-items: center;
@@ -119,6 +115,14 @@
     .col-p2,
     .col-p3 {
       display: none;
+    }
+
+    .cell-actions {
+      white-space: nowrap;
+    }
+
+    .vg-collapse-item .cell-actions {
+      white-space: normal;
     }
 
     td.cell-nowrap {

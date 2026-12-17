@@ -2323,12 +2323,14 @@
       gap: var(--space-2) var(--space-3);
     }
 
-    .project-actions {
-      flex-wrap: nowrap;
-    }
-
     .results-table .cell-id > a:not(.criterion-id-link) {
       white-space: nowrap;
+    }
+  }
+
+  @media (min-width: 100rem) {
+    .project-actions {
+      flex-wrap: nowrap;
     }
   }
 
@@ -2581,7 +2583,8 @@
     max-width: 100%;
   }
 
-  .vg-cell-content .disclosure > summary.button {
+  .vg-cell-content .disclosure > summary.button,
+  .veridger-grid .vg-collapse-item :is(button, a.button, summary.button) {
     max-width: 100%;
     white-space: normal;
     height: auto;
