@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.core.importer.ImportOption;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,39 +17,43 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.CodingScan;
+import org.veridger.testing.ModuleSources;
 import org.veridger.testing.NoOneXRules;
 import org.veridger.testing.PrincipleRules;
 import org.veridger.testing.SourceRules;
 
-/** Architecture, principle, coding-scan, and file-system capability rules for {@code ledger-seed}. */
-class ArchitectureTest {
+/** The architecture, principle and source rules of {@code ledger-seed}, over its classes and the sources of every source set. */
+class SeedArchitectureTest {
 
-    private static final JavaClasses MAIN = new ClassFileImporter()
-            .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS).importPackages("org.veridger.seed");
-    private static final Path MAIN_JAVA = Path.of("src", "main", "java");
-    private static final Path TEST_JAVA = Path.of("src", "test", "java");
-    private static final Map<String, Map<String, String>> PRINCIPLE_ALLOWED = Map.of();
+    private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger.seed");
+    private static final Path[] SOURCES = ModuleSources.allJavaRoots();
 
     static Stream<PrincipleRules.Rule> principleRules() {
-        return PrincipleRules.all(MAIN, MAIN_JAVA, PRINCIPLE_ALLOWED).stream();
+        return PrincipleRules.all(MAIN, ModuleSources.MAIN_JAVA, Map.of()).stream();
     }
 
     @ParameterizedTest
     @MethodSource("principleRules")
+    @VeridgerCase(testRef = "org.veridger.seed.ArchitectureTest.thePrincipleRuleHolds(PrincipleRules$Rule)")
+    @DisplayName("the principle rules (ARC-PRN-01 .. 06, TXP-001 .. 003, no embedded profile) hold in the main code")
     void thePrincipleRuleHolds(PrincipleRules.Rule rule) {
         assertThat(rule.problems()).isEmpty();
     }
 
     @Test
+    @VeridgerCase(testRef = "org.veridger.seed.ArchitectureTest.fileSystemCapabilityIsProbedInFilesOnly()")
     @DisplayName("the kind of the file system and the permissions of a file are asked and made in ledger-files only")
     void fileSystemCapabilityIsProbedInFilesOnly() {
         ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly().check(MAIN);
     }
 
     @Test
-    @DisplayName("ARC-001 .. ARC-007 / ARC-010 / ARC-018 / ARC-019: no forbidden APIs, env access, processes, mutable statics, or ambient time")
+    @VeridgerCase(testRef = "org.veridger.seed.ArchitectureTest.coreArchitectureRulesHold()")
+    @DisplayName("ARC-001 .. ARC-007 / ARC-010 / ARC-018 / ARC-019: no forbidden APIs, env access, processes, mutable statics, or "
+            + "ambient time")
     void coreArchitectureRulesHold() {
         ArchitectureRules.noLombok().check(MAIN);
         ArchitectureRules.noSetAccessible().check(MAIN);
@@ -67,20 +70,23 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("ARC-033 no operating system detection in main and test code")
+    @VeridgerCase(testRef = "org.veridger.seed.ArchitectureTest.noOperatingSystemDetection()")
+    @DisplayName("ARC-033 no operating system detection in the main code and the code of every test suite")
     void noOperatingSystemDetection() {
         ArchitectureRules.noOperatingSystemDetection().check(MAIN);
-        assertThat(SourceRules.operatingSystemDetection(MAIN_JAVA, TEST_JAVA)).isEmpty();
+        assertThat(SourceRules.operatingSystemDetection(SOURCES)).isEmpty();
     }
 
     @Test
-    @DisplayName("ARC-036 / ARC-037 catch and string rules hold in main and test code")
+    @VeridgerCase(testRef = "org.veridger.seed.ArchitectureTest.codingScanRulesHold()")
+    @DisplayName("ARC-036 / ARC-037 the catch and string rules hold in the main code and the code of every test suite")
     void codingScanRulesHold() {
-        assertThat(CodingScan.catchProblems(Set.of(), "seed", MAIN_JAVA, TEST_JAVA)).isEmpty();
-        assertThat(CodingScan.stringProblems(Set.of(), MAIN_JAVA, TEST_JAVA)).isEmpty();
+        assertThat(CodingScan.catchProblems(Set.of(), "seed", SOURCES)).isEmpty();
+        assertThat(CodingScan.stringProblems(Set.of(), SOURCES)).isEmpty();
     }
 
     @Test
+    @VeridgerCase(testRef = "org.veridger.seed.ArchitectureTest.noOneXOrRetiredRequestKeyReferences()")
     @DisplayName("ARC-1X-01 .. ARC-1X-03 / OPK-017 no 1.x references or retired request key names")
     void noOneXOrRetiredRequestKeyReferences() {
         NoOneXRules.noClassNamedAfterOneX().check(MAIN);
@@ -90,17 +96,21 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("Negative control: PrincipleRules detects variable.equals(variable) and ArchitectureRules detects System.getenv")
-    void negativeControlDetectsVariableEqualsAndEnvironmentAccess(@TempDir Path dir) throws IOException {
+    @VeridgerCase(testRef = "org.veridger.seed.ArchitectureTest.negativeControlDetectsVariableEqualsAndEnvironmentAccess(Path)")
+    @DisplayName("negative control: the rules find what they are for (variable.equals(variable), System.getenv) and the imported "
+            + "classes are the main code only")
+    void negativeControl(@TempDir Path dir) throws IOException {
         Files.writeString(dir.resolve("Sample.java"), "class Sample { boolean same(String a) { return a.equals(a.strip()); } }");
-        assertThat(PrincipleRules.variableEquals(dir)).isNotEmpty();
 
-        JavaClasses badEnv = new ClassFileImporter().importClasses(EnvAccessSample.class);
-        assertThat(ArchitectureRules.noEnvironmentAccessAndValueAnnotation().evaluate(badEnv).hasViolation()).isTrue();
+        assertThat(PrincipleRules.variableEquals(dir)).isNotEmpty();
+        assertThat(ArchitectureRules.noEnvironmentAccessAndValueAnnotation()
+                .evaluate(new ClassFileImporter().importClasses(EnvironmentReader.class)).hasViolation()).isTrue();
+        assertThat(MAIN.contain(SeedBundle.class)).isTrue();
+        assertThat(MAIN.contain(SeedArchitectureTest.class)).isFalse();
     }
 
-    private static final class EnvAccessSample {
-        String readTemp() {
+    private static final class EnvironmentReader {
+        String temp() {
             return System.getenv("TEMP");
         }
     }

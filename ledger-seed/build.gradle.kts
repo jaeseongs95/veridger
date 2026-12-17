@@ -16,9 +16,9 @@ dependencies {
     implementation(project(":ledger-files"))
     implementation("com.h2database:h2")
 
-    testImplementation(libs.archunit)
-    // The shared architecture and source rules (package org.veridger.testing) of the test platform.
-    testImplementation(project(":ledger-test-platform"))
-    testImplementation(testFixtures(project(":ledger-attestation")))
-    testImplementation(testFixtures(project(":ledger-files")))
+    // The tests by size (src/test: small, src/processTest: a link may need cmd.exe, src/repositoryScanTest: the architecture and
+    // source rules) use the main part of the test platform (the rules, the link helper, @VeridgerCase).
+    for (suite in listOf("testImplementation", "processTestImplementation", "repositoryScanTestImplementation")) {
+        suite(project(":ledger-test-platform"))
+    }
 }
