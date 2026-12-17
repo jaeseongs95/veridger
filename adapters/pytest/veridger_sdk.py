@@ -14,7 +14,7 @@ from typing import Any, Callable, Iterable, TypeVar
 
 _F = TypeVar("_F", bound=Callable[..., Any])
 
-SDK_VERSION = "17.0.1"
+SDK_VERSION = "17.0.2"
 VERIDGER_CASE_ATTR = "__veridger_case__"
 MAX_KEY_BYTES = 512
 MAX_TITLE_CHARS = 300
