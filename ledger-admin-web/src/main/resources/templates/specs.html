@@ -17,7 +17,6 @@
   </div>
 
   <th:block th:if="${choice.selected() != null}">
-    <nav th:replace="~{fragments :: projectQuickNav(${choice.selected()}, 'specs')}"></nav>
     <form method="get" th:action="@{/specs}" class="filters list-filters">
       <div class="filter-grid">
         <div class="filter-field">

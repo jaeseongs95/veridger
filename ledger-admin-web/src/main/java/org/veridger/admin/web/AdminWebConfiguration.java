@@ -13,6 +13,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.servlet.HandlerExceptionResolver;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.ViewControllerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
@@ -27,12 +28,20 @@ public class AdminWebConfiguration implements WebMvcConfigurer {
     private final OwnerActorResolver owners;
     private final StepUpReauthResolver stepUp;
     private final NavigationErrorPages errorPages;
+    private final ViewModeInterceptor viewModeInterceptor;
 
     public AdminWebConfiguration(OwnerActorResolver owners, StepUpReauthResolver stepUp,
-            NavigationErrorPages errorPages) {
+            NavigationErrorPages errorPages, ViewModeInterceptor viewModeInterceptor) {
         this.owners = owners;
         this.stepUp = stepUp;
         this.errorPages = errorPages;
+        this.viewModeInterceptor = viewModeInterceptor;
+    }
+
+    @Override
+    public void addInterceptors(InterceptorRegistry registry) {
+        registry.addInterceptor(viewModeInterceptor)
+                .excludePathPatterns("/css/**", "/js/**", "/favicon.*", "/actuator/**");
     }
 
     @Override

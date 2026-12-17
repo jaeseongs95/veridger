@@ -92,7 +92,7 @@
         const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
         for (let node = walker.nextNode(); node; node = walker.nextNode()) {
           const parent = node.parentElement;
-          if (!parent || parent.closest(TOKEN_SELECTOR)) { continue; }
+          if (!parent || parent.closest(TOKEN_SELECTOR) || parent.closest("[hidden], .verification-targets-full")) { continue; }
           const inBadge = Boolean(parent.closest(".badge"));
           const raw = node.data || "";
           const words = raw.trim().split(/\s+/).filter(Boolean);
@@ -140,11 +140,13 @@
       || c.classList.contains("cell-criterion")
       || c.classList.contains("cell-reason")
       || c.classList.contains("project-description")
-      || c.classList.contains("cell-targets")
       || c.classList.contains("cell-deliverable-target")
       || c.classList.contains("oauth-redirects")
-      || c.classList.contains("cell-changes")
       || c.classList.contains("pre-wrap"));
+    const isTargetCol = sampleCells.some((c) => c.querySelector(".cell-target") !== null);
+    const isVerificationTargets = sampleCells.some((c) => c.classList.contains("cell-targets"));
+    const isChecks = sampleCells.some((c) => c.classList.contains("cell-checks"));
+    const isChanges = sampleCells.some((c) => c.classList.contains("cell-changes"));
     const isId = th.classList.contains("col-id")
       || sampleCells.some((c) => c.classList.contains("cell-id") || c.classList.contains("code"));
 
@@ -172,10 +174,10 @@
       const maxRowWidth = sampleCells.reduce((max, c) => {
         const group = c.querySelector(".project-actions, .action-btn-group");
         const btns = group
-          ? Array.from(group.children).map((child) => (child.matches("button, a.button, summary.button")
+          ? Array.from(group.children).filter((child) => !child.hidden).map((child) => (child.matches("button, a.button, summary.button")
               ? child
               : child.querySelector("button, a.button, summary.button"))).filter(Boolean)
-          : Array.from(c.querySelectorAll("button, a.button, summary.button"));
+          : Array.from(c.querySelectorAll("button, a.button, summary.button")).filter((el) => !el.closest("[hidden]"));
         const items = btns
           .map((btn) => ({ txt: visibleTextOf(btn), isSummary: btn.tagName === "SUMMARY" }))
           .filter((item) => item.txt.length > 0);
@@ -188,9 +190,27 @@
     } else if (isWide) {
       minWidth = Math.max(118, headerMin, Math.min(172, contentMin));
       widthGrow = 3;
-    } else if (isTime) {
-      minWidth = Math.max(92, headerMin, Math.min(112, contentMin));
+    } else if (isVerificationTargets) {
+      minWidth = Math.max(196, headerMin, Math.min(260, contentMin));
+      widthGrow = 1.8;
+    } else if (isTargetCol) {
+      minWidth = Math.max(176, headerMin, Math.min(230, contentMin));
+      widthGrow = 2;
+    } else if (isChecks) {
+      minWidth = Math.max(152, headerMin, Math.min(196, contentMin));
+      widthGrow = 1.25;
+    } else if (isChanges) {
+      minWidth = Math.max(144, headerMin, Math.min(180, contentMin));
       widthGrow = 1;
+    } else if (isTime) {
+      const hasVerificationLink = sampleCells.some((c) => c.querySelector(".verification-link") !== null);
+      if (hasVerificationLink) {
+        minWidth = Math.max(156, headerMin, Math.min(192, contentMin));
+        widthGrow = 1.5;
+      } else {
+        minWidth = Math.max(92, headerMin, Math.min(112, contentMin));
+        widthGrow = 1;
+      }
     } else if (isNum) {
       minWidth = Math.max(52, headerMin, Math.min(82, contentMin));
       widthGrow = 1;
@@ -204,7 +224,7 @@
       widthGrow = 1;
     }
 
-    if (colIndex === 0) {
+    if (colIndex === 0 && !isTargetCol) {
       minWidth = Math.min(minWidth, 168);
     }
 
@@ -257,9 +277,32 @@
     return { colDef, sortKind, isAction, isWide, hasToggle, baseMinWidth: minWidth, wordSafeMin };
   }
 
+  function isMobileShell() {
+    return Boolean(window.VeridgerShell && typeof window.VeridgerShell.isMobileShell === "function"
+      && window.VeridgerShell.isMobileShell());
+  }
+
   function isDesktopLayout() {
     return Boolean(window.VeridgerShell && typeof window.VeridgerShell.isDesktopLayout === "function"
       && window.VeridgerShell.isDesktopLayout());
+  }
+
+  function clearCellHeights(host) {
+    if (!host) { return; }
+    if (host.style.height) {
+      host.style.removeProperty("height");
+    }
+    host.querySelectorAll(".tabulator-cell, .tabulator-row, .tabulator-tableholder").forEach((el) => {
+      if (el.style.height) {
+        el.style.removeProperty("height");
+      }
+      if (el.style.maxHeight) {
+        el.style.removeProperty("max-height");
+      }
+      if (el.style.minHeight) {
+        el.style.removeProperty("min-height");
+      }
+    });
   }
 
   function computeFittedMinWidths(specs, containerWidth) {
@@ -393,6 +436,7 @@
       record.enhanceSortableHeaders();
     }
     syncGridAria(record.host);
+    clearCellHeights(record.host);
     return true;
   }
 
@@ -667,12 +711,24 @@
         record.needsRedraw = false;
         tabulator.redraw(true);
       }
+      clearCellHeights(host);
       host.dataset.vgReady = "true";
       settleBuild();
     });
-    tabulator.on("dataSorted", syncAriaSort);
-    tabulator.on("renderComplete", () => syncGridAria(host));
-    tabulator.on("dataProcessed", () => syncGridAria(host));
+    tabulator.on("dataSorted", () => {
+      syncAriaSort();
+      clearCellHeights(host);
+    });
+    tabulator.on("renderComplete", () => {
+      syncGridAria(host);
+      clearCellHeights(host);
+    });
+    tabulator.on("dataProcessed", () => {
+      syncGridAria(host);
+      clearCellHeights(host);
+    });
+    tabulator.on("columnResized", () => clearCellHeights(host));
+    host.addEventListener("toggle", () => clearCellHeights(host), true);
     tabulator.on("columnVisibilityChanged", (column, visible) => {
       if (!visible) { return; }
       const field = column.getField();
@@ -738,7 +794,7 @@
   window.addEventListener("resize", handleViewportResize);
 
   function initAll(root) {
-    if (typeof window.Tabulator !== "function") {
+    if (typeof window.Tabulator !== "function" || isMobileShell()) {
       resolveReadyIfIdle();
       return;
     }

@@ -2,11 +2,16 @@
 
 package org.veridger.admin.app;
 
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.veridger.admin.console.OAuthUiProperties;
+import org.veridger.admin.web.ViewMode;
+import org.veridger.admin.web.ViewModeService;
 
 /** What the page templates ask about the application (the navigation differs in setup mode). */
 @Component("ui")
@@ -15,11 +20,13 @@ public class Ui {
     private final AdminMode mode;
     private final LedgerSourceProperties source;
     private final OAuthUiProperties oauth;
+    private final ViewModeService viewModes;
 
-    public Ui(AdminMode mode, LedgerSourceProperties source, OAuthUiProperties oauth) {
+    public Ui(AdminMode mode, LedgerSourceProperties source, OAuthUiProperties oauth, ViewModeService viewModes) {
         this.mode = mode;
         this.source = source;
         this.oauth = oauth;
+        this.viewModes = viewModes;
     }
 
     /** Where the source code is offered (the link in the footer of every page, AGPL section 13). */
@@ -55,5 +62,50 @@ public class Ui {
     public boolean signedIn() {
         Authentication who = SecurityContextHolder.getContext().getAuthentication();
         return who != null && who.isAuthenticated() && !(who instanceof AnonymousAuthenticationToken);
+    }
+
+    /** Resolved shell mode token ({@code "desktop"} or {@code "mobile"}) for the current request. */
+    public String viewMode() {
+        return currentResolution().mode().token();
+    }
+
+    /** Whether the current request renders the dedicated mobile shell (via Client Hint, UA, or manual toggle). */
+    public boolean mobileView() {
+        return currentResolution().mode() == ViewMode.MOBILE;
+    }
+
+    /** Whether the current request renders the desktop shell. */
+    public boolean desktopView() {
+        return currentResolution().mode() == ViewMode.DESKTOP;
+    }
+
+    /** Whether the owner explicitly pinned desktop/mobile mode via preference cookie. */
+    public boolean viewModeOverridden() {
+        return currentResolution().overridden();
+    }
+
+    /** Safe relative path+query of the current request for returning after toggling desktop/mobile view. */
+    public String currentReturnPath() {
+        return viewModes.currentReturnPath(currentRequest());
+    }
+
+    private ViewModeService.Resolution currentResolution() {
+        HttpServletRequest request = currentRequest();
+        if (request == null) {
+            return new ViewModeService.Resolution(ViewMode.DESKTOP, false);
+        }
+        Object attr = request.getAttribute(ViewModeService.MODE_ATTR);
+        if (attr instanceof ViewMode resolved) {
+            boolean overridden = Boolean.TRUE.equals(request.getAttribute(ViewModeService.OVERRIDDEN_ATTR));
+            return new ViewModeService.Resolution(resolved, overridden);
+        }
+        return viewModes.resolve(request);
+    }
+
+    private static HttpServletRequest currentRequest() {
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs) {
+            return attrs.getRequest();
+        }
+        return null;
     }
 }

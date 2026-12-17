@@ -3,6 +3,7 @@
 <head th:fragment="head(title)">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="veridger-view-mode" th:content="${@ui.viewMode()}">
   <title th:text="${title} + ' - ' + #{app.name}">Ledger admin</title>
   <link rel="icon" type="image/svg+xml" th:href="@{/favicon.svg}">
   <script th:src="@{/js/theme-init.js}"></script>
@@ -275,29 +276,6 @@
      th:text="#{tests.disabled.enableLink}">Enable test cases in Projects</a>
 </nav>
 
-<nav th:fragment="projectQuickNav(projectId, activeTab)" th:if="${projectId != null}" class="vg-quick-actions"
-     th:attr="aria-label=#{nav.quickContext}">
-  <span class="vg-quick-actions-label" th:text="#{nav.quickContext}">Project shortcuts</span>
-  <a class="button secondary btn-sm" th:href="@{/(project=${projectId})}"
-     th:attr="aria-current=${activeTab == 'overview'} ? 'page'" th:text="#{nav.overview}">Overview</a>
-  <a class="button secondary btn-sm" th:href="@{/issues(project=${projectId})}"
-     th:attr="aria-current=${activeTab == 'issues'} ? 'page'" th:text="#{nav.issues}">Issues</a>
-  <a class="button secondary btn-sm" th:href="@{/specs(project=${projectId})}"
-     th:attr="aria-current=${activeTab == 'specs'} ? 'page'" th:text="#{nav.specs}">Specs</a>
-  <a class="button secondary btn-sm" th:href="@{/tasks(project=${projectId})}"
-     th:attr="aria-current=${activeTab == 'tasks'} ? 'page'" th:text="#{nav.tasks}">Tasks</a>
-  <a class="button secondary btn-sm" th:href="@{/milestones(project=${projectId})}"
-     th:attr="aria-current=${activeTab == 'milestones'} ? 'page'" th:text="#{nav.milestones}">Milestones</a>
-  <a class="button secondary btn-sm" th:href="@{/verifications(project=${projectId})}"
-     th:attr="aria-current=${activeTab == 'verifications'} ? 'page'" th:text="#{nav.verifications}">Verifications</a>
-  <a class="button secondary btn-sm" th:href="@{/criteria(project=${projectId})}"
-     th:attr="aria-current=${activeTab == 'criteria'} ? 'page'" th:text="#{nav.criteria}">Release gates</a>
-  <a class="button secondary btn-sm" th:href="@{/projects/{id}/rules(id=${projectId})}"
-     th:attr="aria-current=${activeTab == 'rules'} ? 'page'" th:text="#{nav.projectRules}">Work rules</a>
-  <a class="button secondary btn-sm" th:href="@{/projects/{id}/ci(id=${projectId})}"
-     th:attr="aria-current=${activeTab == 'ci'} ? 'page'" th:text="#{nav.projectCi}">CI credentials</a>
-</nav>
-
 <th:block th:fragment="footer">
   <dialog id="modal-confirm-action" class="modal-dialog modal-dialog-sm modal-dialog-danger"
           aria-labelledby="modal-confirm-action-title" aria-describedby="modal-confirm-action-body">
@@ -324,6 +302,15 @@
   </dialog>
   <footer class="site-footer" th:with="source=${@ui.sourceUrl()}">
     <span th:text="#{app.name}">Ledger admin</span>
+    <form th:if="${@ui.console() and @ui.signedIn()}" method="post" th:action="@{/ui/view-mode}"
+          class="view-mode-switch" data-spa-bypass="true" th:attr="aria-label=#{viewMode.label}">
+      <input type="hidden" name="returnTo" th:value="${@ui.currentReturnPath()}">
+      <button type="submit" name="mode" th:value="${@ui.mobileView() ? 'desktop' : 'mobile'}"
+              class="secondary btn-sm"
+              th:text="${@ui.mobileView()} ? #{viewMode.toDesktop} : #{viewMode.toMobile}">Mobile view</button>
+      <button th:if="${@ui.viewModeOverridden()}" type="submit" name="mode" value="auto"
+              class="ghost btn-sm" th:text="#{viewMode.auto}">Auto</button>
+    </form>
     <a th:href="${source}" rel="noopener noreferrer" th:text="#{footer.source}">Source code</a>
   </footer>
   <script th:src="@{/js/vendor/tabulator.min.js}" defer></script>

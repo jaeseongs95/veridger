@@ -53,14 +53,17 @@
     });
   }
 
-  // 2. Responsive sidebar drawer (single JS width breakpoint: min-width 75rem / 1200px)
+  // 2. Desktop/mobile shell mode & sidebar drawer (single JS width breakpoint: min-width 75rem / 1200px)
   const sidebar = document.getElementById("sidebar");
   const backdrop = document.getElementById("sidebar-backdrop");
   const openBtn = document.getElementById("sidebar-open");
   const closeBtn = document.getElementById("sidebar-close");
   const desktopSidebar = window.matchMedia("(min-width: 75rem)");
+  const isMobileShell = () => document.documentElement.getAttribute("data-view-mode") === "mobile";
+  const isDesktopLayout = () => !isMobileShell() && desktopSidebar.matches;
   window.VeridgerShell = {
-    isDesktopLayout: () => desktopSidebar.matches
+    isMobileShell,
+    isDesktopLayout
   };
   let drawerBackground = [];
   let drawerTrigger = openBtn;
@@ -79,7 +82,7 @@
   }
 
   function setDrawer(open, restoreFocus = true, triggerEl = null) {
-    if (!sidebar || (open && desktopSidebar.matches) || (sidebar.dataset.open === "true") === open) { return; }
+    if (!sidebar || (open && isDesktopLayout()) || (sidebar.dataset.open === "true") === open) { return; }
     sidebar.dataset.open = open ? "true" : "false";
     if (backdrop) { backdrop.hidden = !open; }
     setDrawerExpanded(open);
@@ -125,7 +128,7 @@
     backdrop.addEventListener("click", () => setDrawer(false));
   }
   desktopSidebar.addEventListener("change", () => {
-    if (desktopSidebar.matches) { setDrawer(false, false); }
+    if (isDesktopLayout()) { setDrawer(false, false); }
   });
   document.addEventListener("keydown", (event) => {
     if (event.isComposing || event.keyCode === 229) { return; }

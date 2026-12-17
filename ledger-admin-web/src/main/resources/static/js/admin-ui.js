@@ -1638,7 +1638,8 @@ function initializeAdminPage() {
     document.querySelectorAll("[data-changes-json]").forEach((cell) => {
       if (cell.dataset.changesReady === "true") { return; }
       cell.dataset.changesReady = "true";
-      const raw = cell.textContent.trim();
+      const raw = (cell.dataset.changesPayload !== undefined ? cell.dataset.changesPayload : cell.textContent).trim();
+      delete cell.dataset.changesPayload;
       if (!raw || raw === "{}") {
         const noneLabel = cell.dataset.noneLabel || "—";
         cell.textContent = "";
@@ -1687,6 +1688,58 @@ function initializeAdminPage() {
 
   enhanceHistoryChangeCells();
   listen("veridger:grids-ready", enhanceHistoryChangeCells);
+
+  // 13b. Verification targets overflow modal (primary target + '+N more' button)
+  listen("click", (event) => {
+    const targetsBtn = event.target instanceof Element
+      ? event.target.closest("[data-open-verification-targets]")
+      : null;
+    if (!targetsBtn) { return; }
+    const dialog = document.getElementById("modal-verification-targets");
+    const list = document.getElementById("verification-targets-modal-list");
+    const metaEl = document.getElementById("verification-targets-meta");
+    const source = targetsBtn.closest(".verification-targets")?.querySelector(".verification-targets-full");
+    if (!dialog || !list || !source) { return; }
+    list.replaceChildren();
+    source.querySelectorAll(":scope > li").forEach((item) => {
+      list.appendChild(item.cloneNode(true));
+    });
+    if (metaEl) {
+      const metaText = targetsBtn.dataset.targetsMeta || "";
+      metaEl.textContent = metaText;
+      metaEl.hidden = !metaText;
+    }
+    openModal(dialog, targetsBtn);
+    const closeBtn = dialog.querySelector("[data-modal-close]");
+    if (closeBtn) { closeBtn.focus(); }
+  });
+
+  // 13c. Project Quick Links top-layer modal (prevents table-wrap overflow clipping)
+  listen("click", (event) => {
+    const linksBtn = event.target instanceof Element
+      ? event.target.closest("[data-open-project-links]")
+      : null;
+    if (!linksBtn) { return; }
+    const dialog = document.getElementById("modal-project-links");
+    const grid = document.getElementById("modal-project-links-grid");
+    const metaEl = document.getElementById("modal-project-links-meta");
+    const source = linksBtn.closest(".vg-cell-content, td")?.querySelector(".project-links-list");
+    if (!dialog || !grid || !source) { return; }
+    grid.replaceChildren();
+    source.querySelectorAll(":scope > a").forEach((link) => {
+      const cloned = link.cloneNode(true);
+      cloned.addEventListener("click", () => closeModal(dialog, { force: true }));
+      grid.appendChild(cloned);
+    });
+    if (metaEl) {
+      const label = [linksBtn.dataset.projectTitle, linksBtn.dataset.projectId].filter(Boolean).join(" · ");
+      metaEl.textContent = label;
+      metaEl.hidden = !label;
+    }
+    openModal(dialog, linksBtn);
+    const firstLink = grid.querySelector("a");
+    if (firstLink) { firstLink.focus(); }
+  });
   // 12. Milestone bulk selection & lifecycle confirmation modal (strict CSP, zero innerHTML)
   const msModal = document.getElementById("modal-milestone-lifecycle");
   const msBulkRoot = document.querySelector("[data-milestone-bulk-root]");

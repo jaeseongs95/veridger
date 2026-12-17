@@ -13,4 +13,6 @@
   const prefersDark = Boolean(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
   const dark = stored === "dark" || (stored !== "light" && prefersDark);
   root.setAttribute("data-theme", dark ? "dark" : "light");
+  const viewMeta = document.querySelector('meta[name="veridger-view-mode"]');
+  root.setAttribute("data-view-mode", viewMeta && viewMeta.content === "mobile" ? "mobile" : "desktop");
 })();

@@ -18,7 +18,6 @@
   </div>
 
   <th:block th:if="${choice.selected() != null}">
-    <nav th:replace="~{fragments :: projectQuickNav(${choice.selected()}, 'criteria')}"></nav>
     <div class="view-switch">
       <a class="button secondary btn-sm" th:href="@{/criteria(project=${choice.selected()},milestone=${filter.milestone()})}"
          th:attr="aria-current=${!filter.showsArchived() ? 'page' : null}" th:text="#{criteria.current}">Current</a>
