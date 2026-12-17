@@ -31,7 +31,14 @@ class RepositoryLayoutTest {
      */
     private static final Set<String> USED = Set.of(":ledger-application", ":ledger-attestation", ":ledger-domain",
             ":ledger-database", ":ledger-cli");
+    /** The shared test support of every module: its tests may use it, the tool itself never. */
+    private static final String TEST_PLATFORM = ":ledger-test-platform";
     private static final Pattern PROJECT = Pattern.compile("project\\((?:path\\s*=\\s*)?\"(:[a-z0-9-]+)\"");
+    /** A line of a build script that adds a dependency to a configuration of the tests (testImplementation, integrationTestImplementation and the like). */
+    private static final Pattern TEST_CONFIGURATION = Pattern.compile("^\\s*(?:test|[a-z]+Test)[A-Za-z]*\\(");
+    /** An import of a class of the tool, or a class of the tool named with its package. */
+    private static final Pattern USES_THE_TOOL = Pattern.compile(
+            "\\bimport\\s+(?:static\\s+)?org\\.veridger\\.migrate1x\\b|\\borg\\.veridger\\.migrate1x\\.[A-Z]");
 
     private static String read(Path file) {
         try {
@@ -42,7 +49,7 @@ class RepositoryLayoutTest {
     }
 
     @Test
-    @DisplayName("M1X-001 the module is included in settings.gradle.kts, its application jar is ledger-migrate-1x.jar, and it uses only the domain, database, application and attestation modules")
+    @DisplayName("M1X-001 the module is included in settings.gradle.kts, its application jar is ledger-migrate-1x.jar, and it uses only the domain, database, application and attestation modules (its tests the test platform as well)")
     void m1x001_theModuleIsBuiltAsItsOwnJar() {
         assertThat(read(ROOT.resolve("settings.gradle.kts"))).contains("\"" + MODULE + "\"");
         String build = read(ROOT.resolve(MODULE).resolve("build.gradle.kts"));
@@ -52,7 +59,9 @@ class RepositoryLayoutTest {
         while (matcher.find()) {
             used.add(matcher.group(1));
         }
-        assertThat(used).isNotEmpty().allMatch(USED::contains);
+        assertThat(used).isNotEmpty().allMatch(module -> USED.contains(module) || TEST_PLATFORM.equals(module));
+        assertThat(build.lines().filter(line -> line.contains("\"" + TEST_PLATFORM + "\"")))
+                .as("the test platform is a dependency of the tests only").allMatch(line -> TEST_CONFIGURATION.matcher(line).find());
         assertThat(read(ROOT.resolve(MODULE).resolve("src/main/java/org/veridger/migrate1x/Migrate1xApplication.java")))
                 .contains("public static void main(String[] args)");
     }
@@ -76,7 +85,7 @@ class RepositoryLayoutTest {
                 if (Files.isDirectory(sources)) {
                     try (Stream<Path> files = Files.walk(sources)) {
                         for (Path file : files.filter(p -> p.toString().endsWith(".java")).sorted().toList()) {
-                            if (read(file).contains("org.veridger.migrate1x")) {
+                            if (USES_THE_TOOL.matcher(read(file)).find()) {
                                 problems.add(file + " imports org.veridger.migrate1x");
                             }
                         }
