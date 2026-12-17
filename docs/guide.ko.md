@@ -55,6 +55,7 @@
 - <a id="시험-데이터베이스"></a>[시험 데이터베이스](development.ko.md#시험-데이터베이스)
 - <a id="자원이-작은-기계에서-시험-jvm을-제한하는-선택-속성"></a>[자원이 작은 기계에서 시험 JVM을 제한하는 선택 속성](development.ko.md#자원이-작은-기계에서-시험-jvm을-제한하는-선택-속성)
 - <a id="빌드-속도"></a>[빌드 속도](development.ko.md#빌드-속도)
+- <a id="의존성-검증"></a>[의존성 검증](development.ko.md#의존성-검증)
 - <a id="구성"></a>[구성](development.ko.md#구성)
 
 </details>
