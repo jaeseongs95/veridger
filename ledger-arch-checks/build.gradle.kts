@@ -1,3 +1,7 @@
+plugins {
+    id("veridger.java-module")
+}
+
 dependencies {
     testImplementation(project(":ledger-domain"))
     testImplementation(project(":ledger-attestation"))

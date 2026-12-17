@@ -2,6 +2,8 @@ import java.io.StringReader
 import java.util.Properties
 
 plugins {
+    // the tests use the test PostgreSQL instance
+    id("veridger.database-tests")
     // Spring Boot Gradle plugin: bootJar builds the one executable jar (java -jar ledger-cli.jar); version managed at the root.
     id("org.springframework.boot")
 }

@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.gradle;
+
+import java.util.List;
+import org.gradle.api.Plugin;
+import org.gradle.api.Project;
+import org.gradle.api.artifacts.Configuration;
+import org.gradle.api.artifacts.MinimalExternalModuleDependency;
+import org.gradle.api.artifacts.VersionCatalog;
+import org.gradle.api.artifacts.VersionCatalogsExtension;
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier;
+import org.gradle.api.artifacts.dsl.DependencyHandler;
+import org.gradle.api.file.RegularFile;
+import org.gradle.api.plugins.JavaPluginExtension;
+import org.gradle.api.provider.Provider;
+import org.gradle.api.tasks.PathSensitivity;
+import org.gradle.api.tasks.compile.JavaCompile;
+import org.gradle.api.tasks.testing.Test;
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat;
+import org.gradle.jvm.toolchain.JavaLanguageVersion;
+import org.gradle.testing.jacoco.tasks.JacocoReport;
+import org.sonarqube.gradle.SonarExtension;
+
+/**
+ * What every module of the repository shares: Java 25 with -Werror, the BOMs and the patched versions, JUnit, JaCoCo, the limits of the
+ * test JVMs that a machine may pass, and the dependency checks of the module wired to its {@code check}. A module script names the
+ * plugin ({@code id("veridger.java-module")}); nothing is pushed into a module from the root script.
+ */
+public class JavaModulePlugin implements Plugin<Project> {
+
+    static final String AGGREGATED_JACOCO_XML = "reports/jacoco/jacocoAggregateReport/jacocoAggregateReport.xml";
+
+    @Override
+    public void apply(Project project) {
+        project.getPluginManager().apply("java-library");
+        project.getPluginManager().apply("jacoco");
+
+        Project root = project.getRootProject();
+        project.setGroup("org.veridger");
+        project.setVersion(root.getVersion());
+        VersionCatalog libs = project.getExtensions().getByType(VersionCatalogsExtension.class).named("libs");
+
+        project.getTasks().withType(JacocoReport.class).configureEach(report -> {
+            report.mustRunAfter(project.getTasks().withType(Test.class));
+            report.getExecutionData().from(project.getLayout().getBuildDirectory().getAsFileTree().matching(p -> p.include("jacoco/*.exec")));
+            report.getReports().getXml().getRequired().set(true);
+            report.getReports().getHtml().getRequired().set(false);
+        });
+
+        if (project.file("src/main/java").isDirectory()) {
+            Provider<RegularFile> aggregatedXml = root.getLayout().getBuildDirectory().file(AGGREGATED_JACOCO_XML);
+            SonarExtension sonar = project.getExtensions().findByType(SonarExtension.class);
+            if (sonar != null) {
+                sonar.properties(properties -> properties.property("sonar.coverage.jacoco.xmlReportPaths",
+                        aggregatedXml.get().getAsFile().getAbsolutePath()));
+            }
+        }
+
+        project.getExtensions().configure(JavaPluginExtension.class,
+                java -> java.getToolchain().getLanguageVersion().set(JavaLanguageVersion.of(25)));
+
+        String tomcat = version(libs, "tomcat");
+        String logback = version(libs, "logback");
+        project.getConfigurations().configureEach(configuration -> configuration.getResolutionStrategy().eachDependency(details -> {
+            String group = details.getRequested().getGroup();
+            String name = details.getRequested().getName();
+            if (group.equals("org.apache.tomcat.embed")
+                    && List.of("tomcat-embed-core", "tomcat-embed-el", "tomcat-embed-websocket").contains(name)) {
+                details.useVersion(tomcat);
+            } else if (group.equals("ch.qos.logback") && List.of("logback-classic", "logback-core").contains(name)) {
+                details.useVersion(logback);
+            }
+        }));
+
+        DependencyHandler dependencies = project.getDependencies();
+        // The Boot BOM pins every managed version; the Spring AI BOM is declared for the MCP modules.
+        dependencies.add("implementation", dependencies.platform(library(libs, "spring-boot-bom")));
+        dependencies.add("implementation", dependencies.platform(library(libs, "spring-ai-bom")));
+        // Jackson 3.2.4, above the Boot BOM baseline (see libs.versions.toml).
+        dependencies.add("implementation", dependencies.platform(library(libs, "jackson-bom")));
+        List<String> patched = List.of("tomcat-embed-core", "tomcat-embed-el", "tomcat-embed-websocket", "logback-classic", "logback-core");
+        patched.forEach(alias -> dependencies.getConstraints().add("implementation", coordinates(libs, alias)));
+        dependencies.getConstraints().add("testImplementation", coordinates(libs, "postgresql"));
+        dependencies.add("testImplementation", "org.junit.jupiter:junit-jupiter");
+        dependencies.add("testImplementation", "org.assertj:assertj-core");
+        dependencies.add("testRuntimeOnly", "org.junit.platform:junit-platform-launcher");
+        project.getPluginManager().withPlugin("java-test-fixtures", plugin -> {
+            patched.forEach(alias -> dependencies.getConstraints().add("testFixturesImplementation", coordinates(libs, alias)));
+            dependencies.getConstraints().add("testFixturesImplementation", coordinates(libs, "postgresql"));
+        });
+
+        project.getTasks().withType(JavaCompile.class).configureEach(compile -> {
+            compile.getOptions().getRelease().set(25);
+            compile.getOptions().setEncoding("UTF-8");
+            compile.getOptions().getCompilerArgs().addAll(List.of("-Werror", "-Xlint:all", "-parameters"));
+        });
+
+        project.getTasks().withType(Test.class).configureEach(test -> configureTest(project, test));
+
+        registerChecks(project);
+    }
+
+    private static void configureTest(Project project, Test test) {
+        test.useJUnitPlatform();
+        // All time is UTC: the JVM default zone is pinned for the tests as well.
+        test.jvmArgs("-Duser.timezone=UTC", "-Dfile.encoding=UTF-8");
+        // Optional limits of the test JVMs for machines with few resources. Without a property nothing is limited (Gradle defaults).
+        // Pass them on the command line, e.g.
+        // -Pledger.test.forks=1 -Pledger.test.dbParallel=1 -Pledger.test.maxHeapSize=1g -Pledger.test.activeProcessorCount=1
+        BuildProperties.ledgerTestProperty(project, "ledger.test.forks")
+                .ifPresent(value -> test.setMaxParallelForks(BuildProperties.positiveInt("ledger.test.forks", value)));
+        BuildProperties.ledgerTestProperty(project, "ledger.test.maxHeapSize")
+                .ifPresent(value -> test.setMaxHeapSize(BuildProperties.heapSize("ledger.test.maxHeapSize", value)));
+        BuildProperties.ledgerTestProperty(project, "ledger.test.activeProcessorCount").ifPresent(value -> test.jvmArgs(
+                "-XX:ActiveProcessorCount=" + BuildProperties.positiveInt("ledger.test.activeProcessorCount", value)));
+        // The architecture and source rule tests read the sources and the build script of their module by a path relative to the
+        // module (src/main/java, src/test/java, build.gradle.kts): they are inputs, so a change that no class file shows (a comment, a
+        // build switch) runs the tests again and a cached result is never reused for other sources.
+        test.getInputs().files(project.fileTree(project.getLayout().getProjectDirectory(),
+                        tree -> tree.include("src/main/java/**", "src/test/java/**", "build.gradle.kts")))
+                .withPropertyName("sourceScans").withPathSensitivity(PathSensitivity.RELATIVE);
+        test.testLogging(logging -> {
+            logging.events("passed", "failed", "skipped");
+            logging.setShowStandardStreams(false);
+            logging.setExceptionFormat(TestExceptionFormat.FULL);
+        });
+    }
+
+    /** One check of each kind per module, wired to the check of the module: `./gradlew check` runs them for every module. */
+    private static void registerChecks(Project project) {
+        String projectName = project.getName();
+        List<String> trustPatterns = VerifyTrustedArtifactsOffClasspath.trustPatterns(project.getProviders()
+                .fileContents(project.getRootProject().getLayout().getProjectDirectory().file("gradle/verification-metadata.xml"))
+                .getAsText().get());
+
+        var verifyRuntimeClasspath = project.getTasks().register("verifyRuntimeClasspath", VerifyRuntimeClasspath.class, task -> {
+            task.setGroup("verification");
+            task.setDescription("Fails when a forbidden artifact is on the runtime classpath of the module.");
+            task.getModuleName().set(projectName);
+            task.getForbiddenGroups().addAll(VerifyRuntimeClasspath.FORBIDDEN_RUNTIME);
+            if (VerifyRuntimeClasspath.EMBEDDED_DRIVER_MODULES.contains(projectName)) {
+                task.getAllowedGroups().add(VerifyRuntimeClasspath.EMBEDDED_DRIVER_GROUP);
+            }
+            task.getRuntimeArtifacts().addAll(externalArtifacts(project.getConfigurations().getByName("runtimeClasspath"))
+                    .map(ids -> ids.stream().map(id -> id.getGroup() + ":" + id.getModule() + ":" + id.getVersion()).toList()));
+        });
+        var checkThirdPartyNotices = project.getTasks().register("checkThirdPartyNotices", VerifyThirdPartyNotices.class, task -> {
+            task.setGroup("verification");
+            task.setDescription("Verifies that THIRD_PARTY_NOTICES.md covers every external runtime dependency group of the module.");
+            task.getNoticesFile().set(project.getRootProject().getLayout().getProjectDirectory().file("THIRD_PARTY_NOTICES.md"));
+            task.getRuntimeGroups().addAll(externalArtifacts(project.getConfigurations().getByName("runtimeClasspath"))
+                    .map(ids -> ids.stream().map(ModuleComponentIdentifier::getGroup).toList()));
+        });
+        // Every resolvable configuration of the module: the compile, runtime, test and annotation processor classpaths and the
+        // configurations the build adds (postgresDriverJar, pitest). Their set is read when the task is configured, after the plugins of
+        // the module have added theirs.
+        var verifyTrustedArtifacts = project.getTasks().register("verifyTrustedArtifactsOffClasspath",
+                VerifyTrustedArtifactsOffClasspath.class, task -> {
+                    task.setGroup("verification");
+                    task.setDescription("Fails when an artifact that a trust rule of gradle/verification-metadata.xml matches is resolved "
+                            + "on a configuration of the module.");
+                    task.getCheckedScope().set(projectName);
+                    task.getTrustedFilePatterns().set(trustPatterns);
+                    project.getConfigurations().stream().filter(Configuration::isCanBeResolved).forEach(configuration ->
+                            task.getResolvedFiles().addAll(VerifyTrustedArtifactsOffClasspath.resolvedFileNames(configuration)));
+                });
+        project.getTasks().named("check", check -> check.dependsOn(verifyRuntimeClasspath, checkThirdPartyNotices, verifyTrustedArtifacts));
+    }
+
+    private static Provider<List<ModuleComponentIdentifier>> externalArtifacts(Configuration configuration) {
+        return configuration.getIncoming()
+                .artifactView(view -> view.componentFilter(id -> id instanceof ModuleComponentIdentifier))
+                .getArtifacts().getResolvedArtifacts()
+                .map(artifacts -> artifacts.stream()
+                        .map(artifact -> (ModuleComponentIdentifier) artifact.getId().getComponentIdentifier()).toList());
+    }
+
+    static MinimalExternalModuleDependency library(VersionCatalog libs, String alias) {
+        return libs.findLibrary(alias).orElseThrow(() -> new IllegalStateException("libs.versions.toml has no library " + alias)).get();
+    }
+
+    static String version(VersionCatalog libs, String alias) {
+        return libs.findVersion(alias).orElseThrow(() -> new IllegalStateException("libs.versions.toml has no version " + alias))
+                .getRequiredVersion();
+    }
+
+    /** group:name:version of a library of the catalog, as the notation of a constraint. */
+    static String coordinates(VersionCatalog libs, String alias) {
+        MinimalExternalModuleDependency dependency = library(libs, alias);
+        return dependency.getModule().getGroup() + ":" + dependency.getModule().getName() + ":"
+                + dependency.getVersionConstraint().getRequiredVersion();
+    }
+}

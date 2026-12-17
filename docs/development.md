@@ -28,7 +28,7 @@ except inside that database, and one test JVM holds at most 10 connections. A te
 connection error; it is not skipped and does not fall back to another database.
 
 The connection is set with Gradle properties, on the command line or in `gradle.properties`. The JDBC URL and account names below are
-the defaults; the two password file properties have no repository default (no machine path is hardcoded in `build.gradle.kts`):
+the defaults; the two password file properties have no repository default (no machine path is hardcoded in the build, `build-logic/`):
 
 ```sh
 ./gradlew test \
@@ -123,7 +123,7 @@ it must show no token, path, e-mail address or real name. The alternative text a
 - `clients/claude`, `clients/codex`, `clients/antigravity`: the manifests and README of each client plugin; the build stages them with
   the hook jar into `ledger-client-hook/build/client-plugins`, with both jars of the hook.
 - `docs/`: the guides, the release note format and the release notes.
-- `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: the build.
+- `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: the build. `build-logic/`: the convention plugins that every module applies by id (`veridger.java-module`, `veridger.database-tests`, `veridger.mutation-tests`).
 - `deploy/`: the installers (`install.sh`, `install.cmd`, `install-hook.sh`, `install-hook.cmd`) and the host updaters (`veridger-updater.sh`, `veridger-updater.cmd`).
 - The 1.x implementation (DBHub, Node and PostgreSQL functions) is not part of 2.x or later and is no longer in the tree. Its source is available at the tag `v1.1.0`.
 

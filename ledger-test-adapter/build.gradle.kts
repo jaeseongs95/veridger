@@ -3,7 +3,7 @@
 // Production classes are compiled to Java 17 bytecode using Java 11 source syntax so projects on Java 17+ can load
 // the jar directly and Java 11 builds can compile the same sources against JUnit Platform 1.x.
 plugins {
-    id("java-library")
+    id("veridger.java-module")
 }
 
 dependencies {

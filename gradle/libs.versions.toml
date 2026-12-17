@@ -41,6 +41,10 @@ sonarqube = { id = "org.sonarqube", version.ref = "sonarqube" }
 pitest = { id = "info.solidsoft.pitest", version.ref = "pitestPlugin" }
 
 [libraries]
+# The PIT Gradle plugin as a library: build-logic compiles its mutation-test convention against it (compileOnly; the root build applies the plugin).
+pitest-gradle-plugin = { module = "info.solidsoft.gradle.pitest:gradle-pitest-plugin", version.ref = "pitestPlugin" }
+# The SonarQube Gradle plugin as a library: build-logic compiles its module convention against it (compileOnly; the root build applies the plugin).
+sonarqube-gradle-plugin = { module = "org.sonarsource.scanner.gradle:sonarqube-gradle-plugin", version.ref = "sonarqube" }
 # The Jackson 3 BOM at the version of the comment of jackson above, declared next to the Boot BOM in build.gradle.kts.
 jackson-bom = { module = "tools.jackson:jackson-bom", version.ref = "jackson" }
 # Spring Security 7.1.3 WebAuthn support (sign-in, registration, the approval check): see the comment of springSecurity above.

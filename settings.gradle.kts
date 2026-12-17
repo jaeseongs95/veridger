@@ -1,5 +1,10 @@
 rootProject.name = "veridger"
 
+pluginManagement {
+    // The convention plugins of the modules (org.veridger.gradle): see build-logic/settings.gradle.kts.
+    includeBuild("build-logic")
+}
+
 dependencyResolutionManagement {
     // Every repository is declared here once; a module that declares its own fails the build.
     repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS

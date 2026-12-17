@@ -750,7 +750,7 @@ class DocsTest {
     @EnumSource(Language.class)
     @DisplayName("DOC-022 the README gives the build command (./gradlew build) and the JDK of the Gradle toolchain")
     void readmeGivesTheBuildInstructions(Language language) {
-        Matcher toolchain = Pattern.compile("JavaLanguageVersion\\.of\\((\\d+)\\)").matcher(Repository.read("build.gradle.kts"));
+        Matcher toolchain = Pattern.compile("JavaLanguageVersion\\.of\\((\\d+)\\)").matcher(Repository.read("build-logic/src/main/java/org/veridger/gradle/JavaModulePlugin.java"));
         assertThat(toolchain.find()).isTrue();
         String text = language.guide().text();
 

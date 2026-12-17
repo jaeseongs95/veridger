@@ -6,6 +6,11 @@
 // ledger-attestation, which holds the one SHA-256 helper (Sha256Hex) of the product, and ledger-files (pure JDK with an
 // isolated JNA boundary for Windows well-known account SID lookups), which makes the private temporary folder the bundle is
 // read from (the permissions of a file are made in ledger-files only).
+plugins {
+    id("veridger.java-module")
+    id("veridger.mutation-tests")
+}
+
 dependencies {
     implementation(project(":ledger-attestation"))
     implementation(project(":ledger-files"))

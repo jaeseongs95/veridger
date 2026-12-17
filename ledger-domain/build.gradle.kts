@@ -1,4 +1,6 @@
 plugins {
+    id("veridger.java-module")
+    id("veridger.mutation-tests")
     `java-test-fixtures`
 }
 

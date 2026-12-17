@@ -5,7 +5,8 @@
 // no Spring, no Jackson, no logging library. The shared wire format, the state folder and the address file live in
 // this module because both programs read and write them; the resident program depends on this module.
 plugins {
-    id("java-library")
+    id("veridger.java-module")
+    id("veridger.mutation-tests")
 }
 
 dependencies {

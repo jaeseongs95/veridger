@@ -3,6 +3,11 @@
 // as separate Java processes and reach the server with the MCP Java SDK client, against the local PostgreSQL instance.
 
 // the bootJar tasks of the two applications are looked up here, so the projects are configured first
+plugins {
+    // the tests use the test PostgreSQL instance
+    id("veridger.database-tests")
+}
+
 evaluationDependsOn(":ledger-cli")
 evaluationDependsOn(":ledger-mcp-server")
 // the admin web is not started here; its built jar is inspected to verify no JDBC driver is bundled

@@ -2,6 +2,8 @@
 // the client hook signs with it and the server verifies with it, so the two sides cannot drift apart.
 
 plugins {
+    id("veridger.java-module")
+    id("veridger.mutation-tests")
     // The contract vectors (src/testFixtures/resources/contract) that the hook and the server both test against:
     // the author format and the tool names are defined in each of the two programs, so one set of vectors keeps them equal.
     // The shared architecture and source rules (ArchitectureRules, PrincipleRules, SourceRules, CodingScan, package

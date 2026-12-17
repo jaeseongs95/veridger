@@ -1,4 +1,6 @@
 plugins {
+    // the tests use the test PostgreSQL instance
+    id("veridger.database-tests")
     `java-test-fixtures`
 }
 

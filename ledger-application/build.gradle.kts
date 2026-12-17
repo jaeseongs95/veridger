@@ -1,3 +1,8 @@
+plugins {
+    // the tests use the test PostgreSQL instance
+    id("veridger.database-tests")
+}
+
 dependencies {
     api(project(":ledger-database"))
     // The signed author attestation (token format and Ed25519 primitives, JDK only), shared with the client hook.

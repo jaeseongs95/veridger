@@ -4,6 +4,8 @@
 // of the jars of the 2.0 services holds a class of it.
 
 plugins {
+    // the tests use the test PostgreSQL instance
+    id("veridger.database-tests")
     // Spring Boot Gradle plugin: bootJar builds the one executable jar (java -jar ledger-migrate-1x.jar); version managed at the root.
     id("org.springframework.boot")
 }

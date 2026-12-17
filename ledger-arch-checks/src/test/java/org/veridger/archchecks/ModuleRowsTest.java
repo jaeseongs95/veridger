@@ -179,19 +179,24 @@ class ModuleRowsTest {
     // ---- ARC-028: the build ----
 
     @Test
-    @DisplayName("ARC-028: the one subprojects block of the root script sets the Java 25 toolchain and -Werror for every module; no module script changes the toolchain or switches -Werror off for its own code")
+    @DisplayName("ARC-028: the one module convention plugin of build-logic sets the Java 25 toolchain and -Werror for every module; no module script changes the toolchain or switches -Werror off for its own code")
     void arc028_javaTwentyFiveAndWerrorOnEveryModule() throws IOException {
         Path root = BuildScriptRulesTest.repoRoot();
-        String script = Files.readString(root.resolve("build.gradle.kts"));
-        int block = script.indexOf("\nsubprojects {");
-        assertThat(block).isPositive();
-        assertThat(script.indexOf("JavaLanguageVersion.of(25)")).isGreaterThan(block);
-        assertThat(script.indexOf("options.release = 25")).isGreaterThan(block);
-        assertThat(script.indexOf("\"-Werror\"")).isGreaterThan(block);
+        String convention = Files.readString(root.resolve("build-logic/src/main/java/org/veridger/gradle/JavaModulePlugin.java"));
+        assertThat(convention).contains("JavaLanguageVersion.of(25)", "getRelease().set(25)", "\"-Werror\"");
+        assertThat(Files.readString(root.resolve("build-logic/src/main/java/org/veridger/gradle/DatabaseTestsPlugin.java")))
+                .contains("getPluginManager().apply(JavaModulePlugin.class)");
+        for (String module : Files.readAllLines(root.resolve("settings.gradle.kts")).stream()
+                .flatMap(line -> java.util.regex.Pattern.compile("\"(ledger-[a-z0-9-]+)\"").matcher(line).results())
+                .map(match -> match.group(1)).toList()) {
+            assertThat(Files.readString(root.resolve(module).resolve("build.gradle.kts"))).as(module)
+                    .containsAnyOf("id(\"veridger.java-module\")", "id(\"veridger.database-tests\")");
+        }
 
         List<String> problems = new ArrayList<>();
         try (Stream<Path> modules = Files.list(root)) {
-            for (Path module : modules.filter(Files::isDirectory).sorted().toList()) {
+            for (Path module : modules.filter(Files::isDirectory).filter(dir -> dir.getFileName().toString().startsWith("ledger-"))
+                    .sorted().toList()) {
                 Path file = module.resolve("build.gradle.kts");
                 if (!Files.isRegularFile(file)) {
                     continue;
