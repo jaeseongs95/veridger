@@ -16,6 +16,7 @@ import org.veridger.hookclient.ResidentClient;
 import org.veridger.hookclient.ResidentException;
 import org.veridger.hookclient.Wire;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.Waits;
 
 /**
  * The resident program started directly by a test, with the JVM options and the environment the test chooses, the way the light
@@ -65,15 +66,8 @@ final class ResidentProbe implements AutoCloseable {
 
     /** The address of the program once it is ready, waiting up to the time given; empty if it ended or is not ready. */
     Optional<ResidentAddress> awaitAddress(Duration wait) throws IOException, InterruptedException {
-        long end = System.nanoTime() + wait.toNanos();
         AddressFile file = new AddressFile(state.resolve("address"));
-        while (System.nanoTime() < end && process.isAlive()) {
-            Optional<ResidentAddress> address = file.read();
-            if (address.isPresent()) {
-                return address;
-            }
-            Thread.sleep(20);
-        }
+        Waits.until(wait, () -> !process.isAlive() || file.read().isPresent());
         return file.read();
     }
 

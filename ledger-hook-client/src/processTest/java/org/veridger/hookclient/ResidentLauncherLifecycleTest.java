@@ -40,6 +40,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.files.ProcessAccount;
+import org.veridger.testing.Waits;
+import java.time.Duration;
 
 /** Lifecycle, retirement, startup-wait, timeout, and interruption tests for {@link ResidentLauncher}. */
 class ResidentLauncherLifecycleTest {
@@ -124,14 +126,9 @@ class ResidentLauncherLifecycleTest {
      */
     static void awaitRuntimeCleanup(Path home) throws InterruptedException {
         Path runtimeDir = home.resolve(".veridger").resolve("resident-runtime");
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (Files.exists(runtimeDir) && System.nanoTime() < deadline) {
-            if (tryDeleteTree(runtimeDir)) {
-                return;
-            }
-            Thread.sleep(50L);
+        if (!Waits.until(Duration.ofSeconds(5), () -> !Files.exists(runtimeDir) || tryDeleteTree(runtimeDir))) {
+            tryDeleteTree(runtimeDir);
         }
-        tryDeleteTree(runtimeDir);
     }
 
     private static boolean tryDeleteTree(Path root) {
@@ -240,10 +237,7 @@ class ResidentLauncherLifecycleTest {
             }
             Path pidMarker = state.directory().resolve("slow.pid");
             if (!terminatedByCmdLine) {
-                long waitDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
-                while (!Files.isRegularFile(pidMarker) && System.nanoTime() < waitDeadline) {
-                    Thread.sleep(25L);
-                }
+                Waits.until(Duration.ofSeconds(15), () -> Files.isRegularFile(pidMarker));
             }
             if (Files.isRegularFile(pidMarker)) {
                 String text = Files.readString(pidMarker, StandardCharsets.UTF_8).strip();
@@ -521,7 +515,7 @@ class ResidentLauncherLifecycleTest {
 
         public static void main(String[] args) throws InterruptedException {
             long millis = args.length > 0 ? Long.parseLong(args[0]) : 30_000L;
-            Thread.sleep(millis);
+            Waits.hang(Duration.ofMillis(millis));
         }
     }
 

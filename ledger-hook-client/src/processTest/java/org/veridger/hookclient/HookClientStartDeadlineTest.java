@@ -13,11 +13,12 @@ import java.nio.file.StandardCopyOption;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Base64;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.files.ProcessAccount;
+import org.veridger.testing.Waits;
+import java.time.Duration;
 
 /**
  * The deadline of the word {@code start} against the deadline of a host call: {@code start} (the installers and the login
@@ -79,10 +80,7 @@ class HookClientStartDeadlineTest {
      * outlive the test and hold the copy of its jar in the temporary folder of the test.
      */
     static void endStubsOnceNamed(StateFolder state) throws IOException, InterruptedException {
-        long named = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
-        while (Files.exists(state.logFile()) && !hasStub(state) && System.nanoTime() < named) {
-            Thread.sleep(20L);
-        }
+        Waits.until(Duration.ofSeconds(30), () -> !Files.exists(state.logFile()) || hasStub(state));
         endStubs(state);
     }
 

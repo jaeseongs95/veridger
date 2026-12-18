@@ -15,6 +15,8 @@ import org.veridger.hookclient.ResidentClient;
 import org.veridger.hookclient.ResidentException;
 import org.veridger.hookclient.ResidentProcess;
 import org.veridger.hookclient.Wire;
+import org.veridger.testing.Waits;
+import java.time.Duration;
 
 /**
  * The resident programs of a test workspace, found from its state folders ({@code <home>/.veridger/resident/*}) and from
@@ -76,14 +78,7 @@ final class Residents {
 
     /** Waits until the process of this address is gone; false if it is still there after the time. */
     static boolean awaitGone(ResidentAddress address, long millis) throws InterruptedException {
-        long end = System.nanoTime() + millis * 1_000_000L;
-        while (PROCESSES.isLive(address)) {
-            if (System.nanoTime() > end) {
-                return false;
-            }
-            Thread.sleep(25);
-        }
-        return true;
+        return Waits.until(Duration.ofMillis(millis), () -> !PROCESSES.isLive(address));
     }
 
     /**

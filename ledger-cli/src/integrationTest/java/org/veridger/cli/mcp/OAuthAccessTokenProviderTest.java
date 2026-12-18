@@ -62,6 +62,8 @@ import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.WellKnownAccount;
 import org.veridger.files.WellKnownAccounts;
 import tools.jackson.databind.json.JsonMapper;
+import org.veridger.testing.Waits;
+import java.time.Duration;
 
 class OAuthAccessTokenProviderTest {
 
@@ -1490,7 +1492,7 @@ class OAuthAccessTokenProviderTest {
                 TokenResponse response = tokenResponses.poll();
                 if (tokenDelayMillis > 0) {
                     try {
-                        Thread.sleep(tokenDelayMillis);
+                        Waits.hang(Duration.ofMillis(tokenDelayMillis));
                     } catch (InterruptedException interrupted) {
                         Thread.currentThread().interrupt();
                         throw new IOException("Token endpoint interrupted", interrupted);

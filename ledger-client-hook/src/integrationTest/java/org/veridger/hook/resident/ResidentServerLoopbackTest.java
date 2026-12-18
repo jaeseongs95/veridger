@@ -28,6 +28,8 @@ import org.veridger.hookclient.ResidentAddress;
 import org.veridger.hookclient.ResidentClient;
 import org.veridger.hookclient.StateFolder;
 import org.veridger.hookclient.Wire;
+import org.veridger.testing.Waits;
+import java.time.Duration;
 
 /**
  * Direct loopback tests for {@link SecretAuthenticator}, {@link CallHandler}, {@link StopHandler}, and
@@ -116,15 +118,8 @@ class ResidentServerLoopbackTest {
     }
 
     private static ResidentAddress waitForAddress(AddressFile file) throws IOException, InterruptedException {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (System.nanoTime() < deadline) {
-            var found = file.read();
-            if (found.isPresent()) {
-                return found.get();
-            }
-            Thread.sleep(25L);
-        }
-        throw new AssertionError("resident address file was not written in time");
+        Waits.untilOrFail("the resident address file", Duration.ofSeconds(5), () -> file.read().isPresent());
+        return file.read().orElseThrow();
     }
 
     private static int statusOf(int port, String method, String path, String auth, byte[] body) throws IOException {

@@ -18,6 +18,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.files.ProcessAccount;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.Waits;
+import java.time.Duration;
 
 /**
  * on POSIX hosts: the resident program is started in a session of its own, so that a terminal that is closed (it hangs up
@@ -49,13 +51,10 @@ class ResidentDetachTest {
         return file;
     }
 
+    /** Waits until the script has written its whole line to the file (an echo writes the line with its end in one write). */
     private static void awaitFile(Path file) throws Exception {
-        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
-        while (!Files.exists(file) && System.nanoTime() < end) {
-            Thread.sleep(20);
-        }
-        assertThat(file).exists();
-        Thread.sleep(100);
+        Waits.untilOrFail("the line of " + file, Duration.ofSeconds(20),
+                () -> Files.exists(file) && Files.readString(file).endsWith("\n"));
     }
 
     @Test

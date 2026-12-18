@@ -39,6 +39,7 @@ import org.veridger.database.schema.GrantApplier;
 import org.veridger.files.FileKind;
 import org.veridger.files.FileModes;
 import org.yaml.snakeyaml.error.YAMLException;
+import org.veridger.testing.Waits;
 
 /** Boundary, tampered-credential, empty-schema migration, and interrupt tests for {@link HostDatabaseUpdate}. */
 @ExtendWith(OutputCaptureExtension.class)
@@ -152,25 +153,21 @@ class HostDatabaseUpdateBoundaryTest {
         worker.start();
 
         // the log is made when the backup program starts; the bounds only keep a broken update from hanging the build
-        long deadline = System.nanoTime() + STALL_GUARD.toNanos();
-        while (!Files.exists(logFile) && System.nanoTime() < deadline) {
-            Thread.sleep(20);
-        }
-        assertThat(logFile).exists();
+        Waits.untilOrFail("the log of the backup program", STALL_GUARD, () -> Files.exists(logFile));
         worker.interrupt();
         worker.join(STALL_GUARD.toMillis());
 
         assertThat(worker.isAlive()).isFalse();
         assertThat(exitCode).hasValue(1);
         assertThat(wasInterrupted.get()).isTrue();
-        long releaseDeadline = System.nanoTime() + STALL_GUARD.toNanos();
-        while (Files.exists(logFile) && System.nanoTime() < releaseDeadline) {
+        Waits.until(STALL_GUARD, () -> {
             try {
                 Files.deleteIfExists(logFile);
+                return true;
             } catch (FileSystemException busy) {
-                Thread.sleep(25);
+                return false;
             }
-        }
+        });
         assertThat(logFile).doesNotExist();
         try (Stream<Path> files = Files.list(privateDirectory)) {
             assertThat(files.map(path -> path.getFileName().toString()).toList())

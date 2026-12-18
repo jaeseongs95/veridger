@@ -25,6 +25,8 @@ dependencies {
     // The test database support: the settings of the database and the passwords read from their files, the name of a test
     // schema, and the PostgreSQL JDBC driver (a test fixture dependency: the tests connect as the owner to read the rows).
     systemTestImplementation(testFixtures(project(":ledger-database")))
+    // The waits of the test platform (its main part only: no database support of its own, no Spring).
+    systemTestImplementation(project(":ledger-test-platform"))
     // The MCP Java SDK client (the SDK the server runs on) and the Jackson 3 mapper it writes JSON with (Boot BOM).
     systemTestImplementation(libs.mcp.sdk)
     systemTestImplementation("tools.jackson.core:jackson-databind")

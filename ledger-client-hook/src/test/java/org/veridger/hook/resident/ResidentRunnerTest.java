@@ -28,6 +28,8 @@ import org.veridger.hookclient.ResidentAddress;
 import org.veridger.hookclient.ResidentClient;
 import org.veridger.hookclient.StateFolder;
 import org.veridger.hookclient.Wire;
+import org.veridger.testing.Waits;
+import java.time.Duration;
 
 /** Command-line usage, error-handling, interruption, and stop-handler tests for {@link ResidentRunner}. */
 class ResidentRunnerTest {
@@ -38,15 +40,8 @@ class ResidentRunnerTest {
     }
 
     private static ResidentAddress waitForAddress(AddressFile file) throws IOException, InterruptedException {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (System.nanoTime() < deadline) {
-            var found = file.read();
-            if (found.isPresent()) {
-                return found.orElseThrow();
-            }
-            Thread.sleep(25L);
-        }
-        throw new AssertionError("resident address file was not written in time");
+        Waits.untilOrFail("the resident address file", Duration.ofSeconds(5), () -> file.read().isPresent());
+        return file.read().orElseThrow();
     }
 
     @Test

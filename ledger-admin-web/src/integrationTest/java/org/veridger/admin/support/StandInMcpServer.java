@@ -12,6 +12,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
+import org.veridger.testing.Waits;
+import java.time.Duration;
 
 /**
  * The health endpoint of an MCP server, inside the test JVM on a loopback port, answering the way the test says (up,
@@ -77,7 +79,7 @@ public final class StandInMcpServer implements AutoCloseable {
 
     private static void hang(HttpExchange exchange) throws IOException {
         try {
-            Thread.sleep(5_000);
+            Waits.hang(Duration.ofSeconds(5));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }

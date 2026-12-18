@@ -45,6 +45,7 @@ import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestDatabaseSettings;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import org.veridger.testing.Waits;
 
 /**
  * OAUTH-SYS-01: multi-process end-to-end verification of the built {@code ledger-mcp-server.jar},
@@ -572,19 +573,18 @@ class OAuthSystemTest {
         HttpClient http = HttpClient.newHttpClient();
         HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/healthz"))
                 .timeout(Duration.ofSeconds(5)).build();
-        long deadline = System.nanoTime() + Duration.ofSeconds(PROCESS_SECONDS).toNanos();
-        while (System.nanoTime() < deadline) {
+        boolean healthy = Waits.until(Duration.ofSeconds(PROCESS_SECONDS), () -> {
             assertThat(process.isAlive()).as("process died:\n%s", JavaProcess.tail(JavaProcess.text(log)))
                     .isTrue();
             try {
                 HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-                if (resp.statusCode() == 200 && resp.body().contains("UP")) {
-                    return;
-                }
+                return resp.statusCode() == 200 && resp.body().contains("UP");
             } catch (IOException ignored) {
-                // still starting
+                return false; // still starting
             }
-            Thread.sleep(400);
+        });
+        if (healthy) {
+            return;
         }
         throw new AssertionError("Server on port " + port + " did not become healthy:\n"
                 + JavaProcess.tail(JavaProcess.text(log)));

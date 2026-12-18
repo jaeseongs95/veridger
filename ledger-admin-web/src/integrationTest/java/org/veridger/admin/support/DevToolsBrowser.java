@@ -13,7 +13,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -26,10 +25,11 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.locks.LockSupport;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
+import org.veridger.testing.Waits;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * The headless Chrome or Edge of the script tests ({@link HeadlessBrowser}), driven over the Chrome DevTools Protocol with the
@@ -122,24 +122,31 @@ public final class DevToolsBrowser implements AutoCloseable {
      * The port the browser listens on and the path of its own socket, from the file it writes into its profile once it listens.
      * The browser writes the file after it has started, so it is read again until it holds both or the browser has ended.
      */
-    private static List<String> activePort(Path file, CompletableFuture<Void> process) {
-        Instant end = Instant.now().plus(START);
-        IOException lastError = null;
-        while (Instant.now().isBefore(end) && !process.isDone()) {
+    private static List<String> activePort(Path file, CompletableFuture<Void> process) throws InterruptedException {
+        AtomicReference<List<String>> found = new AtomicReference<>();
+        AtomicReference<IOException> lastError = new AtomicReference<>();
+        Waits.until(START, () -> {
+            if (process.isDone()) {
+                return true;
+            }
             try {
                 if (Files.isRegularFile(file)) {
                     List<String> lines = Files.readAllLines(file, StandardCharsets.US_ASCII);
                     if (lines.size() >= 2 && !lines.getFirst().isBlank() && lines.get(1).startsWith("/")) {
-                        return lines;
+                        found.set(lines);
+                        return true;
                     }
                 }
             } catch (IOException e) {
-                lastError = e;
+                lastError.set(e);
             }
-            LockSupport.parkNanos(Duration.ofMillis(100).toNanos());
+            return false;
+        });
+        if (found.get() != null) {
+            return found.get();
         }
         process.join();
-        throw new IllegalStateException("the browser wrote no DevTools port within " + START, lastError);
+        throw new IllegalStateException("the browser wrote no DevTools port within " + START, lastError.get());
     }
 
     private static URI pageSocket(HttpClient http, int port) throws IOException, InterruptedException {

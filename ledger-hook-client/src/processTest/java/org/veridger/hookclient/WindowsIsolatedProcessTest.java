@@ -11,11 +11,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.testing.Waits;
+import java.time.Duration;
 
 /** Unit and live Windows isolated-spawn boundary tests for {@link WindowsIsolatedProcess}. */
 class WindowsIsolatedProcessTest {
@@ -69,10 +70,7 @@ class WindowsIsolatedProcessTest {
         // Exit code 259 matches Win32 STILL_ACTIVE: WaitForSingleObject distinguishes running vs exited with 259.
         try (ResidentLauncher.StartedResident started = WindowsIsolatedProcess.spawn(
                 List.of("cmd.exe", "/c", "echo out-isolated & echo err-isolated 1>&2 & exit /b 259"), work, logFile)) {
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-            while (started.isAlive() && System.nanoTime() < deadline) {
-                Thread.sleep(20);
-            }
+            Waits.until(Duration.ofSeconds(10), () -> !started.isAlive());
             assertThat(started.isAlive()).as("child finished within 10s").isFalse();
             assertThat(started.exitValue()).isEqualTo(259);
             secondClose = started;
@@ -99,10 +97,7 @@ class WindowsIsolatedProcessTest {
             if (started.isAlive()) {
                 assertThatThrownBy(started::exitValue).isInstanceOf(IllegalThreadStateException.class);
             }
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-            while (started.isAlive() && System.nanoTime() < deadline) {
-                Thread.sleep(20);
-            }
+            Waits.until(Duration.ofSeconds(10), () -> !started.isAlive());
             assertThat(started.isAlive()).isFalse();
             assertThat(started.exitValue()).isEqualTo(7);
         }

@@ -52,6 +52,7 @@ import org.veridger.hookclient.ResidentAddress;
 import org.veridger.hookclient.StateFolder;
 import tools.jackson.databind.JsonNode;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.Waits;
 
 /**
  * The resident program and its light client as processes: what the hosts get when they run
@@ -185,8 +186,8 @@ class ResidentProgramTest {
 
         ResidentAddress resident = theResident(jar);
         assertThat(Residents.isLive(resident)).as("the pipes ended while the program runs").isTrue();
-        Thread.sleep(1_500);
-        assertThat(Residents.isLive(resident)).as("the program outlives the client that started it").isTrue();
+        assertThat(Waits.holdsFor(Duration.ofMillis(1_500), () -> Residents.isLive(resident)))
+                .as("the program outlives the client that started it").isTrue();
         answered(jar);
         answered(jar);
         assertThat(theResident(jar)).as("the same program answered the next calls").isEqualTo(resident);
@@ -227,8 +228,8 @@ class ResidentProgramTest {
             assertThat(relay.exitValue()).as("relay exit code").isZero();
 
             ResidentAddress resident = theResident(jar);
-            Thread.sleep(1_500);
-            assertThat(Residents.isLive(resident)).as("the resident program outlives the enclosing relay").isTrue();
+            assertThat(Waits.holdsFor(Duration.ofMillis(1_500), () -> Residents.isLive(resident)))
+                    .as("the resident program outlives the enclosing relay").isTrue();
             answered(jar);
             assertThat(theResident(jar)).as("the same resident program answered the second warm call")
                     .isEqualTo(resident);
@@ -355,7 +356,8 @@ class ResidentProgramTest {
         Process impostor = new ProcessBuilder(HookJar.JAVA.toString(), "-XX:+UseSerialGC", "-cp", System.getProperty("java.class.path"),
                 "org.veridger.hook.Sleeper").redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
         try {
-            Thread.sleep(300);
+            Waits.untilOrFail("the start time of the impostor", Duration.ofSeconds(10),
+                    () -> impostor.info().startInstant().isPresent());
             long start = impostor.info().startInstant().orElseThrow().toEpochMilli();
             StateFolder state = stateOf(jar);
             Files.createDirectories(state.directory());
@@ -550,10 +552,9 @@ class ResidentProgramTest {
         ResidentAddress first = theResident(jar);
 
         // the idle end of the earlier design was 15 minutes (3 s in its test): more than the 3 s that test waited, with no call
-        Thread.sleep(5_000);
-
-        assertThat(Residents.isLive(first)).as("nobody called it, it is still there").isTrue();
-        assertThat(stateOf(jar).addressFile()).as("and its address file is in place").exists();
+        Path addressFile = stateOf(jar).addressFile();
+        assertThat(Waits.holdsFor(Duration.ofSeconds(5), () -> Residents.isLive(first) && Files.exists(addressFile)))
+                .as("nobody called it, it is still there, and its address file is in place").isTrue();
         assertThat(new AddressFile(stateOf(jar).addressFile()).read()).contains(first);
         answered(jar);
         assertThat(theResident(jar)).as("the same program answered").isEqualTo(first);

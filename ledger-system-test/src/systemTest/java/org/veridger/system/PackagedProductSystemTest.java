@@ -69,6 +69,8 @@ import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestDatabaseSettings;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import org.veridger.testing.Waits;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * End-to-end system tests of the packaged product against the real DBMS along the install
@@ -1519,24 +1521,24 @@ class PackagedProductSystemTest {
         HttpClient http = HttpClient.newHttpClient();
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + onPort + "/healthz"))
                 .timeout(Duration.ofSeconds(5)).build();
-        long deadline = System.nanoTime() + Duration.ofSeconds(PROCESS_SECONDS).toNanos();
-        String last = "no answer yet";
-        while (System.nanoTime() < deadline) {
+        AtomicReference<String> last = new AtomicReference<>("no answer yet");
+        boolean healthy = Waits.until(Duration.ofSeconds(PROCESS_SECONDS), () -> {
             assertThat(process.isAlive()).as("the process ended with exit %s; its log:\n%s", process.isAlive() ? "-" : process.exitValue(),
                     JavaProcess.tail(JavaProcess.text(log)))
                     .isTrue();
             try {
                 HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-                last = response.statusCode() + " " + response.body();
-                if (response.statusCode() == 200 && response.body().contains("UP")) {
-                    return;
-                }
+                last.set(response.statusCode() + " " + response.body());
+                return response.statusCode() == 200 && response.body().contains("UP");
             } catch (IOException notYet) {
-                last = notYet.getClass().getSimpleName();
+                last.set(notYet.getClass().getSimpleName());
+                return false;
             }
-            Thread.sleep(500);
+        });
+        if (healthy) {
+            return;
         }
-        throw new AssertionError("the process was not healthy in " + PROCESS_SECONDS + " seconds (last: " + last
+        throw new AssertionError("the process was not healthy in " + PROCESS_SECONDS + " seconds (last: " + last.get()
                 + "); its log:\n" + JavaProcess.tail(JavaProcess.text(log)));
     }
 

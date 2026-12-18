@@ -30,6 +30,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.HostShells;
+import org.veridger.testing.Waits;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** The helper that finds and runs the headless browser of the script tests, without a browser. */
 class HeadlessBrowserTest {
@@ -217,8 +220,11 @@ class HeadlessBrowserTest {
      */
     private static long awaitOrphans(Thread runner, Path group, Path orphans, int count, Set<Long> seen,
             AtomicReference<Throwable> failure) throws Exception {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
-        while (System.nanoTime() < deadline && runner.isAlive()) {
+        AtomicLong found = new AtomicLong(-1);
+        Waits.until(Duration.ofSeconds(30), () -> {
+            if (!runner.isAlive()) {
+                return true;
+            }
             List<Long> shell = pids(group);
             List<Long> helpers = pids(orphans);
             seen.addAll(helpers);
@@ -228,10 +234,14 @@ class HeadlessBrowserTest {
                         .filter(ProcessHandle::isAlive)
                         .filter(handle -> handle.parent().map(parent -> parent.pid() != id).orElse(true)).count();
                 if (lost >= count) {
-                    return id;
+                    found.set(id);
+                    return true;
                 }
             }
-            Thread.sleep(20);
+            return false;
+        });
+        if (found.get() >= 0) {
+            return found.get();
         }
         throw new AssertionError("the stand-in did not start " + count + " helpers that lost their parent: " + seen,
                 failure.get());
@@ -322,14 +332,19 @@ class HeadlessBrowserTest {
      * on Windows a console host joins the shell before the shell starts its program.
      */
     private static Set<ProcessHandle> treeOf(Thread runner, Set<ProcessHandle> before) throws InterruptedException {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
         Set<ProcessHandle> tree = new HashSet<>();
-        while (System.nanoTime() < deadline && runner.isAlive()) {
-            descendants().stream().filter(handle -> !before.contains(handle)).forEach(tree::add);
-            if (tree.stream().anyMatch(handle -> isStandInChild(handle) && handle.parent().map(tree::contains).orElse(false))) {
-                return tree;
+        AtomicBoolean started = new AtomicBoolean();
+        Waits.until(Duration.ofSeconds(30), () -> {
+            if (!runner.isAlive()) {
+                return true;
             }
-            Thread.sleep(50);
+            descendants().stream().filter(handle -> !before.contains(handle)).forEach(tree::add);
+            started.set(tree.stream()
+                    .anyMatch(handle -> isStandInChild(handle) && handle.parent().map(tree::contains).orElse(false)));
+            return started.get();
+        });
+        if (started.get()) {
+            return tree;
         }
         throw new AssertionError("the stand-in and its child did not start: " + tree);
     }
@@ -337,16 +352,20 @@ class HeadlessBrowserTest {
     /** Waits until the shell of the run has started at least {@code count} of its programs. */
     private static void awaitChildren(Thread runner, Set<ProcessHandle> before, int count, AtomicReference<Throwable> failure)
             throws InterruptedException {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
         Set<String> seen = new HashSet<>();
-        while (System.nanoTime() < deadline && runner.isAlive()) {
+        AtomicBoolean enough = new AtomicBoolean();
+        Waits.until(Duration.ofSeconds(30), () -> {
+            if (!runner.isAlive()) {
+                return true;
+            }
             Set<ProcessHandle> started = descendants().stream().filter(handle -> !before.contains(handle))
                     .collect(Collectors.toSet());
             started.forEach(handle -> seen.add(handle.pid() + " " + handle.info().command().orElse("?")));
-            if (started.stream().filter(HeadlessBrowserTest::isStandInChild).count() >= count) {
-                return;
-            }
-            Thread.sleep(20);
+            enough.set(started.stream().filter(HeadlessBrowserTest::isStandInChild).count() >= count);
+            return enough.get();
+        });
+        if (enough.get()) {
+            return;
         }
         throw new AssertionError("the stand-in did not start " + count + " children: " + seen, failure.get());
     }
@@ -500,18 +519,20 @@ class HeadlessBrowserTest {
     private static void assertReleased(Instant start, Path... files) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
         for (Path file : files) {
-            while (true) {
+            AtomicReference<IOException> lastHold = new AtomicReference<>();
+            boolean deleted = Waits.until(Duration.ofNanos(Math.max(0, deadline - System.nanoTime())), () -> {
                 try {
                     Files.deleteIfExists(file);
-                    break;
+                    return true;
                 } catch (IOException held) {
-                    if (System.nanoTime() > deadline) {
-                        throw new AssertionError("the output file is still held after the run stopped: " + file
-                                + "; programs of the stand-in started since the run began and still alive: " + strays(start),
-                                held);
-                    }
-                    Thread.sleep(100);
+                    lastHold.set(held);
+                    return false;
                 }
+            });
+            if (!deleted) {
+                throw new AssertionError("the output file is still held after the run stopped: " + file
+                        + "; programs of the stand-in started since the run began and still alive: " + strays(start),
+                        lastHold.get());
             }
         }
     }

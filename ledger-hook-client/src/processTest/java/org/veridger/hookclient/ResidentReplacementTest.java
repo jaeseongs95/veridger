@@ -23,6 +23,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.files.ProcessAccount;
+import org.veridger.testing.Waits;
+import java.time.Duration;
 
 /**
  * The replacement of a program of another build: the old program is ended, its address file removed and the copy of its jar
@@ -290,7 +292,7 @@ class ResidentReplacementTest {
                 file.read();
                 System.out.print('o');
                 System.out.flush();
-                Thread.sleep(TimeUnit.MINUTES.toMillis(5));
+                Waits.hang(Duration.ofMinutes(5));
             }
         }
     }

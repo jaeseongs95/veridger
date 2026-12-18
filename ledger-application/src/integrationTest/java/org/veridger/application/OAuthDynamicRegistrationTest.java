@@ -5,7 +5,6 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -30,6 +29,7 @@ import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.testing.Waits;
 
 /**
  * Dynamic client registration with its limit, its owner audit row, and the cleanup of the clients that are not used. The
@@ -127,11 +127,8 @@ class OAuthDynamicRegistrationTest {
         long counterBefore = auditCounter(jdbc);
         Future<DcrOutcome> one = Parallel.start(() -> admin.registerDynamicClient(request(name), limit));
         Future<DcrOutcome> two = Parallel.start(() -> admin.registerDynamicClient(request(name), limit));
-        Instant deadline = Instant.now().plus(Duration.ofSeconds(30));
-        while (waitingBehind(jdbc, holder) < 2) {
-            assertThat(Instant.now()).as("both registrations wait on the owner audit lock").isBefore(deadline);
-            Thread.sleep(Duration.ofMillis(20));
-        }
+        Waits.untilOrFail("both registrations wait on the owner audit lock", Duration.ofSeconds(30),
+                () -> waitingBehind(jdbc, holder) >= 2);
         counterHold.release();
 
         List<Object> outcomes = new ArrayList<>();

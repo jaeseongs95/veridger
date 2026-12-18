@@ -16,11 +16,12 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.testing.Waits;
+import java.time.Duration;
 
 /** Edge, argument-quoting, Win32 failure-path, error-cleanup, and handle-isolation tests for {@link WindowsIsolatedProcess}. */
 class WindowsIsolatedProcessEdgeTest {
@@ -361,10 +362,7 @@ class WindowsIsolatedProcessEdgeTest {
 
         try (ResidentLauncher.StartedResident started = WindowsIsolatedProcess.spawn(
                 List.of("cmd.exe", "/c", "set /p unused= & echo appended-entry & exit /b 0"), work, logFile)) {
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-            while (started.isAlive() && System.nanoTime() < deadline) {
-                Thread.sleep(20L);
-            }
+            Waits.until(Duration.ofSeconds(10), () -> !started.isAlive());
             assertThat(started.isAlive()).as("child finished without blocking on stdin").isFalse();
             assertThat(started.exitValue()).isZero();
         }

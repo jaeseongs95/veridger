@@ -15,13 +15,14 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.locks.LockSupport;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.cli.FailureException;
 import org.veridger.migrate1x.host.ServiceControl.Result;
 import org.veridger.migrate1x.tool.MigrationError;
+import org.veridger.testing.Waits;
+import java.time.Duration;
 
 /**
  * Unit tests for {@link SystemServiceControl} exercising process execution, combined output capture,
@@ -31,8 +32,8 @@ class SystemServiceControlTest {
 
     /** Short-lived child entry point so the interrupted wait test always observes a running process. */
     public static final class BriefHold {
-        public static void main(String[] args) {
-            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(500));
+        public static void main(String[] args) throws InterruptedException {
+            Waits.hang(Duration.ofMillis(500));
         }
     }
 

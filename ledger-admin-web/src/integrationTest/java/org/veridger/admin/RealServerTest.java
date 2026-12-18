@@ -26,7 +26,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.admin.support.AdminTestInfrastructure;
 import org.veridger.admin.support.AdminTestSettings;
-import org.veridger.testing.TestOwners;
 import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import org.springframework.test.context.ContextConfiguration;
 import org.veridger.admin.support.RealHttp;
@@ -41,6 +40,8 @@ import org.springframework.context.annotation.Import;
 import org.veridger.testing.database.TestDatabaseScanFilter;
 import org.veridger.testing.database.TestDriverRegistration;
 import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilters;
+import org.veridger.testing.Waits;
+import java.time.Duration;
 
 /**
  * The cases that need a real servlet container, because they are about what Tomcat and the firewall do with HTTP
@@ -162,7 +163,15 @@ class RealServerTest {
                 .isEqualTo(200);
 
         held.setMaxInactiveInterval(1);
-        Thread.sleep(2_200);
+        // the server judges the lifetime by the last access; a request would be an access, so the wait reads the session itself
+        // (a session that the expiry of the server already ended refuses to be read: its lifetime has passed)
+        Waits.untilOrFail("a second and a half without an access to the session", Duration.ofSeconds(10), () -> {
+            try {
+                return System.currentTimeMillis() - held.getLastAccessedTime() > 1_500;
+            } catch (IllegalStateException invalidated) {
+                return true;
+            }
+        });
 
         assertThat(http.get("/api/session", "Cookie", RealHttp.cookie(session), "Accept", "application/json").status())
                 .isEqualTo(401);
