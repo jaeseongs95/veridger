@@ -106,6 +106,13 @@ public class JavaModulePlugin implements Plugin<Project> {
             patched.forEach(alias -> dependencies.getConstraints().add("testFixturesImplementation", coordinates(libs, alias)));
             dependencies.getConstraints().add("testFixturesImplementation", coordinates(libs, "postgresql"));
         });
+        // JSpecify (Apache-2.0, version from the Boot BOM) writes the nullness of the code down: @NullMarked on a package and
+        // @Nullable where null is a value. The compiler and the IDE read the annotations; no jar of the product ships them.
+        project.getExtensions().getByType(SourceSetContainer.class).configureEach(sourceSet -> {
+            String compileOnly = sourceSet.getCompileOnlyConfigurationName();
+            dependencies.add(compileOnly, dependencies.platform(library(libs, "spring-boot-bom")));
+            dependencies.add(compileOnly, "org.jspecify:jspecify");
+        });
 
         project.getTasks().withType(JavaCompile.class).configureEach(compile -> {
             compile.getOptions().getRelease().set(25);
