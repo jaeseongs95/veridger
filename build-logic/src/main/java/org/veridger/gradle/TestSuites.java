@@ -18,7 +18,13 @@ final class TestSuites {
     /** Tests that read the files of the repository as text (documents, sources, build files); their inputs are the scanned files. */
     static final String REPOSITORY_SCAN = "repositoryScanTest";
 
-    static final List<String> NAMES = List.of(INTEGRATION, PROCESS, REPOSITORY_SCAN);
+    /**
+     * Large tests: the packaged jars of the product started as one installation (the system under test), on the test PostgreSQL
+     * instance; a test class starts its installation once.
+     */
+    static final String SYSTEM = "systemTest";
+
+    static final List<String> NAMES = List.of(INTEGRATION, PROCESS, REPOSITORY_SCAN, SYSTEM);
 
     /** The suites that never open the test database. */
     static final Set<String> DATABASE_FREE = Set.of(PROCESS, REPOSITORY_SCAN);

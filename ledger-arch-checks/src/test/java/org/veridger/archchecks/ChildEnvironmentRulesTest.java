@@ -39,7 +39,7 @@ class ChildEnvironmentRulesTest {
      */
     private static final Map<String, Integer> ALLOWED = Map.of(
             "ledger-cli/src/processTest/java/org/veridger/cli/docs/InstallerSandboxTest.java", 3,
-            "ledger-system-test/src/test/java/org/veridger/system/JavaProcess.java", 1);
+            "ledger-system-test/src/systemTest/java/org/veridger/system/JavaProcess.java", 1);
 
     private static List<Path> testSources(Path root) {
         try (Stream<Path> modules = Files.list(root)) {

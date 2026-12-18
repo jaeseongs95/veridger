@@ -1,4 +1,4 @@
-// The system test of the packaged product: test code only, no main
+// The system test of the packaged product: test code only (the suite of large tests, src/systemTest/java), no main
 // code, and no module depends on this one. The tests start the built jars of ledger-cli and ledger-mcp-server and the hook jar
 // as separate Java processes and reach the server with the MCP Java SDK client, against the local PostgreSQL instance.
 
@@ -24,10 +24,10 @@ evaluationDependsOn(":ledger-migrate-1x")
 dependencies {
     // The test database support: the settings of the database and the passwords read from their files, the name of a test
     // schema, and the PostgreSQL JDBC driver (a test fixture dependency: the tests connect as the owner to read the rows).
-    testImplementation(testFixtures(project(":ledger-database")))
+    systemTestImplementation(testFixtures(project(":ledger-database")))
     // The MCP Java SDK client (the SDK the server runs on) and the Jackson 3 mapper it writes JSON with (Boot BOM).
-    testImplementation(libs.mcp.sdk)
-    testImplementation("tools.jackson.core:jackson-databind")
+    systemTestImplementation(libs.mcp.sdk)
+    systemTestImplementation("tools.jackson.core:jackson-databind")
 }
 
 val hookRuntime = project(":ledger-client-hook").tasks.named<Copy>("stageHookRuntime")
@@ -36,11 +36,13 @@ val mcpJar = project(":ledger-mcp-server").tasks.named<Jar>("bootJar")
 val adminJar = project(":ledger-admin-web").tasks.named<Jar>("bootJar")
 val migrateJar = project(":ledger-migrate-1x").tasks.named<Jar>("bootJar")
 
-tasks.test {
+tasks.named<Test>("systemTest") {
     dependsOn(cliJar, mcpJar, adminJar, hookRuntime, migrateJar)
-    // Each system test class starts multiple packaged Spring Boot jars (MCP server, admin web, CLI, resident hook, migrator):
-    // keep this module single-forked even when -Pledger.test.forks>1 is passed so child JVMs do not contend for memory or CPU.
-    maxParallelForks = 1
+    // Each system test class starts its own installation (MCP server, admin web, CLI, resident hook, migrator) on a schema and
+    // free ports of its own, with pools of two connections: two classes run at a time, in two JVMs, and the child JVMs of both
+    // stay within the memory and the processors of a developer machine and of a CI runner, and within the connection limit of
+    // the accounts of the test database. Fixed, also when -Pledger.test.forks is passed.
+    maxParallelForks = 2
     // The paths are passed in, never guessed. The jars are inputs, so a change of a product jar runs the test again
     // (the database is an input too, which is why the test is never up to date, see the root build).
     inputs.files(cliJar, mcpJar, adminJar, hookRuntime, migrateJar)
