@@ -42,16 +42,17 @@ class HostKeyFileTest {
         return Base64.getEncoder().encodeToString(value);
     }
 
-    private static String sha256Hex(String value) {
+    /** The SHA-256 of the server name of these tests, in hex. */
+    private static String serverDigest() {
         try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes(value)));
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes(SERVER)));
         } catch (NoSuchAlgorithmException failure) {
             throw new IllegalStateException(failure);
         }
     }
 
-    private static String content(String server, String privateKey, String publicKey) {
-        return "server=" + server + "\nprivate-key=" + privateKey + "\npublic-key=" + publicKey + "\n";
+    private static String content(String privateKey, String publicKey) {
+        return "server=" + SERVER + "\nprivate-key=" + privateKey + "\npublic-key=" + publicKey + "\n";
     }
 
     /** The refusal of an action that must be refused by the key file format. */
@@ -71,7 +72,7 @@ class HostKeyFileTest {
     @Test
     @DisplayName("HK-044 the file name is the lower-case hex SHA-256 of the server plus .key: one file per server, whatever the author")
     void fileName() {
-        assertThat(FILE.fileName()).isEqualTo(sha256Hex(SERVER) + ".key").matches("[0-9a-f]{64}\\.key");
+        assertThat(FILE.fileName()).isEqualTo(serverDigest() + ".key").matches("[0-9a-f]{64}\\.key");
         assertThat(new HostKeyFile("other").fileName()).isNotEqualTo(FILE.fileName());
         assertThat(new HostKeyFile(SERVER).fileName()).isEqualTo(FILE.fileName());
     }
@@ -189,7 +190,6 @@ class HostKeyFileTest {
         for (String bad : new String[] {"", "a\nb", "a\rb"}) {
             assertThat(refusal(() -> new HostKeyFile(bad)).reason()).as("server " + bad).isEqualTo(Reason.SERVER_INVALID);
         }
-        assertThatThrownBy(() -> new HostKeyFile(null)).isInstanceOf(NullPointerException.class);
     }
 
     @Test
@@ -216,7 +216,7 @@ class HostKeyFileTest {
     @ValueSource(strings = {"not base64 !!", "AAAA"})
     @DisplayName("HK-044 a private key text that is not base64 or not a key is CORRUPT; for the bad base64 the cause is dropped (its message names a character of the key text)")
     void badPrivateKey(String privateText) {
-        String file = content(SERVER, privateText, base64(FILE.newKeyPair().getPublic().getEncoded()));
+        String file = content(privateText, base64(FILE.newKeyPair().getPublic().getEncoded()));
         HostKeyException refused = refusal(() -> FILE.parse(bytes(file)));
         assertThat(refused.reason()).isEqualTo(Reason.CORRUPT);
         if (privateText.contains("!")) {
@@ -230,8 +230,8 @@ class HostKeyFileTest {
         KeyPair pair = FILE.newKeyPair();
         KeyPair another = FILE.newKeyPair();
         String privateText = base64(pair.getPrivate().getEncoded());
-        assertThat(parseReason(bytes(content(SERVER, privateText, "AAAA")))).isEqualTo(Reason.CORRUPT);
-        assertThat(parseReason(bytes(content(SERVER, privateText, base64(another.getPublic().getEncoded())))))
+        assertThat(parseReason(bytes(content(privateText, "AAAA")))).isEqualTo(Reason.CORRUPT);
+        assertThat(parseReason(bytes(content(privateText, base64(another.getPublic().getEncoded())))))
                 .isEqualTo(Reason.KEY_MISMATCH);
     }
 
@@ -241,7 +241,7 @@ class HostKeyFileTest {
         KeyPair pair = FILE.newKeyPair();
         String privateText = base64(pair.getPrivate().getEncoded());
         assertThat(FILE.key(pair).toString()).doesNotContain(privateText).isEqualTo("HostKey[server=ledger]");
-        HostKeyException refused = refusal(() -> FILE.parse(bytes(content(SERVER, privateText, "AAAA"))));
+        HostKeyException refused = refusal(() -> FILE.parse(bytes(content(privateText, "AAAA"))));
         assertThat(refused.getMessage()).doesNotContain(privateText);
     }
 

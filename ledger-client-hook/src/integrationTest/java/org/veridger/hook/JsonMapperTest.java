@@ -9,12 +9,13 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.testing.CodingScan;
-import org.veridger.testing.SourceRules;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.veridger.testing.CodingScan;
+import org.veridger.testing.SourceRules;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -82,7 +83,9 @@ class JsonMapperTest {
     @Test
     @DisplayName("HK-053 unknown fields of a host event are ignored, a field of the wrong type counts as absent, and a document that is no object is no event")
     void hostEventsAreBoundLeniently() {
-        FlatEvent event = CODEC.readEvent(bytes("{\"tool_name\":\"t\",\"session_id\":7,\"other\":{\"x\":[1]}}"), FlatEvent.class);
+        FlatEvent event = Objects.requireNonNull(
+                CODEC.readEvent(bytes("{\"tool_name\":\"t\",\"session_id\":7,\"other\":{\"x\":[1]}}"), FlatEvent.class),
+                "an object is an event");
         assertThat(event.toolName()).isEqualTo("t");
         assertThat(event.sessionId()).isNull();
         assertThat(CODEC.readEvent(bytes("[1,2]"), FlatEvent.class)).isNull();

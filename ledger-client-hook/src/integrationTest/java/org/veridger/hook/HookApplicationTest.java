@@ -23,7 +23,7 @@ import org.springframework.core.env.Environment;
  * HK-049: the hook is a Spring Boot application without a web server, with one entry (an {@code ApplicationRunner}) and
  * its exit code reported through an {@code ExitCodeGenerator}. The context is the one of the application with its
  * {@code application.properties}; the runner itself is not started by the context runner (it reads the process streams: the
- * tests of the real jar run it, see {@link StartupOutputTest}).
+ * tests of the real jar run it, see {@code StartupOutputTest} of the process tests).
  */
 class HookApplicationTest {
 

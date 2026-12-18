@@ -8,10 +8,11 @@ import java.nio.file.Path;
 import java.security.KeyPair;
 import java.util.Arrays;
 import java.util.Objects;
-import org.veridger.hook.keys.HostKeyException.Reason;
-import org.veridger.hook.resident.ResidentAccountProperties;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.veridger.hook.keys.HostKeyException.Reason;
+import org.veridger.hook.resident.ResidentAccountProperties;
 
 /**
  * The Ed25519 key pairs of this PC account, one file per MCP server in one folder. This package is the only place of the
@@ -32,7 +33,7 @@ import org.springframework.stereotype.Component;
 public final class HostKeyStore {
 
     private final KeyFolder folder;
-    private final String userName;
+    private final @Nullable String userName;
 
     /** The store of the application: the folder and the account that the settings name. */
     @Autowired
@@ -45,7 +46,7 @@ public final class HostKeyStore {
      * before the first {@link #load}. A folder that is not usable does not fail here: every {@link #load} of that store
      * refuses with {@link Reason#FOLDER_UNAVAILABLE}, so the hook can answer the host.
      */
-    public HostKeyStore(KeyFolder folder, String userName) {
+    public HostKeyStore(KeyFolder folder, @Nullable String userName) {
         this.folder = Objects.requireNonNull(folder, "folder");
         this.userName = userName;
     }

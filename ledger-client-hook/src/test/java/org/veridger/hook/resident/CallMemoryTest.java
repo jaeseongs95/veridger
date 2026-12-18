@@ -29,6 +29,12 @@ class CallMemoryTest {
     }
 
     @Test
+    @DisplayName("a heap of more mebibytes than an int counts (Runtime.maxMemory without a limit is Long.MAX_VALUE) is a budget of the most shares, never an overflowed count")
+    void aHeapBeyondTheCountIsTheLargestBudget() {
+        assertThat(new CallMemory(Long.MAX_VALUE).total()).isEqualTo(Integer.MAX_VALUE);
+    }
+
+    @Test
     @DisplayName("a call waits while others hold the budget and is admitted when they leave; past its wait it is not admitted")
     void callsWaitForTheirShare() throws Exception {
         CallMemory memory = new CallMemory(4 * MIB);

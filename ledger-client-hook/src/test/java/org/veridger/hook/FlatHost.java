@@ -3,6 +3,7 @@
 package org.veridger.hook;
 
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 
 /** Claude Code and Codex: the same event ({@code tool_name}, {@code tool_input}, {@code session_id}) and answer frame. */
@@ -12,14 +13,15 @@ abstract class FlatHost implements HostScenario {
     record Event(JsonNode session_id, String agent_id, String tool_name, Object tool_input) {}
 
     /** The {@code hookSpecificOutput} of an answer; null components are not written. */
-    record Specific(String hookEventName, String permissionDecision, String permissionDecisionReason, JsonNode updatedInput) {}
+    record Specific(String hookEventName, @Nullable String permissionDecision, @Nullable String permissionDecisionReason,
+            @Nullable JsonNode updatedInput) {}
 
     record Answer(Specific hookSpecificOutput) {}
 
     static final String EVENT_NAME = "PreToolUse";
 
     @Override
-    public byte[] event(String toolName, Object arguments, JsonNode hostId) {
+    public byte[] event(String toolName, Object arguments, @Nullable JsonNode hostId) {
         return Json.bytes(new Event(hostId, "child-ignored", toolName, arguments));
     }
 

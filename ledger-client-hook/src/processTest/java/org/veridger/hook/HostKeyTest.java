@@ -40,7 +40,8 @@ class HostKeyTest {
     }
 
     /** The tool name of the host for another MCP server: the same call, the key of another file. */
-    private static String toolNameFor(HostScenario host, String server, String op) {
+    private static String toolNameFor(HostScenario host, String server) {
+        String op = "issue_save";
         return switch (host.client()) {
             case CLAUDE, CODEX -> "mcp__" + server + "__ledger_" + op;
             case ANTIGRAVITY -> "mcp:" + server + ":ledger_" + op;
@@ -71,10 +72,11 @@ class HostKeyTest {
     @DisplayName("HK-024 the first call for a server creates exactly one key file (server, private and public key lines); nothing else changes outside the key folder")
     void firstCallCreatesOneKeyFile(HostScenario host, HookFixture fixture) throws IOException {
         Path root = fixture.keyDirectory().getParent();
-        assertThat(snapshot(root)).containsExactly(Path.of("work"));
+        Path work = Path.of("work");
+        assertThat(snapshot(root)).containsExactly(work);
         fixture.runClean(host, host.event(host.toolName("issue_save"), EMPTY));
         assertThat(snapshot(root)).containsExactlyInAnyOrder(
-                Path.of("work"), Path.of("keys"), Path.of("keys", Attestations.keyFileName(host.server())));
+                work, Path.of("keys"), Path.of("keys", Attestations.keyFileName(host.server())));
         List<String> lines = Files.readAllLines(keyFile(fixture.keyDirectory(), host));
         assertThat(lines).hasSize(3);
         assertThat(lines.get(0)).isEqualTo("server=" + host.server());
@@ -118,8 +120,8 @@ class HostKeyTest {
     void vendorsShareTheKey(HookFixture fixture) throws IOException {
         ClaudeHost claude = new ClaudeHost();
         AntigravityHost agy = AntigravityHost.INSTANCE;
-        Run viaClaude = fixture.runClean(claude, claude.event(toolNameFor(claude, "shared", "issue_save"), EMPTY));
-        Run viaAntigravity = fixture.runClean(agy, agy.event(toolNameFor(agy, "shared", "issue_save"), EMPTY));
+        Run viaClaude = fixture.runClean(claude, claude.event(toolNameFor(claude, "shared"), EMPTY));
+        Run viaAntigravity = fixture.runClean(agy, agy.event(toolNameFor(agy, "shared"), EMPTY));
         Attestations.Stamp one = fixture.stampCarrier("shared", claude.author(HookFixture.HOST_ID), "issue_save", EMPTY,
                 claude.stampedPart(viaClaude));
         Attestations.Stamp two = fixture.stampCarrier("shared", agy.author(HookFixture.HOST_ID), "issue_save", EMPTY,
@@ -132,8 +134,8 @@ class HostKeyTest {
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-024 two servers of the same PC account have two key files, different public keys and different key ids")
     void twoServersTwoKeys(HostScenario host, HookFixture fixture) throws IOException {
-        Run first = fixture.runClean(host, host.event(toolNameFor(host, "alpha", "issue_save"), EMPTY));
-        Run second = fixture.runClean(host, host.event(toolNameFor(host, "beta", "issue_save"), EMPTY));
+        Run first = fixture.runClean(host, host.event(toolNameFor(host, "alpha"), EMPTY));
+        Run second = fixture.runClean(host, host.event(toolNameFor(host, "beta"), EMPTY));
         assertThat(snapshot(fixture.keyDirectory())).containsExactlyInAnyOrder(
                 Path.of(Attestations.keyFileName("alpha")), Path.of(Attestations.keyFileName("beta")));
         Attestations.Stamp one = fixture.stampCarrier("alpha", host.author(HookFixture.HOST_ID), "issue_save", EMPTY,
@@ -226,13 +228,13 @@ class HostKeyTest {
     }
 
     enum Corruption {
-        GARBAGE((own, foreign) -> "this is not a key file\n"),
-        EMPTY_FILE((own, foreign) -> ""),
-        NOT_BASE64((own, foreign) -> String.join("\n", own.get(0), "private-key=@@@@", own.get(2)) + "\n"),
-        TRUNCATED((own, foreign) -> String.join("\n", own.get(0), own.get(1)) + "\n"),
-        TOO_MANY_LINES((own, foreign) -> String.join("\n", own.get(0), own.get(1), own.get(2), "extra=1") + "\n"),
-        SERVER_LINE_OF_ANOTHER_SERVER((own, foreign) -> String.join("\n", "server=another-server", own.get(1), own.get(2)) + "\n"),
-        PRIVATE_KEY_OF_ANOTHER_PAIR((own, foreign) -> String.join("\n", own.get(0), foreign.get(1), own.get(2)) + "\n");
+        GARBAGE((_, _) -> "this is not a key file\n"),
+        EMPTY_FILE((_, _) -> ""),
+        NOT_BASE64((own, _) -> String.join("\n", own.getFirst(), "private-key=@@@@", own.get(2)) + "\n"),
+        TRUNCATED((own, _) -> String.join("\n", own.getFirst(), own.get(1)) + "\n"),
+        TOO_MANY_LINES((own, _) -> String.join("\n", own.getFirst(), own.get(1), own.get(2), "extra=1") + "\n"),
+        SERVER_LINE_OF_ANOTHER_SERVER((own, _) -> String.join("\n", "server=another-server", own.get(1), own.get(2)) + "\n"),
+        PRIVATE_KEY_OF_ANOTHER_PAIR((own, foreign) -> String.join("\n", own.getFirst(), foreign.get(1), own.get(2)) + "\n");
 
         private final Rewrite rewrite;
 
@@ -254,7 +256,7 @@ class HostKeyTest {
     @DisplayName("HK-027 a corrupt key file (garbage, empty, not base64, truncated, server line of another server, private key of another pair) is refused (HOST_KEY_UNAVAILABLE): the file is unchanged and no key material is shown")
     void refusesACorruptKeyFile(HostScenario host, Corruption corruption, HookFixture fixture) throws IOException {
         fixture.runClean(host, host.event(host.toolName("issue_save"), EMPTY));
-        fixture.runClean(host, host.event(toolNameFor(host, "foreign", "issue_save"), EMPTY));
+        fixture.runClean(host, host.event(toolNameFor(host, "foreign"), EMPTY));
         Path file = keyFile(fixture.keyDirectory(), host);
         Path foreignFile = fixture.keyDirectory().resolve(Attestations.keyFileName("foreign"));
         List<String> own = Files.readAllLines(file);

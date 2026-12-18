@@ -3,6 +3,7 @@
 package org.veridger.hook;
 
 import java.util.Locale;
+import org.jspecify.annotations.Nullable;
 import org.springframework.context.MessageSource;
 import org.springframework.context.MessageSourceResolvable;
 import org.springframework.context.NoSuchMessageException;
@@ -19,22 +20,24 @@ import org.springframework.context.NoSuchMessageException;
 final class HookMessages implements MessageSource {
 
     @Override
-    public String getMessage(String code, Object[] args, String defaultMessage, Locale locale) {
+    public @Nullable String getMessage(String code, Object @Nullable [] args, @Nullable String defaultMessage,
+            @Nullable Locale locale) {
         return defaultMessage;
     }
 
     @Override
-    public String getMessage(String code, Object[] args, Locale locale) {
-        throw new NoSuchMessageException(code, locale);
+    public String getMessage(String code, Object @Nullable [] args, @Nullable Locale locale) {
+        throw locale == null ? new NoSuchMessageException(code) : new NoSuchMessageException(code, locale);
     }
 
     @Override
-    public String getMessage(MessageSourceResolvable resolvable, Locale locale) {
+    public String getMessage(MessageSourceResolvable resolvable, @Nullable Locale locale) {
         String defaultMessage = resolvable.getDefaultMessage();
         if (defaultMessage != null) {
             return defaultMessage;
         }
         String[] codes = resolvable.getCodes();
-        throw new NoSuchMessageException(codes == null || codes.length == 0 ? "" : codes[codes.length - 1], locale);
+        String code = codes == null || codes.length == 0 ? "" : codes[codes.length - 1];
+        throw locale == null ? new NoSuchMessageException(code) : new NoSuchMessageException(code, locale);
     }
 }

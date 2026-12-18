@@ -7,6 +7,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Enclosing test relay that starts a child command using {@link ProcessBuilder} with piped stdout and stderr (not inherited
@@ -17,7 +18,7 @@ public final class RelayHook {
 
     private RelayHook() {}
 
-    public static void main(String[] args) throws IOException, InterruptedException {
+    static void main(String[] args) throws IOException, InterruptedException {
         if (args.length == 0) {
             System.err.println("RelayHook requires a child command");
             System.exit(2);
@@ -28,7 +29,7 @@ public final class RelayHook {
                 .redirectError(ProcessBuilder.Redirect.PIPE)
                 .start();
 
-        AtomicReference<IOException> streamError = new AtomicReference<>();
+        AtomicReference<@Nullable IOException> streamError = new AtomicReference<>();
         Thread stdinPump = pump(System.in, child.getOutputStream(), true, streamError);
         Thread stdoutPump = pump(child.getInputStream(), System.out, false, streamError);
         Thread stderrPump = pump(child.getErrorStream(), System.err, false, streamError);
@@ -47,7 +48,7 @@ public final class RelayHook {
     }
 
     private static Thread pump(InputStream source, OutputStream target, boolean closeTarget,
-            AtomicReference<IOException> streamError) {
+            AtomicReference<@Nullable IOException> streamError) {
         return Thread.ofPlatform().start(() -> {
             try {
                 source.transferTo(target);

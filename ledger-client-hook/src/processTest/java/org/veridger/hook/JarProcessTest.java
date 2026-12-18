@@ -42,6 +42,9 @@ class JarProcessTest {
     private static final JsonNode KOREAN_INPUT =
             Json.tree(Map.of("note", "한글 😀 é", "n", 9007199254740991L));
 
+    /** How many runs of the client start at once in the tests of concurrent starts. */
+    private static final int CONCURRENT_RUNS = 4;
+
     private static byte[] bytes(String text) {
         return text.getBytes(StandardCharsets.UTF_8);
     }
@@ -260,8 +263,9 @@ class JarProcessTest {
         assertThat(run.err()).contains("UnsupportedClassVersionError").containsPattern("class file version 69\\.0");
     }
 
-    /** Starts {@code starts} runs of the client with these words at once and returns the result of each. */
-    private static List<HookJar.Timed> concurrentRuns(HookJar jar, int starts, byte[] stdin, String... words) throws Exception {
+    /** Starts {@link #CONCURRENT_RUNS} runs of the client with these words at once and returns the result of each. */
+    private static List<HookJar.Timed> concurrentRuns(HookJar jar, byte[] stdin, String... words) throws Exception {
+        int starts = CONCURRENT_RUNS;
         CyclicBarrier ready = new CyclicBarrier(starts);
         try (var pool = Executors.newFixedThreadPool(starts)) {
             List<Future<HookJar.Timed>> futures = new ArrayList<>();
@@ -286,7 +290,7 @@ class JarProcessTest {
         byte[] stdin = codex.event(codex.toolName("issue_save"), KOREAN_INPUT);
         assertThat(Residents.startsOf(jar.home())).as("no resident program before the starts").isZero();
 
-        for (HookJar.Timed timed : concurrentRuns(jar, 4, new byte[0], "start")) {
+        for (HookJar.Timed timed : concurrentRuns(jar, new byte[0], "start")) {
             assertThat(timed.run().err()).isEmpty();
             assertThat(timed.run().exit()).isZero();
         }
@@ -294,7 +298,7 @@ class JarProcessTest {
         assertThat(running).as("one resident program, found by its address file").hasSize(1);
         assertThat(Residents.startsOf(jar.home())).as("the four clients started one resident program, counted by the start line of its log").isEqualTo(1);
 
-        for (HookJar.Timed timed : concurrentRuns(jar, 4, stdin, "codex")) {
+        for (HookJar.Timed timed : concurrentRuns(jar, stdin, "codex")) {
             assertThat(timed.run().err()).isEmpty();
             assertThat(timed.run().exit()).isZero();
             assertThat(timed.run().json().path("hookSpecificOutput").path("updatedInput").path(Json.RESERVED_KEY).isString())

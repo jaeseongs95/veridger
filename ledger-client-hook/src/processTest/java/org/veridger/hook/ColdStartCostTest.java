@@ -5,7 +5,6 @@ package org.veridger.hook;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -43,7 +42,7 @@ class ColdStartCostTest {
 
     @Test
     @DisplayName("the start of the resident program and its first call (changed by the user decision of 2026-11-22: the program is the resident Spring Boot jar) load neither the message source of Spring that lists the JDK locales nor that listing")
-    void aColdStartDoesNotListTheLocalesOfTheJdk(HookJar jar, TestWorkspace workspace) throws Exception {
+    void aColdStartDoesNotListTheLocalesOfTheJdk(TestWorkspace workspace) throws Exception {
         CodexHost codex = new CodexHost();
         JsonNode input = Json.tree(Map.of("note", "x"));
         Path classLog = workspace.work().resolve("class-load.log");
@@ -97,7 +96,7 @@ class ColdStartCostTest {
                 .isEqualTo("fallback");
         assertThatThrownBy(() -> messages.getMessage(new DefaultMessageSourceResolvable(new String[] {"first", "last"}), Locale.ROOT))
                 .isInstanceOf(NoSuchMessageException.class).hasMessageContaining("last");
-        assertThatThrownBy(() -> messages.getMessage(new DefaultMessageSourceResolvable((String[]) null, (Object[]) null, null), Locale.ROOT))
+        assertThatThrownBy(() -> messages.getMessage(new DefaultMessageSourceResolvable(null, null, null), Locale.ROOT))
                 .isInstanceOf(NoSuchMessageException.class);
     }
 }

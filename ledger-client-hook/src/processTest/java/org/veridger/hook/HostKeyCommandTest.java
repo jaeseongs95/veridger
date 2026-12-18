@@ -85,8 +85,6 @@ class HostKeyCommandTest {
         assertThat(KeyFolder.of(BASE.toString(), List.of("a", "b"))).isEqualTo(new KeyFolder.Usable(BASE.resolve("a").resolve("b")));
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> new KeyFolder.Usable(Path.of("relative")))
                 .isInstanceOf(IllegalArgumentException.class);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new KeyFolder.Rejected(null))
-                .isInstanceOf(NullPointerException.class);
     }
 
     @Test
@@ -223,7 +221,7 @@ class HostKeyCommandTest {
         Run run = fixture.run(new String[] {"host-key", server}, new byte[0]);
         assertThat(run.err()).isEmpty();
         assertThat(run.exit()).isZero();
-        assertThat(threeLines(run).get(0)).isEqualTo("server: " + server);
+        assertThat(threeLines(run).getFirst()).isEqualTo("server: " + server);
     }
 
     static Stream<Arguments> invalidServers() {

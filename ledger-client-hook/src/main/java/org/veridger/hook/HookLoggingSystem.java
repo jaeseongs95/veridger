@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.MutablePropertySources;
@@ -112,7 +113,7 @@ public final class HookLoggingSystem {
      * The logger a setting names: {@code logging.level.<logger>}, or the environment variable {@code LOGGING_LEVEL_<LOGGER>}
      * (relaxed binding: upper case, dots as underscores; package names have no underscore), or {@code null}.
      */
-    private static String loggerOf(String name) {
+    private static @Nullable String loggerOf(String name) {
         if (name.startsWith(LEVEL_PREFIX)) {
             return name.substring(LEVEL_PREFIX.length());
         }
@@ -125,14 +126,14 @@ public final class HookLoggingSystem {
     private static final class LazyPatternEncoder extends EncoderBase<ILoggingEvent> {
 
         private final LoggerContext loggerContext;
-        private PatternLayoutEncoder delegate;
+        private @Nullable PatternLayoutEncoder delegate;
 
         LazyPatternEncoder(LoggerContext loggerContext) {
             this.loggerContext = loggerContext;
         }
 
         @Override
-        public byte[] headerBytes() {
+        public byte @Nullable [] headerBytes() {
             return null;
         }
 
@@ -142,7 +143,7 @@ public final class HookLoggingSystem {
         }
 
         @Override
-        public byte[] footerBytes() {
+        public byte @Nullable [] footerBytes() {
             return null;
         }
 

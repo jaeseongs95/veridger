@@ -8,6 +8,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.hook.keys.HostKeyStore;
 
 /** SEC-SYS-09: HookCli enforces a bounded stdin cap and exits with code 2 instead of exhausting heap. */
 class HookCliStdinLimitTest {
@@ -15,7 +16,8 @@ class HookCliStdinLimitTest {
     @Test
     @DisplayName("SEC-SYS-09: oversized stdin fails closed with exit code 2 before invoking LedgerHook")
     void oversizedStdinFailsClosedWithExit2() {
-        HookCli cli = new HookCli(null, null, null, 64);
+        HookCli cli = new HookCli(HookContext.bean(JsonCodec.class), HookContext.bean(LedgerHook.class),
+                HookContext.bean(HostKeyStore.class), 64);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
 

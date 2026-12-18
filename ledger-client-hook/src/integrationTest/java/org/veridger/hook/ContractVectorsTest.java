@@ -83,8 +83,6 @@ class ContractVectorsTest {
         assertThatThrownBy(() -> new Author("Claude", session)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new Author("", session)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new Author("user", session)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new Author(null, session)).isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> new Author("claude", null)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> new HostId("a b")).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new HostId("")).isInstanceOf(IllegalArgumentException.class);
         assertThat(new Author("user", new HostId("owner")).value()).isEqualTo("user:owner");

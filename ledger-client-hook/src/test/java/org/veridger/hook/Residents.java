@@ -82,9 +82,8 @@ final class Residents {
     }
 
     /**
-     * Ends every resident program under this home folder: asked to stop, ended if it does not, and waited for until it has let
-     * go of its files. A program that is seen ended ({@link #awaitGone}) has only set its exit code; on Windows it holds the copy
-     * of its jar and its log a moment longer, which the process control tells ({@link ResidentProcess#released}).
+     * Ends every resident program under this home folder: asked to stop, ended if it does not, and waited for until it is seen
+     * ended ({@link #awaitGone}).
      */
     static void stopAll(Path home) throws IOException {
         ResidentClient client = new ResidentClient(new Wire(), 5_000);

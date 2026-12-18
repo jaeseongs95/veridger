@@ -16,7 +16,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -37,6 +36,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -44,15 +44,15 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.veridger.testing.HostShells;
 import org.veridger.files.FileProtection;
 import org.veridger.files.ProcessAccount;
 import org.veridger.hookclient.AddressFile;
 import org.veridger.hookclient.ResidentAddress;
 import org.veridger.hookclient.StateFolder;
-import tools.jackson.databind.JsonNode;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.HostShells;
 import org.veridger.testing.Waits;
+import tools.jackson.databind.JsonNode;
 
 /**
  * The resident program and its light client as processes: what the hosts get when they run
@@ -68,14 +68,20 @@ class ResidentProgramTest {
     private final CodexHost codex = new CodexHost();
     private final byte[] stdin = codex.event(codex.toolName("issue_save"), INPUT);
 
-    /** One call, which must be answered with a valid attestation; returns the answer. */
-    private Run answered(HookJar jar) throws IOException {
+    /** The bytes of a stream of a child process to its end; the stream is closed. */
+    private static byte[] readAll(InputStream stream) throws IOException {
+        try (stream) {
+            return stream.readAllBytes();
+        }
+    }
+
+    /** One call, which must be answered with a valid attestation. */
+    private void answered(HookJar jar) throws IOException {
         Run run = jar.run(stdin, "codex");
         assertThat(run.err()).as("stderr").isEmpty();
         assertThat(run.exit()).as("exit code").isZero();
         Attestations.Stamp stamp = jar.stamp(codex, "issue_save", INPUT, run);
         assertThat(run.document()).isEqualTo(codex.allowed(INPUT, stamp.token()));
-        return run;
     }
 
     private static ResidentAddress theResident(HookJar jar) throws IOException {
@@ -99,7 +105,7 @@ class ResidentProgramTest {
 
     // ---- the light client loads java.base only ----
 
-    private static final Pattern CLASS_LOAD = Pattern.compile("^\\[[^\\]]*\\]\\[[^\\]]*\\]\\[[^\\]]*\\] (\\S+) source: (.*)$");
+    private static final Pattern CLASS_LOAD = Pattern.compile("^\\[[^]]*]\\[[^]]*]\\[[^]]*] (\\S+) source: (.*)$");
     private static final Pattern FORBIDDEN_CLASS = Pattern.compile("org\\.springframework\\.|tools\\.jackson\\.|com\\.fasterxml\\."
             + "|org\\.slf4j\\.|ch\\.qos\\.logback\\.|jakarta\\.|org\\.apache\\.|java\\.util\\.logging\\.");
     /**
@@ -165,16 +171,8 @@ class ResidentProgramTest {
         client.getOutputStream().close();
         ExecutorService readers = Executors.newFixedThreadPool(2);
         try {
-            Future<byte[]> out = readers.submit(() -> {
-                try (InputStream stdout = client.getInputStream()) {
-                    return stdout.readAllBytes();
-                }
-            });
-            Future<byte[]> err = readers.submit(() -> {
-                try (InputStream stderr = client.getErrorStream()) {
-                    return stderr.readAllBytes();
-                }
-            });
+            Future<byte[]> out = readers.submit(() -> readAll(client.getInputStream()));
+            Future<byte[]> err = readers.submit(() -> readAll(client.getErrorStream()));
             // the streams end although the program never ends by itself: no process but the client held them
             assertThat(out.get(90, TimeUnit.SECONDS)).as("stdout").isEmpty();
             assertThat(err.get(90, TimeUnit.SECONDS)).as("stderr").isEmpty();
@@ -208,16 +206,8 @@ class ResidentProgramTest {
         try {
             relay = relayBuilder.start();
             Process startedRelay = relay;
-            Future<byte[]> stdoutFuture = readers.submit(() -> {
-                try (InputStream stdout = startedRelay.getInputStream()) {
-                    return stdout.readAllBytes();
-                }
-            });
-            Future<byte[]> stderrFuture = readers.submit(() -> {
-                try (InputStream stderr = startedRelay.getErrorStream()) {
-                    return stderr.readAllBytes();
-                }
-            });
+            Future<byte[]> stdoutFuture = readers.submit(() -> readAll(startedRelay.getInputStream()));
+            Future<byte[]> stderrFuture = readers.submit(() -> readAll(startedRelay.getErrorStream()));
             relay.getOutputStream().close();
 
             // the streams end although the program never ends by itself: no process but the relay and the client held them
@@ -239,7 +229,9 @@ class ResidentProgramTest {
             }
             Residents.stopAll(jar.home());
             readers.shutdownNow();
-            readers.awaitTermination(5, TimeUnit.SECONDS);
+            if (!readers.awaitTermination(5, TimeUnit.SECONDS)) {
+                throw new AssertionError("the readers of the streams of the relay did not end");
+            }
         }
     }
 
@@ -274,10 +266,10 @@ class ResidentProgramTest {
     static Stream<Arguments> staleFiles() {
         String secret = ResidentAddress.newSecret();
         return Stream.of(
-                Arguments.argumentSet("garbage", (StaleFile) jar -> "this is not an address file\n"),
-                Arguments.argumentSet("empty", (StaleFile) jar -> ""),
-                Arguments.argumentSet("a port without the other lines", (StaleFile) jar -> "port=1234\n"),
-                Arguments.argumentSet("the pid of a process that has ended", (StaleFile) jar -> {
+                Arguments.argumentSet("garbage", (StaleFile) _ -> "this is not an address file\n"),
+                Arguments.argumentSet("empty", (StaleFile) _ -> ""),
+                Arguments.argumentSet("a port without the other lines", (StaleFile) _ -> "port=1234\n"),
+                Arguments.argumentSet("the pid of a process that has ended", (StaleFile) _ -> {
                     Process ended = new ProcessBuilder(HookJar.JAVA.toString(), "-version").redirectErrorStream(true)
                             .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
                     long start = ended.info().startInstant().map(java.time.Instant::toEpochMilli).orElse(0L);
@@ -285,7 +277,7 @@ class ResidentProgramTest {
                     return "port=1\npid=" + ended.pid() + "\nprocessStart=" + start + "\nbuild=1-1-1\nsecret=" + secret + "\n";
                 }),
                 Arguments.argumentSet("a pid that is alive but is another process than the one that wrote the file (a reused pid)",
-                        (StaleFile) jar -> "port=1\npid=" + ProcessHandle.current().pid() + "\nprocessStart="
+                        (StaleFile) _ -> "port=1\npid=" + ProcessHandle.current().pid() + "\nprocessStart="
                                 + (ProcessHandle.current().info().startInstant().orElseThrow().toEpochMilli() + 1234)
                                 + "\nbuild=1-1-1\nsecret=" + secret + "\n"));
     }
@@ -397,7 +389,7 @@ class ResidentProgramTest {
 
     // ---- only the owner can call the program ----
 
-    private static HttpResponse<byte[]> post(ResidentAddress address, String path, String user, String secret, byte[] body)
+    private static HttpResponse<byte[]> post(ResidentAddress address, String path, String user, @Nullable String secret, byte[] body)
             throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + address.port() + path))
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body));

@@ -6,6 +6,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Where the host keys live: a {@link Usable} absolute folder, or a reason that there is none ({@link Unconfigured},
@@ -57,7 +58,7 @@ public sealed interface KeyFolder {
      * @param environmentValue the value of {@link #ENVIRONMENT_VARIABLE}, {@code null} if it is not set
      * @param homeValue        the value of the system property {@code user.home}, {@code null} if it is not set
      */
-    static KeyFolder resolve(String environmentValue, String homeValue) {
+    static KeyFolder resolve(@Nullable String environmentValue, @Nullable String homeValue) {
         if (environmentValue != null && !environmentValue.isBlank()) {
             return of(environmentValue, List.of());
         }
@@ -78,7 +79,7 @@ public sealed interface KeyFolder {
      * The folder of path text, the arguments of {@link Path#of(String, String...)}, for the caller that has no file
      * system API of its own. A blank text names no folder; a text that is no path is rejected.
      */
-    static KeyFolder of(String first, List<String> more) {
+    static KeyFolder of(@Nullable String first, List<String> more) {
         if (first == null || first.isBlank()) {
             return new Unconfigured();
         }

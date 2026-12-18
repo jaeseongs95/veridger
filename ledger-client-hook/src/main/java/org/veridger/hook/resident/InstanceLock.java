@@ -7,6 +7,7 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Path;
+import org.jspecify.annotations.Nullable;
 import org.veridger.hookclient.OwnerOnlyFiles;
 
 /**
@@ -17,9 +18,9 @@ import org.veridger.hookclient.OwnerOnlyFiles;
 final class InstanceLock implements AutoCloseable {
 
     private final FileChannel channel;
-    private final FileLock lock;
+    private final @Nullable FileLock lock;
 
-    private InstanceLock(FileChannel channel, FileLock lock) {
+    private InstanceLock(FileChannel channel, @Nullable FileLock lock) {
         this.channel = channel;
         this.lock = lock;
     }
@@ -27,7 +28,7 @@ final class InstanceLock implements AutoCloseable {
     /** Takes the lock on this file if nobody holds it; {@link #held} tells whether it did. */
     static InstanceLock take(Path file, OwnerOnlyFiles files) throws IOException {
         FileChannel channel = files.openLockFile(file);
-        FileLock lock = null;
+        FileLock lock;
         try {
             lock = channel.tryLock();
         } catch (OverlappingFileLockException sameProcess) {

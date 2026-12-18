@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -54,7 +55,7 @@ class ProtectionTest {
     @DisplayName("HK-035 a file system with ACLs needs the account name for the ACL entry: none given is OWNER_UNKNOWN")
     void aclNeedsTheAccount() {
         Assumptions.assumeTrue(has("acl") && !has("posix"), "NOT_RUN: the default file system is not ACL-only");
-        for (String none : new String[] { null, "", "  " }) {
+        for (String none : new @Nullable String[] { null, "", "  " }) {
             assertThatThrownBy(() -> Protection.of(HOST_FOLDER, none)).isInstanceOfSatisfying(
                     HostKeyException.class, refused -> assertThat(refused.reason()).isEqualTo(Reason.OWNER_UNKNOWN));
         }

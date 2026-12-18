@@ -11,15 +11,18 @@ import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.hook.HookBeans;
 import org.veridger.hook.HookCli;
 import org.veridger.hookclient.AddressFile;
 import org.veridger.hookclient.HookAnswer;
@@ -29,7 +32,6 @@ import org.veridger.hookclient.ResidentClient;
 import org.veridger.hookclient.StateFolder;
 import org.veridger.hookclient.Wire;
 import org.veridger.testing.Waits;
-import java.time.Duration;
 
 /**
  * Direct loopback tests for {@link SecretAuthenticator}, {@link CallHandler}, {@link StopHandler}, and
@@ -52,68 +54,69 @@ class ResidentServerLoopbackTest {
     @DisplayName("HKS-SRV-01 ResidentServer enforces auth, 405/411/413/400/200 on /call, lock exclusivity, and clean /stop")
     void residentServerHandlesAllHttpBranchesAndCleanShutdown(@TempDir Path home) throws Exception {
         StateFolder state = StateFolder.locate(home.toString(), home.resolve("keys").toString());
-        HookCli cli = new HookCli(null, null, null);
+        HookCli cli = HookBeans.cli();
         HookService service = new HookService(cli);
         ResidentServer server = new ResidentServer(service,
                 new ResidentAccountProperties(""));
 
-        ExecutorService pool = Executors.newSingleThreadExecutor();
-        Future<?> running = pool.submit(() -> {
+        try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+            Future<?> running = pool.submit(() -> {
+                try {
+                    server.run(state, "build-test");
+                } catch (IOException | InterruptedException e) {
+                    throw new IllegalStateException(e);
+                }
+            });
             try {
-                server.run(state, "build-test");
-            } catch (IOException | InterruptedException e) {
-                throw new IllegalStateException(e);
+                AddressFile addressFile = new AddressFile(state.addressFile());
+                ResidentAddress address = waitForAddress(addressFile);
+                assertThat(address.build()).isEqualTo("build-test");
+
+                // A second ResidentServer on the same state folder exits immediately because InstanceLock is held
+                server.run(state, "build-second");
+
+                // Valid /call (empty args -> HookCli prints usage and returns exit 2)
+                ResidentClient client = new ResidentClient(new Wire(), 2000);
+                HookAnswer answer = client.call(address, new HookCall(List.of(), new byte[0]));
+                assertThat(answer.exit()).isEqualTo(2);
+                assertThat(answer.stderr()).asString(StandardCharsets.UTF_8).contains("usage:");
+
+                String authHeader = "Basic " + Base64.getEncoder()
+                        .encodeToString(("hook:" + address.secret()).getBytes(StandardCharsets.UTF_8));
+
+                // 405 Method Not Allowed on GET /call
+                assertThat(statusOf(address.port(), "GET", authHeader, null)).isEqualTo(405);
+
+                // 400 Bad Request on malformed Wire body
+                assertThat(statusOf(address.port(), "POST", authHeader, new byte[] { 1, 2, 3 })).isEqualTo(400);
+
+                // 411 Length Required (chunked without Content-Length) & 413 Payload Too Large over raw loopback socket
+                String chunkedReply = sendRaw(address.port(), "POST /call HTTP/1.1\r\nHost: 127.0.0.1:" + address.port()
+                        + "\r\nAuthorization: " + authHeader
+                        + "\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n0\r\n\r\n");
+                assertThat(chunkedReply).startsWith("HTTP/1.1 411 ");
+
+                String hugeReply = sendRaw(address.port(), "POST /call HTTP/1.1\r\nHost: 127.0.0.1:" + address.port()
+                        + "\r\nAuthorization: " + authHeader
+                        + "\r\nContent-Length: 999999999\r\nConnection: close\r\n\r\n");
+                assertThat(hugeReply).startsWith("HTTP/1.1 413 ");
+
+                String nonNumericLen = sendRaw(address.port(), "POST /call HTTP/1.1\r\nHost: 127.0.0.1:" + address.port()
+                        + "\r\nAuthorization: " + authHeader
+                        + "\r\nContent-Length: abc\r\nConnection: close\r\n\r\n");
+                assertThat(nonNumericLen).startsWith("HTTP/1.1 400 ");
+
+                // 401 Unauthorized without secret
+                assertThat(statusOf(address.port(), "POST", null, new byte[0])).isEqualTo(401);
+
+                // Clean shutdown via /stop removes the address file
+                client.stop(address);
+                running.get(5, TimeUnit.SECONDS);
+                assertThat(state.addressFile()).doesNotExist();
+            } finally {
+                running.cancel(true);
+                pool.shutdownNow();
             }
-        });
-        try {
-            AddressFile addressFile = new AddressFile(state.addressFile());
-            ResidentAddress address = waitForAddress(addressFile);
-            assertThat(address.build()).isEqualTo("build-test");
-
-            // A second ResidentServer on the same state folder exits immediately because InstanceLock is held
-            server.run(state, "build-second");
-
-            // Valid /call (empty args -> HookCli prints usage and returns exit 2)
-            ResidentClient client = new ResidentClient(new Wire(), 2000);
-            HookAnswer answer = client.call(address, new HookCall(List.of(), new byte[0]));
-            assertThat(answer.exit()).isEqualTo(2);
-            assertThat(answer.stderr()).asString(StandardCharsets.UTF_8).contains("usage:");
-
-            String authHeader = "Basic " + Base64.getEncoder()
-                    .encodeToString(("hook:" + address.secret()).getBytes(StandardCharsets.UTF_8));
-
-            // 405 Method Not Allowed on GET /call
-            assertThat(statusOf(address.port(), "GET", "/call", authHeader, null)).isEqualTo(405);
-
-            // 400 Bad Request on malformed Wire body
-            assertThat(statusOf(address.port(), "POST", "/call", authHeader, new byte[] { 1, 2, 3 })).isEqualTo(400);
-
-            // 411 Length Required (chunked without Content-Length) & 413 Payload Too Large over raw loopback socket
-            String chunkedReply = sendRaw(address.port(), "POST /call HTTP/1.1\r\nHost: 127.0.0.1:" + address.port()
-                    + "\r\nAuthorization: " + authHeader
-                    + "\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n0\r\n\r\n");
-            assertThat(chunkedReply).startsWith("HTTP/1.1 411 ");
-
-            String hugeReply = sendRaw(address.port(), "POST /call HTTP/1.1\r\nHost: 127.0.0.1:" + address.port()
-                    + "\r\nAuthorization: " + authHeader
-                    + "\r\nContent-Length: 999999999\r\nConnection: close\r\n\r\n");
-            assertThat(hugeReply).startsWith("HTTP/1.1 413 ");
-
-            String nonNumericLen = sendRaw(address.port(), "POST /call HTTP/1.1\r\nHost: 127.0.0.1:" + address.port()
-                    + "\r\nAuthorization: " + authHeader
-                    + "\r\nContent-Length: abc\r\nConnection: close\r\n\r\n");
-            assertThat(nonNumericLen).startsWith("HTTP/1.1 400 ");
-
-            // 401 Unauthorized without secret
-            assertThat(statusOf(address.port(), "POST", "/call", null, new byte[0])).isEqualTo(401);
-
-            // Clean shutdown via /stop removes the address file
-            client.stop(address);
-            running.get(5, TimeUnit.SECONDS);
-            assertThat(state.addressFile()).doesNotExist();
-        } finally {
-            running.cancel(true);
-            pool.shutdownNow();
         }
     }
 
@@ -122,8 +125,9 @@ class ResidentServerLoopbackTest {
         return file.read().orElseThrow();
     }
 
-    private static int statusOf(int port, String method, String path, String auth, byte[] body) throws IOException {
-        HttpURLConnection conn = (HttpURLConnection) URI.create("http://127.0.0.1:" + port + path).toURL().openConnection();
+    /** The status of a request to the call endpoint of the resident server. */
+    private static int statusOf(int port, String method, @Nullable String auth, byte @Nullable [] body) throws IOException {
+        HttpURLConnection conn = (HttpURLConnection) URI.create("http://127.0.0.1:" + port + "/call").toURL().openConnection();
         try {
             conn.setRequestMethod(method);
             if (auth != null) {

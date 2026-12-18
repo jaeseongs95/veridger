@@ -14,10 +14,12 @@ import ch.qos.logback.core.ConsoleAppender;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.MutablePropertySources;
 import org.springframework.core.env.PropertySource;
@@ -71,7 +73,6 @@ class HookLoggingSystemUnitTest {
 
             Map<String, Object> highPrecedence = new LinkedHashMap<>();
             highPrecedence.put("logging.level.org.veridger.hook.sample", "ERROR");
-            highPrecedence.put("logging.level.org.veridger.hook.nullval", null);
             highPrecedence.put("unrelated.key", "ignored");
 
             Map<String, Object> lowPrecedence = new LinkedHashMap<>();
@@ -81,9 +82,21 @@ class HookLoggingSystemUnitTest {
             lowPrecedence.put("LOGGING_LEVEL_ORG_VERIDGER_HOOK_ENVTEST", "DEBUG");
 
             MutablePropertySources sources = new MutablePropertySources();
-            sources.addLast(new PropertySource<Object>("nonEnumerable", new Object()) {
+            sources.addLast(new PropertySource<>("nonEnumerable", new Object()) {
                 @Override
-                public Object getProperty(String name) {
+                public @Nullable Object getProperty(String name) {
+                    return null;
+                }
+            });
+            // a listed setting without a value, which a map source cannot hold
+            sources.addLast(new EnumerablePropertySource<>("nullValue", new Object()) {
+                @Override
+                public String[] getPropertyNames() {
+                    return new String[] {"logging.level.org.veridger.hook.nullval"};
+                }
+
+                @Override
+                public @Nullable Object getProperty(String name) {
                     return null;
                 }
             });

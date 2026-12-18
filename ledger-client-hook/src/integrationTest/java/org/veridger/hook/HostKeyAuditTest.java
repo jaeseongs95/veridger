@@ -19,6 +19,7 @@ import java.security.PublicKey;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -56,13 +57,21 @@ class HostKeyAuditTest {
      */
     private static UserPrincipal anotherPrincipal() throws IOException {
         for (String name : List.of(EVERYONE, "BUILTIN\\Users", "Users")) {
-            try {
-                return FileSystems.getDefault().getUserPrincipalLookupService().lookupPrincipalByName(name);
-            } catch (UserPrincipalNotFoundException unknown) {
-                continue;
+            Optional<UserPrincipal> found = principalNamed(name);
+            if (found.isPresent()) {
+                return found.get();
             }
         }
         throw new AssertionError("no group to widen the ACL with");
+    }
+
+    /** The principal of this name, or empty when the file system does not know it. */
+    private static Optional<UserPrincipal> principalNamed(String name) throws IOException {
+        try {
+            return Optional.of(FileSystems.getDefault().getUserPrincipalLookupService().lookupPrincipalByName(name));
+        } catch (UserPrincipalNotFoundException unknown) {
+            return Optional.empty();
+        }
     }
 
     private static boolean acl() {

@@ -7,11 +7,13 @@ import java.io.UncheckedIOException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Comparator;
-import java.util.stream.Stream;
-import org.veridger.testing.Waits;
 import java.time.Duration;
+import java.util.Comparator;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
+import org.veridger.testing.Waits;
 
 /**
  * The files of one test: a temporary root with an empty {@code work} folder (stdin, stdout and working directories of a
@@ -69,7 +71,7 @@ final class TestWorkspace implements AutoCloseable {
      * its jar far longer than {@link #DELETE_SETTLE_MILLIS} and still fails loudly.
      */
     private static void deleteSettlingTransientLock(Path file) throws IOException {
-        AtomicReference<FileSystemException> lastRefusal = new AtomicReference<>();
+        AtomicReference<@Nullable FileSystemException> lastRefusal = new AtomicReference<>();
         boolean deleted;
         try {
             deleted = Waits.until(Duration.ofMillis(DELETE_SETTLE_MILLIS), () -> {
@@ -83,10 +85,15 @@ final class TestWorkspace implements AutoCloseable {
             });
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            throw lastRefusal.get();
+            throw refusal(lastRefusal);
         }
         if (!deleted) {
-            throw lastRefusal.get();
+            throw refusal(lastRefusal);
         }
+    }
+
+    /** The last refusal of a delete: there is one whenever the wait ends unsuccessfully, since Waits.until tries before it sleeps. */
+    private static FileSystemException refusal(AtomicReference<@Nullable FileSystemException> lastRefusal) {
+        return Objects.requireNonNull(lastRefusal.get(), "Waits.until tries the condition before it sleeps");
     }
 }

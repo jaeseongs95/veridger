@@ -51,7 +51,7 @@ public final class HookCli {
     private final int maxStdinBytes;
 
     @org.springframework.beans.factory.annotation.Autowired
-    public HookCli(JsonCodec codec, LedgerHook hook, HostKeyStore keys) {
+    HookCli(JsonCodec codec, LedgerHook hook, HostKeyStore keys) {
         this(codec, hook, keys, MAX_STDIN_BYTES);
     }
 
@@ -100,7 +100,7 @@ public final class HookCli {
 
     /** The public half of the key of this PC for the server: three lines, nothing of the private key. */
     private Response hostKey(String server) {
-        if (!McpToolName.isServerName(server)) {
+        if (McpToolName.notServerName(server)) {
             return new Response.Failure(SERVER_INVALID);
         }
         try {
@@ -115,7 +115,7 @@ public final class HookCli {
 
     private int render(Response response, OutputStream out, OutputStream err) throws IOException {
         return switch (response) {
-            case Response.Silent silent -> EXIT_OK;
+            case Response.Silent _ -> EXIT_OK;
             case Response.Document document -> {
                 out.write(codec.write(document.body()));
                 out.write('\n');

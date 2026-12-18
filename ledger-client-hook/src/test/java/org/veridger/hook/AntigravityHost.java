@@ -4,6 +4,7 @@ package org.veridger.hook;
 
 import java.util.Map;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -21,9 +22,9 @@ final class AntigravityHost implements HostScenario {
     record Event(Call toolCall, JsonNode conversationId, String agent_id) {}
 
     /** The {@code args} of a {@code call_mcp_tool} call; null components are left out (a missing field). */
-    record Envelope(Object ServerName, Object ToolName, Object Arguments, Object extra) {}
+    record Envelope(@Nullable Object ServerName, Object ToolName, Object Arguments, @Nullable Object extra) {}
 
-    record Answer(String decision, String reason, Object overwrite) {}
+    record Answer(String decision, @Nullable String reason, @Nullable Object overwrite) {}
 
     private AntigravityHost() {}
 
@@ -48,7 +49,7 @@ final class AntigravityHost implements HostScenario {
     }
 
     @Override
-    public byte[] event(String toolName, Object arguments, JsonNode hostId) {
+    public byte[] event(String toolName, Object arguments, @Nullable JsonNode hostId) {
         return Json.bytes(new Event(new Call(toolName, arguments), hostId, "child-9999"));
     }
 

@@ -10,6 +10,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.veridger.files.ProcessAccount;
+import org.veridger.hook.HookBeans;
 import org.veridger.hook.HookCli;
 import org.veridger.hook.HookExitCode;
 import org.veridger.hookclient.AddressFile;
@@ -29,13 +31,12 @@ import org.veridger.hookclient.ResidentClient;
 import org.veridger.hookclient.StateFolder;
 import org.veridger.hookclient.Wire;
 import org.veridger.testing.Waits;
-import java.time.Duration;
 
 /** Command-line usage, error-handling, interruption, and stop-handler tests for {@link ResidentRunner}. */
 class ResidentRunnerTest {
 
     private static ResidentServer newServer() {
-        HookCli cli = new HookCli(null, null, null);
+        HookCli cli = HookBeans.cli();
         return new ResidentServer(new HookService(cli), new ResidentAccountProperties(""));
     }
 

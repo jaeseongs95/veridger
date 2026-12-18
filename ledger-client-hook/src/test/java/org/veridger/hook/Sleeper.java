@@ -10,7 +10,7 @@ public final class Sleeper {
 
     private Sleeper() {}
 
-    public static void main(String[] arguments) throws InterruptedException {
+    static void main() throws InterruptedException {
         Waits.hang(Duration.ofMinutes(10));
     }
 }

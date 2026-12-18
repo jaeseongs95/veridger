@@ -24,14 +24,15 @@ final class CallMemory {
     private final int total;
 
     CallMemory(long heapBytes) {
-        this.total = (int) Math.max(1, heapBytes / 4 * 3 / UNIT);
+        // a heap of more mebibytes than an int counts would overflow the count of shares
+        this.total = Math.clamp(heapBytes / 4 * 3 / UNIT, 1, Integer.MAX_VALUE);
         this.shares = new Semaphore(total, true);
     }
 
     /** The share of a call of {@code declaredBytes}, at least one and at most the whole budget. */
     int shareOf(long declaredBytes) {
         long needed = (declaredBytes * EXPANSION + UNIT - 1) / UNIT;
-        return (int) Math.min(total, Math.max(1, needed));
+        return Math.clamp(needed, 1, total);
     }
 
     /** Takes {@code share}, waiting at most {@code wait} for the calls that hold the budget; false when it stays taken. */

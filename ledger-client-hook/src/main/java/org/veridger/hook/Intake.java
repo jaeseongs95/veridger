@@ -3,6 +3,7 @@
 package org.veridger.hook;
 
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 
 /** What a dialect found in a host event. */
@@ -44,7 +45,7 @@ sealed interface Intake {
      * @param server    the MCP server the host tool name stands for: the audience of the attestation, whose key is
      *                  kept per server (see {@link McpToolName})
      */
-    record Attest(JsonNode arguments, HostIdentity host, ArgumentForm form, WriteTool tool, String server)
+    record Attest(@Nullable JsonNode arguments, HostIdentity host, ArgumentForm form, WriteTool tool, String server)
             implements Intake {}
 
     /**
@@ -53,7 +54,7 @@ sealed interface Intake {
      * @param event     the bound event, or {@code null} if the JSON was not an object
      * @param toolNames how the dialect reads a host tool name
      */
-    static Intake ofFlatEvent(FlatEvent event, ToolNameReader toolNames) {
+    static Intake ofFlatEvent(@Nullable FlatEvent event, ToolNameReader toolNames) {
         if (event == null || event.toolName() == null) {
             return new Skip();
         }

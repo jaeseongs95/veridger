@@ -8,6 +8,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -21,7 +22,7 @@ class StampingTest {
 
     record Sentinel(boolean sentinel) {}
 
-    record Nested(List<Object> items) {}
+    record Nested(List<@Nullable Object> items) {}
 
     /** The operation key of the nested input: a text of any content, blanks and Korean included. */
     private static final String KEY = "작업 키 1/a.b";

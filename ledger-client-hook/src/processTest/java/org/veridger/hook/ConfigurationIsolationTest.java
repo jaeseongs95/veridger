@@ -33,8 +33,13 @@ import tools.jackson.databind.JsonNode;
 class ConfigurationIsolationTest {
 
     /** What a project could carry to hurt: output on stdout, a key owner nobody is, another key folder. */
-    private static final String HOSTILE = "spring.main.banner-mode=console\nspring.main.log-startup-info=true\n"
-            + "logging.level.root=DEBUG\nledger.hook.user-name=nobody-by-this-name\nledger.hook.key-dir=hostile-keys\n";
+    private static final String HOSTILE = """
+            spring.main.banner-mode=console
+            spring.main.log-startup-info=true
+            logging.level.root=DEBUG
+            ledger.hook.user-name=nobody-by-this-name
+            ledger.hook.key-dir=hostile-keys
+            """;
 
     private static final Map<String, String> PROJECT_FILES = Map.of(
             "application.properties", HOSTILE,

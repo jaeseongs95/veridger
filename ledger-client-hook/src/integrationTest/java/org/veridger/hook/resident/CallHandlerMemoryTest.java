@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
@@ -14,7 +15,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.hook.HookCli;
+import org.veridger.hook.HookBeans;
 import org.veridger.hookclient.HookAnswer;
 import org.veridger.hookclient.HookCall;
 import org.veridger.hookclient.ResidentAddress;
@@ -31,7 +32,7 @@ class CallHandlerMemoryTest {
     void aCallBeyondTheBudgetIsAnsweredAsBusy() throws Exception {
         CallMemory memory = new CallMemory(4 * MIB);
         HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
-        server.createContext("/call", new CallHandler(new HookService(new HookCli(null, null, null)), new Wire(), memory,
+        server.createContext("/call", new CallHandler(new HookService(HookBeans.cli()), new Wire(), memory,
                 Duration.ofMillis(200)));
         try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
             server.setExecutor(executor);
@@ -44,11 +45,11 @@ class CallHandlerMemoryTest {
 
                 HookAnswer busy = client.call(address, new HookCall(List.of(), new byte[0]));
                 assertThat(busy.exit()).isEqualTo(2);
-                assertThat(new String(busy.stderr(), StandardCharsets.UTF_8)).contains("busy with other large calls");
+                assertThat(StandardCharsets.UTF_8.decode(ByteBuffer.wrap(busy.stderr())).toString()).contains("busy with other large calls");
 
                 memory.leave(memory.total());
                 HookAnswer answered = client.call(address, new HookCall(List.of(), new byte[0]));
-                assertThat(new String(answered.stderr(), StandardCharsets.UTF_8)).contains("usage:");
+                assertThat(StandardCharsets.UTF_8.decode(ByteBuffer.wrap(answered.stderr())).toString()).contains("usage:");
                 assertThat(memory.enter(memory.total(), Duration.ZERO)).as("the answered call gave its share back").isTrue();
             } finally {
                 server.stop(0);

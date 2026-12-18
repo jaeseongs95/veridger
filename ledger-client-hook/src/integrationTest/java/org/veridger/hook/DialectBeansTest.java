@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.domain.JavaMethod;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
@@ -69,6 +70,6 @@ class DialectBeansTest {
                 .orShould().dependOnClassesThat().areAssignableTo(CodexDialect.class)
                 .orShould().dependOnClassesThat().areAssignableTo(AntigravityDialect.class)
                 .check(HOOK);
-        assertThat(HOOK.get(Client.class).getMethods().stream().map(method -> method.getName())).doesNotContain("dialect");
+        assertThat(HOOK.get(Client.class).getMethods().stream().map(JavaMethod::getName)).doesNotContain("dialect");
     }
 }

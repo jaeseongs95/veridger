@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -276,7 +277,7 @@ class ToolSelectionTest {
 
     record Keep(boolean keep) {}
 
-    record Deep(List<Object> keep) {}
+    record Deep(List<@Nullable Object> keep) {}
 
     record WrapperInput(String marker, String author_id, Deep nested) {}
 

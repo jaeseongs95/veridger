@@ -5,7 +5,10 @@ package org.veridger.hook;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.domain.JavaField;
+import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaModifier;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -21,8 +24,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.hook.keys.HostKeyException;
-import org.veridger.testing.SourceRules;
 import org.veridger.testing.ArchitectureRules;
+import org.veridger.testing.SourceRules;
 
 /**
  * HK-041 .. HK-048: the structure that the development principles ask of the hook module (unit W6): the host specific
@@ -94,7 +97,7 @@ class DesignRulesTest {
         assertThat(Client.CODEX.vendor()).isEqualTo(Vendor.CODEX);
         assertThat(Client.ANTIGRAVITY.vendor()).isEqualTo(Vendor.GEMINI);
         assertThat(Stream.of(Client.values()).map(Client::vendor)).doesNotHaveDuplicates();
-        assertThat(hook.get(HOOK + ".HostDialect").getMethods().stream().map(method -> method.getName()))
+        assertThat(hook.get(HOOK + ".HostDialect").getMethods().stream().map(JavaMethod::getName))
                 .doesNotContain("vendor");
     }
 
@@ -105,7 +108,7 @@ class DesignRulesTest {
     void authorFormatIsInOnePlace() {
         assertThat(source("org/veridger/hook/Author.java")).contains("record Author");
         assertThat(MAIN_JAVA.resolve("org/veridger/hook/AuthorName.java")).doesNotExist();
-        assertThat(hook.get(HOOK + ".Intake$Attest").getFields().stream().map(field -> field.getName()))
+        assertThat(hook.get(HOOK + ".Intake$Attest").getFields().stream().map(JavaField::getName))
                 .as("the host id of an attest call is a HostIdentity, not a raw String")
                 .contains("host").doesNotContain("hostId");
         assertThat(hook.get(HOOK + ".Intake$Attest").getField("host").getRawType().getName())
@@ -115,7 +118,7 @@ class DesignRulesTest {
     @Test
     @DisplayName("HK-042 the string 'attest' is gone from Vendor: the author is built by Author.of(vendor, host id)")
     void vendorBuildsNoAuthorText() {
-        assertThat(hook.get(HOOK + ".Vendor").getMethods().stream().map(method -> method.getName()))
+        assertThat(hook.get(HOOK + ".Vendor").getMethods().stream().map(JavaMethod::getName))
                 .doesNotContain("attest");
     }
 
@@ -191,7 +194,7 @@ class DesignRulesTest {
     @DisplayName("HK-044 the key belongs to the PC account and a server, not to an author: no class of the keys package is a session key any more")
     void noSessionKeyClasses() {
         assertThat(hook.stream().filter(type -> KEYS.equals(type.getPackageName()))
-                .map(type -> type.getSimpleName()).toList()).isNotEmpty().noneMatch(name -> name.startsWith("SessionKey"));
+                .map(JavaClass::getSimpleName).toList()).isNotEmpty().noneMatch(name -> name.startsWith("SessionKey"));
     }
 
     // ---------------------------------------------------------------- HK-045 Optional
