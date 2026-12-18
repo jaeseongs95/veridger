@@ -2,7 +2,12 @@
 
 package org.veridger.hookclient;
 
+import java.io.Closeable;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.time.Duration;
 import java.util.function.LongSupplier;
+import org.veridger.files.FileLocks;
 
 /**
  * The clock and the pause of the waits of a client: the start of a program, the end of one, the budget of a host call. A client
@@ -22,6 +27,11 @@ interface Ticker extends LongSupplier {
         public void sleep(long millis) throws InterruptedException {
             Thread.sleep(millis);
         }
+
+        @Override
+        public Closeable awaitLock(Path file, long millis) throws IOException {
+            return FileLocks.lock(file, Duration.ofMillis(millis));
+        }
     };
 
     /** The time on the clock of this ticker, in nanoseconds (compare differences only, as {@link System#nanoTime} asks). */
@@ -29,6 +39,13 @@ interface Ticker extends LongSupplier {
 
     /** Pauses for {@code millis} milliseconds. */
     void sleep(long millis) throws InterruptedException;
+
+    /**
+     * The exclusive lock of the existing lock file {@code file} once it is free, waiting at most {@code millis}: the wait sleeps
+     * until the holder lets go ({@link FileLocks}), it does not look again and again. {@link FileLocks.Busy} when the lock is still
+     * held at the end.
+     */
+    Closeable awaitLock(Path file, long millis) throws IOException;
 
     /** {@link #nanoTime()}: a ticker is the clock of a {@link Deadline}. */
     @Override

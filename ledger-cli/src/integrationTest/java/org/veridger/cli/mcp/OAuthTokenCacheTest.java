@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.UserPrincipal;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
@@ -27,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.cli.secret.ProcessUser;
 import org.veridger.files.FileKind;
+import org.veridger.files.FileLocks;
 import org.veridger.files.FileProtection;
 import org.veridger.files.AclAccess;
 import org.veridger.files.ServicePrincipalAcl;
@@ -245,6 +247,22 @@ class OAuthTokenCacheTest {
     }
 
     @Test
+    @DisplayName("a sign-in waits for the lock only so long: past its limit the lock is refused as busy, naming the lock file, and the holder keeps it")
+    void theWaitForTheLockHasALimit() throws Exception {
+        OAuthTokenCache hurried = new OAuthTokenCache(JsonMapper.builder().build(), ownerOfHome, directory, WellKnownAccounts.host(),
+                protection -> new FileProtection.Unprotected(), Duration.ofMillis(300));
+        try (OAuthTokenCache.Locked held = hurried.lock(RESOURCE, RESOURCE, ISSUER)) {
+            try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+                Future<OAuthTokenCache.Locked> second = pool.submit(() -> hurried.lock(RESOURCE, RESOURCE, ISSUER));
+                assertThatThrownBy(() -> second.get(30, TimeUnit.SECONDS)).hasCauseInstanceOf(FileLocks.Busy.class)
+                        .rootCause().hasMessageContaining(".lck").hasMessageContaining("300 ms");
+            }
+            assertThat(held.read()).as("the holder still holds and reads").isEmpty();
+        }
+        assertThat(OAuthTokenCache.LOCK_WAIT).as("longer than the browser login a holder may wait for").isGreaterThan(Duration.ofMinutes(5));
+    }
+
+    @Test
     @DisplayName("a thread that is interrupted while it waits for the lock stops waiting, keeps its interrupt and reports an IOException")
     void waitingForTheLockCanBeInterrupted() throws Exception {
         OAuthTokenCache cache = plainCache();
@@ -269,7 +287,7 @@ class OAuthTokenCacheTest {
             assertThat(waiting.isAlive()).isFalse();
             assertThat(held).isNotNull();
         }
-        assertThat(failure.get()).isInstanceOf(IOException.class).hasMessageContaining("Interrupted");
+        assertThat(failure.get()).isInstanceOf(IOException.class).hasMessageContaining("interrupted while waiting for the lock");
         assertThat(interrupted.get()).isTrue();
     }
 

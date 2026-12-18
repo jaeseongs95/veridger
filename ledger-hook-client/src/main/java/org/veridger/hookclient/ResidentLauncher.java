@@ -2,21 +2,20 @@
 
 package org.veridger.hookclient;
 
+import java.io.Closeable;
 import java.io.IOException;
-import java.nio.channels.FileChannel;
-import java.nio.channels.FileLock;
-import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import org.veridger.files.FileLocks;
 
 /**
  * Starts the resident program when there is none, and replaces it when it is of another build.
  *
  * <p>Many clients can find no program at the same moment (a host runs several hooks at once); exactly one starts it. The state
- * folder has the startup lock, a lock on a file that {@link FileChannel#tryLock} takes: the client that holds it starts the
+ * folder has the startup lock, a lock on a file that {@link org.veridger.files.FileLocks} waits for: the client that holds it starts the
  * program and waits until its address file shows it ready; the others poll the address file. Nobody starts a program before
  * looking again under the lock, so clients that come after the winner is done find it ready and start nothing. A process that
  * ends releases its lock, so a client that was killed in the middle leaves no lock behind. The program itself holds the
@@ -106,25 +105,22 @@ public final class ResidentLauncher {
         try {
             OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), environment.userName());
             files.createDirectories(state.directory());
-            try (FileChannel channel = files.openLockFile(state.startupLock())) {
-                while (true) {
-                    if (finder.find(jar.build()) instanceof ResidentFinder.Lookup.Usable usable) {
-                        return usable.address();
-                    }
-                    FileLock lock = tryLock(channel);
-                    if (lock != null) {
-                        try {
-                            return startUnderLock(files, end);
-                        } finally {
-                            lock.release();
-                        }
-                    }
-                    if (end.passed()) {
-                        throw new ResidentException("the resident hook program is being started by another call and was not "
-                                + "ready in time; it goes on starting: " + retryHint(state.logFile()));
-                    }
-                    pause();
-                }
+            // the lock file is made private to its owner here; the lock is taken on it by the wait below
+            files.openLockFile(state.startupLock()).close();
+            if (finder.find(jar.build()) instanceof ResidentFinder.Lookup.Usable usable) {
+                return usable.address();
+            }
+            // another call that is starting the program lets go of the lock once its program is ready (or failed to start):
+            // the wait sleeps until then, and the start below finds that program before it starts one
+            Closeable lock;
+            try {
+                lock = ticker.awaitLock(state.startupLock(), end.remainingMillis(Long.MAX_VALUE));
+            } catch (FileLocks.Busy stillStarting) {
+                throw new ResidentException("the resident hook program is being started by another call and was not "
+                        + "ready in time; it goes on starting: " + retryHint(state.logFile()), stillStarting);
+            }
+            try (lock) {
+                return startUnderLock(files, end);
             }
         } catch (IOException failure) {
             throw new ResidentException("the resident hook program cannot be started: " + failure.getMessage(), failure);
@@ -320,15 +316,6 @@ public final class ResidentLauncher {
                     // POSIX Process carries no external native handle that close() must release here
                 }
             };
-        }
-    }
-
-    private static FileLock tryLock(FileChannel channel) throws IOException {
-        try {
-            return channel.tryLock();
-        } catch (OverlappingFileLockException sameProcess) {
-            // this process holds the lock already (another thread of it is the starter): treat it as held by another
-            return null;
         }
     }
 

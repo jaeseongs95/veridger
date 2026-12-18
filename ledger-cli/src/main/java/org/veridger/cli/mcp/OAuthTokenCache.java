@@ -7,8 +7,6 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
-import java.nio.channels.FileLock;
-import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.LinkOption;
@@ -21,6 +19,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.UserPrincipal;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
@@ -32,6 +31,7 @@ import org.springframework.stereotype.Component;
 import org.veridger.cli.TemporaryFile;
 import org.veridger.cli.secret.ProcessUser;
 import org.veridger.files.AclAccess;
+import org.veridger.files.FileLocks;
 import org.veridger.files.FileProtection;
 import org.veridger.files.WellKnownAccounts;
 import tools.jackson.core.JacksonException;
@@ -55,11 +55,18 @@ import tools.jackson.databind.json.JsonMapper;
 public final class OAuthTokenCache {
 
     private static final int MAX_RECORD_BYTES = 64 * 1024;
+    /**
+     * How long a sign-in waits for another one of the same resource and issuer, which holds the lock through its browser login
+     * (five minutes at most, {@code OAuthAccessTokenProvider}) and its token requests. Past it the cache is reported unavailable
+     * for this sign-in, which goes on without it.
+     */
+    static final Duration LOCK_WAIT = Duration.ofMinutes(6);
     private final JsonMapper json;
     private final ProcessUser processUser;
     private final Path directory;
     private final WellKnownAccounts accounts;
     private final UnaryOperator<FileProtection> protectionOf;
+    private final Duration lockWait;
 
     @Autowired
     public OAuthTokenCache(JsonMapper json, ProcessUser processUser) {
@@ -77,6 +84,13 @@ public final class OAuthTokenCache {
     /** {@code protectionOf} lets a test observe how the protection chosen for the file system is used. */
     OAuthTokenCache(JsonMapper json, ProcessUser processUser, Path directory, WellKnownAccounts accounts,
             UnaryOperator<FileProtection> protectionOf) {
+        this(json, processUser, directory, accounts, protectionOf, LOCK_WAIT);
+    }
+
+    /** {@code lockWait} is how long {@link #lock} waits for another holder ({@link #LOCK_WAIT} outside the tests). */
+    OAuthTokenCache(JsonMapper json, ProcessUser processUser, Path directory, WellKnownAccounts accounts,
+            UnaryOperator<FileProtection> protectionOf, Duration lockWait) {
+        this.lockWait = Objects.requireNonNull(lockWait);
         this.protectionOf = Objects.requireNonNull(protectionOf);
         this.json = Objects.requireNonNull(json);
         this.processUser = Objects.requireNonNull(processUser);
@@ -108,54 +122,9 @@ public final class OAuthTokenCache {
         Path lockPath = directory.resolve("lock-" + digest(identity.requestedResource() + "\0"
                 + identity.resource() + "\0" + identity.issuer()) + ".lck");
         ensurePrivateLockFile(lockPath, protection, owner);
-        FileChannel channel = null;
-        FileLock fileLock = null;
-        try {
-            requirePrivateFile(lockPath, protection, owner);
-            channel = FileChannel.open(lockPath, StandardOpenOption.READ, StandardOpenOption.WRITE,
-                    LinkOption.NOFOLLOW_LINKS);
-            fileLock = acquire(channel);
-            if (!fileLock.isValid()) {
-                throw new IOException("OAuth cache lock is invalid");
-            }
-            return new Locked(identity, protection, owner, channel, fileLock);
-        } catch (IOException | RuntimeException failure) {
-            if (fileLock != null) {
-                try {
-                    fileLock.close();
-                } catch (IOException closeFailure) {
-                    failure.addSuppressed(closeFailure);
-                }
-            }
-            if (channel != null) {
-                try {
-                    channel.close();
-                } catch (IOException closeFailure) {
-                    failure.addSuppressed(closeFailure);
-                }
-            }
-            throw failure;
-        }
-    }
-
-    private static FileLock acquire(FileChannel channel) throws IOException {
-        while (true) {
-            try {
-                FileLock lock = channel.tryLock();
-                if (lock != null) {
-                    return lock;
-                }
-            } catch (OverlappingFileLockException busyInThisProcess) {
-                // FileChannel reports a same-process overlap as an exception instead of blocking.
-                Thread.onSpinWait();
-            }
-            try {
-                Thread.sleep(10);
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                throw new IOException("Interrupted while waiting for the OAuth cache lock", interrupted);
-            }
-        }
+        requirePrivateFile(lockPath, protection, owner);
+        FileLocks.Held fileLock = FileLocks.lock(lockPath, lockWait);
+        return new Locked(identity, protection, owner, fileLock);
     }
 
     private static Path userHomeDirectory() {
@@ -429,16 +398,13 @@ public final class OAuthTokenCache {
         private final Identity identity;
         private final FileProtection protection;
         private final UserPrincipal owner;
-        private final FileChannel channel;
-        private final FileLock fileLock;
+        private final FileLocks.Held fileLock;
         private boolean closed;
 
-        private Locked(Identity identity, FileProtection protection, UserPrincipal owner, FileChannel channel,
-                FileLock fileLock) {
+        private Locked(Identity identity, FileProtection protection, UserPrincipal owner, FileLocks.Held fileLock) {
             this.identity = identity;
             this.protection = protection;
             this.owner = owner;
-            this.channel = channel;
             this.fileLock = fileLock;
         }
 
@@ -568,24 +534,7 @@ public final class OAuthTokenCache {
                 return;
             }
             closed = true;
-            IOException failure = null;
-            try {
-                fileLock.close();
-            } catch (IOException closeFailure) {
-                failure = closeFailure;
-            }
-            try {
-                channel.close();
-            } catch (IOException closeFailure) {
-                if (failure == null) {
-                    failure = closeFailure;
-                } else {
-                    failure.addSuppressed(closeFailure);
-                }
-            }
-            if (failure != null) {
-                throw failure;
-            }
+            fileLock.close();
         }
     }
 

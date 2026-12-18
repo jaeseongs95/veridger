@@ -9,18 +9,16 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.nio.channels.FileChannel;
-import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.files.FileLocks;
 import org.veridger.files.ProcessAccount;
 
 /**
@@ -73,12 +71,15 @@ class ResidentLauncherAndHookClientTest {
 
         assertThat(launcher.ensureRunning(1000)).isEqualTo(live);
 
-        // Startup lock held in same JVM -> tryLock catches OverlappingFileLockException and times out cleanly
+        // Startup lock held by another call of this JVM (through FileLocks, as every holder takes it): the start waits its 80 ms
+        // for its turn and then gives up with the message that another call is starting the program
         addressFile.remove();
-        try (FileChannel held = FileChannel.open(state.startupLock(),
-                StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-                FileLock lock = held.lock()) {
-            assertThat(lock.isValid()).isTrue();
+        Files.createDirectories(state.startupLock().getParent());
+        if (!Files.exists(state.startupLock())) {
+            Files.createFile(state.startupLock());
+        }
+        try (FileLocks.Held lock = FileLocks.lock(state.startupLock(), java.time.Duration.ofSeconds(5))) {
+            assertThat(lock.lock().isValid()).isTrue();
             assertThatThrownBy(() -> launcher.ensureRunning(80))
                     .isInstanceOf(ResidentException.class)
                     .hasMessageContaining("another call");
