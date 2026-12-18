@@ -59,7 +59,7 @@
     retryBtn.textContent = status.dataset.retry || "Retry";
     retryBtn.addEventListener("click", () => {
       clearNavError();
-      navigate(url, { entry });
+      void navigate(url, { entry });
     });
     actions.appendChild(retryBtn);
 
@@ -110,6 +110,14 @@
     document.dispatchEvent(new Event("veridger:page"));
   }
 
+  // Whether node a comes before node b in the document: b is inside a, or starts after the end of a.
+  function precedes(a, b) {
+    if (a.contains(b)) { return a !== b; }
+    const range = document.createRange();
+    range.selectNode(a);
+    return range.comparePoint(b, 0) > 0;
+  }
+
   // What a sent form came back with, where the page shows it: the first input the server marked as wrong (with the result
   // that describes it), or else the result of the form (data-form-result). None while a dialog shows the form again; what
   // a dialog holds is the dialog's to show.
@@ -122,7 +130,7 @@
         .map((id) => id && document.getElementById(id))
         .find((element) => element && element.hasAttribute("data-form-result"));
       const shown = described ? [described, field] : [field];
-      shown.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+      shown.sort((a, b) => (precedes(a, b) ? -1 : 1));
       return { focus: field, shown };
     }
     const result = onPage("[data-form-result]");
@@ -225,6 +233,22 @@
       : undefined;
     scrollPositions.set(currentEntry, [window.scrollX, window.scrollY]);
     setBusy(true);
+    // a write that failed is told on its form (with the reason when the server gave one); a page that failed to load is told
+    // in the navigation status
+    const reportFailure = (reason) => {
+      if (body) {
+        const warning = document.createElement("p");
+        warning.className = "alert alert-danger";
+        warning.setAttribute("role", "alert");
+        warning.textContent = reason || status.dataset.writeFailed;
+        form.querySelector("[data-spa-write-error]")?.remove();
+        warning.dataset.spaWriteError = "";
+        form.prepend(warning);
+        form.dispatchEvent(new CustomEvent("veridger:write-failed", { bubbles: true }));
+      } else {
+        showNavError(url, entry);
+      }
+    };
     try {
       const response = await fetch(url, {
         method: body ? "POST" : "GET",
@@ -237,19 +261,20 @@
       const text = await response.text();
       if (pending !== request) { return; }
       if (response.status === 401) {
-        const authErr = new Error("Session expired");
-        authErr.spaMessage = status.dataset.sessionExpired || status.dataset.writeFailed;
-        throw authErr;
+        reportFailure(status.dataset.sessionExpired);
+        return;
       }
       if (response.status === 403 && text.includes("CSRF_REJECTED")) {
-        const csrfErr = new Error("CSRF token expired");
-        csrfErr.spaMessage = status.dataset.csrfExpired || status.dataset.writeFailed;
-        throw csrfErr;
+        reportFailure(status.dataset.csrfExpired);
+        return;
       }
       const incoming = new DOMParser().parseFromString(text, "text/html");
       if (destination.origin !== base.origin
           || !incoming.getElementById("navigation-status") || !incoming.getElementById("main")) {
-        if (body && !response.redirected) { throw new Error("Expected an admin page or a redirect"); }
+        if (body && !response.redirected) {
+          reportFailure(undefined);
+          return;
+        }
         if (entry === undefined) { window.location.assign(destination); }
         else { window.location.replace(destination); }
         return;
@@ -276,18 +301,7 @@
       if (preservedScroll && response.redirected && !showedOutcome) { announceResult(); }
     } catch (failure) {
       if (pending !== request || failure.name === "AbortError") { return; }
-      if (body) {
-        const warning = document.createElement("p");
-        warning.className = "alert alert-danger";
-        warning.setAttribute("role", "alert");
-        warning.textContent = failure.spaMessage || status.dataset.writeFailed;
-        form.querySelector("[data-spa-write-error]")?.remove();
-        warning.dataset.spaWriteError = "";
-        form.prepend(warning);
-        form.dispatchEvent(new CustomEvent("veridger:write-failed", { bubbles: true }));
-      } else {
-        showNavError(url, entry);
-      }
+      reportFailure(undefined);
     } finally {
       if (pending === request) {
         pending = undefined;
@@ -307,7 +321,7 @@
     const url = new URL(link.href, window.location.href);
     if (!isPage(url) || (url.hash && url.pathname === displayed.pathname && url.search === displayed.search)) { return; }
     event.preventDefault();
-    if (!pending?.write) { navigate(url); }
+    if (!pending?.write) { void navigate(url); }
   });
 
   document.addEventListener("submit", (event) => {
@@ -326,9 +340,9 @@
     const fields = new URLSearchParams(new FormData(form, button));
     if (method === "get") {
       action.search = fields.toString();
-      navigate(action);
+      void navigate(action);
     } else {
-      navigate(action, { body: fields, form });
+      void navigate(action, { body: fields, form });
     }
   });
 
@@ -351,6 +365,6 @@
       focusPage(url, scrollPositions.get(entry));
       return;
     }
-    navigate(url, { entry });
+    void navigate(url, { entry });
   });
 })();

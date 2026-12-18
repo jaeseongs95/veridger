@@ -67,6 +67,25 @@ function initializeAdminPage() {
 
   // Project attributes: the edit form takes the stored values of the project from data-attrs (JSON: name -> values, and
   // "<name>.main" -> main code); an attribute without stored values shows its default.
+  // The project attributes of a JSON text: its object, or undefined (logged) when the text is no JSON or no object.
+  function attributesObject(attrsJson) {
+    let parsed;
+    try {
+      parsed = JSON.parse(attrsJson);
+    } catch (err) {
+      if (err instanceof SyntaxError) {
+        console.error("Failed to parse project attributes JSON", err);
+        return undefined;
+      }
+      throw err;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      console.error("Expected JSON object for project attributes");
+      return undefined;
+    }
+    return parsed;
+  }
+
   function fillProjectAttributes(dialog, attrsJson) {
     dialog.querySelector("[data-attrs-parse-error]")?.remove();
     const submitBtn = dialog.querySelector('button[type="submit"]');
@@ -76,33 +95,25 @@ function initializeAdminPage() {
     }
     let values = {};
     if (attrsJson) {
-      try {
-        const parsed = JSON.parse(attrsJson);
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-          throw new SyntaxError("Expected JSON object for project attributes");
+      const parsed = attributesObject(attrsJson);
+      if (parsed === undefined) {
+        const body = dialog.querySelector(".modal-body");
+        if (body) {
+          const alertEl = document.createElement("p");
+          alertEl.className = "alert alert-danger";
+          alertEl.setAttribute("role", "alert");
+          alertEl.dataset.attrsParseError = "true";
+          alertEl.textContent = document.getElementById("navigation-status")?.dataset.loadFailed
+            || "Could not load project attributes.";
+          body.prepend(alertEl);
         }
-        values = parsed;
-      } catch (err) {
-        if (err instanceof SyntaxError) {
-          console.error("Failed to parse project attributes JSON", err);
-          const body = dialog.querySelector(".modal-body");
-          if (body) {
-            const alertEl = document.createElement("p");
-            alertEl.className = "alert alert-danger";
-            alertEl.setAttribute("role", "alert");
-            alertEl.dataset.attrsParseError = "true";
-            alertEl.textContent = document.getElementById("navigation-status")?.dataset.loadFailed
-              || "Could not load project attributes.";
-            body.prepend(alertEl);
-          }
-          if (submitBtn) {
-            submitBtn.disabled = true;
-            submitBtn.dataset.attrsLocked = "true";
-          }
-          return false;
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.dataset.attrsLocked = "true";
         }
-        throw err;
+        return false;
       }
+      values = parsed;
     }
     dialog.querySelectorAll("[data-attr-name]").forEach((field) => {
       const name = field.dataset.attrName;
@@ -1572,6 +1583,15 @@ function initializeAdminPage() {
       status.textContent = message;
       body.replaceChildren(status);
     };
+    // The view of an attachment that the server answers with; a failed request or an answer without the view is an error.
+    const attachmentView = async (url) => {
+      const response = await fetch(url, { signal, redirect: "error" });
+      if (!response.ok) { throw new Error("Attachment request failed"); }
+      const content = new DOMParser().parseFromString(await response.text(), "text/html")
+        .querySelector("[data-attachment-content]");
+      if (!content) { throw new Error("Attachment view missing"); }
+      return content;
+    };
     listen("click", async (event) => {
       const trigger = event.target.closest("[data-attachment-url]");
       if (!trigger || pendingTrigger === trigger) { return; }
@@ -1584,11 +1604,7 @@ function initializeAdminPage() {
       }
       trigger.setAttribute("aria-busy", "true");
       try {
-        const response = await fetch(trigger.dataset.attachmentUrl, { signal, redirect: "error" });
-        if (!response.ok) { throw new Error("Attachment request failed"); }
-        const content = new DOMParser().parseFromString(await response.text(), "text/html")
-          .querySelector("[data-attachment-content]");
-        if (!content) { throw new Error("Attachment view missing"); }
+        const content = await attachmentView(trigger.dataset.attachmentUrl);
         if (signal.aborted || pendingTrigger !== trigger || (details && !attachmentDialog.open)) { return; }
         const files = content.querySelectorAll("[data-attachment-file]");
         const download = files.length === 1 ? files[0].querySelector("a[download]") : null;
@@ -2572,7 +2588,7 @@ function initializeAdminPage() {
         event.preventDefault();
         const clicked = chip.dataset.attentionKind || "";
         const targetKind = clicked === activeKind ? "" : clicked;
-        loadAttentionKind(targetKind);
+        void loadAttentionKind(targetKind);
       });
     });
 
@@ -2580,7 +2596,7 @@ function initializeAdminPage() {
       resetChipBtn.addEventListener("click", (event) => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) { return; }
         event.preventDefault();
-        loadAttentionKind("");
+        void loadAttentionKind("");
       });
     }
 
@@ -2702,6 +2718,14 @@ function initializeMilestoneFilter(source) {
   const select = source.form?.querySelector("select[data-options-url]");
   if (!select) return;
 
+  // The milestone names of a project; a failed request is an error.
+  const milestoneNames = async (project) => {
+    const url = new URL(select.dataset.optionsUrl, window.location.href);
+    url.searchParams.set("project", project);
+    const response = await fetch(url, {cache: "no-store", headers: {Accept: "application/json"}});
+    if (!response.ok) throw new Error("Milestone choices request failed");
+    return response.json();
+  };
   let revision = 0;
   source.addEventListener("change", async () => {
     const request = ++revision;
@@ -2711,11 +2735,7 @@ function initializeMilestoneFilter(source) {
     if (!source.value) return;
 
     try {
-      const url = new URL(select.dataset.optionsUrl, window.location.href);
-      url.searchParams.set("project", source.value);
-      const response = await fetch(url, {cache: "no-store", headers: {Accept: "application/json"}});
-      if (!response.ok) throw new Error("Milestone choices request failed");
-      const names = await response.json();
+      const names = await milestoneNames(source.value);
       if (revision !== request) return;
       select.append(...names.map((name) => new Option(name, name)));
       select.disabled = false;
