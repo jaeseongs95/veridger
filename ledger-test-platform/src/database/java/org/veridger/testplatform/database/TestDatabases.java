@@ -71,6 +71,8 @@ public final class TestDatabases {
     private final SecureRandom random = new SecureRandom();
     private final Set<String> open = ConcurrentHashMap.newKeySet();
     private final Object lock = new Object();
+    /** Set by {@link #shutDown} under {@link #lock}: the copies are dropped and the pool is closed. */
+    private boolean closed;
     private HikariDataSource admin;
     private String template;
     private final Map<Integer, String> versionTemplates = new HashMap<>();
@@ -173,9 +175,18 @@ public final class TestDatabases {
         execute("GRANT CONNECT ON DATABASE " + name + " TO " + settings.appUser());
     }
 
+    /**
+     * Drops a copy when its context closes. Spring closes contexts from a shutdown hook of its own, which runs at the same time as
+     * {@link #shutDown}: once that has dropped the copies and closed the pool, there is nothing left to drop.
+     */
     void drop(ClonedDatabase database) {
-        dropDatabase(database.name());
-        open.remove(database.name());
+        synchronized (lock) {
+            if (closed) {
+                return;
+            }
+            dropDatabase(database.name());
+            open.remove(database.name());
+        }
     }
 
     /**
@@ -484,6 +495,7 @@ public final class TestDatabases {
     /** Drops the copies that are still there, then closes the pool: one hook, so the order is fixed. */
     private void shutDown() {
         synchronized (lock) {
+            closed = true;
             for (String name : List.copyOf(open)) {
                 try {
                     dropDatabase(name);
