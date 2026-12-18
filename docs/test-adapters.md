@@ -41,7 +41,7 @@ The file holds one `<glob> = <KIND>` rule per line; blank lines and lines starti
 
 ## JUnit 5 adapter
 
-The JUnit 5 adapter lives in the `ledger-test-adapter` module (`ledger-test-adapter.jar`, compiled to Java 17 bytecode with Java 11-compatible sources and zero runtime dependencies).
+The JUnit 5 adapter lives in the `ledger-test-adapter` module (`ledger-test-adapter.jar`, built for Java 25, with zero runtime dependencies).
 It registers `org.veridger.adapter.junit5.VeridgerTestExecutionListener` through `META-INF/services/org.junit.platform.launcher.TestExecutionListener` and stays dormant unless an output path is set.
 
 ### Configuration properties and environment variables

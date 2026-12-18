@@ -23,7 +23,7 @@ The build is a Gradle multi-module project.
 | `ledger-cli` | the owner command line tool (`ledger-cli.jar`) |
 | `ledger-seed` | the seed bundle of a new installation, the default issue categories and the install defaults in one H2 file, and its reader; only `ledger-cli` uses it |
 | `ledger-migrate-1x` | the separate tool that moves a 1.x installation to 2.0 (`ledger-migrate-1x.jar`, see Upgrading from 1.x); it uses `ledger-domain`, `ledger-database` and `ledger-application`, and the classes (the plain jar, none of its libraries) of `ledger-cli` for its command line machinery and secret store, so that the secret store is the one of the services; no other module uses it |
-| `ledger-test-adapter` | file-only JUnit 5 / JUnit Platform test client adapter (`ledger-test-adapter.jar`, Java 17 bytecode, zero runtime dependencies) writing Veridger test manifest v2 and result NDJSON files |
+| `ledger-test-adapter` | file-only JUnit 5 / JUnit Platform test client adapter (`ledger-test-adapter.jar`, Java 25, zero runtime dependencies) writing Veridger test manifest v2 and result NDJSON files |
 | `ledger-hook-client` | the light client of the hook (`ledger-client-hook.jar`, `java.base` only), the wire format, the state folder and the address file |
 | `ledger-client-hook` | the resident program of the hook (`ledger-hook-resident.jar`, a Spring Boot application) |
 | `ledger-system-test` | test code only: the system test of the packaged product, which starts the built jars against the local PostgreSQL |

@@ -6,7 +6,6 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
-import java.io.DataInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -23,8 +22,8 @@ import org.veridger.testing.ArchitectureRules;
 
 /**
  * Enforces the Veridger test client adapter invariants across Java, Maven, Gradle, Jest, Vitest, and pytest adapters:
- * zero network API usage, AGPL-3.0-or-later SPDX license headers on every adapter source file, Java 17 bytecode
- * compatibility for the JUnit 5 adapter, and repository file-tree constraints (no .mjs, .cjs, or package.json).
+ * zero network API usage, AGPL-3.0-or-later SPDX license headers on every adapter source file, and repository file-tree
+ * constraints (no .mjs, .cjs, or package.json).
  */
 class AdapterRepositoryContractTest {
 
@@ -73,32 +72,6 @@ class AdapterRepositoryContractTest {
                 "org.veridger.admin..",
                 "org.veridger.cli..")
                 .check(adapterClasses);
-    }
-
-    @Test
-    @DisplayName("JUnit 5 adapter compiled main classes target Java 17 bytecode (class file major version <= 61)")
-    void javaAdapterTargetsJava17Bytecode() throws IOException {
-        String classesDirProp = System.getProperty("veridger.adapter.classes");
-        Path classesDir = classesDirProp != null && !classesDirProp.isBlank()
-                ? Path.of(classesDirProp)
-                : repoRoot().resolve("ledger-test-adapter/build/classes/java/main");
-        assertThat(classesDir).isDirectory();
-
-        List<Path> classFiles;
-        try (Stream<Path> walk = Files.walk(classesDir)) {
-            classFiles = walk.filter(p -> p.toString().endsWith(".class")).sorted().toList();
-        }
-        assertThat(classFiles).isNotEmpty();
-        for (Path classFile : classFiles) {
-            try (DataInputStream in = new DataInputStream(Files.newInputStream(classFile))) {
-                int magic = in.readInt();
-                in.readUnsignedShort(); // minor
-                int major = in.readUnsignedShort();
-                assertThat(magic).as(classFile.toString()).isEqualTo(0xCAFEBABE);
-                assertThat(major).as("bytecode major version of %s must be <= 61 (Java 17)", classFile)
-                        .isLessThanOrEqualTo(61);
-            }
-        }
     }
 
     @Test
@@ -277,7 +250,7 @@ class AdapterRepositoryContractTest {
         try {
             proc = pb.start();
         } catch (IOException noNode) {
-            org.junit.jupiter.api.Assumptions.assumeTrue(false, "node executable not available: " + noNode.getMessage());
+            org.junit.jupiter.api.Assumptions.abort("node executable not available: " + noNode.getMessage());
             return;
         }
         String output = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);

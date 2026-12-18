@@ -41,7 +41,7 @@ Veridger는 Java(JUnit 5, Maven, Gradle), JavaScript/TypeScript(Jest, Vitest, `n
 
 ## JUnit 5 어댑터
 
-JUnit 5 어댑터는 `ledger-test-adapter` 모듈(`ledger-test-adapter.jar`, Java 11 호환 소스를 Java 17 바이트코드로 컴파일, 런타임 의존성 없음)에 있습니다.
+JUnit 5 어댑터는 `ledger-test-adapter` 모듈(`ledger-test-adapter.jar`, Java 25용 빌드, 런타임 의존성 없음)에 있습니다.
 `META-INF/services/org.junit.platform.launcher.TestExecutionListener`로 `org.veridger.adapter.junit5.VeridgerTestExecutionListener`를 자동 등록하며, 출력 경로를 지정하지 않으면 아무 동작도 하지 않습니다.
 
 ### 설정 속성과 환경 변수
