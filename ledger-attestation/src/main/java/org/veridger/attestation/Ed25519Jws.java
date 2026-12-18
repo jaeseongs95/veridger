@@ -3,15 +3,12 @@
 package org.veridger.attestation;
 
 import java.nio.charset.StandardCharsets;
-import java.security.InvalidKeyException;
 import java.security.KeyFactory;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
 import java.security.PublicKey;
-import java.security.Signature;
-import java.security.SignatureException;
 import java.security.interfaces.EdECPublicKey;
 import java.security.spec.InvalidKeySpecException;
 import java.security.spec.PKCS8EncodedKeySpec;
@@ -38,8 +35,6 @@ public final class Ed25519Jws {
         0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00
     };
     private static final int RAW_PUBLIC_KEY_BYTES = 32;
-    private static final Base64.Encoder URL_ENCODER = Base64.getUrlEncoder().withoutPadding();
-    private static final Base64.Decoder URL_DECODER = Base64.getUrlDecoder();
 
     private Ed25519Jws() {
     }
@@ -123,9 +118,9 @@ public final class Ed25519Jws {
         Objects.requireNonNull(headerJson, "headerJson");
         Objects.requireNonNull(payloadJson, "payloadJson");
         Objects.requireNonNull(privateKey, "privateKey");
-        String signingInput = URL_ENCODER.encodeToString(headerJson) + "." + URL_ENCODER.encodeToString(payloadJson);
-        byte[] signatureBytes = signAscii(signingInput, privateKey);
-        return signingInput + "." + URL_ENCODER.encodeToString(signatureBytes);
+        String signingInput = Ed25519.encode(headerJson) + "." + Ed25519.encode(payloadJson);
+        byte[] signatureBytes = Ed25519.sign(signingInput.getBytes(StandardCharsets.US_ASCII), privateKey);
+        return signingInput + "." + Ed25519.encode(signatureBytes);
     }
 
     /**
@@ -145,9 +140,9 @@ public final class Ed25519Jws {
         String payloadSegment = compact.substring(first + 1, second);
         String signatureSegment = compact.substring(second + 1);
 
-        byte[] headerBytes = decodeCanonicalUrl(headerSegment);
-        byte[] payloadBytes = decodeCanonicalUrl(payloadSegment);
-        byte[] signatureBytes = decodeCanonicalUrl(signatureSegment);
+        byte[] headerBytes = decodeSegment(headerSegment);
+        byte[] payloadBytes = decodeSegment(payloadSegment);
+        byte[] signatureBytes = decodeSegment(signatureSegment);
         if (signatureBytes.length != SIGNATURE_BYTES) {
             throw new AttestationException(AttestationException.Reason.MALFORMED);
         }
@@ -157,9 +152,7 @@ public final class Ed25519Jws {
             throw new AttestationException(AttestationException.Reason.SIGNATURE_INVALID);
         }
         byte[] signingInput = compact.substring(0, second).getBytes(StandardCharsets.US_ASCII);
-        if (!verifyBytes(signingInput, signatureBytes, key)) {
-            throw new AttestationException(AttestationException.Reason.SIGNATURE_INVALID);
-        }
+        Ed25519.verify(signingInput, signatureBytes, key);
         return new Verified(headerBytes, payloadBytes);
     }
 
@@ -227,7 +220,7 @@ public final class Ed25519Jws {
             throw new AttestationException(AttestationException.Reason.KEY_INVALID);
         }
         byte[] raw = Arrays.copyOfRange(spki, X509_ED25519_PREFIX.length, spki.length);
-        return URL_ENCODER.encodeToString(raw);
+        return Ed25519.encode(raw);
     }
 
     /** Computes the 32-character lowercase hex key identifier (first 128 bits of the public key SHA-256 fingerprint). */
@@ -235,47 +228,11 @@ public final class Ed25519Jws {
         return PublicKeys.fingerprint(Objects.requireNonNull(key, "key")).substring(0, 32);
     }
 
-    private static byte[] decodeCanonicalUrl(String segment) {
-        if (segment.isEmpty() || segment.indexOf('=') >= 0) {
+    /** A segment of a compact JWS: never empty, and the canonical base64url text of its bytes ({@link Ed25519#decodeCanonical}). */
+    private static byte[] decodeSegment(String segment) {
+        if (segment.isEmpty()) {
             throw new AttestationException(AttestationException.Reason.MALFORMED);
         }
-        byte[] decoded;
-        try {
-            decoded = URL_DECODER.decode(segment);
-        } catch (IllegalArgumentException invalid) {
-            throw new AttestationException(AttestationException.Reason.MALFORMED, invalid);
-        }
-        if (!Objects.equals(URL_ENCODER.encodeToString(decoded), segment)) {
-            throw new AttestationException(AttestationException.Reason.MALFORMED);
-        }
-        return decoded;
-    }
-
-    private static byte[] signAscii(String signingInput, PrivateKey key) {
-        try {
-            Signature signer = Signature.getInstance(ALGORITHM);
-            signer.initSign(key);
-            signer.update(signingInput.getBytes(StandardCharsets.US_ASCII));
-            return signer.sign();
-        } catch (NoSuchAlgorithmException failure) {
-            throw new IllegalStateException("This JDK has no Ed25519 signature", failure);
-        } catch (InvalidKeyException | SignatureException failure) {
-            throw new IllegalArgumentException("The key cannot sign a JWS", failure);
-        }
-    }
-
-    private static boolean verifyBytes(byte[] signingInput, byte[] signatureBytes, PublicKey key) {
-        try {
-            Signature verifier = Signature.getInstance(ALGORITHM);
-            verifier.initVerify(key);
-            verifier.update(signingInput);
-            return verifier.verify(signatureBytes);
-        } catch (NoSuchAlgorithmException failure) {
-            throw new IllegalStateException("This JDK has no Ed25519 signature", failure);
-        } catch (InvalidKeyException failure) {
-            throw new AttestationException(AttestationException.Reason.KEY_INVALID, failure);
-        } catch (SignatureException invalid) {
-            return false;
-        }
+        return Ed25519.decodeCanonical(segment);
     }
 }

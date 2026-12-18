@@ -98,12 +98,12 @@ class AttestationTokenTest {
     }
 
     @Test
-    @DisplayName("ATT-002 a key that is no Ed25519 key cannot sign a token, and a token checked with such a key is SIGNATURE_INVALID")
+    @DisplayName("ATT-002 a key that is no Ed25519 key cannot sign a token, and a token checked with such a key is KEY_INVALID")
     void aKeyOfAnotherAlgorithmIsRefused() {
         AttestationToken token = AttestationToken.parse(SIGNED);
 
         assertThatThrownBy(() -> AttestationToken.sign(CLAIMS, FOREIGN.getPrivate())).isInstanceOf(IllegalArgumentException.class);
-        assertRefused(() -> token.verify(FOREIGN.getPublic()), Reason.SIGNATURE_INVALID);
+        assertRefused(() -> token.verify(FOREIGN.getPublic()), Reason.KEY_INVALID);
     }
 
     static Stream<AttestationClaims> tampered() {
