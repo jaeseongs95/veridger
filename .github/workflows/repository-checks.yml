@@ -280,11 +280,8 @@ jobs:
           $pgLog = "$env:RUNNER_TEMP\pg.log"
           $pgCtlArgs = "start -D `"$pgData`" -l `"$pgLog`" -w -t 30"
           $pgCtlProc = Start-Process -FilePath "$pgBin\pg_ctl.exe" -ArgumentList $pgCtlArgs -WindowStyle Hidden -PassThru
-          $deadline = [DateTime]::UtcNow.AddSeconds(45)
-          while (-not $pgCtlProc.HasExited -and [DateTime]::UtcNow -lt $deadline) {
-            Start-Sleep -Milliseconds 200
-          }
-          if (-not $pgCtlProc.HasExited) {
+          # waits for the exit of pg_ctl itself (it returns once the server accepts connections, -w), not in a sleep loop
+          if (-not $pgCtlProc.WaitForExit(45000)) {
             if (Test-Path $pgLog) { Get-Content $pgLog }
             throw "pg_ctl start timed out after 45s"
           }

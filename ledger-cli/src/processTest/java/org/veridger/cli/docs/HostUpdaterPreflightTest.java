@@ -116,6 +116,7 @@ class HostUpdaterPreflightTest {
         String script = Repository.read(CMD_UPDATER).replace("\r\n", "\n");
         String pinnedBlock = extractBlock(script, PINNED_BEGIN, PINNED_END);
         String preflightBlock = extractBlock(script, PREFLIGHT_BEGIN, PREFLIGHT_END);
+        String childBlock = WindowsChildBlock.of("deploy/veridger-updater.cmd");
 
         Path lib = Files.createDirectories(tmp.resolve("lib"));
         Path work = Files.createDirectories(tmp.resolve("work"));
@@ -126,6 +127,7 @@ class HostUpdaterPreflightTest {
 
         String harness = "$ErrorActionPreference = 'Stop'\r\n"
                 + pinnedBlock.replace("\n", "\r\n") + "\r\n"
+                + childBlock.replace("\n", "\r\n") + "\r\n"
                 + preflightBlock.replace("\n", "\r\n") + "\r\n"
                 + """
                         $work = $args[0]

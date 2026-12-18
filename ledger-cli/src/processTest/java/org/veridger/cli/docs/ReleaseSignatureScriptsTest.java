@@ -788,7 +788,8 @@ class ReleaseSignatureScriptsTest {
         // the updater (SYSTEM) keeps the files of the signature check in its closed work folder, which is $work; the installers
         // take a temporary file of the folder of the user that runs them and do not read it
         Path harness = Files.writeString(tmp.resolve("harness.ps1"), "$releaseSigningKey = '" + keys.aPublic + "'\r\n"
-                + "$work = '" + tmp.toString().replace("'", "''") + "'\r\n" + sig.group()
+                + "$work = '" + tmp.toString().replace("'", "''") + "'\r\n"
+                + WindowsChildBlock.of(script).replace("\n", "\r\n") + "\r\n" + sig.group()
                 + "\r\n" + release.group() + "\r\n"
                 + "$mode = $args[0]\r\n"
                 + "try {\r\n"

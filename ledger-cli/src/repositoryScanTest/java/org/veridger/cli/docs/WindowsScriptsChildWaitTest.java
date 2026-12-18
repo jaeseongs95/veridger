@@ -14,45 +14,52 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * The Windows scripts of the product wait for a child with WaitForExit, never with Start-Process -Wait: Windows PowerShell 5.1
- * checks a -Wait child about once a second, so each signature check, smoke test or plan run of an installation waited up to a
- * second after the child had ended.
+ * The Windows scripts of the product run a child program through one helper, Invoke-ChildProcess, that waits for the exit of the
+ * process itself (WaitForExit) with a time limit and ends a child that outlives it: never with Start-Process -Wait, which Windows
+ * PowerShell 5.1 checks about once a second, and never without a limit. The helper is one block, the same in every script.
  */
 class WindowsScriptsChildWaitTest {
 
-    private static final Pattern START = Pattern.compile("\\$(\\w+)\\s*=\\s*Start-Process\\b", Pattern.CASE_INSENSITIVE);
+    private static final List<String> SCRIPTS = WindowsChildBlock.SCRIPTS;
+    private static final Pattern CALL = Pattern.compile("Invoke-ChildProcess\\s+(.+)\\s+(\\d+)\\s*$");
 
     @Test
-    @DisplayName("every Start-Process of a Windows script of deploy/ is -PassThru without -Wait and is followed by reading the Handle "
-            + "of the child and WaitForExit")
-    void theWindowsScriptsWaitForAChildWithWaitForExit() {
-        List<Path> scripts = Repository.files("deploy", ".cmd");
-        assertThat(scripts).isNotEmpty();
-        int starts = 0;
-        List<String> wrong = new ArrayList<>();
-        for (Path script : scripts) {
+    @DisplayName("every Windows script of deploy/ that runs a child carries the same child process helper, and no script starts a process another way")
+    void oneHelperInEveryScript() {
+        String first = WindowsChildBlock.of(SCRIPTS.getFirst());
+        for (String script : SCRIPTS) {
+            assertThat(WindowsChildBlock.of(script)).as("the block of %s is the one of %s", script, SCRIPTS.getFirst()).isEqualTo(first);
+        }
+        List<String> others = new ArrayList<>();
+        for (Path script : Repository.files("deploy", ".cmd")) {
             String[] lines = Repository.read(script).split("\\R", -1);
             for (int i = 0; i < lines.length; i++) {
                 String code = lines[i].strip();
-                if (code.startsWith("#") || !code.toLowerCase(Locale.ROOT).contains("start-process")) {
-                    continue;
-                }
-                starts++;
-                Matcher start = START.matcher(code);
-                String where = script.getFileName() + ":" + (i + 1);
-                if (!start.find() || code.matches("(?i).*\\s-Wait\\b.*") || !code.matches("(?i).*\\s-PassThru\\b.*")) {
-                    wrong.add(where + " " + code);
-                    continue;
-                }
-                String run = start.group(1);
-                String next = i + 1 < lines.length ? lines[i + 1].strip() : "";
-                String expected = "$null = $" + run + ".Handle; $" + run + ".WaitForExit()";
-                if (!expected.equals(next)) {
-                    wrong.add(where + " is not followed by reading the Handle and WaitForExit: " + next);
+                if (!code.startsWith("#") && code.toLowerCase(Locale.ROOT).contains("start-process")) {
+                    others.add(script.getFileName() + ":" + (i + 1) + " " + code);
                 }
             }
         }
-        assertThat(wrong).isEmpty();
-        assertThat(starts).as("the signature checks, the smoke test and the plan run").isEqualTo(5);
+        assertThat(others).as("Start-Process outside the helper").isEmpty();
+    }
+
+    @Test
+    @DisplayName("each run of a child names its time limit: two minutes for ssh-keygen and the hook smoke test, ten for the schema plan of the updater")
+    void everyRunHasALimit() {
+        List<String> limits = new ArrayList<>();
+        for (String script : SCRIPTS) {
+            for (String line : Repository.read(script).split("\\R", -1)) {
+                String code = line.strip();
+                if (code.startsWith("#") || code.startsWith("function Invoke-ChildProcess")) {
+                    continue;
+                }
+                Matcher call = CALL.matcher(code);
+                if (call.find()) {
+                    limits.add(Path.of(script).getFileName() + " " + call.group(2));
+                }
+            }
+        }
+        assertThat(limits).containsExactlyInAnyOrder("install.cmd 120", "install-hook.cmd 120", "install-hook.cmd 120",
+                "veridger-updater.cmd 120", "veridger-updater.cmd 600");
     }
 }
