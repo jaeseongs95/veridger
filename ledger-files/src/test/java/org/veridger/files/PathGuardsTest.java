@@ -18,7 +18,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
-import org.veridger.files.InMemoryFileSystem.Node;
+import org.veridger.testing.files.InMemoryFileSystem.Node;
+import org.veridger.testing.files.InMemoryFileSystem;
 
 /** The link checks of the module: a symbolic link or a reparse point is refused by every read and change, never followed. */
 class PathGuardsTest {

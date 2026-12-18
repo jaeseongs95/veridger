@@ -3,7 +3,6 @@
 package org.veridger.fileguard.samples;
 
 import java.io.IOException;
-import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -14,17 +13,17 @@ import org.veridger.files.FileModes;
 import org.veridger.files.FileProtection;
 
 /**
- * Sample of the guard test that the rule must let pass: it takes the kind of the file system, the creation attributes and the
+ * Sample of the guard test that the rule must let pass: it takes the kind of a volume, the creation attributes and the
  * protection from ledger-files, reads the basic attributes and the owner, and holds a mode as a value.
  */
 public final class UsesTheFilesModule {
 
-    public boolean hasPosixPermissions(FileSystem fileSystem) {
-        return FileKind.of(fileSystem) == FileKind.POSIX;
+    public boolean hasPosixPermissions(Path path) throws IOException {
+        return FileKind.of(path) == FileKind.POSIX;
     }
 
     public Path temporary(Path directory) throws IOException {
-        return Files.createTempFile(directory, "x-", ".tmp", FileModes.creation(directory.getFileSystem(), FileModes.PRIVATE));
+        return Files.createTempFile(directory, "x-", ".tmp", FileModes.creation(directory, FileModes.PRIVATE));
     }
 
     public Object protection(Path path) throws IOException {

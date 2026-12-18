@@ -40,14 +40,15 @@ public final class OwnerOnlyFiles {
     }
 
     /**
-     * The protection of this file system for the account {@code userName}.
+     * The protection, for the account {@code userName}, of what is made in {@code folder}: chosen by the volume that holds the
+     * folder (or would hold it), not by the file system as a whole.
      *
-     * @throws IOException if the file system has ACLs and the account is not known to it or none was given
+     * @throws IOException if the volume has ACLs and the account is not known to it or none was given, or the volume is not known
      */
-    public static OwnerOnlyFiles forFileSystem(FileSystem system, String userName) throws IOException {
-        // the choice is the one of ledger-files (FileProtection.select); the account is asked for only on a file system with ACLs.
+    public static OwnerOnlyFiles forFolder(Path folder, String userName) throws IOException {
+        // the choice is the one of ledger-files (FileProtection.select); the account is asked for only on a volume with ACLs.
         // No lambda: the light client starts once per call of a host and a lambda costs an invokedynamic bootstrap.
-        Optional<FileProtection> chosen = FileProtection.select(system, new Account(userName));
+        Optional<FileProtection> chosen = FileProtection.select(folder, new Account(userName));
         return new OwnerOnlyFiles(chosen.orElse(new FileProtection.Unprotected()));
     }
 

@@ -15,7 +15,6 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
@@ -47,7 +46,7 @@ class ResidentClientAndRuntimeTest {
     @Test
     @DisplayName("HCL-RT-01 ResidentRuntime installs resident jar once per build and prunes stale builds")
     void residentRuntimeInstallAndPrune(@TempDir Path home) throws IOException {
-        OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(),
+        OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(home,
                 org.veridger.files.ProcessAccount.name().orElse(""));
         ResidentRuntime runtime = new ResidentRuntime(home, files);
         assertThat(runtime.pruneOtherBuilds("build-a")).isZero();
@@ -201,7 +200,7 @@ class ResidentClientAndRuntimeTest {
         server.start();
 
         Path stateDir = dir.resolve("state");
-        OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(),
+        OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(stateDir,
                 org.veridger.files.ProcessAccount.name().orElse(""));
         files.createDirectories(stateDir);
         AddressFile addressFile = new AddressFile(stateDir.resolve("resident.address"));

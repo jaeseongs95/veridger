@@ -81,10 +81,10 @@ public final class SeedBundle {
         static TempDirectory create(Path parent) throws IOException {
             Path realParent = validateTempParent(parent);
             FileProtection protection = FileProtection.select(
-                    realParent.getFileSystem(),
+                    realParent,
                     fileSystem -> new FileProtection.Acl(ProcessAccount.principal(fileSystem)))
                     .orElseThrow(() -> new IOException(
-                            "no user-private temporary directory available: file system supports neither POSIX nor ACL"));
+                            "no user-private temporary directory available: the volume supports neither POSIX nor ACL"));
             return createProtected(realParent, protection,
                     dir -> verifyProtection(dir, protection), SeedBundle::removeTree);
         }

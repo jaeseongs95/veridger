@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -19,6 +20,7 @@ import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -56,26 +58,16 @@ public sealed interface FileProtection
     }
 
     /**
-     * The protection of {@code fileSystem}, chosen by what it supports ({@link FileKind}): {@link Posix} where it has POSIX
-     * permissions, else the {@link Acl} that {@code acl} makes where it has ACLs (only then is it asked, because an account is
-     * looked up for it), else nothing. The users of this module (the attachments, the secret store, the OAuth token cache and the
-     * state folder of the hook client) take the choice from here and decide for themselves what a file system with neither view
-     * means: the first ones refuse it, the hook client leaves the protection of the user profile ({@link Unprotected}).
+     * The protection of the volume that holds {@code path}, chosen by what it supports ({@link FileKind}): {@link Posix} where it
+     * has POSIX permissions, else the {@link Acl} that {@code acl} makes where it has ACLs (only then is it asked, because an
+     * account is looked up for it), else nothing. The users of this module (the attachments, the secret store, the OAuth token
+     * cache and the state folder of the hook client) take the choice from here and decide for themselves what a volume with neither
+     * view means: the first ones refuse it, the hook client leaves the protection of the user profile ({@link Unprotected}).
      */
-    static Optional<FileProtection> select(FileSystem fileSystem, AclChoice acl) throws IOException {
-        return selectKind(FileKind.of(fileSystem), fileSystem, acl);
-    }
-
-    /** Volume-aware variant of {@link #select(FileSystem, AclChoice)} probing the {@link java.nio.file.FileStore} of {@code path}. */
     static Optional<FileProtection> select(Path path, AclChoice acl) throws IOException {
-        return selectKind(FileKind.of(path), path.getFileSystem(), acl);
-    }
-
-    private static Optional<FileProtection> selectKind(FileKind kind, FileSystem fileSystem, AclChoice acl)
-            throws IOException {
-        return switch (kind) {
+        return switch (FileKind.of(path)) {
             case POSIX -> Optional.of(new Posix());
-            case ACL -> Optional.of(acl.on(fileSystem));
+            case ACL -> Optional.of(acl.on(path.getFileSystem()));
             case OTHER -> Optional.empty();
         };
     }
@@ -156,6 +148,30 @@ public sealed interface FileProtection
         }
     }
 
+    /** What a protection lets a principal have on an ACL; the rights of no entry may go beyond it. */
+    @FunctionalInterface
+    interface Allowance {
+        Set<AclEntryPermission> of(UserPrincipal principal) throws IOException;
+    }
+
+    /**
+     * The one judgment of an ACL: an empty ACL is exposed, and so is an ACL with an entry that allows its principal more than
+     * {@code allowed} gives that principal; an entry that allows only the harmless rights ({@link ServicePrincipalAcl#HARMLESS})
+     * exposes nothing. The first such entry is named.
+     */
+    static Optional<Exposure> exposureOf(List<AclEntry> acl, Allowance allowed) throws IOException {
+        if (acl.isEmpty()) {
+            return Optional.of(new Exposure.EmptyAcl());
+        }
+        for (AclEntry entry : acl) {
+            if (entry.type() == AclEntryType.ALLOW && !ServicePrincipalAcl.HARMLESS.containsAll(entry.permissions())
+                    && !allowed.of(entry.principal()).containsAll(entry.permissions())) {
+                return Optional.of(new Exposure.AclPrincipal(entry.principal().getName()));
+            }
+        }
+        return Optional.empty();
+    }
+
     /** {@code acl:acl} file creation attribute. */
     record AclAttribute(List<AclEntry> value) implements FileAttribute<List<AclEntry>> {
 
@@ -202,21 +218,16 @@ public sealed interface FileProtection
             if (view == null) {
                 throw new IOException("the ACL of the path cannot be read: the file system has no ACLs");
             }
-            List<AclEntry> acl = view.getAcl();
-            if (acl.isEmpty()) {
-                return Optional.of(new Exposure.EmptyAcl());
+            return exposureOf(view.getAcl(), this::allowance);
+        }
+
+        /** What this protection lets {@code principal} have: all to the owner, a read to the reader, all to the administrators when allowed. */
+        private Set<AclEntryPermission> allowance(UserPrincipal principal) throws IOException {
+            if (Objects.equals(principal, owner)
+                    || allowAdministrativeReads && ServicePrincipalAcl.isAdministrative(principal)) {
+                return EnumSet.allOf(AclEntryPermission.class);
             }
-            for (AclEntry entry : acl) {
-                boolean granting = entry.type() == AclEntryType.ALLOW
-                        && !Objects.equals(entry.principal(), owner)
-                        && (reader == null || !ServicePrincipalAcl.isServiceRead(entry, reader))
-                        && (!allowAdministrativeReads || !ServicePrincipalAcl.isAdministrative(entry.principal()))
-                        && !ServicePrincipalAcl.HARMLESS.containsAll(entry.permissions());
-                if (granting) {
-                    return Optional.of(new Exposure.AclPrincipal(entry.principal().getName()));
-                }
-            }
-            return Optional.empty();
+            return Objects.equals(principal, reader) ? ServicePrincipalAcl.READ_FOLDER : Set.of();
         }
 
         @Override

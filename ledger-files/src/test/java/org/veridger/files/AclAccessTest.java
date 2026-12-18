@@ -18,7 +18,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
-import org.veridger.files.InMemoryFileSystem.Node;
+import org.veridger.testing.files.InMemoryFileSystem.Node;
+import org.veridger.testing.files.InMemoryFileSystem;
 
 /** The ACL of a folder of a host: set, read first and put back when a run fails; the owner is never changed. */
 class AclAccessTest {

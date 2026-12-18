@@ -7,7 +7,6 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.nio.file.FileSystems;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -55,7 +54,7 @@ public final class ResidentServer {
      */
     public void run(StateFolder state, String build) throws IOException, InterruptedException {
         LOG.info("the resident hook program starts: pid {}, build {}", ProcessHandle.current().pid(), build);
-        OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), account.userName());
+        OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(state.directory(), account.userName());
         files.createDirectories(state.directory());
         try (InstanceLock instance = InstanceLock.take(state.instanceLock(), files)) {
             if (!instance.held()) {

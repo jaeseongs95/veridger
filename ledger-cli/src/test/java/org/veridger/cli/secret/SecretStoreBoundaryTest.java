@@ -144,8 +144,8 @@ class SecretStoreBoundaryTest {
 
     @Test
     @DisplayName("process user lookup io failure during protection selection wraps as IO_FAILED")
-    void protectionSelectionIoFailureWrapsAsIoFailed() {
-        assumeTrue(FileKind.of(tmp.getFileSystem()) == FileKind.ACL,
+    void protectionSelectionIoFailureWrapsAsIoFailed() throws IOException {
+        assumeTrue(FileKind.of(tmp) == FileKind.ACL,
                 "ACL file system invokes ProcessUser during protection selection");
         Path directory = tmp.resolve("secrets");
         ProcessUser failingUser = fileSystem -> {

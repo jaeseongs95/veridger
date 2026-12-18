@@ -10,7 +10,6 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -65,7 +64,7 @@ class ResidentLauncherAndHookClientTest {
 
         ResidentAddress live = new ResidentAddress(12345, ProcessHandle.current().pid(),
                 processes.startOfCurrent(), jar.build(), SECRET);
-        OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), environment.userName());
+        OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(state.directory(), environment.userName());
         files.createDirectories(state.directory());
         addressFile.write(live, files);
 
@@ -140,7 +139,7 @@ class ResidentLauncherAndHookClientTest {
             // Nothing running -> start() starts a program: with a program file that cannot run it fails the way a call does
             assertThatThrownBy(hc::start).isInstanceOf(ResidentException.class).hasMessageContaining("ended while starting");
 
-            OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), environment.userName());
+            OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(state.directory(), environment.userName());
             ResidentAddress usable = new ResidentAddress(callServer.getAddress().getPort(),
                     ProcessHandle.current().pid(), processes.startOfCurrent(), jar.build(), SECRET);
             addressFile.write(usable, files);

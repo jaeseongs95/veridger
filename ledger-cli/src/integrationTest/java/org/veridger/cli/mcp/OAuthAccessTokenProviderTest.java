@@ -496,7 +496,7 @@ class OAuthAccessTokenProviderTest {
 
     @Test
     void aParentFolderOpenToOthersStaysRefusedWhereTheFileSystemHasPosixPermissions() throws Exception {
-        assumeTrue(FileKind.of(temporaryDirectory.getFileSystem()) == FileKind.POSIX,
+        assumeTrue(FileKind.of(temporaryDirectory) == FileKind.POSIX,
                 "needs a file system with POSIX permissions");
         try (StubOAuthServer server = new StubOAuthServer()) {
             server.tokenResponse(200, token("access-one", "refresh-one", 3600));
@@ -1293,7 +1293,7 @@ class OAuthAccessTokenProviderTest {
         Path home = temporaryDirectory.resolve(name);
         Files.createDirectory(home);
         FileSystem files = home.getFileSystem();
-        if (FileKind.of(files) == FileKind.ACL) {
+        if (FileKind.of(home) == FileKind.ACL) {
             UserPrincipal account = new SystemProcessUser().current(files);
             WellKnownAccounts host = WellKnownAccounts.host();
             List<AclEntry> acl = new java.util.ArrayList<>(ServicePrincipalAcl.ownerOnly(account, true));
@@ -1305,8 +1305,8 @@ class OAuthAccessTokenProviderTest {
         return home;
     }
 
-    private void assumeAclFileSystem() {
-        assumeTrue(FileKind.of(temporaryDirectory.getFileSystem()) == FileKind.ACL,
+    private void assumeAclFileSystem() throws IOException {
+        assumeTrue(FileKind.of(temporaryDirectory) == FileKind.ACL,
                 "needs a file system with ACLs and without POSIX permissions");
     }
 
@@ -1336,7 +1336,7 @@ class OAuthAccessTokenProviderTest {
     private static void assertPrivateCache(Path home) throws IOException {
         Path cacheDirectory = cacheDirectory(home);
         SystemProcessUser processUser = new SystemProcessUser();
-        FileProtection protection = FileProtection.select(cacheDirectory.getFileSystem(), fileSystem ->
+        FileProtection protection = FileProtection.select(cacheDirectory, fileSystem ->
                         new FileProtection.Acl(processUser.current(fileSystem)))
                 .orElseThrow();
         assertThat(Files.isDirectory(cacheDirectory, LinkOption.NOFOLLOW_LINKS)).isTrue();

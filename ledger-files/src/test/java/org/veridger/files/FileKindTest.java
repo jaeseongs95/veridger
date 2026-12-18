@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
@@ -14,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.testing.files.InMemoryFileSystem;
 
 /** ARC-033: the kind of a file system is decided by its attribute views, per file system, per volume and per path. */
 class FileKindTest {
@@ -22,15 +24,6 @@ class FileKindTest {
         Path path = files.path(name);
         files.add(path, true);
         return path;
-    }
-
-    @Test
-    @DisplayName("a file system is POSIX when it has the posix view (also with acl), else ACL when it has acl, else other")
-    void theKindOfAFileSystem() {
-        assertThat(FileKind.of(new FileSystemWithViews(FilesFixtures.HOST, FileSystemWithViews.LINUX))).isEqualTo(FileKind.POSIX);
-        assertThat(FileKind.of(new FileSystemWithViews(FilesFixtures.HOST, Set.of("posix", "acl")))).isEqualTo(FileKind.POSIX);
-        assertThat(FileKind.of(new FileSystemWithViews(FilesFixtures.HOST, FileSystemWithViews.WINDOWS))).isEqualTo(FileKind.ACL);
-        assertThat(FileKind.of(new FileSystemWithViews(FilesFixtures.HOST, Set.of("basic", "dos")))).isEqualTo(FileKind.OTHER);
     }
 
     @Test
@@ -67,7 +60,7 @@ class FileKindTest {
         InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL).withStoreViews(Set.of("basic", "dos"));
         Path target = existing(files, "/fat32").resolve("secrets");
 
-        assertThat(FileKind.of(files)).isEqualTo(FileKind.ACL);
+        assertThat(files.supportedFileAttributeViews()).contains("acl");
         assertThat(FileKind.of(target)).isEqualTo(FileKind.OTHER);
         assertThat(FileKind.hasDosView(target)).isTrue();
         assertThat(FileProtection.select(target, ignored -> new FileProtection.Acl(FilesFixtures.OWNER))).isEmpty();
@@ -78,37 +71,34 @@ class FileKindTest {
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.files.FilesGuardsAndKindBoundaryTest.fileKindFallsBackOnStoreIoExceptionAndMissingAllAncestors()")
-    @DisplayName("when the store of a path cannot be read, or no folder above it exists, the kind and the DOS view are the file system's")
-    void theFileSystemDecidesWhenTheVolumeCannotTell() {
-        InMemoryFileSystem unreadable = new InMemoryFileSystem(InMemoryFileSystem.POSIX).withStoreViews(Set.of("acl"))
-                .withUnreadableStore();
-        Path existing = existing(unreadable, "/var/data");
-        InMemoryFileSystem empty = new InMemoryFileSystem(InMemoryFileSystem.ACL).withStoreViews(Set.of("basic"));
-        Path missing = empty.path("/ghost/file");
-        InMemoryFileSystem withoutDos = new InMemoryFileSystem(Set.of("basic", "acl")).withStoreViews(Set.of("dos"));
+    @DisplayName("a store that cannot be read, or a path of which no part exists, is an error: the kind and the DOS view are never "
+            + "taken from the file system as a whole, whatever views it has")
+    void aVolumeThatCannotBeKnownIsAnError() {
+        Path unreadable = existing(new InMemoryFileSystem(InMemoryFileSystem.POSIX).withStoreViews(Set.of("acl"))
+                .withUnreadableStore(), "/var/data");
+        // a path without a root of which no part exists: there is no folder whose volume could be asked
+        Path missing = new InMemoryFileSystem(InMemoryFileSystem.ACL).withStoreViews(Set.of("basic")).withRelativePathsAsTheyAre()
+                .path("ghost/file");
 
-        assertThat(FileKind.of(existing)).isEqualTo(FileKind.POSIX);
-        assertThat(FileKind.hasDosView(existing)).isTrue();
-        assertThat(FileKind.of(missing)).isEqualTo(FileKind.ACL);
-        assertThat(FileKind.hasDosView(missing)).isTrue();
-        assertThat(FileKind.hasDosView(withoutDos.path("/ghost"))).isFalse();
-        assertThat(FileKind.hasDosView(existing(new InMemoryFileSystem(Set.of("basic", "acl")).withStoreViews(Set.of("dos"))
-                .withUnreadableStore(), "/x"))).isFalse();
+        for (Path path : List.of(unreadable, missing)) {
+            assertThatThrownBy(() -> FileKind.of(path)).as("%s", path).isInstanceOf(IOException.class);
+            assertThatThrownBy(() -> FileKind.hasDosView(path)).as("%s", path).isInstanceOf(IOException.class);
+            assertThatThrownBy(() -> FileProtection.select(path, ignored -> new FileProtection.Acl(FilesFixtures.OWNER)))
+                    .as("%s", path).isInstanceOf(IOException.class);
+            assertThatThrownBy(() -> FileModes.creation(path, FileModes.PRIVATE)).as("%s", path).isInstanceOf(IOException.class);
+        }
+        assertThatThrownBy(() -> FileKind.of(missing)).isInstanceOf(NoSuchFileException.class)
+                .hasMessageContaining("no part of the path exists");
     }
 
     @Test
     @DisplayName("the DOS view of an existing path is the one of its volume, not of its file system, either way round")
-    void theDosViewOfAVolume() {
+    void theDosViewOfAVolume() throws IOException {
         InMemoryFileSystem noDosVolume = new InMemoryFileSystem(InMemoryFileSystem.ACL).withStoreViews(Set.of("basic", "acl"));
         InMemoryFileSystem dosVolume = new InMemoryFileSystem(Set.of("basic", "posix")).withStoreViews(Set.of("basic", "dos"));
-        InMemoryFileSystem unreadableWithDos = new InMemoryFileSystem(InMemoryFileSystem.ACL).withUnreadableStore();
 
         assertThat(FileKind.hasDosView(existing(noDosVolume, "/v"))).isFalse();
         assertThat(FileKind.hasDosView(existing(dosVolume, "/v"))).isTrue();
         assertThat(FileKind.hasDosView(existing(dosVolume, "/v").resolve("not-yet"))).isTrue();
-        assertThat(FileKind.hasDosView(existing(unreadableWithDos, "/v"))).isTrue();
-        assertThat(FileKind.hasDosView(noDosVolume)).isTrue();
-        assertThat(FileKind.hasDosView(dosVolume)).isFalse();
     }
 }

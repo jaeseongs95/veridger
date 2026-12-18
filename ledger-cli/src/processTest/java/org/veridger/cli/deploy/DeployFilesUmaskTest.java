@@ -102,7 +102,7 @@ class DeployFilesUmaskTest {
                 .isEqualTo("server:\n  port: 8765\n");
         assertThat(Files.readString(hostRoot.resolve("etc/veridger/admin.yaml"), StandardCharsets.UTF_8))
                 .isEqualTo("server:\n  port: 8865\n");
-        if (FileKind.of(copied.getFileSystem()) == FileKind.POSIX) {
+        if (FileKind.of(copied) == FileKind.POSIX) {
             assertThat(mode(copied)).isEqualTo(FileModes.WORLD_READABLE);
             assertThat(mode(root.resolve("etc/veridger/mcp.yaml"))).isEqualTo(FileModes.WORLD_READABLE);
             assertThat(mode(hostRoot.resolve("etc/veridger/admin.yaml"))).isEqualTo(FileModes.WORLD_READABLE);
@@ -130,7 +130,7 @@ class DeployFilesUmaskTest {
         public static void main(String[] args) throws IOException {
             Path work = Path.of(args[0]);
             Path control = Files.createTempFile(work, "control-", ".tmp",
-                    FileModes.creation(work.getFileSystem(), FileModes.WORLD_READABLE));
+                    FileModes.creation(work, FileModes.WORLD_READABLE));
             Files.move(control, work.resolve("control.txt"),
                     StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
 

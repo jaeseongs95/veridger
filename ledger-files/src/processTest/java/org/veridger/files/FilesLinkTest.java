@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystemException;
 import java.nio.file.FileSystems;
@@ -39,8 +40,13 @@ class FilesLinkTest {
 
     private static final FileSystem HOST = FileSystems.getDefault();
 
+    /** The kind of the volume of the temporary folder, where the folders of these tests are made. */
     private static FileKind kind() {
-        return FileKind.of(HOST);
+        try {
+            return FileKind.of(Path.of(System.getProperty("java.io.tmpdir")));
+        } catch (IOException unknown) {
+            throw new UncheckedIOException(unknown);
+        }
     }
 
     /** Opens {@code target} to every account: an inherited read entry of Everyone (ACL) or the mode rwxr-xr-x (POSIX). */

@@ -70,7 +70,7 @@ public final class HostKeyStore {
             if (Files.isDirectory(directory) && Files.exists(file)) {
                 return read(reader, file, keyFile);
             }
-            Protection protection = Protection.of(directory.getFileSystem(), userName);
+            Protection protection = Protection.of(directory, userName);
             prepareDirectory(directory, protection);
             if (Files.exists(file)) {
                 return read(reader, file, keyFile);

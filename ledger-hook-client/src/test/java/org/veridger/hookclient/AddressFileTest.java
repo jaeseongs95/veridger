@@ -10,7 +10,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -40,7 +39,7 @@ class AddressFileTest {
     Path folder;
 
     private OwnerOnlyFiles files() throws IOException {
-        return OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), ProcessAccount.name().orElse(""));
+        return OwnerOnlyFiles.forFolder(folder, ProcessAccount.name().orElse(""));
     }
 
     @Test

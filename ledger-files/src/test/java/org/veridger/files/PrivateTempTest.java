@@ -15,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.testing.files.InMemoryFileSystem;
 
 /**
  * A temporary file or folder is private to its owner from its first moment: rw------- and rwx------ where there are POSIX

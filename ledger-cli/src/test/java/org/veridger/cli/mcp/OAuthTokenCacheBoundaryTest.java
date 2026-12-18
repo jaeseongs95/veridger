@@ -377,7 +377,7 @@ class OAuthTokenCacheBoundaryTest {
     @Test
     @DisplayName("acl cache refuses unsettled parent directory, controlling ancestor acl, and foreign cache owner")
     void aclAncestorsAndForeignCacheOwnerAreRefused() throws IOException {
-        assumeTrue(FileKind.of(root.getFileSystem()) == FileKind.ACL, "needs a file system with ACLs");
+        assumeTrue(FileKind.of(root) == FileKind.ACL, "needs a file system with ACLs");
         UserPrincipal actualOwner = Files.getOwner(home);
         AclAccess.set(home, ServicePrincipalAcl.ownerOnly(actualOwner, true));
 

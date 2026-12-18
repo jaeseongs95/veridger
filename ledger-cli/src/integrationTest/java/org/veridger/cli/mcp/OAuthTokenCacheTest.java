@@ -398,7 +398,7 @@ class OAuthTokenCacheTest {
     @Test
     @DisplayName("on a file system with ACLs a folder that another process made between the check and the creation is used when it is safe")
     void aRaceForTheFolderIsAcceptedWithAcls() throws IOException {
-        assumeTrue(FileKind.of(root.getFileSystem()) == FileKind.ACL, "needs a file system with ACLs");
+        assumeTrue(FileKind.of(root) == FileKind.ACL, "needs a file system with ACLs");
         UserPrincipal owner = Files.getOwner(home);
         AclAccess.set(home, ServicePrincipalAcl.ownerOnly(owner, true));
         FileProtection.Acl real = new FileProtection.Acl(owner);
@@ -424,7 +424,7 @@ class OAuthTokenCacheTest {
     @Test
     @DisplayName("on a file system with ACLs a folder above the cache that is not a directory, or that an account other than the account, the system and the administrators owns, is refused")
     void aclAncestorsAreJudged() throws IOException {
-        assumeTrue(FileKind.of(root.getFileSystem()) == FileKind.ACL, "needs a file system with ACLs");
+        assumeTrue(FileKind.of(root) == FileKind.ACL, "needs a file system with ACLs");
         UserPrincipal owner = Files.getOwner(home);
         // a home as Windows makes one: only the account, the system and the administrators (what this test checks is not the ACL)
         AclAccess.set(home, ServicePrincipalAcl.ownerOnly(owner, true));

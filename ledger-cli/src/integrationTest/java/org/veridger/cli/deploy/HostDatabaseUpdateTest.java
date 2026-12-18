@@ -202,7 +202,7 @@ class HostDatabaseUpdateTest {
      * is no reference: the owner password must still be open to the account of the installer and to nobody else).
      */
     private void assertReachedByTheInstallerAccountsOnly(Path path) throws IOException {
-        if (FileKind.of(path.getFileSystem()) != FileKind.ACL) {
+        if (FileKind.of(path) != FileKind.ACL) {
             assertThat(BroadAccess.reachedByOthers(path)).as(path.toString()).isFalse();
             return;
         }
@@ -394,7 +394,7 @@ class HostDatabaseUpdateTest {
         assertThat(firstLocal).contains("ledger.attachments.active-key-id: '" + keyId + "'");
         var parsed = new YamlPropertySourceLoader().load("local", new FileSystemResource(settings.resolve(LOCAL)));
         assertThat(parsed.getFirst().getProperty("ledger.attachments.active-key-id")).isEqualTo(keyId);
-        if (FileKind.of(settings.getFileSystem()) == FileKind.POSIX) {
+        if (FileKind.of(settings) == FileKind.POSIX) {
             assertThat(PosixFilePermissions.toString(PosixAccess.read(createdKeys.getFirst()).mode()))
                     .isEqualTo("rw-------");
             assertThat(PosixFilePermissions.toString(PosixAccess.read(settings.resolve(LOCAL)).mode()))
@@ -758,7 +758,7 @@ class HostDatabaseUpdateTest {
     private static HostAccounts serviceAccountsMatching(Path reference, String expectedName) throws IOException {
         UserPrincipal owner;
         GroupPrincipal group;
-        if (FileKind.of(reference.getFileSystem()) == FileKind.POSIX) {
+        if (FileKind.of(reference) == FileKind.POSIX) {
             PosixAccess.State state = PosixAccess.read(reference);
             owner = state.owner();
             group = state.group();

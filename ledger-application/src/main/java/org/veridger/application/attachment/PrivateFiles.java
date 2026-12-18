@@ -55,7 +55,7 @@ public class PrivateFiles {
      * @param directory true for a directory
      */
     public FileAttribute<?>[] attributesFor(Path near, boolean directory) {
-        FileProtection protection = protection(near.getFileSystem());
+        FileProtection protection = protection(near);
         return directory ? protection.directoryAttributes() : protection.fileAttributes();
     }
 
@@ -171,12 +171,13 @@ public class PrivateFiles {
         }
     }
 
-    private FileProtection protection(FileSystem fileSystem) {
+    /** The protection of what is kept at {@code path}, chosen by the volume that holds it. */
+    private FileProtection protection(Path path) {
         try {
             return FileProtection
-                    .select(fileSystem, aclSystem -> new FileProtection.Acl(processUser(aclSystem),
+                    .select(path, aclSystem -> new FileProtection.Acl(processUser(aclSystem),
                             serviceAccount(aclSystem), true))
-                    .orElseThrow(() -> unsafe("the file system has neither POSIX permissions nor ACLs"));
+                    .orElseThrow(() -> unsafe("the volume has neither POSIX permissions nor ACLs"));
         } catch (IOException failure) {
             throw new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
                     List.of(failure.getClass().getSimpleName()), failure);
@@ -188,7 +189,7 @@ public class PrivateFiles {
      * {@link LinkOption#NOFOLLOW_LINKS} before bytes are written, refusing any remaining exposure.
      */
     private void settle(Path path) throws IOException {
-        FileProtection protection = protection(path.getFileSystem());
+        FileProtection protection = protection(path);
         protection.settle(path, true).ifPresent(exposure -> {
             throw unsafe("newly created path is exposed: " + describe(exposure));
         });

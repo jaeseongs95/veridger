@@ -840,7 +840,7 @@ class HostDatabaseUpdateBoundaryTest {
     }
 
     private Path dumpProgram(String shell, String batch) throws IOException {
-        if (FileKind.of(temp.getFileSystem()) == FileKind.POSIX) {
+        if (FileKind.of(temp) == FileKind.POSIX) {
             Path program = Files.writeString(temp.resolve("pg_dump"), "#!/bin/sh\nset -eu\n" + shell + "\n");
             FileModes.apply(program, FileModes.PRIVATE_DIRECTORY);
             return program;

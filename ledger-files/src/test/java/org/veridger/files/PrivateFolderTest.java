@@ -25,8 +25,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.files.FileProtection.Exposure;
-import org.veridger.files.InMemoryFileSystem.Account;
-import org.veridger.files.InMemoryFileSystem.Node;
+import org.veridger.testing.files.InMemoryFileSystem.Account;
+import org.veridger.testing.files.InMemoryFileSystem.Node;
+import org.veridger.testing.files.InMemoryFileSystem;
 
 /**
  * The private folder of a program of the host: rwx------ and a report of a folder that group or other reach where there are POSIX

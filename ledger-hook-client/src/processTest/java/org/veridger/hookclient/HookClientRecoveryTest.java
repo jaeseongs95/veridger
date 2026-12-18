@@ -15,7 +15,6 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -103,7 +102,7 @@ class HookClientRecoveryTest {
         ResidentJar jar = ResidentJar.besideClient(clientJar);
         ResidentProcess processes = new ResidentProcess();
         AddressFile addressFile = new AddressFile(state.addressFile());
-        OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), environment.userName());
+        OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(state.directory(), environment.userName());
         files.createDirectories(state.directory());
         Wire wire = new Wire();
 
@@ -171,7 +170,7 @@ class HookClientRecoveryTest {
         StateFolder state = StateFolder.locate(environment.userHome(), environment.keyFolderText());
         ResidentJar jar = ResidentJar.besideClient(clientJar);
         AddressFile addressFile = new AddressFile(state.addressFile());
-        OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), environment.userName());
+        OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(state.directory(), environment.userName());
         files.createDirectories(state.directory());
         HookClient hookClient = HookClient.of(environment);
 
@@ -299,7 +298,7 @@ class HookClientRecoveryTest {
         StateFolder state = StateFolder.locate(environment.userHome(), environment.keyFolderText());
         ResidentJar jar = ResidentJar.besideClient(clientJar);
         AddressFile addressFile = new AddressFile(state.addressFile());
-        OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), environment.userName());
+        OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(state.directory(), environment.userName());
         files.createDirectories(state.directory());
 
         long currentPid = ProcessHandle.current().pid();

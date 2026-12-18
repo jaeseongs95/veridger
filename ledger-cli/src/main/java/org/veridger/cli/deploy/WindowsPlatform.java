@@ -125,11 +125,6 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
         Path etc = hostPath(root, layout.etc());
         Path logs = hostPath(root, layout.logs());
         FileSystem fileSystem = lib.getFileSystem();
-        host.requireKind(fileSystem, FileKind.ACL);
-        UserPrincipal system = accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM);
-        UserPrincipal administrators = accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS);
-        UserPrincipal service = accounts.wellKnown(fileSystem, WellKnownAccount.SERVICE);
-        UserPrincipal installer = processUser.current(fileSystem);
         Path home = lib.getParent();
         Path drivers = etc.resolve("drivers");
         Path driverState = hostPath(root, layout.driverStateDirectory());
@@ -143,6 +138,14 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
             secretFolders.add(hostPath(root, layout.secretFolder(folder)));
         }
         secretFolders.add(hostPath(root, layout.attachmentKeyDirectory()));
+        // every folder that the run protects is on a volume with ACLs, checked before an account is looked up or anything changed
+        List<Path> protectedFolders = new ArrayList<>(List.of(home, lib, etc, drivers, driverState, update, logs, data, attachments));
+        protectedFolders.addAll(secretFolders);
+        host.requireKind(protectedFolders, FileKind.ACL);
+        UserPrincipal system = accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM);
+        UserPrincipal administrators = accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS);
+        UserPrincipal service = accounts.wellKnown(fileSystem, WellKnownAccount.SERVICE);
+        UserPrincipal installer = processUser.current(fileSystem);
         // The folders and what the service account may do in each; the secrets are not among them (see below). The settings
         // folder itself is read-only for the service account so it can never rewrite application.yaml or local.yaml; only the
         // dedicated driver-state and update subdirectories grant modify rights to the service account.

@@ -90,10 +90,6 @@ final class LinuxPlatform implements ServicePlatform {
         Path lib = hostPath(root, layout.lib());
         Path etc = hostPath(root, layout.etc());
         FileSystem fileSystem = lib.getFileSystem();
-        host.requireKind(fileSystem, FileKind.POSIX);
-        // the accounts are looked up before the first change: a host without the service user is refused with nothing done
-        UserPrincipal user = accounts.user(fileSystem, layout.serviceUser());
-        GroupPrincipal group = accounts.group(fileSystem, layout.serviceUser());
         Path drivers = etc.resolve("drivers");
         // the secrets: the directory and one folder per use (SecretFolder), each the service user's alone; the key folder of the
         // attachments is beside them, in no folder that a process imports as a configuration tree
@@ -114,6 +110,11 @@ final class LinuxPlatform implements ServicePlatform {
         List<HostFiles.Saved> saved = new ArrayList<>();
         List<Path> changed = new ArrayList<>(List.of(lib, etc, drivers));
         changed.addAll(secretFolders);
+        // the volumes and then the accounts are checked before the first change: a host that has not both is refused with
+        // nothing done
+        host.requireKind(changed, FileKind.POSIX);
+        UserPrincipal user = accounts.user(fileSystem, layout.serviceUser());
+        GroupPrincipal group = accounts.group(fileSystem, layout.serviceUser());
         for (Path path : changed) {
             host.save(path).ifPresent(saved::add);
         }

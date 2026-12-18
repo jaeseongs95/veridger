@@ -17,7 +17,6 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -61,7 +60,7 @@ class HookClientCallBudgetTest {
             ResidentFinder finder = new ResidentFinder(addressFile, processes);
             ResidentClient client = new ResidentClient(new Wire(), HookClient.ANSWER_TIMEOUT_MILLIS);
             ResidentLauncher launcher = new ResidentLauncher(state, environment, jar, finder, client, processes, addressFile);
-            OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), environment.userName());
+            OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(state.directory(), environment.userName());
             files.createDirectories(state.directory());
             return new Parts(home, environment, state, jar, processes, addressFile, finder, client, launcher, files);
         }

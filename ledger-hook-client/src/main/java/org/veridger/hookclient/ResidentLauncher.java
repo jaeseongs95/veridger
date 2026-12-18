@@ -4,7 +4,6 @@ package org.veridger.hookclient;
 
 import java.io.Closeable;
 import java.io.IOException;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -103,7 +102,7 @@ public final class ResidentLauncher {
     public ResidentAddress ensureRunning(long deadlineMillis) throws ResidentException {
         Deadline end = Deadline.after(deadlineMillis, ticker);
         try {
-            OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), environment.userName());
+            OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(state.directory(), environment.userName());
             files.createDirectories(state.directory());
             // the lock file is made private to its owner here; the lock is taken on it by the wait below
             files.openLockFile(state.startupLock()).close();

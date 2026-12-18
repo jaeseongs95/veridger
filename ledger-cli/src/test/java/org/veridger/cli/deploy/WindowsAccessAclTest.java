@@ -23,7 +23,7 @@ class WindowsAccessAclTest {
     @Test
     @DisplayName("a folder's ACL is replaced by the entries given, and a saved ACL is put back as it was found")
     void anAclIsReplacedAndPutBack(@TempDir Path temp) throws IOException {
-        assumeTrue(FileKind.of(temp.getFileSystem()) == FileKind.ACL, "needs a file system with ACLs");
+        assumeTrue(FileKind.of(temp) == FileKind.ACL, "needs a file system with ACLs");
         Path folder = Files.createDirectory(temp.resolve("home"));
         WindowsAccess access = new WindowsAccess();
         UserPrincipal owner = Files.getOwner(folder);

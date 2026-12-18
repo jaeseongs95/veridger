@@ -28,7 +28,7 @@ class SeedTempDirectoryTest {
     Path directory;
 
     private static FileProtection protectionOf(Path path) throws IOException {
-        return FileProtection.select(path.getFileSystem(), fileSystem -> new FileProtection.Acl(ProcessAccount.principal(fileSystem)))
+        return FileProtection.select(path, fileSystem -> new FileProtection.Acl(ProcessAccount.principal(fileSystem)))
                 .orElseThrow();
     }
 

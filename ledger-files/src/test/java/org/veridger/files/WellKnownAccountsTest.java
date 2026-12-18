@@ -24,7 +24,8 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
-import org.veridger.files.InMemoryFileSystem.Account;
+import org.veridger.testing.files.InMemoryFileSystem.Account;
+import org.veridger.testing.files.InMemoryFileSystem;
 
 /**
  * The well-known accounts of Windows are found by their SID, never by an English name: the Windows API turns the SID into the name of

@@ -29,8 +29,8 @@ class ResidentRuntimeBoundaryTest {
     @Test
     @DisplayName("Installing from a missing source jar throws IOException and leaves no temporary files behind")
     void installMissingSourceJarFailsAndCleansPartialFile() throws IOException {
-        OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(
-                FileSystems.getDefault(), ProcessAccount.name().orElse(""));
+        OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(
+                home, ProcessAccount.name().orElse(""));
         ResidentRuntime runtime = new ResidentRuntime(home, files);
         ResidentJar missing = new ResidentJar(home.resolve("does-not-exist.jar"), "build-missing");
 
@@ -72,8 +72,8 @@ class ResidentRuntimeBoundaryTest {
     @Test
     @DisplayName("pruneOtherBuilds counts and retains build directories that cannot be removed while deleting removable old builds")
     void pruneOtherBuildsCountsUnremovableBuildsAndDeletesRemovableOnes() throws IOException {
-        OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(
-                FileSystems.getDefault(), ProcessAccount.name().orElse(""));
+        OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(
+                home, ProcessAccount.name().orElse(""));
         ResidentRuntime runtime = new ResidentRuntime(home, files);
         Path sourceDir = Files.createDirectories(home.resolve("plugin"));
         Path sourceJar = sourceDir.resolve(ResidentJar.FILE_NAME);
@@ -97,8 +97,8 @@ class ResidentRuntimeBoundaryTest {
     @Test
     @DisplayName("install refuses linked build folders and pruneOtherBuilds unlinks directory links without deleting target contents")
     void linkAndJunctionDefenseInInstallAndPrune() throws IOException {
-        OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(
-                FileSystems.getDefault(), ProcessAccount.name().orElse(""));
+        OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(
+                home, ProcessAccount.name().orElse(""));
         ResidentRuntime runtime = new ResidentRuntime(home, files);
         Path sourceDir = Files.createDirectories(home.resolve("plugin"));
         Path sourceJar = sourceDir.resolve(ResidentJar.FILE_NAME);
@@ -126,8 +126,8 @@ class ResidentRuntimeBoundaryTest {
     @Test
     @DisplayName("pruneOtherBuilds returns zero for missing, empty, non-directory, or linked roots and removes or counts non-directory entries")
     void pruneOtherBuildsHandlesNonDirectoryRootStrayFilesDeleteFailureAndDisappearingEntries() throws IOException {
-        OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(
-                FileSystems.getDefault(), ProcessAccount.name().orElse(""));
+        OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(
+                home, ProcessAccount.name().orElse(""));
         ResidentRuntime runtime = new ResidentRuntime(home, files);
 
         // Missing runtime root -> 0
@@ -243,8 +243,8 @@ class ResidentRuntimeBoundaryTest {
         // Directory masquerading as resident jar copy -> isPlainRegularFile returns false and atomic move fails
         Files.delete(copyPath);
         Files.createDirectory(copyPath);
-        OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(
-                FileSystems.getDefault(), ProcessAccount.name().orElse(""));
+        OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(
+                home, ProcessAccount.name().orElse(""));
         ResidentRuntime realRuntime = new ResidentRuntime(home, files);
         assertThatThrownBy(() -> realRuntime.install(new ResidentJar(sourceJar, "build-copy-check")))
                 .isInstanceOf(IOException.class);

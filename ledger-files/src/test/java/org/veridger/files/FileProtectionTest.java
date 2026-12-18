@@ -3,7 +3,6 @@
 package org.veridger.files;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.veridger.files.FilesFixtures.HOST;
 import static org.veridger.files.FilesFixtures.OTHER;
 import static org.veridger.files.FilesFixtures.OWNER;
 import static org.veridger.files.FilesFixtures.allow;
@@ -24,6 +23,7 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
@@ -31,8 +31,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.files.FileProtection.Exposure;
-import org.veridger.files.InMemoryFileSystem.Account;
-import org.veridger.files.InMemoryFileSystem.Node;
+import org.veridger.testing.files.InMemoryFileSystem.Account;
+import org.veridger.testing.files.InMemoryFileSystem.Node;
+import org.veridger.testing.files.InMemoryFileSystem;
 
 /** The protection of a new private path, chosen by the kind of the file system: POSIX modes, an owner-only ACL, or none. */
 class FileProtectionTest {
@@ -41,23 +42,32 @@ class FileProtectionTest {
 
     @Test
     @VeridgerCase(testRef = REF + "selectOfAnInMemoryFileSystem()")
-    @DisplayName("select chooses POSIX, the ACL of the caller (asked only on an ACL file system) or nothing, by file system and by path")
+    @DisplayName("select chooses POSIX, the ACL of the caller (asked only on an ACL volume) or nothing, by the volume of the path")
     void selectChoosesByTheKind() throws IOException {
         AtomicInteger asked = new AtomicInteger();
         FileProtection.AclChoice choice = fileSystem -> {
             asked.incrementAndGet();
             return new FileProtection.Acl(OWNER);
         };
-        InMemoryFileSystem acl = new InMemoryFileSystem(InMemoryFileSystem.ACL);
+        InMemoryFileSystem acl = new InMemoryFileSystem(InMemoryFileSystem.POSIX).withStoreViews(InMemoryFileSystem.ACL);
+        Path aclFolder = acl.path("/acl");
+        acl.add(aclFolder, true);
 
-        assertThat(FileProtection.select(new InMemoryFileSystem(InMemoryFileSystem.POSIX), choice))
-                .containsInstanceOf(FileProtection.Posix.class);
+        assertThat(FileProtection.select(folderOn(InMemoryFileSystem.POSIX), choice)).containsInstanceOf(FileProtection.Posix.class);
         assertThat(asked).hasValue(0);
-        assertThat(FileProtection.select(acl, choice)).contains(new FileProtection.Acl(OWNER));
-        assertThat(FileProtection.select(acl.path("/x"), choice)).contains(new FileProtection.Acl(OWNER));
+        assertThat(FileProtection.select(aclFolder, choice)).contains(new FileProtection.Acl(OWNER));
+        assertThat(FileProtection.select(aclFolder.resolve("not-yet"), choice)).contains(new FileProtection.Acl(OWNER));
         assertThat(asked).hasValue(2);
-        assertThat(FileProtection.select(new InMemoryFileSystem(FileSystemWithViews.NEITHER), choice)).isEmpty();
+        assertThat(FileProtection.select(folderOn(FileSystemWithViews.NEITHER), choice)).isEmpty();
         assertThat(asked).hasValue(2);
+    }
+
+    /** A folder on a volume with {@code views}, of a file system that has ACLs. */
+    private static Path folderOn(Set<String> views) {
+        InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL).withStoreViews(views);
+        Path folder = files.path("/folder");
+        files.add(folder, true);
+        return folder;
     }
 
     @Test

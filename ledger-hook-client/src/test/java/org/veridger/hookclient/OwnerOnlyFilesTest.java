@@ -42,7 +42,7 @@ class OwnerOnlyFilesTest {
     Path root;
 
     private OwnerOnlyFiles files() throws IOException {
-        return OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), ProcessAccount.name().orElse(""));
+        return OwnerOnlyFiles.forFolder(root, ProcessAccount.name().orElse(""));
     }
 
     /** The protection check of the repository ({@code FileProtection}) for this file system: no exposure to another account. */

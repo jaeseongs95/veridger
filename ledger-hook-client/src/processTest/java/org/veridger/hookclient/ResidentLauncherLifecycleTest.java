@@ -15,7 +15,6 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -279,7 +278,7 @@ class ResidentLauncherLifecycleTest {
         ResidentJar jar = ResidentJar.besideClient(clientJar);
         ResidentProcess processes = new ResidentProcess();
         AddressFile addressFile = new AddressFile(state.addressFile());
-        OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), environment.userName());
+        OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(state.directory(), environment.userName());
         files.createDirectories(state.directory());
 
         Process oldChild = startSleeper(30_000L);
@@ -339,7 +338,7 @@ class ResidentLauncherLifecycleTest {
         ResidentJar jar = ResidentJar.besideClient(clientJar);
         ResidentProcess processes = new ResidentProcess();
         AddressFile addressFile = new AddressFile(state.addressFile());
-        OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), environment.userName());
+        OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(state.directory(), environment.userName());
         files.createDirectories(state.directory());
 
         Process stubborn = startSleeper(30_000L);
@@ -387,7 +386,7 @@ class ResidentLauncherLifecycleTest {
         ResidentJar jar = ResidentJar.besideClient(clientJar);
         ResidentProcess processes = new ResidentProcess();
         AddressFile addressFile = new AddressFile(state.addressFile());
-        OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), environment.userName());
+        OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(state.directory(), environment.userName());
         files.createDirectories(state.directory());
 
         Process unreachable = startSleeper(30_000L);
@@ -466,7 +465,7 @@ class ResidentLauncherLifecycleTest {
         ResidentJar jar = ResidentJar.besideClient(clientJar);
         ResidentProcess processes = new ResidentProcess();
         AddressFile addressFile = new AddressFile(state.addressFile());
-        OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), environment.userName());
+        OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(state.directory(), environment.userName());
         files.createDirectories(state.directory());
         FakeTicker ticker = new FakeTicker();
         ResidentLauncher launcher = new ResidentLauncher(state, environment, jar, new ResidentFinder(addressFile, processes),

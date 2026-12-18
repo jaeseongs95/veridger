@@ -129,8 +129,8 @@ class OwnerOnlyFilesErrorTest {
     @Test
     @DisplayName("openLockFile closes and deletes the created channel when protection verification fails, recording suppressed close and delete failures")
     void openLockFileClosesAndDeletesWhenSettleFails() throws IOException {
-        OwnerOnlyFiles hostProtection = OwnerOnlyFiles.forFileSystem(
-                FileSystems.getDefault(), ProcessAccount.name().orElse(""));
+        OwnerOnlyFiles hostProtection = OwnerOnlyFiles.forFolder(
+                root, ProcessAccount.name().orElse(""));
         if (hostProtection.protection() instanceof FileProtection.Unprotected) {
             return;
         }

@@ -11,7 +11,6 @@ import java.io.RandomAccessFile;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -48,7 +47,7 @@ class ResidentReplacementTest {
             ClientEnvironment environment = new ClientEnvironment(home.toString(), ProcessAccount.name().orElse(""),
                     keyDir.toString(), Path.of(ProcessHandle.current().info().command().orElseThrow()), tmp, clientJar);
             StateFolder state = StateFolder.locate(environment.userHome(), environment.keyFolderText());
-            OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), environment.userName());
+            OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(state.directory(), environment.userName());
             files.createDirectories(state.directory());
             return new Parts(home, environment, state, ResidentJar.besideClient(clientJar), new AddressFile(state.addressFile()),
                     files);

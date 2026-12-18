@@ -4,16 +4,15 @@ package org.veridger.files;
 
 import java.io.IOException;
 import java.nio.file.FileStore;
-import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.util.Set;
 
 /**
- * The kind of file system a process works on, decided by the attribute views the file system supports and never by the name of the
- * operating system (rule ARC-033). This module is the only place that asks {@link FileSystem#supportedFileAttributeViews()}, names a
- * view of a kind of file system or makes the permission attribute of a file, and the structure rule
+ * The kind of the volume a path is on, decided by the attribute views its store supports: never by the name of the operating
+ * system (rule ARC-033), and never by the file system as a whole. This module is the only place that asks a store for its views,
+ * names a view of a kind of file system or makes the permission attribute of a file, and the structure rule
  * {@code ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly} holds every other module to it: the file protection
  * ({@link FileProtection#select}), the modes of files ({@link FileModes}), the private temporary files and folders
  * ({@link PrivateTemp}), the private folder of a host ({@link PrivateFolder}), and the owner, group and ACL of the folders of a host
@@ -29,32 +28,14 @@ public enum FileKind {
     /** Neither of the two. */
     OTHER;
 
-    /** The kind of {@code fileSystem}: POSIX when it has the {@code posix} view, else ACL when it has {@code acl}, else other. */
-    public static FileKind of(FileSystem fileSystem) {
-        Set<String> views = fileSystem.supportedFileAttributeViews();
-        if (views.contains("posix")) {
-            return POSIX;
-        }
-        return views.contains("acl") ? ACL : OTHER;
-    }
-
     /**
-     * The kind of the file store backing {@code path}, probed via {@link Files#getFileStore(Path)} so per-volume capabilities
-     * (such as a FAT32 or exFAT volume on an ACL-capable host) are reflected accurately. When {@code path} does not exist yet,
-     * walks up to the nearest existing ancestor; falls back to {@link #of(FileSystem)} if no ancestor exists or the store cannot
-     * be queried.
+     * The kind of the volume that holds {@code path}, or would hold it: the store of {@code path}, or of its nearest existing ancestor
+     * when it does not exist yet. A volume has its own capabilities (a FAT32 or exFAT volume, a network share on a host whose system
+     * volume has ACLs), so the kind is never taken from the file system as a whole. A store that cannot be found or read is an
+     * error, not a guess.
      */
-    public static FileKind of(Path path) {
-        for (Path cursor = path.toAbsolutePath(); cursor != null; cursor = cursor.getParent()) {
-            if (Files.exists(cursor, LinkOption.NOFOLLOW_LINKS)) {
-                try {
-                    return of(Files.getFileStore(cursor));
-                } catch (IOException unavailable) {
-                    return of(path.getFileSystem());
-                }
-            }
-        }
-        return of(path.getFileSystem());
+    public static FileKind of(Path path) throws IOException {
+        return of(storeOf(path));
     }
 
     /** The kind of {@code store}: POSIX when the volume supports {@code posix}, else ACL when it supports {@code acl}, else other. */
@@ -65,22 +46,19 @@ public enum FileKind {
         return store.supportsFileAttributeView("acl") ? ACL : OTHER;
     }
 
-    /** Whether {@code fileSystem} has the DOS attribute view (the read-only flag of a file), which a POSIX one is asked about first. */
-    static boolean hasDosView(FileSystem fileSystem) {
-        return fileSystem.supportedFileAttributeViews().contains("dos");
+    /** Whether the volume that holds {@code path} has the DOS attribute view (the read-only flag of a file). */
+    static boolean hasDosView(Path path) throws IOException {
+        return storeOf(path).supportsFileAttributeView("dos");
     }
 
-    /** Whether the file store backing {@code path} has the DOS attribute view, falling back to {@link #hasDosView(FileSystem)}. */
-    static boolean hasDosView(Path path) {
-        for (Path cursor = path.toAbsolutePath(); cursor != null; cursor = cursor.getParent()) {
+    /** The store of {@code path} or of its nearest existing ancestor. */
+    private static FileStore storeOf(Path path) throws IOException {
+        Path absolute = path.toAbsolutePath();
+        for (Path cursor = absolute; cursor != null; cursor = cursor.getParent()) {
             if (Files.exists(cursor, LinkOption.NOFOLLOW_LINKS)) {
-                try {
-                    return Files.getFileStore(cursor).supportsFileAttributeView("dos");
-                } catch (IOException unavailable) {
-                    return hasDosView(path.getFileSystem());
-                }
+                return Files.getFileStore(cursor);
             }
         }
-        return hasDosView(path.getFileSystem());
+        throw new NoSuchFileException(absolute.toString(), null, "no part of the path exists, so its volume is not known");
     }
 }

@@ -6,53 +6,48 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
-import java.nio.file.FileSystem;
-import java.nio.file.FileSystems;
-import java.nio.file.attribute.UserPrincipal;
+import java.nio.file.Path;
 import java.nio.file.attribute.UserPrincipalNotFoundException;
-import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.files.FileProtection;
+import org.veridger.testing.files.InMemoryFileSystem;
 
 /**
  * the protection of the state folder is the choice of {@code ledger-files} ({@link FileProtection#select}), not a
- * copy of it: POSIX permissions where the file system has them, an ACL of the account where it has ACLs (and no account is asked for
- * before), the protection of the user profile where it has neither. Each kind is made of the file system of the host and tested on
+ * copy of it: POSIX permissions where the volume of the folder has them, an ACL of the account where it has ACLs (and no account is
+ * asked for before), the protection of the user profile where it has neither. Each kind of volume lives in memory and is tested on
  * every host.
  */
 class OwnerOnlyFilesChoiceTest {
 
-    private record Account(String name) implements UserPrincipal {
+    private static final InMemoryFileSystem.Account OWNER = new InMemoryFileSystem.Account("DOMAIN\\owner");
 
-        @Override
-        public String getName() {
-            return name;
-        }
-    }
-
-    private static final Account OWNER = new Account("DOMAIN\\owner");
-
-    private static FileSystem system(Set<String> views) {
-        return new ViewsFileSystem(FileSystems.getDefault(), views, Map.of(OWNER.getName(), OWNER));
+    /** A state folder on a volume with {@code views}, on a file system whose own views are the other way round. */
+    private static Path folderOn(Set<String> views) {
+        Set<String> fileSystemViews = views.contains("posix") ? InMemoryFileSystem.ACL : InMemoryFileSystem.POSIX;
+        InMemoryFileSystem files = new InMemoryFileSystem(fileSystemViews).withStoreViews(views).withUser(OWNER.getName());
+        Path folder = files.path("/state");
+        files.add(folder, true);
+        return folder;
     }
 
     @Test
-    @DisplayName("a file system with POSIX permissions gets the POSIX protection, and no account is needed (none given, or an unknown one)")
+    @DisplayName("a volume with POSIX permissions gets the POSIX protection, and no account is needed (none given, or an unknown one)")
     void posixPermissionsGetThePosixProtection() throws IOException {
-        assertThat(OwnerOnlyFiles.forFileSystem(system(ViewsFileSystem.LINUX), OWNER.getName()).protection())
+        assertThat(OwnerOnlyFiles.forFolder(folderOn(InMemoryFileSystem.POSIX), OWNER.getName()).protection())
                 .isInstanceOf(FileProtection.Posix.class);
-        assertThat(OwnerOnlyFiles.forFileSystem(system(ViewsFileSystem.LINUX), null).protection())
+        assertThat(OwnerOnlyFiles.forFolder(folderOn(InMemoryFileSystem.POSIX), null).protection())
                 .isInstanceOf(FileProtection.Posix.class);
-        assertThat(OwnerOnlyFiles.forFileSystem(system(ViewsFileSystem.LINUX), "nobody").protection())
+        assertThat(OwnerOnlyFiles.forFolder(folderOn(InMemoryFileSystem.POSIX), "nobody").protection())
                 .isInstanceOf(FileProtection.Posix.class);
     }
 
     @Test
-    @DisplayName("a file system with ACLs gets the ACL protection of the account that owns the state folder")
+    @DisplayName("a volume with ACLs gets the ACL protection of the account that owns the state folder")
     void aclsGetTheAclOfTheAccount() throws IOException {
-        FileProtection protection = OwnerOnlyFiles.forFileSystem(system(ViewsFileSystem.WINDOWS), OWNER.getName()).protection();
+        FileProtection protection = OwnerOnlyFiles.forFolder(folderOn(InMemoryFileSystem.ACL), OWNER.getName()).protection();
 
         assertThat(protection).isInstanceOfSatisfying(FileProtection.Acl.class, acl -> {
             assertThat(acl.owner()).isEqualTo(OWNER);
@@ -62,24 +57,24 @@ class OwnerOnlyFilesChoiceTest {
     }
 
     @Test
-    @DisplayName("a file system with ACLs refuses a state folder whose owning account is not given or not known to it")
+    @DisplayName("a volume with ACLs refuses a state folder whose owning account is not given or not known to it")
     void aclsRefuseAnUnknownAccount() {
-        FileSystem windows = system(ViewsFileSystem.WINDOWS);
+        Path windows = folderOn(InMemoryFileSystem.ACL);
 
-        assertThatThrownBy(() -> OwnerOnlyFiles.forFileSystem(windows, null)).isInstanceOf(IOException.class)
+        assertThatThrownBy(() -> OwnerOnlyFiles.forFolder(windows, null)).isInstanceOf(IOException.class)
                 .hasMessageContaining("not known");
-        assertThatThrownBy(() -> OwnerOnlyFiles.forFileSystem(windows, " ")).isInstanceOf(IOException.class)
+        assertThatThrownBy(() -> OwnerOnlyFiles.forFolder(windows, " ")).isInstanceOf(IOException.class)
                 .hasMessageContaining("not known");
-        assertThatThrownBy(() -> OwnerOnlyFiles.forFileSystem(windows, "nobody"))
+        assertThatThrownBy(() -> OwnerOnlyFiles.forFolder(windows, "nobody"))
                 .isInstanceOf(UserPrincipalNotFoundException.class);
     }
 
     @Test
-    @DisplayName("a file system with neither view leaves the protection of the user profile, and no account is asked for")
+    @DisplayName("a volume with neither view leaves the protection of the user profile, and no account is asked for")
     void neitherViewLeavesTheProfile() throws IOException {
-        assertThat(OwnerOnlyFiles.forFileSystem(system(ViewsFileSystem.NEITHER), null).protection())
+        assertThat(OwnerOnlyFiles.forFolder(folderOn(InMemoryFileSystem.DOS_ONLY), null).protection())
                 .isInstanceOf(FileProtection.Unprotected.class);
-        assertThat(OwnerOnlyFiles.forFileSystem(system(ViewsFileSystem.NEITHER), "nobody").protection())
+        assertThat(OwnerOnlyFiles.forFolder(folderOn(InMemoryFileSystem.DOS_ONLY), "nobody").protection())
                 .isInstanceOf(FileProtection.Unprotected.class);
     }
 }

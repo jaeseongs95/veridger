@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.files;
+package org.veridger.testing.files;
 
 import java.io.IOException;
 import java.lang.reflect.Proxy;
@@ -54,13 +54,15 @@ import java.util.stream.Collectors;
  * {@link #path(String)}; what a path stands for is a {@link Node} the test puts in with {@link #add} and reads back to see what the
  * code under test changed. Only what the module calls is implemented; everything else is refused.
  */
-final class InMemoryFileSystem extends FileSystem {
+public final class InMemoryFileSystem extends FileSystem {
 
-    static final Set<String> POSIX = Set.of("basic", "posix", "owner", "dos");
-    static final Set<String> DOS_ONLY = Set.of("basic", "dos", "owner");
-    static final Set<String> ACL = Set.of("basic", "acl", "owner", "dos");
+    public static final Set<String> POSIX = Set.of("basic", "posix", "owner", "dos");
+    public static final Set<String> DOS_ONLY = Set.of("basic", "dos", "owner");
+    public static final Set<String> ACL = Set.of("basic", "acl", "owner", "dos");
 
-    record Account(String name) implements UserPrincipal {
+    private static final String ROOT = "/";
+
+    public record Account(String name) implements UserPrincipal {
 
         @Override
         public String getName() {
@@ -68,7 +70,7 @@ final class InMemoryFileSystem extends FileSystem {
         }
     }
 
-    record Group(String name) implements GroupPrincipal {
+    public record Group(String name) implements GroupPrincipal {
 
         @Override
         public String getName() {
@@ -77,20 +79,20 @@ final class InMemoryFileSystem extends FileSystem {
     }
 
     /** What a path stands for, with a count of the changes made to it. */
-    static final class Node {
+    public static final class Node {
 
-        boolean directory;
-        boolean link;
-        boolean other;
-        UserPrincipal owner = new Account("user");
-        GroupPrincipal group = new Group("users");
-        Set<PosixFilePermission> permissions = PosixFilePermissions.fromString("rwxr-xr-x");
-        boolean readOnly;
-        List<AclEntry> acl = new ArrayList<>();
-        int ownerChanges;
-        int groupChanges;
-        int permissionChanges;
-        int aclChanges;
+        public boolean directory;
+        public boolean link;
+        public boolean other;
+        public UserPrincipal owner = new Account("user");
+        public GroupPrincipal group = new Group("users");
+        public Set<PosixFilePermission> permissions = PosixFilePermissions.fromString("rwxr-xr-x");
+        public boolean readOnly;
+        public List<AclEntry> acl = new ArrayList<>();
+        public int ownerChanges;
+        public int groupChanges;
+        public int permissionChanges;
+        public int aclChanges;
     }
 
     private final Set<String> views;
@@ -104,48 +106,60 @@ final class InMemoryFileSystem extends FileSystem {
     private UserPrincipal persistentExposure;
     private boolean unreadableStore;
     private boolean relativePathsStayRelative;
+    private UserPrincipalLookupService lookup;
 
-    InMemoryFileSystem(Set<String> views) {
+    public InMemoryFileSystem(Set<String> views) {
         this.views = views;
         this.storeViews = views;
+        // a file system has its root folder, as every real one does; it is not one of the paths a test puts in (nodePaths)
+        Node root = new Node();
+        root.directory = true;
+        nodes.put(ROOT, root);
     }
 
     /** Overrides the views advertised by the per-volume {@link FileStore}, independent of {@link #supportedFileAttributeViews()}. */
-    InMemoryFileSystem withStoreViews(Set<String> storeViews) {
+    public InMemoryFileSystem withStoreViews(Set<String> storeViews) {
         this.storeViews = Set.copyOf(storeViews);
         return this;
     }
 
+    /** The accounts are looked up with {@code lookup} instead of the names given by {@link #withUser}. */
+    public InMemoryFileSystem withUserLookup(UserPrincipalLookupService lookup) {
+        this.lookup = lookup;
+        return this;
+    }
+
     /** Registers a user principal name for {@link #getUserPrincipalLookupService()}. */
-    InMemoryFileSystem withUser(String name) {
+    public InMemoryFileSystem withUser(String name) {
         users.put(name, new Account(name));
         return this;
     }
 
     /** Causes {@link AclFileAttributeView#getAcl()} to always include a read grant to {@code strangerName}. */
-    InMemoryFileSystem withPersistentExposure(String strangerName) {
+    public InMemoryFileSystem withPersistentExposure(String strangerName) {
         this.persistentExposure = new Account(strangerName);
         return this;
     }
 
     /** The file store of every path cannot be read ({@link FileSystemProvider#getFileStore} fails with an IOException). */
-    InMemoryFileSystem withUnreadableStore() {
+    public InMemoryFileSystem withUnreadableStore() {
         this.unreadableStore = true;
         return this;
     }
 
     /** {@link Path#toAbsolutePath()} of a relative path is the path itself, so its root is null (a path without a root). */
-    InMemoryFileSystem withRelativePathsAsTheyAre() {
+    public InMemoryFileSystem withRelativePathsAsTheyAre() {
         this.relativePathsStayRelative = true;
         return this;
     }
 
-    Set<String> nodePaths() {
-        return Set.copyOf(nodes.keySet());
+    /** The paths the test or the code under test put in; the root folder is not one of them. */
+    public Set<String> nodePaths() {
+        return nodes.keySet().stream().filter(name -> !ROOT.equals(name)).collect(Collectors.toUnmodifiableSet());
     }
 
     /** The provider no longer hands out the view of this name ({@code posix}, {@code dos} or {@code acl}) although the file system lists it. */
-    InMemoryFileSystem withoutView(String view) {
+    public InMemoryFileSystem withoutView(String view) {
         if ("posix".equals(view)) {
             offersPosixView = false;
         } else if ("dos".equals(view)) {
@@ -156,7 +170,7 @@ final class InMemoryFileSystem extends FileSystem {
         return this;
     }
 
-    Path path(String name) {
+    public Path path(String name) {
         InMemoryFileSystem self = this;
         return (Path) Proxy.newProxyInstance(InMemoryFileSystem.class.getClassLoader(), new Class<?>[] {Path.class},
                 (proxy, method, args) -> {
@@ -204,14 +218,14 @@ final class InMemoryFileSystem extends FileSystem {
     }
 
     /** Puts a file or a directory in, and gives it back for the test to read and set. */
-    Node add(Path path, boolean directory) {
+    public Node add(Path path, boolean directory) {
         Node node = new Node();
         node.directory = directory;
         nodes.put(path.toString(), node);
         return node;
     }
 
-    Node node(Path path) {
+    public Node node(Path path) {
         return nodes.get(path.toString());
     }
 
@@ -227,6 +241,9 @@ final class InMemoryFileSystem extends FileSystem {
 
     @Override
     public UserPrincipalLookupService getUserPrincipalLookupService() {
+        if (lookup != null) {
+            return lookup;
+        }
         return new UserPrincipalLookupService() {
             @Override
             public UserPrincipal lookupPrincipalByName(String name) throws IOException {

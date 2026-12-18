@@ -95,7 +95,8 @@ class LinuxPlatformPrepareTest {
 
         Path lib = linux.hostPath(root, layout.lib());
         Path etc = linux.hostPath(root, layout.etc());
-        order.verify(host).requireKind(lib.getFileSystem(), org.veridger.files.FileKind.POSIX);
+        order.verify(host).requireKind(org.mockito.ArgumentMatchers.argThat(paths -> paths.contains(lib) && paths.contains(etc)),
+                org.mockito.ArgumentMatchers.eq(org.veridger.files.FileKind.POSIX));
         order.verify(host).directory(lib, "rwxr-xr-x", null, null);
         order.verify(host).directory(etc, "rwxr-x---", null, SERVICE_GROUP);
         order.verify(host).directory(etc.resolve("drivers"), "rwxr-xr-x", null, null);

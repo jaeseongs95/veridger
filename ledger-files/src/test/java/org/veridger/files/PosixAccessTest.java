@@ -19,9 +19,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
-import org.veridger.files.InMemoryFileSystem.Account;
-import org.veridger.files.InMemoryFileSystem.Group;
-import org.veridger.files.InMemoryFileSystem.Node;
+import org.veridger.testing.files.InMemoryFileSystem.Account;
+import org.veridger.testing.files.InMemoryFileSystem.Group;
+import org.veridger.testing.files.InMemoryFileSystem.Node;
+import org.veridger.testing.files.InMemoryFileSystem;
 
 /** The owner, the group and the mode that an installer gives a folder of a host, reads first and puts back; a link is never followed. */
 class PosixAccessTest {

@@ -4,7 +4,6 @@ package org.veridger.files;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.veridger.files.FilesFixtures.HOST;
 
 import java.io.IOException;
 import java.nio.file.FileSystemException;
@@ -18,7 +17,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
-import org.veridger.files.InMemoryFileSystem.Node;
+import org.veridger.testing.files.InMemoryFileSystem.Node;
+import org.veridger.testing.files.InMemoryFileSystem;
 
 /** The modes of the files of the product: given where there are POSIX permissions, the read-only flag where there is only DOS. */
 class FileModesTest {
@@ -38,8 +38,8 @@ class FileModesTest {
     @VeridgerCase(testRef = "org.veridger.files.FileModesTest.creationFollowsTheKind()")
     @DisplayName("a path is made with its mode from its first moment on a POSIX file system or volume, and with no attribute (the "
             + "protection of its folder) where there are ACLs or neither")
-    void creationFollowsTheKind() {
-        FileAttribute<?>[] linux = FileModes.creation(new FileSystemWithViews(HOST, FileSystemWithViews.LINUX), FileModes.PRIVATE);
+    void creationFollowsTheKind() throws IOException {
+        FileAttribute<?>[] linux = FileModes.creation(folderOn(FileSystemWithViews.LINUX), FileModes.PRIVATE);
         InMemoryFileSystem posix = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
         Path posixFolder = posix.path("/folder");
         posix.add(posixFolder, true);
@@ -48,18 +48,27 @@ class FileModesTest {
             assertThat(attribute.name()).isEqualTo("posix:permissions");
             assertThat(attribute.value()).isEqualTo(PosixFilePermissions.fromString("rw-------"));
         });
-        assertThat(FileModes.creation(new FileSystemWithViews(HOST, FileSystemWithViews.WINDOWS), FileModes.PRIVATE)).isEmpty();
-        assertThat(FileModes.creation(new FileSystemWithViews(HOST, FileSystemWithViews.NEITHER), FileModes.PRIVATE)).isEmpty();
+        assertThat(FileModes.creation(folderOn(FileSystemWithViews.WINDOWS), FileModes.PRIVATE)).isEmpty();
+        assertThat(FileModes.creation(folderOn(FileSystemWithViews.NEITHER), FileModes.PRIVATE)).isEmpty();
         assertThat(FileModes.creation(posixFolder.resolve("new"), FileModes.PRIVATE_DIRECTORY)).singleElement()
                 .satisfies(attribute -> assertThat(attribute.value()).isEqualTo(PosixFilePermissions.fromString("rwx------")));
-        assertThat(FileModes.creation(new InMemoryFileSystem(InMemoryFileSystem.ACL).path("/x"), FileModes.PRIVATE)).isEmpty();
+        assertThat(FileModes.creation(folderOn(InMemoryFileSystem.ACL).resolve("x"), FileModes.PRIVATE)).isEmpty();
+    }
+
+    /** A folder on a volume with {@code views}, of a file system whose own views are the other way round. */
+    private static Path folderOn(Set<String> views) {
+        InMemoryFileSystem files = new InMemoryFileSystem(views.contains("posix") ? InMemoryFileSystem.ACL : InMemoryFileSystem.POSIX)
+                .withStoreViews(views);
+        Path folder = files.path("/folder");
+        files.add(folder, true);
+        return folder;
     }
 
     @Test
     @VeridgerCase(testRef = "org.veridger.files.PrivateTempTest.theModeOfAPrivateFolder()")
     @DisplayName("the creation attribute of a private folder on the file system of the host follows its kind")
-    void theCreationAttributeOfTheHost() {
-        assertThat(FileModes.creation(HOST, FileModes.PRIVATE_DIRECTORY)).hasSize(FilesFixtures.hostKind() == FileKind.POSIX ? 1 : 0);
+    void theCreationAttributeOfTheHost(@TempDir Path temp) throws IOException {
+        assertThat(FileModes.creation(temp, FileModes.PRIVATE_DIRECTORY)).hasSize(FilesFixtures.hostKind() == FileKind.POSIX ? 1 : 0);
     }
 
     @Test

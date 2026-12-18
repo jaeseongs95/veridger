@@ -3,7 +3,6 @@
 package org.veridger.files;
 
 import java.io.IOException;
-import java.nio.file.FileSystem;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -39,19 +38,10 @@ public final class FileModes {
 
     /**
      * The attribute that makes a file, a folder or a temporary file or folder {@code mode} from its first moment, so that it never
-     * exists with wider permissions; none where the file system has no POSIX permissions.
+     * exists with wider permissions; none where the volume that will hold {@code path} has no POSIX permissions ({@link FileKind}).
+     * {@code path} is the new file or the folder it is made in.
      */
-    public static FileAttribute<?>[] creation(FileSystem fileSystem, String mode) {
-        return FileKind.of(fileSystem) == FileKind.POSIX
-                ? new FileAttribute<?>[] {PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString(mode))}
-                : new FileAttribute<?>[0];
-    }
-
-    /**
-     * Volume-aware variant of {@link #creation(FileSystem, String)} probing the {@link java.nio.file.FileStore} backing
-     * {@code path}.
-     */
-    public static FileAttribute<?>[] creation(Path path, String mode) {
+    public static FileAttribute<?>[] creation(Path path, String mode) throws IOException {
         return FileKind.of(path) == FileKind.POSIX
                 ? new FileAttribute<?>[] {PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString(mode))}
                 : new FileAttribute<?>[0];
