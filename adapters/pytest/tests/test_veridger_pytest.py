@@ -36,7 +36,7 @@ def test_key_normalization_ledger_id_hygiene_and_sanitization() -> None:
     assert vp.FORMAT_VERSION == 2
     assert vp.DEFAULT_TOOL_VERSION == "17.0.2"
     assert vp.normalize_test_ref("  cafe\u0301.test  ") == "caf\u00e9.test"
-    assert vp.nodeid_to_key("pkg/test_cart.py::TestCart::test_add[1-2]") == "pkg.test_cart.TestCart.test_add[1-2]"
+    assert vp.nodeid_to_key("pkg/test_cart.py::TestCart::test_add[1-2]") == "pkg.test_cart.TestCart.test_add"
     assert vp.nodeid_to_key("pkg/test_cart.py::test_simple") == "pkg.test_cart.test_simple"
 
     assert len(vp.normalize_test_ref("a" * 512)) == 512
@@ -295,8 +295,8 @@ def test_real_pytest_collect_only_and_execution(tmp_path: Path) -> None:
     assert c_by_ref["pkg.test_sample.test_disabled"]["disabled"] is True
     assert c_by_ref["pkg.test_sample.test_static_skipif"]["disabled"] is True
     assert "disabled" not in c_by_ref["pkg.test_sample.test_runtime_skip"]
-    assert "pkg.test_sample.test_param[1]" in c_by_ref
-    assert "pkg.test_sample.test_param[2]" in c_by_ref
+    assert "pkg.test_sample.test_param" in c_by_ref
+    assert not [ref for ref in c_by_ref if "[" in ref], "parametrized invocations fold into the test"
 
     run_manifest = tmp_path / "run-manifest.ndjson"
     run_results = tmp_path / "run-results.ndjson"
@@ -334,8 +334,8 @@ def test_real_pytest_collect_only_and_execution(tmp_path: Path) -> None:
     assert r_by_ref["pkg.test_sample.test_setup_error"]["outcome"] == "ERROR"
     assert r_by_ref["pkg.test_sample.test_disabled"]["outcome"] == "SKIP"
     assert r_by_ref["pkg.test_sample.test_runtime_skip"]["outcome"] == "SKIP"
-    assert r_by_ref["pkg.test_sample.test_param[1]"]["outcome"] == "PASS"
-    assert r_by_ref["pkg.test_sample.test_param[2]"]["outcome"] == "PASS"
+    assert r_by_ref["pkg.test_sample.test_param"]["outcome"] == "PASS"
+    assert r_by_ref["pkg.test_sample.test_param"]["attempts"] == 2
 
 
 def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_error(
@@ -459,13 +459,12 @@ def test_veridger_sdk_decorator_integrates_with_pytest_and_rejects_ledger_ids(tm
     assert login["tags"] == ["security", "suite"]
     assert r_by_ref["auth.login.stable"]["outcome"] == "PASS"
 
-    assert "auth.matrix[a]" in m_by_ref and "auth.matrix[b]" in m_by_ref
-    assert m_by_ref["auth.matrix[a]"]["case_kind"] == "IT"
-    assert m_by_ref["auth.matrix[a]"]["priority"] == "P2"
-    assert m_by_ref["auth.matrix[a]"]["purpose"] == "Docstring purpose for matrix case."
-    assert m_by_ref["auth.matrix[a]"]["tags"] == ["param", "suite"]
-    assert r_by_ref["auth.matrix[a]"]["outcome"] == "PASS"
-    assert r_by_ref["auth.matrix[b]"]["outcome"] == "PASS"
+    assert "auth.matrix" in m_by_ref and not [ref for ref in m_by_ref if ref.startswith("auth.matrix[")]
+    assert m_by_ref["auth.matrix"]["case_kind"] == "IT"
+    assert m_by_ref["auth.matrix"]["priority"] == "P2"
+    assert m_by_ref["auth.matrix"]["purpose"] == "Docstring purpose for matrix case."
+    assert m_by_ref["auth.matrix"]["tags"] == ["param", "suite"]
+    assert r_by_ref["auth.matrix"]["outcome"] == "PASS"
 
     assert m_by_ref["unittest.compat.one"]["case_kind"] == "UNIT"
     assert m_by_ref["unittest.compat.one"]["title"] == "Unittest compat"
@@ -478,11 +477,11 @@ def test_veridger_sdk_decorator_integrates_with_pytest_and_rejects_ledger_ids(tm
     assert r_by_ref[nested_ref]["outcome"] == "PASS"
 
 
-def test_distinct_tests_sharing_test_ref_never_fold_to_flaky_pass_and_colon_params_stay_distinct(
+def test_distinct_tests_sharing_test_ref_give_one_result_that_never_hides_a_failure(
     tmp_path: Path,
 ) -> None:
-    assert vp.nodeid_to_key("pkg/test_net.py::test_ip[fe80::1]") == "pkg.test_net.test_ip[fe80::1]"
-    assert vp.nodeid_to_key("pkg/test_net.py::test_ip[fe80::2]") == "pkg.test_net.test_ip[fe80::2]"
+    assert vp.nodeid_to_key("pkg/test_net.py::test_ip[fe80::1]") == "pkg.test_net.test_ip"
+    assert vp.nodeid_to_key("pkg/test_net.py::Cls::test_ip[a::b]") == "pkg.test_net.Cls.test_ip"
 
     pkg = tmp_path / "pkg"
     pkg.mkdir()
@@ -533,15 +532,13 @@ def test_distinct_tests_sharing_test_ref_never_fold_to_flaky_pass_and_colon_para
     for row in r_lines:
         by_ref_list.setdefault(row["test_ref"], []).append(row)
 
-    # Parameterized values containing '::' keep distinct suffixes
-    assert [r["outcome"] for r in by_ref_list["net.connect[fe80::1]"]] == ["FAIL"]
-    assert [r["outcome"] for r in by_ref_list["net.connect[fe80::2]"]] == ["PASS"]
-
-    # Distinct tests colliding on the same test_ref are NOT folded into flaky PASS
-    assert sorted(r["outcome"] for r in by_ref_list["dup.ref"]) == ["FAIL", "PASS"]
-    assert all(not r.get("flaky") for r in by_ref_list["dup.ref"])
-    assert sorted(r["outcome"] for r in by_ref_list["store.roundtrip"]) == ["FAIL", "PASS"]
-    assert all(not r.get("flaky") for r in by_ref_list["store.roundtrip"])
+    # One result line per test_ref (the server refuses a ref listed twice), and a failing invocation or a failing
+    # test that shares the ref makes it FAIL, never a flaky PASS
+    assert all(len(rows) == 1 for rows in by_ref_list.values()), by_ref_list
+    for ref in ("net.connect", "dup.ref", "store.roundtrip"):
+        assert by_ref_list[ref][0]["outcome"] == "FAIL", ref
+        assert not by_ref_list[ref][0].get("flaky"), ref
+        assert by_ref_list[ref][0]["attempts"] == 2, ref
 
 
 def test_teardown_error_promotion_setup_rerun_max_cases_and_keyword_skipif(
@@ -750,3 +747,17 @@ def test_kind_map_file_rules_and_fail_closed_plugin(tmp_path: Path) -> None:
     assert "veridger:" in proc.stdout + proc.stderr
     assert "is missing" in proc.stdout + proc.stderr
     assert not manifest_out.exists()
+
+
+def test_combine_invocations_keeps_the_worst_and_a_real_retry() -> None:
+    def entry(outcome: str, flaky: bool = False, attempts: int = 1, message: str | None = None) -> vp.ResultEntry:
+        return vp.ResultEntry(test_ref="t", outcome=outcome, flaky=flaky, attempts=attempts, duration_ms=5, message=message)
+
+    error = vp.combine_invocations("t", [entry("FAIL", message="f"), entry("ERROR", message="e"), entry("PASS")])
+    assert (error.outcome, error.message, error.attempts, error.duration_ms) == ("ERROR", "e", 3, 15)
+    retried = vp.combine_invocations("t", [entry("PASS"), entry("PASS", flaky=True, attempts=2, message="first try")])
+    assert (retried.outcome, retried.flaky, retried.attempts, retried.message) == ("PASS", True, 3, "first try")
+    clean = vp.combine_invocations("t", [entry("PASS"), entry("SKIP", message="no db")])
+    assert (clean.outcome, clean.flaky, clean.message) == ("PASS", False, None)
+    skipped = vp.combine_invocations("t", [entry("SKIP"), entry("SKIP", message="no db")])
+    assert (skipped.outcome, skipped.message) == ("SKIP", "no db")

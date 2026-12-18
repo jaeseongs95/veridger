@@ -277,15 +277,13 @@ def normalize_tags(raw_tags: Iterable[str] | None) -> list[str]:
 
 
 def nodeid_to_key(nodeid: str) -> str:
-    """Converts a pytest nodeid into a stable Veridger test reference matching pytest --junitxml."""
+    """Converts a pytest nodeid into a stable Veridger test reference: the test function, with every parametrized
+    invocation folded into it (the parameters are part of the run, not of the case)."""
     if not isinstance(nodeid, str) or not nodeid.strip():
         raise ValueError("nodeid must not be blank")
     stripped = nodeid.strip()
     bracket = stripped.find("[")
-    if bracket >= 0 and stripped.endswith("]"):
-        head, param_suffix = stripped[:bracket], stripped[bracket:]
-    else:
-        head, param_suffix = stripped, ""
+    head = stripped[:bracket] if bracket >= 0 and stripped.endswith("]") else stripped
     parts = head.split("::")
     file_part = parts[0].replace("\\", "/")
     while file_part.startswith("./"):
@@ -293,8 +291,8 @@ def nodeid_to_key(nodeid: str) -> str:
     if file_part.endswith(".py") and len(parts) > 1:
         module_part = file_part[:-3].replace("/", ".")
         key_parts = [module_part, *parts[1:]] if module_part else parts[1:]
-        return normalize_test_ref(".".join(key_parts) + param_suffix)
-    return normalize_test_ref("::".join([file_part, *parts[1:]]) + param_suffix)
+        return normalize_test_ref(".".join(key_parts))
+    return normalize_test_ref("::".join([file_part, *parts[1:]]))
 
 
 @dataclass
@@ -321,6 +319,40 @@ class ResultEntry:
     attempts: int = 1
     duration_ms: int | None = None
     message: str | None = None
+
+
+def combine_invocations(test_ref: str, invocations: list[ResultEntry]) -> ResultEntry:
+    """One result for a test_ref that several distinct tests share (parametrized invocations, or tests that declare the
+    same test_ref): a failing one is never hidden as a flaky PASS. The worst FAIL/ERROR wins; else PASS, flaky when one
+    invocation passed only on a retry; else SKIP. Attempts and durations add up (as the JUnit adapter folds them)."""
+    if len(invocations) == 1:
+        return invocations[0]
+    attempts = 0
+    duration: int | None = None
+    worst: ResultEntry | None = None
+    passed: list[ResultEntry] = []
+    skipped: list[ResultEntry] = []
+    for entry in invocations:
+        attempts = min(MAX_ATTEMPTS, attempts + entry.attempts)
+        if entry.duration_ms is not None:
+            duration = entry.duration_ms if duration is None else min((1 << 63) - 1, duration + entry.duration_ms)
+        if entry.outcome == "PASS":
+            passed.append(entry)
+        elif entry.outcome == "SKIP":
+            skipped.append(entry)
+        elif worst is None or _OUTCOME_RANK[entry.outcome] > _OUTCOME_RANK[worst.outcome]:
+            worst = entry
+    tries = max(1, attempts)
+    if worst is not None:
+        return ResultEntry(test_ref=test_ref, outcome=worst.outcome, flaky=False, attempts=tries,
+                           duration_ms=duration, message=worst.message)
+    if passed:
+        flaky = next((p for p in passed if p.flaky), None)
+        return ResultEntry(test_ref=test_ref, outcome="PASS", flaky=flaky is not None,
+                           attempts=max(2, tries) if flaky is not None else tries, duration_ms=duration,
+                           message=flaky.message if flaky is not None else None)
+    return ResultEntry(test_ref=test_ref, outcome="SKIP", flaky=False, attempts=tries, duration_ms=duration,
+                       message=next((k.message for k in skipped if k.message), None))
 
 
 class ResultFold:
@@ -756,20 +788,11 @@ def _get_sdk_meta(target: Any) -> dict[str, Any] | None:
     return meta if isinstance(meta, dict) else None
 
 
-def _item_param_suffix(nodeid: str) -> str:
-    bracket = nodeid.find("[")
-    if bracket >= 0 and nodeid.endswith("]"):
-        return nodeid[bracket:]
-    return ""
-
-
 def _resolve_item_test_ref(item: Any) -> str:
     obj = getattr(item, "obj", None)
     meta = _get_sdk_meta(obj)
     if meta and isinstance(meta.get("test_ref"), str) and meta["test_ref"].strip():
-        base = normalize_test_ref(meta["test_ref"])
-        suffix = _item_param_suffix(item.nodeid)
-        return normalize_test_ref(base + suffix) if suffix else base
+        return normalize_test_ref(meta["test_ref"])
     return nodeid_to_key(item.nodeid)
 
 
@@ -1095,8 +1118,8 @@ class VeridgerPytestPlugin:
     def _record_attempt(
         self, nodeid: str, test_ref: str, outcome: str, duration_ms: int | None, message: str | None
     ) -> None:
-        # Key folds by pytest nodeid so only retries of the SAME test fold to flaky PASS;
-        # distinct tests colliding on test_ref stay separate so failures are never masked as flaky PASS.
+        # Folds by pytest nodeid, so only retries of the SAME test fold to a flaky PASS; the invocations that share a
+        # test_ref are combined into one result line at the end (combine_invocations), which the server requires.
         fold = self._folds.get(nodeid)
         if fold is None:
             if len(self._folds) >= MAX_CASES:
@@ -1122,7 +1145,10 @@ class VeridgerPytestPlugin:
 
         collect_only = bool(getattr(getattr(session, "config", None), "option", None) and session.config.option.collectonly)
         if self.results_out is not None and not collect_only:
-            lines = [header, *(format_result_line(fold.to_result()) for fold in self._folds.values())]
+            by_ref: dict[str, list[ResultEntry]] = {}
+            for fold in self._folds.values():
+                by_ref.setdefault(fold.test_ref, []).append(fold.to_result())
+            lines = [header, *(format_result_line(combine_invocations(ref, entries)) for ref, entries in by_ref.items())]
             write_ndjson_atomically(self.results_out, lines)
 
 

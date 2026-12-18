@@ -18,6 +18,7 @@ Every adapter and `ledger-cli tests-scan` emit the same Veridger test manifest v
 - `test_ref` values are trimmed, normalized to Unicode NFC, bounded to 512 UTF-8 bytes, and refused if they contain control/format characters or a ledger record ID. `result` lines identify each case by `test_ref` (or `case_id` for manual/direct cases).
 - Free-text fields (`path`, `message`, `tool`, `tool_version`) mask any ledger record ID as `[id]`. Only the first non-blank line of a failure or skip message is kept (at most 2,000 code points); stack traces and test standard output are never written.
 - Tests turned off in source (`@Disabled`, `@Ignore`, `skip`, `xit`, `xtest`, `todo`, `@pytest.mark.skip`, `@pytest.mark.skipif(True, ...)`) carry `"disabled":true` on their `case` line. Runtime aborts and dynamic skips stay active in the manifest and record `"outcome":"SKIP"` in results.
+- A `test_ref` names a test, not one run of it: the parametrized, repeated, and dynamic invocations of a test fold into one case and one `result` line, whose title is the display name. A failing invocation makes the result `FAIL` or `ERROR`; it never becomes a flaky `PASS`. A test whose source is a class or a file is named by the class or by the file path.
 - Tests that fail and pass on a later attempt fold into one `result` line with `"outcome":"PASS"`, `"flaky":true`, and `"attempts"` between `2` and `100`.
 - All output files are written atomically via a temporary sibling file, refusing UNC paths, Windows device names, and symbolic links or junctions.
 

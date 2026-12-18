@@ -155,7 +155,21 @@ class JUnitKeyBuilderTest {
         TestIdentifier classIdent = TestIdentifier.from(new StubDescriptor(
                 classId, "scenario", ClassSource.from(FixtureClass.class),
                 TestDescriptor.Type.TEST, Set.of()));
-        assertThat(builder.keyOf(classIdent)).isEqualTo(FixtureClass.class.getName() + ".scenario[#1/#3]");
+        // A test whose source is a class is the class: the display name is the title, the invocation folds into it,
+        // and its own result bucket keeps a failing invocation from folding with a passing one into a flaky PASS.
+        assertThat(builder.keyOf(classIdent)).isEqualTo(FixtureClass.class.getName());
+        assertThat(builder.titleOf(classIdent)).isEqualTo("scenario");
+        UniqueId otherInvocation = UniqueId.forEngine("vintage").append("class", FixtureClass.class.getName())
+                .append("dynamic-container", "#1").append("dynamic-test", "#4");
+        TestIdentifier classOther = TestIdentifier.from(new StubDescriptor(otherInvocation, "scenario",
+                ClassSource.from(FixtureClass.class), TestDescriptor.Type.TEST, Set.of()));
+        assertThat(builder.keyOf(classOther)).isEqualTo(builder.keyOf(classIdent));
+        assertThat(builder.invocationBucket(classOther)).isNotEqualTo(builder.invocationBucket(classIdent));
+        ManifestFormat.ResultFold folded = new ManifestFormat.ResultFold(builder.keyOf(classIdent));
+        folded.addInvocationAttempt(builder.invocationBucket(classIdent), ManifestFormat.Outcome.FAIL, 1L, "boom");
+        folded.addInvocationAttempt(builder.invocationBucket(classOther), ManifestFormat.Outcome.PASS, 1L, null);
+        assertThat(folded.toResult().outcome()).isEqualTo(ManifestFormat.Outcome.FAIL);
+        assertThat(folded.toResult().flaky()).isFalse();
         assertThat(builder.pathOf(classIdent))
                 .isEqualTo("custom-tests/org/veridger/adapter/junit5/JUnitKeyBuilderTest.java");
         assertThat(builder.buildCaseEntry(classIdent, null, "junit5", false).caseKind()).isEqualTo("INT");
@@ -173,7 +187,8 @@ class JUnitKeyBuilderTest {
                 UniqueId.forEngine("cucumber").append("feature", "checkout"),
                 "applies coupon", FileSource.from(specFile.toFile()),
                 TestDescriptor.Type.TEST, Set.of()));
-        assertThat(builder.keyOf(fileIdent)).isEqualTo("specs/checkout.feature::applies coupon");
+        assertThat(builder.keyOf(fileIdent)).isEqualTo("specs/checkout.feature");
+        assertThat(builder.titleOf(fileIdent)).isEqualTo("applies coupon");
         assertThat(builder.pathOf(fileIdent)).isEqualTo("specs/checkout.feature");
 
         TestIdentifier noSourceIdent = TestIdentifier.from(new StubDescriptor(

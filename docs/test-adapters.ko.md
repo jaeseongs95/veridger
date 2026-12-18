@@ -18,6 +18,7 @@ Veridger는 Java(JUnit 5, Maven, Gradle), JavaScript/TypeScript(Jest, Vitest, `n
 - `test_ref`는 앞뒤 공백을 제거하고 Unicode NFC로 정규화하며 UTF-8 512바이트를 넘길 수 없고, 제어·서식 문자나 장부 기록 ID를 포함하면 거부합니다. `result` 줄은 `test_ref`(수동·직접 케이스는 `case_id`)로 대상을 식별합니다.
 - 자유 텍스트 필드(`path`, `message`, `tool`, `tool_version`)의 장부 기록 ID는 `[id]`로 가립니다. 실패·건너뜀 메시지는 비어 있지 않은 첫 줄만 최대 2,000 코드 포인트까지 남기며 스택 트레이스와 테스트 표준 출력은 기록하지 않습니다.
 - 소스에서 끈 테스트(`@Disabled`, `@Ignore`, `skip`, `xit`, `xtest`, `todo`, `@pytest.mark.skip`, `@pytest.mark.skipif(True, ...)`)는 `case` 줄에 `"disabled":true`를 표기합니다. 실행 중 중단이나 동적 건너뜀은 매니페스트에서 활성 상태를 유지하고 결과에 `"outcome":"SKIP"`으로 기록합니다.
+- `test_ref`는 테스트 한 번의 실행이 아니라 테스트를 가리킵니다. 테스트의 매개변수화·반복·동적 회차는 케이스 하나와 `result` 줄 하나로 합치며, 제목은 표시 이름입니다. 실패한 회차가 있으면 결과는 `FAIL`이나 `ERROR`이고, flaky `PASS`가 되지 않습니다. 소스가 클래스나 파일인 테스트는 클래스 이름이나 파일 경로로 부릅니다.
 - 실패 뒤 재시도에서 통과한 테스트는 `"outcome":"PASS"`, `"flaky":true`, `"attempts"`(`2`~`100`)를 담은 `result` 줄 하나로 합칩니다.
 - 모든 출력 파일은 같은 폴더의 임시 파일에 쓴 뒤 원자적으로 교체하며, UNC 경로, Windows 예약 장치명, 심볼릭 링크·정션을 거부합니다.
 

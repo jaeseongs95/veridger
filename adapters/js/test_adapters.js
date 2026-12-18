@@ -833,7 +833,7 @@ try {
     assert.notStrictEqual(rByRef.get('test/03_crash.test.js').outcome, 'PASS');
   });
 
-  test('Distinct tests sharing test_ref never fold to flaky PASS and Jest/Vitest/node hook failures are always recorded', () => {
+  test('Distinct tests sharing test_ref give one result that never hides a failure, and Jest/Vitest/node hook failures are always recorded', () => {
     const projectRoot = kindRoot('hook-and-dup-proj');
 
     // 1) node:test: distinct files with same test name (PASS + FAIL) must NOT fold to flaky PASS,
@@ -850,9 +850,9 @@ try {
       { type: 'test:fail', data: { name: 'leaf fails', nesting: 1, file: fileB, details: { error: { code: 'ERR_ASSERTION', message: 'leaf bad' } } } },
       { type: 'test:fail', data: { name: 'BothFail', nesting: 0, file: fileB, details: { error: { failureType: 'hookFailed', message: 'after hook boom' } } } }
     ], { projectRoot });
+    // One result per test_ref (the server refuses a ref listed twice); the failing one makes it FAIL, not flaky PASS
     const renderOutcomes = dupNodeOut.results.filter((r) => r.testRef === 'renders');
-    assert.deepStrictEqual(renderOutcomes.map((r) => r.outcome), ['PASS', 'FAIL']);
-    assert.strictEqual(renderOutcomes.some((r) => r.flaky), false);
+    assert.deepStrictEqual(renderOutcomes.map((r) => [r.outcome, r.flaky, r.attempts]), [['FAIL', false, 2]]);
     const hookRow = dupNodeOut.results.find((r) => r.testRef === 'BothFail');
     assert.ok(hookRow, 'suite hook failure must be recorded even when a child leaf also failed');
     assert.strictEqual(hookRow.outcome, 'ERROR');
@@ -874,8 +874,8 @@ try {
     jRep.onRunComplete();
     const jRows = readNdjson(jRes).slice(1);
     const jDup = jRows.filter((r) => r.test_ref === 'dup.case');
-    assert.deepStrictEqual(jDup.map((r) => r.outcome), ['PASS', 'FAIL']);
-    assert.strictEqual(jDup.some((r) => r.flaky), false);
+    assert.deepStrictEqual(jDup.map((r) => [r.outcome, r.flaky === true, r.attempts]), [['FAIL', false, 2]]);
+    assert.strictEqual(new Set(jRows.map((r) => r.test_ref)).size, jRows.length, 'one result line per test_ref');
     const jHook = jRows.find((r) => r.test_ref === 'src/hooky.test.js');
     assert.ok(jHook, 'Jest testExecError must be recorded even when assertions.length > 0');
     assert.strictEqual(jHook.outcome, 'ERROR');
@@ -1037,6 +1037,55 @@ try {
       fs.writeFileSync(f, snippet, 'utf8');
       assert.throws(() => discover.discoverFiles([f], { projectRoot: scanDir, framework: 'jest' }), expectedRe);
     }
+  });
+
+  test('the rows of a .each test fold into the case static discovery writes, with one result that keeps a failing row', () => {
+    const projectRoot = kindRoot('each-fold');
+    const specFile = path.join(projectRoot, 'src', 'cart.test.js');
+    fs.mkdirSync(path.dirname(specFile), { recursive: true });
+    fs.writeFileSync(specFile, [
+      "describe('Cart', () => {",
+      "  it.each([1, 2])('handles %i', (n) => {});",
+      "  test.each([[1, 2]])('adds $a + $b', ({ a, b }) => {});",
+      "  it('stays plain', () => {});",
+      '});',
+      "describe.each(['eu', 'us'])('Region %s', (r) => {",
+      "  it('ships', () => {});",
+      '});'
+    ].join('\n'), 'utf8');
+    const statics = discover.discoverFiles([specFile], { projectRoot, framework: 'jest' }).map((c) => c.testRef).sort();
+    assert.deepStrictEqual(statics, ['Cart adds $a + $b', 'Cart handles %i', 'Cart stays plain', 'Region %s ships']);
+
+    const out = path.join(projectRoot, 'out', 'each.ndjson');
+    const manifestOut = path.join(projectRoot, 'out', 'each-manifest.ndjson');
+    const rep = new VeridgerJestReporter({ rootDir: projectRoot }, { resultsOut: out, manifestOut, projectRoot });
+    rep.onRunStart();
+    const row = (title, ancestors, status) => ({
+      fullName: [...ancestors, title].join(' '), ancestorTitles: ancestors, title, status, duration: 1,
+      failureMessages: status === 'failed' ? ['row 2 broke'] : []
+    });
+    rep.onTestFileResult(null, {
+      testFilePath: specFile,
+      testResults: [
+        row('handles 1', ['Cart'], 'passed'),
+        row('handles 2', ['Cart'], 'failed'),
+        row('adds 1 + 2', ['Cart'], 'passed'),
+        row('stays plain', ['Cart'], 'passed'),
+        row('ships', ['Region eu'], 'passed'),
+        row('ships', ['Region us'], 'passed')
+      ]
+    });
+    rep.onRunComplete();
+    const cases = readNdjson(manifestOut).slice(1).map((c) => c.test_ref).sort();
+    assert.deepStrictEqual(cases, statics, 'runtime cases are the statically discovered ones');
+    const results = new Map(readNdjson(out).slice(1).map((r) => [r.test_ref, r]));
+    assert.strictEqual(results.size, 4);
+    assert.strictEqual(results.get('Cart handles %i').outcome, 'FAIL');
+    assert.strictEqual(results.get('Cart handles %i').message, 'row 2 broke');
+    assert.strictEqual(results.get('Cart handles %i').attempts, 2);
+    assert.strictEqual(results.get('Region %s ships').outcome, 'PASS');
+    assert.strictEqual(results.get('Cart adds $a + $b').outcome, 'PASS');
+    assert.strictEqual(results.get('Cart stays plain').outcome, 'PASS');
   });
 
   test('the shared contract vectors: kind map rules and manifest limits agree with the Java and Python producers', () => {

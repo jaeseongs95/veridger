@@ -445,7 +445,7 @@ class VeridgerVitestReporter {
     }
     if (this._resultsOut) {
       const lines = [header];
-      for (const res of this._results) {
+      for (const res of manifest.combineResultsByRef(this._results)) {
         lines.push(manifest.formatResultLine(res));
       }
       manifest.writeNdjsonAtomically(this._resultsOut, lines);

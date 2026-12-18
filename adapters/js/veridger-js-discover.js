@@ -663,6 +663,7 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
     let matched = false;
     let isSuite = false;
     let disabled = false;
+    let each = false;
 
     if (subtestReceiver) {
       const hasReceiver = i >= startIdx + 2
@@ -693,6 +694,9 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
         if (DISABLED_MODIFIERS.has(mod)) {
           disabled = true;
         }
+        if (mod === 'each' || mod === 'for') {
+          each = true;
+        }
         j += 2;
         if ((mod === 'each' || mod === 'for' || mod === 'skipIf' || mod === 'runIf')
             && j < endIdx && tokens[j].type === 'punct' && tokens[j].value === '(') {
@@ -714,6 +718,7 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
                 title,
                 disabled: inheritedDisabled || suiteInfo.optionsDisabled,
                 tags: [],
+                each,
                 bodyDepth: braceDepth + 1
               });
               pendingDoc = null;
@@ -738,6 +743,7 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
                 title,
                 disabled: effectiveDisabled,
                 tags: extra.tags,
+                each,
                 bodyDepth: -1
               });
               scanTokenRange(
@@ -784,6 +790,9 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
             };
             if (ctx.includeMeta) {
               entry._defaultFullName = manifest.normalizeTestRef(defaultFullName);
+              // A .each/.for test (or one inside a .each/.for suite) runs once per row under a formatted name; its
+              // runs fold into the case of the template name, which is the one static discovery writes.
+              entry._template = each || suiteStack.some((s) => s.each) ? entry._defaultFullName : null;
               entry._customKind = extra.kind ? manifest.normalizeCaseKind(extra.kind) : null;
               entry._customTestRef = extra.testRef ? manifest.normalizeTestRef(extra.testRef) : null;
               entry._customTitle = extra.title || null;
@@ -798,6 +807,62 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
       }
     }
     i++;
+  }
+}
+
+/** The pattern of a `.each`/`.for` title: printf placeholders (%s %d %i %f %j %o %p %#) and `$name` match any text. */
+function templatePattern(template) {
+  let out = '';
+  for (let k = 0; k < template.length; k++) {
+    const c = template[k];
+    const next = template[k + 1];
+    if (c === '%' && next === '%') {
+      out += '%';
+      k++;
+    } else if (c === '%' && next !== undefined && 'sdifjop#'.includes(next)) {
+      out += '[\\s\\S]*?';
+      k++;
+    } else if (c === '$' && next !== undefined && /[A-Za-z_]/.test(next)) {
+      out += '[\\s\\S]*?';
+      k++;
+      while (k + 1 < template.length && /[A-Za-z0-9_.]/.test(template[k + 1])) {
+        k++;
+      }
+    } else {
+      out += c.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
+    }
+  }
+  return new RegExp(`^${out}$`, 'u');
+}
+
+/**
+ * The metadata of the cases of one file by default name. A runtime name of a `.each`/`.for` row is not a key; `get`
+ * finds the template it was formatted from and answers with its metadata and the template name as the testRef, so
+ * every row folds into the one case that static discovery writes.
+ */
+class CaseMetadataMap extends Map {
+  constructor() {
+    super();
+    this._templates = [];
+  }
+
+  addTemplate(name) {
+    if (!this._templates.some((t) => t.name === name)) {
+      this._templates.push({ name, pattern: templatePattern(name) });
+    }
+  }
+
+  get(key) {
+    const exact = super.get(key);
+    if (exact !== undefined || typeof key !== 'string') {
+      return exact;
+    }
+    const template = this._templates.find((t) => t.pattern.test(key));
+    if (!template) {
+      return undefined;
+    }
+    const meta = super.get(template.name) || { tags: [] };
+    return { ...meta, testRef: meta.testRef || template.name };
   }
 }
 
@@ -873,10 +938,13 @@ function loadFileCaseMetadata(filePath, options) {
   } catch (_invalidMeta) {
     return empty;
   }
-  const byDefaultTitle = new Map();
+  const byDefaultTitle = new CaseMetadataMap();
   for (const item of discovered) {
     if (!item._defaultFullName) {
       continue;
+    }
+    if (item._template) {
+      byDefaultTitle.addTemplate(item._template);
     }
     const hasOverride = item._customKind !== null
       || item._customTestRef !== null

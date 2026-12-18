@@ -92,10 +92,10 @@ final class JUnitKeyBuilder {
             return methodKey(identifier, (MethodSource) source);
         }
         if (source instanceof ClassSource) {
-            return classKey(identifier, (ClassSource) source);
+            return classKey((ClassSource) source);
         }
         if (source instanceof FileSource) {
-            return fileKey(identifier, (FileSource) source);
+            return fileKey((FileSource) source);
         }
         return ManifestFormat.normalizeTestRef(identifier.getUniqueId());
     }
@@ -123,7 +123,9 @@ final class JUnitKeyBuilder {
             }
             return invocationSuffix(identifier);
         }
-        return "";
+        // Tests of one class or one file share its test_ref; each keeps its own bucket, so one that fails is never
+        // folded with another that passes into a flaky PASS, while a retry of the same test (same id) still folds.
+        return maybeSource.isPresent() ? identifier.getUniqueId() : "";
     }
 
     private static String customMethodTestRef(MethodSource ms) {
@@ -138,21 +140,14 @@ final class JUnitKeyBuilder {
         return ManifestFormat.normalizeTestRef(annotation.testRef());
     }
 
-    private String classKey(TestIdentifier identifier, ClassSource cs) {
-        String cls = cs.getClassName();
-        String display = identifier.getDisplayName().strip();
-        String base = cls.equals(display) || display.startsWith(cls + " ") ? cls : cls + "." + display;
-        return withInvocationSuffix(base, identifier);
+    /** A test whose source is a class is the class: its display name is the title and its invocations fold into it. */
+    private static String classKey(ClassSource cs) {
+        return ManifestFormat.normalizeTestRef(cs.getClassName());
     }
 
-    private String fileKey(TestIdentifier identifier, FileSource fs) {
-        String base = relativize(fs.getFile().toPath()) + "::" + identifier.getDisplayName().strip();
-        return withInvocationSuffix(base, identifier);
-    }
-
-    private static String withInvocationSuffix(String base, TestIdentifier identifier) {
-        String suffix = invocationSuffix(identifier);
-        return ManifestFormat.normalizeTestRef(suffix.isEmpty() ? base : base + "[" + suffix + "]");
+    /** A test whose source is a file is the file: its display name is the title and its invocations fold into it. */
+    private String fileKey(FileSource fs) {
+        return ManifestFormat.normalizeTestRef(relativize(fs.getFile().toPath()));
     }
 
     /** Extracts a human-readable QA title ({@link VeridgerCase#title()} when declared, else JUnit display name). */

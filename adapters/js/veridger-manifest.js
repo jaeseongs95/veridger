@@ -359,6 +359,71 @@ function finalizeFold(fold) {
   };
 }
 
+/**
+ * One result per test_ref, in the order the refs came first. Several results share a ref when distinct tests do (the
+ * invocations of a `.each` test, or tests that declare the same testRef); the server refuses a ref listed twice, and a
+ * failing one is never hidden as a flaky PASS: the worst FAIL/ERROR wins, else PASS (flaky when one passed only on a
+ * retry), else SKIP. Attempts and durations add up, as the JUnit and pytest adapters fold them.
+ */
+function combineResultsByRef(results) {
+  const byRef = new Map();
+  for (const r of results) {
+    const list = byRef.get(r.testRef);
+    if (list) {
+      list.push(r);
+    } else {
+      byRef.set(r.testRef, [r]);
+    }
+  }
+  const out = [];
+  for (const [testRef, list] of byRef) {
+    if (list.length === 1) {
+      out.push(list[0]);
+      continue;
+    }
+    let attempts = 0;
+    let durationMs = null;
+    let worst = null;
+    let flaky = null;
+    let passed = false;
+    let skipMessage = null;
+    for (const r of list) {
+      attempts = Math.min(MAX_ATTEMPTS, attempts + r.attempts);
+      if (typeof r.durationMs === 'number') {
+        durationMs = durationMs === null ? r.durationMs : Math.min(Number.MAX_SAFE_INTEGER, durationMs + r.durationMs);
+      }
+      if (r.outcome === 'PASS') {
+        passed = true;
+        if (r.flaky && flaky === null) {
+          flaky = r;
+        }
+      } else if (r.outcome === 'SKIP') {
+        if (skipMessage === null && r.message) {
+          skipMessage = r.message;
+        }
+      } else if (worst === null || OUTCOME_RANK[r.outcome] > OUTCOME_RANK[worst.outcome]) {
+        worst = r;
+      }
+    }
+    const tries = Math.max(1, attempts);
+    if (worst !== null) {
+      out.push({ testRef, outcome: worst.outcome, flaky: false, attempts: tries, durationMs, message: worst.message });
+    } else if (passed) {
+      out.push({
+        testRef,
+        outcome: 'PASS',
+        flaky: flaky !== null,
+        attempts: flaky !== null ? Math.max(2, tries) : tries,
+        durationMs,
+        message: flaky !== null ? flaky.message : null
+      });
+    } else {
+      out.push({ testRef, outcome: 'SKIP', flaky: false, attempts: tries, durationMs, message: skipMessage });
+    }
+  }
+  return out;
+}
+
 function formatHeaderLine(tool, toolVersion) {
   const obj = {
     format_version: FORMAT_VERSION,
@@ -868,6 +933,7 @@ module.exports = {
   normalizeDerivedTestRef,
   normalizeKey,
   normalizeCaseKind,
+  combineResultsByRef,
   normalizePriority,
   containsLedgerId,
   maskLedgerIds,

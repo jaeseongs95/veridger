@@ -208,7 +208,7 @@ function createNodeTestCollector(options) {
   function finalize() {
     return {
       cases: Array.from(cases.values()),
-      results: results.slice()
+      results: manifest.combineResultsByRef(results)
     };
   }
 
