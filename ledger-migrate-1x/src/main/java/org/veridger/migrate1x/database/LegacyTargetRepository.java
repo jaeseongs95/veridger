@@ -151,12 +151,12 @@ public class LegacyTargetRepository {
         List<String> found = new ArrayList<>();
         for (String table : DATA_TABLES) {
             Long rows = jdbc.sql(countSql(table)).query(Long.class).single();
-            if (rows != null && rows > 0) {
+            if (rows > 0) {
                 found.add(table);
             }
         }
         Long imports = jdbc.sql(EARLIER_IMPORT).param(OwnerAction.IMPORT.name()).query(Long.class).single();
-        if (imports != null && imports > 0) {
+        if (imports > 0) {
             found.add(OWNER_AUDIT);
         }
         return found;

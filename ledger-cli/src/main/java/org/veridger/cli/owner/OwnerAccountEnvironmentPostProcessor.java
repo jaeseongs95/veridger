@@ -3,12 +3,7 @@
 package org.veridger.cli.owner;
 
 import java.util.Set;
-import org.veridger.cli.CliCommand;
-import org.veridger.cli.LedgerCliApplication;
-import org.veridger.cli.secret.ConsoleSecretInput;
-import org.veridger.cli.secret.SecretInput;
-import org.veridger.cli.secret.StandardInput;
-import org.veridger.cli.secret.StdinSecretInput;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.EnvironmentPostProcessor;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.i18n.LocaleContextHolder;
@@ -16,6 +11,12 @@ import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.core.env.CommandLinePropertySource;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.PropertySource;
+import org.veridger.cli.CliCommand;
+import org.veridger.cli.LedgerCliApplication;
+import org.veridger.cli.secret.ConsoleSecretInput;
+import org.veridger.cli.secret.SecretInput;
+import org.veridger.cli.secret.StandardInput;
+import org.veridger.cli.secret.StdinSecretInput;
 
 /**
  * Puts {@link OwnerAccountPropertySource} in front of the other sources when the command line has
@@ -58,7 +59,7 @@ public class OwnerAccountEnvironmentPostProcessor implements EnvironmentPostProc
      * itself (the program the module is), and a program that has its own owner commands has a subclass that says so. Without an
      * application (a test that calls it directly) it acts.
      */
-    protected boolean appliesTo(SpringApplication application) {
+    protected boolean appliesTo(@Nullable SpringApplication application) {
         return application == null || application.getAllSources().contains(LedgerCliApplication.class);
     }
 

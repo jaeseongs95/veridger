@@ -63,7 +63,8 @@ class RepositoryLayoutTest {
         assertThat(build.lines().filter(line -> line.contains("\"" + TEST_PLATFORM + "\"")))
                 .as("the test platform is a dependency of the tests only").allMatch(line -> TEST_CONFIGURATION.matcher(line).find());
         assertThat(read(ROOT.resolve(MODULE).resolve("src/main/java/org/veridger/migrate1x/Migrate1xApplication.java")))
-                .contains("public static void main(String[] args)");
+                // a main of Java 25: the launcher of the jar finds it whatever its access (getDeclaredMethod)
+                .contains("static void main(String[] args)");
     }
 
     @Test

@@ -10,12 +10,13 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
-import org.veridger.database.repository.SchemaHistoryRepository;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import org.veridger.database.repository.SchemaHistoryRepository;
 
 /**
  * The read side of the legacy import: the old schema {@code ledger}, on a {@link DataSource} of its own (the connection of
@@ -77,7 +78,7 @@ public final class LegacySourceRepository {
      * @param schema     the legacy schema (lower case letters, digits and {@code _}, at most 30)
      * @throws IllegalArgumentException when the schema is not an identifier of that form
      */
-    public LegacySourceRepository(JdbcClient jdbc, DataSource dataSource, String schema) {
+    public LegacySourceRepository(JdbcClient jdbc, DataSource dataSource, @Nullable String schema) {
         if (schema == null || !SCHEMA_PATTERN.matcher(schema).matches()) {
             throw new IllegalArgumentException("the legacy schema must be lower case letters, digits and _ (max 30): "
                     + schema);

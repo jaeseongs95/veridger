@@ -6,13 +6,14 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
-import org.veridger.migrate1x.database.LegacyRow;
-import org.veridger.migrate1x.database.LegacyTable;
-import org.veridger.migrate1x.database.LegacyTargetRepository;
+import org.jspecify.annotations.Nullable;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.migrate1x.database.LegacyRow;
+import org.veridger.migrate1x.database.LegacyTable;
+import org.veridger.migrate1x.database.LegacyTargetRepository;
 
 /**
  * The write side of the legacy import that fails when it is asked to write one table, or that changes one value (MIG-010,
@@ -20,7 +21,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  */
 public class MisbehavingTarget extends LegacyTargetRepository {
 
-    private final AtomicReference<LegacyTable> failAt = new AtomicReference<>();
+    private final AtomicReference<@Nullable LegacyTable> failAt = new AtomicReference<>();
     private final AtomicReference<Boolean> tamper = new AtomicReference<>(false);
     private int inserted;
 
@@ -28,7 +29,7 @@ public class MisbehavingTarget extends LegacyTargetRepository {
         super(jdbc, dataSource);
     }
 
-    public void failAt(LegacyTable table) {
+    public void failAt(@Nullable LegacyTable table) {
         failAt.set(table);
     }
 
@@ -47,7 +48,7 @@ public class MisbehavingTarget extends LegacyTargetRepository {
         }
         inserted++;
         if (tamper.get() && table == LegacyTable.DEFECT && "OLD-D-0003".equals(row.text("id"))) {
-            Map<String, Object> changed = new LinkedHashMap<>(row.values());
+            Map<String, @Nullable Object> changed = new LinkedHashMap<>(row.values());
             changed.put("title", "tampered");
             super.insert(table, new LegacyRow(changed));
         } else {

@@ -3,17 +3,23 @@
 package org.veridger.migrate1x.fixture;
 
 import com.zaxxer.hikari.HikariDataSource;
+import java.sql.Connection;
+import java.sql.DatabaseMetaData;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
-import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * The legacy ledger (MIG-024) in the PostgreSQL of the test PC, in a schema of its own (the real 1.x is PostgreSQL): the
@@ -184,12 +190,12 @@ public final class LegacyLedger implements AutoCloseable {
     }
 
     /** Inserts one row of a legacy table; the arguments are column names and values, in pairs. */
-    public LegacyLedger insert(String table, Object... namesAndValues) {
+    public LegacyLedger insert(String table, @Nullable Object... namesAndValues) {
         List<String> columns = new ArrayList<>();
-        List<Object> values = new ArrayList<>();
+        List<@Nullable Object> values = new ArrayList<>();
         List<String> marks = new ArrayList<>();
         for (int i = 0; i < namesAndValues.length; i += 2) {
-            String column = (String) namesAndValues[i];
+            String column = (String) Objects.requireNonNull(namesAndValues[i], "a column name");
             columns.add(column);
             values.add(namesAndValues[i + 1]);
             marks.add(JSON_COLUMNS.contains(column) && namesAndValues[i + 1] != null ? "CAST(? AS JSONB)" : "?");
@@ -200,18 +206,37 @@ public final class LegacyLedger implements AutoCloseable {
     }
 
     /** Runs a statement on the legacy database with the fixture's account (a test that corrects or damages a row). */
-    public int update(String sql, Object... arguments) {
+    public int update(String sql, @Nullable Object... arguments) {
         return jdbc.sql(sql).params(Arrays.asList(arguments)).update();
     }
 
     /** The rows of a query on the legacy database (the column names are the lower-case names of PostgreSQL). */
-    public List<Map<String, Object>> rows(String sql, Object... arguments) {
+    public List<Map<String, @Nullable Object>> rows(String sql, @Nullable Object... arguments) {
         return jdbc.sql(sql).params(Arrays.asList(arguments)).query().listOfRows();
     }
 
     /** The number of rows of a legacy table. */
     public long count(String table) {
         return jdbc.sql("SELECT COUNT(*) FROM " + schema + "." + table).query(Long.class).single();
+    }
+
+    /** The tables, views and functions that the metadata of the driver lists for the legacy schema: none once it is dropped. */
+    public List<String> metadataObjects() throws SQLException {
+        List<String> found = new ArrayList<>();
+        try (Connection connection = admin().getConnection()) {
+            DatabaseMetaData metaData = connection.getMetaData();
+            try (ResultSet tables = metaData.getTables(null, schema, "%", null)) {
+                while (tables.next()) {
+                    found.add("table " + tables.getString("TABLE_NAME"));
+                }
+            }
+            try (ResultSet functions = metaData.getFunctions(null, schema, "%")) {
+                while (functions.next()) {
+                    found.add("function " + functions.getString("FUNCTION_NAME"));
+                }
+            }
+        }
+        return found;
     }
 
     /** The names of the objects of the legacy schema (tables, views), for the check that the import creates none. */

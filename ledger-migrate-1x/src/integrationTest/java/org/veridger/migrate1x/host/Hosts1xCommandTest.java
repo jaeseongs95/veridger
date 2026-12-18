@@ -10,23 +10,24 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.ExitStatus;
 import org.veridger.cli.deploy.DeployForms;
 import org.veridger.migrate1x.support.EnglishMessages;
 import org.veridger.migrate1x.support.RecordingOutput;
 import org.veridger.migrate1x.support.ScriptedServiceControl;
-import org.veridger.migrate1x.support.ToolExtension;
 import org.veridger.migrate1x.support.ToolExtension.Outcome;
 import org.veridger.migrate1x.support.ToolExtension.Tool;
+import org.veridger.migrate1x.support.ToolExtension;
 import org.veridger.migrate1x.tool.MigrationError;
-import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
  * PCS-024 (changed from, 02, 04 to 07): the public host names of a 1.x environment file against the one
@@ -59,17 +60,14 @@ class Hosts1xCommandTest {
         return file;
     }
 
-    /** A new unit directory with the unit of the MCP server of 1.x (and the unit of the admin web when asked for). */
-    private Path units(boolean withAdmin) throws IOException {
+    /** A new unit directory with the unit of the MCP server of 1.x. */
+    private Path units() throws IOException {
         Path directory = Files.createDirectories(tmp.resolve("units-" + (++unitDirectories)));
         Files.writeString(directory.resolve("pg-ledger-mcp.service"), UNIT_OF_1X, StandardCharsets.UTF_8);
-        if (withAdmin) {
-            Files.writeString(directory.resolve("pg-ledger-mcp-admin.service"), UNIT_OF_1X, StandardCharsets.UTF_8);
-        }
         return directory;
     }
 
-    private Outcome run(Tool tool, ScriptedServiceControl control, RecordingOutput output, Path units, Path file,
+    private Outcome run(Tool tool, ScriptedServiceControl control, RecordingOutput output, Path units, @Nullable Path file,
             String... more) {
         List<String> args = new ArrayList<>(List.of("stop-1x", "--unit-dir=" + units));
         if (file != null) {
@@ -89,7 +87,7 @@ class Hosts1xCommandTest {
     @DisplayName("PCS-024 a public name of DBHUB_ALLOWED_HOSTS that no --mcp-host carries is told as a name that 2.0 no longer accepts, naming the host and the option, and the run goes on: the calls of the service manager are made, no other value of the file is in the output")
     void host01_aNameThatIsNotCarriedIsToldAndTheRunGoesOn(Tool tool) throws IOException {
         Path file = environment("DBHUB_ALLOWED_HOSTS=" + PUBLIC_NAME + ",localhost,127.0.0.1");
-        Path units = units(false);
+        Path units = units();
         ScriptedServiceControl control = new ScriptedServiceControl();
         RecordingOutput output = new RecordingOutput();
 
@@ -111,7 +109,7 @@ class Hosts1xCommandTest {
         RecordingOutput carried = new RecordingOutput();
         ScriptedServiceControl control = new ScriptedServiceControl();
 
-        Outcome result = run(tool, control, carried, units(false), file, "--mcp-host=" + PUBLIC_NAME);
+        Outcome result = run(tool, control, carried, units(), file, "--mcp-host=" + PUBLIC_NAME);
 
         assertThat(result.failure()).isNull();
         assertThat(carried.info()).doesNotContain("2.0 does not accept");
@@ -119,7 +117,7 @@ class Hosts1xCommandTest {
 
         Path several = environment("DBHUB_ALLOWED_HOSTS=a.example.org,b.example.org,localhost");
         RecordingOutput told = new RecordingOutput();
-        Outcome second = run(tool, new ScriptedServiceControl(), told, units(false), several, "--mcp-host=b.example.org");
+        Outcome second = run(tool, new ScriptedServiceControl(), told, units(), several, "--mcp-host=b.example.org");
 
         assertThat(second.failure()).isNull();
         assertThat(told.info()).contains("a.example.org").doesNotContain("b.example.org");
@@ -131,19 +129,19 @@ class Hosts1xCommandTest {
         Path file = environment("DBHUB_ALLOWED_HOSTS=mcp.example.org", "PGLEDGER_ADMIN_ALLOWED_HOSTS=admin.example.org,127.0.0.1");
 
         RecordingOutput none = new RecordingOutput();
-        Outcome noOption = run(tool, new ScriptedServiceControl(), none, units(false), file);
+        Outcome noOption = run(tool, new ScriptedServiceControl(), none, units(), file);
         assertThat(noOption.failure()).isNull();
         assertThat(none.info().indexOf("mcp.example.org")).isNotNegative().isLessThan(none.info().indexOf("admin.example.org"));
         assertThat(none.info()).contains("--mcp-host").contains("--admin-host");
 
         RecordingOutput carried = new RecordingOutput();
-        Outcome both = run(tool, new ScriptedServiceControl(), carried, units(false), file, "--mcp-host=mcp.example.org",
+        Outcome both = run(tool, new ScriptedServiceControl(), carried, units(), file, "--mcp-host=mcp.example.org",
                 "--admin-host=admin.example.org");
         assertThat(both.failure()).isNull();
         assertThat(carried.info()).doesNotContain("2.0 does not accept");
 
         // a name that the file does not allow is no reason of a refusal (the rule of before)
-        Outcome other = run(tool, new ScriptedServiceControl(), new RecordingOutput(), units(false), file,
+        Outcome other = run(tool, new ScriptedServiceControl(), new RecordingOutput(), units(), file,
                 "--admin-host=other.example.org");
         assertThat(other.failure()).isNull();
     }
@@ -155,7 +153,7 @@ class Hosts1xCommandTest {
         Files.write(notUtf8, new byte[] { 'A', '=', (byte) 0xC3, (byte) 0x28, '\n' });
         Path large = tmp.resolve("large");
         Files.writeString(large, "DBHUB_AUTH_TOKEN=" + "x".repeat(65 * 1024) + "\n", StandardCharsets.UTF_8);
-        Path units = units(false);
+        Path units = units();
 
         for (Path file : List.of(tmp.resolve("missing"), tmp, notUtf8, large)) {
             ScriptedServiceControl control = new ScriptedServiceControl();
@@ -177,17 +175,17 @@ class Hosts1xCommandTest {
         Path loopback = environment("DBHUB_ALLOWED_HOSTS=localhost,127.0.0.1");
         ScriptedServiceControl first = new ScriptedServiceControl();
         RecordingOutput told = new RecordingOutput();
-        assertThat(run(tool, first, told, units(false), loopback).failure()).isNull();
+        assertThat(run(tool, first, told, units(), loopback).failure()).isNull();
         assertThat(first.calls()).isNotEmpty();
         assertThat(told.info()).doesNotContain("2.0 does not accept");
 
         Path without = environment();
         ScriptedServiceControl second = new ScriptedServiceControl();
-        assertThat(run(tool, second, new RecordingOutput(), units(false), without).failure()).isNull();
+        assertThat(run(tool, second, new RecordingOutput(), units(), without).failure()).isNull();
         assertThat(second.calls()).isNotEmpty();
 
         ScriptedServiceControl third = new ScriptedServiceControl();
-        assertThat(run(tool, third, new RecordingOutput(), units(false), null).failure()).isNull();
+        assertThat(run(tool, third, new RecordingOutput(), units(), null).failure()).isNull();
         assertThat(third.calls()).isNotEmpty();
     }
 
@@ -198,9 +196,9 @@ class Hosts1xCommandTest {
 
         RecordingOutput output = new RecordingOutput();
         ScriptedServiceControl control = new ScriptedServiceControl();
-        Outcome one = run(tool, control, output, units(false), file, "--mcp-host=b.example.org");
-        Outcome blank = run(tool, new ScriptedServiceControl(), new RecordingOutput(), units(false), file, "--mcp-host=");
-        Outcome noEnv = run(tool, new ScriptedServiceControl(), new RecordingOutput(), units(false), null,
+        Outcome one = run(tool, control, output, units(), file, "--mcp-host=b.example.org");
+        Outcome blank = run(tool, new ScriptedServiceControl(), new RecordingOutput(), units(), file, "--mcp-host=");
+        Outcome noEnv = run(tool, new ScriptedServiceControl(), new RecordingOutput(), units(), null,
                 "--mcp-host=a.example.org");
 
         assertThat(one.failure()).isNull();
@@ -225,7 +223,7 @@ class Hosts1xCommandTest {
 
         for (String option : List.of("--mcp-host=", "--admin-host=")) {
             ScriptedServiceControl control = new ScriptedServiceControl();
-            Outcome refused = run(tool, control, new RecordingOutput(), units(false), file, option + value);
+            Outcome refused = run(tool, control, new RecordingOutput(), units(), file, option + value);
 
             assertThat(DeployForms.isHostName(value)).as("the rule of the installer for %s", value).isFalse();
             assertThat(refused.exitCode()).as(option + value).isEqualTo(ExitStatus.USAGE.code());
@@ -241,7 +239,7 @@ class Hosts1xCommandTest {
         Path file = environment("DBHUB_ALLOWED_HOSTS=" + value);
         ScriptedServiceControl control = new ScriptedServiceControl();
 
-        Outcome accepted = run(tool, control, new RecordingOutput(), units(false), file, "--mcp-host=" + value);
+        Outcome accepted = run(tool, control, new RecordingOutput(), units(), file, "--mcp-host=" + value);
 
         assertThat(DeployForms.isHostName(value)).isTrue();
         assertThat(accepted.failure()).isNull();

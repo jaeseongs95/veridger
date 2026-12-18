@@ -4,6 +4,8 @@ package org.veridger.migrate1x.wiring;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.veridger.cli.FailureException;
+import org.veridger.cli.database.LedgerRefusals;
 import org.veridger.domain.error.AdminException;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -15,9 +17,6 @@ import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.TrustException;
 import org.veridger.domain.error.ValidationException;
-import org.veridger.domain.error.ValidationIssue;
-import org.veridger.cli.ErrorCode;
-import org.veridger.cli.FailureException;
 import org.veridger.migrate1x.tool.MigrationError;
 
 /**
@@ -76,30 +75,30 @@ public final class Refusals {
             case LookupException lookup -> lookup(lookup, context);
             case ValidationException invalid -> validation(invalid, context);
             case InfrastructureException infrastructure -> infrastructure(infrastructure, context);
-            case TrustException trust -> generic(trust);
-            case TransitionException transition -> generic(transition);
-            case AdminException admin -> generic(admin);
+            case TrustException trust -> LedgerRefusals.generic(trust);
+            case TransitionException transition -> LedgerRefusals.generic(transition);
+            case AdminException admin -> LedgerRefusals.generic(admin);
         };
     }
 
     private static FailureException conflict(ConflictException refused, Context context) {
-        if ((ConflictCode) refused.code() == ConflictCode.DUPLICATE_KEY && context == Context.IMPORT) {
+        if (refused.code() == ConflictCode.DUPLICATE_KEY && context == Context.IMPORT) {
             return new FailureException(MigrationError.IMPORT_TARGET_NOT_EMPTY, refused, String.join(", ", refused.args()));
         }
-        return generic(refused);
+        return LedgerRefusals.generic(refused);
     }
 
     private static FailureException lookup(LookupException refused, Context context) {
         // the arguments of the 1.x source that is not complete: what was looked for, then the missing steps
-        if ((LookupCode) refused.code() == LookupCode.NOT_FOUND && context != Context.GENERIC && refused.args().size() > 1) {
+        if (refused.code() == LookupCode.NOT_FOUND && context != Context.GENERIC && refused.args().size() > 1) {
             return new FailureException(MigrationError.IMPORT_SOURCE_INCOMPLETE, refused, refused.args().get(1));
         }
-        return generic(refused);
+        return LedgerRefusals.generic(refused);
     }
 
     private static FailureException validation(ValidationException refused, Context context) {
         if (context == Context.GENERIC) {
-            return generic(refused);
+            return LedgerRefusals.generic(refused);
         }
         return new FailureException(MigrationError.IMPORT_DATA_REFUSED, refused, String.valueOf(refused.issues().size()));
     }
@@ -109,7 +108,7 @@ public final class Refusals {
      * for the import, RETIRE_VERIFY_FAILED for the verification that {@code retire-1x} runs first.
      */
     private static FailureException infrastructure(InfrastructureException refused, Context context) {
-        if ((InfrastructureCode) refused.code() == InfrastructureCode.INTEGRITY_VIOLATION) {
+        if (refused.code() == InfrastructureCode.INTEGRITY_VIOLATION) {
             List<TableMismatch> groups = TableMismatch.of(refused.args());
             if (!groups.isEmpty()) {
                 return switch (context) {
@@ -117,20 +116,10 @@ public final class Refusals {
                             groups.getFirst().texts());
                     case RETIRE -> new FailureException(MigrationError.RETIRE_VERIFY_FAILED, refused,
                             groups.getFirst().texts());
-                    case GENERIC -> generic(refused);
+                    case GENERIC -> LedgerRefusals.generic(refused);
                 };
             }
         }
-        return generic(refused);
-    }
-
-    /** LEDGER_REFUSED with the code and, for a validation failure, the first path and reason (never an input value). */
-    private static FailureException generic(LedgerException refused) {
-        String detail = refused.code().token();
-        if (refused instanceof ValidationException invalid && !invalid.issues().isEmpty()) {
-            ValidationIssue first = invalid.issues().getFirst();
-            detail = detail + ": " + first.path() + " " + first.reason().name();
-        }
-        return new FailureException(ErrorCode.LEDGER_REFUSED, refused, detail);
+        return LedgerRefusals.generic(refused);
     }
 }

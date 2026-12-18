@@ -29,8 +29,13 @@ class LegacyRetirePlanTest {
 
         assertThat(plan.lines()).containsExactly("TRIGGER common_code.common_code_keep", "TABLE task",
                 "FUNCTION whoami(p_author text)", "SCHEMA ledger", "SKIPPED ROLE ledger_owner OTHER_MEMBERS");
-        assertThat(plan.digest()).isEqualTo(Sha256.ofText("TRIGGER common_code.common_code_keep\nTABLE task\n"
-                + "FUNCTION whoami(p_author text)\nSCHEMA ledger\nSKIPPED ROLE ledger_owner OTHER_MEMBERS\n"));
+        assertThat(plan.digest()).isEqualTo(Sha256.ofText("""
+                TRIGGER common_code.common_code_keep
+                TABLE task
+                FUNCTION whoami(p_author text)
+                SCHEMA ledger
+                SKIPPED ROLE ledger_owner OTHER_MEMBERS
+                """));
     }
 
     @Test

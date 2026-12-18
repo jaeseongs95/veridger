@@ -301,7 +301,7 @@ public class LegacyImportService {
                 if (table == LegacyTable.TASK || table == LegacyTable.RELEASE_CONDITION) {
                     String id = mapped.row().text("id");
                     String key = mapped.row().text("id_key");
-                    String first = id == null ? null : idsByKey.putIfAbsent(key, id);
+                    String first = id == null || key == null ? null : idsByKey.putIfAbsent(key, id);
                     if (first != null && !Objects.equals(first, id)) {
                         violations.add(new LegacyViolation(table.targetName(), id, "id",
                                 ValidationReason.ID_DIFFERS_ONLY_IN_CASE, List.of(first)));
@@ -364,8 +364,9 @@ public class LegacyImportService {
         if (table == LegacyTable.COMMON_CODE) {
             target.putCommonCode(row);
         } else if (table == LegacyTable.RELEASE_CONDITION) {
-            String project = row.text("project_id");
-            String milestoneId = row.text("milestone_id");
+            // a criterion is stored only after the validation passed, which refuses a row without either
+            String project = Objects.requireNonNull(row.text("project_id"), "project_id");
+            String milestoneId = Objects.requireNonNull(row.text("milestone_id"), "milestone_id");
             target.ensureImportedMilestone(project, milestoneId, LegacyRowMapper.importedMilestoneName(project, milestoneId));
             target.insert(table, row);
         } else {

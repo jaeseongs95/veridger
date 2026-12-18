@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -84,8 +85,8 @@ class LegacyRowMapperAndImportBoundaryTest {
         return rules;
     }
 
-    private static LegacyRow row(Object... kv) {
-        Map<String, Object> map = new LinkedHashMap<>();
+    private static LegacyRow row(@Nullable Object... kv) {
+        Map<String, @Nullable Object> map = new LinkedHashMap<>();
         for (int i = 0; i < kv.length; i += 2) {
             map.put((String) kv[i], kv[i + 1]);
         }
@@ -328,16 +329,16 @@ class LegacyRowMapperAndImportBoundaryTest {
 
         // Validation pass: duplicate deliverable key, null-field defect_fix short-circuits, task/condition case
         // collisions, identical duplicate task id, null task id, and defect merge chain loop
-        Map<LegacyTable, List<Map<String, Object>>> badRows = new EnumMap<>(LegacyTable.class);
+        Map<LegacyTable, List<Map<String, @Nullable Object>>> badRows = new EnumMap<>(LegacyTable.class);
         badRows.put(LegacyTable.DEFECT, List.of(
                 defectMap("PRJ-I-0001", "PRJ-I-0002"),
                 defectMap("PRJ-I-0002", "PRJ-I-0001")));
         badRows.put(LegacyTable.DEFECT_FIX, List.of(
-                fixMap(1L, "PRJ-I-0001", "org/repo", "sha1"),
-                fixMap(2L, "PRJ-I-0001", "org/repo", "sha1"),
-                fixMap(3L, null, "org/repo", "sha2"),
-                fixMap(4L, "PRJ-I-0001", "org/repo", null),
-                fixMap(null, "PRJ-I-0001", "org/repo", "sha3")));
+                fixMap(1L, "PRJ-I-0001", "sha1"),
+                fixMap(2L, "PRJ-I-0001", "sha1"),
+                fixMap(3L, null, "sha2"),
+                fixMap(4L, "PRJ-I-0001", null),
+                fixMap(null, "PRJ-I-0001", "sha3")));
         badRows.put(LegacyTable.TASK, List.of(
                 taskMap("Task-A"),
                 taskMap("Task-A"),
@@ -375,10 +376,10 @@ class LegacyRowMapperAndImportBoundaryTest {
         assertThat(emptyReport.relationsOfUnknownDirection()).isEmpty();
 
         // verify() with directed + canonical relations reports only directed relations in unknownDirections
-        Map<LegacyTable, List<Map<String, Object>>> relRows = new EnumMap<>(LegacyTable.class);
+        Map<LegacyTable, List<Map<String, @Nullable Object>>> relRows = new EnumMap<>(LegacyTable.class);
         relRows.put(LegacyTable.DEFECT_RELATION, List.of(
-                relMap("PRJ-I-0001", "PRJ-I-0002", "blocks"),
-                relMap("PRJ-I-0001", "PRJ-I-0003", "same_site")));
+                relMap("PRJ-I-0002", "blocks"),
+                relMap("PRJ-I-0003", "same_site")));
         LegacySourceRepository relSource = stubSource(relRows,
                 List.of("schema", "defect_case", "common_code", "created_by"));
         ObjectProvider<LegacySourceRepository> relProvider = mock();
@@ -392,7 +393,7 @@ class LegacyRowMapperAndImportBoundaryTest {
             LegacyTable table = inv.getArgument(0);
             java.util.function.Consumer<LegacyRow> consumer = inv.getArgument(1);
             if (table == LegacyTable.DEFECT_RELATION) {
-                for (Map<String, Object> raw : relRows.get(table)) {
+                for (Map<String, @Nullable Object> raw : relRows.get(table)) {
                     consumer.accept(new LegacyRow(raw));
                 }
             }
@@ -426,8 +427,8 @@ class LegacyRowMapperAndImportBoundaryTest {
                 });
     }
 
-    private static Map<String, Object> defectMap(String id, String mergedInto) {
-        Map<String, Object> m = new LinkedHashMap<>();
+    private static Map<String, @Nullable Object> defectMap(String id, String mergedInto) {
+        Map<String, @Nullable Object> m = new LinkedHashMap<>();
         m.put("id", id);
         m.put("project_id", "p1");
         m.put("title", "t");
@@ -445,11 +446,11 @@ class LegacyRowMapperAndImportBoundaryTest {
         return m;
     }
 
-    private static Map<String, Object> fixMap(Long id, String defectId, String repo, String commitSha) {
-        Map<String, Object> m = new LinkedHashMap<>();
+    private static Map<String, @Nullable Object> fixMap(@Nullable Long id, @Nullable String defectId, @Nullable String commitSha) {
+        Map<String, @Nullable Object> m = new LinkedHashMap<>();
         m.put("id", id);
         m.put("defect_id", defectId);
-        m.put("repo", repo);
+        m.put("repo", "org/repo");
         m.put("commit_sha", commitSha);
         m.put("branch", "main");
         m.put("ci_ref", null);
@@ -461,8 +462,8 @@ class LegacyRowMapperAndImportBoundaryTest {
         return m;
     }
 
-    private static Map<String, Object> taskMap(String id) {
-        Map<String, Object> m = new LinkedHashMap<>();
+    private static Map<String, @Nullable Object> taskMap(@Nullable String id) {
+        Map<String, @Nullable Object> m = new LinkedHashMap<>();
         m.put("id", id);
         m.put("project_id", "p1");
         m.put("title", "t");
@@ -479,8 +480,8 @@ class LegacyRowMapperAndImportBoundaryTest {
         return m;
     }
 
-    private static Map<String, Object> condMap(String id) {
-        Map<String, Object> m = new LinkedHashMap<>();
+    private static Map<String, @Nullable Object> condMap(String id) {
+        Map<String, @Nullable Object> m = new LinkedHashMap<>();
         m.put("id", id);
         m.put("project_id", "p1");
         m.put("release", "v1");
@@ -493,16 +494,16 @@ class LegacyRowMapperAndImportBoundaryTest {
         return m;
     }
 
-    private static Map<String, Object> relMap(String a, String b, String kind) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("a", a);
+    private static Map<String, @Nullable Object> relMap(String b, String kind) {
+        Map<String, @Nullable Object> m = new LinkedHashMap<>();
+        m.put("a", "PRJ-I-0001");
         m.put("b", b);
         m.put("kind", kind);
         m.put("created_by", "owner:admin");
         return m;
     }
 
-    private static LegacySourceRepository stubSource(Map<LegacyTable, List<Map<String, Object>>> rowsByTable,
+    private static LegacySourceRepository stubSource(Map<LegacyTable, List<Map<String, @Nullable Object>>> rowsByTable,
             List<String> presentSteps) throws SQLException {
         DataSource ds = mock(DataSource.class);
         Connection conn = mock(Connection.class);
@@ -529,8 +530,8 @@ class LegacyRowMapperAndImportBoundaryTest {
             LegacyTable matched = findTableBySelect(sql);
             doAnswer(cbInv -> {
                 RowCallbackHandler handler = cbInv.getArgument(0);
-                List<Map<String, Object>> tableRows = rowsByTable.getOrDefault(matched, List.of());
-                for (Map<String, Object> rowMap : tableRows) {
+                List<Map<String, @Nullable Object>> tableRows = rowsByTable.getOrDefault(matched, List.of());
+                for (Map<String, @Nullable Object> rowMap : tableRows) {
                     handler.processRow(resultSetFor(matched.sourceColumns(), rowMap));
                 }
                 return null;
@@ -549,25 +550,25 @@ class LegacyRowMapperAndImportBoundaryTest {
         throw new IllegalArgumentException("unexpected SQL: " + sql);
     }
 
-    private static ResultSet resultSetFor(List<LegacyColumn> columns, Map<String, Object> values) throws SQLException {
+    private static ResultSet resultSetFor(List<LegacyColumn> columns, Map<String, @Nullable Object> values) throws SQLException {
         ResultSet rs = mock(ResultSet.class);
         AtomicBoolean lastNull = new AtomicBoolean(false);
-        when(rs.wasNull()).thenAnswer(inv -> lastNull.get());
+        when(rs.wasNull()).thenAnswer(_ -> lastNull.get());
         for (int i = 0; i < columns.size(); i++) {
             int idx = i + 1;
             LegacyColumn col = columns.get(i);
             Object val = values.get(col.name());
             switch (col.kind()) {
                 case TEXT -> when(rs.getString(idx)).thenReturn((String) val);
-                case LONG -> when(rs.getLong(idx)).thenAnswer(inv -> {
+                case LONG -> when(rs.getLong(idx)).thenAnswer(_ -> {
                     lastNull.set(val == null);
-                    return val == null ? 0L : ((Long) val).longValue();
+                    return val == null ? 0L : (Long) val;
                 });
                 case INSTANT -> when(rs.getObject(idx, OffsetDateTime.class))
                         .thenReturn(val == null ? null : ((Instant) val).atOffset(ZoneOffset.UTC));
-                case BOOLEAN -> when(rs.getBoolean(idx)).thenAnswer(inv -> {
+                case BOOLEAN -> when(rs.getBoolean(idx)).thenAnswer(_ -> {
                     lastNull.set(val == null);
-                    return val != null && ((Boolean) val).booleanValue();
+                    return val != null && (Boolean) val;
                 });
             }
         }

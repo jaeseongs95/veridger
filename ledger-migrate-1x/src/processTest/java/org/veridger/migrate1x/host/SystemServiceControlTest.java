@@ -32,14 +32,14 @@ class SystemServiceControlTest {
 
     /** Short-lived child entry point so the interrupted wait test always observes a running process. */
     public static final class BriefHold {
-        public static void main(String[] args) throws InterruptedException {
+        static void main() throws InterruptedException {
             Waits.hang(Duration.ofMillis(500));
         }
     }
 
     /** Emits more than 128 KiB across stdout and stderr to exceed OS pipe buffer sizes. */
     public static final class LargeOutputEmitter {
-        public static void main(String[] args) {
+        static void main() {
             String line = "x".repeat(1024);
             for (int i = 0; i < 80; i++) {
                 System.out.println(line);
@@ -210,7 +210,8 @@ class SystemServiceControlTest {
 
             private void awaitRelease() {
                 try {
-                    release.await(5, TimeUnit.SECONDS);
+                    // the test releases it in its finally block, whatever the outcome
+                    release.await();
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                 }

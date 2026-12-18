@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.Counter;
 import org.veridger.domain.value.IssueId;
 import org.veridger.migrate1x.database.LegacyRow;
@@ -29,8 +30,8 @@ final class ImportCounters {
 
     private final Map<String, String> codeByProject = new HashMap<>();
     private final Map<String, Pattern> taskIdByProject = new HashMap<>();
-    private final Map<String, Long> issueNumbers = new HashMap<>();
-    private final Map<String, Long> taskNumbers = new HashMap<>();
+    private final Map<@Nullable String, Long> issueNumbers = new HashMap<>();
+    private final Map<@Nullable String, Long> taskNumbers = new HashMap<>();
     private final Map<Counter, Long> surrogate = new EnumMap<>(Counter.class);
 
     /** Takes in one legacy row: the tables whose rows fix a counter say what they used, the others change nothing. */
@@ -49,7 +50,7 @@ final class ImportCounters {
         }
     }
 
-    private void project(String projectId, String code) {
+    private void project(@Nullable String projectId, @Nullable String code) {
         if (projectId != null && code != null) {
             codeByProject.put(projectId, code);
             taskIdByProject.put(projectId,
@@ -57,13 +58,13 @@ final class ImportCounters {
         }
     }
 
-    private void issue(String projectId, String issueId) {
+    private void issue(@Nullable String projectId, @Nullable String issueId) {
         String code = codeByProject.get(projectId);
         IssueId.parse(issueId).filter(id -> Objects.equals(code, id.projectCode().value()))
                 .ifPresent(id -> issueNumbers.merge(projectId, id.number(), Math::max));
     }
 
-    private void task(String projectId, String taskId) {
+    private void task(@Nullable String projectId, @Nullable String taskId) {
         Pattern pattern = taskIdByProject.get(projectId);
         if (pattern != null && taskId != null) {
             Matcher matcher = pattern.matcher(taskId);
@@ -73,17 +74,17 @@ final class ImportCounters {
         }
     }
 
-    private void surrogate(Counter counter, Long id) {
+    private void surrogate(Counter counter, @Nullable Long id) {
         if (id != null) {
             surrogate.merge(counter, id, Math::max);
         }
     }
 
-    long issueNumber(String projectId) {
+    long issueNumber(@Nullable String projectId) {
         return issueNumbers.getOrDefault(projectId, 0L);
     }
 
-    long taskNumber(String projectId) {
+    long taskNumber(@Nullable String projectId) {
         return taskNumbers.getOrDefault(projectId, 0L);
     }
 

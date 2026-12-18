@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -344,22 +345,22 @@ public final class LegacyFixtures {
         task(l, "E2E-T-1", "e2e", "Free id task", "PLANNED", 1, SEED, "");
     }
 
-    private static void defect(LegacyLedger l, String id, String project, String title, String status, String mergedInto,
-            String severity, int version, String behavior, String creator) {
+    private static void defect(LegacyLedger l, String id, String project, String title, String status, @Nullable String mergedInto,
+            String severity, int version, String behavior) {
         l.insert("defect", "id", id, "project_id", project, "title", title, "category", "OLDBUG", "severity", severity,
                 "status", status, "merged_into", mergedInto, "behavior", behavior, "root_cause", "cause of " + title,
                 "owner_actor_id", null, "version", version, "created_at", at("2026-11-05T10:00:00.123456Z"), "updated_at",
-                at("2026-11-05T19:30:00.654321+09:00"), "created_by", creator);
+                at("2026-11-05T19:30:00.654321+09:00"), "created_by", SEED);
     }
 
     private static void defects(LegacyLedger l) {
-        defect(l, "OLD-D-0001", "old", "First old defect", "OPEN", null, "P2", 1, "old behaviour", SEED);
-        defect(l, "OLD-D-0002", "old", "Merged old defect", "MERGED", "OLD-D-0001", "P2", 2, "old merged behaviour", SEED);
-        defect(l, "OLD-D-0003", "old", "Unrated defect", "OPEN", null, "UNRATED", 1, "old unrated behaviour", SEED);
+        defect(l, "OLD-D-0001", "old", "First old defect", "OPEN", null, "P2", 1, "old behaviour");
+        defect(l, "OLD-D-0002", "old", "Merged old defect", "MERGED", "OLD-D-0001", "P2", 2, "old merged behaviour");
+        defect(l, "OLD-D-0003", "old", "Unrated defect", "OPEN", null, "UNRATED", 1, "old unrated behaviour");
         // numbers that are not contiguous; the merged defect has a lower id than its target, and is inserted after it
-        defect(l, "E2E-D-0100", "e2e", "Highest defect", "OPEN", null, "P1", 3, koreanText(4000), SEED);
-        defect(l, "E2E-D-0004", "e2e", "Merged into a higher id", "MERGED", "E2E-D-0100", "P3", 2, "merged behaviour", SEED);
-        defect(l, "E2E-D-0007", "e2e", "Defect with a fix", "SOURCE_FIXED", null, "P2", 2, "needs a fix", SEED);
+        defect(l, "E2E-D-0100", "e2e", "Highest defect", "OPEN", null, "P1", 3, koreanText(4000));
+        defect(l, "E2E-D-0004", "e2e", "Merged into a higher id", "MERGED", "E2E-D-0100", "P3", 2, "merged behaviour");
+        defect(l, "E2E-D-0007", "e2e", "Defect with a fix", "SOURCE_FIXED", null, "P2", 2, "needs a fix");
     }
 
     private static void fixesAndCases(LegacyLedger l) {
@@ -417,8 +418,8 @@ public final class LegacyFixtures {
     }
 
     private static void history(LegacyLedger l, long id, OffsetDateTime at, String author, String login, String assurance,
-            String entity, String entityId, String op, String from, String to, String changes, String reason,
-            Long corrects, String legacyRef) {
+            String entity, String entityId, String op, @Nullable String from, @Nullable String to, String changes, String reason,
+            @Nullable Long corrects, @Nullable String legacyRef) {
         l.insert("history", "id", id, "at", at, "author_id", author, "login", login, "actor_assurance", assurance, "entity",
                 entity, "entity_id", entityId, "op", op, "from_state", from, "to_state", to, "changes", changes, "reason",
                 reason, "evidence_uri", null, "evidence_sha256", null, "corrects_id", corrects, "request_id",

@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.RowMapper;
@@ -143,7 +144,7 @@ class LegacySchemaRepositoryBoundaryTest {
     private static JdbcClient.StatementSpec mockStatementSpec(String sql, List<String> executedUpdates,
             ResultSet roleRs, ResultSet sessionRs) {
         JdbcClient.StatementSpec stmt = mock(JdbcClient.StatementSpec.class);
-        AtomicReference<String> roleParam = new AtomicReference<>();
+        AtomicReference<@Nullable String> roleParam = new AtomicReference<>();
         AtomicReference<List<String>> rolesParam = new AtomicReference<>(List.of());
 
         when(stmt.param(anyString(), any())).thenAnswer(inv -> {
@@ -168,17 +169,17 @@ class LegacySchemaRepositoryBoundaryTest {
             }
             return stmt;
         });
-        when(stmt.update()).thenAnswer(inv -> {
+        when(stmt.update()).thenAnswer(_ -> {
             executedUpdates.add(sql);
             return 1;
         });
-        when(stmt.query(Long.class)).thenAnswer(inv -> {
+        when(stmt.query(Long.class)).thenAnswer(_ -> {
             long value = computeCount(sql, roleParam.get());
             JdbcClient.MappedQuerySpec<Long> query = mock();
             when(query.single()).thenReturn(value);
             return query;
         });
-        when(stmt.query(String.class)).thenAnswer(inv -> {
+        when(stmt.query(String.class)).thenAnswer(_ -> {
             JdbcClient.MappedQuerySpec<String> query = mock();
             if ("SELECT CURRENT_USER".equals(sql)) {
                 when(query.single()).thenReturn("r_running");

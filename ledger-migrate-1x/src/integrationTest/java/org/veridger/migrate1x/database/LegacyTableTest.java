@@ -10,13 +10,14 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.migrate1x.fixture.LegacyLedger;
-import org.veridger.migrate1x.support.SqlText;
-import org.veridger.migrate1x.support.SqlText.Group;
-import org.veridger.migrate1x.support.TestLedgerDatabase;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.migrate1x.fixture.LegacyLedger;
+import org.veridger.migrate1x.support.SqlText.Group;
+import org.veridger.migrate1x.support.SqlText;
+import org.veridger.migrate1x.support.TestLedgerDatabase;
 
 /**
  * MIG-024 (the table shapes of the fixture against the catalogue of the import) and the catalogue of the legacy import
@@ -113,7 +114,7 @@ class LegacyTableTest {
     @Test
     @DisplayName("MIG-024 the tables are listed parents first: every foreign key of the new schema points to a table that comes earlier in the catalogue")
     void parentsComeFirst() {
-        List<String> order = List.of(LegacyTable.values()).stream().map(LegacyTable::targetName).toList();
+        List<String> order = Stream.of(LegacyTable.values()).map(LegacyTable::targetName).toList();
         Map<String, Set<String>> parents = Map.of(
                 "task", Set.of("project"), "issue", Set.of("project", "issue"),
                 "deliverable", Set.of("issue", "task"), "issue_case", Set.of("issue"),

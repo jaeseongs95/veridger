@@ -6,8 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.sql.Connection;
-import java.sql.DatabaseMetaData;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Comparator;
@@ -131,15 +129,7 @@ class LegacySchemaRepositoryTest {
             assertThat(legacy.rows("SELECT COUNT(*) AS n FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c "
                     + "ON c.oid = t.tgrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
                     + "WHERE n.nspname = ?", legacy.schema()).getFirst().get("n")).isEqualTo(0L);
-            try (Connection connection = legacy.admin().getConnection()) {
-                DatabaseMetaData metaData = connection.getMetaData();
-                try (ResultSet tables = metaData.getTables(null, legacy.schema(), "%", null)) {
-                    assertThat(tables.next()).as("a table or view of the dropped schema").isFalse();
-                }
-                try (ResultSet functions = metaData.getFunctions(null, legacy.schema(), "%")) {
-                    assertThat(functions.next()).as("a function of the dropped schema").isFalse();
-                }
-            }
+            assertThat(legacy.metadataObjects()).as("the objects of the dropped schema").isEmpty();
             assertThat(TestDatabase.shared().exists(bystander.schema())).isTrue();
             assertThat(bystander.count("_migration")).isEqualTo(LegacyLedger.ALL_STEPS.size());
             assertThat(bystander.objects()).containsAll(LegacyLedger.TABLES);

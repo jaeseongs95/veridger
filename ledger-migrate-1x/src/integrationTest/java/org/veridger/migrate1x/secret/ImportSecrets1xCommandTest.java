@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -17,18 +18,18 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.ErrorKey;
 import org.veridger.cli.ExitStatus;
 import org.veridger.migrate1x.support.EnglishMessages;
 import org.veridger.migrate1x.support.RecordingOutput;
 import org.veridger.migrate1x.support.RequiresOwnerOnlyStorage;
-import org.veridger.migrate1x.support.ToolExtension;
 import org.veridger.migrate1x.support.ToolExtension.Outcome;
 import org.veridger.migrate1x.support.ToolExtension.Tool;
+import org.veridger.migrate1x.support.ToolExtension;
 import org.veridger.migrate1x.tool.MigrationError;
-import org.springframework.boot.test.system.CapturedOutput;
-import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
  * SEC-027 (changed by LGN-015): {@code import-secrets-1x (--env=<file> | --stdin) [--replace]} moves the token of the agents of a
@@ -56,7 +57,7 @@ class ImportSecrets1xCommandTest {
         return tmp.resolve("secrets");
     }
 
-    private static String environment(String agent, String admin) {
+    private static String environment(@Nullable String agent, @Nullable String admin) {
         return "# written by pg-ledger-mcp deploy/install.sh\nPGLEDGER_DB=ledger\nPGLEDGER_AUTHOR_PASSWORD=" + DATABASE_PASSWORD
                 + "\n" + (agent == null ? "" : "DBHUB_AUTH_TOKEN=" + agent + "\n")
                 + (admin == null ? "" : "PGLEDGER_ADMIN_TOKEN=" + admin + "\n");

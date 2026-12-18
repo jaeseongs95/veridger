@@ -7,6 +7,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.Sha256;
 import org.veridger.migrate1x.database.LegacyColumn;
 import org.veridger.migrate1x.database.LegacyRow;
@@ -41,7 +42,7 @@ final class CanonicalRow {
         return Sha256.ofText(of(columns, row)).hex();
     }
 
-    private static void append(StringBuilder out, Object value) {
+    private static void append(StringBuilder out, @Nullable Object value) {
         switch (value) {
             case null -> out.append("n;");
             case String text -> out.append('s').append(text.length()).append(':').append(text).append(';');

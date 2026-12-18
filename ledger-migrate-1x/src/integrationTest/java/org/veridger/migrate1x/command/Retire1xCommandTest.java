@@ -6,8 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
 import java.sql.Connection;
-import java.sql.DatabaseMetaData;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.HashMap;
@@ -229,15 +227,7 @@ class Retire1xCommandTest {
         assertThat(TestDatabase.shared().exists(legacy.schema())).isFalse();
         assertThat(countOf(legacy.rows(FUNCTIONS, legacy.schema()))).isZero();
         assertThat(countOf(legacy.rows(TRIGGERS, legacy.schema()))).isZero();
-        try (Connection connection = legacy.admin().getConnection()) {
-            DatabaseMetaData metaData = connection.getMetaData();
-            try (ResultSet tables = metaData.getTables(null, legacy.schema(), "%", null)) {
-                assertThat(tables.next()).as("a table or view of the dropped schema").isFalse();
-            }
-            try (ResultSet functions = metaData.getFunctions(null, legacy.schema(), "%")) {
-                assertThat(functions.next()).as("a function of the dropped schema").isFalse();
-            }
-        }
+        assertThat(legacy.metadataObjects()).as("the objects of the dropped schema").isEmpty();
         for (LegacyTable table : LegacyTable.values()) {
             assertThat(countOf(database.rows("SELECT COUNT(*) AS n FROM " + table.targetName()))).as(table.name())
                     .isEqualTo(rows.get(table.targetName()));

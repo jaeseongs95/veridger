@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.domain.error.ValidationReason;
@@ -32,8 +33,8 @@ class LegacyRowMapperUnitTest {
         return rules;
     }
 
-    private static LegacyRow row(Object... kv) {
-        Map<String, Object> m = new LinkedHashMap<>();
+    private static LegacyRow row(@Nullable Object... kv) {
+        Map<String, @Nullable Object> m = new LinkedHashMap<>();
         for (int i = 0; i < kv.length; i += 2) {
             m.put((String) kv[i], kv[i + 1]);
         }

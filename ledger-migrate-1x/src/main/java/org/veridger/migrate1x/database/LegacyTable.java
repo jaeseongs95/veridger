@@ -140,7 +140,7 @@ public enum LegacyTable {
         /**
          * Updated only by a write that raises its {@code version}: a row still at the imported version must be as imported, a row
          * at a higher version was edited and has only to exist. The counters that 2.0 moves on without a version
-         * ({@link LegacyTable#advancingColumns}) are not compared.
+         * (the advancing columns of {@link LegacyTable#comparedColumns}) are not compared.
          */
         VERSIONED,
         /** Updated without a version (a check fact of a deliverable, the use of a grant, a code set by the owner): the row has to exist. */
@@ -179,14 +179,10 @@ public enum LegacyTable {
     }
 
     /**
-     * The columns of the new table that 2.0 moves on by use, without any edit of the row (the next numbers of a project, the case
-     * counter of an issue): they are what the import left, and not what a later check compares.
+     * The columns of the new table that a check after the import compares: all but the advancing ones, which 2.0 moves on by use
+     * without any edit of the row (the next numbers of a project, the case counter of an issue), so they hold what the import left
+     * only until the first use.
      */
-    public List<String> advancingColumns() {
-        return advancingColumns;
-    }
-
-    /** The columns of the new table that a check after the import compares: all but the {@linkplain #advancingColumns advancing} ones. */
     public List<LegacyColumn> comparedColumns() {
         return targetColumns.stream().filter(column -> !advancingColumns.contains(column.name())).toList();
     }
@@ -241,7 +237,7 @@ public enum LegacyTable {
     /** The statement that inserts one row of the new table, one positional placeholder per column. */
     public String targetInsert() {
         return "INSERT INTO " + targetName + " (" + names(targetColumns) + ") VALUES ("
-                + targetColumns.stream().map(column -> "?").collect(Collectors.joining(", ")) + ")";
+                + targetColumns.stream().map(_ -> "?").collect(Collectors.joining(", ")) + ")";
     }
 
     private static String names(List<LegacyColumn> columns) {

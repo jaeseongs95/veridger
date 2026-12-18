@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import org.jspecify.annotations.Nullable;
 import org.veridger.migrate1x.database.LegacyRow;
 import org.veridger.migrate1x.database.LegacyTable;
 import org.veridger.migrate1x.database.LegacyTargetRepository;
@@ -80,7 +81,7 @@ final class MovedComparison {
     }
 
     /** True when 2.0 wrote the row since the import: its version is higher than the imported one. */
-    private static boolean isEdited(LegacyRow row, Long importedVersion) {
+    private static boolean isEdited(LegacyRow row, @Nullable Long importedVersion) {
         return importedVersion != null && row.get("version") instanceof Long version && version > importedVersion;
     }
 }

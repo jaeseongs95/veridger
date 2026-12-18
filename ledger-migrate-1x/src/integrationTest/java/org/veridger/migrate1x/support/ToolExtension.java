@@ -11,9 +11,17 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ParameterContext;
 import org.junit.jupiter.api.extension.ParameterResolver;
+import org.springframework.boot.ExitCodeEvent;
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.context.ApplicationListener;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.support.GenericApplicationContext;
+import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.veridger.cli.CliException;
 import org.veridger.cli.CliOutput;
 import org.veridger.cli.ErrorKey;
@@ -26,13 +34,6 @@ import org.veridger.migrate1x.database.LegacySourceWiring;
 import org.veridger.migrate1x.host.ServiceControl;
 import org.veridger.testing.database.TestDatabaseScanFilter;
 import org.veridger.testing.database.TestDriverRegistration;
-import org.springframework.boot.ExitCodeEvent;
-import org.springframework.boot.SpringApplication;
-import org.springframework.boot.builder.SpringApplicationBuilder;
-import org.springframework.context.ApplicationListener;
-import org.springframework.context.ConfigurableApplicationContext;
-import org.springframework.context.support.GenericApplicationContext;
-import org.springframework.jdbc.datasource.DelegatingDataSource;
 
 /**
  * JUnit extension that hands a test a {@link Tool} to start the real application the way {@code main} does. Only the input and
@@ -45,7 +46,7 @@ import org.springframework.jdbc.datasource.DelegatingDataSource;
 public final class ToolExtension implements ParameterResolver {
 
     /** @param failure what {@code SpringApplication.run} threw, or null; @param context closed by the time the run returns */
-    public record Outcome(int exitCode, RuntimeException failure, ConfigurableApplicationContext context) {
+    public record Outcome(int exitCode, @Nullable RuntimeException failure, ConfigurableApplicationContext context) {
 
         /** The refusal in the failure chain, if the run was refused. */
         public Optional<CliException> refusal() {
@@ -134,7 +135,7 @@ public final class ToolExtension implements ParameterResolver {
         }
 
         /** @param input null keeps the product Console input; @param output null keeps the product stream output */
-        public Outcome run(Path secretsDirectory, SecretInput input, CliOutput output, String... args) {
+        public Outcome run(Path secretsDirectory, @Nullable SecretInput input, CliOutput output, String... args) {
             List<String> all = new ArrayList<>(List.of(args));
             all.add("--ledger.secrets.directory=" + secretsDirectory);
             all.addAll(extraArguments);
