@@ -127,16 +127,26 @@ public class SchemaMigrator {
             // would find the table of another schema; an existing database has its schema, so nothing has been changed yet
             requireUpgradePath(files);
             ensureTable();
+            // an identifier must compare exactly (IdentifierComparison): asked of the history once it holds a row, so an existing
+            // database is refused before any file and a new one after its first file, before the rest of the schema is made
+            boolean compared = false;
             List<Integer> applied = new ArrayList<>();
             for (MigrationFile file : files) {
                 SchemaHistory history = new SchemaHistory(repository.rows());
                 history.requireFileForEveryVersion(files);
+                if (!compared && !history.rows().isEmpty()) {
+                    IdentifierComparison.require(repository);
+                    compared = true;
+                }
                 if (settle(history, file)) {
                     continue;
                 }
                 if (apply(file, history.nextAttemptOf(file.version()), longTextType, decision)) {
                     applied.add(file.version());
                 }
+            }
+            if (!compared) {
+                IdentifierComparison.require(repository);
             }
             LOG.info("schema migration finished: applied={} total={}", applied, files.size());
             return applied;

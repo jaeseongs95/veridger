@@ -9,7 +9,6 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -86,9 +85,7 @@ public class OAuthTokenRepository {
         return jdbc.sql("SELECT " + FAMILY_COLUMNS + " FROM oauth_token_family WHERE family_id = :id")
                 .param("id", familyId)
                 .query((rs, n) -> readFamily(rs))
-                .list().stream()
-                .filter(found -> Objects.equals(familyId, found.familyId()))
-                .findFirst();
+                .optional();
     }
 
     public Optional<OAuthRefreshToken> findRefreshToken(String tokenHash) {
@@ -96,9 +93,7 @@ public class OAuthTokenRepository {
                 + "WHERE token_hash = :hash")
                 .param("hash", tokenHash)
                 .query((rs, n) -> readToken(rs))
-                .list().stream()
-                .filter(found -> Objects.equals(tokenHash, found.tokenHash()))
-                .findFirst();
+                .optional();
     }
 
     public List<OAuthTokenFamily> findAllFamiliesOrdered() {

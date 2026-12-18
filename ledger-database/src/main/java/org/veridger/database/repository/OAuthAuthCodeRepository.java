@@ -6,7 +6,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -61,9 +60,7 @@ public class OAuthAuthCodeRepository {
         return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_auth_code WHERE handoff_hash = :hash")
                 .param("hash", handoffHash)
                 .query((rs, n) -> readRow(rs))
-                .list().stream()
-                .filter(found -> Objects.equals(handoffHash, found.handoffHash()))
-                .findFirst();
+                .optional();
     }
 
     /**
@@ -86,9 +83,7 @@ public class OAuthAuthCodeRepository {
         return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_auth_code WHERE code_hash = :hash")
                 .param("hash", codeHash)
                 .query((rs, n) -> readRow(rs))
-                .list().stream()
-                .filter(found -> Objects.equals(codeHash, found.codeHash()))
-                .findFirst();
+                .optional();
     }
 
     /**

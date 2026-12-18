@@ -7,7 +7,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.veridger.database.time.UtcTime;
@@ -50,16 +49,14 @@ public class GrantStateRepository {
                 .param("activeKey", activeKey)
                 .param("now", UtcTime.toDb(now))
                 .query(String.class)
-                .list()
-                .stream()
-                .anyMatch(found -> Objects.equals(activeKey, found));
+                .optional()
+                .isPresent();
     }
 
     /**
      * True when the author holds a live grant (not revoked, not expired) for the scope and its last use is stamped (the
      * affected row count of the conditional UPDATE is the answer); false when no live grant exists. Targets
-     * {@code active_key} ({@code uq_session_grant_active}) directly and verifies exact character case in Java so
-     * case-insensitive DBMS collations cannot match another session's grant.
+     * {@code active_key} ({@code uq_session_grant_active}) directly.
      */
     public boolean markUsed(AuthorId author, ProjectId project, Scope scope, Instant now) {
         String activeKey = SessionGrant.liveKey(author, project, scope);
@@ -68,11 +65,8 @@ public class GrantStateRepository {
                 .param("activeKey", activeKey)
                 .param("now", UtcTime.toDb(now))
                 .query((rs, n) -> new MatchedKey(rs.getLong("id"), rs.getString("active_key")))
-                .list()
-                .stream()
-                .filter(row -> Objects.equals(activeKey, row.activeKey()))
-                .map(MatchedKey::id)
-                .findFirst();
+                .optional()
+                .map(MatchedKey::id);
         if (exactId.isEmpty()) {
             return false;
         }
@@ -127,11 +121,7 @@ public class GrantStateRepository {
         int revoked = 0;
         List<LiveRow> rows = new ArrayList<>(spec.query((rs, n) -> new LiveRow(rs.getLong("id"),
                 rs.getString("author_id"), ProjectId.of(rs.getString("project_id")),
-                Scope.valueOf(rs.getString("grant_scope")))).list().stream()
-                .filter(row -> Objects.equals(author.value(), row.author())
-                        && (project == null || Objects.equals(project, row.project()))
-                        && (scope == null || scope == row.scope()))
-                .toList());
+                Scope.valueOf(rs.getString("grant_scope")))).list());
         rows.sort(LockOrder.<LiveRow>grant(LiveRow::project, LiveRow::scope).thenComparingLong(LiveRow::id));
         for (LiveRow row : rows) {
             if (revoke(row.id(), now)) {
@@ -142,8 +132,7 @@ public class GrantStateRepository {
     }
 
     /**
-     * Distinct projects on which {@code author} currently holds a live {@link Scope#READ} grant at {@code now},
-     * verifying exact author character case in Java.
+     * Distinct projects on which {@code author} currently holds a live {@link Scope#READ} grant at {@code now}.
      */
     public Set<ProjectId> liveReadProjectIds(AuthorId author, Instant now) {
         List<ReadGrantRow> rows = jdbc.sql(
@@ -156,9 +145,7 @@ public class GrantStateRepository {
                 .list();
         Set<ProjectId> out = new LinkedHashSet<>();
         for (ReadGrantRow row : rows) {
-            if (Objects.equals(author.value(), row.author())) {
-                out.add(row.project());
-            }
+            out.add(row.project());
         }
         return Set.copyOf(out);
     }
@@ -167,8 +154,7 @@ public class GrantStateRepository {
     }
 
     /**
-     * Distinct authors holding at least one live grant on {@code project} at {@code now}, verifying exact project
-     * character case in Java so case-insensitive DBMS collations cannot mix projects.
+     * Distinct authors holding at least one live grant on {@code project} at {@code now}.
      */
     public Set<String> liveAuthorsOfProject(ProjectId project, Instant now) {
         List<ReadGrantRow> rows = jdbc.sql("SELECT DISTINCT author_id, project_id FROM session_grant "
@@ -179,16 +165,14 @@ public class GrantStateRepository {
                 .list();
         Set<String> out = new LinkedHashSet<>();
         for (ReadGrantRow row : rows) {
-            if (Objects.equals(project, row.project())) {
-                out.add(row.author());
-            }
+            out.add(row.author());
         }
         return Set.copyOf(out);
     }
 
     /** Whether any author holds a live grant for {@code scope} on {@code project} at {@code now}. */
     public boolean hasLiveScopeOnProject(ProjectId project, Scope scope, Instant now) {
-        return jdbc.sql("SELECT project_id FROM session_grant "
+        return !jdbc.sql("SELECT project_id FROM session_grant "
                 + "WHERE project_id = :project AND grant_scope = :scope AND revoked_at IS NULL "
                 + "AND (expires_at IS NULL OR expires_at > :now)")
                 .param("project", project.value())
@@ -196,8 +180,7 @@ public class GrantStateRepository {
                 .param("now", UtcTime.toDb(now))
                 .query(String.class)
                 .list()
-                .stream()
-                .anyMatch(found -> Objects.equals(project.value(), found));
+                .isEmpty();
     }
 
     /** The live grants of an author at {@code now}, ordered by project and scope. */
@@ -205,7 +188,7 @@ public class GrantStateRepository {
         return findLive(author, null, now);
     }
 
-    /** Narrows the read to the target project when supplied and verifies exact IDs in Java. */
+    /** Narrows the read to the target project when supplied. */
     public List<SessionGrant> findLive(AuthorId author, ProjectId project, Instant now) {
         JdbcClient.StatementSpec query = project == null
                 ? jdbc.sql(LIVE_BY_AUTHOR + LIVE_EXPIRY_AND_ORDER)
@@ -213,10 +196,7 @@ public class GrantStateRepository {
                         .param("project", project.value());
         return new ArrayList<>(query.param("author", author.value())
                 .param("now", UtcTime.toDb(now))
-                .query(GRANT_ROW).list().stream()
-                .filter(grant -> Objects.equals(author, grant.authorId())
-                        && (project == null || Objects.equals(project, grant.projectId())))
-                .toList());
+                .query(GRANT_ROW).list());
     }
 
     /** The live grants of every author at {@code now}, ordered by author, project and scope (the admin list). */

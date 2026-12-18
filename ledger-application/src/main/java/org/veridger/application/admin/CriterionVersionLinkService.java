@@ -293,9 +293,7 @@ public class CriterionVersionLinkService {
             for (int start = 0; start < batch.size(); start += 500) {
                 List<CriterionId> chunk = batch.subList(start, Math.min(start + 500, batch.size()));
                 for (Criterion criterion : criteria.findByIdIn(chunk)) {
-                    if (parsedCriterionIds.contains(criterion.id())) {
-                        criteriaById.put(criterion.id().value(), criterion);
-                    }
+                    criteriaById.put(criterion.id().value(), criterion);
                 }
             }
         }

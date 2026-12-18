@@ -4,10 +4,6 @@ package org.veridger.database.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.util.LinkedHashSet;
@@ -18,8 +14,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.RowMapper;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.repository.AttentionQueryRepository.BoundedCount;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
@@ -52,7 +46,7 @@ import org.veridger.domain.workrule.WorkRuleId;
  * Scope, multi-chunk pagination, empty-scope short-circuit, and repository helper boundary tests for
  * {@link StatsQueryRepository}, {@link HistoryQueryRepository}, {@link AttentionQueryRepository}, {@link AttentionSql},
  * {@link OwnerAuditQueryRepository}, {@link VerificationQueryRepository}, {@link SearchQueryRepository},
- * {@link EntityLookupRepository}, {@link LinkRepository}, {@link IdAllocator}, and {@link GrantStateRepository}.
+ * {@link EntityLookupRepository}, {@link LinkRepository}, {@link IdAllocator}.
  */
 @DatabaseTest
 class StatsHistoryAttentionScopeBoundaryTest {
@@ -302,7 +296,7 @@ class StatsHistoryAttentionScopeBoundaryTest {
     }
 
     @Test
-    @DisplayName("OwnerAuditQueryRepository, LinkRepository, IdAllocator, EntityLookupRepository, and GrantStateRepository cover remaining edges")
+    @DisplayName("OwnerAuditQueryRepository, LinkRepository, IdAllocator and EntityLookupRepository cover remaining edges")
     void miscDatabaseRepositoriesCoverRemainingBranches() {
         Project project = seed.project();
         Issue issue = seed.issue(project, 1, "link rule issue", T0);
@@ -357,31 +351,5 @@ class StatsHistoryAttentionScopeBoundaryTest {
         EntityLookupRepository.TargetSummaryRow tgt = new EntityLookupRepository.TargetSummaryRow(
                 HistoryEntity.ISSUE, "I-1", "Title", "OPEN");
         assertThat(tgt.projectId()).isNull();
-
-        // GrantStateRepository.liveReadProjectIds enforces exact Java case comparison on author_id
-        JdbcClient mockJdbc = mock(JdbcClient.class);
-        JdbcClient.StatementSpec spec = mock(JdbcClient.StatementSpec.class);
-        JdbcClient.MappedQuerySpec<Object> querySpec = mock();
-        java.sql.ResultSet rsMatch = mock(java.sql.ResultSet.class);
-        java.sql.ResultSet rsWrongCase = mock(java.sql.ResultSet.class);
-        try {
-            when(rsMatch.getString("author_id")).thenReturn("claude:case-exact");
-            when(rsMatch.getString("project_id")).thenReturn("P1");
-            when(rsWrongCase.getString("author_id")).thenReturn("claude:CASE-EXACT");
-            when(rsWrongCase.getString("project_id")).thenReturn("P2");
-        } catch (java.sql.SQLException impossible) {
-            throw new AssertionError(impossible);
-        }
-        when(mockJdbc.sql(anyString())).thenReturn(spec);
-        when(spec.param(anyString(), any())).thenReturn(spec);
-        when(spec.query(org.mockito.ArgumentMatchers.<RowMapper<Object>>any())).thenAnswer(inv -> {
-            RowMapper<Object> mapper = inv.getArgument(0);
-            List<Object> rows = List.of(mapper.mapRow(rsMatch, 0), mapper.mapRow(rsWrongCase, 1));
-            when(querySpec.list()).thenReturn(rows);
-            return querySpec;
-        });
-        GrantStateRepository mockGrants = new GrantStateRepository(mockJdbc);
-        assertThat(mockGrants.liveReadProjectIds(AuthorId.of("claude:case-exact"), T0))
-                .containsExactly(ProjectId.of("P1"));
     }
 }

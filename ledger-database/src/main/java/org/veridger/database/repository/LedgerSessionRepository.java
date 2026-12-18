@@ -9,7 +9,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import org.veridger.database.time.UtcTime;
@@ -327,8 +326,7 @@ public class LedgerSessionRepository {
                 .param("author", author.value()).update();
         List<LedgerSession> matching = jdbc.sql("SELECT " + COLUMNS + " FROM ledger_session s WHERE s.author_id = :author "
                 + "AND s.session_no = (SELECT MAX(m.session_no) FROM ledger_session m WHERE m.author_id = :author)")
-                .param("author", author.value()).query(ROW).list().stream()
-                .filter(row -> Objects.equals(row.author(), author.value())).toList();
+                .param("author", author.value()).query(ROW).list();
         return matching.isEmpty() ? null : matching.getFirst();
     }
 

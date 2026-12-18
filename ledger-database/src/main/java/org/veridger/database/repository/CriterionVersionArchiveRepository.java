@@ -11,7 +11,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -100,10 +99,10 @@ public class CriterionVersionArchiveRepository {
 
     /** Whether the archive holds the link of this criterion to the version of this name in this project. */
     public boolean exists(String project, String criterionId, String versionName) {
-        return jdbc.sql("SELECT version_name FROM criterion_version_link "
+        return !jdbc.sql("SELECT version_name FROM criterion_version_link "
                 + "WHERE project_id = :project AND criterion_id = :criterion AND version_name = :name")
                 .param("project", project).param("criterion", criterionId).param("name", versionName)
-                .query(String.class).list().stream().anyMatch(name -> Objects.equals(name, versionName));
+                .query(String.class).list().isEmpty();
     }
 
     /** Inserts a row; the caller pinned the project and found no row of its key ({@link #exists}). */
@@ -124,9 +123,9 @@ public class CriterionVersionArchiveRepository {
 
     /** Whether the owner's audit trail has a row of this operation for this subject (a link given up or restored before). */
     public boolean audited(OwnerAction operation, String subject) {
-        return jdbc.sql("SELECT subject FROM owner_audit WHERE operation = :operation AND subject = :subject")
+        return !jdbc.sql("SELECT subject FROM owner_audit WHERE operation = :operation AND subject = :subject")
                 .param("operation", operation.name()).param("subject", subject)
-                .query(String.class).list().stream().anyMatch(found -> Objects.equals(found, subject));
+                .query(String.class).list().isEmpty();
     }
 
     /** Exact subset of {@code subjects} that already have an {@code owner_audit} row for {@code operation}. */

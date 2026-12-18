@@ -7,7 +7,6 @@ import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -53,18 +52,14 @@ public class CiTokenRepository {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_ci_token WHERE id = :id")
                 .param("id", id)
                 .query(CiTokenRepository::readRow)
-                .list().stream()
-                .filter(row -> Objects.equals(id, row.id()))
-                .findFirst();
+                .optional();
     }
 
     public Optional<CiToken> findByTokenHash(String tokenHash) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_ci_token WHERE token_hash = :hash")
                 .param("hash", tokenHash)
                 .query(CiTokenRepository::readRow)
-                .list().stream()
-                .filter(row -> Objects.equals(tokenHash, row.tokenHash()))
-                .findFirst();
+                .optional();
     }
 
     public List<CiToken> listByProject(String projectId) {

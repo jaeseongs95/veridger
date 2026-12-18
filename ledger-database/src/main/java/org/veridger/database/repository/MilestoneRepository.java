@@ -8,7 +8,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -260,8 +259,7 @@ public class MilestoneRepository {
     public Optional<Stored> find(String project, String name) {
         return jdbc.sql("SELECT " + STORED_COLUMNS + " FROM milestone WHERE project_id = :project AND name = :name")
                 .param("project", project).param("name", name)
-                .query((rs, row) -> mapStored(rs)).list().stream()
-                .filter(row -> Objects.equals(row.name(), name)).findFirst();
+                .query((rs, row) -> mapStored(rs)).optional();
     }
 
     /** The current names of the milestones of {@code ids} (by id); an id without a milestone is left out. */

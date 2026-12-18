@@ -6,7 +6,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -40,9 +39,7 @@ public class OAuthSigningKeyRepository {
         return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_signing_key WHERE key_id = :keyId")
                 .param("keyId", keyId)
                 .query((rs, n) -> readRow(rs))
-                .list().stream()
-                .filter(found -> Objects.equals(keyId, found.keyId()))
-                .findFirst();
+                .optional();
     }
 
     public List<OAuthSigningKey> findAllOrdered() {

@@ -7,7 +7,6 @@ import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -51,9 +50,7 @@ public class OAuthPendingConsentRepository {
         return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_pending_consent WHERE consent_id = :id")
                 .param("id", consentId)
                 .query(OAuthPendingConsentRepository::readRow)
-                .list().stream()
-                .filter(row -> Objects.equals(consentId, row.consentId()))
-                .findFirst();
+                .optional();
     }
 
     public long countLive(Instant now) {
