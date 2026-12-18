@@ -33,6 +33,19 @@ no database and no other process.
 | `repositoryScanTest` | The files of the repository, read as text (sources, build files, documents) | Runs again only when the scanned files change |
 | `systemTest` | The packaged jars of the product, installed and started as processes on the test database (`ledger-system-test`) | Two test classes at the same time, each with an installation of its own |
 
+The tests of `ledger-arch-checks` hold the test code of every module to three rules:
+
+- A test waits for a condition, never for a fixed time: it uses `Waits` of `ledger-test-platform` (`until`, `untilOrFail`,
+  `holdsFor`, and `hang` for a program that the test plays), not `Thread.sleep`.
+- A small test that changes the state of the whole JVM (a system property, the default time zone or locale, the standard streams,
+  a security provider, a logger) is marked `@Isolated` or `@ResourceLock`.
+- Classes for an ArchUnit rule come from `ArchitectureRules` of `ledger-test-platform` (`productionClasses`, `classesWithTests`,
+  `classesOf`), which imports a package tree once per test JVM.
+
+`./gradlew check testTimeSummary` runs the tests and then prints the time of each module and suite and the slowest test classes
+(also written to `build/reports/test-times/summary.txt`). After a test run, `./gradlew testTimeSummary` alone sums up the results that
+run left.
+
 ### The test database
 
 The module tests need a PostgreSQL 18 or later that is already installed and running. By default they connect to

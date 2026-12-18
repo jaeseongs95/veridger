@@ -32,6 +32,18 @@ JDK 25와 Gradle 래퍼만 있으면 되며, 래퍼가 Gradle을 직접 내려�
 | `repositoryScanTest` | 텍스트로 읽는 저장소 파일(소스, 빌드 파일, 문서) | 읽는 파일이 바뀔 때만 다시 실행합니다 |
 | `systemTest` | 시험 데이터베이스 위에 설치해 프로세스로 띄운 제품의 패키지 jar(`ledger-system-test`) | 시험 클래스 두 개가 동시에 돌며, 클래스마다 자기 설치본을 씁니다 |
 
+`ledger-arch-checks`의 시험은 모든 모듈의 시험 코드가 다음 세 규칙을 지키는지 검사합니다.
+
+- 시험은 정해진 시간 대신 조건을 기다립니다. `Thread.sleep` 대신 `ledger-test-platform`의 `Waits`(`until`, `untilOrFail`,
+  `holdsFor`, 시험이 흉내 내는 프로그램용 `hang`)를 씁니다.
+- JVM 전체 상태(시스템 속성, 기본 시간대나 로캘, 표준 스트림, 보안 제공자, 로거)를 바꾸는 소형 시험은 `@Isolated`나
+  `@ResourceLock`으로 표시합니다.
+- ArchUnit 규칙에 쓸 클래스는 `ledger-test-platform`의 `ArchitectureRules`(`productionClasses`, `classesWithTests`,
+  `classesOf`)에서 가져옵니다. 패키지 트리는 시험 JVM마다 한 번만 읽습니다.
+
+`./gradlew check testTimeSummary`는 시험을 실행한 뒤 모듈·묶음별 시간과 가장 느린 시험 클래스를 출력합니다
+(`build/reports/test-times/summary.txt`에도 씁니다). 시험을 실행한 뒤에는 `./gradlew testTimeSummary`만 실행해도 그 실행이 남긴 결과를 요약합니다.
+
 ### 시험 데이터베이스
 
 모듈 시험에는 이미 설치되어 실행 중인 PostgreSQL 18 이상이 필요합니다. 기본값으로 `127.0.0.1:55432`의 `ledger_test` 데이터베이스에 그 데이터베이스의 소유자 계정으로 접속하며,
