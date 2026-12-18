@@ -39,7 +39,7 @@ import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.PrivateFiles;
 import org.veridger.testing.database.TestDatabaseScanFilter;
 import org.veridger.testing.database.TestDriverRegistration;
-import org.veridger.testing.database.TestSchemaInitializer;
+import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 
 /**
  * Captures the admin console screenshots of the README ({@code ./gradlew :ledger-admin-web:readmeScreenshots}, see
@@ -51,7 +51,7 @@ import org.veridger.testing.database.TestSchemaInitializer;
  *
  * <p>The admin token is made for the run and is never shown or written; the attachments live in a temporary folder of the run.
  */
-@ContextConfiguration(initializers = {TestSchemaInitializer.class, TestDriverRegistration.class})
+@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {AdminTestSettings.AGENT_TOKEN_PROPERTY, AdminTestSettings.INSECURE_COOKIE,
             AdminTestSettings.QUIET_BANNER, AdminTestSettings.QUIET_LOG, AdminTestSettings.NO_JMX,

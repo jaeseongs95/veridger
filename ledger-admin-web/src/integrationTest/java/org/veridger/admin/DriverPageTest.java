@@ -36,7 +36,7 @@ import org.veridger.database.driver.DriverRegistration;
 import org.veridger.testing.OwnerOnlyFiles;
 import org.veridger.testing.database.TestDatabaseScanFilter;
 import org.veridger.testing.database.TestDriverRegistration;
-import org.veridger.testing.database.TestSchemaInitializer;
+import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.env.YamlPropertySourceLoader;
@@ -65,7 +65,7 @@ import org.springframework.util.MultiValueMap;
  * driver whether it accepts the URL and never connects). As the console has a database, the registration is an audit row of
  * the owner's trail instead of the log line of the setup mode (ADM-072, DriverAuditTest).
  */
-@ContextConfiguration(initializers = {TestSchemaInitializer.class, TestDriverRegistration.class})
+@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, properties = {AdminTestSettings.TOKEN_PROPERTY,
     AdminTestSettings.AGENT_TOKEN_PROPERTY, AdminTestSettings.NO_GLOBAL_CAP, AdminTestSettings.INSECURE_COOKIE,
     AdminTestSettings.QUIET_BANNER, AdminTestSettings.QUIET_LOG, AdminTestSettings.NO_JMX,

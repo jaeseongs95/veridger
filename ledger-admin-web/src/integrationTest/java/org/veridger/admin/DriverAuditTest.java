@@ -18,7 +18,7 @@ import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.TestDriverJar;
 import org.veridger.testing.OwnerOnlyFiles;
-import org.veridger.testing.database.TestSchemaInitializer;
+import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -37,7 +37,7 @@ import org.springframework.test.web.servlet.MockMvc;
  * database of the admin tests) is recorded in the owner audit trail with the signed-in owner, in the transaction of the file
  * replacement. In setup mode there is no database and the registration is logged instead (SetupModeTest).
  */
-@ContextConfiguration(initializers = {TestSchemaInitializer.class, TestDriverRegistration.class})
+@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class,
     properties = {AdminTestSettings.TOKEN_PROPERTY,
     AdminTestSettings.AGENT_TOKEN_PROPERTY, AdminTestSettings.NO_GLOBAL_CAP, AdminTestSettings.INSECURE_COOKIE,

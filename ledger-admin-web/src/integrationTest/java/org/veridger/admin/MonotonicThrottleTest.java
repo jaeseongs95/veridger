@@ -15,7 +15,7 @@ import org.veridger.admin.support.MutableClock;
 import org.veridger.admin.support.RecordingLoginDelay;
 import org.veridger.testing.database.TestDatabaseScanFilter;
 import org.veridger.testing.database.TestDriverRegistration;
-import org.veridger.testing.database.TestSchemaInitializer;
+import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilters;
@@ -33,7 +33,7 @@ import org.springframework.test.web.servlet.ResultActions;
  * ({@code System.nanoTime}); setting the wall clock forward by two hours must not end the window, so the check beyond the
  * budget is still delayed. The delay is recorded, not slept.
  */
-@ContextConfiguration(initializers = {TestSchemaInitializer.class, TestDriverRegistration.class})
+@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, properties = {AdminTestSettings.TOKEN_PROPERTY,
     AdminTestSettings.AGENT_TOKEN_PROPERTY, "ledger.admin.lockout.global-max-failures=2",
     "ledger.admin.lockout.global-delay=300ms", "admin.test.moving-ticker=false", AdminTestSettings.QUIET_BANNER,

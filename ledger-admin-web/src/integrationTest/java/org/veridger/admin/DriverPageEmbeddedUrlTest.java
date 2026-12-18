@@ -27,7 +27,7 @@ import org.veridger.database.driver.EmbeddedDatabaseRefusal;
 import org.veridger.testing.OwnerOnlyFiles;
 import org.veridger.testing.database.TestDatabaseScanFilter;
 import org.veridger.testing.database.TestDriverRegistration;
-import org.veridger.testing.database.TestSchemaInitializer;
+import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -49,7 +49,7 @@ import org.springframework.test.web.servlet.MockMvc;
  * {@code ledger.jdbc.url} is the URL of the embedded database H2 (the registrar of this context is made with such a URL, the rest
  * is the console of the admin tests).
  */
-@ContextConfiguration(initializers = {TestSchemaInitializer.class, TestDriverRegistration.class})
+@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, properties = {AdminTestSettings.TOKEN_PROPERTY,
     AdminTestSettings.AGENT_TOKEN_PROPERTY, AdminTestSettings.NO_GLOBAL_CAP, AdminTestSettings.INSECURE_COOKIE,
     AdminTestSettings.QUIET_BANNER, AdminTestSettings.QUIET_LOG, AdminTestSettings.NO_JMX,

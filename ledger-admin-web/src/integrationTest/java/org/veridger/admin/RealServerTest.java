@@ -27,7 +27,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.admin.support.AdminTestInfrastructure;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.testing.TestOwners;
-import org.veridger.testing.database.TestSchemaInitializer;
+import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import org.springframework.test.context.ContextConfiguration;
 import org.veridger.admin.support.RealHttp;
 import org.veridger.admin.support.EnrolmentCodes;
@@ -47,7 +47,7 @@ import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilter
  * itself: the attributes of the session cookie and the session id after the sign-in (ADM-009, ADM-014, fixation), the
  * end of a session (ADM-012), the Host allow list (ADM-027) and the paths that must never reach a handler (ADM-035).
  */
-@ContextConfiguration(initializers = {TestSchemaInitializer.class, TestDriverRegistration.class})
+@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY, AdminTestSettings.INSECURE_COOKIE,
             AdminTestSettings.NO_GLOBAL_CAP, AdminTestSettings.QUIET_BANNER, AdminTestSettings.QUIET_LOG,

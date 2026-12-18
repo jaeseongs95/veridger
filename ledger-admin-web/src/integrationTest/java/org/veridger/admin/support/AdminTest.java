@@ -8,7 +8,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import org.veridger.admin.LedgerAdminApplication;
-import org.veridger.testing.database.TestSchemaInitializer;
+import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -19,15 +19,14 @@ import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilter
 
 /**
  * A test class of the admin web: the real application in a Spring Boot context (the whole Spring Security chain, the
- * pages, the services) on the PostgreSQL of the test PC, in a schema of its own that the real schema files have built, driven through
- * MockMvc. Nothing is mocked. Spring's test context cache shares the one context (and its schema) between the test
- * classes that use the same annotations; every test works in
- * a project of its own ({@link Seeds}) and from a client address of its own ({@link Browser}), so they do not collide.
+ * pages, the services) on the PostgreSQL of the test PC, in a database of its own copied from the template that the real schema files
+ * have built, driven through MockMvc. Nothing is mocked. Spring's test context cache shares the one context (and its database) between
+ * the test classes that use the same annotations; every test works in a project of its own ({@link Seeds}) and from a client address of its own ({@link Browser}), so they do not collide.
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 @Documented
-@ContextConfiguration(initializers = {TestSchemaInitializer.class, TestDriverRegistration.class})
+@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, properties = {AdminTestSettings.TOKEN_PROPERTY,
     AdminTestSettings.AGENT_TOKEN_PROPERTY, AdminTestSettings.INSECURE_COOKIE, AdminTestSettings.NO_GLOBAL_CAP,
     AdminTestSettings.QUIET_BANNER, AdminTestSettings.QUIET_LOG,

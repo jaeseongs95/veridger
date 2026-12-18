@@ -43,7 +43,7 @@ import org.veridger.domain.value.Patch;
 import org.veridger.testing.TestOwners;
 import org.veridger.testing.database.TestDatabaseScanFilter;
 import org.veridger.testing.database.TestDriverRegistration;
-import org.veridger.testing.database.TestSchemaInitializer;
+import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -53,7 +53,7 @@ import tools.jackson.databind.JsonNode;
  * single-tilde Markdown rendering. Optionally writes full-page Korean screenshots when
  * {@code -Dveridger.visual.audit.dir=<dir>} is set.
  */
-@ContextConfiguration(initializers = {TestSchemaInitializer.class, TestDriverRegistration.class})
+@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY,
             AdminTestSettings.INSECURE_COOKIE, AdminTestSettings.NO_GLOBAL_CAP, AdminTestSettings.QUIET_BANNER,

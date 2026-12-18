@@ -16,7 +16,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.admin.support.AdminTestInfrastructure;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.RemoteAddressProbe;
-import org.veridger.testing.database.TestSchemaInitializer;
+import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import org.springframework.test.context.ContextConfiguration;
 import org.veridger.admin.support.RealHttp;
 import org.veridger.admin.support.RealHttp.Reply;
@@ -35,7 +35,7 @@ import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilter
  * address, is not the proxy and chooses neither the client address the application sees nor the host the firewall checks (the
  * address is only for the records: there is no limit per address, LGN-013).
  */
-@ContextConfiguration(initializers = {TestSchemaInitializer.class, TestDriverRegistration.class})
+@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY,
             AdminTestSettings.INSECURE_COOKIE, AdminTestSettings.NO_GLOBAL_CAP, AdminTestSettings.QUIET_BANNER,

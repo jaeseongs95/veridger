@@ -19,14 +19,14 @@ import org.veridger.admin.support.RealHttp;
 import org.veridger.admin.support.RealHttp.Reply;
 import org.veridger.testing.database.TestDatabaseScanFilter;
 import org.veridger.testing.database.TestDriverRegistration;
-import org.veridger.testing.database.TestSchemaInitializer;
+import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 
 /**
  * Real embedded Tomcat verification for persistent admin session cookie attributes ({@code HttpOnly},
  * {@code SameSite=Strict}, {@code Path=/}, {@code Max-Age=86400}), transparent session restoration when
  * {@code LEDGER_ADMIN_SESSION} is discarded, token rotation, and {@code GET /login -> /} auto-redirect.
  */
-@ContextConfiguration(initializers = {TestSchemaInitializer.class, TestDriverRegistration.class})
+@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY,
             AdminTestSettings.INSECURE_COOKIE, AdminTestSettings.NO_GLOBAL_CAP, AdminTestSettings.QUIET_BANNER,

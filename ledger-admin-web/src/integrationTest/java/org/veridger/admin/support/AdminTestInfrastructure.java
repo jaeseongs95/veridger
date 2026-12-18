@@ -13,32 +13,28 @@ import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.application.admin.PasskeyService.NewPasskey;
 import org.veridger.domain.model.PasskeyUser;
-import org.veridger.testing.database.TestSchemaServices;
-import org.veridger.database.schema.SchemaProperties;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
-import org.springframework.core.env.Environment;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.veridger.testing.TestOwners;
-import org.veridger.testing.database.TestDataSourceConfiguration;
-import org.veridger.testing.database.TestSchemaInitializer;
+import org.veridger.testplatform.database.ClonedDataSourceConfiguration;
+import org.veridger.testplatform.database.ClonedDatabaseInitializer;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * What the admin tests add to the application under test: the PostgreSQL of the test PC (the {@code DataSource} of
- * {@link TestDataSourceConfiguration}: the shared pool of the test JVM, every connection in the schema
- * {@code ledger.schema.name} that a {@code TestSchemaInitializer} gave the context), its schema built by the real
- * {@code db/V*.sql} files and the real migrator, a clock that tests move, and the defect categories of an
- * installation that has been set up. The product ships no driver; the test class path has the PostgreSQL driver.
+ * {@link ClonedDataSourceConfiguration}: a database of the context copied from the migrated template by the
+ * {@link ClonedDatabaseInitializer}, whose schema the real {@code db/V*.sql} files built), a clock that tests move, and the defect
+ * categories of an installation that has been set up. The product ships no driver; the test class path has the PostgreSQL driver.
  */
 @TestConfiguration(proxyBeanMethods = false)
-@Import(TestDataSourceConfiguration.class)
+@Import(ClonedDataSourceConfiguration.class)
 public class AdminTestInfrastructure {
 
-    /** Present once the schema is built. */
+    /** Present once the schema is there (it is, in a copy of the template). */
     public record SchemaMigrated(List<Integer> versions) {
     }
 
@@ -74,11 +70,11 @@ public class AdminTestInfrastructure {
         return new SigningAttestationVerifier(real, keys, clock, hostKeys, transactions);
     }
 
+    /** The versions of the schema files in the copied database (the template was built by them, nothing is migrated here). */
     @Bean
-    SchemaMigrated schemaMigrated(DataSource dataSource, Clock clock, Environment environment) {
-        return new SchemaMigrated(TestSchemaServices.migrator(dataSource,
-                new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true,
-                        environment.getRequiredProperty(TestSchemaInitializer.SCHEMA_PROPERTY)), clock).migrate());
+    SchemaMigrated schemaMigrated(DataSource dataSource) {
+        return new SchemaMigrated(JdbcClient.create(dataSource)
+                .sql("SELECT version FROM schema_history WHERE outcome = 'SUCCEEDED' ORDER BY version").query(Integer.class).list());
     }
 
     /** The property that a test class sets to {@code false} for a context whose database has no live passkey (the registration). */

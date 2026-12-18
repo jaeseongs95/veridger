@@ -17,7 +17,7 @@ import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.RecordingLoginDelay;
 import org.veridger.testing.database.TestDatabaseScanFilter;
 import org.veridger.testing.database.TestDriverRegistration;
-import org.veridger.testing.database.TestSchemaInitializer;
+import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -38,7 +38,7 @@ import org.springframework.test.web.servlet.ResultActions;
  * other, so no ticker value may stand for "no window". The ticker of this context is one that the test sets: a negative
  * value, a value where the end of the window is exactly 0, and a value that wraps around. The delay is recorded, not slept.
  */
-@ContextConfiguration(initializers = {TestSchemaInitializer.class, TestDriverRegistration.class})
+@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
 @SpringBootTest(classes = LedgerAdminApplication.class, properties = {AdminTestSettings.TOKEN_PROPERTY,
     AdminTestSettings.AGENT_TOKEN_PROPERTY, "ledger.admin.lockout.global-max-failures=3",
     "ledger.admin.lockout.global-delay=300ms", "admin.test.moving-ticker=false", AdminTestSettings.QUIET_BANNER,

@@ -12,6 +12,7 @@ import java.util.Locale;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.security.OwnerOidcUserService;
@@ -30,6 +31,7 @@ import org.springframework.util.unit.DataSize;
  * refused, an address the provider did not verify is refused, and the comparison does not depend on the default locale of the
  * JVM.
  */
+@Isolated("changes the default locale of the JVM")
 class OwnerOidcUserServiceTest {
 
     private static final String ISSUER_A = "https://issuer-a.example";
