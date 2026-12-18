@@ -29,7 +29,7 @@ public final class ResidentLauncher {
 
     /** The options of the JVM of the resident program (see the measurements in the release notes of the change). */
     static final List<String> JVM_OPTIONS = List.of("-XX:+UseSerialGC", "-Xmx512m", "-XX:TieredStopAtLevel=1",
-            "-XX:-UsePerfData", "-Xlog:disable");
+            "-XX:-UsePerfData", "-Xlog:disable", "-XX:+ExitOnOutOfMemoryError");
 
     /** How often a wait looks again at what it waits for. */
     static final long POLL_MILLIS = 20;

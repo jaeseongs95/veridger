@@ -73,7 +73,8 @@ public final class ResidentServer {
         AddressFile addressFile = new AddressFile(state.addressFile());
         ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
         HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getByAddress(LOOPBACK), 0), 0);
-        HttpContext call = server.createContext("/call", new CallHandler(service, new Wire()));
+        CallMemory memory = new CallMemory(Runtime.getRuntime().maxMemory());
+        HttpContext call = server.createContext("/call", new CallHandler(service, new Wire(), memory, CallHandler.MEMORY_WAIT));
         call.setAuthenticator(authenticator);
         HttpContext stop = server.createContext("/stop", new StopHandler(stopRequested));
         stop.setAuthenticator(authenticator);

@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.hook.resident;
+
+import java.time.Duration;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * The share of the heap that the calls in flight may take, so that the resident program never runs out of memory: a call takes
+ * its share, from the length it declares, before a byte of its body is read, and gives it back when it is answered. The share of
+ * a call is {@link #EXPANSION} times its length (the body, the decoded call, what the hook builds from the input and the answer),
+ * counted in mebibytes; the budget is three quarters of the largest heap of the program. A call waits while the budget is taken
+ * by others; past its wait it is answered as busy. The largest call the wire allows fits in the budget of the heap the launcher
+ * gives the program.
+ */
+final class CallMemory {
+
+    /** Bytes of heap that one byte of a call may take while it is answered. */
+    static final int EXPANSION = 8;
+    private static final long UNIT = 1024L * 1024L;
+
+    private final Semaphore shares;
+    private final int total;
+
+    CallMemory(long heapBytes) {
+        this.total = (int) Math.max(1, heapBytes / 4 * 3 / UNIT);
+        this.shares = new Semaphore(total, true);
+    }
+
+    /** The share of a call of {@code declaredBytes}, at least one and at most the whole budget. */
+    int shareOf(long declaredBytes) {
+        long needed = (declaredBytes * EXPANSION + UNIT - 1) / UNIT;
+        return (int) Math.min(total, Math.max(1, needed));
+    }
+
+    /** Takes {@code share}, waiting at most {@code wait} for the calls that hold the budget; false when it stays taken. */
+    boolean enter(int share, Duration wait) throws InterruptedException {
+        return shares.tryAcquire(share, wait.toNanos(), TimeUnit.NANOSECONDS);
+    }
+
+    void leave(int share) {
+        shares.release(share);
+    }
+
+    int total() {
+        return total;
+    }
+}
