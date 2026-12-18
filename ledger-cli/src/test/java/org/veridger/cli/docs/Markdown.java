@@ -242,16 +242,20 @@ record Markdown(List<String> lines) {
         }
     }
 
-    /** The cells of a table line; a pipe inside a code span does not end a cell. */
+    /**
+     * The cells of a table line as GitHub reads them: every pipe ends a cell, a code span included, unless it is escaped ({@code \|}),
+     * which stands for a pipe in the cell.
+     */
     static List<String> cells(String line) {
         List<String> cells = new ArrayList<>();
         StringBuilder cell = new StringBuilder();
-        boolean code = false;
-        for (char c : line.strip().toCharArray()) {
-            if (c == '`') {
-                code = !code;
-            }
-            if (c == '|' && !code) {
+        String text = line.strip();
+        int i = 0;
+        while (i < text.length()) {
+            char c = text.charAt(i++);
+            if (c == '\\' && i < text.length() && text.charAt(i) == '|') {
+                cell.append(text.charAt(i++));
+            } else if (c == '|') {
                 cells.add(cell.toString().strip());
                 cell.setLength(0);
             } else {
