@@ -324,7 +324,10 @@ function Test-ReleaseSignature($sumsFile, $sigFile) {
   try {
     [System.IO.File]::WriteAllText($allowed, ('veridger-release namespaces="veridger-release" ' + $releaseSigningKey + [char]10), [System.Text.UTF8Encoding]::new($false))
     $arguments = '-Y verify -f "' + $allowed + '" -I veridger-release -n veridger-release -s "' + $sigFile + '"'
-    $run = Start-Process -FilePath $sshKeygen -ArgumentList $arguments -RedirectStandardInput $sumsFile -RedirectStandardOutput $stdout -RedirectStandardError $stderr -NoNewWindow -Wait -PassThru
+    # -PassThru and WaitForExit, not -Wait: Windows PowerShell 5.1 checks a -Wait child about once a second, so each call
+    # waited up to a second after the child had ended. Reading Handle keeps the exit code of a child that ends at once.
+    $run = Start-Process -FilePath $sshKeygen -ArgumentList $arguments -RedirectStandardInput $sumsFile -RedirectStandardOutput $stdout -RedirectStandardError $stderr -NoNewWindow -PassThru
+    $null = $run.Handle; $run.WaitForExit()
     if ($run.ExitCode -ne 0) {
       $detail = ''
       foreach ($file in @($stderr, $stdout)) {
@@ -757,7 +760,10 @@ try {
         $program = $shell.Path
         $arguments = '-c ' + (ConvertTo-ArgvWord $command)
       }
-      $run = Start-Process -FilePath $program -ArgumentList $arguments -RedirectStandardInput $stdin -RedirectStandardOutput $stdout -RedirectStandardError $stderr -NoNewWindow -Wait -PassThru
+      # -PassThru and WaitForExit, not -Wait: Windows PowerShell 5.1 checks a -Wait child about once a second, so each call
+      # waited up to a second after the child had ended. Reading Handle keeps the exit code of a child that ends at once.
+      $run = Start-Process -FilePath $program -ArgumentList $arguments -RedirectStandardInput $stdin -RedirectStandardOutput $stdout -RedirectStandardError $stderr -NoNewWindow -PassThru
+      $null = $run.Handle; $run.WaitForExit()
       return [pscustomobject]@{ ExitCode = $run.ExitCode; Output = [System.IO.File]::ReadAllText($stdout); Error = [System.IO.File]::ReadAllText($stderr) }
     } finally {
       Remove-Item -LiteralPath $stdin, $stdout, $stderr -Force -ErrorAction SilentlyContinue
