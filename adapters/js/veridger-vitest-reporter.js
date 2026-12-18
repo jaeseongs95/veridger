@@ -320,13 +320,6 @@ class VeridgerVitestReporter {
       ? Array.from(mod.children.allTests())
       : [];
 
-    if (allTests.length === 0) {
-      const errs = typeof mod.errors === 'function' ? mod.errors() : [];
-      if (Array.isArray(errs) && errs.length > 0) {
-        this._recordHookOrModuleError(relPath || 'vitest-module-error', relPath, errs, null);
-      }
-      return;
-    }
 
     const fileMeta = this._getFileMeta(mod.moduleId || (mod.task && mod.task.filepath) || mod.relativeModuleId);
     for (const testCase of allTests) {

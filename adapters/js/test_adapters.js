@@ -938,6 +938,23 @@ try {
     const v3Rows = readNdjson(v3Res).slice(1);
     assert.strictEqual(v3Rows.find((r) => r.test_ref === 'src/v3hook.test.js').outcome, 'ERROR');
     assert.strictEqual(v3Rows.find((r) => r.test_ref === 'Suite').outcome, 'ERROR');
+
+    // 5) Vitest v3: a module that failed before any test was collected (an import error) is an ERROR, not nothing
+    const v3Empty = path.join(projectRoot, 'out', 'vitest-v3-empty.ndjson');
+    const v3EmptyRep = new VeridgerVitestReporter({ resultsOut: v3Empty, projectRoot });
+    v3EmptyRep.onInit({ config: { root: projectRoot } });
+    v3EmptyRep.onTestRunEnd([
+      {
+        relativeModuleId: 'src/broken.test.js',
+        errors: () => [{ message: 'Cannot find module ./missing' }],
+        children: { allTests: () => [], allSuites: () => [] }
+      }
+    ]);
+    const emptyRows = readNdjson(v3Empty).slice(1);
+    assert.strictEqual(emptyRows.length, 1);
+    assert.strictEqual(emptyRows[0].test_ref, 'src/broken.test.js');
+    assert.strictEqual(emptyRows[0].outcome, 'ERROR');
+    assert.strictEqual(emptyRows[0].message, 'Cannot find module ./missing');
   });
 
   test('Vitest 3/4 TestCase fullName with " > " aligns with static discovery, preserves ">" in titles, and applies veridgerCase metadata', () => {
