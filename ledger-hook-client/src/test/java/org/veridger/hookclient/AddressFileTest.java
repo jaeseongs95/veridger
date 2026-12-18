@@ -262,6 +262,65 @@ class AddressFileTest {
     }
 
     @Test
+    @DisplayName("WCL-21: a read that Windows refuses for a moment, while the resident program moves a new file over the old one, is tried again after the waits of a replacement (5 and 10 ms on the clock of the test) and gives the address")
+    void aReadRefusedForAMomentIsTriedAgain() throws IOException {
+        Path target = folder.resolve("address");
+        new AddressFile(target).write(anAddress(5005), files());
+        AtomicInteger attempts = new AtomicInteger();
+        FakeTicker ticker = new FakeTicker();
+        List<Long> pauses = new ArrayList<>();
+        ticker.beforePause(() -> pauses.add(ticker.elapsedMillis()));
+        AddressFile file = new AddressFile(target, AddressFile.MOVE_WAIT_LIMIT_MILLIS, AddressFile::replace, ticker, path -> {
+            if (attempts.incrementAndGet() <= 2) {
+                throw new AccessDeniedException(path.toString(), null, "being replaced");
+            }
+            return Files.readString(path, StandardCharsets.UTF_8);
+        });
+
+        assertThat(file.read().orElseThrow().port()).isEqualTo(5005);
+
+        assertThat(attempts).as("two refusals, then the read").hasValue(3);
+        assertThat(pauses).as("pauses of 5 and 10 ms, begun at").containsExactly(0L, 5L);
+        assertThat(ticker.elapsedMillis()).isEqualTo(15);
+    }
+
+    @Test
+    @DisplayName("WCL-21: a read refused beyond the wait limit is the error of the read after the limit (pauses of 5, 10, 20, 40 and 25 ms on the clock of the test: 100 ms)")
+    void aReadRefusedBeyondTheLimitFails() {
+        AtomicInteger attempts = new AtomicInteger();
+        FakeTicker ticker = new FakeTicker();
+        List<Long> pauses = new ArrayList<>();
+        ticker.beforePause(() -> pauses.add(ticker.elapsedMillis()));
+        AddressFile file = new AddressFile(folder.resolve("address"), 100, AddressFile::replace, ticker, path -> {
+            attempts.incrementAndGet();
+            throw new AccessDeniedException(path.toString(), null, "not ours");
+        });
+
+        assertThatThrownBy(file::read).isInstanceOf(AccessDeniedException.class);
+
+        assertThat(ticker.elapsedMillis()).as("it waited the limit, and no more").isEqualTo(100);
+        assertThat(pauses).as("pauses begun at").containsExactly(0L, 5L, 15L, 35L, 75L);
+        assertThat(attempts).as("six tries").hasValue(6);
+    }
+
+    @Test
+    @DisplayName("WCL-21: an interrupted wait of a read ends the read with the refusal as the error and the interrupt kept")
+    void anInterruptedReadWaitEndsTheRead() {
+        AddressFile file = new AddressFile(folder.resolve("address"), AddressFile.MOVE_WAIT_LIMIT_MILLIS, AddressFile::replace,
+                Ticker.SYSTEM, path -> {
+                    Thread.currentThread().interrupt();
+                    throw new AccessDeniedException(path.toString(), null, "being replaced");
+                });
+        try {
+            assertThatThrownBy(file::read).isInstanceOf(AccessDeniedException.class)
+                    .satisfies(failure -> assertThat(failure.getSuppressed()).hasAtLeastOneElementOfType(InterruptedException.class));
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @Test
     @DisplayName("a refusal while the target does not exist is no busy reader: it is the error at once, with no wait")
     void aRefusalWithoutATargetIsNotWaitedOut() throws IOException {
         Path target = folder.resolve("address");
