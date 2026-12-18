@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.MutablePropertySources;
@@ -26,6 +27,7 @@ import org.springframework.core.env.PropertySource;
  * {@link HookLoggingSystem.LogbackConfigurator}, relaxed env/property level resolution, precedence ordering, and
  * lazy pattern encoder initialization.
  */
+@Isolated("changes the root logger of the shared Logback context of the JVM")
 class HookLoggingSystemUnitTest {
 
     @Test

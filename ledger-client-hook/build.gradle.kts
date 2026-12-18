@@ -46,18 +46,29 @@ dependencies {
     // The wire format, the state folder and the address file that the light client and this program both use (java.base only).
     implementation(project(":ledger-hook-client"))
 
-    // ApplicationContextRunner and the other test support of Spring Boot (bean slice tests).
-    testImplementation("org.springframework.boot:spring-boot-starter-test")
-    // ArchUnit 1.5.1: not in the Boot BOM, see gradle/libs.versions.toml; checks the hook's no-network/no-file rules.
-    testImplementation(libs.archunit)
-    // The shared architecture and source rules (package org.veridger.testing) of the test platform.
-    testImplementation(project(":ledger-test-platform"))
-    // The contract vectors (author format, tool names) live in the attestation test fixtures; the server tests against the
-    // same vectors: the hook and
-    // the server are two programs that each define those, so one set of files keeps them equal. Test classpath only.
+    // The tests by size, each suite with what it needs:
+    //  - src/test (small): the key store, the key files, the dialects and the runner on plain values and temporary folders, and the
+    //    helpers that start the built jar, which the other suites share;
+    //  - src/integrationTest: the hook in process on the one shared context of its beans (HookFixture), the bean slices of Spring Boot,
+    //    the loopback server of the resident program, the built jar and the staged plugins as files;
+    //  - src/processTest: the built jar and the resident program started as processes, and the installer that starts it;
+    //  - src/repositoryScanTest: the architecture and design rules of the sources.
     // The hook uses nothing of the domain module, not even in its tests (the hook jar is built from the runtime classpath).
-    testImplementation(testFixtures(project(":ledger-attestation")))
-    testImplementation(testFixtures(project(":ledger-files")))
+    for (suite in listOf("testImplementation", "integrationTestImplementation", "processTestImplementation",
+        "repositoryScanTestImplementation")) {
+        // ApplicationContextRunner and the other test support of Spring Boot (bean slice tests).
+        suite("org.springframework.boot:spring-boot-starter-test")
+        // The shared architecture and source rules (package org.veridger.testing) of the test platform.
+        suite(project(":ledger-test-platform"))
+        // The contract vectors (author format, tool names) live in the attestation test fixtures; the server tests against the
+        // same vectors: the hook and the server are two programs that each define those, so one set of files keeps them equal.
+        suite(testFixtures(project(":ledger-attestation")))
+        suite(testFixtures(project(":ledger-files")))
+    }
+    // ArchUnit 1.5.1: not in the Boot BOM, see gradle/libs.versions.toml; checks the hook's no-network/no-file rules.
+    repositoryScanTestImplementation(libs.archunit)
+    // The dialect beans are checked against the classes of the hook as well.
+    integrationTestImplementation(libs.archunit)
 }
 
 val javaToolchains = extensions.getByType<JavaToolchainService>()
@@ -164,13 +175,23 @@ val stageClientPlugins = tasks.register("stageClientPlugins") {
 }
 tasks.assemble { dependsOn(stageClientPlugins) }
 
-// The tests that start the real jars as processes.
-tasks.test {
+// The DB-free helpers of the small tests (the workspace, the fixture of the hook in process, the launchers of the built jar) are used
+// by the other suites too.
+for (suite in listOf("integrationTest", "processTest", "repositoryScanTest")) {
+    sourceSets.named(suite) {
+        compileClasspath += sourceSets.test.get().output
+        runtimeClasspath += sourceSets.test.get().output
+    }
+}
+
+tasks.withType<Test>().configureEach {
     jvmArgs("--enable-native-access=ALL-UNNAMED")
+    systemProperty("ledger.test.project-version", project.version.toString())
+}
+
+// The tests that read the built jars and the staged plugins, or start them as processes.
+tasks.withType<Test>().matching { it.name == "integrationTest" || it.name == "processTest" }.configureEach {
     dependsOn(tasks.bootJar, stageClientPlugins)
-    // The tests start real Java processes (four at once): keep this module single-forked even when
-    // -Pledger.test.forks>1 is passed, so that its test classes do not compete with each other for the processor.
-    maxParallelForks = 1
     // What the tests read besides their class path, so that a change of it runs them again: the jar, the staged plugin
     // directories, the manifests of the clients, and an optional older JDK on the machine.
     inputs.files(tasks.bootJar).withPropertyName("residentJar").withPathSensitivity(PathSensitivity.NONE)
@@ -179,9 +200,6 @@ tasks.test {
     inputs.dir(rootProject.layout.projectDirectory.dir("clients")).withPropertyName("clients").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(rootProject.layout.projectDirectory.dir("deploy")).withPropertyName("deploy").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.property("olderJava", providers.environmentVariable("LEDGER_HOOK_OLDER_JAVA").orElse(""))
-    // Not cached: the tests start the real jar as processes, whose results depend on the machine they run on (the JDK, the
-    // file system, the installers), inputs that Gradle cannot see. An unchanged run may still be up to date.
-    outputs.doNotCacheIf("the tests start real java processes") { true }
     // The tests start the real jar and read the manifests; the paths are passed in, never guessed.
     // ledger.hook.jar is the light client that a host runs, in a staged plugin folder with the resident program next to it
     // (the client finds the program beside itself); ledger.hook.resident.jar is the resident program (Spring Boot jar).
@@ -191,7 +209,15 @@ tasks.test {
     systemProperty("ledger.hook.clients", rootProject.layout.projectDirectory.dir("clients").asFile.absolutePath)
     // The installers of deploy/ run for real in a test home folder.
     systemProperty("ledger.deploy.dir", rootProject.layout.projectDirectory.dir("deploy").asFile.absolutePath)
-    systemProperty("ledger.test.project-version", project.version.toString())
+}
+
+tasks.named<Test>("processTest") {
+    // The tests start real Java processes (four at once): keep the process tests in one JVM even when -Pledger.test.forks>1 is
+    // passed, so that its test classes do not compete with each other for the processor.
+    maxParallelForks = 1
+    // Not cached: the tests start the real jar as processes, whose results depend on the machine they run on (the JDK, the
+    // file system, the installers), inputs that Gradle cannot see. An unchanged run may still be up to date.
+    outputs.doNotCacheIf("the tests start real java processes") { true }
     // Wall time of starts and calls is written here as a metric; no test passes or fails by it. The deadlines
     // of a host call are tested on the clock of the test in the client module (HookCallTimingTest), and what a cold start
     // costs by the classes that it loads (ColdStartCostTest).

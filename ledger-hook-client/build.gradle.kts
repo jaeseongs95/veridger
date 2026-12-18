@@ -14,12 +14,22 @@ dependencies {
     implementation(project(":ledger-files"))
     implementation(libs.jna)
 
-    testImplementation(libs.archunit)
-    // The shared architecture and source rules (package org.veridger.testing) of the test platform.
-    testImplementation(project(":ledger-test-platform"))
-    // The child JVM and contract vector fixtures.
-    testImplementation(testFixtures(project(":ledger-attestation")))
-    testImplementation(testFixtures(project(":ledger-files")))
+    // The tests by size, each suite with what it needs:
+    //  - src/test (small): the wire format, the state folder, the address file, the deadlines and the owner-only files on plain values
+    //    and temporary folders;
+    //  - src/integrationTest: the client and the budget of a host call against a loopback server of the test, on the clock of the test;
+    //  - src/processTest: the launcher, the replacement and the detachment of the resident program, with stub programs started as
+    //    processes, and the isolated processes of Windows;
+    //  - src/repositoryScanTest: the architecture rules of the sources.
+    for (suite in listOf("testImplementation", "integrationTestImplementation", "processTestImplementation",
+        "repositoryScanTestImplementation")) {
+        // The shared architecture and source rules (package org.veridger.testing) of the test platform.
+        suite(project(":ledger-test-platform"))
+        // The child JVM and contract vector fixtures.
+        suite(testFixtures(project(":ledger-attestation")))
+        suite(testFixtures(project(":ledger-files")))
+    }
+    repositoryScanTestImplementation(libs.archunit)
 }
 
 tasks.withType<JavaCompile>().configureEach {
@@ -56,10 +66,21 @@ val clientJar = tasks.register<Jar>("clientJar") {
 }
 tasks.assemble { dependsOn(clientJar) }
 
-tasks.test {
+// The helpers of the small tests (the fake ticker, the views of the file system) are used by the other suites too.
+for (suite in listOf("integrationTest", "processTest", "repositoryScanTest")) {
+    sourceSets.named(suite) {
+        compileClasspath += sourceSets.test.get().output
+        runtimeClasspath += sourceSets.test.get().output
+    }
+}
+
+tasks.withType<Test>().configureEach {
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+}
+
+tasks.named<Test>("processTest") {
     // Subprocess budget and concurrent NTFS replacement tests need steady CPU scheduling without sibling fork contention.
     maxParallelForks = 1
-    jvmArgs("--enable-native-access=ALL-UNNAMED")
 }
 
 // The jar for the modules that stage or start it (the hook module, the server and system tests): a configuration, so that no

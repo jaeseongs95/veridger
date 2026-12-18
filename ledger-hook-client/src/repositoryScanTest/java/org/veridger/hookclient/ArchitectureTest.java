@@ -22,6 +22,7 @@ import org.veridger.testing.CodingScan;
 import org.veridger.testing.NoOneXRules;
 import org.veridger.testing.PrincipleRules;
 import org.veridger.testing.SourceRules;
+import org.veridger.testing.TestSources;
 
 /**
  * the light client that a host starts for every tool call loads java.base and the file protection of
@@ -134,21 +135,20 @@ class ArchitectureTest {
     void noOperatingSystemDetection() {
         ArchitectureRules.noOperatingSystemDetection().check(classes);
         ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly().check(classes);
-        assertThat(SourceRules.operatingSystemDetection(Path.of("src", "main", "java"), Path.of("src", "test", "java")))
+        assertThat(SourceRules.operatingSystemDetection(TestSources.mainAndTestJavaRoots()))
                 .isEmpty();
     }
 
     @Test
     @DisplayName("ARC-036 catch rules: no empty catch, no broad catch outside WindowsIsolatedProcess")
     void catchRules() {
-        assertThat(CodingScan.catchProblems(Set.of("WindowsIsolatedProcess.java"), null, Path.of("src", "main", "java"),
-                Path.of("src", "test", "java"))).isEmpty();
+        assertThat(CodingScan.catchProblems(Set.of("WindowsIsolatedProcess.java"), null, TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
     @Test
     @DisplayName("ARC-037 string rules: literal first in equals, no == on strings, no string switch, no intern(), no new String(")
     void stringRules() {
-        assertThat(CodingScan.stringProblems(Set.of(), Path.of("src", "main", "java"), Path.of("src", "test", "java")))
+        assertThat(CodingScan.stringProblems(Set.of(), TestSources.mainAndTestJavaRoots()))
                 .isEmpty();
     }
 

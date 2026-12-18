@@ -74,7 +74,7 @@ class JsonFidelityTest {
     void absurdNestingIsRejected(HostScenario host, HookFixture fixture) {
         String deep = "[".repeat(5000) + "]".repeat(5000);
         Run run = fixture.run(host, host.echoEvent("issue_save", Json.raw("{\"deep\":" + deep + "}")));
-        InputErrorTest.assertMalformedAnswer(host, run);
+        MalformedAnswers.assertMalformedAnswer(host, run);
     }
 
     @ParameterizedTest

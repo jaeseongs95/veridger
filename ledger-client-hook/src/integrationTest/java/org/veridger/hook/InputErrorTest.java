@@ -27,18 +27,11 @@ class InputErrorTest {
         return Hosts.cross(MALFORMED);
     }
 
-    static void assertMalformedAnswer(HostScenario host, Run run) {
-        HostScenario.Malformed expected = host.malformedInput();
-        assertThat(run.exit()).as("exit code").isEqualTo(expected.exit());
-        assertThat(run.document()).as("stdout").isEqualTo(expected.stdout());
-        assertThat(run.err()).as("stderr").isEqualTo(expected.stderr());
-    }
-
     @ParameterizedTest
     @MethodSource("malformedTexts")
     @DisplayName("HK-008 malformed JSON: Claude exits 2 with a message on stderr and nothing on stdout; Codex and Antigravity deny explicitly and exit 0")
     void malformedJson(HostScenario host, String stdin, HookFixture fixture) {
-        assertMalformedAnswer(host, fixture.run(host, stdin.getBytes(StandardCharsets.UTF_8)));
+        MalformedAnswers.assertMalformedAnswer(host, fixture.run(host, stdin.getBytes(StandardCharsets.UTF_8)));
     }
 
     @ParameterizedTest
@@ -46,7 +39,7 @@ class InputErrorTest {
     @DisplayName("HK-008 invalid UTF-8 bytes are malformed input, not a crash")
     void invalidUtf8(HostScenario host, HookFixture fixture) {
         byte[] bytes = {'{', '"', 'a', '"', ':', '"', (byte) 0xC3, (byte) 0x28, '"', '}'};
-        assertMalformedAnswer(host, fixture.run(host, bytes));
+        MalformedAnswers.assertMalformedAnswer(host, fixture.run(host, bytes));
     }
 
     static Stream<Arguments> blankTexts() {

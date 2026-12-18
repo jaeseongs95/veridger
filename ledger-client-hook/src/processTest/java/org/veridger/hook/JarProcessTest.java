@@ -88,7 +88,7 @@ class JarProcessTest {
     @DisplayName("HK-016 real jar: Claude malformed JSON exits 2 with a stderr message and empty stdout; Codex and Antigravity deny on stdout, exit 0")
     void malformedThroughTheJar(HostScenario host, HookJar jar) throws IOException {
         jar.prepareResident();
-        InputErrorTest.assertMalformedAnswer(host, jar.run(bytes("{"), host.client().argument()));
+        MalformedAnswers.assertMalformedAnswer(host, jar.run(bytes("{"), host.client().argument()));
     }
 
     private static final List<String> NON_DEFAULT_JVM = List.of(

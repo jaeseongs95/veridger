@@ -13,6 +13,7 @@ import java.util.Set;
 import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.CodingScan;
 import org.veridger.testing.SourceRules;
+import org.veridger.testing.TestSources;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import org.junit.jupiter.api.DisplayName;
@@ -143,15 +144,14 @@ class ArchitectureTest {
     void noOperatingSystemDetection() {
         ArchitectureRules.noOperatingSystemDetection().check(hook);
         ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly().check(hook);
-        assertThat(SourceRules.operatingSystemDetection(Path.of("src", "main", "java"), Path.of("src", "test", "java")))
+        assertThat(SourceRules.operatingSystemDetection(TestSources.mainAndTestJavaRoots()))
                 .isEmpty();
     }
 
     @Test
     @DisplayName("ARC-036 catch rules: no empty catch, no broad catch")
     void arc036_catchRules() {
-        assertThat(CodingScan.catchProblems(Set.of(), null, Path.of("src", "main", "java"),
-                Path.of("src", "test", "java"))).isEmpty();
+        assertThat(CodingScan.catchProblems(Set.of(), null, TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
     @Test
@@ -163,8 +163,7 @@ class ArchitectureTest {
                 .orShould().callConstructor(String.class, byte[].class, java.nio.charset.Charset.class)
                 .check(hook);
         // Run.java turns captured process bytes into text for an assertion: no file or stream API applies to a byte[]
-        assertThat(CodingScan.stringProblems(Set.of("Run.java"), Path.of("src", "main", "java"),
-                Path.of("src", "test", "java"))).isEmpty();
+        assertThat(CodingScan.stringProblems(Set.of("Run.java"), TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
     @Test
