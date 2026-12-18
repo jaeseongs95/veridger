@@ -58,10 +58,10 @@ class Ed25519Test {
         // the last character of a 64-byte signature carries 4 bits of padding: flipping the lowest gives the same bytes in a
         // non-canonical text
         assertRefused(() -> AttestationToken.parse(strayBit(tokenText)), Reason.MALFORMED);
-        assertRefused(() -> Ed25519Jws.verify(strayBit(jws), header -> SIGNER.getPublic()), Reason.MALFORMED);
+        assertRefused(() -> Ed25519Jws.verify(strayBit(jws), _ -> SIGNER.getPublic()), Reason.MALFORMED);
 
         assertRefused(() -> token.verify(FOREIGN.getPublic()), Reason.KEY_INVALID);
-        assertRefused(() -> Ed25519Jws.verify(jws, header -> FOREIGN.getPublic()), Reason.KEY_INVALID);
+        assertRefused(() -> Ed25519Jws.verify(jws, _ -> FOREIGN.getPublic()), Reason.KEY_INVALID);
     }
 
     private static String strayBit(String text) {

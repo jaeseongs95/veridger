@@ -40,9 +40,9 @@ class Sha256HexTest {
             sink.update(full, 0, 8);
             sink.update(full, 8, full.length - 8);
         })).isEqualTo(Sha256Hex.of(full));
-        assertThat(Sha256Hex.stream(sink -> {
+        assertThat(Sha256Hex.stream(_ -> {
         })).isEqualTo(Sha256Hex.of(new byte[0]));
-        assertThatThrownBy(() -> Sha256Hex.stream(sink -> {
+        assertThatThrownBy(() -> Sha256Hex.stream(_ -> {
             throw failure;
         })).isSameAs(failure);
     }

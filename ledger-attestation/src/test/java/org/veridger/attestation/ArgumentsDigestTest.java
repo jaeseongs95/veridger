@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
 
 /** ATT-033, ATT-034, ATT-037, OPK-021: the digest of the arguments of a call, over their canonical form. */
 class ArgumentsDigestTest {
@@ -111,7 +113,7 @@ class ArgumentsDigestTest {
     @Test
     @DisplayName("OPK-021 an element of an array stays, null or not: the list [null] differs from [], and null elements keep their place")
     void nullArrayElementsAreKept() {
-        assertThat(ArgumentsDigest.of(object("a", Arrays.asList((Object) null)))).isNotEqualTo(ArgumentsDigest.of(object("a", List.of())));
+        assertThat(ArgumentsDigest.of(object("a", Collections.singletonList(null)))).isNotEqualTo(ArgumentsDigest.of(object("a", List.of())));
         assertThat(ArgumentsDigest.of(object("a", Arrays.asList(null, 1)))).isNotEqualTo(ArgumentsDigest.of(object("a", List.of(1))))
                 .isNotEqualTo(ArgumentsDigest.of(object("a", Arrays.asList(1, null))));
         assertThat(ArgumentsDigest.of(object("a", List.of(object("x", 1, "y", null)))))
@@ -167,9 +169,10 @@ class ArgumentsDigestTest {
         assertThatThrownBy(() -> ArgumentsDigest.of(arguments)).isInstanceOf(IllegalArgumentException.class);
     }
 
-    @Test
+    @ParameterizedTest
+    @NullSource
     @DisplayName("ATT-034 no arguments object (null) is an IllegalArgumentException")
-    void nullIsRefused() {
-        assertThatThrownBy(() -> ArgumentsDigest.of(null)).isInstanceOf(IllegalArgumentException.class);
+    void nullIsRefused(Map<String, Object> none) {
+        assertThatThrownBy(() -> ArgumentsDigest.of(none)).isInstanceOf(IllegalArgumentException.class);
     }
 }

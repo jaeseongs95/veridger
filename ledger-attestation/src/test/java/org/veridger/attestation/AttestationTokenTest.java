@@ -23,6 +23,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.attestation.AttestationException.Reason;
 
@@ -170,10 +171,11 @@ class AttestationTokenTest {
         assertRefused(() -> AttestationToken.parse(text), Reason.MALFORMED);
     }
 
-    @Test
+    @ParameterizedTest
+    @NullSource
     @DisplayName("ATT-007 no text at all (null) is MALFORMED")
-    void nullIsRefused() {
-        assertRefused(() -> AttestationToken.parse(null), Reason.MALFORMED);
+    void nullIsRefused(String none) {
+        assertRefused(() -> AttestationToken.parse(none), Reason.MALFORMED);
     }
 
     @Test

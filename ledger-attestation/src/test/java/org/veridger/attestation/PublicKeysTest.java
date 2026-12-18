@@ -19,6 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.veridger.attestation.AttestationException.Reason;
 
 /** ATT-010 .. ATT-012: the text forms of an Ed25519 public key and its fingerprint. */
@@ -75,9 +76,10 @@ class PublicKeysTest {
         assertRefused(() -> PublicKeys.decode(text), Reason.KEY_INVALID);
     }
 
-    @Test
+    @ParameterizedTest
+    @NullSource
     @DisplayName("ATT-012 no key text (null) is KEY_INVALID")
-    void nullKey() {
-        assertRefused(() -> PublicKeys.decode(null), Reason.KEY_INVALID);
+    void nullKey(String none) {
+        assertRefused(() -> PublicKeys.decode(none), Reason.KEY_INVALID);
     }
 }

@@ -46,7 +46,7 @@ class Ed25519JwsWithoutProviderTest {
                     .hasMessage("This JDK has no Ed25519 key factory");
             assertThatThrownBy(() -> Ed25519Jws.sign(HEADER, PAYLOAD, pair.getPrivate())).isInstanceOf(IllegalStateException.class)
                     .hasMessage("This JDK has no Ed25519 signature");
-            assertThatThrownBy(() -> Ed25519Jws.verify(token, header -> pair.getPublic())).isInstanceOf(IllegalStateException.class)
+            assertThatThrownBy(() -> Ed25519Jws.verify(token, _ -> pair.getPublic())).isInstanceOf(IllegalStateException.class)
                     .hasMessage("This JDK has no Ed25519 signature");
         } finally {
             for (Provider provider : ed25519) {
@@ -56,6 +56,6 @@ class Ed25519JwsWithoutProviderTest {
 
         assertThat(Security.getProviders()).containsExactly(before);
         assertThat(Ed25519Jws.decodePrivateKey(encoded)).isEqualTo(pair.getPrivate());
-        assertThat(Ed25519Jws.verify(token, header -> pair.getPublic()).payloadBytes()).isEqualTo(PAYLOAD);
+        assertThat(Ed25519Jws.verify(token, _ -> pair.getPublic()).payloadBytes()).isEqualTo(PAYLOAD);
     }
 }

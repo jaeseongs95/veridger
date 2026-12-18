@@ -178,8 +178,9 @@ class JsonCanonicalizerTest {
                 + "\\u001a\\u001b\\u001c\\u001d\\u001e\\u001f\"");
         assertThat(JsonCanonicalizer.canonicalize(" a/b\u007f😀한글\"\\")).isEqualTo("\" a/b\u007f😀한글\\\"\\\\\"");
         // UTF-16 order: "" < "B" < "a" < U+1F600 (code units D83D DE00) < U+FB33, unlike the order of the code points or of UTF-8
-        assertThat(JsonCanonicalizer.canonicalize(object("\uFB33", 1, "\uD83D\uDE00", 2, "B", 3, "a", 4, "", 5)))
-                .isEqualTo("{\"\":5,\"B\":3,\"a\":4,\"\uD83D\uDE00\":2,\"\uFB33\":1}");
+        String fb33 = Character.toString(0xFB33);
+        assertThat(JsonCanonicalizer.canonicalize(object(fb33, 1, "\uD83D\uDE00", 2, "B", 3, "a", 4, "", 5)))
+                .isEqualTo("{\"\":5,\"B\":3,\"a\":4,\"\uD83D\uDE00\":2,\"" + fb33 + "\":1}");
     }
 
     @Test

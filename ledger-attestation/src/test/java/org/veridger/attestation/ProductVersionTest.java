@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** CMP-03: the release version of the product, the client version of the host attestation. */
@@ -25,7 +26,8 @@ class ProductVersionTest {
 
         assertThat(built).as("the build passes its version to the test").isNotBlank();
         assertThat(ProductVersion.current().text()).isEqualTo(built);
-        assertThat(ProductVersion.current()).isSameAs(ProductVersion.current());
+        ProductVersion first = ProductVersion.current();
+        assertThat(ProductVersion.current()).as("read once and kept").isSameAs(first);
     }
 
     @ParameterizedTest
@@ -75,20 +77,26 @@ class ProductVersionTest {
     @Test
     @DisplayName("CMP-03 a build that wrote no version resource, no version or another text stops at once; an unreadable resource is "
             + "an I/O failure")
-    void brokenResourceStops() {
-        InputStream unreadable = new InputStream() {
+    void brokenResourceStops() throws IOException {
+        assertThat(ProductVersion.read(resource("version=16.1.2\n"))).isEqualTo(new ProductVersion(16, 1, 2));
+        assertThatThrownBy(() -> ProductVersion.read(resource("other=1\n"))).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> ProductVersion.read(resource("version=15.0\n"))).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("15.0");
+        try (InputStream unreadable = new InputStream() {
             @Override
             public int read() throws IOException {
                 throw new IOException("unreadable");
             }
-        };
+        }) {
+            assertThatThrownBy(() -> ProductVersion.read(unreadable)).isInstanceOf(UncheckedIOException.class);
+        }
+    }
 
-        assertThat(ProductVersion.read(resource("version=16.1.2\n"))).isEqualTo(new ProductVersion(16, 1, 2));
-        assertThatThrownBy(() -> ProductVersion.read(null)).isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> ProductVersion.read(resource("other=1\n"))).isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> ProductVersion.read(resource("version=15.0\n"))).isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("15.0");
-        assertThatThrownBy(() -> ProductVersion.read(unreadable)).isInstanceOf(UncheckedIOException.class);
+    @ParameterizedTest
+    @NullSource
+    @DisplayName("CMP-03 a build that wrote no version resource at all (null) stops at once")
+    void missingResourceStops(InputStream none) {
+        assertThatThrownBy(() -> ProductVersion.read(none)).isInstanceOf(IllegalStateException.class);
     }
 
     private static InputStream resource(String text) {

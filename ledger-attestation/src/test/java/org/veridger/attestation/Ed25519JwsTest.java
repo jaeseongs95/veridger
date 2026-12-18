@@ -18,6 +18,7 @@ import java.util.Base64;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.attestation.AttestationException.Reason;
@@ -37,7 +38,7 @@ class Ed25519JwsTest {
     @DisplayName("OAUTH-ATT-01 a signed JWS is three canonical segments, verifies with the key of the signer and gives back the header "
             + "and the payload; its text form shows neither")
     void signAndVerifyRoundTripPreservesHeaderAndPayload() {
-        Ed25519Jws.Verified verified = Ed25519Jws.verify(SIGNED, header -> SIGNER.getPublic());
+        Ed25519Jws.Verified verified = Ed25519Jws.verify(SIGNED, _ -> SIGNER.getPublic());
 
         assertThat(SIGNED.split("\\.", -1)).hasSize(3).startsWith(segment(HEADER), segment(PAYLOAD));
         assertThat(Ed25519Jws.looksLikeCompactJws(SIGNED)).isTrue();
@@ -52,16 +53,16 @@ class Ed25519JwsTest {
         String[] parts = SIGNED.split("\\.");
         String tampered = parts[0] + "." + segment("{\"sub\":\"oauth:s2\"}".getBytes(StandardCharsets.UTF_8)) + "." + parts[2];
 
-        assertRefused(() -> Ed25519Jws.verify(tampered, header -> SIGNER.getPublic()), Reason.SIGNATURE_INVALID);
-        assertRefused(() -> Ed25519Jws.verify(SIGNED, header -> OTHER_SIGNER.getPublic()), Reason.SIGNATURE_INVALID);
-        assertRefused(() -> Ed25519Jws.verify(SIGNED, header -> null), Reason.SIGNATURE_INVALID);
+        assertRefused(() -> Ed25519Jws.verify(tampered, _ -> SIGNER.getPublic()), Reason.SIGNATURE_INVALID);
+        assertRefused(() -> Ed25519Jws.verify(SIGNED, _ -> OTHER_SIGNER.getPublic()), Reason.SIGNATURE_INVALID);
+        assertRefused(() -> Ed25519Jws.verify(SIGNED, _ -> null), Reason.SIGNATURE_INVALID);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"", "opaque-token-value", "a.b", "a.b.c.d", ".b.c", "a..c", "a.b.", "a=.b.c", "a.b.c=", "=QQ.QQ.QQ"})
     @DisplayName("OAP-19 a text that is not three non-empty unpadded segments is MALFORMED")
     void malformedCompactStringsAreRejected(String bad) {
-        assertRefused(() -> Ed25519Jws.verify(bad, header -> SIGNER.getPublic()), Reason.MALFORMED);
+        assertRefused(() -> Ed25519Jws.verify(bad, _ -> SIGNER.getPublic()), Reason.MALFORMED);
     }
 
     @Test
@@ -85,8 +86,8 @@ class Ed25519JwsTest {
         // "QQ" is one byte; "QR" decodes to the same byte but is not its canonical text
         String nonCanonical = "QR" + SIGNED.substring(SIGNED.indexOf('.'));
 
-        assertRefused(() -> Ed25519Jws.verify(shortSignature, header -> SIGNER.getPublic()), Reason.MALFORMED);
-        assertRefused(() -> Ed25519Jws.verify(nonCanonical, header -> SIGNER.getPublic()), Reason.MALFORMED);
+        assertRefused(() -> Ed25519Jws.verify(shortSignature, _ -> SIGNER.getPublic()), Reason.MALFORMED);
+        assertRefused(() -> Ed25519Jws.verify(nonCanonical, _ -> SIGNER.getPublic()), Reason.MALFORMED);
     }
 
     @Test
@@ -101,7 +102,6 @@ class Ed25519JwsTest {
         assertThat(Base64.getUrlDecoder().decode(Ed25519Jws.jwkThumbprintX(SIGNER.getPublic()))).hasSize(32)
                 .isEqualTo(java.util.Arrays.copyOfRange(SIGNER.getPublic().getEncoded(), 12, 44));
         assertThat(Ed25519Jws.keyIdOf(SIGNER.getPublic())).isEqualTo(PublicKeys.fingerprint(SIGNER.getPublic()).substring(0, 32));
-        assertRefused(() -> Ed25519Jws.decodePrivateKey(null), Reason.KEY_INVALID);
         assertRefused(() -> Ed25519Jws.decodePrivateKey("not-base64!"), Reason.KEY_INVALID);
         assertRefused(() -> Ed25519Jws.decodePrivateKey(Base64.getEncoder().encodeToString(padded)), Reason.KEY_INVALID);
         assertRefused(() -> Ed25519Jws.decodePrivateKey(Base64.getEncoder().encodeToString(FOREIGN.getPrivate().getEncoded())),
@@ -117,7 +117,7 @@ class Ed25519JwsTest {
         byte[] x25519 = AttestationFixtures.X25519.getPublic().getEncoded();
 
         assertThatThrownBy(() -> Ed25519Jws.sign(HEADER, PAYLOAD, FOREIGN.getPrivate())).isInstanceOf(IllegalArgumentException.class);
-        assertRefused(() -> Ed25519Jws.verify(SIGNED, header -> FOREIGN.getPublic()), Reason.KEY_INVALID);
+        assertRefused(() -> Ed25519Jws.verify(SIGNED, _ -> FOREIGN.getPublic()), Reason.KEY_INVALID);
         assertRefused(() -> Ed25519Jws.jwkThumbprintX(FOREIGN.getPublic()), Reason.KEY_INVALID);
         assertRefused(() -> Ed25519Jws.jwkThumbprintX(AttestationFixtures.X25519.getPublic()), Reason.KEY_INVALID);
         assertRefused(() -> Ed25519Jws.jwkThumbprintX(AttestationFixtures.ED448.getPublic()), Reason.KEY_INVALID);
@@ -143,7 +143,8 @@ class Ed25519JwsTest {
 
         assertThat(first).isEqualTo(again).hasSameHashCodeAs(again);
         assertThat(first).isNotEqualTo(verified(HEADER, otherPayload)).isNotEqualTo(verified(otherHeader, PAYLOAD))
-                .isNotEqualTo(swapped).isNotEqualTo("Verified");
+                .isNotEqualTo(swapped);
+        assertThat(first.equals(new Object())).as("a value of another type is not equal").isFalse();
         assertThat(first.hashCode()).isNotEqualTo(swapped.hashCode()).isNotEqualTo(verified(HEADER, otherPayload).hashCode());
     }
 
@@ -197,5 +198,12 @@ class Ed25519JwsTest {
                 return encoded == null ? null : encoded.clone();
             }
         };
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @DisplayName("OAUTH-ATT-01 no private key text (null) is KEY_INVALID")
+    void noPrivateKeyText(String none) {
+        assertRefused(() -> Ed25519Jws.decodePrivateKey(none), Reason.KEY_INVALID);
     }
 }
