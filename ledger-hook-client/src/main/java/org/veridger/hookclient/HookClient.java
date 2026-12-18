@@ -3,6 +3,7 @@
 package org.veridger.hookclient;
 
 import java.io.IOException;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Carries a hook call to the resident program: finds the program that runs for the key folder, starts it if there is none
@@ -134,9 +135,9 @@ public final class HookClient {
     /** Ends the resident program of this key folder if there is one, whatever its build. */
     public void stop() throws ResidentException, IOException {
         ResidentAddress address = switch (finder.find(jar.build())) {
-            case ResidentFinder.Lookup.Usable usable -> usable.address();
-            case ResidentFinder.Lookup.OtherBuild other -> other.address();
-            case ResidentFinder.Lookup.Nothing nothing -> null;
+            case ResidentFinder.Lookup.Usable(ResidentAddress usable) -> usable;
+            case ResidentFinder.Lookup.OtherBuild(ResidentAddress other) -> other;
+            case ResidentFinder.Lookup.Nothing _ -> null;
         };
         if (address != null) {
             launcher.retire(address);
@@ -144,8 +145,8 @@ public final class HookClient {
     }
 
     private ResidentAddress running(Deadline budget) throws ResidentException, IOException {
-        if (finder.find(jar.build()) instanceof ResidentFinder.Lookup.Usable usable) {
-            return usable.address();
+        if (finder.find(jar.build()) instanceof ResidentFinder.Lookup.Usable(ResidentAddress usable)) {
+            return usable;
         }
         return launcher.ensureRunning(startWait(budget));
     }

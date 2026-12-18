@@ -72,22 +72,9 @@ class WindowsIsolatedProcessEdgeTest {
     }
 
     @Test
-    @DisplayName("Spawn rejects null kernel, null command, null working directory, null log file, and empty command before native calls")
-    void spawnRejectsNullAndEmptyArguments(@TempDir Path work) {
+    @DisplayName("Spawn rejects an empty command before native calls")
+    void spawnRejectsAnEmptyCommand(@TempDir Path work) {
         Path logFile = work.resolve("resident.log");
-        assertThatThrownBy(() -> WindowsIsolatedProcess.spawn((WindowsIsolatedProcess.Kernel32) null,
-                List.of("cmd.exe"), work, logFile))
-                .isInstanceOf(NullPointerException.class)
-                .hasMessageContaining("kernel");
-        assertThatThrownBy(() -> WindowsIsolatedProcess.spawn(null, work, logFile))
-                .isInstanceOf(NullPointerException.class)
-                .hasMessageContaining("command");
-        assertThatThrownBy(() -> WindowsIsolatedProcess.spawn(List.of("cmd.exe"), null, logFile))
-                .isInstanceOf(NullPointerException.class)
-                .hasMessageContaining("workingDirectory");
-        assertThatThrownBy(() -> WindowsIsolatedProcess.spawn(List.of("cmd.exe"), work, null))
-                .isInstanceOf(NullPointerException.class)
-                .hasMessageContaining("logFile");
         assertThatThrownBy(() -> WindowsIsolatedProcess.spawn(List.of(), work, logFile))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("empty");

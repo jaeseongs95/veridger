@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.files.FileLocks;
 
 /**
@@ -63,11 +64,11 @@ public final class ResidentLauncher {
     private final long goneWaitMillis;
     private final Ticker ticker;
     /** The starter of a unit test; {@code null}: the program is a process of the operating system ({@link #spawn}). */
-    private final Starter starter;
+    private final @Nullable Starter starter;
 
     public ResidentLauncher(StateFolder state, ClientEnvironment environment, ResidentJar jar, ResidentFinder finder,
             ResidentClient client, ResidentProcess processes, AddressFile addressFile) {
-        this(state, environment, jar, finder, client, (ProcessControl) processes, addressFile, GONE_WAIT_MILLIS);
+        this(state, environment, jar, finder, client, processes, addressFile, GONE_WAIT_MILLIS);
     }
 
     ResidentLauncher(StateFolder state, ClientEnvironment environment, ResidentJar jar, ResidentFinder finder,
@@ -81,7 +82,7 @@ public final class ResidentLauncher {
      */
     ResidentLauncher(StateFolder state, ClientEnvironment environment, ResidentJar jar, ResidentFinder finder,
             ResidentClient client, ProcessControl processes, AddressFile addressFile, long goneWaitMillis, Ticker ticker,
-            Starter starter) {
+            @Nullable Starter starter) {
         this.state = state;
         this.environment = environment;
         this.jar = jar;
@@ -106,8 +107,8 @@ public final class ResidentLauncher {
             files.createDirectories(state.directory());
             // the lock file is made private to its owner here; the lock is taken on it by the wait below
             files.openLockFile(state.startupLock()).close();
-            if (finder.find(jar.build()) instanceof ResidentFinder.Lookup.Usable usable) {
-                return usable.address();
+            if (finder.find(jar.build()) instanceof ResidentFinder.Lookup.Usable(ResidentAddress usable)) {
+                return usable;
             }
             // another call that is starting the program lets go of the lock once its program is ready (or failed to start):
             // the wait sleeps until then, and the start below finds that program before it starts one
@@ -173,20 +174,20 @@ public final class ResidentLauncher {
 
     private ResidentAddress startUnderLock(OwnerOnlyFiles files, Deadline end) throws IOException, ResidentException {
         ResidentFinder.Lookup found = finder.find(jar.build());
-        if (found instanceof ResidentFinder.Lookup.Usable usable) {
-            return usable.address();
+        if (found instanceof ResidentFinder.Lookup.Usable(ResidentAddress usable)) {
+            return usable;
         }
-        if (found instanceof ResidentFinder.Lookup.OtherBuild other) {
-            retire(other.address(), end);
+        if (found instanceof ResidentFinder.Lookup.OtherBuild(ResidentAddress other)) {
+            retire(other, end);
         }
-        ResidentRuntime runtime = new ResidentRuntime(Path.of(environment.userHome()), files, ticker);
+        ResidentRuntime runtime = new ResidentRuntime(environment.home(), files, ticker);
         Path copy = runtime.install(jar);
         runtime.pruneOtherBuilds(jar.build());
         files.createIfMissing(state.logFile());
         try (StartedResident started = spawn(copy)) {
             while (!end.passed()) {
-                if (finder.find(jar.build()) instanceof ResidentFinder.Lookup.Usable usable) {
-                    return usable.address();
+                if (finder.find(jar.build()) instanceof ResidentFinder.Lookup.Usable(ResidentAddress usable)) {
+                    return usable;
                 }
                 if (!started.isAlive()) {
                     throw new ResidentException("the resident hook program ended while starting (exit code " + started.exitValue()
@@ -239,7 +240,7 @@ public final class ResidentLauncher {
         List<String> command = new ArrayList<>();
         command.add(environment.java().toString());
         command.addAll(JVM_OPTIONS);
-        command.add("-Duser.home=" + environment.userHome());
+        command.add("-Duser.home=" + environment.home());
         command.add("-jar");
         command.add(copy.toString());
         command.add("start");

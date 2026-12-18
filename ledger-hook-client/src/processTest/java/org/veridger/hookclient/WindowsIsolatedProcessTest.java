@@ -38,13 +38,9 @@ class WindowsIsolatedProcessTest {
     }
 
     @Test
-    @DisplayName("Windows command line formatter refuses null, empty and NUL-bearing arguments")
+    @DisplayName("Windows command line formatter refuses empty and NUL-bearing arguments")
     void refusesInvalidCommandArguments() {
-        assertThatThrownBy(() -> WindowsIsolatedProcess.formatCommandLine(null))
-                .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> WindowsIsolatedProcess.formatCommandLine(List.of()))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> WindowsIsolatedProcess.formatCommandLine(java.util.Collections.singletonList(null)))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> WindowsIsolatedProcess.formatCommandLine(List.of("ok", "bad\0arg")))
                 .isInstanceOf(IllegalArgumentException.class);

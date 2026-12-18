@@ -45,7 +45,7 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("the client depends only on java.base (no java.lang.foreign, java.net.http, java.logging, java.sql, java.xml, javax, jdk, sun; JNA only in WindowsIsolatedProcess) and on ledger-files; no Spring, Jackson, SLF4J, Logback, Lombok or other product module")
+    @DisplayName("the client depends only on java.base (no java.lang.foreign, java.net.http, java.logging, java.sql, java.xml, javax, jdk, sun; JNA only in WindowsIsolatedProcess) and on ledger-files (and the nullness annotations of JSpecify); no Spring, Jackson, SLF4J, Logback, Lombok or other product module")
     void onlyJavaBase() {
         String jnaBoundary = "org\\.veridger\\.hookclient\\.WindowsIsolatedProcess(\\$.*)?";
         noClasses().should().dependOnClassesThat().resideInAnyPackage(
@@ -61,12 +61,12 @@ class ArchitectureTest {
         com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes().that().haveNameNotMatching(jnaBoundary)
                 .should().onlyDependOnClassesThat()
                 .resideInAnyPackage("java.lang..", "java.io..", "java.nio..", "java.net..", "java.util..", "java.time..",
-                        "java.security..", "org.veridger.hookclient..", "org.veridger.files..")
+                        "java.security..", "org.veridger.hookclient..", "org.veridger.files..", "org.jspecify.annotations..")
                 .check(classes);
         com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes().that().haveNameMatching(jnaBoundary)
                 .should().onlyDependOnClassesThat()
                 .resideInAnyPackage("java.lang..", "java.io..", "java.nio..", "java.net..", "java.util..", "java.time..",
-                        "java.security..", "com.sun.jna..", "org.veridger.hookclient..", "org.veridger.files..")
+                        "java.security..", "com.sun.jna..", "org.veridger.hookclient..", "org.veridger.files..", "org.jspecify.annotations..")
                 .check(classes);
     }
 

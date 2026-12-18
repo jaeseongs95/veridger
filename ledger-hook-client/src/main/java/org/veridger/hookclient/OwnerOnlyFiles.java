@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.files.FileProtection;
 
 /**
@@ -45,7 +46,7 @@ public final class OwnerOnlyFiles {
      *
      * @throws IOException if the volume has ACLs and the account is not known to it or none was given, or the volume is not known
      */
-    public static OwnerOnlyFiles forFolder(Path folder, String userName) throws IOException {
+    public static OwnerOnlyFiles forFolder(Path folder, @Nullable String userName) throws IOException {
         // the choice is the one of ledger-files (FileProtection.select); the account is asked for only on a volume with ACLs.
         // No lambda: the light client starts once per call of a host and a lambda costs an invokedynamic bootstrap.
         Optional<FileProtection> chosen = FileProtection.select(folder, new Account(userName));
@@ -53,7 +54,7 @@ public final class OwnerOnlyFiles {
     }
 
     /** The ACL of the account {@code userName} on a file system with ACLs. */
-    private record Account(String userName) implements FileProtection.AclChoice {
+    private record Account(@Nullable String userName) implements FileProtection.AclChoice {
 
         @Override
         public FileProtection.Acl on(FileSystem fileSystem) throws IOException {
@@ -113,7 +114,11 @@ public final class OwnerOnlyFiles {
         try {
             try (FileChannel open = channel) {
                 require(file);
-                open.write(ByteBuffer.wrap(content));
+                ByteBuffer remaining = ByteBuffer.wrap(content);
+                long written = 0;
+                while (written < content.length) {
+                    written += open.write(remaining);
+                }
             }
         } catch (IOException failure) {
             deleteQuietly(file, failure);

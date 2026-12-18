@@ -63,7 +63,6 @@ class ResidentProcessTest {
         assertThat(ResidentProcess.isZombieOrDeadStat("")).isFalse();
         assertThat(ResidentProcess.isZombieOrDeadStat("1234 (no-close")).isFalse();
         assertThat(ResidentProcess.isZombieOrDeadStat("1234 (trailing-only)   ")).isFalse();
-        assertThat(ResidentProcess.isZombieOrDeadStat(null)).isFalse();
     }
 
     @Test

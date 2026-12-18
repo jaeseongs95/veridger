@@ -200,17 +200,15 @@ public final class AddressFile {
             if (at >= lineStart && at < lineEnd) {
                 String name = text.substring(lineStart, at);
                 String value = text.substring(at + 1, lineEnd).strip();
-                // a line of a later version that is not named here is ignored
-                if (PORT.equals(name)) {
-                    port = value;
-                } else if (PID.equals(name)) {
-                    pid = value;
-                } else if (PROCESS_START.equals(name)) {
-                    start = value;
-                } else if (BUILD.equals(name)) {
-                    build = value;
-                } else if (SECRET.equals(name)) {
-                    secret = value;
+                switch (name) {
+                    case PORT -> port = value;
+                    case PID -> pid = value;
+                    case PROCESS_START -> start = value;
+                    case BUILD -> build = value;
+                    case SECRET -> secret = value;
+                    default -> {
+                        // a line of a later version that is not named here is ignored
+                    }
                 }
             }
             if (nl < 0) {

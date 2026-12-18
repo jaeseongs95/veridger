@@ -214,8 +214,15 @@ class ResidentClientAndRuntimeTest {
         // never by how long a loaded machine takes to give them (the answer wait keeps the bound of the product)
         FakeTicker ticker = new FakeTicker();
         ResidentClient client = new ResidentClient(wire, HookClient.ANSWER_TIMEOUT_MILLIS);
-        HookClient hookClient = new HookClient(new ResidentJar(dir.resolve(ResidentJar.FILE_NAME), "build-1"),
-                finder, client, null, processes, HookClient.CALL_BUDGET_MILLIS, ticker);
+        ResidentJar jar = new ResidentJar(dir.resolve(ResidentJar.FILE_NAME), "build-1");
+        Path home = dir.resolve("home").toAbsolutePath();
+        ClientEnvironment environment = new ClientEnvironment(home.toString(), null, null, Path.of("java"), dir, dir.resolve("client.jar"));
+        // the resident program answers, so the launcher is never asked to start one: a start fails the test
+        ResidentLauncher launcher = new ResidentLauncher(StateFolder.locate(home.toString(), null), environment, jar, finder, client,
+                processes, addressFile, ResidentLauncher.GONE_WAIT_MILLIS, ticker, _ -> {
+                    throw new AssertionError("the hook client started a resident program while one answers");
+                });
+        HookClient hookClient = new HookClient(jar, finder, client, launcher, processes, HookClient.CALL_BUDGET_MILLIS, ticker);
 
         ClientCommand command = new ClientCommand(hookClient, 1024, ticker::nanoTime);
         ByteArrayOutputStream stdout = new ByteArrayOutputStream();
