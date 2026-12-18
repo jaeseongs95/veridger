@@ -152,6 +152,9 @@ public class JavaModulePlugin implements Plugin<Project> {
         project.getTasks().named("check", check -> check.dependsOn(suiteTasks));
     }
 
+    /** The test JVMs of a process test task at the same time, unless -Pledger.test.forks says otherwise. */
+    static final int PROCESS_FORKS = 2;
+
     private static void configureTest(Project project, Test test) {
         test.useJUnitPlatform();
         // All time is UTC: the JVM default zone is pinned for the tests as well.
@@ -159,6 +162,12 @@ public class JavaModulePlugin implements Plugin<Project> {
         // Optional limits of the test JVMs for machines with few resources. Without a property nothing is limited (Gradle defaults).
         // Pass them on the command line, e.g.
         // -Pledger.test.forks=1 -Pledger.test.dbParallel=1 -Pledger.test.maxHeapSize=1g -Pledger.test.activeProcessorCount=1
+        // The process tests spend their time waiting for child processes (Windows PowerShell, cmd, sh, child JVMs), each in a sandbox of
+        // its own test directory, so their classes run in two test JVMs at the same time; -Pledger.test.forks, read just below, sets
+        // another number.
+        if (test.getName().equals(TestSuites.PROCESS)) {
+            test.setMaxParallelForks(PROCESS_FORKS);
+        }
         BuildProperties.ledgerTestProperty(project, "ledger.test.forks")
                 .ifPresent(value -> test.setMaxParallelForks(BuildProperties.positiveInt("ledger.test.forks", value)));
         BuildProperties.ledgerTestProperty(project, "ledger.test.maxHeapSize")
