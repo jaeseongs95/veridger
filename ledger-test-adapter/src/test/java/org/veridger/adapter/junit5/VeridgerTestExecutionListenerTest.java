@@ -38,6 +38,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.platform.engine.ConfigurationParameters;
@@ -67,6 +68,7 @@ import org.veridger.application.tests.ingest.TestRecord.Header;
 import org.veridger.application.tests.ingest.TestRecord.ResultLine;
 import org.veridger.domain.rule.TestOutcome;
 
+@Isolated("sets the system properties of the listener, which the whole JVM reads")
 class VeridgerTestExecutionListenerTest {
 
     private static final String STDOUT_MARKER = "secret-stdout-must-not-appear";

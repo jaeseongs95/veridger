@@ -22,6 +22,7 @@ import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.CodingScan;
 import org.veridger.testing.PrincipleRules;
 import org.veridger.testing.SourceRules;
+import org.veridger.testing.TestSources;
 
 /**
  * The architecture and source rules of the migration tool (M1X-007, M1X-008 and the rules every module of the product keeps). The
@@ -97,7 +98,7 @@ class ArchitectureTest {
         ArchitectureRules.noOperatingSystemDetection().check(MAIN);
         ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly().check(MAIN);
         ArchitectureRules.mainPinsTheJvmZone().check(MAIN);
-        assertThat(SourceRules.operatingSystemDetection(Path.of("src", "main", "java"), Path.of("src", "test", "java")))
+        assertThat(SourceRules.operatingSystemDetection(TestSources.mainAndTestJavaRoots()))
                 .isEmpty();
     }
 
@@ -112,7 +113,6 @@ class ArchitectureTest {
     @Test
     @DisplayName("ARC-036 catch rules: no empty catch, no broad catch outside the test entry that plays the boundary")
     void arc036_catchRules() {
-        assertThat(CodingScan.catchProblems(Set.of("ToolExtension.java"), null, Path.of("src", "main", "java"),
-                Path.of("src", "test", "java"))).isEmpty();
+        assertThat(CodingScan.catchProblems(Set.of("ToolExtension.java"), null, TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 }
