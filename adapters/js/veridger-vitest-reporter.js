@@ -245,31 +245,7 @@ class VeridgerVitestReporter {
     const sdkMeta = fileMeta ? fileMeta.get(defaultRef) : null;
     const meta = (task.meta && typeof task.meta === 'object') ? task.meta : {};
     const vmeta = (meta.veridger && typeof meta.veridger === 'object') ? meta.veridger : meta;
-    const caseKind = this._kindMap().resolve(nonBlankString(vmeta.kind) || (sdkMeta && sdkMeta.kind), relPath);
-    const explicitRef = nonBlankString(vmeta.testRef) || (sdkMeta && sdkMeta.testRef);
-    const testRef = explicitRef ? manifest.normalizeTestRef(explicitRef) : defaultRef;
-    const title = nonBlankString(vmeta.title) || (sdkMeta && sdkMeta.title) || (task.name || fullName);
-    const purpose = nonBlankString(vmeta.purpose) || (sdkMeta && sdkMeta.purpose) || title;
-    const preconditions = nonBlankString(vmeta.preconditions) || (sdkMeta && sdkMeta.preconditions) || null;
-    const steps = nonBlankString(vmeta.steps) || (sdkMeta && sdkMeta.steps) || null;
-    const expectedResult = nonBlankString(vmeta.expectedResult) || (sdkMeta && sdkMeta.expectedResult) || null;
-    const priority = nonBlankString(vmeta.priority) || (sdkMeta && sdkMeta.priority) || null;
-    const metaTags = Array.isArray(vmeta.tags) ? vmeta.tags : (Array.isArray(meta.tags) ? meta.tags : []);
-    const sdkTags = sdkMeta && Array.isArray(sdkMeta.tags) ? sdkMeta.tags : [];
-    const tags = sdkTags.length > 0 ? manifest.normalizeTags([...metaTags, ...sdkTags]) : metaTags;
-    this._recordCase({
-      caseKind,
-      testRef,
-      title,
-      purpose,
-      preconditions,
-      steps,
-      expectedResult,
-      priority,
-      path: relPath,
-      tags,
-      disabled
-    });
+    const testRef = this._recordCaseOf(vmeta, meta, sdkMeta, { relPath, defaultRef, name: task.name || fullName, disabled });
 
     const res = task.result || {};
     const state = res.state;
@@ -330,30 +306,8 @@ class VeridgerVitestReporter {
       const disabled = isDisabledMode(mode);
       const meta = typeof testCase.meta === 'function' ? testCase.meta() : (testCase.meta || {});
       const vmeta = (meta && meta.veridger && typeof meta.veridger === 'object') ? meta.veridger : (meta || {});
-      const caseKind = this._kindMap().resolve(nonBlankString(vmeta.kind) || (sdkMeta && sdkMeta.kind), relPath);
-      const explicitRef = nonBlankString(vmeta.testRef) || (sdkMeta && sdkMeta.testRef);
-      const testRef = explicitRef ? manifest.normalizeTestRef(explicitRef) : defaultRef;
-      const title = nonBlankString(vmeta.title) || (sdkMeta && sdkMeta.title) || (testCase.name || fullName);
-      const purpose = nonBlankString(vmeta.purpose) || (sdkMeta && sdkMeta.purpose) || title;
-      const preconditions = nonBlankString(vmeta.preconditions) || (sdkMeta && sdkMeta.preconditions) || null;
-      const steps = nonBlankString(vmeta.steps) || (sdkMeta && sdkMeta.steps) || null;
-      const expectedResult = nonBlankString(vmeta.expectedResult) || (sdkMeta && sdkMeta.expectedResult) || null;
-      const priority = nonBlankString(vmeta.priority) || (sdkMeta && sdkMeta.priority) || null;
-      const metaTags = Array.isArray(vmeta.tags) ? vmeta.tags : (Array.isArray(meta && meta.tags) ? meta.tags : []);
-      const sdkTags = sdkMeta && Array.isArray(sdkMeta.tags) ? sdkMeta.tags : [];
-      const tags = sdkTags.length > 0 ? manifest.normalizeTags([...metaTags, ...sdkTags]) : metaTags;
-      this._recordCase({
-        caseKind,
-        testRef,
-        title,
-        purpose,
-        preconditions,
-        steps,
-        expectedResult,
-        priority,
-        path: relPath,
-        tags,
-        disabled
+      const testRef = this._recordCaseOf(vmeta, meta, sdkMeta, {
+        relPath, defaultRef, name: testCase.name || fullName, disabled
       });
 
       const res = typeof testCase.result === 'function' ? testCase.result() : (testCase.result || {});
@@ -428,51 +382,46 @@ class VeridgerVitestReporter {
   }
 
   _writeOutputs() {
-    const header = manifest.formatHeaderLine(this._toolName, this._toolVersion);
-    if (this._manifestOut) {
-      const lines = [header];
-      for (const entry of this._cases.values()) {
-        lines.push(manifest.formatCaseLine(entry));
-      }
-      manifest.writeNdjsonAtomically(this._manifestOut, lines);
-    }
-    if (this._resultsOut) {
-      const lines = [header];
-      for (const res of manifest.combineResultsByRef(this._results)) {
-        lines.push(manifest.formatResultLine(res));
-      }
-      manifest.writeNdjsonAtomically(this._resultsOut, lines);
-    }
+    manifest.writeOutputs({
+      toolName: this._toolName,
+      toolVersion: this._toolVersion,
+      manifestOut: this._manifestOut,
+      resultsOut: this._resultsOut,
+      cases: this._cases,
+      results: this._results
+    });
+  }
+
+  /**
+   * Records the case of a test from its Vitest meta (`vmeta`, the `veridger` object of `meta` or the meta itself)
+   * and the veridgerCase metadata of its source; returns its test_ref.
+   */
+  _recordCaseOf(vmeta, meta, sdkMeta, { relPath, defaultRef, name, disabled }) {
+    const caseKind = this._kindMap().resolve(nonBlankString(vmeta.kind) || (sdkMeta && sdkMeta.kind), relPath);
+    const explicitRef = nonBlankString(vmeta.testRef) || (sdkMeta && sdkMeta.testRef);
+    const testRef = explicitRef ? manifest.normalizeTestRef(explicitRef) : defaultRef;
+    const title = nonBlankString(vmeta.title) || (sdkMeta && sdkMeta.title) || name;
+    const purpose = nonBlankString(vmeta.purpose) || (sdkMeta && sdkMeta.purpose) || title;
+    const metaTags = Array.isArray(vmeta.tags) ? vmeta.tags : (Array.isArray(meta && meta.tags) ? meta.tags : []);
+    const sdkTags = sdkMeta && Array.isArray(sdkMeta.tags) ? sdkMeta.tags : [];
+    this._recordCase({
+      caseKind,
+      testRef,
+      title,
+      purpose,
+      preconditions: nonBlankString(vmeta.preconditions) || (sdkMeta && sdkMeta.preconditions) || null,
+      steps: nonBlankString(vmeta.steps) || (sdkMeta && sdkMeta.steps) || null,
+      expectedResult: nonBlankString(vmeta.expectedResult) || (sdkMeta && sdkMeta.expectedResult) || null,
+      priority: nonBlankString(vmeta.priority) || (sdkMeta && sdkMeta.priority) || null,
+      path: relPath,
+      tags: sdkTags.length > 0 ? manifest.normalizeTags([...metaTags, ...sdkTags]) : metaTags,
+      disabled
+    });
+    return testRef;
   }
 
   _recordCase(entry) {
-    const existing = this._cases.get(entry.testRef);
-    if (!existing) {
-      if (this._cases.size >= manifest.MAX_CASES) {
-        throw new Error(`test case count exceeds limit ${manifest.MAX_CASES}`);
-      }
-      this._cases.set(entry.testRef, {
-        caseKind: entry.caseKind,
-        testRef: entry.testRef,
-        title: entry.title,
-        purpose: entry.purpose,
-        preconditions: entry.preconditions,
-        steps: entry.steps,
-        expectedResult: entry.expectedResult,
-        priority: entry.priority,
-        framework: this._framework,
-        path: entry.path,
-        tags: entry.tags,
-        disabled: entry.disabled
-      });
-    } else {
-      if (entry.disabled && !existing.disabled) {
-        existing.disabled = true;
-      }
-      if (Array.isArray(entry.tags) && entry.tags.length > 0) {
-        existing.tags = manifest.normalizeTags([...(existing.tags || []), ...entry.tags]);
-      }
-    }
+    manifest.recordCase(this._cases, entry, this._framework);
   }
 
   _recordAttempt(testRef, attempt) {

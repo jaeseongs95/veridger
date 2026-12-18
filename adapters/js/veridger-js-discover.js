@@ -1169,6 +1169,5 @@ module.exports = {
   discoverInSource,
   discoverFiles,
   loadFileCaseMetadata,
-  writeDiscoveredManifest,
   runCli
 };

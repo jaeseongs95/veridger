@@ -30,8 +30,8 @@
     <veridger.results.out>${project.build.directory}/veridger/results.ndjson</veridger.results.out>
     <veridger.framework>junit5</veridger.framework>
     <veridger.project.root>${maven.multiModuleProjectDirectory}</veridger.project.root>
-    <groups></groups>
-    <excludedGroups></excludedGroups>
+    <groups/>
+    <excludedGroups/>
   </properties>
   <dependencies>
     <dependency>

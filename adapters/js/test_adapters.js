@@ -143,7 +143,7 @@ try {
     ]));
   });
 
-  test('safe atomic writer preserves primary error when cleanup unlinkSync fails in finally', () => {
+  test('safe atomic writer preserves primary error when cleanup unlinkSync fails after a failed write', () => {
     const outPath = path.join(tmpRoot, 'cleanup-mask', 'results.ndjson');
     const origRename = fs.renameSync;
     const origUnlink = fs.unlinkSync;

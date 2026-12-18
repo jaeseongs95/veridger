@@ -210,51 +210,18 @@ class VeridgerJestReporter {
     if (!this._manifestOut && !this._resultsOut) {
       return;
     }
-    const header = manifest.formatHeaderLine(this._toolName, this._toolVersion);
-    if (this._manifestOut) {
-      const lines = [header];
-      for (const entry of this._cases.values()) {
-        lines.push(manifest.formatCaseLine(entry));
-      }
-      manifest.writeNdjsonAtomically(this._manifestOut, lines);
-    }
-    if (this._resultsOut) {
-      const lines = [header];
-      for (const res of manifest.combineResultsByRef(this._results)) {
-        lines.push(manifest.formatResultLine(res));
-      }
-      manifest.writeNdjsonAtomically(this._resultsOut, lines);
-    }
+    manifest.writeOutputs({
+      toolName: this._toolName,
+      toolVersion: this._toolVersion,
+      manifestOut: this._manifestOut,
+      resultsOut: this._resultsOut,
+      cases: this._cases,
+      results: this._results
+    });
   }
 
   _recordCase(entry) {
-    const existing = this._cases.get(entry.testRef);
-    if (!existing) {
-      if (this._cases.size >= manifest.MAX_CASES) {
-        throw new Error(`test case count exceeds limit ${manifest.MAX_CASES}`);
-      }
-      this._cases.set(entry.testRef, {
-        caseKind: entry.caseKind,
-        testRef: entry.testRef,
-        title: entry.title,
-        purpose: entry.purpose,
-        preconditions: entry.preconditions,
-        steps: entry.steps,
-        expectedResult: entry.expectedResult,
-        priority: entry.priority,
-        framework: this._framework,
-        path: entry.path,
-        tags: entry.tags,
-        disabled: entry.disabled
-      });
-    } else {
-      if (entry.disabled && !existing.disabled) {
-        existing.disabled = true;
-      }
-      if (Array.isArray(entry.tags) && entry.tags.length > 0) {
-        existing.tags = manifest.normalizeTags([...(existing.tags || []), ...entry.tags]);
-      }
-    }
+    manifest.recordCase(this._cases, entry, this._framework);
   }
 
   _recordAttempt(testRef, attempt) {

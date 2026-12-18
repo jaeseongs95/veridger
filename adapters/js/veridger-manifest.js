@@ -69,10 +69,6 @@ function normalizeTestRef(raw) {
   return checked;
 }
 
-function normalizeKey(raw) {
-  return normalizeTestRef(raw);
-}
-
 /** A case always has a kind (declared, or from the test kind map), so a missing one is refused. */
 function normalizeCaseKind(raw) {
   const trimmed = raw == null ? '' : String(raw).trim();
@@ -97,10 +93,6 @@ function normalizePriority(raw) {
     throw new Error(`invalid priority: ${trimmed}`);
   }
   return trimmed;
-}
-
-function containsLedgerId(text) {
-  return typeof text === 'string' && LEDGER_ID_TEST_RE.test(text);
 }
 
 function maskLedgerIds(text) {
@@ -711,8 +703,6 @@ function writeNdjsonAtomically(rawPath, lines) {
   const tempPath = path.join(parent, `.veridger-adapter-${unique}.tmp`);
   const payload = lines.join('\n') + '\n';
   let fd = null;
-  let moved = false;
-  let primaryError = null;
   try {
     fd = fs.openSync(tempPath, 'wx', 0o600);
     fs.writeFileSync(fd, payload, 'utf8');
@@ -720,36 +710,24 @@ function writeNdjsonAtomically(rawPath, lines) {
     fd = null;
     rejectSymlinkOrDirectory(target);
     fs.renameSync(tempPath, target);
-    moved = true;
     return target;
   } catch (err) {
-    primaryError = err;
-    throw err;
-  } finally {
+    // the temporary file is never left behind; a failure of the cleanup is attached to the error that caused it
     if (fd !== null) {
       try {
         fs.closeSync(fd);
       } catch (closeErr) {
-        if (primaryError) {
-          attachSuppressed(primaryError, closeErr);
-        } else {
-          throw closeErr;
-        }
+        attachSuppressed(err, closeErr);
       }
     }
-    if (!moved) {
-      try {
-        fs.unlinkSync(tempPath);
-      } catch (cleanupErr) {
-        if (primaryError) {
-          if (!cleanupErr || cleanupErr.code !== 'ENOENT') {
-            attachSuppressed(primaryError, cleanupErr);
-          }
-        } else if (!cleanupErr || cleanupErr.code !== 'ENOENT') {
-          throw cleanupErr;
-        }
+    try {
+      fs.unlinkSync(tempPath);
+    } catch (cleanupErr) {
+      if (!cleanupErr || cleanupErr.code !== 'ENOENT') {
+        attachSuppressed(err, cleanupErr);
       }
     }
+    throw err;
   }
 }
 
@@ -911,6 +889,59 @@ function loadTestKindMap(projectRoot) {
   }
 }
 
+/**
+ * Adds a case to `cases` (a Map by test_ref). A test_ref that is seen again keeps its first entry: it turns disabled when the new
+ * one is, and it takes the tags of the new one.
+ */
+function recordCase(cases, entry, framework) {
+  const existing = cases.get(entry.testRef);
+  if (!existing) {
+    if (cases.size >= MAX_CASES) {
+      throw new Error(`test case count exceeds limit ${MAX_CASES}`);
+    }
+    cases.set(entry.testRef, {
+      caseKind: entry.caseKind,
+      testRef: entry.testRef,
+      title: entry.title,
+      purpose: entry.purpose,
+      preconditions: entry.preconditions,
+      steps: entry.steps,
+      expectedResult: entry.expectedResult,
+      priority: entry.priority,
+      framework,
+      path: entry.path,
+      tags: entry.tags,
+      disabled: entry.disabled
+    });
+    return;
+  }
+  if (entry.disabled && !existing.disabled) {
+    existing.disabled = true;
+  }
+  if (Array.isArray(entry.tags) && entry.tags.length > 0) {
+    existing.tags = normalizeTags([...(existing.tags || []), ...entry.tags]);
+  }
+}
+
+/** Writes the manifest of `cases` to `manifestOut` and the folded `results` to `resultsOut`; an absent path writes nothing. */
+function writeOutputs({ toolName, toolVersion, manifestOut, resultsOut, cases, results }) {
+  const header = formatHeaderLine(toolName, toolVersion);
+  if (manifestOut) {
+    const lines = [header];
+    for (const entry of cases.values()) {
+      lines.push(formatCaseLine(entry));
+    }
+    writeNdjsonAtomically(manifestOut, lines);
+  }
+  if (resultsOut) {
+    const lines = [header];
+    for (const res of combineResultsByRef(results)) {
+      lines.push(formatResultLine(res));
+    }
+    writeNdjsonAtomically(resultsOut, lines);
+  }
+}
+
 module.exports = {
   FORMAT_VERSION,
   DEFAULT_TOOL_VERSION,
@@ -928,19 +959,15 @@ module.exports = {
   MAX_MESSAGE_CHARS,
   MAX_ATTEMPTS,
   MAX_CASES,
-  checkIdentifierText,
   normalizeTestRef,
   normalizeDerivedTestRef,
-  normalizeKey,
   normalizeCaseKind,
   combineResultsByRef,
   normalizePriority,
-  containsLedgerId,
   maskLedgerIds,
   sanitizeQaSingleLine,
   sanitizeQaMultiLine,
   sanitizeFramework,
-  sanitizeFreeText,
   sanitizePath,
   sanitizeMessage,
   normalizeTags,
@@ -951,10 +978,11 @@ module.exports = {
   formatCaseLine,
   formatResultLine,
   validateSafePath,
-  rejectLinksAlongAncestors,
   rejectLinksAlongPath,
   validateOutputPath,
   writeNdjsonAtomically,
+  recordCase,
+  writeOutputs,
   TEST_KIND_MAP_FILE,
   TEST_KIND_FALLBACK,
   parseTestKindMap,
