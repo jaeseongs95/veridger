@@ -119,6 +119,12 @@ run {
         from(generateSeed) {
             include("ledger-seed.mv.db")
         }
+        // The discoverers of the JS and Python adapters, which tests-scan runs with node and python (LanguageDiscovery).
+        from(rootProject.layout.projectDirectory.dir("adapters")) {
+            include("js/veridger-js-discover.js", "js/veridger-manifest.js", "js/veridger-sdk.js")
+            include("pytest/veridger_discover.py", "pytest/veridger_pytest.py", "pytest/veridger_sdk.py")
+            into("org/veridger/cli/tests/discover")
+        }
         inputs.file(installDefaultsFile).withPropertyName("installDefaults")
         // A plain line transformer, not the Ant ReplaceTokens filter: Gradle 10 no longer puts the Ant classes on the build
         // script classpath. The token never spans a line break.

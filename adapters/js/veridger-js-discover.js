@@ -1045,7 +1045,8 @@ function matchesTestFileName(name, extensions) {
 
 function discoverFiles(fileInputs, options) {
   const opts = options || {};
-  const framework = opts.framework || 'jest';
+  // A framework given names every case; otherwise each file says its own (jest, vitest or node-test).
+  const framework = opts.framework || null;
   const projectRoot = opts.projectRoot || process.cwd();
   const kinds = opts.kinds || manifest.loadTestKindMap(projectRoot);
   const extensions = opts.extensions || ['.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs', '.mts', '.cts'];
@@ -1084,8 +1085,8 @@ function writeDiscoveredManifest(fileInputs, options) {
   if (!opts.out) {
     throw new Error('--out=<file> is required');
   }
-  const framework = opts.framework || 'jest';
-  const tool = opts.tool || `veridger-${framework}-discover`;
+  const framework = opts.framework || null;
+  const tool = opts.tool || (framework ? `veridger-${framework}-discover` : 'veridger-js-discover');
   const toolVersion = opts.toolVersion || manifest.DEFAULT_TOOL_VERSION;
   const cases = discoverFiles(fileInputs, opts);
   const lines = [manifest.formatHeaderLine(tool, toolVersion)];
@@ -1099,7 +1100,7 @@ function writeDiscoveredManifest(fileInputs, options) {
 function runCli(argv, defaultFramework) {
   let out = null;
   let projectRoot = process.cwd();
-  let framework = defaultFramework || 'jest';
+  let framework = defaultFramework || null;
   let tool = null;
   let toolVersion = manifest.DEFAULT_TOOL_VERSION;
   let filesFrom = null;
@@ -1150,9 +1151,18 @@ function runCli(argv, defaultFramework) {
     out,
     projectRoot,
     framework,
-    tool: tool || `veridger-${framework}-discover`,
+    tool: tool || (framework ? `veridger-${framework}-discover` : 'veridger-js-discover'),
     toolVersion
   });
+}
+
+if (require.main === module) {
+  try {
+    process.stdout.write(`${runCli(process.argv.slice(2), null)}\n`);
+  } catch (err) {
+    process.stderr.write(`veridger-js-discover: ${err.message}\n`);
+    process.exit(2);
+  }
 }
 
 module.exports = {

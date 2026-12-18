@@ -292,7 +292,8 @@ class DocsTest {
                 if (isTestAdapters && "Node".equals(term.label())
                         && (line.contains("node:test") || line.contains("veridger-node-reporter")
                                 || line.contains("node --test") || line.contains("node-manifest")
-                                || line.contains("node-results") || line.contains("node_modules"))) {
+                                || line.contains("node-results") || line.contains("node_modules")
+                                || line.contains("veridger-js-discover"))) {
                     continue;
                 }
                 offending.add(file + ": " + line);

@@ -761,3 +761,153 @@ def test_combine_invocations_keeps_the_worst_and_a_real_retry() -> None:
     assert (clean.outcome, clean.flaky, clean.message) == ("PASS", False, None)
     skipped = vp.combine_invocations("t", [entry("SKIP"), entry("SKIP", message="no db")])
     assert (skipped.outcome, skipped.message) == ("SKIP", "no db")
+
+
+_PARITY_SOURCE = """\
+import unittest
+
+import pytest
+from veridger_sdk import veridger_case
+
+pytestmark = pytest.mark.module_tag
+
+\"\"\"
+def test_inside_docstring():
+    pass
+\"\"\"
+
+
+@pytest.mark.slow
+def test_top_level():
+    \"\"\"Checks the top level.
+
+    In two paragraphs.\"\"\"
+
+    def test_nested_helper():
+        pass
+
+
+@pytest.mark.skipif(True, reason="off")
+def test_skipped_by_literal():
+    pass
+
+
+@pytest.mark.skipif(condition=True, reason="off")
+def test_skipped_by_keyword():
+    pass
+
+
+@pytest.mark.parametrize("n", [1, 2])
+def test_rows(n):
+    pass
+
+
+@veridger_case(kind="SEC", tags=["class-tag"], priority="P2")
+class TestCheckout:
+    pytestmark = [pytest.mark.checkout]
+
+    @veridger_case(test_ref="py.checkout.ok", title="Checkout succeeds", tags=("payments", "fast"),
+                   preconditions="A cart", steps="1. Pay", expected_result="Paid")
+    def test_succeeds(self):
+        pass
+
+    @pytest.mark.skip(reason="wip")
+    def test_wip(self):
+        pass
+
+    class TestNested:
+        @veridger_case(kind="INT")
+        def test_inner(self):
+            pass
+
+
+class BaseStore:
+    def test_round_trip(self):
+        pass
+
+
+class TestGoodStore(BaseStore):
+    pass
+
+
+class TestWithInit:
+    def __init__(self):
+        pass
+
+    def test_never_collected(self):
+        pass
+
+
+class AccountTests(unittest.TestCase):
+    def test_opens(self):
+        pass
+
+    @unittest.skip("later")
+    def test_closes(self):
+        pass
+"""
+
+
+def test_static_discovery_writes_the_case_lines_of_the_runtime_plugin(tmp_path: Path) -> None:
+    (tmp_path / vp.TEST_KIND_MAP_FILE).write_text("tests/** = CLI\n", encoding="utf-8")
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    suite = tests_dir / "test_parity.py"
+    suite.write_text(_PARITY_SOURCE, encoding="utf-8")
+
+    runtime_out = tmp_path / "runtime.ndjson"
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(ADAPTER_DIR) + os.pathsep + env.get("PYTHONPATH", "")
+    collected = subprocess.run(
+        [sys.executable, "-B", "-m", "pytest", "-p", "veridger_pytest", "--collect-only", "-q",
+         f"--rootdir={tmp_path}", f"--veridger-manifest={runtime_out}", f"--veridger-project-root={tmp_path}",
+         "-o", "markers=slow module_tag checkout", str(suite)],
+        cwd=str(tmp_path), env=env, capture_output=True, text=True, check=False,
+    )
+    assert collected.returncode == 0, collected.stdout + collected.stderr
+
+    static_out = tmp_path / "static.ndjson"
+    discovered = subprocess.run(
+        [sys.executable, "-I", "-B", str(ADAPTER_DIR / "veridger_discover.py"), f"--out={static_out}",
+         f"--root={tmp_path}", str(suite)],
+        cwd=str(tmp_path), capture_output=True, text=True, check=False,
+    )
+    assert discovered.returncode == 0, discovered.stdout + discovered.stderr
+
+    runtime = sorted(_read_ndjson(runtime_out)[1:], key=lambda c: c["test_ref"])
+    static = sorted(_read_ndjson(static_out)[1:], key=lambda c: c["test_ref"])
+    assert static == runtime
+    refs = [c["test_ref"] for c in static]
+    assert "tests.test_parity.TestGoodStore.test_round_trip" in refs
+    assert "tests.test_parity.test_rows" in refs
+    assert not [r for r in refs if "never_collected" in r or "inside_docstring" in r or "nested_helper" in r]
+    by_ref = {c["test_ref"]: c for c in static}
+    assert by_ref["py.checkout.ok"]["case_kind"] == "SEC"
+    assert by_ref["tests.test_parity.TestCheckout.TestNested.test_inner"]["case_kind"] == "INT"
+    assert by_ref["tests.test_parity.test_top_level"]["case_kind"] == "CLI"
+
+
+def test_static_discovery_refuses_what_it_cannot_read_as_python_reads_it(tmp_path: Path) -> None:
+    (tmp_path / vp.TEST_KIND_MAP_FILE).write_text("** = UNIT\n", encoding="utf-8")
+    cases = {
+        "test_syntax.py": ("def test_x(:\n    pass\n", "test_syntax.py:1: Python cannot parse it"),
+        "test_escape.py": ('def test_x():\n    """bad \\x escape"""\n', "test_escape.py:"),
+        "test_dynamic.py": ("from veridger_sdk import veridger_case\nTAG = 'a'\n@veridger_case(tags=[TAG])\n"
+                            "def test_x():\n    pass\n", "test_dynamic.py:3: @veridger_case(tags=...) must be a literal"),
+        "test_unknown.py": ("from veridger_sdk import veridger_case\n@veridger_case(name='old')\n"
+                            "def test_x():\n    pass\n", "test_unknown.py:2: @veridger_case:"),
+        "test_ledger_id.py": ("from veridger_sdk import veridger_case\n@veridger_case(test_ref='ACME-I-0001')\n"
+                              "def test_x():\n    pass\n", "ledger ID"),
+    }
+    for name, (source, expected) in cases.items():
+        source_file = tmp_path / name
+        source_file.write_text(source, encoding="utf-8")
+        out = tmp_path / f"{name}.ndjson"
+        proc = subprocess.run(
+            [sys.executable, "-I", "-B", str(ADAPTER_DIR / "veridger_discover.py"), f"--out={out}",
+             f"--root={tmp_path}", str(source_file)],
+            cwd=str(tmp_path), capture_output=True, text=True, check=False,
+        )
+        assert proc.returncode == 2, (name, proc.stdout, proc.stderr)
+        assert expected in proc.stderr, (name, proc.stderr)
+        assert not out.exists(), name

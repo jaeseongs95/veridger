@@ -774,9 +774,23 @@ def _extract_failure_message(report: Any) -> str | None:
     return None
 
 
+def _is_unittest_item(item: Any) -> bool:
+    cls = getattr(item, "cls", None)
+    try:
+        import unittest
+
+        return isinstance(cls, type) and issubclass(cls, unittest.TestCase)
+    except ImportError:
+        return False
+
+
 def _is_item_disabled_in_source(item: Any) -> bool:
     if item.get_closest_marker("skip") is not None:
         return True
+    # unittest.skip and a skipIf whose condition held mark the method or its class with __unittest_skip__.
+    for target in (getattr(item, "obj", None), getattr(item, "cls", None)):
+        if getattr(target, "__unittest_skip__", False) is True:
+            return True
     for marker in item.iter_markers("skipif"):
         if (marker.args and marker.args[0] is True) or marker.kwargs.get("condition") is True:
             return True
@@ -801,7 +815,8 @@ def _resolve_item_title(item: Any, fallback_ref: str) -> str:
     meta = _get_sdk_meta(obj)
     if meta and isinstance(meta.get("title"), str) and meta["title"].strip():
         return meta["title"].strip()
-    return getattr(item, "name", fallback_ref)
+    # The test, not one parametrized run of it: originalname drops the "[params]" part of name.
+    return getattr(item, "originalname", None) or getattr(item, "name", fallback_ref)
 
 
 def _resolve_item_docstring(item: Any) -> str | None:
@@ -899,7 +914,7 @@ class VeridgerPytestPlugin:
         manifest_out: str | None,
         results_out: str | None,
         project_root: Path,
-        framework: str = DEFAULT_FRAMEWORK,
+        framework: str | None = None,
         kinds: TestKindMap | None = None,
         tool_name: str = DEFAULT_TOOL_NAME,
         tool_version: str = DEFAULT_TOOL_VERSION,
@@ -908,7 +923,9 @@ class VeridgerPytestPlugin:
         self.manifest_out = manifest_out.strip() if manifest_out and manifest_out.strip() else None
         self.results_out = results_out.strip() if results_out and results_out.strip() else None
         self.project_root = project_root.resolve()
-        self.framework = sanitize_framework(framework) or DEFAULT_FRAMEWORK
+        # A framework given by option or environment names every case; otherwise a case of a unittest.TestCase is
+        # unittest and any other is pytest, as the static discovery (veridger_discover) names them.
+        self.framework = sanitize_framework(framework) if framework else None
         # The declared kind, else the one of veridger-test-kinds.txt at the project root, which is required.
         self.kinds = kinds if kinds is not None else load_test_kind_map(self.project_root)
         self.tool_name = tool_name
@@ -999,7 +1016,7 @@ class VeridgerPytestPlugin:
                 steps=_resolve_item_qa_field(item, "steps"),
                 expected_result=_resolve_item_qa_field(item, "expected_result"),
                 priority=priority,
-                framework=self.framework,
+                framework=self.framework or ("unittest" if _is_unittest_item(item) else DEFAULT_FRAMEWORK),
                 path=rel_path,
                 tags=_collect_item_tags(item),
                 disabled=disabled,
@@ -1041,7 +1058,7 @@ class VeridgerPytestPlugin:
                 steps=data.get("steps"),
                 expected_result=data.get("expected_result"),
                 priority=normalize_priority(data.get("priority")),
-                framework=data.get("framework") or self.framework,
+                framework=data.get("framework") or self.framework or DEFAULT_FRAMEWORK,
                 path=data.get("path"),
                 tags=normalize_tags(data.get("tags") or []),
                 disabled=disabled,
@@ -1066,7 +1083,7 @@ class VeridgerPytestPlugin:
                 case_kind=self.kinds.kind_of(rel_path),
                 title=fallback_title,
                 purpose=fallback_title,
-                framework=self.framework,
+                framework=self.framework or DEFAULT_FRAMEWORK,
                 path=rel_path,
                 tags=[],
                 disabled=False,
@@ -1191,7 +1208,7 @@ def pytest_configure(config: Any) -> None:
         return
     root_opt = config.getoption("veridger_project_root") or os.environ.get("VERIDGER_PROJECT_ROOT")
     project_root = Path(root_opt) if root_opt else Path(str(getattr(config, "rootpath", os.getcwd())))
-    framework = config.getoption("veridger_framework") or os.environ.get("VERIDGER_FRAMEWORK") or DEFAULT_FRAMEWORK
+    framework = config.getoption("veridger_framework") or os.environ.get("VERIDGER_FRAMEWORK") or None
     is_xdist_worker = hasattr(config, "workerinput") or bool(os.environ.get("PYTEST_XDIST_WORKER"))
     try:
         plugin = VeridgerPytestPlugin(

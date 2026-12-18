@@ -1,0 +1,261 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.cli.tests;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
+import org.veridger.application.tests.ingest.IngestFormatException;
+import org.veridger.application.tests.ingest.IngestProblem;
+import org.veridger.application.tests.ingest.TestNdjsonReader;
+import org.veridger.application.tests.ingest.TestRecord;
+import org.veridger.application.tests.ingest.TestRecord.CaseLine;
+import org.veridger.cli.ErrorCode;
+import org.veridger.cli.FailureException;
+import org.veridger.cli.tests.ScannedTestCase.SourceScanLanguage;
+import org.veridger.files.PrivateTemp;
+
+/**
+ * Finds the test cases of JS/TS and Python sources with the tools of those languages: the parser of each language reads
+ * them, not a second parser of this program. The discoverers of the adapters (adapters/js/veridger-js-discover.js and
+ * adapters/pytest/veridger_discover.py) are carried in this jar, written to a private temporary folder and run with
+ * node and python; they write the same manifest v2 case lines as the runtime adapters, which are read back here.
+ *
+ * <p>A runtime is found by running it (capability detection), never by the name of the operating system: for Python
+ * {@code python3} and then {@code python}, for JS {@code node}. A missing runtime refuses the scan of that language only
+ * when it has files to scan. No shell is involved, the environment variables that change what node loads are removed,
+ * Python runs isolated ({@code -I}), and a run that outlives its time is ended.
+ */
+final class LanguageDiscovery {
+
+    private static final String RESOURCES = "/org/veridger/cli/tests/discover/";
+    private static final Duration PROBE_TIME = Duration.ofSeconds(20);
+    private static final int MAX_ERROR_CHARS = 500;
+
+    /** The discoverer of one language: its files in the jar, the script to run, and the commands that may run it. */
+    enum Tool {
+        JS(SourceScanLanguage.JS, List.of("js/veridger-js-discover.js", "js/veridger-manifest.js", "js/veridger-sdk.js"),
+                "js/veridger-js-discover.js", List.of(List.of("node")), List.of(),
+                List.of("-e", "process.stdout.write(process.versions.node.split('.')[0])"), 18),
+        PYTHON(SourceScanLanguage.PYTHON,
+                List.of("pytest/veridger_discover.py", "pytest/veridger_pytest.py", "pytest/veridger_sdk.py"),
+                "pytest/veridger_discover.py", List.of(List.of("python3"), List.of("python")), List.of("-I", "-B"),
+                List.of("-I", "-c", "import sys; print(sys.version_info[0] * 100 + sys.version_info[1])"), 309);
+
+        private final SourceScanLanguage language;
+        private final List<String> files;
+        private final String script;
+        private final List<List<String>> commands;
+        private final List<String> runtimeOptions;
+        private final List<String> probe;
+        private final int minimumVersion;
+
+        Tool(SourceScanLanguage language, List<String> files, String script, List<List<String>> commands,
+                List<String> runtimeOptions, List<String> probe, int minimumVersion) {
+            this.language = language;
+            this.files = files;
+            this.script = script;
+            this.commands = commands;
+            this.runtimeOptions = runtimeOptions;
+            this.probe = probe;
+            this.minimumVersion = minimumVersion;
+        }
+
+        static Tool of(SourceScanLanguage language) {
+            for (Tool tool : values()) {
+                if (tool.language == language) {
+                    return tool;
+                }
+            }
+            throw new IllegalArgumentException("no discoverer for " + language);
+        }
+    }
+
+    private final Duration runTime;
+    private final Map<Tool, List<List<String>>> commands;
+
+    LanguageDiscovery(Duration runTime) {
+        this(runTime, Map.of());
+    }
+
+    /** {@code commands} replaces the commands that may run a tool (the tests name a runtime that is not there). */
+    LanguageDiscovery(Duration runTime, Map<Tool, List<List<String>>> commands) {
+        this.runTime = runTime;
+        this.commands = Map.copyOf(commands);
+    }
+
+    /** The cases of {@code files} (absolute paths below or beside {@code root}), with the kind map of {@code root}. */
+    List<CaseLine> discover(SourceScanLanguage language, List<Path> files, Path root, String framework) {
+        Tool tool = Tool.of(language);
+        Path work;
+        try {
+            work = PrivateTemp.directory("veridger-discover-");
+        } catch (IOException failed) {
+            throw failure(tool, failed, failed.getClass().getSimpleName());
+        }
+        try {
+            List<String> runtime = runtime(tool, work);
+            Path script = extract(tool, work);
+            Path list = work.resolve("files.txt");
+            Path out = work.resolve("cases.ndjson");
+            Files.write(list, files.stream().map(Path::toString).toList(), StandardCharsets.UTF_8);
+            List<String> command = new ArrayList<>(runtime);
+            command.addAll(tool.runtimeOptions);
+            command.add(script.toString());
+            command.add("--out=" + out);
+            command.add("--root=" + root);
+            command.add("--files-from=" + list);
+            if (framework != null) {
+                command.add("--framework=" + framework);
+            }
+            Run run = run(command, work, runTime);
+            if (run.timedOut()) {
+                throw failure(tool, null, "it did not finish within " + runTime.toSeconds() + " seconds");
+            }
+            if (run.exit() != 0) {
+                throw failure(tool, null, run.firstErrorLine());
+            }
+            return read(tool, out);
+        } catch (IOException failed) {
+            throw failure(tool, failed, failed.getClass().getSimpleName());
+        } finally {
+            deleteQuietly(work);
+        }
+    }
+
+    /** The first command of {@code tool} that runs and is recent enough, or a refusal that names the ones tried. */
+    private List<String> runtime(Tool tool, Path work) throws IOException {
+        List<List<String>> candidates = commands.getOrDefault(tool, tool.commands);
+        for (List<String> candidate : candidates) {
+            List<String> probe = new ArrayList<>(candidate);
+            probe.addAll(tool.probe);
+            Run run;
+            try {
+                run = run(probe, work, PROBE_TIME);
+            } catch (IOException notThere) {
+                continue;
+            }
+            if (!run.timedOut() && run.exit() == 0 && version(run.output()) >= tool.minimumVersion) {
+                return candidate;
+            }
+        }
+        throw new FailureException(ErrorCode.TESTS_RUNTIME_MISSING, tool.language.token(),
+                String.join(", ", candidates.stream().map(c -> String.join(" ", c)).toList()));
+    }
+
+    private static int version(String output) {
+        try {
+            return Integer.parseInt(output.strip());
+        } catch (NumberFormatException notAVersion) {
+            return -1;
+        }
+    }
+
+    /** Writes the files of the discoverer into {@code work}; a package.json keeps node reading them as CommonJS. */
+    private static Path extract(Tool tool, Path work) throws IOException {
+        for (String name : tool.files) {
+            Path target = work.resolve(name);
+            Files.createDirectories(target.getParent());
+            try (InputStream in = LanguageDiscovery.class.getResourceAsStream(RESOURCES + name)) {
+                if (in == null) {
+                    throw new IOException("the discoverer file " + name + " is not in this program");
+                }
+                Files.copy(in, target);
+            }
+        }
+        if (tool == Tool.JS) {
+            byte[] commonJs = "{\"type\":\"commonjs\"}\n".getBytes(StandardCharsets.UTF_8);
+            Files.copy(new ByteArrayInputStream(commonJs), work.resolve("js/package.json"));
+        }
+        return work.resolve(tool.script);
+    }
+
+    private record Run(int exit, boolean timedOut, String output, String errors) {
+
+        String firstErrorLine() {
+            String line = errors.lines().map(String::strip).filter(l -> !l.isEmpty()).findFirst()
+                    .orElse("it ended with exit code " + exit);
+            String visible = line.codePoints().filter(cp -> !Character.isISOControl(cp))
+                    .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
+            return visible.length() > MAX_ERROR_CHARS ? visible.substring(0, MAX_ERROR_CHARS) : visible;
+        }
+    }
+
+    /** Runs {@code command} without a shell in {@code work}, its output in files, ended when it outlives {@code time}. */
+    private static Run run(List<String> command, Path work, Duration time) throws IOException {
+        Path stdout = PrivateTemp.file(work, "out-", ".txt");
+        Path stderr = PrivateTemp.file(work, "err-", ".txt");
+        ProcessBuilder builder = new ProcessBuilder(command).directory(work.toFile())
+                .redirectOutput(stdout.toFile()).redirectError(stderr.toFile());
+        builder.environment().keySet().removeIf(LanguageDiscovery::changesTheRuntime);
+        Process process = builder.start();
+        try {
+            process.getOutputStream().close();
+            boolean finished = process.waitFor(time.toMillis(), TimeUnit.MILLISECONDS);
+            if (!finished) {
+                process.destroyForcibly();
+                process.waitFor(5, TimeUnit.SECONDS);
+                return new Run(-1, true, "", "");
+            }
+            return new Run(process.exitValue(), false, Files.readString(stdout, StandardCharsets.UTF_8),
+                    Files.readString(stderr, StandardCharsets.UTF_8));
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IOException("interrupted", interrupted);
+        } finally {
+            if (process.isAlive()) {
+                process.destroyForcibly();
+            }
+        }
+    }
+
+    /** The variables that load other code into node or python, or change where they look for it. */
+    static boolean changesTheRuntime(String name) {
+        String upper = name.toUpperCase(Locale.ROOT);
+        return upper.startsWith("NODE_") || upper.startsWith("PYTHON");
+    }
+
+    private static List<CaseLine> read(Tool tool, Path out) throws IOException {
+        List<CaseLine> cases = new ArrayList<>();
+        try (InputStream in = Files.newInputStream(out)) {
+            TestNdjsonReader.read(in, found -> {
+                if (found instanceof CaseLine line) {
+                    cases.add(line);
+                } else if (!(found instanceof TestRecord.Header)) {
+                    throw new IngestFormatException(IngestProblem.NOT_MANIFEST, 0);
+                }
+            });
+        } catch (IngestFormatException refused) {
+            throw failure(tool, refused, "it wrote a line that is not a case (" + refused.problem() + ")");
+        }
+        return cases;
+    }
+
+    private static FailureException failure(Tool tool, Exception cause, String reason) {
+        return cause == null
+                ? new FailureException(ErrorCode.TESTS_DISCOVERY_FAILED, tool.language.token(), reason)
+                : new FailureException(ErrorCode.TESTS_DISCOVERY_FAILED, cause, tool.language.token(), reason);
+    }
+
+    private static void deleteQuietly(Path work) {
+        try (Stream<Path> walk = Files.walk(work)) {
+            for (Path p : walk.sorted(Comparator.reverseOrder()).toList()) {
+                Files.deleteIfExists(p);
+            }
+        } catch (IOException stillHeld) {
+            // the folder is private to this user; what a process still holds goes when this program exits
+            work.toFile().deleteOnExit();
+        }
+    }
+}

@@ -83,6 +83,8 @@ public class TestsScanCommand implements Command {
 
     static final String TOOL = "ledger-cli tests-scan";
     static final long MAX_FILE_BYTES = 2L * 1024L * 1024L;
+    /** How long the discoverer of one language may run over all its files. */
+    static final java.time.Duration DISCOVERY_TIME = java.time.Duration.ofMinutes(5);
     static final int MAX_WALK_DEPTH = 64;
     private static final int PREVIEW_KEYS = 5;
     private static final Pattern FRAMEWORK_NAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,31}");
@@ -101,6 +103,7 @@ public class TestsScanCommand implements Command {
     private final CliMessages messages;
     private final int maxFiles;
     private final int maxCases;
+    private final LanguageDiscovery discovery;
 
     @org.springframework.beans.factory.annotation.Autowired
     TestsScanCommand(CiUploadClient ciClient, JsonMapper json, CliOutput output, CliMessages messages) {
@@ -109,6 +112,12 @@ public class TestsScanCommand implements Command {
 
     TestsScanCommand(CiUploadClient ciClient, JsonMapper json, CliOutput output, CliMessages messages,
             int maxFiles, int maxCases) {
+        this(ciClient, json, output, messages, maxFiles, maxCases, new LanguageDiscovery(DISCOVERY_TIME));
+    }
+
+    TestsScanCommand(CiUploadClient ciClient, JsonMapper json, CliOutput output, CliMessages messages,
+            int maxFiles, int maxCases, LanguageDiscovery discovery) {
+        this.discovery = discovery;
         this.ciClient = ciClient;
         this.json = json;
         this.output = output;
@@ -229,32 +238,37 @@ public class TestsScanCommand implements Command {
 
         Map<String, CaseLine> byKey = new LinkedHashMap<>();
         Map<SourceScanLanguage, Integer> byLanguage = new EnumMap<>(SourceScanLanguage.class);
+        Map<SourceScanLanguage, List<Path>> delegated = new EnumMap<>(SourceScanLanguage.class);
         int skippedLargeFiles = 0;
 
         for (FileToScan item : files) {
+            BasicFileAttributes attrs;
+            try {
+                attrs = Files.readAttributes(item.path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            } catch (IOException unreadable) {
+                throw new FailureException(ErrorCode.TESTS_FILE_INVALID, unreadable, item.path.toString(),
+                        messages.get("tests.problem." + IngestProblem.UNREADABLE.name()), "0");
+            }
+            if (isLinkOrReparse(attrs) || !attrs.isRegularFile()) {
+                continue;
+            }
+            if (attrs.size() > MAX_FILE_BYTES) {
+                skippedLargeFiles++;
+                continue;
+            }
+            if (item.language != SourceScanLanguage.JAVA) {
+                // JS/TS and Python are read by the parsers of their own languages (LanguageDiscovery).
+                delegated.computeIfAbsent(item.language, ignored -> new ArrayList<>()).add(item.path);
+                continue;
+            }
             String source;
             try {
-                BasicFileAttributes attrs = Files.readAttributes(item.path, BasicFileAttributes.class,
-                        LinkOption.NOFOLLOW_LINKS);
-                if (isLinkOrReparse(attrs) || !attrs.isRegularFile()) {
-                    continue;
-                }
-                if (attrs.size() > MAX_FILE_BYTES) {
-                    skippedLargeFiles++;
-                    continue;
-                }
                 source = Files.readString(item.path, StandardCharsets.UTF_8);
             } catch (IOException unreadable) {
                 throw new FailureException(ErrorCode.TESTS_FILE_INVALID, unreadable, item.path.toString(),
                         messages.get("tests.problem." + IngestProblem.UNREADABLE.name()), "0");
             }
-            String relPath = relativize(item.path, projectRoot);
-            List<ScannedTestCase> discovered = switch (item.language) {
-                case JAVA -> JavaSourceTestScanner.scan(source, relPath);
-                case JS -> JsSourceTestScanner.scan(source, relPath);
-                case PYTHON -> PythonSourceTestScanner.scan(source, relPath);
-            };
-            for (ScannedTestCase raw : discovered) {
+            for (ScannedTestCase raw : JavaSourceTestScanner.scan(source, relativize(item.path, projectRoot))) {
                 CaseLine line;
                 try {
                     line = raw.toCaseLine(frameworkOverride, kinds, byKey.size() + 2L);
@@ -262,37 +276,47 @@ public class TestsScanCommand implements Command {
                     throw new FailureException(ErrorCode.TESTS_FILE_INVALID, invalid, item.path.toString(),
                             messages.get("tests.problem." + IngestProblem.BAD_KEY.name()), "0");
                 }
-                String refKey = line.testRef().value();
-                CaseLine existing = byKey.get(refKey);
-                if (existing == null) {
-                    if (byKey.size() >= maxCases) {
-                        throw new FailureException(ErrorCode.TESTS_FILE_INVALID, item.path.toString(),
-                                messages.get("tests.problem." + IngestProblem.TOO_MANY_CASES.name()), "0");
-                    }
-                    byKey.put(refKey, line);
-                    byLanguage.merge(raw.language(), 1, Integer::sum);
-                } else {
-                    // Merge tags and preserve disabled=true across duplicate occurrences
-                    Set<String> mergedTags = new TreeSet<>(existing.tags());
-                    mergedTags.addAll(line.tags());
-                    boolean disabled = existing.disabled() || line.disabled();
-                    if (disabled != existing.disabled() || mergedTags.size() != existing.tags().size()) {
-                        List<String> validatedTags;
-                        try {
-                            validatedTags = ScannedTestCase.normalizeTags(new ArrayList<>(mergedTags));
-                        } catch (ValidationException | IllegalArgumentException invalid) {
-                            throw new FailureException(ErrorCode.TESTS_FILE_INVALID, invalid, item.path.toString(),
-                                    messages.get("tests.problem." + IngestProblem.BAD_FIELD.name()), "0");
-                        }
-                        byKey.put(refKey, new CaseLine(existing.caseKind(), existing.testRef(), existing.title(),
-                                existing.purpose(), existing.preconditions(), existing.steps(),
-                                existing.expectedResult(), existing.priority(), existing.framework(), existing.path(),
-                                validatedTags, disabled, existing.line()));
-                    }
-                }
+                merge(byKey, byLanguage, line, SourceScanLanguage.JAVA, item.path);
+            }
+        }
+        for (Map.Entry<SourceScanLanguage, List<Path>> group : delegated.entrySet()) {
+            for (CaseLine line : discovery.discover(group.getKey(), group.getValue(), projectRoot, frameworkOverride)) {
+                merge(byKey, byLanguage, line, group.getKey(), projectRoot);
             }
         }
         return new ScanOutcome(files.size(), skippedLargeFiles, List.copyOf(byKey.values()), byLanguage);
+    }
+
+    /** Adds one case; a second case with the same test_ref merges its tags and keeps disabled=true. */
+    private void merge(Map<String, CaseLine> byKey, Map<SourceScanLanguage, Integer> byLanguage, CaseLine line,
+            SourceScanLanguage language, Path source) {
+        String refKey = line.testRef().value();
+        CaseLine existing = byKey.get(refKey);
+        if (existing == null) {
+            if (byKey.size() >= maxCases) {
+                throw new FailureException(ErrorCode.TESTS_FILE_INVALID, source.toString(),
+                        messages.get("tests.problem." + IngestProblem.TOO_MANY_CASES.name()), "0");
+            }
+            byKey.put(refKey, line);
+            byLanguage.merge(language, 1, Integer::sum);
+            return;
+        }
+        Set<String> mergedTags = new TreeSet<>(existing.tags());
+        mergedTags.addAll(line.tags());
+        boolean disabled = existing.disabled() || line.disabled();
+        if (disabled == existing.disabled() && mergedTags.size() == existing.tags().size()) {
+            return;
+        }
+        List<String> validatedTags;
+        try {
+            validatedTags = ScannedTestCase.normalizeTags(new ArrayList<>(mergedTags));
+        } catch (ValidationException | IllegalArgumentException invalid) {
+            throw new FailureException(ErrorCode.TESTS_FILE_INVALID, invalid, source.toString(),
+                    messages.get("tests.problem." + IngestProblem.BAD_FIELD.name()), "0");
+        }
+        byKey.put(refKey, new CaseLine(existing.caseKind(), existing.testRef(), existing.title(), existing.purpose(),
+                existing.preconditions(), existing.steps(), existing.expectedResult(), existing.priority(),
+                existing.framework(), existing.path(), validatedTags, disabled, existing.line()));
     }
 
     private record FileToScan(Path path, SourceScanLanguage language) {

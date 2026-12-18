@@ -986,7 +986,7 @@ class TestsScanCommandTest {
                 describe('SkippedSuite', { skip: true }, () => {
                   it('disabled child', () => {});
                 });
-                it('nested meta', veridgerCase({ testRef: 'real.key', nested: { testRef: 'hijacked.key' }, tags: ['k'] }, () => {}));
+                it('nested meta', veridgerCase({ testRef: 'real.key', tags: ['k'] }, () => { const inner = { testRef: 'hijacked.key' }; return inner; }));
                 test('outer parent', async (t) => {
                   await t.test('inner child', () => {});
                 });
@@ -994,7 +994,7 @@ class TestsScanCommandTest {
                   t.test('func sub', t2 => { t2.test('arrow sub', () => 1); });
                 });
                 test('single arrow', t => doWork());
-                it('complex obj', veridgerCase({ testRef: 'obj.key', fn: helper(1, 2), tags: ['ok', { ignored: 1 }, ['nested'], ('p')], skip: false }, () => {}));
+                it('complex obj', veridgerCase({ testRef: 'obj.key', tags: ['ok', ('p')] }, () => helper(1, 2)));
                 """);
         Path jsOut = tmp.resolve("js-edge.ndjson");
         assertThat(run(cli, new RecordingOutput(), "tests-scan", jsEdge.toString(),
@@ -1023,6 +1023,14 @@ class TestsScanCommandTest {
         assertThat(jsCases.stream().filter(c -> "SkippedSuite disabled child".equals(c.testRef().value())).findFirst().orElseThrow()
                 .disabled()).isTrue();
 
+        // A veridgerCase field the SDK does not know is refused, as the SDK refuses it when the test runs
+        Path jsUnknown = write("js-unknown/unknown.test.js",
+                "it('x', veridgerCase({ testRef: 'k', nested: { testRef: 'hijacked.key' } }, () => {}));\n");
+        Outcome jsUnknownRefused = run(cli, new RecordingOutput(), "tests-scan", jsUnknown.toString(),
+                "--out=" + tmp.resolve("js-unknown.ndjson"));
+        assertThat(jsUnknownRefused.code()).contains(ErrorCode.TESTS_DISCOVERY_FAILED);
+        assertThat(tmp.resolve("js-unknown.ndjson")).doesNotExist();
+
         // Plain JS file mentioning 'vitest' as a string literal must remain 'jest'
         Path plainJs = write("js-plain/plain.test.js", "const label = 'vitest';\ntest('plain case', () => {});\n");
         Path plainJsOut = tmp.resolve("js-plain.ndjson");
@@ -1046,7 +1054,7 @@ class TestsScanCommandTest {
                 + "def test_paren():\n    pass\n\n"
                 + "@veridger_case(test_ref=r\"\"\"raw.triple\"\"\", tags=\"solo-tag\")\n"
                 + "def test_raw_triple():\n    pass\n\n"
-                + "@veridger_case(test_ref=\"\"\"esc.\\u0061\\x\"\"\", title=r'raw\\nquote')\n"
+                + "@veridger_case(test_ref=\"\"\"esc.\\u0061\\\\x\"\"\", title=r'raw\\nquote')\n"
                 + "def test_esc_triple():\n    pass\n");
         Path pyOut = tmp.resolve("py-edge.ndjson");
         assertThat(run(cli, new RecordingOutput(), "tests-scan", pyBom.toString(),
@@ -1060,7 +1068,7 @@ class TestsScanCommandTest {
                 "concat.second_part",
                 "paren.concat",
                 "raw.triple",
-                "esc.ax");
+                "esc.a\\x");
         assertThat(pyCases.stream().filter(c -> "raw.triple".equals(c.testRef().value())).findFirst().orElseThrow()
                 .tags()).containsExactly("solo-tag");
         assertThat(pyCases.stream().filter(c -> "raw.string.key".equals(c.testRef().value())).findFirst().orElseThrow()
@@ -1132,12 +1140,12 @@ class TestsScanCommandTest {
             }
         }
 
-        // 2. Invalid UTF-8 source file fails with TESTS_FILE_INVALID
+        // 2. A source that is not UTF-8 text is refused by its discoverer
         Path badUtf8 = tmp.resolve("bad-utf8/test_broken.py");
         Files.createDirectories(badUtf8.getParent());
         Files.write(badUtf8, new byte[] { (byte) 0xFF, (byte) 0xFE, (byte) 0x80 });
         assertThat(run(cli, new RecordingOutput(), "tests-scan", badUtf8.toString()).code())
-                .contains(ErrorCode.TESTS_FILE_INVALID);
+                .contains(ErrorCode.TESTS_DISCOVERY_FAILED);
 
         // 3. Explicit input file outside --root falls back to filename
         Path outsideRoot = tmp.resolve("other-root");
@@ -1165,43 +1173,15 @@ class TestsScanCommandTest {
                 "--out=" + tmp.getRoot()).code())
                 .contains(ErrorCode.TESTS_OUT_INVALID);
 
-        // 5. JS lexical boundaries: leading/keyword regexes, comments & nested braces inside template interpolation,
-        //    truncated unicode escape, and EOF-terminated literal
-        Path jsLex = write("js-lex2/lex2.test.js",
-                "/^leading/.test('a');\n"
-                        + "function helper(x) { return /a\\/b/.test(x) && typeof /c/ === 'object'; }\n"
-                        + "const tpl = `${\n"
-                        + "  // line comment inside template\n"
-                        + "  /* block comment inside template */\n"
-                        + "  ({ nested: 1 }).nested\n"
-                        + "}`;\n"
-                        + "test('trunc\\u12', () => {});\n"
-                        + "test('after template', () => {});\n");
-        Path jsLexOut = tmp.resolve("js-lex2.ndjson");
-        assertThat(run(cli, new RecordingOutput(), "tests-scan", jsLex.toString(),
-                "--out=" + jsLexOut).exitCode()).isZero();
-        List<CaseLine> jsLexCases = parseManifest(jsLexOut).stream()
-                .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
-        assertThat(jsLexCases).extracting(c -> c.testRef().value())
-                .containsExactly("truncu12", "after template");
-
-        // Unterminated JS string / regex / template at EOF must not throw or hang
-        assertThat(JsSourceTestScanner.scan("const s = 'open", "a.test.js")).isEmpty();
-        assertThat(JsSourceTestScanner.scan("return /open", "b.test.js")).isEmpty();
-        assertThat(JsSourceTestScanner.scan("const t = `open", "c.test.js")).isEmpty();
-
-        // 6. Python escape boundaries: invalid & truncated unicode escapes
+        // 6. A source that Python cannot parse (an invalid escape) is refused with the file and the line, not guessed at
         Path pyEsc = write("py-esc2/test_esc2.py",
                 "from veridger_sdk import veridger_case\n"
-                        + "@veridger_case(test_ref=\"bad.\\uZZZZ\", title=\"short\\u12\")\n"
+                        + "@veridger_case(test_ref=\"bad.\\uZZZZ\", title=\"short\")\n"
                         + "def test_bad_unicode():\n    pass\n");
-        Path pyEscOut = tmp.resolve("py-esc2.ndjson");
-        assertThat(run(cli, new RecordingOutput(), "tests-scan", pyEsc.toString(),
-                "--root=" + tmp.resolve("py-esc2"), "--out=" + pyEscOut).exitCode()).isZero();
-        CaseLine pyEscCase = parseManifest(pyEscOut).stream()
-                .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).findFirst().orElseThrow();
-        assertThat(pyEscCase.testRef().value()).isEqualTo("bad.uZZZZ");
-        assertThat(pyEscCase.title()).isEqualTo("shortu12");
+        Outcome pyEscRefused = run(cli, new RecordingOutput(), "tests-scan", pyEsc.toString(),
+                "--root=" + tmp.resolve("py-esc2"), "--out=" + tmp.resolve("py-esc2.ndjson"));
+        assertThat(pyEscRefused.code()).contains(ErrorCode.TESTS_DISCOVERY_FAILED);
+        assertThat(tmp.resolve("py-esc2.ndjson")).doesNotExist();
 
         // 7. Java syntax boundaries: generic class header, semicolon abstract/interface method, annotated param
         Path javaLex = write("java-lex2/GenericContractTest.java", """
