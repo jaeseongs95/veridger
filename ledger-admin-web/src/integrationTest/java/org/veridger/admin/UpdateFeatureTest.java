@@ -745,7 +745,7 @@ class UpdateFeatureTest {
         assertThat(rejectedResult.flashKey()).isEqualTo("updates.error.checkFailed");
         assertThat(rejected.statusSnapshot().inProgress()).isFalse();
 
-        // Newer host status overrides stale staging error; malformed/blank updatedAt keeps staging error; destroy closes owned executor
+        // Newer host status overrides stale staging error; malformed/blank updatedAt keeps staging error
         Files.createDirectories(failDir);
         Files.writeString(failDir.resolve("status.properties"),
                 "state=SUCCEEDED\ntargetVersion=4.1.1\nupdatedAt=2026-11-26T12:05:00Z\ndetail=ok\n",
@@ -794,7 +794,6 @@ class UpdateFeatureTest {
                 new GitHubReleaseClient(disabledProps, schema(11), testRestClient(), mapper),
                 signedByTestKey(), new FileUpdateQueue(disabledProps), fixed);
         assertThat(disabledService.startApplyLatest(TestOwners.OWNER).flashKey()).isEqualTo("updates.error.disabled");
-        disabledService.destroy();
 
         assertThat(service.startApplyLatest(TestOwners.OWNER).flashKey()).isEqualTo("updates.error.alreadyPending");
 
@@ -838,13 +837,14 @@ class UpdateFeatureTest {
         assertThat(throwingService.startApplyLatest(TestOwners.OWNER).accepted()).isTrue();
         assertThat(throwingService.statusSnapshot().errorKey()).isEqualTo("updates.error.checksumFailed");
 
-        // Autowired constructor runs background staging on its owned daemon thread and shuts down cleanly on destroy()
+        // The service of the application stages on the task executor of Spring, a virtual thread per task, and owns no thread
         Properties buildProps = new Properties();
         buildProps.setProperty("version", "4.1.0");
-        java.util.concurrent.CountDownLatch ranOnOwnedDaemon = new java.util.concurrent.CountDownLatch(1);
-        AtomicReference<String> threadName = new AtomicReference<>();
-        AtomicReference<Boolean> threadDaemon = new AtomicReference<>();
-        UpdateService owned = new UpdateService(failProps, schema(11),
+        java.util.concurrent.CountDownLatch ranInBackground = new java.util.concurrent.CountDownLatch(1);
+        AtomicReference<Boolean> threadVirtual = new AtomicReference<>();
+        AtomicReference<Thread> caller = new AtomicReference<>(Thread.currentThread());
+        AtomicReference<Thread> stager = new AtomicReference<>();
+        UpdateService wired = new UpdateService(failProps, schema(11),
                 new GitHubReleaseClient(failProps, schema(11), testRestClient(), mapper),
                 signedByTestKey(), new org.veridger.admin.update.UpdateQueue() {
                     private int reads = 0;
@@ -852,9 +852,9 @@ class UpdateFeatureTest {
                     @Override
                     public UpdateStatus readStatus() {
                         if (++reads == 2) {
-                            threadName.set(Thread.currentThread().getName());
-                            threadDaemon.set(Thread.currentThread().isDaemon());
-                            ranOnOwnedDaemon.countDown();
+                            stager.set(Thread.currentThread());
+                            threadVirtual.set(Thread.currentThread().isVirtual());
+                            ranInBackground.countDown();
                             return new UpdateStatus(UpdateStatus.State.PENDING, "4.1.1", "2026-11-26T12:00:00Z", "");
                         }
                         return UpdateStatus.idle();
@@ -871,15 +871,13 @@ class UpdateFeatureTest {
                             String sha256SumsContent, String requestedBy, Instant requestedAt) {
                         throw new IllegalStateException("unused");
                     }
-                }, fixed, new org.springframework.boot.info.BuildProperties(buildProps));
-        try {
-            assertThat(owned.startApplyLatest(TestOwners.OWNER).accepted()).isTrue();
-            assertThat(ranOnOwnedDaemon.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
-            assertThat(threadName.get()).isEqualTo("veridger-update-staging");
-            assertThat(threadDaemon.get()).isTrue();
-        } finally {
-            owned.destroy();
-        }
+                }, fixed, new org.springframework.boot.info.BuildProperties(buildProps),
+                webApplicationContext.getBean("applicationTaskExecutor", java.util.concurrent.Executor.class));
+        assertThat(wired.startApplyLatest(TestOwners.OWNER).accepted()).isTrue();
+        assertThat(ranInBackground.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        assertThat(stager.get()).as("staged in the background, not on the calling thread").isNotSameAs(caller.get());
+        assertThat(threadVirtual.get()).as("the executor of Spring runs the staging on a virtual thread").isTrue();
+        assertThat(webApplicationContext.getBean(UpdateService.class)).as("the service of the application is wired").isNotNull();
 
         // Web endpoints: /updates/status requires owner auth, and UpdateController POST /updates/apply flashes and redirects
         Browser anonymous = new Browser(mvc);

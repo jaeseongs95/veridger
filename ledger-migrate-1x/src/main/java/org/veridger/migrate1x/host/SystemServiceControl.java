@@ -50,10 +50,9 @@ class SystemServiceControl implements ServiceControl {
             Process process = starter.start();
             ByteArrayOutputStream captured = new ByteArrayOutputStream();
             AtomicReference<IOException> readFailure = new AtomicReference<>();
-            Thread drainer = new Thread(() -> drain(process.getInputStream(), captured, readFailure),
-                    "service-control-output-drainer");
-            drainer.setDaemon(true);
-            drainer.start();
+            // a virtual thread: it only waits on the output of the command (a virtual thread is always a daemon)
+            Thread drainer = Thread.ofVirtual().name("service-control-output-drainer")
+                    .start(() -> drain(process.getInputStream(), captured, readFailure));
             boolean finished;
             try {
                 finished = process.waitFor(TIMEOUT.toSeconds(), TimeUnit.SECONDS);

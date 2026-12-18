@@ -7,7 +7,10 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.tngtech.archunit.core.domain.JavaAccess;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.domain.properties.HasName;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.nio.file.Files;
@@ -17,15 +20,16 @@ import java.nio.file.attribute.UserPrincipal;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.Executors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.veridger.cli.database.LedgerRefusals;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.SourceRules;
-import org.springframework.stereotype.Component;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Cross-module architecture, exception-seal, component, and boundary rules consolidated in {@code ledger-arch-checks}.
@@ -124,6 +128,31 @@ class BoundariesAndExceptionsTest {
         JavaClasses fixture = ArchitectureRules.classesOf(UnsafeFileMutatorSample.class);
         String report = String.join("\n", rule.evaluate(fixture).getFailureReport().getDetails());
         assertThat(report).contains("setOwner", "setPosixFilePermissions");
+    }
+
+    @Test
+    @DisplayName("No production class makes a platform thread or a pool of them: work runs on virtual threads or on an executor of Spring")
+    void noPlatformThreadsAreMade() {
+        var rule = noClasses()
+                .should().callConstructorWhere(JavaAccess.Predicates.targetOwner(JavaClass.Predicates.assignableTo(Thread.class)))
+                .orShould().callMethod(Thread.class, "ofPlatform")
+                .orShould().callMethodWhere(JavaAccess.Predicates.targetOwner(JavaClass.Predicates.equivalentTo(Executors.class))
+                        .and(JavaAccess.Predicates.target(HasName.Predicates.nameMatching(
+                                "new(SingleThread|FixedThread|CachedThread|ScheduledThread|SingleThreadScheduled|WorkStealing).*")))
+                        .as("an Executors factory of platform threads"));
+        rule.check(ALL_MAIN);
+
+        JavaClasses fixture = ArchitectureRules.classesOf(PlatformThreadSample.class);
+        String report = String.join("\n", rule.evaluate(fixture).getFailureReport().getDetails());
+        assertThat(report).contains("Thread.<init>", "newSingleThreadExecutor", "ofPlatform");
+    }
+
+    private static final class PlatformThreadSample {
+        void threads() {
+            new Thread(() -> { }).start();
+            Executors.newSingleThreadExecutor().close();
+            Thread.ofPlatform().start(() -> { });
+        }
     }
 
     private static final class UnsafeFileMutatorSample {

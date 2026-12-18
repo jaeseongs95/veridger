@@ -16,15 +16,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.info.BuildProperties;
 import org.springframework.stereotype.Service;
 import org.veridger.admin.app.LedgerAdminProperties;
@@ -35,7 +33,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * {@code SHA256SUMS} and of the SHA-256 digest of every artifact, and staging of least-privilege OS update requests.
  */
 @Service
-public final class UpdateService implements DisposableBean {
+public final class UpdateService {
 
     /** Server JARs downloaded, verified against {@code SHA256SUMS}, and staged for host update. */
     public static final List<String> SERVER_JARS = List.of(
@@ -98,7 +96,6 @@ public final class UpdateService implements DisposableBean {
     private final UpdateQueue queue;
     private final Clock clock;
     private final Executor backgroundExecutor;
-    private final boolean ownsExecutor;
     private final ReentrantLock applyLock = new ReentrantLock();
     private final Object stagingLock = new Object();
     private final AtomicReference<CachedRelease> latestCache = new AtomicReference<>();
@@ -106,26 +103,28 @@ public final class UpdateService implements DisposableBean {
 
     public UpdateService(LedgerAdminProperties properties, SchemaVersionSource schema, ReleaseClient releases,
             ChecksumVerifier verifier, UpdateQueue queue, Clock clock) {
-        this(properties, schema, releases, verifier, queue, clock, properties.update().currentVersion(),
-                Runnable::run, false);
+        this(properties, schema, releases, verifier, queue, clock, properties.update().currentVersion(), Runnable::run);
     }
 
     public UpdateService(LedgerAdminProperties properties, SchemaVersionSource schema, ReleaseClient releases,
             ChecksumVerifier verifier, UpdateQueue queue, Clock clock, Executor backgroundExecutor) {
-        this(properties, schema, releases, verifier, queue, clock, properties.update().currentVersion(),
-                backgroundExecutor, false);
+        this(properties, schema, releases, verifier, queue, clock, properties.update().currentVersion(), backgroundExecutor);
     }
 
+    /**
+     * The service of the application. The staging runs on the task executor of Spring ({@code applicationTaskExecutor}: with
+     * {@code spring.threads.virtual.enabled} a virtual thread per task), whose threads and shutdown Spring owns, as for the
+     * other background work of the application.
+     */
     @Autowired
     public UpdateService(LedgerAdminProperties properties, SchemaVersionSource schema, ReleaseClient releases,
-            ChecksumVerifier verifier, UpdateQueue queue, Clock clock, BuildProperties build) {
-        this(properties, schema, releases, verifier, queue, clock, build.getVersion(),
-                newBackgroundExecutor(), true);
+            ChecksumVerifier verifier, UpdateQueue queue, Clock clock, BuildProperties build,
+            @Qualifier("applicationTaskExecutor") Executor backgroundExecutor) {
+        this(properties, schema, releases, verifier, queue, clock, build.getVersion(), backgroundExecutor);
     }
 
     private UpdateService(LedgerAdminProperties properties, SchemaVersionSource schema, ReleaseClient releases,
-            ChecksumVerifier verifier, UpdateQueue queue, Clock clock, String currentVersion,
-            Executor backgroundExecutor, boolean ownsExecutor) {
+            ChecksumVerifier verifier, UpdateQueue queue, Clock clock, String currentVersion, Executor backgroundExecutor) {
         this.config = properties.update();
         this.currentVersion = currentVersion;
         this.schema = schema;
@@ -134,22 +133,6 @@ public final class UpdateService implements DisposableBean {
         this.queue = queue;
         this.clock = clock;
         this.backgroundExecutor = backgroundExecutor;
-        this.ownsExecutor = ownsExecutor;
-    }
-
-    private static ExecutorService newBackgroundExecutor() {
-        return Executors.newSingleThreadExecutor(task -> {
-            Thread thread = new Thread(task, "veridger-update-staging");
-            thread.setDaemon(true);
-            return thread;
-        });
-    }
-
-    @Override
-    public void destroy() {
-        if (ownsExecutor && backgroundExecutor instanceof ExecutorService service) {
-            service.shutdownNow();
-        }
     }
 
     /**
