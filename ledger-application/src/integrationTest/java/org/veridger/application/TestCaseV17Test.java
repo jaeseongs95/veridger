@@ -1119,7 +1119,9 @@ class TestCaseV17Test {
         java.nio.file.Path v55Dir = java.nio.file.Files.createDirectories(tempDir.resolve("v55"));
         java.nio.file.Path allDir = java.nio.file.Files.createDirectories(tempDir.resolve("all"));
         for (var file : files) {
-            java.nio.file.Files.writeString(allDir.resolve(file.fileName()), file.text());
+            if (file.version() <= 56) {
+                java.nio.file.Files.writeString(allDir.resolve(file.fileName()), file.text());
+            }
             if (file.version() <= 55) {
                 java.nio.file.Files.writeString(v55Dir.resolve(file.fileName()), file.text());
             }
