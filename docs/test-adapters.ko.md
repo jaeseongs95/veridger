@@ -10,16 +10,33 @@ Veridger는 Java(JUnit 5, Maven, Gradle), JavaScript/TypeScript(Jest, Vitest, `n
 
 ## 형식과 위생 규칙
 
-모든 어댑터는 `ledger-cli tests-convert`가 만드는 것과 동일한 Veridger 테스트 매니페스트 v2 NDJSON 스키마를 출력합니다.
+모든 어댑터와 `ledger-cli tests-scan`은 동일한 Veridger 테스트 매니페스트 v2 NDJSON 스키마를 출력합니다.
 
 - 모든 줄은 `"format_version":2`와 `"kind"`(`header`, `case`, `result`)를 담은 UTF-8 JSON 객체 하나입니다.
 - 어느 어댑터도 `project`, `project_id`, `projectId`, `projectID` 필드를 쓰지 않습니다. 대상 프로젝트는 `ledger_test_sync`나 `ledger_test_results`를 호출할 때 지정합니다.
-- `case` 줄은 `case_kind`(활성 대문자 `TEST_CASE_KIND` 코드, 기본값 `UNIT`), `test_ref`, `title`(1..300자), `purpose`(1..2000자)가 필수이며, 선택 필드로 `preconditions`, `steps`, `expected_result`, `priority`(`P1`/`P2`/`P3`), `framework`, `path`, `tags`, `disabled`를 가집니다. 재동기화 시 선택 필드를 생략하면 기존 저장 값이 유지됩니다(명시적으로 비우려면 `ledger_test_case_save`에 `""` 또는 `[]` 전달).
+- `case` 줄은 `case_kind`(활성 대문자 `TEST_CASE_KIND` 코드, [테스트 케이스 종류](#테스트-케이스-종류) 참고), `test_ref`, `title`(1..300자), `purpose`(1..2000자)가 필수이며, 선택 필드로 `preconditions`, `steps`, `expected_result`, `priority`(`P1`/`P2`/`P3`), `framework`, `path`, `tags`, `disabled`를 가집니다. 재동기화 시 선택 필드를 생략하면 기존 저장 값이 유지됩니다(명시적으로 비우려면 `ledger_test_case_save`에 `""` 또는 `[]` 전달).
 - `test_ref`는 앞뒤 공백을 제거하고 Unicode NFC로 정규화하며 UTF-8 512바이트를 넘길 수 없고, 제어·서식 문자나 장부 기록 ID를 포함하면 거부합니다. `result` 줄은 `test_ref`(수동·직접 케이스는 `case_id`)로 대상을 식별합니다.
 - 자유 텍스트 필드(`path`, `message`, `tool`, `tool_version`)의 장부 기록 ID는 `[id]`로 가립니다. 실패·건너뜀 메시지는 비어 있지 않은 첫 줄만 최대 2,000 코드 포인트까지 남기며 스택 트레이스와 테스트 표준 출력은 기록하지 않습니다.
 - 소스에서 끈 테스트(`@Disabled`, `@Ignore`, `skip`, `xit`, `xtest`, `todo`, `@pytest.mark.skip`, `@pytest.mark.skipif(True, ...)`)는 `case` 줄에 `"disabled":true`를 표기합니다. 실행 중 중단이나 동적 건너뜀은 매니페스트에서 활성 상태를 유지하고 결과에 `"outcome":"SKIP"`으로 기록합니다.
 - 실패 뒤 재시도에서 통과한 테스트는 `"outcome":"PASS"`, `"flaky":true`, `"attempts"`(`2`~`100`)를 담은 `result` 줄 하나로 합칩니다.
 - 모든 출력 파일은 같은 폴더의 임시 파일에 쓴 뒤 원자적으로 교체하며, UNC 경로, Windows 예약 장치명, 심볼릭 링크·정션을 거부합니다.
+
+## 테스트 케이스 종류
+
+모든 생산자는 테스트가 선언한 종류(`@VeridgerCase(kind)`, `veridgerCase({ kind })`, `@veridger_case(kind=)`, 감싸는 클래스에서 상속한 값 포함)를 케이스에 붙입니다. 선언된 종류가 없는 케이스는 프로젝트 루트의 `veridger-test-kinds.txt`가 그 케이스의 소스 경로에 정한 종류를 받습니다. 이 파일은 필수입니다. 매니페스트나 결과를 쓰는 생산자는 파일이 없거나, 일반 파일이 아니거나, 64 KiB보다 크거나, UTF-8이 아니거나, 읽을 수 없는 줄이 있으면 실행을 거부합니다.
+
+이 파일에는 한 줄에 `<glob> = <KIND>` 규칙(글롭 = 종류) 하나를 씁니다. 빈 줄과 `#`으로 시작하는 줄은 무시합니다.
+
+```text
+**/src/integrationTest/** = INT
+**/src/processTest/** = CLI
+**/src/test/** = UNIT
+```
+
+- 글롭은 프로젝트 루트 기준 상대 경로(폴더 구분자 `/`)와 맞춥니다. `**`는 폴더 여러 개, `*`는 한 폴더 안의 문자들, `?`는 문자 하나와 맞습니다. 대소문자를 구분합니다.
+- 처음 맞는 규칙이 이깁니다. 어떤 규칙과도 맞지 않는 경로는 `UNIT`입니다.
+- 종류는 대문자 코드(`A`-`Z`로 시작하고 뒤에 `A`-`Z`, `0`-`9`, `_` 최대 31자)이며 서버의 활성 `TEST_CASE_KIND` 코드여야 합니다.
+- 프로젝트 루트는 `veridger.project.root`(JUnit 5, Gradle, Maven), 리포터의 `projectRoot` 또는 `VERIDGER_PROJECT_ROOT`(JS), `--veridger-project-root`(pytest), `--root`(`tests-scan`)입니다.
 
 ## JUnit 5 어댑터
 
@@ -32,12 +49,11 @@ JUnit 5 어댑터는 `ledger-test-adapter` 모듈(`ledger-test-adapter.jar`, Jav
 |---|---|---|
 | `veridger.manifest.out` | `VERIDGER_MANIFEST_OUT` | 매니페스트 v2(`case`) NDJSON 출력 경로 |
 | `veridger.results.out` | `VERIDGER_RESULTS_OUT` | 결과 v2(`result`) NDJSON 출력 경로 |
-| `veridger.default.kind` | `VERIDGER_DEFAULT_KIND` | 기본 대문자 `case_kind` 코드(기본값 `UNIT`) |
-| `veridger.project.root` | `VERIDGER_PROJECT_ROOT` | 소스 경로를 상대 경로로 바꿀 기준 프로젝트 루트 |
+| `veridger.project.root` | `VERIDGER_PROJECT_ROOT` | 소스 경로를 상대 경로로 바꿀 기준 프로젝트 루트. `veridger-test-kinds.txt`가 있는 곳 |
 | `veridger.framework` | `VERIDGER_FRAMEWORK` | `case` 줄의 프레임워크 표시(기본값 `junit5`) |
 | `veridger.tool.name` | `VERIDGER_TOOL_NAME` | 헤더의 `tool` 값(기본값 `veridger-junit5-adapter`) |
 | `veridger.tool.version` | `VERIDGER_TOOL_VERSION` | 헤더의 `tool_version` 값(기본값 `17.0.2`) |
-| `veridger.source.roots` | `VERIDGER_SOURCE_ROOTS` | 경로 탐색에 쓸 쉼표 구분 테스트 소스 루트 |
+| `veridger.source.roots` | `VERIDGER_SOURCE_ROOTS` | 경로 탐색에 쓸 쉼표 구분 테스트 소스 루트(프로젝트 루트 기준 상대 경로) |
 
 ### 테스트 실행 없이 목록 수집
 
@@ -116,6 +132,8 @@ init 스크립트로 테스트를 실행해 두 파일을 모두 생성합니다
   -Pveridger.include.tags=smoke \
   -Pveridger.exclude.tags=slow
 ```
+
+두 스크립트 모두 루트 프로젝트 폴더를 프로젝트 루트로 쓰고, 프로젝트의 모든 소스 세트의 소스 폴더를 소스 루트로 넘깁니다. 그래서 `src/integrationTest/java`에 있는 케이스의 경로도 찾아지고 `veridger-test-kinds.txt`로 종류를 받습니다. 소스 루트를 직접 지정하려면 루트 프로젝트 기준 상대 경로로 `-Pveridger.source.roots`(또는 `veridgerTests.sourceRoots`)를 설정합니다.
 
 `veridgerDiscoverTests`는 프로젝트 `test` 태스크의 `useJUnitPlatform`에 설정된 `includeTags`·`excludeTags`를 자동으로 전달하며, `-Pveridger.include.tags` / `-Pveridger.exclude.tags`(또는 `veridger-tests.gradle`의 `veridgerTests.includeTags` / `veridgerTests.excludeTags`)로 지정한 쉼표 구분 태그도 함께 병합합니다.
 
@@ -247,9 +265,8 @@ pytest 플러그인은 `adapters/pytest/`(`veridger_pytest.py`와 `pyproject.tom
 |---|---|---|
 | `--veridger-manifest=<file>` | `VERIDGER_MANIFEST_OUT` | 매니페스트 v2(`case`) NDJSON 출력 경로 |
 | `--veridger-results=<file>` | `VERIDGER_RESULTS_OUT` | 결과 v2(`result`) NDJSON 출력 경로 |
-| `--veridger-project-root=<dir>` | `VERIDGER_PROJECT_ROOT` | 상대 경로 계산에 쓸 프로젝트 루트 |
+| `--veridger-project-root=<dir>` | `VERIDGER_PROJECT_ROOT` | 상대 경로 계산에 쓸 프로젝트 루트. `veridger-test-kinds.txt`가 있는 곳(기본값은 pytest 루트 경로) |
 | `--veridger-framework=<name>` | `VERIDGER_FRAMEWORK` | `case` 줄의 프레임워크 표시(기본값 `pytest`) |
-| `--veridger-default-kind=<code>` | `VERIDGER_DEFAULT_KIND` | 기본 대문자 `case_kind` 코드(기본값 `UNIT`) |
 
 ### 사용법
 
@@ -309,7 +326,7 @@ java -jar ledger-cli.jar tests-scan src/test adapters/pytest/tests \
   --out=veridger/scanned-manifest.ndjson
 ```
 
-`--out`을 생략하면 파일을 쓰지 않고 파일 수, 언어별 건수, 앞쪽 추출 키를 미리 출력합니다. `--ci --project=<id> [--milestone=<name>|--milestone-id=<id>]`를 추가하면 CI 자격 증명(`VERIDGER_CI_TOKEN` 또는 `--oidc`)으로 추출된 매니페스트를 서버에 바로 동기화합니다. 스캐너는 `.git`, `node_modules`, `build`, `target`, `dist`, `out`, `coverage`, `.venv`, `venv`, `__pycache__`, `.tox`, `.pytest_cache`, `.gradle`, `.idea`, `.next`, `.nuxt`, `.mypy_cache` 및 `2 MiB`를 초과하는 소스 파일을 건너뛰고, 최대 디렉터리 탐색 깊이 `64`와 중복 키 병합 시 태그 수 상한을 강제하며, 입력·출력·`--root`·`--oidc-token-file` 및 모든 상위 디렉터리의 심볼릭 링크·정션과 UNC 경로·드라이브 상대 경로·Windows 예약 장치명을 거부하고, 위 언어별 어댑터와 일치하는 키를 생성합니다.
+각 케이스의 종류는 `--root`(지정하지 않으면 현재 폴더)의 `veridger-test-kinds.txt`로 [테스트 케이스 종류](#테스트-케이스-종류)에 따라 정합니다. `--out`을 생략하면 파일을 쓰지 않고 파일 수, 언어별 건수, 앞쪽 추출 키를 미리 출력합니다. `--ci --project=<id> [--milestone=<name>|--milestone-id=<id>]`를 추가하면 CI 자격 증명(`VERIDGER_CI_TOKEN` 또는 `--oidc`)으로 추출된 매니페스트를 서버에 바로 동기화합니다. 스캐너는 `.git`, `node_modules`, `build`, `target`, `dist`, `out`, `coverage`, `.venv`, `venv`, `__pycache__`, `.tox`, `.pytest_cache`, `.gradle`, `.idea`, `.next`, `.nuxt`, `.mypy_cache` 및 `2 MiB`를 초과하는 소스 파일을 건너뛰고, 최대 디렉터리 탐색 깊이 `64`와 중복 키 병합 시 태그 수 상한을 강제하며, 입력·출력·`--root`·`--oidc-token-file` 및 모든 상위 디렉터리의 심볼릭 링크·정션과 UNC 경로·드라이브 상대 경로·Windows 예약 장치명을 거부하고, 위 언어별 어댑터와 일치하는 키를 생성합니다.
 
 ## 검증
 

@@ -19,6 +19,12 @@ if str(ADAPTER_DIR) not in sys.path:
 import veridger_pytest as vp
 
 
+@pytest.fixture(autouse=True)
+def _kind_map(tmp_path: Path) -> None:
+    """Every producer needs the kind map at its project root; these tests use tmp_path as the root (every path UNIT)."""
+    (tmp_path / vp.TEST_KIND_MAP_FILE).write_text("** = UNIT\n", encoding="utf-8")
+
+
 def _read_ndjson(path: Path) -> list[dict]:
     text = path.read_text(encoding="utf-8")
     assert text.endswith("\n")
@@ -51,7 +57,9 @@ def test_key_normalization_ledger_id_hygiene_and_sanitization() -> None:
     with pytest.raises(ValueError):
         vp.normalize_test_ref("pkg.test_cart.ACME-TC-0001")
 
-    assert vp.normalize_case_kind(None) == "UNIT"
+    for missing in (None, "  "):
+        with pytest.raises(ValueError, match="case_kind is required"):
+            vp.normalize_case_kind(missing)
     assert vp.normalize_case_kind(" IT_DB ") == "IT_DB"
     with pytest.raises(ValueError):
         vp.normalize_case_kind("unit")
@@ -193,6 +201,7 @@ def test_rerun_folding_and_failure_precedence(tmp_path: Path) -> None:
 
 
 def test_real_pytest_collect_only_and_execution(tmp_path: Path) -> None:
+    (tmp_path / vp.TEST_KIND_MAP_FILE).write_text("pkg/** = IT\n", encoding="utf-8")
     suite_dir = tmp_path / "pkg"
     suite_dir.mkdir()
     marker_file = tmp_path / "ran.txt"
@@ -256,7 +265,6 @@ def test_real_pytest_collect_only_and_execution(tmp_path: Path) -> None:
             f"--veridger-manifest={collect_manifest}",
             f"--veridger-results={collect_results}",
             f"--veridger-project-root={tmp_path}",
-            "--veridger-default-kind=IT",
             "-o",
             "markers=smoke: smoke tests",
             str(suite_dir),
@@ -663,3 +671,82 @@ def test_xdist_worker_controller_handoff_path_cache_and_cleanup_note(
         monkeypatch.setattr(Path, "unlink", orig_unlink)
         for p in leaked:
             p.unlink(missing_ok=True)
+
+
+def test_shared_contract_vectors_kind_map_and_limits() -> None:
+    vectors = json.loads((ADAPTER_DIR.parent / "contract" / "manifest-vectors.json").read_text(encoding="utf-8"))
+    kind_map = vectors["kindMap"]
+    assert vp.TEST_KIND_MAP_FILE == kind_map["fileName"]
+    checked = 0
+    for case_map in kind_map["valid"]:
+        kinds = vp.parse_test_kind_map(case_map["text"])
+        for case in case_map["cases"]:
+            assert kinds.kind_of(case["path"]) == case["kind"], (case_map["name"], case["path"])
+            checked += 1
+    for bad in kind_map["invalid"]:
+        with pytest.raises(ValueError):
+            vp.parse_test_kind_map(bad["text"])
+        checked += 1
+    assert checked >= 29
+    assert vp.parse_test_kind_map("** = INT\n").kind_of(None) == kind_map["fallback"]
+
+    limits = vectors["limits"]
+    assert vp.FORMAT_VERSION == limits["formatVersion"]
+    assert vp.MAX_KEY_BYTES == limits["maxKeyBytes"]
+    assert vp.MAX_TITLE_CHARS == limits["maxTitleChars"]
+    assert vp.MAX_PURPOSE_CHARS == limits["maxPurposeChars"]
+    assert vp.MAX_PRECONDITIONS_CHARS == limits["maxPreconditionsChars"]
+    assert vp.MAX_STEPS_CHARS == limits["maxStepsChars"]
+    assert vp.MAX_EXPECTED_RESULT_CHARS == limits["maxExpectedResultChars"]
+    assert vp.MAX_PATH_CHARS == limits["maxPathChars"]
+    assert vp.MAX_TAG_COUNT == limits["maxTagCount"]
+    assert vp.MAX_TAGS_JOINED_CHARS == limits["maxTagsJoinedChars"]
+    assert vp.MAX_FRAMEWORK_CHARS == limits["maxFrameworkChars"]
+    assert vp.MAX_MESSAGE_CHARS == limits["maxMessageChars"]
+    assert len(vp.normalize_test_ref("k" * limits["maxKeyBytes"])) == limits["maxKeyBytes"]
+    with pytest.raises(ValueError):
+        vp.normalize_test_ref("k" * (limits["maxKeyBytes"] + 1))
+
+
+def test_kind_map_file_rules_and_fail_closed_plugin(tmp_path: Path) -> None:
+    declared = vp.parse_test_kind_map("** = UNIT\n")
+    assert declared.resolve(" SEC ", "tests/test_a.py") == "SEC"
+    assert declared.resolve(None, "tests/test_a.py") == "UNIT"
+
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    map_file = bare / vp.TEST_KIND_MAP_FILE
+    with pytest.raises(ValueError, match="is missing"):
+        vp.load_test_kind_map(bare)
+    map_file.mkdir()
+    with pytest.raises(ValueError, match="not a regular file"):
+        vp.load_test_kind_map(bare)
+    map_file.rmdir()
+    map_file.write_bytes(b"** = \xff\n")
+    with pytest.raises(ValueError, match="UTF-8"):
+        vp.load_test_kind_map(bare)
+    map_file.write_text("#" * 65537, encoding="utf-8")
+    with pytest.raises(ValueError, match="larger than"):
+        vp.load_test_kind_map(bare)
+    map_file.write_text("** = bad\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="line 1"):
+        vp.load_test_kind_map(bare)
+    map_file.unlink()
+
+    with pytest.raises(ValueError, match="is missing"):
+        vp.VeridgerPytestPlugin(manifest_out=str(tmp_path / "m.ndjson"), results_out=None, project_root=bare)
+
+    suite = bare / "test_one.py"
+    suite.write_text("def test_one():\n    pass\n", encoding="utf-8")
+    manifest_out = tmp_path / "no-map.ndjson"
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(ADAPTER_DIR) + os.pathsep + env.get("PYTHONPATH", "")
+    proc = subprocess.run(
+        [sys.executable, "-B", "-m", "pytest", "-p", "veridger_pytest", "--collect-only",
+         f"--veridger-manifest={manifest_out}", f"--veridger-project-root={bare}", str(suite)],
+        cwd=str(bare), env=env, capture_output=True, text=True, check=False,
+    )
+    assert proc.returncode != 0
+    assert "veridger:" in proc.stdout + proc.stderr
+    assert "is missing" in proc.stdout + proc.stderr
+    assert not manifest_out.exists()

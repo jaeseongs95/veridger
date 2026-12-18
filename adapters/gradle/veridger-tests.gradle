@@ -5,6 +5,9 @@
 //   apply from: 'path/to/adapters/gradle/veridger-tests.gradle'
 //
 // Produces Veridger test manifest v2 (NDJSON) and result files locally with zero network calls.
+// The kind of each case is the one its test declares, else the one that veridger-test-kinds.txt at the root project gives
+// its source path; the file is required. The source roots are those of the project's source sets unless sourceRoots names
+// them (comma-separated, relative to the root project).
 
 class VeridgerTestsExtension {
     boolean enabled = true
@@ -13,7 +16,6 @@ class VeridgerTestsExtension {
     String manifestFile = 'manifest.ndjson'
     String resultsFile = 'results.ndjson'
     String framework = 'junit5'
-    String defaultKind = null
     String sourceRoots = null
     String includeTags = null
     String excludeTags = null
@@ -35,6 +37,20 @@ afterEvaluate {
     def manifestTarget = new File(baseOut, veridgerExt.manifestFile)
     def resultsTarget = new File(baseOut, veridgerExt.resultsFile)
     def rootPath = rootProject.projectDir.absolutePath
+    def sourceRoots = veridgerExt.sourceRoots
+    if (!sourceRoots) {
+        def rootDirPath = rootProject.projectDir.toPath().toAbsolutePath().normalize()
+        def roots = new LinkedHashSet<String>()
+        sourceSets.each { sourceSet ->
+            sourceSet.allJava.srcDirs.each { dir ->
+                def path = dir.toPath().toAbsolutePath().normalize()
+                if (path.startsWith(rootDirPath) && path != rootDirPath) {
+                    roots.add(rootDirPath.relativize(path).toString().replace(File.separatorChar, '/' as char))
+                }
+            }
+        }
+        sourceRoots = roots.join(',')
+    }
 
     tasks.withType(Test).configureEach { testTask ->
         testTask.systemProperty('veridger.manifest.out', manifestTarget.absolutePath)
@@ -42,12 +58,8 @@ afterEvaluate {
         testTask.systemProperty('veridger.project.root', rootPath)
         testTask.systemProperty('veridger.framework', veridgerExt.framework)
         testTask.systemProperty('veridger.tool.name', 'veridger-gradle-adapter')
-        def defaultKindProp = veridgerExt.defaultKind ?: findProperty('veridger.defaultKind')?.toString()?.trim()
-        if (defaultKindProp) {
-            testTask.systemProperty('veridger.defaultKind', defaultKindProp)
-        }
-        if (veridgerExt.sourceRoots) {
-            testTask.systemProperty('veridger.source.roots', veridgerExt.sourceRoots)
+        if (sourceRoots) {
+            testTask.systemProperty('veridger.source.roots', sourceRoots)
         }
     }
 
@@ -64,12 +76,8 @@ afterEvaluate {
             "--framework=${veridgerExt.framework}",
             "--tool=veridger-gradle-discovery"
         ]
-        def discoverDefaultKind = veridgerExt.defaultKind ?: findProperty('veridger.defaultKind')?.toString()?.trim()
-        if (discoverDefaultKind) {
-            cliArgs.add("--default-kind=${discoverDefaultKind}")
-        }
-        if (veridgerExt.sourceRoots) {
-            cliArgs.add("--source-roots=${veridgerExt.sourceRoots}")
+        if (sourceRoots) {
+            cliArgs.add("--source-roots=${sourceRoots}")
         }
         testSourceSet.output.classesDirs.files.each { dir ->
             cliArgs.add("--classpath-root=${dir.absolutePath}")

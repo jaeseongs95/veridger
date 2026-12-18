@@ -60,8 +60,9 @@ class ManifestFormatTest {
     @Test
     @DisplayName("case_kind, priority, QA prose preservation of ledger IDs, and message masking match v17 server contracts")
     void sanitizationAndClipping() {
-        assertThat(ManifestFormat.normalizeCaseKind(null)).isEqualTo("UNIT");
-        assertThat(ManifestFormat.normalizeCaseKind("   ")).isEqualTo("UNIT");
+        assertThatThrownBy(() -> ManifestFormat.normalizeCaseKind(null)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("required");
+        assertThatThrownBy(() -> ManifestFormat.normalizeCaseKind("   ")).isInstanceOf(IllegalArgumentException.class);
         assertThat(ManifestFormat.normalizeCaseKind(" IT_DB ")).isEqualTo("IT_DB");
         assertThatThrownBy(() -> ManifestFormat.normalizeCaseKind("unit"))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -234,7 +235,7 @@ class ManifestFormatTest {
                         + "\"path\":\"src/test/java/T.java\",\"tags\":[\"a\",\"b\"],\"disabled\":true}");
 
         // Fallback title=testRef and purpose=title when blank
-        CaseEntry minimal = new CaseEntry(null, "org.example.T.minimal()", null, null, "junit5", null, null, false);
+        CaseEntry minimal = new CaseEntry("UNIT", "org.example.T.minimal()", null, null, "junit5", null, null, false);
         assertThat(minimal.caseKind()).isEqualTo("UNIT");
         assertThat(minimal.title()).isEqualTo("org.example.T.minimal()");
         assertThat(minimal.purpose()).isEqualTo("org.example.T.minimal()");

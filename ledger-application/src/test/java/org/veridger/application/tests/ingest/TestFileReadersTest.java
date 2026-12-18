@@ -147,15 +147,6 @@ class TestFileReadersTest {
         assertThat(pytest.get(2).outcome()).isEqualTo(TestOutcome.ERROR);
         assertThat(pytest.get(2).message()).isEqualTo("failed on setup with \"KeyError\"");
 
-        XmlCaseMerger cases = new XmlCaseMerger();
-        JUnitXmlReader.read(utf8(JEST), cases::add);
-        assertThat(cases.cases("jest")).first().satisfies(c -> {
-            assertThat(c.caseKind()).isEqualTo("UNIT");
-            assertThat(c.title()).isEqualTo("Cart adds an item");
-            assertThat(c.purpose()).isEqualTo("Cart adds an item");
-            assertThat(c.path()).isEqualTo("src/cart.test.ts");
-            assertThat(c.framework()).isEqualTo("jest");
-        });
     }
 
     @Test

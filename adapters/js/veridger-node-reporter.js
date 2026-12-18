@@ -39,9 +39,8 @@ function createNodeTestCollector(options) {
   const opts = options || {};
   const projectRoot = opts.projectRoot || process.env.VERIDGER_PROJECT_ROOT || process.cwd();
   const framework = manifest.sanitizeFramework(opts.framework || process.env.VERIDGER_FRAMEWORK || DEFAULT_FRAMEWORK);
-  const defaultKind = manifest.normalizeCaseKind(
-    opts.defaultKind || process.env.VERIDGER_DEFAULT_KIND || manifest.DEFAULT_CASE_KIND
-  );
+  // The declared kind, else the one of veridger-test-kinds.txt at the project root (required).
+  const kinds = opts.kinds || manifest.loadTestKindMap(projectRoot);
   const cases = new Map();
   const results = [];
   const stacksByFile = new Map();
@@ -53,7 +52,7 @@ function createNodeTestCollector(options) {
     }
     let cached = fileMetaCache.get(rawFile);
     if (cached === undefined) {
-      cached = discover.loadFileCaseMetadata(rawFile, { projectRoot, framework, defaultKind });
+      cached = discover.loadFileCaseMetadata(rawFile, { projectRoot, framework, kinds });
       fileMetaCache.set(rawFile, cached);
     }
     return cached;
@@ -130,7 +129,7 @@ function createNodeTestCollector(options) {
     const fileMeta = getFileMeta(rawFile);
     const sdkMeta = fileMeta ? fileMeta.get(defaultFullName) : null;
     const testRef = sdkMeta && sdkMeta.testRef ? sdkMeta.testRef : defaultFullName;
-    const caseKind = manifest.normalizeCaseKind((sdkMeta && sdkMeta.kind) || defaultKind);
+    const caseKind = kinds.resolve(sdkMeta && sdkMeta.kind, relPath);
     const title = (sdkMeta && sdkMeta.title) || rawTitle;
     const purpose = (sdkMeta && sdkMeta.purpose) || title;
     const tags = sdkMeta && Array.isArray(sdkMeta.tags) ? sdkMeta.tags : [];
@@ -238,9 +237,8 @@ async function* veridgerNodeReporter(source) {
   const resultsOut = process.env.VERIDGER_RESULTS_OUT || null;
   const projectRoot = process.env.VERIDGER_PROJECT_ROOT || process.cwd();
   const framework = manifest.sanitizeFramework(process.env.VERIDGER_FRAMEWORK || DEFAULT_FRAMEWORK);
-  const defaultKind = manifest.normalizeCaseKind(process.env.VERIDGER_DEFAULT_KIND || manifest.DEFAULT_CASE_KIND);
   const collector = (manifestOut || resultsOut)
-    ? createNodeTestCollector({ projectRoot, framework, defaultKind })
+    ? createNodeTestCollector({ projectRoot, framework })
     : null;
 
   for await (const event of source) {

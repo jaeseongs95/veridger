@@ -22,7 +22,6 @@ import org.veridger.application.tests.ingest.TestRecord.CaseLine;
 import org.veridger.application.tests.ingest.TestRecord.Header;
 import org.veridger.application.tests.ingest.TestRecord.ResultLine;
 import org.veridger.application.write.TestResultsOperation;
-import org.veridger.application.write.TestSyncOperation;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestOutcome;
@@ -76,7 +75,6 @@ public final class TestNdjsonReader {
     static final String RESULT = "result";
 
     private static final int MAX_TOOL = 100;
-    private static final int MAX_TAG_COUNT = 100;
 
     /** The fields that would name a project: the project is the argument of the call, never a field of the file. */
     private static final Set<String> PROJECT_FIELDS = Set.of("project", "project_id", "projectId", "projectID");
@@ -169,8 +167,8 @@ public final class TestNdjsonReader {
         String expectedResult = optionalQaProse(fields, EXPECTED_RESULT, TestCaseText.MAX_EXPECTED_RESULT, line);
         TestCasePriority priority = priority(fields, line);
         return new CaseLine(caseKind, ref, title, purpose, preconditions, steps, expectedResult, priority,
-                free(fields, FRAMEWORK, line, TestSyncOperation.MAX_FRAMEWORK),
-                free(fields, PATH, line, TestSyncOperation.MAX_PATH),
+                free(fields, FRAMEWORK, line, TestCaseText.MAX_FRAMEWORK),
+                free(fields, PATH, line, TestCaseText.MAX_PATH),
                 tags(fields, line), flag(fields, DISABLED, line), line);
     }
 
@@ -289,7 +287,7 @@ public final class TestNdjsonReader {
         if (value == null) {
             return List.of();
         }
-        if (!(value instanceof List<?> list) || list.size() > MAX_TAG_COUNT) {
+        if (!(value instanceof List<?> list) || list.size() > TestCaseText.MAX_TAG_COUNT) {
             throw new IngestFormatException(IngestProblem.BAD_FIELD, line, TAGS);
         }
         List<String> tags = new ArrayList<>(list.size());

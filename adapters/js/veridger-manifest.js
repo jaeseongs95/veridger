@@ -7,7 +7,6 @@ const path = require('path');
 
 const FORMAT_VERSION = 2;
 const DEFAULT_TOOL_VERSION = '17.0.2';
-const DEFAULT_CASE_KIND = 'UNIT';
 const MAX_KEY_BYTES = 512;
 const MAX_TOOL_CHARS = 100;
 const MAX_FRAMEWORK_CHARS = 32;
@@ -74,13 +73,11 @@ function normalizeKey(raw) {
   return normalizeTestRef(raw);
 }
 
+/** A case always has a kind (declared, or from the test kind map), so a missing one is refused. */
 function normalizeCaseKind(raw) {
-  if (raw == null) {
-    return DEFAULT_CASE_KIND;
-  }
-  const trimmed = String(raw).trim();
+  const trimmed = raw == null ? '' : String(raw).trim();
   if (trimmed.length === 0) {
-    return DEFAULT_CASE_KIND;
+    throw new Error('case_kind is required');
   }
   if (!CASE_KIND_RE.test(trimmed)) {
     throw new Error(`invalid case_kind: ${trimmed}`);
@@ -691,10 +688,167 @@ function writeNdjsonAtomically(rawPath, lines) {
   }
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Test kind map: veridger-test-kinds.txt at the project root ('<glob> = <KIND>' per line, first match wins). The same rules
+// as TestKindMap of the JUnit adapter and of the pytest adapter; all three are tested against
+// adapters/contract/manifest-vectors.json.
+const TEST_KIND_MAP_FILE = 'veridger-test-kinds.txt';
+const TEST_KIND_FALLBACK = 'UNIT';
+const TEST_KIND_MAP_MAX_BYTES = 65536;
+const TEST_KIND_MAP_MAX_RULES = 1000;
+const TEST_KIND_RE = /^[A-Z][A-Z0-9_]{0,31}$/;
+const ANY_SEGMENTS = Symbol('anySegments');
+
+function escapeRegexLiteral(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function compileKindGlob(glob, lineNo) {
+  return glob.split('/').map((segment) => {
+    if (segment === '**') {
+      return ANY_SEGMENTS;
+    }
+    if (segment.includes('**')) {
+      throw new Error(`line ${lineNo} uses '**' inside a segment; it stands for whole segments only`);
+    }
+    let regex = '';
+    let literal = '';
+    for (const ch of segment) {
+      if (ch === '*' || ch === '?') {
+        regex += escapeRegexLiteral(literal);
+        literal = '';
+        regex += ch === '*' ? '[^/]*' : '[^/]';
+      } else {
+        literal += ch;
+      }
+    }
+    regex += escapeRegexLiteral(literal);
+    return new RegExp(`^${regex}$`, 'u');
+  });
+}
+
+function matchKindSegments(pattern, p, pathSegments, s) {
+  if (p === pattern.length) {
+    return s === pathSegments.length;
+  }
+  const segment = pattern[p];
+  if (segment === ANY_SEGMENTS) {
+    for (let next = s; next <= pathSegments.length; next++) {
+      if (matchKindSegments(pattern, p + 1, pathSegments, next)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  return s < pathSegments.length && segment.test(pathSegments[s]) && matchKindSegments(pattern, p + 1, pathSegments, s + 1);
+}
+
+/** Parses the text of a kind map; throws naming the first line that is not a rule. */
+function parseTestKindMap(text) {
+  let content = String(text);
+  if (content.startsWith('\uFEFF')) {
+    content = content.slice(1);
+  }
+  const rules = [];
+  const lines = content.split(/\r\n|\r|\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (line.length === 0 || line.startsWith('#')) {
+      continue;
+    }
+    const equals = line.lastIndexOf('=');
+    if (equals < 0) {
+      throw new Error(`line ${i + 1} is not '<glob> = <KIND>'`);
+    }
+    const glob = line.slice(0, equals).trim();
+    const kind = line.slice(equals + 1).trim();
+    if (glob.length === 0) {
+      throw new Error(`line ${i + 1} has no glob`);
+    }
+    if (!TEST_KIND_RE.test(kind)) {
+      throw new Error(`line ${i + 1} names the kind '${kind}', which is not upper case letters, digits and '_' starting with a letter (at most 32)`);
+    }
+    if (glob.startsWith('/') || glob.endsWith('/') || glob.includes('//') || glob.includes('\\')) {
+      throw new Error(`line ${i + 1} has the glob '${glob}', which is not a relative path with '/' between segments`);
+    }
+    if (rules.length === TEST_KIND_MAP_MAX_RULES) {
+      throw new Error(`more than ${TEST_KIND_MAP_MAX_RULES} rules`);
+    }
+    rules.push({ glob, segments: compileKindGlob(glob, i + 1), kind });
+  }
+  return Object.freeze({
+    rules,
+    kindOf(relativePath) {
+      if (relativePath == null) {
+        return TEST_KIND_FALLBACK;
+      }
+      let normalized = String(relativePath).replace(/\\/g, '/');
+      while (normalized.startsWith('./')) {
+        normalized = normalized.slice(2);
+      }
+      const segments = normalized.length === 0 ? [] : normalized.split('/');
+      for (const rule of rules) {
+        if (matchKindSegments(rule.segments, 0, segments, 0)) {
+          return rule.kind;
+        }
+      }
+      return TEST_KIND_FALLBACK;
+    },
+    resolve(declaredKind, relativePath) {
+      if (declaredKind != null && String(declaredKind).trim().length > 0) {
+        return normalizeCaseKind(declaredKind);
+      }
+      return this.kindOf(relativePath);
+    }
+  });
+}
+
+/** Reads veridger-test-kinds.txt at projectRoot without following a link; throws when it is missing or invalid. */
+function loadTestKindMap(projectRoot) {
+  const file = path.join(path.resolve(projectRoot), TEST_KIND_MAP_FILE);
+  let stat;
+  try {
+    stat = fs.lstatSync(file);
+  } catch (e) {
+    if (e && e.code === 'ENOENT') {
+      throw new Error(`the test kind map ${file} is missing: create it with one '<glob> = <KIND>' rule per line (for example '**/src/integrationTest/** = INT')`);
+    }
+    throw new Error(`the test kind map ${file} cannot be read: ${e && e.message}`);
+  }
+  if (!stat.isFile() || stat.isSymbolicLink()) {
+    throw new Error(`the test kind map ${file} is not a regular file`);
+  }
+  if (stat.size > TEST_KIND_MAP_MAX_BYTES) {
+    throw new Error(`the test kind map ${file} is larger than ${TEST_KIND_MAP_MAX_BYTES} bytes`);
+  }
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+  let bytes;
+  try {
+    const buffer = Buffer.alloc(TEST_KIND_MAP_MAX_BYTES + 1);
+    const read = fs.readSync(fd, buffer, 0, buffer.length, 0);
+    bytes = buffer.subarray(0, read);
+  } finally {
+    fs.closeSync(fd);
+  }
+  if (bytes.length > TEST_KIND_MAP_MAX_BYTES) {
+    throw new Error(`the test kind map ${file} is larger than ${TEST_KIND_MAP_MAX_BYTES} bytes`);
+  }
+  let text;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch (_notUtf8) {
+    throw new Error(`the test kind map ${file} is not UTF-8 text`);
+  }
+  try {
+    return parseTestKindMap(text);
+  } catch (e) {
+    throw new Error(`the test kind map ${file}: ${e.message}`);
+  }
+}
+
 module.exports = {
   FORMAT_VERSION,
   DEFAULT_TOOL_VERSION,
-  DEFAULT_CASE_KIND,
   MAX_KEY_BYTES,
   MAX_TOOL_CHARS,
   MAX_FRAMEWORK_CHARS,
@@ -734,5 +888,9 @@ module.exports = {
   rejectLinksAlongAncestors,
   rejectLinksAlongPath,
   validateOutputPath,
-  writeNdjsonAtomically
+  writeNdjsonAtomically,
+  TEST_KIND_MAP_FILE,
+  TEST_KIND_FALLBACK,
+  parseTestKindMap,
+  loadTestKindMap
 };

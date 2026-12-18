@@ -23,6 +23,14 @@ dependencies {
         suite(testFixtures(project(":ledger-files")))
     }
     repositoryScanTestImplementation(libs.archunit)
+    // The contract vectors that every producer of a manifest shares are read as JSON.
+    testImplementation("tools.jackson.core:jackson-databind")
+}
+
+// The shared contract vectors of the manifest (adapters/contract) are test resources: the JavaScript and pytest adapters read
+// the same file from the repository.
+sourceSets.named("test") {
+    resources.srcDir(rootProject.layout.projectDirectory.dir("adapters/contract"))
 }
 
 tasks.named<JavaCompile>("compileJava") {
@@ -39,6 +47,9 @@ tasks.test {
     useJUnitPlatform {
         excludeTags("veridger-fixture")
     }
+    // The repository root holds the kind map (veridger-test-kinds.txt) that a producer reads at the project root; the tests
+    // that resolve the sources of this module use it as the project root.
+    systemProperty("veridger.repo.root", rootProject.layout.projectDirectory.asFile.absolutePath)
 }
 
 tasks.named<Test>("repositoryScanTest") {

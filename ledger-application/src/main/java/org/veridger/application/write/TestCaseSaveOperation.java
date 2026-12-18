@@ -163,8 +163,8 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
                 TestCaseText.MAX_EXPECTED_RESULT);
         TestCasePriority priority = TestCaseText.optionalPriority(c.priority(), "priority");
         TestCaseKey ref = TestCaseText.optionalTestRef(c.testRef(), "test_ref");
-        String framework = TestCaseText.optionalSingleLine(c.framework(), "framework", TestSyncOperation.MAX_FRAMEWORK);
-        String sourcePath = TestCaseText.optionalSingleLine(c.sourcePath(), "source_path", TestSyncOperation.MAX_PATH);
+        String framework = TestCaseText.optionalSingleLine(c.framework(), "framework", TestCaseText.MAX_FRAMEWORK);
+        String sourcePath = TestCaseText.optionalSingleLine(c.sourcePath(), "source_path", TestCaseText.MAX_PATH);
         String tags = parseTags(c.tags());
         int msTotal = (c.milestoneIds() == null ? 0 : c.milestoneIds().size())
                 + (c.milestones() == null ? 0 : c.milestones().size());
@@ -282,9 +282,9 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
             }
         }
         String framework = c.framework() == null ? existing.framework()
-                : TestCaseText.optionalSingleLine(c.framework(), "framework", TestSyncOperation.MAX_FRAMEWORK);
+                : TestCaseText.optionalSingleLine(c.framework(), "framework", TestCaseText.MAX_FRAMEWORK);
         String sourcePath = c.sourcePath() == null ? existing.sourcePath()
-                : TestCaseText.optionalSingleLine(c.sourcePath(), "source_path", TestSyncOperation.MAX_PATH);
+                : TestCaseText.optionalSingleLine(c.sourcePath(), "source_path", TestCaseText.MAX_PATH);
         String tags = c.tags() == null ? existing.tags() : parseTags(c.tags());
         TestCaseState state = c.state() == null || c.state().isBlank() ? existing.state()
                 : TestCaseState.parse("state", c.state());
@@ -456,9 +456,9 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
             return null;
         }
         String joined = String.join(",", tags);
-        if (joined.length() > TestSyncOperation.MAX_TAGS) {
+        if (joined.length() > TestCaseText.MAX_TAGS) {
             throw ValidationException.invalid("tags", ValidationReason.MUST_BE_AT_MOST_CHARS,
-                    Integer.toString(TestSyncOperation.MAX_TAGS));
+                    Integer.toString(TestCaseText.MAX_TAGS));
         }
         return joined;
     }

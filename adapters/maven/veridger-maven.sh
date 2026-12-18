@@ -6,14 +6,14 @@
 #
 # Usage:
 #   veridger-maven.sh [--manifest-out=<file>] [--results-out=<file>] [--framework=<name>]
-#                     [--default-kind=<code>] [--project-root=<dir>] [--mvn=<binary>] [--] [extra mvn args...]
+#                     [--project-root=<dir>] [--mvn=<binary>] [--] [extra mvn args...]
+# The kind of each case comes from the test or from veridger-test-kinds.txt at --project-root, which is required.
 
 set -eu
 
 MANIFEST_OUT=""
 RESULTS_OUT=""
 FRAMEWORK="junit5"
-DEFAULT_KIND=""
 PROJECT_ROOT="$(pwd)"
 MVN_BIN="mvn"
 
@@ -29,10 +29,6 @@ while [ "$#" -gt 0 ]; do
       ;;
     --framework=*)
       FRAMEWORK="${1#--framework=}"
-      shift
-      ;;
-    --default-kind=*)
-      DEFAULT_KIND="${1#--default-kind=}"
       shift
       ;;
     --project-root=*)
@@ -64,9 +60,6 @@ set -- \
   "-Dveridger.tool.name=veridger-maven-adapter" \
   "$@"
 
-if [ -n "$DEFAULT_KIND" ]; then
-  set -- "-Dveridger.defaultKind=$DEFAULT_KIND" "$@"
-fi
 if [ -n "$MANIFEST_OUT" ]; then
   set -- "-Dveridger.manifest.out=$MANIFEST_OUT" "$@"
 fi

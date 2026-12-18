@@ -42,6 +42,13 @@ class TestAdapterBoundaryTest {
     @TempDir
     Path tmp;
 
+    /** Every producer needs the kind map at the project root; these tests use the temporary folder as the root. */
+    @org.junit.jupiter.api.BeforeEach
+    void writeKindMap() throws java.io.IOException {
+        java.nio.file.Files.writeString(tmp.resolve(TestKindMap.FILE_NAME), "** = UNIT\n",
+                java.nio.charset.StandardCharsets.UTF_8);
+    }
+
     @Tag("veridger-fixture")
     static class MixedDisabledSuite {
 
@@ -293,7 +300,7 @@ class TestAdapterBoundaryTest {
         TestPlan plan = TestPlan.from(false, Set.of(engine), EMPTY_CONFIG, NOOP_OUTPUT);
 
         TestIdentifier leafId = plan.getTestIdentifier(customLeaf.getUniqueId());
-        JUnitKeyBuilder builderWithTraversalRoot = new JUnitKeyBuilder(subRoot, List.of("../escape"));
+        JUnitKeyBuilder builderWithTraversalRoot = new JUnitKeyBuilder(subRoot, List.of("../escape"), TestKindMap.parse(""));
         assertThat(builderWithTraversalRoot.keyOf(leafId)).isEqualTo(customLeaf.getUniqueId().toString());
         assertThat(builderWithTraversalRoot.pathOf(leafId)).isNull();
         // Parent ClassSource carries @Disabled while leaf has CustomTestSource -> walks parent chain.
@@ -305,7 +312,7 @@ class TestAdapterBoundaryTest {
                 MethodSource.from("no.such.MissingClass", "missingMethod"))).isFalse();
 
         // Null projectRoot and file outside projectRoot fall back cleanly.
-        JUnitKeyBuilder noRootBuilder = new JUnitKeyBuilder(null, null);
+        JUnitKeyBuilder noRootBuilder = new JUnitKeyBuilder(null, null, TestKindMap.parse(""));
         TestIdentifier parentId = plan.getTestIdentifier(disabledParent.getUniqueId());
         assertThat(noRootBuilder.pathOf(parentId)).endsWith("TestAdapterBoundaryTest.java");
 
@@ -318,16 +325,14 @@ class TestAdapterBoundaryTest {
 
     @Test
     void listenerAndDiscoveryCoverConfigEdgeCasesNullThrowableNonPositiveClockAndContainerPaths() throws Exception {
-        // Config edge cases: null root, blank strings, sameOutputs comparison, defaultKind.
+        // Config edge cases: null root, blank strings, sameOutputs comparison.
         VeridgerTestExecutionListener.Config c1 = new VeridgerTestExecutionListener.Config(
                 "   ", tmp.resolve("r.ndjson").toString(), null, "   ", "   ", "   ", null);
         VeridgerTestExecutionListener.Config c2 = new VeridgerTestExecutionListener.Config(
                 tmp.resolve("m.ndjson").toString(), tmp.resolve("r.ndjson").toString(), tmp, "junit5", "t", "17.0.0",
-                List.of(), "INT");
+                List.of());
         assertThat(c1.manifestOut()).isNull();
         assertThat(c1.projectRoot()).isNotNull();
-        assertThat(c1.defaultKind()).isEqualTo("UNIT");
-        assertThat(c2.defaultKind()).isEqualTo("INT");
         assertThat(c1.sameOutputs(null)).isFalse();
         assertThat(c1.sameOutputs(c2)).isFalse();
         assertThat(c1.sameOutputs(c1)).isTrue();
@@ -377,7 +382,7 @@ class TestAdapterBoundaryTest {
         AtomicLong nonIncreasingClock = new AtomicLong(1000L);
         VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener(
                 new VeridgerTestExecutionListener.Config(manifestOnly.toString(), resultsOut.toString(),
-                        Path.of("").toAbsolutePath(), "junit5", "t", "17.0.0", List.of("src/test/java")),
+                        RepoRoot.path(), "junit5", "t", "17.0.0", List.of(RepoRoot.TEST_SOURCES)),
                 () -> nonIncreasingClock.getAndAdd(-5L));
 
         listener.testPlanExecutionStarted(plan);
@@ -404,7 +409,7 @@ class TestAdapterBoundaryTest {
         Path onlyManifestFile = tmp.resolve("only-manifest.ndjson");
         VeridgerTestExecutionListener manifestListener = new VeridgerTestExecutionListener(
                 new VeridgerTestExecutionListener.Config(onlyManifestFile.toString(), null,
-                        Path.of("").toAbsolutePath(), "junit5", "t", "17.0.0", List.of("src/test/java")),
+                        RepoRoot.path(), "junit5", "t", "17.0.0", List.of(RepoRoot.TEST_SOURCES)),
                 () -> 0L);
         manifestListener.testPlanExecutionStarted(plan);
         manifestListener.testPlanExecutionFinished(plan);
@@ -417,9 +422,9 @@ class TestAdapterBoundaryTest {
                 .selectors(DiscoverySelectors.selectClass(MixedDisabledSuite.class))
                 .build();
         List<ManifestFormat.CaseEntry> discoveredNullFw = VeridgerJUnitDiscovery.discover(
-                req, Path.of("").toAbsolutePath(), null, Collections.emptyList());
+                req, RepoRoot.path(), null, Collections.emptyList());
         List<ManifestFormat.CaseEntry> discoveredBlankFw = VeridgerJUnitDiscovery.discover(
-                req, Path.of("").toAbsolutePath(), "   ", List.of("src/test/java"));
+                req, RepoRoot.path(), "   ", List.of(RepoRoot.TEST_SOURCES));
         assertThat(discoveredNullFw).hasSize(2).allSatisfy(e -> assertThat(e.framework()).isEqualTo("junit5"));
         assertThat(discoveredBlankFw).hasSize(2).allSatisfy(e -> assertThat(e.framework()).isEqualTo("junit5"));
     }

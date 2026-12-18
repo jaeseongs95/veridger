@@ -9,6 +9,10 @@
         -DgroupId=org.veridger -DartifactId=ledger-test-adapter \
         -Dversion=17.0.2 -Dpackaging=jar
 
+  The kind of each case is the one its test declares, else the one that veridger-test-kinds.txt at the root of the
+  repository (veridger.project.root, by default the top directory of the Maven build) gives its source path; the file is
+  required. The source path is found in the test sources of the module, relative to that root.
+
   Run tests and emit manifest + results:
     mvn test -Pveridger-tests
 
@@ -25,7 +29,7 @@
     <veridger.manifest.out>${project.build.directory}/veridger/manifest.ndjson</veridger.manifest.out>
     <veridger.results.out>${project.build.directory}/veridger/results.ndjson</veridger.results.out>
     <veridger.framework>junit5</veridger.framework>
-    <veridger.defaultKind>UNIT</veridger.defaultKind>
+    <veridger.project.root>${maven.multiModuleProjectDirectory}</veridger.project.root>
     <groups></groups>
     <excludedGroups></excludedGroups>
   </properties>
@@ -56,9 +60,9 @@
           <systemPropertyVariables>
             <veridger.manifest.out>${veridger.manifest.out}</veridger.manifest.out>
             <veridger.results.out>${veridger.results.out}</veridger.results.out>
-            <veridger.project.root>${project.basedir}</veridger.project.root>
+            <veridger.project.root>${veridger.project.root}</veridger.project.root>
+            <veridger.source.roots>${project.build.testSourceDirectory}</veridger.source.roots>
             <veridger.framework>${veridger.framework}</veridger.framework>
-            <veridger.defaultKind>${veridger.defaultKind}</veridger.defaultKind>
             <veridger.tool.name>veridger-maven-adapter</veridger.tool.name>
           </systemPropertyVariables>
         </configuration>
@@ -78,9 +82,9 @@
               <mainClass>org.veridger.adapter.junit5.VeridgerJUnitDiscovery</mainClass>
               <arguments>
                 <argument>--out=${veridger.manifest.out}</argument>
-                <argument>--root=${project.basedir}</argument>
+                <argument>--root=${veridger.project.root}</argument>
+                <argument>--source-roots=${project.build.testSourceDirectory}</argument>
                 <argument>--framework=${veridger.framework}</argument>
-                <argument>--default-kind=${veridger.defaultKind}</argument>
                 <argument>--tool=veridger-maven-discovery</argument>
                 <argument>--classpath-root=${project.build.testOutputDirectory}</argument>
                 <argument>--include-tags=${groups}</argument>

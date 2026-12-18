@@ -54,6 +54,11 @@ dependencies {
     repositoryScanTestImplementation(libs.archunit)
 }
 
+// The shared contract vectors of the test manifest (adapters/contract), which every producer and this reader are held to.
+sourceSets.named("test") {
+    resources.srcDir(rootProject.layout.projectDirectory.dir("adapters/contract"))
+}
+
 // The DB-free helpers of the small tests (the store fixture, the upload bodies, the key ring) are used by the integration tests too.
 sourceSets.named("integrationTest") {
     compileClasspath += sourceSets.test.get().output

@@ -9,6 +9,10 @@
 //     -Pveridger.manifest.out=build/veridger/manifest.ndjson \
 //     -Pveridger.results.out=build/veridger/results.ndjson
 //
+// The kind of each case is the one its test declares, else the one that veridger-test-kinds.txt at the root project gives
+// its source path; the file is required. The source roots are those of the project's source sets unless
+// -Pveridger.source.roots names them (comma-separated, relative to the root project).
+//
 // Discovery only (without executing tests):
 //   ./gradlew --init-script path/to/veridger-init.gradle veridgerDiscoverTests \
 //     -Pveridger.adapter.jar=/path/to/ledger-test-adapter.jar \
@@ -20,11 +24,28 @@ gradle.allprojects { proj ->
         def manifestOutProp = proj.findProperty('veridger.manifest.out')?.toString()?.trim()
         def resultsOutProp = proj.findProperty('veridger.results.out')?.toString()?.trim()
         def frameworkProp = proj.findProperty('veridger.framework')?.toString()?.trim() ?: 'junit5'
-        def defaultKindProp = proj.findProperty('veridger.defaultKind')?.toString()?.trim()
         def sourceRootsProp = proj.findProperty('veridger.source.roots')?.toString()?.trim()
         def includeTagsProp = proj.findProperty('veridger.include.tags')?.toString()?.trim()
         def excludeTagsProp = proj.findProperty('veridger.exclude.tags')?.toString()?.trim()
         def projectRootDir = proj.rootProject.projectDir.absolutePath
+        // The source folders of every source set, relative to the root project, so that the path of a case (and so its
+        // kind) is found in src/integrationTest/java as well as in src/test/java. Read once the project is evaluated.
+        def sourceRootsOf = { ->
+            if (sourceRootsProp) {
+                return sourceRootsProp
+            }
+            def rootPath = proj.rootProject.projectDir.toPath().toAbsolutePath().normalize()
+            def roots = new LinkedHashSet<String>()
+            proj.extensions.getByName('sourceSets').each { sourceSet ->
+                sourceSet.allJava.srcDirs.each { dir ->
+                    def path = dir.toPath().toAbsolutePath().normalize()
+                    if (path.startsWith(rootPath) && path != rootPath) {
+                        roots.add(rootPath.relativize(path).toString().replace(File.separatorChar, '/' as char))
+                    }
+                }
+            }
+            return roots.join(',')
+        }
 
         if (adapterJarPath) {
             def adapterFile = proj.rootProject.file(adapterJarPath)
@@ -66,12 +87,6 @@ gradle.allprojects { proj ->
                 testTask.systemProperty('veridger.project.root', projectRootDir)
                 testTask.systemProperty('veridger.framework', frameworkProp)
                 testTask.systemProperty('veridger.tool.name', 'veridger-gradle-adapter')
-                if (defaultKindProp) {
-                    testTask.systemProperty('veridger.defaultKind', defaultKindProp)
-                }
-                if (sourceRootsProp) {
-                    testTask.systemProperty('veridger.source.roots', sourceRootsProp)
-                }
             }
         }
 
@@ -93,12 +108,6 @@ gradle.allprojects { proj ->
                 "--framework=${frameworkProp}",
                 "--tool=veridger-gradle-discovery"
             ]
-            if (defaultKindProp) {
-                cliArgs.add("--default-kind=${defaultKindProp}")
-            }
-            if (sourceRootsProp) {
-                cliArgs.add("--source-roots=${sourceRootsProp}")
-            }
             testSourceSet.output.classesDirs.files.each { dir ->
                 cliArgs.add("--classpath-root=${dir.absolutePath}")
             }
@@ -106,6 +115,17 @@ gradle.allprojects { proj ->
         }
 
         proj.afterEvaluate {
+            def sourceRoots = sourceRootsOf()
+            if (sourceRoots) {
+                proj.tasks.withType(Test).configureEach { testTask ->
+                    if (testTask.systemProperties.containsKey('veridger.project.root')) {
+                        testTask.systemProperty('veridger.source.roots', sourceRoots)
+                    }
+                }
+                discoverTaskProvider.configure { discoverTask ->
+                    discoverTask.args("--source-roots=${sourceRoots}")
+                }
+            }
             def includeTags = new LinkedHashSet<String>()
             def excludeTags = new LinkedHashSet<String>()
             def testTask = proj.tasks.findByName('test')

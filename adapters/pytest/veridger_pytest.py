@@ -24,7 +24,6 @@ FORMAT_VERSION = 2
 DEFAULT_TOOL_NAME = "veridger-pytest-plugin"
 DEFAULT_TOOL_VERSION = "17.0.2"
 DEFAULT_FRAMEWORK = "pytest"
-DEFAULT_CASE_KIND = "UNIT"
 
 MAX_KEY_BYTES = 512
 MAX_TOOL_CHARS = 100
@@ -117,11 +116,10 @@ def normalize_key(raw: str) -> str:
 
 
 def normalize_case_kind(raw: str | None) -> str:
-    if raw is None:
-        return DEFAULT_CASE_KIND
-    trimmed = str(raw).strip()
+    """A case always has a kind (declared, or from the test kind map), so a missing one is refused."""
+    trimmed = "" if raw is None else str(raw).strip()
     if not trimmed:
-        return DEFAULT_CASE_KIND
+        raise ValueError("case_kind is required")
     if not _CASE_KIND_RE.match(trimmed):
         raise ValueError(f"invalid case_kind: {trimmed}")
     return trimmed
@@ -302,7 +300,7 @@ def nodeid_to_key(nodeid: str) -> str:
 @dataclass
 class CaseEntry:
     test_ref: str
-    case_kind: str = DEFAULT_CASE_KIND
+    case_kind: str
     title: str | None = None
     purpose: str | None = None
     preconditions: str | None = None
@@ -387,6 +385,133 @@ class ResultFold:
             duration_ms=self.duration_ms,
             message=self.worst_message,
         )
+
+
+# Test kind map: veridger-test-kinds.txt at the project root ('<glob> = <KIND>' per line, first match wins). The same rules as
+# TestKindMap of the JUnit adapter and parseTestKindMap of the JavaScript adapter; all three are tested against
+# adapters/contract/manifest-vectors.json.
+TEST_KIND_MAP_FILE = "veridger-test-kinds.txt"
+TEST_KIND_FALLBACK = "UNIT"
+_TEST_KIND_MAP_MAX_BYTES = 65536
+_TEST_KIND_MAP_MAX_RULES = 1000
+_ANY_SEGMENTS = object()
+
+
+def _compile_kind_glob(glob: str, line_no: int) -> list[Any]:
+    segments: list[Any] = []
+    for segment in glob.split("/"):
+        if segment == "**":
+            segments.append(_ANY_SEGMENTS)
+            continue
+        if "**" in segment:
+            raise ValueError(f"line {line_no} uses '**' inside a segment; it stands for whole segments only")
+        regex = ""
+        literal = ""
+        for ch in segment:
+            if ch in "*?":
+                regex += re.escape(literal)
+                literal = ""
+                regex += "[^/]*" if ch == "*" else "[^/]"
+            else:
+                literal += ch
+        regex += re.escape(literal)
+        segments.append(re.compile(regex))
+    return segments
+
+
+def _match_kind_segments(pattern: list[Any], p: int, path_segments: list[str], s: int) -> bool:
+    if p == len(pattern):
+        return s == len(path_segments)
+    segment = pattern[p]
+    if segment is _ANY_SEGMENTS:
+        return any(_match_kind_segments(pattern, p + 1, path_segments, nxt) for nxt in range(s, len(path_segments) + 1))
+    return (
+        s < len(path_segments)
+        and segment.fullmatch(path_segments[s]) is not None
+        and _match_kind_segments(pattern, p + 1, path_segments, s + 1)
+    )
+
+
+class TestKindMap:
+    """The rules of veridger-test-kinds.txt; build it with parse_test_kind_map or load_test_kind_map."""
+
+    __test__ = False
+
+    def __init__(self, rules: list[tuple[str, list[Any], str]]) -> None:
+        self._rules = tuple(rules)
+
+    def kind_of(self, relative_path: str | None) -> str:
+        if relative_path is None:
+            return TEST_KIND_FALLBACK
+        normalized = str(relative_path).replace("\\", "/")
+        while normalized.startswith("./"):
+            normalized = normalized[2:]
+        segments = normalized.split("/") if normalized else []
+        for _glob, pattern, kind in self._rules:
+            if _match_kind_segments(pattern, 0, segments, 0):
+                return kind
+        return TEST_KIND_FALLBACK
+
+    def resolve(self, declared_kind: str | None, relative_path: str | None) -> str:
+        if declared_kind is not None and str(declared_kind).strip():
+            return normalize_case_kind(declared_kind)
+        return self.kind_of(relative_path)
+
+
+def parse_test_kind_map(text: str) -> TestKindMap:
+    """Parses the text of a kind map; raises ValueError naming the first line that is not a rule."""
+    content = text[1:] if text.startswith("\ufeff") else text
+    rules: list[tuple[str, list[Any], str]] = []
+    for index, raw_line in enumerate(re.split(r"\r\n|\r|\n", content), start=1):
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        equals = line.rfind("=")
+        if equals < 0:
+            raise ValueError(f"line {index} is not '<glob> = <KIND>'")
+        glob = line[:equals].strip()
+        kind = line[equals + 1 :].strip()
+        if not glob:
+            raise ValueError(f"line {index} has no glob")
+        if not _CASE_KIND_RE.fullmatch(kind):
+            raise ValueError(
+                f"line {index} names the kind '{kind}', which is not upper case letters, digits and '_' "
+                "starting with a letter (at most 32)"
+            )
+        if glob.startswith("/") or glob.endswith("/") or "//" in glob or "\\" in glob:
+            raise ValueError(f"line {index} has the glob '{glob}', which is not a relative path with '/' between segments")
+        if len(rules) == _TEST_KIND_MAP_MAX_RULES:
+            raise ValueError(f"more than {_TEST_KIND_MAP_MAX_RULES} rules")
+        rules.append((glob, _compile_kind_glob(glob, index), kind))
+    return TestKindMap(rules)
+
+
+def load_test_kind_map(project_root: str | os.PathLike[str]) -> TestKindMap:
+    """Reads veridger-test-kinds.txt at project_root without following a link; raises ValueError when missing or invalid."""
+    file = Path(os.path.abspath(project_root)) / TEST_KIND_MAP_FILE
+    st = _lstat_or_none(file)
+    if st is None:
+        raise ValueError(
+            f"the test kind map {file} is missing: create it with one '<glob> = <KIND>' rule per line "
+            "(for example '**/src/integrationTest/** = INT')"
+        )
+    if _is_link_or_reparse(st) or not stat.S_ISREG(st.st_mode):
+        raise ValueError(f"the test kind map {file} is not a regular file")
+    if st.st_size > _TEST_KIND_MAP_MAX_BYTES:
+        raise ValueError(f"the test kind map {file} is larger than {_TEST_KIND_MAP_MAX_BYTES} bytes")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(file, flags), "rb") as handle:
+        data = handle.read(_TEST_KIND_MAP_MAX_BYTES + 1)
+    if len(data) > _TEST_KIND_MAP_MAX_BYTES:
+        raise ValueError(f"the test kind map {file} is larger than {_TEST_KIND_MAP_MAX_BYTES} bytes")
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as not_utf8:
+        raise ValueError(f"the test kind map {file} is not UTF-8 text") from not_utf8
+    try:
+        return parse_test_kind_map(text)
+    except ValueError as invalid:
+        raise ValueError(f"the test kind map {file}: {invalid}") from invalid
 
 
 def format_header_line(tool: str = DEFAULT_TOOL_NAME, tool_version: str = DEFAULT_TOOL_VERSION) -> str:
@@ -752,7 +877,7 @@ class VeridgerPytestPlugin:
         results_out: str | None,
         project_root: Path,
         framework: str = DEFAULT_FRAMEWORK,
-        default_kind: str = DEFAULT_CASE_KIND,
+        kinds: TestKindMap | None = None,
         tool_name: str = DEFAULT_TOOL_NAME,
         tool_version: str = DEFAULT_TOOL_VERSION,
         is_xdist_worker: bool = False,
@@ -761,7 +886,8 @@ class VeridgerPytestPlugin:
         self.results_out = results_out.strip() if results_out and results_out.strip() else None
         self.project_root = project_root.resolve()
         self.framework = sanitize_framework(framework) or DEFAULT_FRAMEWORK
-        self.default_kind = normalize_case_kind(default_kind)
+        # The declared kind, else the one of veridger-test-kinds.txt at the project root, which is required.
+        self.kinds = kinds if kinds is not None else load_test_kind_map(self.project_root)
         self.tool_name = tool_name
         self.tool_version = tool_version
         self.is_xdist_worker = bool(is_xdist_worker)
@@ -836,7 +962,8 @@ class VeridgerPytestPlugin:
             if item_path is None:
                 fspath = getattr(item, "fspath", None)
                 item_path = str(fspath) if fspath is not None else None
-            case_kind = normalize_case_kind(_resolve_inherited_sdk_field(item, "kind") or self.default_kind)
+            rel_path = self._sanitize_item_path(item_path)
+            case_kind = self.kinds.resolve(_resolve_inherited_sdk_field(item, "kind"), rel_path)
             title = _resolve_item_title(item, test_ref)
             purpose = _resolve_item_purpose(item, title)
             priority = normalize_priority(_resolve_inherited_sdk_field(item, "priority"))
@@ -850,7 +977,7 @@ class VeridgerPytestPlugin:
                 expected_result=_resolve_item_qa_field(item, "expected_result"),
                 priority=priority,
                 framework=self.framework,
-                path=self._sanitize_item_path(item_path),
+                path=rel_path,
                 tags=_collect_item_tags(item),
                 disabled=disabled,
             )
@@ -884,7 +1011,7 @@ class VeridgerPytestPlugin:
                 raise RuntimeError(f"test case count exceeds limit {MAX_CASES}")
             self._cases[test_ref] = CaseEntry(
                 test_ref=test_ref,
-                case_kind=normalize_case_kind(data.get("case_kind") or self.default_kind),
+                case_kind=normalize_case_kind(data.get("case_kind")),
                 title=data.get("title") or test_ref,
                 purpose=data.get("purpose") or data.get("title") or test_ref,
                 preconditions=data.get("preconditions"),
@@ -913,7 +1040,7 @@ class VeridgerPytestPlugin:
             fallback_title = parts[-1] if parts else test_ref
             self._cases[test_ref] = CaseEntry(
                 test_ref=test_ref,
-                case_kind=self.default_kind,
+                case_kind=self.kinds.kind_of(rel_path),
                 title=fallback_title,
                 purpose=fallback_title,
                 framework=self.framework,
@@ -1029,13 +1156,6 @@ def pytest_addoption(parser: Any) -> None:
         dest="veridger_framework",
         help="Framework name recorded in manifest case lines (defaults to 'pytest').",
     )
-    group.addoption(
-        "--veridger-default-kind",
-        action="store",
-        default=None,
-        dest="veridger_default_kind",
-        help="Default uppercase test case kind code recorded when not declared by @veridger_case (defaults to 'UNIT').",
-    )
 
 
 def pytest_configure(config: Any) -> None:
@@ -1046,16 +1166,17 @@ def pytest_configure(config: Any) -> None:
     root_opt = config.getoption("veridger_project_root") or os.environ.get("VERIDGER_PROJECT_ROOT")
     project_root = Path(root_opt) if root_opt else Path(str(getattr(config, "rootpath", os.getcwd())))
     framework = config.getoption("veridger_framework") or os.environ.get("VERIDGER_FRAMEWORK") or DEFAULT_FRAMEWORK
-    default_kind = (
-        config.getoption("veridger_default_kind") or os.environ.get("VERIDGER_DEFAULT_KIND") or DEFAULT_CASE_KIND
-    )
     is_xdist_worker = hasattr(config, "workerinput") or bool(os.environ.get("PYTEST_XDIST_WORKER"))
-    plugin = VeridgerPytestPlugin(
-        manifest_out=manifest_out,
-        results_out=results_out,
-        project_root=project_root,
-        framework=framework,
-        default_kind=default_kind,
-        is_xdist_worker=is_xdist_worker,
-    )
+    try:
+        plugin = VeridgerPytestPlugin(
+            manifest_out=manifest_out,
+            results_out=results_out,
+            project_root=project_root,
+            framework=framework,
+            is_xdist_worker=is_xdist_worker,
+        )
+    except ValueError as refused:
+        import pytest
+
+        raise pytest.UsageError(f"veridger: {refused}") from refused
     config.pluginmanager.register(plugin, name="veridger_pytest_runtime")

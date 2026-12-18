@@ -13,6 +13,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.TestKindMap;
 import org.veridger.application.tests.ingest.TestRecord.CaseLine;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.CliOutput;
@@ -460,18 +461,20 @@ class SourceTestScannersBoundaryTest {
         assertThat(ScannedTestCase.sanitizePath("x".repeat(ScannedTestCase.MAX_PATH_CHARS + 1))).isNull();
         assertThat(ScannedTestCase.sanitizePath("\u0000")).isNull();
 
-        // Control-only display title/purpose falls back to test_ref, and kind resolution follows explicit -> default -> infer
+        // Control-only display title/purpose falls back to test_ref; the kind is the declared one, else the kind map's
+        TestKindMap noRules = TestKindMap.parse("");
+        TestKindMap e2e = TestKindMap.parse("*.java = E2E\n");
         ScannedTestCase ctrlName = new ScannedTestCase(SourceScanLanguage.JAVA, null, "pkg.T.m()", "junit",
                 "\u0001\u0002", "\u0007", null, null, null, null, "a.java", List.of("", "  ", "tag1"), false);
-        CaseLine line = ctrlName.toCaseLine(null, null, 2L);
+        CaseLine line = ctrlName.toCaseLine(null, noRules, 2L);
         assertThat(line.caseKind()).isEqualTo("UNIT");
         assertThat(line.title()).isEqualTo("pkg.T.m()");
         assertThat(line.purpose()).isEqualTo("pkg.T.m()");
         assertThat(line.tags()).containsExactly("tag1");
-        assertThat(ctrlName.toCaseLine(null, "E2E", 2L).caseKind()).isEqualTo("E2E");
+        assertThat(ctrlName.toCaseLine(null, e2e, 2L).caseKind()).isEqualTo("E2E");
         ScannedTestCase explicitKindCase = new ScannedTestCase(SourceScanLanguage.JAVA, "SEC", "pkg.T.m()", "junit",
                 "Title", "Purpose", null, null, null, "P1", "a.java", List.of(), false);
-        assertThat(explicitKindCase.toCaseLine(null, "E2E", 2L).caseKind()).isEqualTo("SEC");
+        assertThat(explicitKindCase.toCaseLine(null, e2e, 2L).caseKind()).isEqualTo("SEC");
 
         // normalizeTags boundaries
         assertThat(ScannedTestCase.normalizeTags(null)).isEmpty();
@@ -491,6 +494,7 @@ class SourceTestScannersBoundaryTest {
         // Walked file naming patterns (_test.py, _test.ts, -test.js, test_.mjs, test-.cjs) and duplicate key no-op/upgrade
         Path tree = tmp.resolve("tree");
         Files.createDirectories(tree);
+        Files.writeString(tree.resolve(TestKindMap.FILE_NAME), "** = UNIT\n", StandardCharsets.UTF_8);
         Files.writeString(tree.resolve("sample_test.py"), "def test_py_suffix():\n    pass\n", StandardCharsets.UTF_8);
         Files.writeString(tree.resolve("unit_test.ts"), "test('ts_underscore', () => {});\n", StandardCharsets.UTF_8);
         Files.writeString(tree.resolve("unit-test.js"), "test('js_dash', () => {});\n", StandardCharsets.UTF_8);
@@ -526,7 +530,7 @@ class SourceTestScannersBoundaryTest {
 
         // Explicit file filtered out by --lang triggers TESTS_NO_FILES; blank --exclude triggers INVALID_OPTION_VALUE
         assertThatThrownBy(() -> cmd.run(List.of(tree.resolve("sample_test.py").toString()),
-                new DefaultApplicationArguments("--lang=java")))
+                new DefaultApplicationArguments("--root=" + tree, "--lang=java")))
                 .isInstanceOf(UsageException.class)
                 .extracting(e -> ((UsageException) e).code()).isEqualTo(ErrorCode.TESTS_NO_FILES);
         assertThatThrownBy(() -> cmd.run(List.of(tree.toString()),
@@ -551,7 +555,7 @@ class SourceTestScannersBoundaryTest {
         msgSrc.addMessage("tests.problem.TOO_MANY_CASES", java.util.Locale.getDefault(), "too many cases");
         TestsScanCommand tinyFiles = new TestsScanCommand(
                 null, JsonMapper.builder().build(), out, new CliMessages(msgSrc), 1, 100);
-        assertThatThrownBy(() -> tinyFiles.run(List.of(tree.toString()), new DefaultApplicationArguments()))
+        assertThatThrownBy(() -> tinyFiles.run(List.of(tree.toString()), new DefaultApplicationArguments("--root=" + tree)))
                 .isInstanceOf(UsageException.class)
                 .extracting(e -> ((UsageException) e).code()).isEqualTo(ErrorCode.TESTS_TOO_MANY_FILES);
         Path nestedSub = tree.resolve("sub");
@@ -559,16 +563,16 @@ class SourceTestScannersBoundaryTest {
         Files.writeString(nestedSub.resolve("sub_test.py"), "def test_sub():\n    pass\n", StandardCharsets.UTF_8);
         Files.writeString(nestedSub.resolve("sub2_test.py"), "def test_sub2():\n    pass\n", StandardCharsets.UTF_8);
         assertThatThrownBy(() -> tinyFiles.run(List.of(nestedSub.toString(), tree.resolve("sample_test.py").toString()),
-                new DefaultApplicationArguments()))
+                new DefaultApplicationArguments("--root=" + tree)))
                 .isInstanceOf(UsageException.class)
                 .extracting(e -> ((UsageException) e).code()).isEqualTo(ErrorCode.TESTS_TOO_MANY_FILES);
-        assertThatThrownBy(() -> tinyFiles.run(List.of(tree.toString()), new DefaultApplicationArguments()))
+        assertThatThrownBy(() -> tinyFiles.run(List.of(tree.toString()), new DefaultApplicationArguments("--root=" + tree)))
                 .isInstanceOf(UsageException.class)
                 .extracting(e -> ((UsageException) e).code()).isEqualTo(ErrorCode.TESTS_TOO_MANY_FILES);
 
         TestsScanCommand tinyCases = new TestsScanCommand(
                 null, JsonMapper.builder().build(), out, new CliMessages(msgSrc), 100, 1);
-        assertThatThrownBy(() -> tinyCases.run(List.of(tree.toString()), new DefaultApplicationArguments()))
+        assertThatThrownBy(() -> tinyCases.run(List.of(tree.toString()), new DefaultApplicationArguments("--root=" + tree)))
                 .isInstanceOf(org.veridger.cli.FailureException.class)
                 .extracting(e -> ((org.veridger.cli.FailureException) e).code()).isEqualTo(ErrorCode.TESTS_FILE_INVALID);
 
@@ -596,15 +600,16 @@ class SourceTestScannersBoundaryTest {
                 .doesNotContain("ts_underscore");
 
         assertThatThrownBy(() -> cmd.run(List.of(tree.resolve("DupTest.java").toString()),
-                new DefaultApplicationArguments("--lang=js")))
+                new DefaultApplicationArguments("--root=" + tree, "--lang=js")))
                 .isInstanceOf(UsageException.class)
                 .extracting(e -> ((UsageException) e).code()).isEqualTo(ErrorCode.TESTS_NO_FILES);
         assertThatThrownBy(() -> cmd.run(List.of(tree.resolve("unit_test.ts").toString()),
-                new DefaultApplicationArguments("--lang=python")))
+                new DefaultApplicationArguments("--root=" + tree, "--lang=python")))
                 .isInstanceOf(UsageException.class)
                 .extracting(e -> ((UsageException) e).code()).isEqualTo(ErrorCode.TESTS_NO_FILES);
         Path separateRoot = tmp.resolve("sep-root");
         Files.createDirectories(separateRoot);
+        Files.writeString(separateRoot.resolve(TestKindMap.FILE_NAME), "** = UNIT\n", StandardCharsets.UTF_8);
         assertThatThrownBy(() -> cmd.run(List.of(tree.resolve("sample_test.py").toString()),
                 new DefaultApplicationArguments("--root=" + separateRoot, "--exclude=sample_test.py")))
                 .isInstanceOf(UsageException.class)
@@ -616,16 +621,16 @@ class SourceTestScannersBoundaryTest {
         Files.createDirectories(aaaSub);
         Files.writeString(aaaSub.resolve("test_a1.py"), "def test_a1():\n    pass\n", StandardCharsets.UTF_8);
         Files.writeString(aaaSub.resolve("test_a2.py"), "def test_a2():\n    pass\n", StandardCharsets.UTF_8);
-        assertThatThrownBy(() -> tinyFiles.run(List.of(tree.toString()), new DefaultApplicationArguments()))
+        assertThatThrownBy(() -> tinyFiles.run(List.of(tree.toString()), new DefaultApplicationArguments("--root=" + tree)))
                 .isInstanceOf(UsageException.class)
                 .extracting(e -> ((UsageException) e).code()).isEqualTo(ErrorCode.TESTS_TOO_MANY_FILES);
 
         // Leading-whitespace UNC / drive-relative / blank path guards, deleteQuietly on non-empty dir, writeManifest on existing target
-        assertThatThrownBy(() -> cmd.run(List.of("   //server/share/a.py"), new DefaultApplicationArguments()))
+        assertThatThrownBy(() -> cmd.run(List.of("   //server/share/a.py"), new DefaultApplicationArguments("--root=" + tree)))
                 .isInstanceOf(UsageException.class);
-        assertThatThrownBy(() -> cmd.run(List.of("   C:rel.py"), new DefaultApplicationArguments()))
+        assertThatThrownBy(() -> cmd.run(List.of("   C:rel.py"), new DefaultApplicationArguments("--root=" + tree)))
                 .isInstanceOf(UsageException.class);
-        assertThatThrownBy(() -> cmd.run(List.of("   "), new DefaultApplicationArguments()))
+        assertThatThrownBy(() -> cmd.run(List.of("   "), new DefaultApplicationArguments("--root=" + tree)))
                 .isInstanceOf(UsageException.class);
         assertThatThrownBy(() -> TestsScanCommand.writeManifest(manifest, List.of()))
                 .isInstanceOf(UsageException.class)

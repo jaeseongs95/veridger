@@ -27,7 +27,10 @@ public final class TestCaseText {
     public static final int MAX_EXPECTED_RESULT = 2000;
     public static final int MAX_FRAMEWORK = 32;
     public static final int MAX_PATH = 1000;
+    /** The most characters of the tags of a case, joined with commas. */
     public static final int MAX_TAGS = 1000;
+    /** The most tags of a case. */
+    public static final int MAX_TAG_COUNT = 100;
 
     /** Prefix for synthetic unique {@code test_ref_key} values of manual test cases without a {@code test_ref}. */
     public static final String MANUAL_REF_KEY_PREFIX = "manual:";

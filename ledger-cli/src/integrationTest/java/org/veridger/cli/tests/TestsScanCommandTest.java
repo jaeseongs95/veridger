@@ -9,6 +9,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,21 +20,22 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.TestKindMap;
 import org.veridger.application.tests.ingest.TestNdjsonReader;
-import org.veridger.application.tests.ingest.TestRecord;
 import org.veridger.application.tests.ingest.TestRecord.CaseLine;
 import org.veridger.application.tests.ingest.TestRecord.Header;
+import org.veridger.application.tests.ingest.TestRecord;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.ExitStatus;
 import org.veridger.cli.attachment.CiUploadClient;
-import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
 import org.veridger.cli.support.CliExtension.Outcome;
+import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.RecordingOutput;
-import org.veridger.cli.support.TransferTestServer;
 import org.veridger.cli.support.TransferTestServer.Reply;
 import org.veridger.cli.support.TransferTestServer.Request;
+import org.veridger.cli.support.TransferTestServer;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.DirectoryLinks;
@@ -52,8 +54,41 @@ class TestsScanCommandTest {
 
     private final JsonMapper mapper = JsonMapper.builder().build();
 
+    /**
+     * Runs the tool. A scan needs the kind map at its project root; most tests here are about reading sources, so a scan
+     * without {@code --root} gets the temporary folder as its root, and a root in the temporary folder without a map gets one
+     * that leaves every case UNIT. TSCAN-KIND tests the map itself.
+     */
     private Outcome run(Cli cli, RecordingOutput output, String... args) {
-        return cli.run(tmp.resolve("secrets"), null, output, args);
+        List<String> all = new ArrayList<>(List.of(args));
+        if (!all.isEmpty() && "tests-scan".equals(all.getFirst())) {
+            String root = all.stream().filter(arg -> arg.startsWith("--root=")).findFirst()
+                    .map(arg -> arg.substring("--root=".length())).orElse(null);
+            if (root == null) {
+                all.add("--root=" + tmp);
+                root = tmp.toString();
+            }
+            giveKindMap(root);
+        }
+        return cli.run(tmp.resolve("secrets"), null, output, all.toArray(String[]::new));
+    }
+
+    /** Writes the map into a root of the temporary folder that is a plain directory; a root made invalid on purpose is left. */
+    private void giveKindMap(String root) {
+        Path dir;
+        try {
+            dir = Path.of(root).toAbsolutePath().normalize();
+        } catch (java.nio.file.InvalidPathException notAPath) {
+            return;
+        }
+        if (dir.startsWith(tmp) && Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)
+                && !Files.exists(dir.resolve(TestKindMap.FILE_NAME), LinkOption.NOFOLLOW_LINKS)) {
+            try {
+                Files.writeString(dir.resolve(TestKindMap.FILE_NAME), "** = UNIT\n", StandardCharsets.UTF_8);
+            } catch (java.io.IOException failed) {
+                throw new java.io.UncheckedIOException(failed);
+            }
+        }
     }
 
     private Path write(String relativePath, String content) throws Exception {
@@ -794,7 +829,7 @@ class TestsScanCommandTest {
 
         ScannedTestCase fallbackName = new ScannedTestCase(ScannedTestCase.SourceScanLanguage.JAVA, null, "k::fallback",
                 "junit", "\u0000", null, null, null, null, null, "./src/A.java", List.of(" ", "smoke"), false);
-        CaseLine line = fallbackName.toCaseLine("custom-fw", null, 2L);
+        CaseLine line = fallbackName.toCaseLine("custom-fw", TestKindMap.parse(""), 2L);
         assertThat(line.framework()).isEqualTo("custom-fw");
         assertThat(line.caseKind()).isEqualTo("UNIT");
         assertThat(line.title()).isEqualTo("k::fallback");
@@ -1193,8 +1228,8 @@ class TestsScanCommandTest {
     }
 
     @Test
-    @DisplayName("TSCAN-12 Extracts Javadoc/JSDoc/Python docstring purpose, full QA metadata, and propagates or validates --default-kind")
-    void extractsDocCommentPurposeQaMetadataAndDefaultKind(Cli cli) throws Exception {
+    @DisplayName("TSCAN-12 Extracts Javadoc/JSDoc/Python docstring purpose and full QA metadata; TSCAN-KIND the kind is the declared one, else the kind map's, and a bad or missing map refuses the scan")
+    void extractsDocCommentPurposeQaMetadataAndKindMap(Cli cli) throws Exception {
         Path repo = tmp.resolve("v17-repo");
         write("v17-repo/src/test/java/org/example/SecurityOrderTest.java", """
                 package org.example;
@@ -1274,7 +1309,7 @@ class TestsScanCommandTest {
                     pass
                 """);
 
-        // 1. Without --default-kind: explicit kind wins, otherwise unified UNIT default applies (matching runtime SDKs)
+        // 1. With a map that leaves every path UNIT: a declared kind wins, otherwise UNIT
         Path inferredOut = tmp.resolve("v17-inferred.ndjson");
         assertThat(run(cli, new RecordingOutput(), "tests-scan", repo.toString(),
                 "--root=" + repo, "--out=" + inferredOut).exitCode()).isZero();
@@ -1330,26 +1365,38 @@ class TestsScanCommandTest {
         assertThat(pyFull.expectedResult()).isEqualTo("Returns usage error");
         assertThat(pyFull.priority()).isEqualTo(TestCasePriority.P3);
 
-        // 2. With --default-kind=SMOKE: overrides inferred cases while preserving explicit kind
-        Path overrideOut = tmp.resolve("v17-default-kind.ndjson");
+        // 2. The kind map of the root gives the kind by path, while a declared kind still wins
+        Files.writeString(repo.resolve(TestKindMap.FILE_NAME), "src/test/java/** = SMOKE\n** = UNIT\n",
+                StandardCharsets.UTF_8);
+        Path mappedOut = tmp.resolve("v17-kind-map.ndjson");
         assertThat(run(cli, new RecordingOutput(), "tests-scan", repo.toString(),
-                "--root=" + repo, "--default-kind=SMOKE", "--out=" + overrideOut).exitCode()).isZero();
-        List<CaseLine> overridden = parseManifest(overrideOut).stream()
+                "--root=" + repo, "--out=" + mappedOut).exitCode()).isZero();
+        List<CaseLine> mapped = parseManifest(mappedOut).stream()
                 .filter(CaseLine.class::isInstance).map(CaseLine.class::cast).toList();
-        assertThat(overridden.stream()
+        assertThat(mapped.stream()
                 .filter(c -> "org.example.SecurityOrderTest.rejectsUnsigned()".equals(c.testRef().value()))
                 .findFirst().orElseThrow().caseKind()).isEqualTo("SMOKE");
-        assertThat(overridden.stream()
+        assertThat(mapped.stream()
                 .filter(c -> "rounds subtotal".equals(c.testRef().value()))
-                .findFirst().orElseThrow().caseKind()).isEqualTo("SMOKE");
-        assertThat(overridden.stream()
+                .findFirst().orElseThrow().caseKind()).isEqualTo("UNIT");
+        assertThat(mapped.stream()
                 .filter(c -> "orders::full-qa".equals(c.testRef().value()))
                 .findFirst().orElseThrow().caseKind()).isEqualTo("E2E");
 
-        // 3. Invalid --default-kind is refused with USAGE / INVALID_OPTION_VALUE
-        Outcome badKind = run(cli, new RecordingOutput(), "tests-scan", repo.toString(),
-                "--default-kind=bad-lower");
-        assertThat(badKind.exitCode()).isEqualTo(ExitStatus.USAGE.code());
-        assertThat(badKind.code()).contains(ErrorCode.INVALID_OPTION_VALUE);
+        // 3. There is no --default-kind option; a map with a bad rule, or no map, refuses the scan and writes nothing
+        assertThat(run(cli, new RecordingOutput(), "tests-scan", repo.toString(), "--root=" + repo,
+                "--default-kind=SMOKE").exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        Files.writeString(repo.resolve(TestKindMap.FILE_NAME), "** = bad-lower\n", StandardCharsets.UTF_8);
+        Path refusedOut = tmp.resolve("v17-refused.ndjson");
+        Outcome badMap = run(cli, new RecordingOutput(), "tests-scan", repo.toString(), "--root=" + repo,
+                "--out=" + refusedOut);
+        assertThat(badMap.exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(badMap.code()).contains(ErrorCode.TESTS_KIND_MAP_INVALID);
+        Files.delete(repo.resolve(TestKindMap.FILE_NAME));
+        Outcome noMap = cli.run(tmp.resolve("secrets"), null, new RecordingOutput(), "tests-scan", repo.toString(),
+                "--root=" + repo, "--out=" + refusedOut);
+        assertThat(noMap.exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(noMap.code()).contains(ErrorCode.TESTS_KIND_MAP_INVALID);
+        assertThat(refusedOut).doesNotExist();
     }
 }

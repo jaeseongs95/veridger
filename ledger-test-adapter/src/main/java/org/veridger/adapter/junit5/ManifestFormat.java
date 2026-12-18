@@ -27,9 +27,6 @@ public final class ManifestFormat {
     /** Default tool version reported in the header line when none is configured. */
     public static final String DEFAULT_TOOL_VERSION = "17.0.2";
 
-    /** Default test case kind code when none is declared. */
-    public static final String DEFAULT_CASE_KIND = "UNIT";
-
     /** Maximum UTF-8 bytes allowed for a normalized test reference. */
     public static final int MAX_KEY_BYTES = 512;
 
@@ -433,16 +430,13 @@ public final class ManifestFormat {
     }
 
     /**
-     * Validates an uppercase {@code case_kind} code ({@code ^[A-Z][A-Z0-9_]{0,31}$}), defaulting to
-     * {@value #DEFAULT_CASE_KIND} when null or blank.
+     * Validates an uppercase {@code case_kind} code ({@code ^[A-Z][A-Z0-9_]{0,31}$}); a case always has one (declared, or
+     * from {@link TestKindMap}), so a missing kind is refused.
      */
     public static String normalizeCaseKind(String raw) {
-        if (raw == null) {
-            return DEFAULT_CASE_KIND;
-        }
-        String trimmed = raw.strip();
+        String trimmed = raw == null ? "" : raw.strip();
         if (trimmed.isEmpty()) {
-            return DEFAULT_CASE_KIND;
+            throw new IllegalArgumentException("case_kind is required");
         }
         if (!CASE_KIND_PATTERN.matcher(trimmed).matches()) {
             throw new IllegalArgumentException("invalid case_kind: " + trimmed);

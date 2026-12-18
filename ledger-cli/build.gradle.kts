@@ -22,6 +22,8 @@ dependencies {
     implementation(project(":ledger-attestation"))
     // Shared owner-only POSIX/ACL file protection, shared with the server and the hook.
     implementation(project(":ledger-files"))
+    // The kind map and the manifest rules that the JUnit adapter, the static scanner and the other adapters share.
+    implementation(project(":ledger-test-adapter"))
     // The MCP Java SDK client of mcp-check (the SDK the server runs on) and the Jackson 3 mapper it writes JSON with (Boot BOM).
     implementation(libs.mcp.sdk)
     implementation("tools.jackson.core:jackson-databind")

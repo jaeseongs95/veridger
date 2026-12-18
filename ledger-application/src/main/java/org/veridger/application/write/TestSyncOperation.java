@@ -77,12 +77,6 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
     public static final int MAX_CASES = 200;
     /** The most renames of one manifest. */
     public static final int MAX_RENAMES = 200;
-    /** The most characters of the framework of a case. */
-    public static final int MAX_FRAMEWORK = 32;
-    /** The most characters of the source path of a case. */
-    public static final int MAX_PATH = 1000;
-    /** The most characters of the tags of a case, joined with commas. */
-    public static final int MAX_TAGS = 1000;
     private static final int MAX_SOURCE_REF = 200;
 
     private final WriteGate gate;
@@ -800,8 +794,8 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             TestCasePriority priority = c.priority() == null || c.priority().isBlank() ? null
                     : Tokens.parse(path + ".priority", c.priority(), TestCasePriority.values());
             out.add(new ManifestCase(kind, ref, title, purpose, preconditions, steps, expectedResult, priority,
-                    TestCaseText.optionalSingleLine(c.framework(), path + ".framework", MAX_FRAMEWORK),
-                    TestCaseText.optionalSingleLine(c.path(), path + ".path", MAX_PATH),
+                    TestCaseText.optionalSingleLine(c.framework(), path + ".framework", TestCaseText.MAX_FRAMEWORK),
+                    TestCaseText.optionalSingleLine(c.path(), path + ".path", TestCaseText.MAX_PATH),
                     tags(path + ".tags", c.tags()), Boolean.TRUE.equals(c.disabled())));
         }
         return List.copyOf(out);
@@ -861,8 +855,8 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             tags.add(tag);
         }
         String joined = String.join(",", tags);
-        if (joined.length() > MAX_TAGS) {
-            throw ValidationException.invalid(path, ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(MAX_TAGS));
+        if (joined.length() > TestCaseText.MAX_TAGS) {
+            throw ValidationException.invalid(path, ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(TestCaseText.MAX_TAGS));
         }
         return joined;
     }

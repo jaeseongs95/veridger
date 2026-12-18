@@ -66,9 +66,9 @@ class VeridgerJestReporter {
       || (globalConfig && globalConfig.rootDir)
       || process.cwd();
     this._framework = manifest.sanitizeFramework(opts.framework || process.env.VERIDGER_FRAMEWORK || DEFAULT_FRAMEWORK);
-    this._defaultKind = manifest.normalizeCaseKind(
-      opts.defaultKind || process.env.VERIDGER_DEFAULT_KIND || manifest.DEFAULT_CASE_KIND
-    );
+    // The kind of a case is the declared one, else the one of veridger-test-kinds.txt at the project root, which a
+    // reporter that writes anything requires.
+    this._kinds = this._manifestOut || this._resultsOut ? manifest.loadTestKindMap(this._projectRoot) : null;
     this._toolName = opts.toolName || DEFAULT_TOOL;
     this._toolVersion = opts.toolVersion || manifest.DEFAULT_TOOL_VERSION;
     this._cases = new Map();
@@ -91,7 +91,7 @@ class VeridgerJestReporter {
       cached = discover.loadFileCaseMetadata(rawFile, {
         projectRoot: this._projectRoot,
         framework: this._framework,
-        defaultKind: this._defaultKind
+        kinds: this._kinds
       });
       this._fileMetaCache.set(rawFile, cached);
     }
@@ -113,7 +113,7 @@ class VeridgerJestReporter {
       const defaultRef = buildAssertionTestRef(assertion, relPath);
       const sdkMeta = fileMeta ? fileMeta.get(defaultRef) : null;
       const testRef = sdkMeta && sdkMeta.testRef ? sdkMeta.testRef : defaultRef;
-      const caseKind = manifest.normalizeCaseKind((sdkMeta && sdkMeta.kind) || this._defaultKind);
+      const caseKind = this._kinds.resolve(sdkMeta && sdkMeta.kind, relPath);
       const status = assertion.status;
       const disabled = isDisabledStatus(status);
       const title = (sdkMeta && sdkMeta.title) || assertion.title || assertion.fullName || testRef;
@@ -183,7 +183,7 @@ class VeridgerJestReporter {
       const testRef = manifest.normalizeTestRef(this._cases.has(baseRef) ? `${baseRef}#hook` : baseRef);
       const fallbackTitle = relPath || testRef;
       this._recordCase({
-        caseKind: this._defaultKind,
+        caseKind: this._kinds.kindOf(relPath),
         testRef,
         title: fallbackTitle,
         purpose: fallbackTitle,

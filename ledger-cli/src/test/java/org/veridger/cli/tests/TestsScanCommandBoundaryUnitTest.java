@@ -90,6 +90,8 @@ class TestsScanCommandBoundaryUnitTest {
     void enforcesCapsMergesDuplicatesAndWrapsCiIoErrors() throws IOException {
         Path repo = tmp.resolve("repo");
         Files.createDirectories(repo);
+        Files.writeString(repo.resolve(org.veridger.adapter.junit5.TestKindMap.FILE_NAME), "** = UNIT\n",
+                StandardCharsets.UTF_8);
         Path f1 = repo.resolve("AlphaTest.java");
         Path f2 = repo.resolve("BetaTest.java");
         Files.writeString(f1, """

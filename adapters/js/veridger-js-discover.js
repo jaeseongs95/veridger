@@ -763,7 +763,7 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
             const finalTestRef = extra.testRef
               ? manifest.normalizeTestRef(extra.testRef)
               : manifest.normalizeTestRef(defaultFullName);
-            const finalCaseKind = manifest.normalizeCaseKind(extra.kind || ctx.defaultKind);
+            const finalCaseKind = ctx.kinds.resolve(extra.kind, ctx.relPath);
             const finalTitle = extra.title || title;
             const finalPurpose = extra.purpose || pendingDoc || finalTitle;
             const finalPriority = extra.priority ? manifest.normalizePriority(extra.priority) : null;
@@ -808,7 +808,7 @@ function discoverInSource(source, filePath, options) {
   const docsBeforeToken = new Map();
   const tokens = tokenize(source, docsBeforeToken);
   const framework = opts.framework || detectFrameworkFromTokens(tokens, 'jest');
-  const defaultKind = manifest.normalizeCaseKind(opts.defaultKind);
+  const kinds = opts.kinds || manifest.loadTestKindMap(projectRoot);
   const cases = [];
   scanTokenRange(
     tokens,
@@ -817,7 +817,7 @@ function discoverInSource(source, filePath, options) {
     tokens.length,
     [],
     null,
-    { framework, defaultKind, relPath, includeMeta: Boolean(opts.includeMeta) },
+    { framework, kinds, relPath, includeMeta: Boolean(opts.includeMeta) },
     cases
   );
   return cases;
@@ -866,7 +866,7 @@ function loadFileCaseMetadata(filePath, options) {
   try {
     discovered = discoverInSource(source, resolved, {
       framework: opts.framework,
-      defaultKind: opts.defaultKind,
+      kinds: opts.kinds,
       projectRoot,
       includeMeta: true
     });
@@ -978,15 +978,15 @@ function matchesTestFileName(name, extensions) {
 function discoverFiles(fileInputs, options) {
   const opts = options || {};
   const framework = opts.framework || 'jest';
-  const defaultKind = manifest.normalizeCaseKind(opts.defaultKind);
   const projectRoot = opts.projectRoot || process.cwd();
+  const kinds = opts.kinds || manifest.loadTestKindMap(projectRoot);
   const extensions = opts.extensions || ['.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs', '.mts', '.cts'];
   const files = collectFiles(fileInputs, extensions);
   const byRef = new Map();
 
   for (const file of files) {
     const source = fs.readFileSync(file, 'utf8');
-    const discovered = discoverInSource(source, file, { framework, defaultKind, projectRoot });
+    const discovered = discoverInSource(source, file, { framework, kinds, projectRoot });
     for (const item of discovered) {
       const existing = byRef.get(item.testRef);
       if (!existing) {
@@ -1032,7 +1032,6 @@ function runCli(argv, defaultFramework) {
   let out = null;
   let projectRoot = process.cwd();
   let framework = defaultFramework || 'jest';
-  let defaultKind = process.env.VERIDGER_DEFAULT_KIND || manifest.DEFAULT_CASE_KIND;
   let tool = null;
   let toolVersion = manifest.DEFAULT_TOOL_VERSION;
   let filesFrom = null;
@@ -1047,8 +1046,6 @@ function runCli(argv, defaultFramework) {
       manifest.rejectLinksAlongPath(projectRoot);
     } else if (arg.startsWith('--framework=')) {
       framework = arg.slice('--framework='.length);
-    } else if (arg.startsWith('--default-kind=')) {
-      defaultKind = manifest.normalizeCaseKind(arg.slice('--default-kind='.length));
     } else if (arg.startsWith('--tool=')) {
       tool = arg.slice('--tool='.length);
     } else if (arg.startsWith('--tool-version=')) {
@@ -1085,7 +1082,6 @@ function runCli(argv, defaultFramework) {
     out,
     projectRoot,
     framework,
-    defaultKind,
     tool: tool || `veridger-${framework}-discover`,
     toolVersion
   });

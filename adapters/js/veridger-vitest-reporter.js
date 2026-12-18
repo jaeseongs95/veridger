@@ -79,9 +79,7 @@ class VeridgerVitestReporter {
     this._resultsOut = opts.resultsOut || process.env.VERIDGER_RESULTS_OUT || null;
     this._projectRoot = opts.projectRoot || process.env.VERIDGER_PROJECT_ROOT || null;
     this._framework = manifest.sanitizeFramework(opts.framework || process.env.VERIDGER_FRAMEWORK || DEFAULT_FRAMEWORK);
-    this._defaultKind = manifest.normalizeCaseKind(
-      opts.defaultKind || process.env.VERIDGER_DEFAULT_KIND || manifest.DEFAULT_CASE_KIND
-    );
+    this._kinds = null;
     this._toolName = opts.toolName || DEFAULT_TOOL;
     this._toolVersion = opts.toolVersion || manifest.DEFAULT_TOOL_VERSION;
     this._cases = new Map();
@@ -98,6 +96,15 @@ class VeridgerVitestReporter {
     if (!this._projectRoot && ctx && ctx.config && ctx.config.root) {
       this._projectRoot = ctx.config.root;
     }
+    this._kinds = null;
+  }
+
+  /** The declared kind, else the one of veridger-test-kinds.txt at the project root, which is required. */
+  _kindMap() {
+    if (!this._kinds) {
+      this._kinds = manifest.loadTestKindMap(this._projectRoot || process.cwd());
+    }
+    return this._kinds;
   }
 
   _getFileMeta(rawFile) {
@@ -109,7 +116,7 @@ class VeridgerVitestReporter {
       cached = discover.loadFileCaseMetadata(rawFile, {
         projectRoot: this._projectRoot || process.cwd(),
         framework: this._framework,
-        defaultKind: this._defaultKind
+        kinds: this._kindMap()
       });
       this._fileMetaCache.set(rawFile, cached);
     }
@@ -153,7 +160,7 @@ class VeridgerVitestReporter {
       : normalizedBase;
     const fallbackTitle = relPath || testRef;
     this._recordCase({
-      caseKind: this._defaultKind,
+      caseKind: this._kindMap().kindOf(relPath),
       testRef,
       title: fallbackTitle,
       purpose: fallbackTitle,
@@ -238,9 +245,7 @@ class VeridgerVitestReporter {
     const sdkMeta = fileMeta ? fileMeta.get(defaultRef) : null;
     const meta = (task.meta && typeof task.meta === 'object') ? task.meta : {};
     const vmeta = (meta.veridger && typeof meta.veridger === 'object') ? meta.veridger : meta;
-    const caseKind = manifest.normalizeCaseKind(
-      nonBlankString(vmeta.kind) || (sdkMeta && sdkMeta.kind) || this._defaultKind
-    );
+    const caseKind = this._kindMap().resolve(nonBlankString(vmeta.kind) || (sdkMeta && sdkMeta.kind), relPath);
     const explicitRef = nonBlankString(vmeta.testRef) || (sdkMeta && sdkMeta.testRef);
     const testRef = explicitRef ? manifest.normalizeTestRef(explicitRef) : defaultRef;
     const title = nonBlankString(vmeta.title) || (sdkMeta && sdkMeta.title) || (task.name || fullName);
@@ -332,9 +337,7 @@ class VeridgerVitestReporter {
       const disabled = isDisabledMode(mode);
       const meta = typeof testCase.meta === 'function' ? testCase.meta() : (testCase.meta || {});
       const vmeta = (meta && meta.veridger && typeof meta.veridger === 'object') ? meta.veridger : (meta || {});
-      const caseKind = manifest.normalizeCaseKind(
-        nonBlankString(vmeta.kind) || (sdkMeta && sdkMeta.kind) || this._defaultKind
-      );
+      const caseKind = this._kindMap().resolve(nonBlankString(vmeta.kind) || (sdkMeta && sdkMeta.kind), relPath);
       const explicitRef = nonBlankString(vmeta.testRef) || (sdkMeta && sdkMeta.testRef);
       const testRef = explicitRef ? manifest.normalizeTestRef(explicitRef) : defaultRef;
       const title = nonBlankString(vmeta.title) || (sdkMeta && sdkMeta.title) || (testCase.name || fullName);

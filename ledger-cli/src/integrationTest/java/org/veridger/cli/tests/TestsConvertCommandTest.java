@@ -112,24 +112,19 @@ class TestsConvertCommandTest {
     }
 
     @Test
-    @DisplayName("TCM-CLI-02 --manifest writes case lines with the framework and the source path; without --out nothing is written and the first keys are previewed")
-    void manifestAndPreview(Cli cli) throws Exception {
+    @DisplayName("TCM-CLI-02 the command writes results only, so --manifest, --framework and --default-kind are unknown; without --out nothing is written and the first keys are previewed")
+    void resultsOnlyAndPreview(Cli cli) throws Exception {
         Path xml = write("junit.xml", """
                 <testsuites><testsuite name="Cart">
                   <testcase classname="Cart totals" name="Cart totals" file="src/cart.test.ts"/>
                 </testsuite></testsuites>
                 """);
-        Path out = tmp.resolve("manifest.ndjson");
-        assertThat(run(cli, new RecordingOutput(), "tests-convert", xml.toString(), "--manifest", "--framework=jest",
-                "--out=" + out).exitCode()).isZero();
-        assertThat(Files.readAllLines(out, StandardCharsets.UTF_8).get(1)).isEqualTo(
-                "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"Cart totals\",\"title\":\"Cart totals\",\"purpose\":\"Cart totals\",\"framework\":\"jest\",\"path\":\"src/cart.test.ts\"}");
-
-        Path e2eOut = tmp.resolve("manifest-e2e.ndjson");
-        assertThat(run(cli, new RecordingOutput(), "tests-convert", xml.toString(), "--manifest", "--framework=jest",
-                "--default-kind=E2E", "--out=" + e2eOut).exitCode()).isZero();
-        assertThat(Files.readAllLines(e2eOut, StandardCharsets.UTF_8).get(1)).isEqualTo(
-                "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"E2E\",\"test_ref\":\"Cart totals\",\"title\":\"Cart totals\",\"purpose\":\"Cart totals\",\"framework\":\"jest\",\"path\":\"src/cart.test.ts\"}");
+        for (String removed : List.of("--manifest", "--framework=jest", "--default-kind=E2E")) {
+            Path out = tmp.resolve("removed.ndjson");
+            assertThat(run(cli, new RecordingOutput(), "tests-convert", xml.toString(), removed, "--out=" + out).exitCode())
+                    .as(removed).isEqualTo(ExitStatus.USAGE.code());
+            assertThat(out).doesNotExist();
+        }
 
         RecordingOutput preview = new RecordingOutput();
         try (var before = Files.list(tmp)) {
@@ -143,7 +138,7 @@ class TestsConvertCommandTest {
     }
 
     @Test
-    @DisplayName("TCM-CLI-03 a refused file names the problem and the line, never its text, and leaves no output; an existing output, no match and a bad framework are usage errors")
+    @DisplayName("TCM-CLI-03 a refused file names the problem and the line, never its text, and leaves no output; an existing output and no match are usage errors")
     void refusals(Cli cli) throws Exception {
         Path xxe = write("xxe.xml", """
                 <?xml version="1.0"?>
@@ -175,12 +170,6 @@ class TestsConvertCommandTest {
         assertThat(Files.readString(existing)).isEqualTo("keep");
         assertThat(run(cli, new RecordingOutput(), "tests-convert", tmp.resolve("none") + "/*.xml").failure())
                 .isInstanceOfSatisfying(CliException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES));
-        assertThat(run(cli, new RecordingOutput(), "tests-convert", good.toString(), "--framework=../x").exitCode())
-                .isEqualTo(ExitStatus.USAGE.code());
-        Outcome badKind = run(cli, new RecordingOutput(), "tests-convert", good.toString(), "--manifest",
-                "--default-kind=bad-kind");
-        assertThat(badKind.exitCode()).isEqualTo(ExitStatus.USAGE.code());
-        assertThat(badKind.code()).contains(ErrorCode.INVALID_OPTION_VALUE);
         assertThat(run(cli, new RecordingOutput(), "tests-convert").exitCode()).isEqualTo(ExitStatus.USAGE.code());
     }
 

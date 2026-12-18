@@ -29,6 +29,13 @@ class VeridgerJUnitDiscoveryTest {
     @TempDir
     Path tmp;
 
+    /** Every producer needs the kind map at the project root; these tests use the temporary folder as the root. */
+    @org.junit.jupiter.api.BeforeEach
+    void writeKindMap() throws java.io.IOException {
+        java.nio.file.Files.writeString(tmp.resolve(TestKindMap.FILE_NAME), "** = UNIT\n",
+                java.nio.charset.StandardCharsets.UTF_8);
+    }
+
     @Tag("veridger-fixture")
     @Tag("unit")
     static class DiscoverableSuite {
@@ -61,12 +68,11 @@ class VeridgerJUnitDiscoveryTest {
 
         int count = VeridgerJUnitDiscovery.run(new String[] {
                 "--out=" + manifestOut,
-                "--root=" + Path.of("").toAbsolutePath(),
+                "--root=" + RepoRoot.path(),
                 "--framework=junit5",
-                "--default-kind=INT",
                 "--tool=veridger-gradle-discovery",
                 "--tool-version=17.0.0",
-                "--source-roots=src/test/java",
+                "--source-roots=" + RepoRoot.TEST_SOURCES,
                 "--select-class=" + DiscoverableSuite.class.getName()
         });
 
@@ -86,7 +92,7 @@ class VeridgerJUnitDiscoveryTest {
 
         String prefix = DiscoverableSuite.class.getName() + ".";
         assertThat(byRef.get(prefix + "activeTest()")).satisfies(c -> {
-            assertThat(c.caseKind()).isEqualTo("INT");
+            assertThat(c.caseKind()).isEqualTo("UNIT"); // the kind map of the repository: a test source of src/test is UNIT
             assertThat(c.title()).isEqualTo("activeTest()");
             assertThat(c.purpose()).isEqualTo("activeTest()");
             assertThat(c.disabled()).isFalse();
@@ -103,6 +109,7 @@ class VeridgerJUnitDiscoveryTest {
         Path outPkg = tmp.resolve("pkg-manifest.ndjson");
         VeridgerJUnitDiscovery.main(new String[] {
                 "--out=" + outPkg,
+                "--root=" + RepoRoot.path(),
                 "--select-package=org.veridger.adapter.junit5"
         });
         assertThat(VeridgerTestExecutionListenerTest.parseWithVeridger(outPkg).size()).isGreaterThan(5);
@@ -112,12 +119,13 @@ class VeridgerJUnitDiscoveryTest {
         Path outRoot = tmp.resolve("cp-manifest.ndjson");
         int cpCount = VeridgerJUnitDiscovery.run(new String[] {
                 "--out=" + outRoot,
+                "--root=" + RepoRoot.path(),
                 "--classpath-root=" + testClassesDir
         });
         assertThat(cpCount).isGreaterThan(5);
 
         Path outDefault = tmp.resolve("default-manifest.ndjson");
-        int defaultCount = VeridgerJUnitDiscovery.run(new String[] { "--out=" + outDefault });
+        int defaultCount = VeridgerJUnitDiscovery.run(new String[] { "--out=" + outDefault, "--root=" + RepoRoot.path() });
         assertThat(defaultCount).isGreaterThan(5);
 
         assertThatThrownBy(() -> VeridgerJUnitDiscovery.run(new String[] { "--select-class=foo.Bar" }))
@@ -150,6 +158,7 @@ class VeridgerJUnitDiscoveryTest {
         Path pomFilteredOut = tmp.resolve("pom-filtered.ndjson");
         int pomCount = VeridgerJUnitDiscovery.run(new String[] {
                 "--out=" + pomFilteredOut,
+                "--root=" + RepoRoot.path(),
                 "--select-class=" + DiscoverableSuite.class.getName(),
                 "--include-tags=",
                 "--exclude-tags=",
@@ -164,6 +173,7 @@ class VeridgerJUnitDiscoveryTest {
         Path cliOverrideOut = tmp.resolve("cli-override.ndjson");
         int cliCount = VeridgerJUnitDiscovery.run(new String[] {
                 "--out=" + cliOverrideOut,
+                "--root=" + RepoRoot.path(),
                 "--select-class=" + DiscoverableSuite.class.getName(),
                 "--include-tags=nonexistent-tag",
                 "--maven-pom=" + pom
@@ -177,6 +187,7 @@ class VeridgerJUnitDiscoveryTest {
         Path excludedOut = tmp.resolve("excluded-manifest.ndjson");
         int excludedCount = VeridgerJUnitDiscovery.run(new String[] {
                 "--out=" + excludedOut,
+                "--root=" + RepoRoot.path(),
                 "--select-package=org.veridger.adapter.junit5",
                 "--exclude-tag=veridger-fixture"
         });
@@ -190,6 +201,7 @@ class VeridgerJUnitDiscoveryTest {
         Path includedOut = tmp.resolve("included-manifest.ndjson");
         int includedCount = VeridgerJUnitDiscovery.run(new String[] {
                 "--out=" + includedOut,
+                "--root=" + RepoRoot.path(),
                 "--select-class=" + DiscoverableSuite.class.getName(),
                 "--include-tag=smoke"
         });

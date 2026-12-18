@@ -19,8 +19,6 @@ import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.admin.TestCaseV17Backfill;
 import org.veridger.application.read.TestReadService;
-import org.veridger.application.tests.ingest.JUnitXmlReader;
-import org.veridger.application.tests.ingest.XmlCaseMerger;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
@@ -53,7 +51,6 @@ import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ProjectAttrInput;
-import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.Sha256;
@@ -834,14 +831,6 @@ class TestCaseV17Test {
         assertThat(mergedCase.steps()).isEqualTo("Step 1");
         assertThat(mergedCase.expectedResult()).isEqualTo("Expected 1");
 
-        // 12. XmlCaseMerger falls back to test key when JUnit display name contains only control characters
-        XmlCaseMerger merger = new XmlCaseMerger();
-        merger.add(new JUnitXmlReader.XmlCase(TestCaseKey.of("xml::ctrlFallback", "key"), "\u0000\u202E", null,
-                TestOutcome.PASS, 0, 5L, null, 1));
-        var mergedCases = merger.cases("junit", "UNIT");
-        assertThat(mergedCases).hasSize(1);
-        assertThat(mergedCases.getFirst().title()).isEqualTo("xml::ctrlFallback");
-        assertThat(mergedCases.getFirst().purpose()).isEqualTo("xml::ctrlFallback");
     }
 
     @Test

@@ -44,8 +44,10 @@ final class JUnitKeyBuilder {
 
     private final Path projectRoot;
     private final List<String> sourceRoots;
+    private final TestKindMap kinds;
 
-    JUnitKeyBuilder(Path projectRoot, List<String> sourceRoots) {
+    JUnitKeyBuilder(Path projectRoot, List<String> sourceRoots, TestKindMap kinds) {
+        this.kinds = kinds;
         this.projectRoot = projectRoot == null ? null : projectRoot.toAbsolutePath().normalize();
         this.sourceRoots = sourceRoots == null || sourceRoots.isEmpty()
                 ? DEFAULT_SOURCE_ROOTS
@@ -53,11 +55,11 @@ final class JUnitKeyBuilder {
     }
 
     /** Builds a normalized v2 {@link ManifestFormat.CaseEntry} from {@code identifier} and {@code plan}. */
-    ManifestFormat.CaseEntry buildCaseEntry(TestIdentifier identifier, TestPlan plan, String framework,
-            String defaultKind, boolean disabled) {
+    ManifestFormat.CaseEntry buildCaseEntry(TestIdentifier identifier, TestPlan plan, String framework, boolean disabled) {
         String testRef = keyOf(identifier);
         VeridgerCase methodAnn = methodAnnotation(identifier);
-        String caseKind = resolveCaseKind(identifier, methodAnn, defaultKind);
+        String path = pathOf(identifier);
+        String caseKind = ManifestFormat.normalizeCaseKind(kinds.resolve(declaredKind(identifier, methodAnn), path));
         String title = resolveTitle(identifier, methodAnn);
         String purpose = nonBlankOr(methodAnn == null ? null : methodAnn.purpose(), title);
         String preconditions = nonBlankOrNull(methodAnn == null ? null : methodAnn.preconditions());
@@ -74,7 +76,7 @@ final class JUnitKeyBuilder {
                 expectedResult,
                 priority,
                 framework,
-                pathOf(identifier),
+                path,
                 tagsOf(identifier, plan),
                 disabled);
     }
@@ -199,15 +201,12 @@ final class JUnitKeyBuilder {
         return null;
     }
 
-    private static String resolveCaseKind(TestIdentifier identifier, VeridgerCase methodAnn, String defaultKind) {
+    /** The kind declared on the method or on an enclosing class ({@code @VeridgerCase(kind)}), or null. */
+    private static String declaredKind(TestIdentifier identifier, VeridgerCase methodAnn) {
         if (methodAnn != null && !methodAnn.kind().isBlank()) {
-            return ManifestFormat.normalizeCaseKind(methodAnn.kind());
+            return methodAnn.kind();
         }
-        String inherited = inheritedClassKind(identifier.getSource().orElse(null));
-        if (inherited != null) {
-            return ManifestFormat.normalizeCaseKind(inherited);
-        }
-        return ManifestFormat.normalizeCaseKind(defaultKind);
+        return inheritedClassKind(identifier.getSource().orElse(null));
     }
 
     private static String resolvePriority(TestIdentifier identifier, VeridgerCase methodAnn) {

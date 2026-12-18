@@ -30,11 +30,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
+import org.veridger.adapter.junit5.TestKindMap;
 import org.veridger.application.tests.ingest.IngestLimits;
 import org.veridger.application.tests.ingest.IngestProblem;
 import org.veridger.application.tests.ingest.TestNdjsonWriter;
-import org.veridger.application.tests.ingest.TestRecord;
 import org.veridger.application.tests.ingest.TestRecord.CaseLine;
+import org.veridger.application.tests.ingest.TestRecord;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliMessages;
@@ -71,7 +72,6 @@ public class TestsScanCommand implements Command {
     static final String OUT = "out";
     static final String LANG = "lang";
     static final String FRAMEWORK = "framework";
-    static final String DEFAULT_KIND = "default-kind";
     static final String EXCLUDE = "exclude";
     static final String CI = "ci";
     static final String PROJECT = "project";
@@ -124,7 +124,7 @@ public class TestsScanCommand implements Command {
 
     @Override
     public Set<String> options() {
-        return Set.of(ROOT, OUT, LANG, FRAMEWORK, DEFAULT_KIND, EXCLUDE, CI, PROJECT, MILESTONE, MILESTONE_ID,
+        return Set.of(ROOT, OUT, LANG, FRAMEWORK, EXCLUDE, CI, PROJECT, MILESTONE, MILESTONE_ID,
                 OIDC, OIDC_TOKEN_FILE, URL);
     }
 
@@ -142,16 +142,6 @@ public class TestsScanCommand implements Command {
         if (framework != null && !FRAMEWORK_NAME.matcher(framework).matches()) {
             throw new UsageException(ErrorCode.TESTS_FRAMEWORK_INVALID, framework);
         }
-        String defaultKindRaw = CliOptions.valueOrNull(arguments, DEFAULT_KIND);
-        String defaultKind = null;
-        if (defaultKindRaw != null) {
-            try {
-                defaultKind = TestCaseText.requiredKindCode(defaultKindRaw, DEFAULT_KIND);
-            } catch (ValidationException invalid) {
-                throw new UsageException(ErrorCode.INVALID_OPTION_VALUE, invalid);
-            }
-        }
-
         Set<SourceScanLanguage> languages = parseLanguages(CliOptions.valueOrNull(arguments, LANG));
         List<PathMatcher> excludes = parseExcludes(arguments.getOptionValues(EXCLUDE));
 
@@ -184,7 +174,13 @@ public class TestsScanCommand implements Command {
             ciClient.validateUrl(url);
         }
 
-        ScanOutcome scanned = scanInputs(operands, projectRoot, languages, excludes, framework, defaultKind);
+        TestKindMap kinds;
+        try {
+            kinds = TestKindMap.load(projectRoot);
+        } catch (IllegalStateException refused) {
+            throw new UsageException(ErrorCode.TESTS_KIND_MAP_INVALID, refused, refused.getMessage());
+        }
+        ScanOutcome scanned = scanInputs(operands, projectRoot, languages, excludes, framework, kinds);
 
         if (ci) {
             if (scanned.cases.isEmpty()) {
@@ -225,7 +221,7 @@ public class TestsScanCommand implements Command {
     }
 
     private ScanOutcome scanInputs(List<String> operands, Path projectRoot, Set<SourceScanLanguage> languages,
-            List<PathMatcher> excludes, String frameworkOverride, String defaultKindOverride) {
+            List<PathMatcher> excludes, String frameworkOverride, TestKindMap kinds) {
         List<FileToScan> files = collectSourceFiles(operands, projectRoot, languages, excludes);
         if (files.isEmpty()) {
             throw new UsageException(ErrorCode.TESTS_NO_FILES, String.join(", ", operands));
@@ -261,7 +257,7 @@ public class TestsScanCommand implements Command {
             for (ScannedTestCase raw : discovered) {
                 CaseLine line;
                 try {
-                    line = raw.toCaseLine(frameworkOverride, defaultKindOverride, byKey.size() + 2L);
+                    line = raw.toCaseLine(frameworkOverride, kinds, byKey.size() + 2L);
                 } catch (ValidationException | IllegalArgumentException invalid) {
                     throw new FailureException(ErrorCode.TESTS_FILE_INVALID, invalid, item.path.toString(),
                             messages.get("tests.problem." + IngestProblem.BAD_KEY.name()), "0");

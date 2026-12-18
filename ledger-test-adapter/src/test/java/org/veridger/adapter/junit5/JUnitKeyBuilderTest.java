@@ -102,7 +102,7 @@ class JUnitKeyBuilderTest {
         Files.createDirectories(sourceFile.getParent());
         Files.writeString(sourceFile, "// stub\n");
 
-        JUnitKeyBuilder builder = new JUnitKeyBuilder(tmp, JUnitKeyBuilder.parseSourceRoots("custom-tests, "));
+        JUnitKeyBuilder builder = new JUnitKeyBuilder(tmp, JUnitKeyBuilder.parseSourceRoots("custom-tests, "), TestKindMap.parse(""));
 
         UniqueId retryId = UniqueId.forEngine("junit-jupiter")
                 .append("class", FixtureClass.class.getName())
@@ -124,7 +124,7 @@ class JUnitKeyBuilderTest {
                 UniqueId.forEngine("junit-jupiter").append("method", "normalMethod()"),
                 "normalMethod()", MethodSource.from(FixtureClass.class.getName(), "normalMethod"),
                 TestDescriptor.Type.TEST, Set.of()));
-        ManifestFormat.CaseEntry normalEntry = builder.buildCaseEntry(normalMethod, null, "junit5", "UNIT", false);
+        ManifestFormat.CaseEntry normalEntry = builder.buildCaseEntry(normalMethod, null, "junit5", false);
         assertThat(normalEntry.caseKind()).isEqualTo("INT");
         assertThat(normalEntry.priority()).isEqualTo("P2");
         assertThat(normalEntry.title()).isEqualTo("normalMethod()");
@@ -137,7 +137,7 @@ class JUnitKeyBuilderTest {
                 UniqueId.forEngine("junit-jupiter").append("method", "richMetadataMethod()"),
                 "richMetadataMethod()", MethodSource.from(FixtureClass.class.getName(), "richMetadataMethod"),
                 TestDescriptor.Type.TEST, Set.of()));
-        ManifestFormat.CaseEntry richEntry = builder.buildCaseEntry(richMethod, null, "junit5", "UNIT", false);
+        ManifestFormat.CaseEntry richEntry = builder.buildCaseEntry(richMethod, null, "junit5", false);
         assertThat(richEntry.caseKind()).isEqualTo("SEC");
         assertThat(richEntry.testRef()).isEqualTo("auth.guard.expired");
         assertThat(richEntry.title()).isEqualTo("Rejects expired token (ACME-S-0001)");
@@ -158,7 +158,7 @@ class JUnitKeyBuilderTest {
         assertThat(builder.keyOf(classIdent)).isEqualTo(FixtureClass.class.getName() + ".scenario[#1/#3]");
         assertThat(builder.pathOf(classIdent))
                 .isEqualTo("custom-tests/org/veridger/adapter/junit5/JUnitKeyBuilderTest.java");
-        assertThat(builder.buildCaseEntry(classIdent, null, "junit5", "UNIT", false).caseKind()).isEqualTo("INT");
+        assertThat(builder.buildCaseEntry(classIdent, null, "junit5", false).caseKind()).isEqualTo("INT");
 
         TestIdentifier classSameName = TestIdentifier.from(new StubDescriptor(
                 UniqueId.forEngine("vintage").append("class", FixtureClass.class.getName()),
@@ -203,7 +203,7 @@ class JUnitKeyBuilderTest {
         assertThat(builder.keyOf(missingClassSource)).isEqualTo("org.nonexistent.MissingClass");
         assertThat(builder.isDisabledInSource(missingClassSource, null)).isFalse();
 
-        JUnitKeyBuilder noRootBuilder = new JUnitKeyBuilder(null, null);
+        JUnitKeyBuilder noRootBuilder = new JUnitKeyBuilder(null, null, TestKindMap.parse(""));
         assertThat(noRootBuilder.pathOf(fileIdent)).isEqualTo("checkout.feature");
         assertThat(noRootBuilder.pathOf(normalMethod)).endsWith("JUnitKeyBuilderTest.java");
 

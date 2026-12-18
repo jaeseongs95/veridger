@@ -24,6 +24,14 @@ function test(name, fn) {
   process.stdout.write(`PASS: ${name}\n`);
 }
 
+/** A project folder under the temporary root with a kind map (by default every path is UNIT). */
+function kindRoot(name, mapText) {
+  const dir = path.join(tmpRoot, name);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, manifest.TEST_KIND_MAP_FILE), mapText || '** = UNIT\n', 'utf8');
+  return dir;
+}
+
 function readNdjson(filePath) {
   const raw = fs.readFileSync(filePath, 'utf8');
   assert.strictEqual(raw.endsWith('\n'), true, 'NDJSON must end with LF');
@@ -57,7 +65,8 @@ try {
     assert.strictEqual(Array.from(manifest.sanitizeMessage(longEmoji)).length, 2000);
 
     // case_kind and priority validation
-    assert.strictEqual(manifest.normalizeCaseKind(null), 'UNIT');
+    assert.throws(() => manifest.normalizeCaseKind(null), /case_kind is required/);
+    assert.throws(() => manifest.normalizeCaseKind('  '), /case_kind is required/);
     assert.strictEqual(manifest.normalizeCaseKind(' IT_DB '), 'IT_DB');
     assert.throws(() => manifest.normalizeCaseKind('unit'));
     assert.strictEqual(manifest.normalizePriority(null), null);
@@ -166,7 +175,7 @@ try {
   });
 
   test('Jest reporter writes v2 manifest and results with flaky retries, disabled tests, QA prose preservation, and masked failure messages', () => {
-    const projectRoot = path.join(tmpRoot, 'jest-proj');
+    const projectRoot = kindRoot('jest-proj');
     const manifestOut = path.join(projectRoot, 'out', 'jest-manifest.ndjson');
     const resultsOut = path.join(projectRoot, 'out', 'jest-results.ndjson');
 
@@ -292,7 +301,7 @@ try {
   });
 
   test('Vitest reporter handles both v1/v2 onFinished and v3/v4 onTestRunEnd APIs in NDJSON v2', () => {
-    const projectRoot = path.join(tmpRoot, 'vitest-proj');
+    const projectRoot = kindRoot('vitest-proj');
     const m1 = path.join(projectRoot, 'out', 'v2-manifest.ndjson');
     const r1 = path.join(projectRoot, 'out', 'v2-results.ndjson');
 
@@ -394,7 +403,7 @@ try {
   });
 
   test('Static JS/TS test discovery collects nested suites, JSDoc purposes, skip/xit/todo, and never executes user code', () => {
-    const projectRoot = path.join(tmpRoot, 'discover-proj');
+    const projectRoot = kindRoot('discover-proj', 'src/** = IT\n');
     const srcDir = path.join(projectRoot, 'src');
     fs.mkdirSync(srcDir, { recursive: true });
     const fixtureFile = path.join(srcDir, 'cart.test.ts');
@@ -426,7 +435,7 @@ try {
     );
 
     const out = path.join(projectRoot, 'manifest.ndjson');
-    const count = discover.runCli([`--out=${out}`, `--root=${projectRoot}`, '--default-kind=IT', srcDir], 'jest');
+    const count = discover.runCli([`--out=${out}`, `--root=${projectRoot}`, srcDir], 'jest');
     assert.strictEqual(count, 7);
 
     const lines = readNdjson(out);
@@ -515,7 +524,7 @@ try {
   });
 
   test('discoverInSource extracts v17 veridgerCase QA metadata and node:test { skip: true } / { todo: true } options', () => {
-    const projectRoot = path.join(tmpRoot, 'sdk-discover');
+    const projectRoot = kindRoot('sdk-discover');
     const srcDir = path.join(projectRoot, 'test');
     fs.mkdirSync(srcDir, { recursive: true });
     const file = path.join(srcDir, 'auth.test.js');
@@ -551,7 +560,7 @@ try {
   });
 
   test('node:test custom reporter collects leaf events and skips parent suite wrappers', () => {
-    const projectRoot = path.join(tmpRoot, 'node-rep');
+    const projectRoot = kindRoot('node-rep');
     const testFile = path.join(projectRoot, 'test', 'math.test.js');
     const events = [
       { type: 'test:start', data: { name: 'Math', nesting: 0, file: testFile } },
@@ -599,7 +608,7 @@ try {
   });
 
   test('JS static parser handles options, arrow bodies, nested objects, templates, subtests, and tag merges accurately', () => {
-    const projectRoot = path.join(tmpRoot, 'lexer-edge-proj');
+    const projectRoot = kindRoot('lexer-edge-proj');
     const srcDir = path.join(projectRoot, 'tests');
     fs.mkdirSync(srcDir, { recursive: true });
     const f1 = path.join(srcDir, 'edge_test.js');
@@ -648,7 +657,7 @@ try {
   });
 
   test('Jest and Vitest reporters honor v17 veridgerCase metadata and JSDoc from source files', () => {
-    const projectRoot = path.join(tmpRoot, 'sdk-reporters');
+    const projectRoot = kindRoot('sdk-reporters');
     const srcFile = path.join(projectRoot, 'src', 'auth.test.js');
     fs.mkdirSync(path.dirname(srcFile), { recursive: true });
     fs.writeFileSync(
@@ -734,7 +743,7 @@ try {
   });
 
   test('Real node --test with veridger-node-reporter matches veridgerCase, nested subtests, hook failures, and 2nd-file crashes', () => {
-    const projectRoot = path.join(tmpRoot, 'real-node-test');
+    const projectRoot = kindRoot('real-node-test');
     const testDir = path.join(projectRoot, 'test');
     fs.mkdirSync(testDir, { recursive: true });
     const sdkPath = path.resolve(__dirname, 'veridger-sdk.js').replace(/\\/g, '/');
@@ -825,7 +834,7 @@ try {
   });
 
   test('Distinct tests sharing test_ref never fold to flaky PASS and Jest/Vitest/node hook failures are always recorded', () => {
-    const projectRoot = path.join(tmpRoot, 'hook-and-dup-proj');
+    const projectRoot = kindRoot('hook-and-dup-proj');
 
     // 1) node:test: distinct files with same test name (PASS + FAIL) must NOT fold to flaky PASS,
     //    and a suite with BOTH a failing leaf AND a failing after() hook must still record the hook ERROR.
@@ -932,7 +941,7 @@ try {
   });
 
   test('Vitest 3/4 TestCase fullName with " > " aligns with static discovery, preserves ">" in titles, and applies veridgerCase metadata', () => {
-    const projectRoot = path.join(tmpRoot, 'vitest34-parity');
+    const projectRoot = kindRoot('vitest34-parity');
     const srcDir = path.join(projectRoot, 'src');
     fs.mkdirSync(srcDir, { recursive: true });
     const specFile = path.join(srcDir, 'auth.spec.ts');
@@ -1016,7 +1025,7 @@ try {
     assert.throws(() => sdk.veridgerCase({ key: 'old.ref', testRef: 'new.ref' }, () => {}), /legacy v16 field 'key'/);
     assert.throws(() => sdk.veridgerCase({ unknownProp: 'x' }, () => {}), /unknown metadata field 'unknownProp'/);
 
-    const scanDir = path.join(tmpRoot, 'legacy-scan');
+    const scanDir = kindRoot('legacy-scan');
     fs.mkdirSync(scanDir, { recursive: true });
     for (const [fname, snippet, expectedRe] of [
       ['legacy-key.test.js', "test('a', veridgerCase({ key: 'old.ref' }, () => {}));", /legacy v16 field 'key'/],
@@ -1028,6 +1037,76 @@ try {
       fs.writeFileSync(f, snippet, 'utf8');
       assert.throws(() => discover.discoverFiles([f], { projectRoot: scanDir, framework: 'jest' }), expectedRe);
     }
+  });
+
+  test('the shared contract vectors: kind map rules and manifest limits agree with the Java and Python producers', () => {
+    const vectors = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'contract', 'manifest-vectors.json'), 'utf8'));
+    assert.strictEqual(manifest.TEST_KIND_MAP_FILE, vectors.kindMap.fileName);
+    let checked = 0;
+    for (const map of vectors.kindMap.valid) {
+      const kinds = manifest.parseTestKindMap(map.text);
+      for (const c of map.cases) {
+        assert.strictEqual(kinds.kindOf(c.path), c.kind, `${map.name}: ${c.path}`);
+        checked++;
+      }
+    }
+    for (const bad of vectors.kindMap.invalid) {
+      assert.throws(() => manifest.parseTestKindMap(bad.text), Error, bad.why);
+      checked++;
+    }
+    assert.ok(checked >= 29);
+    assert.strictEqual(manifest.parseTestKindMap('** = INT\n').kindOf(null), vectors.kindMap.fallback);
+
+    const limits = vectors.limits;
+    assert.strictEqual(manifest.FORMAT_VERSION, limits.formatVersion);
+    assert.strictEqual(manifest.MAX_KEY_BYTES, limits.maxKeyBytes);
+    assert.strictEqual(manifest.MAX_TITLE_CHARS, limits.maxTitleChars);
+    assert.strictEqual(manifest.MAX_PURPOSE_CHARS, limits.maxPurposeChars);
+    assert.strictEqual(manifest.MAX_PRECONDITIONS_CHARS, limits.maxPreconditionsChars);
+    assert.strictEqual(manifest.MAX_STEPS_CHARS, limits.maxStepsChars);
+    assert.strictEqual(manifest.MAX_EXPECTED_RESULT_CHARS, limits.maxExpectedResultChars);
+    assert.strictEqual(manifest.MAX_PATH_CHARS, limits.maxPathChars);
+    assert.strictEqual(manifest.MAX_TAG_COUNT, limits.maxTagCount);
+    assert.strictEqual(manifest.MAX_TAGS_JOINED_CHARS, limits.maxTagsJoinedChars);
+    assert.strictEqual(manifest.MAX_FRAMEWORK_CHARS, limits.maxFrameworkChars);
+    assert.strictEqual(manifest.MAX_MESSAGE_CHARS, limits.maxMessageChars);
+    assert.strictEqual(manifest.normalizeTestRef('k'.repeat(limits.maxKeyBytes)).length, limits.maxKeyBytes);
+    assert.throws(() => manifest.normalizeTestRef('k'.repeat(limits.maxKeyBytes + 1)));
+  });
+
+  test('the kind map is read at the project root without following a link, and a producer that writes refuses to run without it', () => {
+    const declared = manifest.parseTestKindMap('** = UNIT\n');
+    assert.strictEqual(declared.resolve(' SEC ', 'src/a.test.js'), 'SEC');
+    assert.strictEqual(declared.resolve(null, 'src/a.test.js'), 'UNIT');
+
+    const bare = path.join(tmpRoot, 'no-kind-map');
+    fs.mkdirSync(bare, { recursive: true });
+    assert.throws(() => manifest.loadTestKindMap(bare), /is missing/);
+    fs.mkdirSync(path.join(bare, manifest.TEST_KIND_MAP_FILE));
+    assert.throws(() => manifest.loadTestKindMap(bare), /not a regular file/);
+    fs.rmdirSync(path.join(bare, manifest.TEST_KIND_MAP_FILE));
+    fs.writeFileSync(path.join(bare, manifest.TEST_KIND_MAP_FILE), Buffer.from([0x2a, 0x2a, 0x20, 0x3d, 0x20, 0xff, 0x0a]));
+    assert.throws(() => manifest.loadTestKindMap(bare), /UTF-8/);
+    fs.writeFileSync(path.join(bare, manifest.TEST_KIND_MAP_FILE), '#'.repeat(65537), 'utf8');
+    assert.throws(() => manifest.loadTestKindMap(bare), /larger than/);
+    fs.writeFileSync(path.join(bare, manifest.TEST_KIND_MAP_FILE), '** = bad\n', 'utf8');
+    assert.throws(() => manifest.loadTestKindMap(bare), /line 1/);
+    fs.unlinkSync(path.join(bare, manifest.TEST_KIND_MAP_FILE));
+
+    // A map that is not a regular file (here a directory junction) is refused.
+    const elsewhere = kindRoot('kind-map-elsewhere');
+    fs.symlinkSync(elsewhere, path.join(bare, manifest.TEST_KIND_MAP_FILE), 'junction');
+    assert.throws(() => manifest.loadTestKindMap(bare), /not a regular file/);
+    fs.unlinkSync(path.join(bare, manifest.TEST_KIND_MAP_FILE));
+
+    const out = path.join(tmpRoot, 'no-map-out', 'm.ndjson');
+    assert.throws(() => new VeridgerJestReporter({ rootDir: bare }, { manifestOut: out, projectRoot: bare }), /is missing/);
+    assert.doesNotThrow(() => new VeridgerJestReporter({ rootDir: bare }, { projectRoot: bare }));
+    assert.throws(() => nodeReporter.collectNodeTestEvents([], { projectRoot: bare }), /is missing/);
+    const src = path.join(bare, 'a.test.js');
+    fs.writeFileSync(src, "test('a', () => {});\n", 'utf8');
+    assert.throws(() => discover.discoverFiles([src], { projectRoot: bare, framework: 'jest' }), /is missing/);
+    assert.ok(!fs.existsSync(out));
   });
 
   process.stdout.write(`ALL ${passed} JS ADAPTER TESTS PASSED\n`);

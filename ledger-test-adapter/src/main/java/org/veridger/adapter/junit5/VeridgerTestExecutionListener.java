@@ -47,9 +47,6 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     public static final String PROP_FRAMEWORK = "veridger.framework";
     public static final String ENV_FRAMEWORK = "VERIDGER_FRAMEWORK";
 
-    public static final String PROP_DEFAULT_KIND = "veridger.defaultKind";
-    public static final String PROP_DEFAULT_KIND_ALT = "veridger.default.kind";
-    public static final String ENV_DEFAULT_KIND = "VERIDGER_DEFAULT_KIND";
 
     public static final String PROP_TOOL_NAME = "veridger.tool.name";
     public static final String ENV_TOOL_NAME = "VERIDGER_TOOL_NAME";
@@ -69,26 +66,18 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
         private final String resultsOut;
         private final Path projectRoot;
         private final String framework;
-        private final String defaultKind;
         private final String toolName;
         private final String toolVersion;
         private final List<String> sourceRoots;
 
         public Config(String manifestOut, String resultsOut, Path projectRoot, String framework,
                 String toolName, String toolVersion, List<String> sourceRoots) {
-            this(manifestOut, resultsOut, projectRoot, framework, toolName, toolVersion, sourceRoots,
-                    ManifestFormat.DEFAULT_CASE_KIND);
-        }
-
-        public Config(String manifestOut, String resultsOut, Path projectRoot, String framework,
-                String toolName, String toolVersion, List<String> sourceRoots, String defaultKind) {
             this.manifestOut = blankToNull(manifestOut);
             this.resultsOut = blankToNull(resultsOut);
             this.projectRoot = projectRoot == null ? Path.of("").toAbsolutePath().normalize()
                     : projectRoot.toAbsolutePath().normalize();
             String fw = blankToNull(framework);
             this.framework = ManifestFormat.sanitizeFramework(fw == null ? DEFAULT_FRAMEWORK : fw);
-            this.defaultKind = ManifestFormat.normalizeCaseKind(defaultKind);
             String tool = blankToNull(toolName);
             this.toolName = tool == null ? DEFAULT_TOOL_NAME : tool;
             String ver = blankToNull(toolVersion);
@@ -102,25 +91,12 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             String results = setting(PROP_RESULTS_OUT, ENV_RESULTS_OUT);
             String root = setting(PROP_PROJECT_ROOT, ENV_PROJECT_ROOT);
             String framework = setting(PROP_FRAMEWORK, ENV_FRAMEWORK);
-            String defaultKind = resolveDefaultKindFromEnvironment();
             String tool = setting(PROP_TOOL_NAME, ENV_TOOL_NAME);
             String version = setting(PROP_TOOL_VERSION, ENV_TOOL_VERSION);
             String roots = setting(PROP_SOURCE_ROOTS, ENV_SOURCE_ROOTS);
             Path rootPath = root == null ? Path.of("").toAbsolutePath().normalize() : Path.of(root);
             return new Config(manifest, results, rootPath, framework, tool, version,
-                    JUnitKeyBuilder.parseSourceRoots(roots), defaultKind);
-        }
-
-        static String resolveDefaultKindFromEnvironment() {
-            String primary = blankToNull(System.getProperty(PROP_DEFAULT_KIND));
-            if (primary != null) {
-                return ManifestFormat.normalizeCaseKind(primary);
-            }
-            String alt = blankToNull(System.getProperty(PROP_DEFAULT_KIND_ALT));
-            if (alt != null) {
-                return ManifestFormat.normalizeCaseKind(alt);
-            }
-            return ManifestFormat.normalizeCaseKind(blankToNull(System.getenv(ENV_DEFAULT_KIND)));
+                    JUnitKeyBuilder.parseSourceRoots(roots));
         }
 
         public boolean enabled() {
@@ -141,10 +117,6 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
 
         public String framework() {
             return framework;
-        }
-
-        public String defaultKind() {
-            return defaultKind;
         }
 
         public String toolName() {
@@ -260,7 +232,14 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
                 casesByRef.clear();
                 foldsByRef.clear();
             }
-            keyBuilder = new JUnitKeyBuilder(resolved.projectRoot(), resolved.sourceRoots());
+            TestKindMap kinds;
+            try {
+                kinds = TestKindMap.load(resolved.projectRoot());
+            } catch (RuntimeException noKindMap) {
+                recordFatalLocked(noKindMap, rawManifest, rawResults);
+                throw noKindMap;
+            }
+            keyBuilder = new JUnitKeyBuilder(resolved.projectRoot(), resolved.sourceRoots(), kinds);
             currentPlan = testPlan;
             recordedRefsInCurrentPlan.clear();
             startNanosByUniqueId.clear();
@@ -538,7 +517,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
                 throw new IllegalStateException("test case count exceeds limit " + maxCases);
             }
             ManifestFormat.CaseEntry entry = keyBuilder.buildCaseEntry(
-                    identifier, currentPlan, activeConfig.framework(), activeConfig.defaultKind(), disabled);
+                    identifier, currentPlan, activeConfig.framework(), disabled);
             casesByRef.put(testRef, entry);
         } else if (disabled && !existing.disabled()) {
             casesByRef.put(testRef, new ManifestFormat.CaseEntry(
