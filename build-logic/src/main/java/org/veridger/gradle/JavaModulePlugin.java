@@ -129,9 +129,13 @@ public class JavaModulePlugin implements Plugin<Project> {
         DependencyHandler dependencies = project.getDependencies();
         List<TaskProvider<Test>> suiteTasks = new java.util.ArrayList<>();
         for (String name : TestSuites.NAMES) {
+            // The main classes and resources come before the libraries, as in the built-in suite: a library that holds a resource of
+            // the same name (an application.properties of a module the program builds on) does not hide the program's own.
             SourceSet suite = sourceSets.create(name, sourceSet -> {
-                sourceSet.setCompileClasspath(sourceSet.getCompileClasspath().plus(main.getOutput()));
-                sourceSet.setRuntimeClasspath(sourceSet.getRuntimeClasspath().plus(main.getOutput()));
+                sourceSet.setCompileClasspath(main.getOutput()
+                        .plus(project.getConfigurations().getByName(sourceSet.getCompileClasspathConfigurationName())));
+                sourceSet.setRuntimeClasspath(sourceSet.getOutput().plus(main.getOutput())
+                        .plus(project.getConfigurations().getByName(sourceSet.getRuntimeClasspathConfigurationName())));
             });
             project.getConfigurations().getByName(suite.getImplementationConfigurationName())
                     .extendsFrom(project.getConfigurations().getByName(main.getImplementationConfigurationName()));
