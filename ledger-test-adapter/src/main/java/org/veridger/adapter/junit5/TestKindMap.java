@@ -178,7 +178,7 @@ public final class TestKindMap {
     private static List<Object> compile(String glob, int line) {
         List<Object> segments = new ArrayList<>();
         for (String segment : glob.split("/", -1)) {
-            if (segment.equals("**")) {
+            if ("**".equals(segment)) {
                 segments.add(ANY_SEGMENTS);
                 continue;
             }

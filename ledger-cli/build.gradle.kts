@@ -119,7 +119,7 @@ run {
         from(generateSeed) {
             include("ledger-seed.mv.db")
         }
-        // The discoverers of the JS and Python adapters, which tests-scan runs with node and python (LanguageDiscovery).
+        // The discoverers of the JS and Python adapters, which tests-scan runs with the runtimes of their languages (LanguageDiscovery).
         from(rootProject.layout.projectDirectory.dir("adapters")) {
             include("js/veridger-js-discover.js", "js/veridger-manifest.js", "js/veridger-sdk.js")
             include("pytest/veridger_discover.py", "pytest/veridger_pytest.py", "pytest/veridger_sdk.py")

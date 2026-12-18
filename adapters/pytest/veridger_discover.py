@@ -26,8 +26,8 @@ from pathlib import Path
 # -I leaves the folder of this script off sys.path; the plugin and the SDK beside it are part of this tool.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import veridger_pytest as vp  # noqa: E402
-import veridger_sdk  # noqa: E402
+import veridger_pytest as vp
+import veridger_sdk
 
 DEFAULT_TOOL = "veridger-pytest-discover"
 MAX_FILE_BYTES = 2 * 1024 * 1024
@@ -124,7 +124,7 @@ def _sdk_meta(call: ast.Call | None, rel: str) -> dict:
             raise DiscoveryError(f"{rel}:{keyword.value.lineno}: @veridger_case({keyword.arg}=...) must be a literal") \
                 from not_literal
     try:
-        decorate = veridger_sdk.veridger_case(**kwargs)  # type: ignore[arg-type]
+        decorate = veridger_sdk.veridger_case(**kwargs)
     except (TypeError, ValueError) as refused:
         raise DiscoveryError(f"{rel}:{call.lineno}: @veridger_case: {refused}") from refused
 
