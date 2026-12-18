@@ -27,7 +27,7 @@ import org.veridger.domain.value.Sha256;
 
 /**
  * Exchanges verified vendor-neutral OIDC JWTs for short-lived database-verified CI credentials ({@code vdc_}).
- * Enforces a per-policy 60-calls-per-minute rate limit (never IP-based), {@code jti} replay prevention, and a
+ * Enforces a per-policy limit of 60 verified exchanges per minute (never IP-based; a token that no policy verifies is not\n * counted), {@code jti} replay prevention, and a
  * 15-minute default / 1-hour maximum lifetime.
  *
  * <p>Opens no transaction of its own so remote OIDC discovery and JWKS HTTP I/O run strictly outside database
@@ -91,11 +91,12 @@ public class CiOidcExchangeService {
         }
         Instant checkAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
         for (OidcTrustPolicy policy : candidates) {
-            checkRateLimit(policy.id(), checkAt);
             Optional<VerifiedToken> verifiedOpt = verifier.verifyAgainst(parsed, policy);
             if (verifiedOpt.isEmpty()) {
                 continue;
             }
+            // counted only once the policy verified the token: a forged token cannot use up the limit of the policy
+            checkRateLimit(policy.id(), checkAt);
             VerifiedToken verified = verifiedOpt.orElseThrow();
             Instant issuedAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
             Instant jtiExpiry = verified.expiresAt().plus(OidcJwtVerifier.CLOCK_SKEW).truncatedTo(ChronoUnit.MICROS);
@@ -128,11 +129,11 @@ public class CiOidcExchangeService {
     }
 
     private void checkRateLimit(String policyId, Instant now) {
+        Instant cutoff = now.minus(RATE_WINDOW);
         if (rateWindows.size() >= MAX_TRACKED_POLICIES && !rateWindows.containsKey(policyId)) {
-            rateWindows.clear();
+            forgetIdleWindows(cutoff);
         }
         Deque<Instant> timestamps = rateWindows.computeIfAbsent(policyId, ignored -> new ArrayDeque<>());
-        Instant cutoff = now.minus(RATE_WINDOW);
         synchronized (timestamps) {
             while (!timestamps.isEmpty() && !timestamps.peekFirst().isAfter(cutoff)) {
                 timestamps.removeFirst();
@@ -142,6 +143,20 @@ public class CiOidcExchangeService {
             }
             timestamps.addLast(now);
         }
+    }
+
+    /**
+     * Drops the windows of the policies without an exchange in the last minute. Only verified exchanges are tracked, so the windows
+     * that stay belong to policies that are in use and are never reset.
+     */
+    private void forgetIdleWindows(Instant cutoff) {
+        rateWindows.entrySet().removeIf(entry -> {
+            Deque<Instant> timestamps = entry.getValue();
+            synchronized (timestamps) {
+                Instant last = timestamps.peekLast();
+                return last == null || !last.isAfter(cutoff);
+            }
+        });
     }
 
     private static int clampTtl(Integer requested) {

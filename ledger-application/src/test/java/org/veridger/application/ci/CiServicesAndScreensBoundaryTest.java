@@ -518,7 +518,7 @@ class CiServicesAndScreensBoundaryTest {
                 .isEqualTo(TrustCode.CI_OIDC_REJECTED);
         when(jtis.consume(eq("tp_up"), eq("jti-h"), any(), any())).thenReturn(true);
 
-        // Rate limit window cleanup after 61 seconds + 60/min limit enforcement + map clear after 1024 policies
+        // Rate limit window cleanup after 61 seconds + 60/min limit enforcement of verified exchanges
         clock.advance(Duration.ofSeconds(61));
         for (int i = 0; i < CiOidcExchangeService.RATE_LIMIT_PER_MINUTE; i++) {
             service.exchange("DEMO", "good", 900);
@@ -528,7 +528,7 @@ class CiServicesAndScreensBoundaryTest {
                 .extracting(e -> ((TrustException) e).code())
                 .isEqualTo(TrustCode.CI_OIDC_RATE_LIMITED);
 
-        // Exceed 1024 distinct tracked policies to exercise bounded rateWindows eviction
+        // Tokens that 1025 other policies do not verify are refused without being counted
         for (int i = 0; i < 1025; i++) {
             OidcTrustPolicy p = new OidcTrustPolicy("tp_m_" + i, "DEMO", "M", "https://idp.example", "aud",
                     "repo:acme/*", List.of(), 0, 0, null, null, OidcTrustState.ACTIVE, 0L, ACTOR.value(), NOW, ACTOR.value(), NOW);
