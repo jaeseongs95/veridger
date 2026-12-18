@@ -168,13 +168,9 @@ public final class TestCaseText {
             }
             return null;
         }
-        for (int i = 0; i < trimmed.length(); ) {
-            int cp = trimmed.codePointAt(i);
-            if (isDisallowedSingleLine(cp)) {
-                throw ValidationException.invalid(field, ValidationReason.TEST_TEXT_CONTROL,
-                        String.format("U+%04X", cp));
-            }
-            i += Character.charCount(cp);
+        int bad = VisibleText.firstDisallowed(trimmed, false);
+        if (bad >= 0) {
+            throw ValidationException.invalid(field, ValidationReason.TEST_TEXT_CONTROL, VisibleText.codePointName(bad));
         }
         if (trimmed.codePointCount(0, trimmed.length()) > max) {
             throw ValidationException.invalid(field, ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(max));
@@ -197,13 +193,9 @@ public final class TestCaseText {
             }
             return null;
         }
-        for (int i = 0; i < normalized.length(); ) {
-            int cp = normalized.codePointAt(i);
-            if (isDisallowedMultiLine(cp)) {
-                throw ValidationException.invalid(field, ValidationReason.TEST_TEXT_CONTROL,
-                        String.format("U+%04X", cp));
-            }
-            i += Character.charCount(cp);
+        int bad = VisibleText.firstDisallowed(normalized, true);
+        if (bad >= 0) {
+            throw ValidationException.invalid(field, ValidationReason.TEST_TEXT_CONTROL, VisibleText.codePointName(bad));
         }
         if (normalized.codePointCount(0, normalized.length()) > max) {
             throw ValidationException.invalid(field, ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(max));

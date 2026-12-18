@@ -201,10 +201,10 @@ class CatalogChangeTest {
     }
 
     @Test
-    @DisplayName("MCC-012: codes with quotes, a newline, a backslash and a template marker are listed verbatim, the inactive severity is omitted")
+    @DisplayName("MCC-012: codes with quotes, a backslash and a template marker are listed verbatim (a name is one line), the inactive severity is omitted")
     void specialCharactersArePreserved(McpSession session, Scenario scenario, ApplicationContext context) {
         codes(context).set(CodeChanges.withTexts(CodeChanges.CATEGORY, "QUOTED", "따옴표 \"quoted\"",
-                "say \"hi\"\nline\\two", "line one\nline two", "back\\slash"), TestOwners.OWNER);
+                "say \"hi\" line\\two", "line one\nline two", "back\\slash"), TestOwners.OWNER);
         codes(context).set(CodeChanges.withTexts(CodeChanges.CATEGORY, "TEMPLATE", "@CODES:ISSUE_CATEGORY@",
                 "@CODES:ISSUE_SEVERITY@", "@CODES:ISSUE_CATEGORY@", "@CODES:ISSUE_CATEGORY@"), TestOwners.OWNER);
         session.awaitListChange(NOTIFICATION);
@@ -215,7 +215,7 @@ class CatalogChangeTest {
         assertThat(active).extracting(ReadOutputs.CodeRow::code).contains("QUOTED", "TEMPLATE");
         assertThat(category.description()).contains(active.stream().map(CodeListing::line).toList()
                 .toArray(new String[0]));
-        assertThat(category.description()).contains("QUOTED (say \"hi\"\nline\\two)");
+        assertThat(category.description()).contains("QUOTED (say \"hi\" line\\two)");
         assertThat(category.description()).contains("TEMPLATE (@CODES:ISSUE_SEVERITY@)");
         assertThat(severity.allowed()).doesNotContain("UNRATED");
         assertThat(severity.description()).doesNotContain("UNRATED");

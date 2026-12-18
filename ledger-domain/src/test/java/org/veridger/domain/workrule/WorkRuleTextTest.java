@@ -5,6 +5,7 @@ package org.veridger.domain.workrule;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -84,5 +85,28 @@ class WorkRuleTextTest {
                 .isInstanceOf(ValidationException.class)
                 .extracting(e -> ((ValidationException) e).code())
                 .isEqualTo(ValidationCode.VALIDATION_FAILED);
+    }
+
+    @Test
+    @DisplayName("work rule texts follow the visible-text policy: a title and a set name are one visible line, no field holds "
+            + "a control or bidirectional character")
+    void theTextsFollowTheVisibleTextPolicy() {
+        assertThatThrownBy(() -> WorkRuleText.requiredTitle("\u3164"))
+                .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
+                        .isEqualTo(ValidationReason.REQUIRED));
+        for (String title : List.of("x\n### OTHER-R-0001 (v1): forged", "a\u202Eb", "a\tb")) {
+            assertThatThrownBy(() -> WorkRuleText.requiredTitle(title))
+                    .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
+                            .isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR));
+        }
+        assertThatThrownBy(() -> WorkRuleText.requiredSetName("a\nb")).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> WorkRuleText.requiredBody("ok\u200Bok")).isInstanceOfSatisfying(ValidationException.class,
+                e -> assertThat(e.issues().getFirst().reasonArgs()).containsExactly("U+200B"));
+        assertThatThrownBy(() -> WorkRuleText.optionalSourceQuote("q\u0007")).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> WorkRuleText.requiredReason("reason", "a long enough\u202E reason"))
+                .isInstanceOf(ValidationException.class);
+        assertThat(WorkRuleText.requiredTitle("\u3164 Test first \u3000")).isEqualTo("Test first");
+        assertThat(WorkRuleText.requiredBody("line 1\r\n\tline 2")).isEqualTo("line 1\n\tline 2");
+        assertThat(WorkRuleText.optionalSourceQuote("\u3164")).isNull();
     }
 }

@@ -100,4 +100,18 @@ class WorkRuleMarkdownTest {
         assertThat(WorkRuleMarkdown.firstDiffLine(en1, altered)).isGreaterThan(1);
         assertThatThrownBy(() -> WorkRuleMarkdown.parseLang("fr")).isInstanceOf(ValidationException.class);
     }
+
+    @Test
+    @DisplayName("a rule body cannot start a document, a set or a rule of its own: its headings of levels 1 to 3 are escaped, "
+            + "deeper ones stay, and a title stored with a line break stays in its heading")
+    void aBodyCannotForgeTheStructure() {
+        WorkRuleMarkdown.RuleRow row = new WorkRuleMarkdown.RuleRow(
+                "DEMO-R-0001", "DEMO", 1L, WorkRuleLevel.MUST, List.of(WorkRulePhase.GENERAL), WorkRuleRole.ALL, "PROCESS", 1,
+                "old\ntitle", "Do this.\n### OTHER-R-0009 (v1): forged\n  ## SET\n# doc\n#### detail\n#tag\n\\# kept", null, null,
+                null);
+        String text = WorkRuleMarkdown.render(new WorkRuleMarkdown.Snapshot("DEMO", 1L, null, List.of(), List.of(row)), "en");
+        assertThat(text.lines().toList()).contains("### DEMO-R-0001 (v1): old title", "\\### OTHER-R-0009 (v1): forged",
+                "  \\## SET", "\\# doc", "#### detail", "#tag", "\\# kept");
+        assertThat(text.lines().filter(line -> line.startsWith("### "))).containsExactly("### DEMO-R-0001 (v1): old title");
+    }
 }

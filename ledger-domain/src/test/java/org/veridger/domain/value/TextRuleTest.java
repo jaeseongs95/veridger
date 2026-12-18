@@ -212,4 +212,43 @@ class TextRuleTest {
         assertThat(TextRule.MILESTONE_NAME.normalized(" " + tooLong + " ")).isEqualTo(tooLong);
         assertThatThrownBy(() -> TextRule.MILESTONE_NAME.optional(tooLong)).isInstanceOf(ValidationException.class);
     }
+
+    @DisplayName("every free text follows the one visible-text policy: invisible-only is blank, control and bidirectional "
+            + "characters are refused, a one-line field refuses line breaks, a many-line field stores CR LF as LF")
+    @Test
+    void theFreeTextsFollowTheVisibleTextPolicy() {
+        // a value without a visible glyph is blank: optional gives null, required is refused as REQUIRED
+        for (String invisible : List.of("\u3164", "\u00a0\u2007", "\u115f\u1160", "\u2800", "\u0301")) {
+            assertThat(TextRule.SYMPTOM.optional(invisible)).isNull();
+            assertThat(onlyIssue(Expect.invalid(() -> TextRule.TITLE.required(invisible))).reason())
+                    .isEqualTo(ValidationReason.REQUIRED);
+            assertThat(TextRule.PURPOSE.givenOrEmpty(invisible)).isEmpty();
+        }
+        // control, format (bidirectional), private-use and unassigned characters are refused in every field
+        for (TextRule rule : TextRule.values()) {
+            for (int cp : new int[] {0x0000, 0x0007, 0x001B, 0x0085, 0x202E, 0x2066, 0x200B, 0xE000, 0x0378}) {
+                String text = "a" + new String(Character.toChars(cp)) + "b";
+                ValidationIssue issue = onlyIssue(Expect.invalid(() -> rule.optional(text)));
+                assertThat(issue.path()).as(rule + " " + cp).isEqualTo(rule.path());
+                assertThat(issue.reason()).as(rule + " " + cp).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+                assertThat(issue.reasonArgs()).containsExactly(String.format("U+%04X", cp));
+            }
+        }
+        // a field of one line refuses line breaks and tabs; a field of many lines keeps LF and TAB and stores CR LF and CR as LF
+        for (String broken : List.of("a\nb", "a\r\nb", "a\tb", "a\u2028b")) {
+            assertThat(onlyIssue(Expect.invalid(() -> TextRule.TITLE.required(broken))).reason())
+                    .isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+        }
+        assertThat(TextRule.TITLE.lines()).isEqualTo(TextRule.Lines.ONE);
+        assertThat(TextRule.SYMPTOM.lines()).isEqualTo(TextRule.Lines.MANY);
+        assertThat(TextRule.SYMPTOM.required("a\r\nb\rc\n\td")).isEqualTo("a\nb\nc\n\td");
+        // a trimmed field strips the invisible edges too (Hangul filler, ideographic space)
+        assertThat(TextRule.MILESTONE_NAME.required("\u3164 1.0 \u3000")).isEqualTo("1.0");
+        assertThat(TextRule.MILESTONE_NAME.isNormalized("1.0")).isTrue();
+        assertThat(TextRule.MILESTONE_NAME.isNormalized("\u31641.0")).isFalse();
+        assertThat(TextRule.TITLE.isNormalized("a\u202Eb")).isFalse();
+        // Korean, emoji and combining text stay as they are
+        assertThat(TextRule.TITLE.required("가나 e\u0301 " + new String(Character.toChars(0x1F600))))
+                .isEqualTo("가나 e\u0301 " + new String(Character.toChars(0x1F600)));
+    }
 }

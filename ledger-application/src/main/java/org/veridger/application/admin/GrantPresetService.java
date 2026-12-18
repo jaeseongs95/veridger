@@ -27,6 +27,7 @@ import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Manages owner-defined reusable session permission presets ({@code grant_preset} + {@code grant_preset_scope}).
@@ -210,7 +211,7 @@ public class GrantPresetService {
         OptionalInt disallowed = GrantPreset.firstDisallowedCodePoint(text);
         if (disallowed.isPresent()) {
             throw ValidationException.invalid(field, ValidationReason.CONTAINS_CONTROL_CHAR,
-                    String.format("U+%04X", disallowed.getAsInt()));
+                    VisibleText.codePointName(disallowed.getAsInt()));
         }
     }
 

@@ -12,9 +12,12 @@ import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.AdrId;
 import org.veridger.domain.value.Reason;
+import org.veridger.domain.value.VisibleText;
 
 /**
- * Normalization (CRLF/CR to LF, Unicode NFC) and character-count bounds of work rule fields and limits.
+ * Normalization (CRLF/CR to LF, Unicode NFC) and character-count bounds of work rule fields and limits. The characters follow the
+ * one policy of human-entered text ({@link VisibleText}): a value without a visible glyph is blank, a title, a set name and an ADR
+ * reference are one line, and no field holds a control, format (bidirectional), unassigned or private-use character.
  */
 public final class WorkRuleText {
 
@@ -49,35 +52,38 @@ public final class WorkRuleText {
 
     public static String requiredTitle(String raw) {
         String value = normalize(raw);
-        if (value == null || value.isBlank()) {
+        if (!VisibleText.hasVisibleGlyph(value)) {
             throw ValidationException.invalid("title", ValidationReason.REQUIRED);
         }
-        String trimmed = value.strip();
+        String trimmed = VisibleText.stripEdges(value);
+        checkChars("title", trimmed, false);
         checkMax("title", trimmed, MAX_TITLE);
         return trimmed;
     }
 
     public static String requiredBody(String raw) {
         String value = normalize(raw);
-        if (value == null || value.isBlank()) {
+        if (!VisibleText.hasVisibleGlyph(value)) {
             throw ValidationException.invalid("body", ValidationReason.REQUIRED);
         }
+        checkChars("body", value, true);
         checkMax("body", value, MAX_BODY);
         return value;
     }
 
     public static String optionalSourceQuote(String raw) {
         String value = normalize(raw);
-        if (value == null || value.isBlank()) {
+        if (!VisibleText.hasVisibleGlyph(value)) {
             return null;
         }
+        checkChars("source_quote", value, true);
         checkMax("source_quote", value, MAX_SOURCE_QUOTE);
         return value;
     }
 
     public static String optionalAdrRef(String raw) {
         String value = normalize(raw);
-        if (value == null || value.isBlank()) {
+        if (!VisibleText.hasVisibleGlyph(value)) {
             return null;
         }
         String trimmed = value.strip();
@@ -90,10 +96,11 @@ public final class WorkRuleText {
 
     public static String requiredSetName(String raw) {
         String value = normalize(raw);
-        if (value == null || value.isBlank()) {
+        if (!VisibleText.hasVisibleGlyph(value)) {
             throw ValidationException.invalid("name", ValidationReason.REQUIRED);
         }
-        String trimmed = value.strip();
+        String trimmed = VisibleText.stripEdges(value);
+        checkChars("name", trimmed, false);
         checkMax("name", trimmed, MAX_SET_NAME);
         return trimmed;
     }
@@ -113,6 +120,7 @@ public final class WorkRuleText {
             throw ValidationException.invalid(field, ValidationReason.MUST_BE_CHARS_RANGE,
                     Integer.toString(MIN_REASON), Integer.toString(MAX_REASON));
         }
+        checkChars(field, trimmed, true);
         return trimmed;
     }
 
@@ -122,6 +130,13 @@ public final class WorkRuleText {
             return null;
         }
         return requiredReason("rules_waived_reason", raw);
+    }
+
+    private static void checkChars(String field, String value, boolean multiLine) {
+        int bad = VisibleText.firstDisallowed(value, multiLine);
+        if (bad >= 0) {
+            throw ValidationException.invalid(field, ValidationReason.CONTAINS_CONTROL_CHAR, VisibleText.codePointName(bad));
+        }
     }
 
     private static void checkMax(String field, String value, int max) {

@@ -209,7 +209,8 @@ class PagesTest {
     void adm006_escaping() throws Exception {
         Seeded project = seeds.project();
         String hostile = "<script>alert(\"x\")</script> & 'q'\nline";
-        String issue = seeds.issue(project, hostile);
+        // a title is one line; the observation keeps its line break
+        String issue = seeds.issue(project, hostile.replace('\n', ' '));
         seeds.observe(issue, hostile, "https://x.example/e");
         Browser browser = Browser.signedIn(mvc);
 
