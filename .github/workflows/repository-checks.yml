@@ -119,11 +119,6 @@ jobs:
           ALTER ROLE ledger_test_app SET timezone = 'UTC';
           SQL
 
-      - name: Check Third-Party Dependency Licenses
-        if: matrix.group == 'core'
-        run: |
-          ./gradlew --no-daemon --no-configuration-cache --no-parallel --max-workers=1 checkLicense
-
       - name: Run the checks of the group
         env:
           GROUP: ${{ matrix.group }}
@@ -303,12 +298,6 @@ jobs:
           & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE ledger_test_app SET timezone = 'UTC';"
           if ($LASTEXITCODE -ne 0) { throw "psql failed to set the time zone of ledger_test_app with exit code $LASTEXITCODE" }
 
-      - name: Check Third-Party Dependency Licenses
-        if: matrix.group == 'core'
-        shell: pwsh
-        run: |
-          .\gradlew.bat --no-daemon --no-configuration-cache --no-parallel --max-workers=1 checkLicense
-
       - name: Run the checks of the group
         shell: pwsh
         env:
@@ -351,20 +340,62 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # The required checks of the protected branches: each passes when every group of its runner passed.
+  # The licenses of the dependencies do not depend on the operating system: they are checked once, on a runner of their own
+  # beside the groups. The license report plugin resolves the classpaths of every project from the root project, which a parallel
+  # build refuses and the configuration cache cannot hold, so it runs in a build of its own, and off the path of the groups.
+  licenses:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    name: third-party licenses
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
+      NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
+      NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Validate the Gradle wrapper
+        uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+
+      - name: Set up JDK 25 (Temurin)
+        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Configure Gradle Nexus mirror
+        shell: bash
+        run: bash .github/scripts/configure-nexus-gradle-mirror.sh
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Check Third-Party Dependency Licenses
+        run: |
+          ./gradlew --no-daemon --no-configuration-cache --no-parallel checkLicense
+
+  # The required checks of the protected branches: each passes when every group of its runner passed (the Linux one also needs
+  # the license check).
   ubuntu:
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     name: check (ubuntu-latest, JDK 25, PostgreSQL 18)
-    needs: [ubuntu-group]
+    needs: [ubuntu-group, licenses]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Require every group to pass
         env:
           RESULT: ${{ needs.ubuntu-group.result }}
+          LICENSES: ${{ needs.licenses.result }}
         run: |
-          echo "The groups ended: $RESULT"
-          [[ "$RESULT" == "success" ]]
+          echo "The groups ended: $RESULT; the license check ended: $LICENSES"
+          [[ "$RESULT" == "success" && "$LICENSES" == "success" ]]
 
   windows:
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)

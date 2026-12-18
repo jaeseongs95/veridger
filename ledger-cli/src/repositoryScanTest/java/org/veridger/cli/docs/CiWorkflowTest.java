@@ -37,21 +37,25 @@ class CiWorkflowTest {
         assertThat(workflow.split(Pattern.quote(expectedMainPrBranchFilter), -1)).hasSize(4);
     }
     @Test
-    @DisplayName("the checks that the protected branches require keep their names: the job of each runner needs every group of that runner, runs also when a group failed, and passes only when all of them passed")
+    @DisplayName("the checks that the protected branches require keep their names: the job of each runner needs every group of that runner (the Linux one also the license check), runs also when one failed, and passes only when all of them passed")
     void theRequiredChecksPassOnlyWhenEveryGroupPassed() {
         for (String runner : List.of("ubuntu", "windows")) {
             Map<?, ?> summary = job(REPOSITORY_CHECKS, runner);
             assertThat(summary.get("name")).isEqualTo("check (" + runner + "-latest, JDK 25, PostgreSQL 18)");
-            assertThat(summary.get("needs")).isEqualTo(List.of(runner + "-group"));
+            assertThat(summary.get("needs")).isEqualTo("ubuntu".equals(runner) ? List.of("ubuntu-group", "licenses")
+                    : List.of(runner + "-group"));
             assertThat(String.valueOf(summary.get("if"))).startsWith("always() && ");
             List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, runner);
             assertThat(steps).hasSize(1);
             assertThat(((Map<?, ?>) steps.getFirst().get("env")).get("RESULT"))
                     .isEqualTo("${{ needs." + runner + "-group.result }}");
-            assertThat(text(steps.getFirst(), "run")).contains("[[ \"$RESULT\" == \"success\" ]]");
+            assertThat(text(steps.getFirst(), "run")).contains("ubuntu".equals(runner)
+                    ? "[[ \"$RESULT\" == \"success\" && \"$LICENSES\" == \"success\" ]]" : "[[ \"$RESULT\" == \"success\" ]]");
             Map<?, ?> group = job(REPOSITORY_CHECKS, runner + "-group");
             assertThat(String.valueOf(((Map<?, ?>) group.get("strategy")).get("fail-fast"))).isEqualTo("false");
         }
+        assertThat(((Map<?, ?>) steps(REPOSITORY_CHECKS, "ubuntu").getFirst().get("env")).get("LICENSES"))
+                .isEqualTo("${{ needs.licenses.result }}");
         assertThat(job(REPOSITORY_CHECKS, "sonar").get("needs")).isEqualTo(List.of("ubuntu", "windows"));
     }
 
@@ -308,7 +312,8 @@ class CiWorkflowTest {
             }
         }
         assertThat(gradleSetUps).containsExactlyInAnyOrder("release-candidate-verification.yml:sonar",
-                "repository-checks.yml:sonar", "repository-checks.yml:ubuntu-group", "repository-checks.yml:windows-group");
+                "repository-checks.yml:licenses", "repository-checks.yml:sonar", "repository-checks.yml:ubuntu-group",
+                "repository-checks.yml:windows-group");
         assertThat(triggers(".github/workflows/release-candidate-verification.yml")).containsOnlyKeys("workflow_dispatch");
         assertThat(job(REPOSITORY_CHECKS, "sonar").get("if")).isEqualTo(
                 "github.event_name == 'pull_request' && !github.event.pull_request.draft"
