@@ -10,6 +10,8 @@ buildscript {
             // Overrides the transitive baseline (3.16.0) brought by spring-boot-buildpack-platform to the patched 3.18.0 release.
             classpath("org.apache.commons:commons-lang3:3.18.0")
         }
+        // Jackson 3 of the build tools (the Spring Boot plugin reads TOML and JSON with it) at the version of the modules.
+        classpath(platform(libs.jackson.bom))
     }
 }
 

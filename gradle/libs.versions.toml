@@ -13,7 +13,7 @@ springSecurity = "7.1.3"
 
 # Jackson 3 family (tools.jackson): WebAuthn4J requires Jackson 3.2+ while the Boot 4.1.3 BOM manages 3.1.8.
 # Pinning jackson-bom 3.2.4 explicitly selects the patched 3.2.x line in one place.
-jackson = "3.2.4"
+jackson = "3.3.1"
 
 # Apache Tomcat embedded modules: overrides the Boot 4.1.3 BOM baseline (11.0.27) to the patched 11.0.30 release.
 tomcat = "11.0.30"

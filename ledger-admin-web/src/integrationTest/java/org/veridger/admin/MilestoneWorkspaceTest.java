@@ -4,7 +4,8 @@ package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.hamcrest.Matchers.contains;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
@@ -32,12 +33,12 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.admin.support.AdminTest;
-import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Seeds;
 import org.veridger.application.admin.MilestoneService;
-import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
+import org.veridger.application.admin.ProjectService;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.database.repository.HistoryQueryRepository;
@@ -324,7 +325,7 @@ class MilestoneWorkspaceTest {
                 .doesNotContain(unlinked + "|", outside + "|");
         browser.perform(browser.get("/milestones/options").param("project", project.project())
                 .accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isOk()).andExpect(content().json("[\"" + MILESTONE + "\"]"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$", contains(MILESTONE)));
         milestones.changeItemLink(project.project(), milestone.id(), HistoryEntity.ISSUE, linked, false);
         assertThat(html(browser, path)).contains("0 shown · 0 matching").doesNotContain(linked + "|");
     }

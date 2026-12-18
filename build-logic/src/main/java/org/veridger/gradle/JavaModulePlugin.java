@@ -3,6 +3,7 @@
 package org.veridger.gradle;
 
 import java.util.List;
+import java.util.Map;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
@@ -11,19 +12,19 @@ import org.gradle.api.artifacts.VersionCatalog;
 import org.gradle.api.artifacts.VersionCatalogsExtension;
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier;
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier;
+import org.gradle.api.artifacts.dsl.DependencyHandler;
 import org.gradle.api.artifacts.result.ResolvedComponentResult;
 import org.gradle.api.artifacts.result.ResolvedDependencyResult;
-import org.gradle.api.artifacts.dsl.DependencyHandler;
 import org.gradle.api.file.RegularFile;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.PathSensitivity;
-import org.gradle.api.tasks.compile.JavaCompile;
-import org.gradle.api.tasks.testing.Test;
-import org.gradle.api.tasks.testing.logging.TestExceptionFormat;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.TaskProvider;
+import org.gradle.api.tasks.compile.JavaCompile;
+import org.gradle.api.tasks.testing.Test;
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat;
 import org.gradle.jvm.toolchain.JavaLanguageVersion;
 import org.gradle.testing.jacoco.tasks.JacocoReport;
 import org.sonarqube.gradle.SonarExtension;
@@ -90,22 +91,30 @@ public class JavaModulePlugin implements Plugin<Project> {
             }
         }));
 
+        // JSONAssert brings android-json, a copy of org.json that parses without a limit of depth and gets no fixed release; the
+        // tests compare JSON with JsonPath instead, so no configuration resolves it.
+        project.getConfigurations().configureEach(
+                configuration -> configuration.exclude(Map.of("group", "org.skyscreamer", "module", "jsonassert")));
+
         DependencyHandler dependencies = project.getDependencies();
-        // The Boot BOM pins every managed version; the Spring AI BOM is declared for the MCP modules.
-        dependencies.add("implementation", dependencies.platform(library(libs, "spring-boot-bom")));
-        dependencies.add("implementation", dependencies.platform(library(libs, "spring-ai-bom")));
-        // Jackson 3.2.4, above the Boot BOM baseline (see libs.versions.toml).
-        dependencies.add("implementation", dependencies.platform(library(libs, "jackson-bom")));
         List<String> patched = List.of("tomcat-embed-core", "tomcat-embed-el", "tomcat-embed-websocket", "logback-classic", "logback-core");
-        patched.forEach(alias -> dependencies.getConstraints().add("implementation", coordinates(libs, alias)));
+        // Every source set gets the same versions, not only the main one: a source set of its own (the database feature of the
+        // test platform) does not inherit the dependencies of main and would otherwise compile against the Boot baseline.
+        project.getExtensions().getByType(SourceSetContainer.class).configureEach(sourceSet -> {
+            String implementation = sourceSet.getImplementationConfigurationName();
+            // The Boot BOM pins every managed version; the Spring AI BOM is declared for the MCP modules.
+            dependencies.add(implementation, dependencies.platform(library(libs, "spring-boot-bom")));
+            dependencies.add(implementation, dependencies.platform(library(libs, "spring-ai-bom")));
+            // Jackson 3.2.4, above the Boot BOM baseline (see libs.versions.toml).
+            dependencies.add(implementation, dependencies.platform(library(libs, "jackson-bom")));
+            patched.forEach(alias -> dependencies.getConstraints().add(implementation, coordinates(libs, alias)));
+        });
         dependencies.getConstraints().add("testImplementation", coordinates(libs, "postgresql"));
         dependencies.add("testImplementation", "org.junit.jupiter:junit-jupiter");
         dependencies.add("testImplementation", "org.assertj:assertj-core");
         dependencies.add("testRuntimeOnly", "org.junit.platform:junit-platform-launcher");
-        project.getPluginManager().withPlugin("java-test-fixtures", _ -> {
-            patched.forEach(alias -> dependencies.getConstraints().add("testFixturesImplementation", coordinates(libs, alias)));
-            dependencies.getConstraints().add("testFixturesImplementation", coordinates(libs, "postgresql"));
-        });
+        project.getPluginManager().withPlugin("java-test-fixtures",
+                _ -> dependencies.getConstraints().add("testFixturesImplementation", coordinates(libs, "postgresql")));
         // JSpecify (Apache-2.0, version from the Boot BOM) writes the nullness of the code down: @NullMarked on a package and
         // @Nullable where null is a value. The compiler and the IDE read the annotations; no jar of the product ships them.
         project.getExtensions().getByType(SourceSetContainer.class).configureEach(sourceSet -> {
