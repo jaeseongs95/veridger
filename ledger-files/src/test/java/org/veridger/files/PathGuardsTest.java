@@ -88,7 +88,7 @@ class PathGuardsTest {
         for (String refused : new String[] {null, "", "   ", "a\0b", "\\\\host\\share\\x", "//host/share/x", "\\/host/share",
                 "/\\host/share", " \\\\?\\C:\\x", "\\\\.\\pipe\\x", "C:", "c:foo", "x/NUL", "NUL .ndjson", "con.txt",
                 "dir/LPT9   ", "a\\COM1.log"}) {
-            assertThatThrownBy(() -> PathGuards.userPath(refused)).as(String.valueOf(refused))
+            assertThatThrownBy(() -> PathGuards.userPath(refused)).as("%s", refused)
                     .isInstanceOf(java.nio.file.InvalidPathException.class);
         }
         Path plain = temp.resolve("sub").resolve("..").resolve("out.ndjson");
@@ -150,7 +150,7 @@ class PathGuardsTest {
         assertThatThrownBy(() -> AclAccess.restore(aclJunction, entries)).isInstanceOf(FileSystemException.class);
         assertThatThrownBy(() -> protection.openExposure(aclJunction)).isInstanceOf(FileSystemException.class);
         assertThatThrownBy(() -> protection.settle(aclJunction, true)).isInstanceOf(FileSystemException.class);
-        assertThatThrownBy(() -> PrivateFolder.ensure(aclJunction, fs -> entries)).isInstanceOf(FileSystemException.class);
+        assertThatThrownBy(() -> PrivateFolder.ensure(aclJunction, _ -> entries)).isInstanceOf(FileSystemException.class);
         assertThatThrownBy(() -> PosixAccess.give(posixJunction, FileModes.PRIVATE_DIRECTORY, null, null))
                 .isInstanceOf(FileSystemException.class);
         assertThatThrownBy(() -> PosixAccess.read(posixJunction)).isInstanceOf(FileSystemException.class);

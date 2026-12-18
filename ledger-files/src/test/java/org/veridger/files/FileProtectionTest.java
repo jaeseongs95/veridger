@@ -45,7 +45,7 @@ class FileProtectionTest {
     @DisplayName("select chooses POSIX, the ACL of the caller (asked only on an ACL volume) or nothing, by the volume of the path")
     void selectChoosesByTheKind() throws IOException {
         AtomicInteger asked = new AtomicInteger();
-        FileProtection.AclChoice choice = fileSystem -> {
+        FileProtection.AclChoice choice = _ -> {
             asked.incrementAndGet();
             return new FileProtection.Acl(OWNER);
         };

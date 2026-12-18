@@ -3,6 +3,7 @@
 package org.veridger.files;
 
 import java.io.IOException;
+import java.io.Serial;
 import java.nio.channels.AsynchronousCloseException;
 import java.nio.channels.AsynchronousFileChannel;
 import java.nio.channels.FileLock;
@@ -71,6 +72,7 @@ public final class FileLocks {
     /** The limit of a wait ran out while another program or thread kept the lock. */
     public static final class Busy extends IOException {
 
+        @Serial
         private static final long serialVersionUID = 1L;
 
         public Busy(Path file, Duration limit) {

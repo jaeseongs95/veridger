@@ -40,14 +40,14 @@ class PrivateFolderTest {
 
     /** The ACL of the folder is its owner alone (the owner of {@code near} on the host); counts how often it is asked for. */
     private static PrivateFolder.AclEntries ownerOnly(Path near, AtomicInteger asked) {
-        return fileSystem -> {
+        return _ -> {
             asked.incrementAndGet();
             return ServicePrincipalAcl.ownerOnly(Files.getOwner(near), true);
         };
     }
 
     private static PrivateFolder.AclEntries counted(List<AclEntry> entries, AtomicInteger asked) {
-        return fileSystem -> {
+        return _ -> {
             asked.incrementAndGet();
             return entries;
         };

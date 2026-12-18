@@ -314,7 +314,7 @@ public final class InMemoryFileSystem extends FileSystem {
         return node;
     }
 
-    private final class Attributes implements PosixFileAttributes, DosFileAttributes {
+    private static final class Attributes implements PosixFileAttributes, DosFileAttributes {
 
         private final Node node;
 

@@ -147,7 +147,7 @@ class FilesLinkTest {
         openToEveryone(target);
         Path link = link(temp, "linked-folder", target);
         AtomicInteger asked = new AtomicInteger();
-        PrivateFolder.AclEntries acl = fileSystem -> {
+        PrivateFolder.AclEntries acl = _ -> {
             asked.incrementAndGet();
             return ServicePrincipalAcl.ownerOnly(Files.getOwner(temp), true);
         };

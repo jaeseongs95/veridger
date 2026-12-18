@@ -65,12 +65,12 @@ public final class FaultFileSystem extends FileSystem {
     private final FileSystem delegate;
     private final Provider provider;
     private final Map<Operation, Predicate<Path>> failures = new HashMap<>();
-    private Predicate<Path> links = path -> false;
-    private Predicate<Path> exposed = path -> false;
-    private Predicate<Path> others = path -> false;
-    private Predicate<Path> nonDirectories = path -> false;
+    private Predicate<Path> links = _ -> false;
+    private Predicate<Path> exposed = _ -> false;
+    private Predicate<Path> others = _ -> false;
+    private Predicate<Path> nonDirectories = _ -> false;
     private BiFunction<Path, LinkOption[], Path> realPathOverride;
-    private Function<String, IOException> lookupFailure = name -> null;
+    private Function<String, IOException> lookupFailure = _ -> null;
     private final List<String> calls = new ArrayList<>();
 
     public FaultFileSystem(FileSystem delegate) {
@@ -143,7 +143,7 @@ public final class FaultFileSystem extends FileSystem {
 
     private void check(Operation operation, Path path) throws IOException {
         Path real = real(path);
-        if (failures.getOrDefault(operation, p -> false).test(real)) {
+        if (failures.getOrDefault(operation, _ -> false).test(real)) {
             calls.add(operation + " " + real.getFileName());
             throw new IOException("simulated " + operation + " failure");
         }

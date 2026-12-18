@@ -14,8 +14,8 @@ import java.io.IOException;
  * The Windows boundary class that turns the SID of a {@link WellKnownAccount} into the name this Windows gives the account,
  * because the JDK cannot look an account up by its SID ({@code lookupPrincipalByName("S-1-5-19")} is refused) and the names depend
  * on the display language. Two functions of advapi32 do it via JNA: {@code ConvertStringSidToSidW} and {@code LookupAccountSidW}
- * (https://learn.microsoft.com/en-us/windows/win32/api/sddl/nf-sddl-convertstringsidtosidw ,
- * https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-lookupaccountsidw), and {@code LocalFree} of kernel32 gives
+ * (<a href="https://learn.microsoft.com/en-us/windows/win32/api/sddl/nf-sddl-convertstringsidtosidw">ConvertStringSidToSidW</a>,
+ * <a href="https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-lookupaccountsidw">LookupAccountSidW</a>), and {@code LocalFree} of kernel32 gives
  * back the SID that the first one allocated. The name is {@code DOMAIN\name}, as the JDK gives it for the principal of a file.
  *
  * <p>Package private and reached only by {@link WellKnownAccounts#host()}, which does nothing before a name is asked for: no other

@@ -25,7 +25,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.testing.files.InMemoryFileSystem.Account;
-import org.veridger.testing.files.InMemoryFileSystem;
 
 /**
  * The well-known accounts of Windows are found by their SID, never by an English name: the Windows API turns the SID into the name of
@@ -83,7 +82,7 @@ class WellKnownAccountsTest {
         FileSystem german = new FileSystemWithViews(HOST, FileSystemWithViews.WINDOWS, Map.of(service.getName(), service));
 
         assertThat(ServicePrincipalAcl.principal(german, WellKnownAccount.SERVICE, GERMAN)).isSameAs(service);
-        assertThatThrownBy(() -> ServicePrincipalAcl.principal(german, WellKnownAccount.SERVICE, account -> "NT AUTHORITY\\LocalService"))
+        assertThatThrownBy(() -> ServicePrincipalAcl.principal(german, WellKnownAccount.SERVICE, _ -> "NT AUTHORITY\\LocalService"))
                 .isInstanceOf(UserPrincipalNotFoundException.class);
     }
 
@@ -121,7 +120,7 @@ class WellKnownAccountsTest {
         CountDownLatch resolving = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         AtomicInteger calls = new AtomicInteger();
-        WellKnownAccounts cached = WellKnownAccounts.cached(account -> {
+        WellKnownAccounts cached = WellKnownAccounts.cached(_ -> {
             calls.incrementAndGet();
             resolving.countDown();
             try {
