@@ -1044,15 +1044,15 @@ try {
 
     const scanDir = kindRoot('legacy-scan');
     fs.mkdirSync(scanDir, { recursive: true });
-    for (const [fname, snippet, expectedRe] of [
-      ['legacy-key.test.js', "test('a', veridgerCase({ key: 'old.ref' }, () => {}));", /legacy v16 field 'key'/],
-      ['legacy-name.test.js', "test('a', veridgerCase({ name: 'old' }, () => {}));", /legacy v16 field 'name'/],
-      ['unknown.test.js', "test('a', veridgerCase({ bogus: '1' }, () => {}));", /unknown metadata field 'bogus'/],
-      ['spread.test.js', "test('a', veridgerCase({ ...baseMeta, kind: 'UNIT' }, () => {}));", /object spread/]
+    for (const refused of [
+      { file: 'legacy-key.test.js', snippet: "test('a', veridgerCase({ key: 'old.ref' }, () => {}));", error: /legacy v16 field 'key'/ },
+      { file: 'legacy-name.test.js', snippet: "test('a', veridgerCase({ name: 'old' }, () => {}));", error: /legacy v16 field 'name'/ },
+      { file: 'unknown.test.js', snippet: "test('a', veridgerCase({ bogus: '1' }, () => {}));", error: /unknown metadata field 'bogus'/ },
+      { file: 'spread.test.js', snippet: "test('a', veridgerCase({ ...baseMeta, kind: 'UNIT' }, () => {}));", error: /object spread/ }
     ]) {
-      const f = path.join(scanDir, fname);
-      fs.writeFileSync(f, snippet, 'utf8');
-      assert.throws(() => discover.discoverFiles([f], { projectRoot: scanDir, framework: 'jest' }), expectedRe);
+      const f = path.join(scanDir, refused.file);
+      fs.writeFileSync(f, refused.snippet, 'utf8');
+      assert.throws(() => discover.discoverFiles([f], { projectRoot: scanDir, framework: 'jest' }), refused.error);
     }
   });
 
@@ -1106,6 +1106,20 @@ try {
   });
 
   test('the shared contract vectors: kind map rules and manifest limits agree with the Java and Python producers', () => {
+    /**
+     * @type {{
+     *   kindMap: {
+     *     fileName: string, fallback: string,
+     *     valid: {name: string, text: string, cases: {path: string, kind: string}[]}[],
+     *     invalid: {text: string, why: string}[]
+     *   },
+     *   limits: {
+     *     formatVersion: number, maxKeyBytes: number, maxTitleChars: number, maxPurposeChars: number,
+     *     maxPreconditionsChars: number, maxStepsChars: number, maxExpectedResultChars: number, maxPathChars: number,
+     *     maxTagCount: number, maxTagsJoinedChars: number, maxFrameworkChars: number, maxMessageChars: number
+     *   }
+     * }}
+     */
     const vectors = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'contract', 'manifest-vectors.json'), 'utf8'));
     assert.strictEqual(manifest.TEST_KIND_MAP_FILE, vectors.kindMap.fileName);
     let checked = 0;

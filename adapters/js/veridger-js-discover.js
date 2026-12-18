@@ -19,6 +19,13 @@ const MAX_WALK_DEPTH = 64;
 const MAX_TEMPLATE_DEPTH = 64;
 const MAX_METADATA_FILE_BYTES = 2 * 1024 * 1024;
 
+/** Gives the case the details that another declaration of the same test reference has and it lacks. */
+function fillMissingDetails(existing, item) {
+  for (const field of ['preconditions', 'steps', 'expectedResult', 'priority']) {
+    if (!existing[field] && item[field]) existing[field] = item[field];
+  }
+}
+
 function isIdentStart(ch) {
   return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch === '_' || ch === '$';
 }
@@ -977,10 +984,7 @@ function loadFileCaseMetadata(filePath, options) {
       if (!existing.testRef && item._customTestRef) existing.testRef = item._customTestRef;
       if (!existing.title && item._customTitle) existing.title = item._customTitle;
       if (!existing.purpose && item._customPurpose) existing.purpose = item._customPurpose;
-      if (!existing.preconditions && item.preconditions) existing.preconditions = item.preconditions;
-      if (!existing.steps && item.steps) existing.steps = item.steps;
-      if (!existing.expectedResult && item.expectedResult) existing.expectedResult = item.expectedResult;
-      if (!existing.priority && item.priority) existing.priority = item.priority;
+      fillMissingDetails(existing, item);
     }
   }
   return byDefaultTitle;
@@ -1070,10 +1074,7 @@ function discoverFiles(fileInputs, options) {
         if (item.tags && item.tags.length > 0) {
           existing.tags = manifest.normalizeTags([...existing.tags, ...item.tags]);
         }
-        if (!existing.preconditions && item.preconditions) existing.preconditions = item.preconditions;
-        if (!existing.steps && item.steps) existing.steps = item.steps;
-        if (!existing.expectedResult && item.expectedResult) existing.expectedResult = item.expectedResult;
-        if (!existing.priority && item.priority) existing.priority = item.priority;
+        fillMissingDetails(existing, item);
       }
     }
   }

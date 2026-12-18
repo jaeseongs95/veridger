@@ -564,7 +564,7 @@ function validateSafePath(rawPath, label) {
   if (isDriveRelativePath(rawPath) || isDriveRelativePath(raw)) {
     throw new Error(`drive-relative ${kind}s are not permitted`);
   }
-  const rawSegments = rawPath.split(/[\\/]+/).filter(Boolean);
+  const rawSegments = rawPath.split(/[\\/]+/).filter((segment) => segment.length > 0);
   for (const seg of rawSegments) {
     if (isReservedWindowsName(seg)) {
       throw new Error(`reserved device name in ${kind}: ${seg}`);
@@ -576,7 +576,7 @@ function validateSafePath(rawPath, label) {
     throw new Error(`UNC root ${kind}s are not permitted`);
   }
   const withoutRoot = resolved.slice(parsed.root.length);
-  const segments = withoutRoot.split(/[\\/]+/).filter(Boolean);
+  const segments = withoutRoot.split(/[\\/]+/).filter((segment) => segment.length > 0);
   for (const seg of segments) {
     if (isReservedWindowsName(seg)) {
       throw new Error(`reserved device name in ${kind}: ${seg}`);
@@ -605,10 +605,26 @@ function lstatOrNull(target) {
   }
 }
 
+/** Creates a file that must not exist yet, readable by the owner only, with the text; it is closed whatever happens. */
+function writeNewFile(file, text) {
+  const fd = fs.openSync(file, 'wx', 0o600);
+  try {
+    fs.writeFileSync(fd, text, 'utf8');
+  } catch (err) {
+    try {
+      fs.closeSync(fd);
+    } catch (closeErr) {
+      attachSuppressed(err, closeErr);
+    }
+    throw err;
+  }
+  fs.closeSync(fd);
+}
+
 function rejectLinksAlongAncestors(dirPath) {
   const parsed = path.parse(dirPath);
   const remainder = dirPath.slice(parsed.root.length);
-  const segments = remainder.split(/[\\/]+/).filter(Boolean);
+  const segments = remainder.split(/[\\/]+/).filter((segment) => segment.length > 0);
   let current = parsed.root;
   for (const seg of segments) {
     current = path.join(current, seg);
@@ -628,7 +644,7 @@ function rejectLinksAlongAncestors(dirPath) {
 function rejectLinksAlongPath(targetPath) {
   const parsed = path.parse(targetPath);
   const remainder = targetPath.slice(parsed.root.length);
-  const segments = remainder.split(/[\\/]+/).filter(Boolean);
+  const segments = remainder.split(/[\\/]+/).filter((segment) => segment.length > 0);
   let current = parsed.root;
   for (let idx = 0; idx < segments.length; idx++) {
     current = path.join(current, segments[idx]);
@@ -699,27 +715,16 @@ function writeNdjsonAtomically(rawPath, lines) {
   rejectLinksAlongAncestors(parent);
   rejectSymlinkOrDirectory(target);
 
-  const unique = `${process.pid}-${crypto.randomBytes(8).toString('hex')}`;
+  const unique = `${process.pid}-${crypto.randomUUID()}`;
   const tempPath = path.join(parent, `.veridger-adapter-${unique}.tmp`);
   const payload = lines.join('\n') + '\n';
-  let fd = null;
   try {
-    fd = fs.openSync(tempPath, 'wx', 0o600);
-    fs.writeFileSync(fd, payload, 'utf8');
-    fs.closeSync(fd);
-    fd = null;
+    writeNewFile(tempPath, payload);
     rejectSymlinkOrDirectory(target);
     fs.renameSync(tempPath, target);
     return target;
   } catch (err) {
     // the temporary file is never left behind; a failure of the cleanup is attached to the error that caused it
-    if (fd !== null) {
-      try {
-        fs.closeSync(fd);
-      } catch (closeErr) {
-        attachSuppressed(err, closeErr);
-      }
-    }
     try {
       fs.unlinkSync(tempPath);
     } catch (cleanupErr) {
