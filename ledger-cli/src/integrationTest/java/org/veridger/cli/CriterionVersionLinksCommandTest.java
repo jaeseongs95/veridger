@@ -298,7 +298,7 @@ class CriterionVersionLinksCommandTest {
     void aCopyThatCannotServeIsRefused(Cli cli) {
         TestDatabase database = TestDatabase.shared();
         // without --backup-schema the copy is read in the schema of the ledger's settings: here the ledger itself
-        String[] after = { "criterion-version-links", "list", "--source=backup", "--backup-url=" + database.settings().url(),
+        String[] after = { "criterion-version-links", "list", "--source=backup", "--backup-url=" + ledger.url(),
                 "--backup-account=" + database.settings().user(), "--ledger.schema.name=" + ledger.schemaName(), "--stdin" };
 
         Outcome upgraded = run(cli(cli).withStandardInput(password() + "\n"), new RecordingOutput(), after);

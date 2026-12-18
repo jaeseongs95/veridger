@@ -38,7 +38,7 @@ class ChildEnvironmentRulesTest {
      * fixtures and put only names whose whole family (LEDGER_, SPRING_) they removed without case just before.
      */
     private static final Map<String, Integer> ALLOWED = Map.of(
-            "ledger-cli/src/test/java/org/veridger/cli/docs/InstallerSandboxTest.java", 3,
+            "ledger-cli/src/processTest/java/org/veridger/cli/docs/InstallerSandboxTest.java", 3,
             "ledger-system-test/src/test/java/org/veridger/system/JavaProcess.java", 1);
 
     private static List<Path> testSources(Path root) {

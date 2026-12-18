@@ -177,7 +177,7 @@ class InstallerSandboxTest {
                     continue;
                 }
                 try (Stream<Path> sets = Files.list(src)) {
-                    for (Path set : sets.filter(path -> path.getFileName().toString().startsWith("test")).sorted().toList()) {
+                    for (Path set : sets.filter(InstallerSandboxTest::holdsTests).sorted().toList()) {
                         try (Stream<Path> walk = Files.walk(set)) {
                             walk.filter(path -> path.toString().endsWith(".java")).sorted().forEach(sources::add);
                         }
@@ -258,5 +258,11 @@ class InstallerSandboxTest {
                 .anyMatch(problem -> problem.startsWith("NoCopy.java") && problem.contains("hookInstaller"));
         assertThat(Map.of("with", runsAnInstaller(with), "reads", runsAnInstaller(reads), "other", runsAnInstaller(other)))
                 .containsEntry("with", true).containsEntry("reads", false).containsEntry("other", false);
+    }
+
+    /** A source set of tests: the built-in suite, the suites by size ({@code integrationTest}, {@code processTest}, ...) and the fixtures. */
+    private static boolean holdsTests(Path set) {
+        String name = set.getFileName().toString();
+        return name.startsWith("test") || name.endsWith("Test");
     }
 }

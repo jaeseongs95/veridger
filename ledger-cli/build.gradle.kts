@@ -31,19 +31,37 @@ dependencies {
     // module and is on the runtime class path of this tool only (the root build allows it nowhere else).
     implementation(project(":ledger-seed"))
 
-    testImplementation("org.springframework.boot:spring-boot-starter-test")
+    // The tests by size, each suite with what it needs:
+    //  - src/test (small): the commands, the secret store, the deploy files, the transfer clients and the scanners on plain values,
+    //    temporary directories and mocks, without the database, a Spring context, a child process or a socket; the readers of the
+    //    repository files that the scan and process tests share;
+    //  - src/integrationTest: the real command line application (CliExtension) and the light Spring contexts, on the test PostgreSQL
+    //    instance (a database copied from the migrated template of the test platform, or an empty schema for the tests of the
+    //    migration), and the transfer and OAuth clients against a loopback HTTP server;
+    //  - src/processTest: the shipped installer, updater and signature scripts in child processes (cmd.exe, Windows PowerShell, sh) and
+    //    the child JVMs; they open no test database;
+    //  - src/repositoryScanTest: the architecture rules and the rules of the documents, the workflows and the sources of the repository.
+    for (suite in listOf("testImplementation", "integrationTestImplementation", "processTestImplementation",
+        "repositoryScanTestImplementation")) {
+        suite(project(":ledger-test-platform"))
+        // The child JVM, installer sandbox and contract vector fixtures.
+        suite(testFixtures(project(":ledger-attestation")))
+        // Shared test fixtures for directory links, host shell probes, and broad-access helpers.
+        suite(testFixtures(project(":ledger-files")))
+        // OwnerOnlyFiles (owner-only file rights) needs a domain class, so it stays in the domain test fixtures.
+        suite(testFixtures(project(":ledger-domain")))
+        // Mockito, the output capture and the context runner of Spring Boot (versions of the Boot BOM).
+        suite("org.springframework.boot:spring-boot-starter-test")
+    }
+    integrationTestImplementation(project(":ledger-test-platform")) {
+        capabilities {
+            requireFeature("database")
+        }
+    }
+    // The empty schemas of the migration tests, the scan filter of the product's data source and the driver registration.
+    integrationTestImplementation(testFixtures(project(":ledger-database")))
     // ArchUnit 1.5.1: see gradle/libs.versions.toml
-    testImplementation(libs.archunit)
-    // The shared architecture and source rules (package org.veridger.testing) of the test platform.
-    testImplementation(project(":ledger-test-platform"))
-    // The child JVM, installer sandbox and contract vector fixtures.
-    testImplementation(testFixtures(project(":ledger-attestation")))
-    // Shared test fixtures for directory links, host shell probes, and broad-access helpers.
-    testImplementation(testFixtures(project(":ledger-files")))
-    // OwnerOnlyFiles (owner-only file rights) needs a domain class, so it stays in the domain test fixtures.
-    testImplementation(testFixtures(project(":ledger-domain")))
-    // The test database support (the PostgreSQL of the test PC: settings, pools, schema per test, PostgreSQL driver).
-    testImplementation(testFixtures(project(":ledger-database")))
+    repositoryScanTestImplementation(libs.archunit)
 }
 
 // The plain jar (the classes of this module with the classifier plain, which the Boot plugin gives it) stays enabled: the migration
@@ -108,51 +126,55 @@ run {
     }
 }
 
-// The documentation tests read the READMEs, the release notes and the sources of the other modules as
-// text. The root of the repository is passed in, never guessed, and the files are inputs, so a change of a document or of
-// the code a document mirrors runs the tests again.
-val hostUpdateCliJar = tasks.bootJar.flatMap { it.archiveFile }
-// The tests that run the shipped installer scripts in child processes (cmd.exe, Windows PowerShell, sh) are tagged
-// "script" and run in a test task of their own. They open no test database, so that task does not hold the test database
-// (databaseFreeTestTasks in the root build): on Windows they start Windows PowerShell hundreds of times and take most of
-// the module's test time, and in the database task that time held back the tests of every other database module.
-val scriptTestTag = "script"
-tasks.test {
-    useJUnitPlatform { excludeTags(scriptTestTag) }
+// The DB-free helpers of the small tests (the recording output, the stored secrets, the readers of the repository files) are used by
+// the other suites too.
+for (suite in listOf("integrationTest", "processTest", "repositoryScanTest")) {
+    sourceSets.named(suite) {
+        compileClasspath += sourceSets.test.get().output
+        runtimeClasspath += sourceSets.test.get().output
+    }
 }
-val scriptTestTask = tasks.register<Test>("scriptTest") {
-    description = "Runs the tests that run the shipped installer scripts in child processes; they open no test database."
-    group = "verification"
-    testClassesDirs = sourceSets.test.get().output.classesDirs
-    classpath = sourceSets.test.get().runtimeClasspath
-    useJUnitPlatform { includeTags(scriptTestTag) }
-}
-tasks.named("check") { dependsOn(scriptTestTask) }
-tasks.withType<Test>().matching { it.name == "test" || it.name == "scriptTest" }.configureEach {
-    inputs.file(hostUpdateCliJar).withPropertyName("hostUpdateCliJar")
-    systemProperty("ledger.test.cli-jar", hostUpdateCliJar.get().asFile.absolutePath)
-    // Tests of effective Windows service account rights and well-known account SIDs call the Windows API via JNA, which
-    // Java 25 restricts unless native access is enabled; the executable jar allows it via manifest, while a test JVM receives the flag.
+
+// Tests of effective Windows service account rights and well-known account SIDs call the Windows API via JNA, which Java 25 restricts
+// unless native access is enabled; the executable jar allows it via manifest, while a test JVM receives the flag.
+tasks.withType<Test>().configureEach {
     jvmArgs("--enable-native-access=ALL-UNNAMED")
+}
+
+// The tests that read the repository (the READMEs, the release notes, the workflows, the installer scripts and the sources of the
+// other modules) get its root passed in, never guessed, and the files are inputs, so a change of a document or of the code a
+// document mirrors runs them again. The host update test starts the built command line jar.
+val hostUpdateCliJar = tasks.bootJar.flatMap { it.archiveFile }
+tasks.withType<Test>().matching { it.name != "test" }.configureEach {
     systemProperty("ledger.docs.root", rootProject.layout.projectDirectory.asFile.absolutePath)
     inputs.files(rootProject.fileTree(rootProject.layout.projectDirectory) {
         include("README*.md", "docs/**/*.md", "clients/**", "settings.gradle.kts", "build.gradle.kts",
             "ledger-*/src/main/java/**/*.java", "ledger-cli/src/seed/**", "ledger-database/src/main/resources/**",
-            "deploy/*", "ledger-*/build.gradle.kts", "ledger-*/src/test*/java/**/*.java", "bin/**", "web/**", "mcp/**",
-            "sql/**", "tests/**")
-    }).withPropertyName("documentationSources")
+            "deploy/*", "ledger-*/build.gradle.kts", "ledger-*/src/test*/java/**/*.java", "ledger-*/src/*Test/java/**/*.java",
+            "bin/**", "web/**", "mcp/**", "sql/**", "tests/**", ".github/**", "gradle/**", "gradlew*", "adapters/**")
+    }).withPropertyName("documentationSources").withPathSensitivity(PathSensitivity.RELATIVE)
+}
+tasks.named<Test>("integrationTest") {
+    inputs.file(hostUpdateCliJar).withPropertyName("hostUpdateCliJar")
+    systemProperty("ledger.test.cli-jar", hostUpdateCliJar.get().asFile.absolutePath)
 }
 
 // mcp-check is tested against an MCP server started in the test: the MCP Java SDK server over Streamable HTTP in an embedded
 // Tomcat. Tomcat brings the servlet classes, and the tests of the CLI itself assert that the CLI has none, so these
 // tests have a source set and a test task of their own: it sees what the tests see (the test classes and their dependencies)
 // and adds Tomcat. Boot excludes tomcat-annotations-api and uses the Jakarta annotations API instead; so does this.
+// The tests of the command line application itself assert that it has no servlet classes (CLI-002), which is why these tests have a
+// source set and a test task of their own: they see what the integration tests see (the command line harness and its dependencies)
+// and add Tomcat. They open no test database. Boot excludes tomcat-annotations-api and uses the Jakarta annotations API instead; so
+// does this.
+val integrationTestSet: SourceSet = sourceSets.getByName("integrationTest")
 val serverTest: SourceSet = sourceSets.create("serverTest") {
-    compileClasspath += sourceSets.main.get().output + sourceSets.test.get().output + configurations.testCompileClasspath.get()
-    runtimeClasspath += output + compileClasspath + configurations.testRuntimeClasspath.get()
+    compileClasspath += sourceSets.main.get().output + sourceSets.test.get().output + integrationTestSet.output +
+        configurations.getByName("integrationTestCompileClasspath")
+    runtimeClasspath += output + compileClasspath + configurations.getByName("integrationTestRuntimeClasspath")
 }
-configurations["serverTestImplementation"].extendsFrom(configurations.testImplementation.get())
-configurations["serverTestRuntimeOnly"].extendsFrom(configurations.testRuntimeOnly.get())
+configurations["serverTestImplementation"].extendsFrom(configurations.getByName("integrationTestImplementation"))
+configurations["serverTestRuntimeOnly"].extendsFrom(configurations.getByName("integrationTestRuntimeOnly"))
 dependencies {
     "serverTestImplementation"("org.apache.tomcat.embed:tomcat-embed-core") {
         exclude(group = "org.apache.tomcat", module = "tomcat-annotations-api")

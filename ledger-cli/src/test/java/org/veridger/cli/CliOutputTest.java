@@ -11,8 +11,10 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 
 /** The target of what a command prints: a notice goes to the standard error where the output has one, and to the output otherwise. */
+@Isolated("replaces System.out and System.err of the JVM")
 class CliOutputTest {
 
     @Test

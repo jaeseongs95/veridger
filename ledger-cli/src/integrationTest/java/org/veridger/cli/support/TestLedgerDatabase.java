@@ -2,72 +2,69 @@
 
 package org.veridger.cli.support;
 
-import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import javax.sql.DataSource;
-import org.veridger.testing.database.TestSchemaServices;
-import org.veridger.database.schema.SchemaProperties;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
-import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.veridger.testplatform.database.ClonedDatabase;
+import org.veridger.testplatform.database.SchemaDataSource;
+import org.veridger.testplatform.database.TestDatabases;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * Local PostgreSQL instance used as the ledger database for a CLI test: a schema of its own in the test
- * database ({@link TestSchema}), with the schema files migrated by the real {@code SchemaMigrator} as the admin web tests
- * do. Its DataSource is the shared pool of the test JVM, every connection using that schema ({@link TestDatabase#scoped}),
- * so the connections of the JVM stay few. The test reads the rows the CLI wrote through {@link #rows}; column names are the
- * lower-case names of PostgreSQL. {@link #close()} drops the schema.
+ * Local PostgreSQL instance used as the ledger database for a CLI test, in one of two forms:
+ * <ul>
+ * <li>{@link #migrated()}: a database of its own copied from the migrated template of the test platform (the real schema files
+ * built the template, so nothing is migrated per test), the tables in its schema {@value TestDatabases#SCHEMA};</li>
+ * <li>{@link #empty()}: an empty schema of its own in the test database ({@link TestSchema}), for the tests of the migration and
+ * of {@code setup} that build the tables themselves.</li>
+ * </ul>
+ * The test reads the rows the CLI wrote through {@link #rows}; column names are the lower-case names of PostgreSQL.
+ * {@link #close()} drops the database or the schema.
  */
 public final class TestLedgerDatabase implements AutoCloseable {
 
+    private final ClonedDatabase copy;
     private final TestSchema schema;
     private final DataSource dataSource;
     private final JdbcTemplate jdbc;
 
-    private TestLedgerDatabase(TestSchema schema) {
+    private TestLedgerDatabase(ClonedDatabase copy, TestSchema schema) {
+        this.copy = copy;
         this.schema = schema;
-        this.dataSource = schema.dataSource();
+        this.dataSource = copy != null ? new SchemaDataSource(copy.owner(), copy.schema()) : schema.dataSource();
         this.jdbc = new JdbcTemplate(dataSource);
     }
 
-    /** A new schema with the whole ledger schema migrated. */
+    /** A new database with the whole ledger schema, copied from the migrated template. */
     public static TestLedgerDatabase migrated() {
-        TestLedgerDatabase database = empty();
-        // No catch: a schema that could not be migrated is dropped again, and the failure goes on to the test.
-        boolean ready = false;
-        try {
-            TestSchemaServices.migrator(database.dataSource,
-                    new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, database.schemaName()),
-                    Clock.systemUTC()).migrate();
-            ready = true;
-        } finally {
-            if (!ready) {
-                database.close();
-            }
-        }
-        return database;
+        return new TestLedgerDatabase(TestDatabases.shared().newDatabase(), null);
     }
 
     /** A new, empty schema (no table; the schema files are not migrated). */
     public static TestLedgerDatabase empty() {
-        return new TestLedgerDatabase(TestDatabase.shared().newSchema());
+        return new TestLedgerDatabase(null, TestDatabase.shared().newSchema());
     }
 
-    /** The shared pool of the owner account, every connection using the schema of this database. */
+    /** The owner account's connections, every connection using the schema of this database. */
     public DataSource dataSource() {
         return dataSource;
     }
 
-    /** The name of the schema of this database in the test database. */
+    /** The name of the schema of the tables. */
     public String schemaName() {
-        return schema.name();
+        return copy != null ? copy.schema() : schema.name();
+    }
+
+    /** The JDBC URL of the database that holds the schema (a command that opens its own connection is given it). */
+    public String url() {
+        return copy != null ? copy.url() : TestDatabase.shared().settings().url();
     }
 
     /** The application account of the tests ({@code ledger.test.app-user}): the account the CLI grants rights to. */
     public String appAccount() {
-        return TestDatabase.shared().settings().appUser();
+        return TestDatabases.shared().settings().appUser();
     }
 
     /**
@@ -75,11 +72,10 @@ public final class TestLedgerDatabase implements AutoCloseable {
      * the operator makes that account with the tools of the DBMS, the tests do not create one: the owner account may not).
      * The account is let into the schema ({@code USAGE}, the step the grant template leaves to the operator); what it may do
      * in the tables is only what the grant template gave it ({@code migrate --app-account}). The rights vanish with the
-     * schema.
+     * database or the schema.
      */
     public JdbcTemplate asAppAccount() {
-        schema.allowUsage(appAccount());
-        return new JdbcTemplate(TestDatabase.scoped(TestDatabase.shared().appPool(), schema.name()));
+        return new JdbcTemplate(applicationDataSource(true));
     }
 
     /**
@@ -89,9 +85,14 @@ public final class TestLedgerDatabase implements AutoCloseable {
      */
     public DataSource applicationDataSource(boolean letIn) {
         if (letIn) {
-            schema.allowUsage(appAccount());
+            if (copy != null) {
+                jdbc.execute("GRANT USAGE ON SCHEMA " + copy.schema() + " TO " + appAccount());
+            } else {
+                schema.allowUsage(appAccount());
+            }
         }
-        return TestDatabase.scoped(TestDatabase.shared().appPool(), schema.name());
+        return copy != null ? new SchemaDataSource(copy.app(), copy.schema())
+                : TestDatabase.scoped(TestDatabase.shared().appPool(), schema.name());
     }
 
     /** The rows of an ANSI query (the column names are the lower-case names of PostgreSQL). */
@@ -104,9 +105,13 @@ public final class TestLedgerDatabase implements AutoCloseable {
         return jdbc.update(sql, arguments);
     }
 
-    /** Drops the schema with everything in it; the shared pool stays open. */
+    /** Drops the database or the schema with everything in it. */
     @Override
     public void close() {
-        schema.close();
+        if (copy != null) {
+            copy.close();
+        } else {
+            schema.close();
+        }
     }
 }

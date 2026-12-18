@@ -32,11 +32,11 @@ public class DatabaseTestsPlugin implements Plugin<Project> {
     static final List<String> PASSWORD_FILES = List.of("ledger.test.jdbc-password-file", "ledger.test.app-password-file");
 
     /**
-     * Test tasks of a database module that never open the test database: scriptTest runs the shipped installer scripts in child
-     * processes and serverTest runs mcp-check against an in-process embedded Tomcat without a database. They get no database settings
-     * and do not hold the test database service, so they run beside the database tasks and stay cacheable.
+     * Test tasks of a database module, outside the suites by size, that never open the test database: serverTest of ledger-cli runs
+     * mcp-check against an in-process embedded Tomcat without a database. They get no database settings and do not hold the test
+     * database service, so they run beside the database tasks and stay cacheable.
      */
-    static final Set<String> DATABASE_FREE_TEST_TASKS = Set.of("scriptTest", "serverTest");
+    static final Set<String> DATABASE_FREE_TEST_TASKS = Set.of("serverTest");
 
     private static Map<String, String> defaults() {
         Map<String, String> defaults = new LinkedHashMap<>();

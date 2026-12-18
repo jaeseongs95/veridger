@@ -33,6 +33,7 @@ import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.CodingScan;
 import org.veridger.testing.NoOneXRules;
 import org.veridger.testing.SourceRules;
+import org.veridger.testing.TestSources;
 import org.springframework.beans.factory.annotation.Value;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
@@ -141,7 +142,7 @@ class ArchitectureTest {
     @Test
     @DisplayName("ARC-033 no operating system detection in the sources")
     void noOperatingSystemDetectionInSources() {
-        assertThat(SourceRules.operatingSystemDetection(Path.of("src", "main", "java"), Path.of("src", "test", "java")))
+        assertThat(SourceRules.operatingSystemDetection(TestSources.mainAndTestJavaRoots()))
                 .isEmpty();
     }
 
@@ -151,7 +152,7 @@ class ArchitectureTest {
         // McpCheckCommand: the MCP client reports every transport failure as an unchecked exception of a type that depends on the layer
         // (SDK, Reactor, JDK); it sorts the cause chain and rethrows each case as a FailureException (see its Javadoc).
         assertThat(CodingScan.catchProblems(Set.of("CliExtension.java", "McpCheckCommand.java"),
-                null, Path.of("src", "main", "java"), Path.of("src", "test", "java"))).isEmpty();
+                null, TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
     @Test
@@ -162,7 +163,7 @@ class ArchitectureTest {
                 .orShould().callConstructor(String.class, byte[].class)
                 .orShould().callConstructor(String.class, byte[].class, java.nio.charset.Charset.class)
                 .check(MAIN);
-        assertThat(CodingScan.stringProblems(Set.of(), Path.of("src", "main", "java"), Path.of("src", "test", "java")))
+        assertThat(CodingScan.stringProblems(Set.of(), TestSources.mainAndTestJavaRoots()))
                 .isEmpty();
     }
 
