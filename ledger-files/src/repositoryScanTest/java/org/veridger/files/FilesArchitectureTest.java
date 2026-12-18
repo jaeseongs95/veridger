@@ -7,6 +7,8 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.fields;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import java.nio.file.Path;
 import java.util.Map;
@@ -53,9 +55,20 @@ class FilesArchitectureTest {
                         "org.veridger.mcp..", "lombok..")
                 .orShould().dependOnClassesThat().haveFullyQualifiedName("java.lang.ProcessBuilder")
                 .orShould().dependOnClassesThat().haveFullyQualifiedName("java.lang.Runtime")
-                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.lang.System")
+                .orShould().accessTargetWhere(SYSTEM_BEYOND_READS)
                 .check(MAIN);
     }
+
+    /** What of {@link System} the module may use: the monotonic clock (the limit of a lock wait) and a property (the temporary folder). */
+    private static final Set<String> SYSTEM_READS = Set.of("nanoTime", "getProperty");
+
+    /**
+     * An access to {@link System} other than its two reads: the members that act on the process (exit, the environment, setting a
+     * property, loading a library, the standard streams) stay out of the module.
+     */
+    private static final DescribedPredicate<JavaAccess<?>> SYSTEM_BEYOND_READS = DescribedPredicate.describe(
+            "a member of java.lang.System other than " + SYSTEM_READS,
+            access -> "java.lang.System".equals(access.getTargetOwner().getFullName()) && !SYSTEM_READS.contains(access.getName()));
 
     @Test
     @VeridgerCase(testRef = ARCHITECTURE_TEST + "theNativeBoundaryIsOneClass()")
