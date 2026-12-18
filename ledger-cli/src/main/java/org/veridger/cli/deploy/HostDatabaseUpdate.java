@@ -20,6 +20,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.GroupPrincipal;
 import java.nio.file.attribute.UserPrincipal;
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -101,6 +102,11 @@ public final class HostDatabaseUpdate {
             }
         }
     }
+
+    /** The longest a backup of the database may take: pg_dump of a large ledger, far above the backup of a usual one. */
+    static final Duration BACKUP_LIMIT = Duration.ofHours(4);
+    /** The longest the schema migration may take, waits for locks included. */
+    static final Duration MIGRATION_LIMIT = Duration.ofHours(2);
 
     private record Configuration(Path directory, Database database, Path pgDump, String owner, String driverHash) {
         Path secret() {
@@ -635,7 +641,7 @@ public final class HostDatabaseUpdate {
             if (db.getRawQuery() != null) {
                 environment.put("PGSSLMODE", db.getRawQuery().substring("sslmode=".length()));
             }
-            HostUpdateProcess.backup(arguments, environment, backup.resolve("backup.log"));
+            HostUpdateProcess.backup(arguments, environment, backup.resolve("backup.log"), BACKUP_LIMIT);
             if (Files.size(dump) == 0) {
                 throw new IOException("PostgreSQL backup is empty");
             }
@@ -679,7 +685,8 @@ public final class HostDatabaseUpdate {
         if (!config.database().schema().isEmpty()) {
             arguments.add("--ledger.schema.name=" + config.database().schema());
         }
-        HostUpdateProcess.migrate(arguments, config.directory(), config.secret(), backup.resolve("migration.log"));
+        HostUpdateProcess.migrate(arguments, config.directory(), config.secret(), backup.resolve("migration.log"),
+                MIGRATION_LIMIT);
     }
 
     static Path currentJava(String javaHome) {
