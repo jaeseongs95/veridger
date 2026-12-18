@@ -17,23 +17,37 @@ migration tool or Lombok is on a runtime classpath. The documentation tests of
 
 The system test of `ledger-system-test` needs that same local PostgreSQL and the built jars: it runs the install
 commands, `ledger-cli.jar`, `ledger-mcp-server.jar` and the hook jar as separate Java processes against the test database, so the build
-makes the jars before it runs the test. It is part of `./gradlew build`; `./gradlew :ledger-system-test:test` runs it alone.
+makes the jars before it runs the test. It is part of `./gradlew build`; `./gradlew :ledger-system-test:systemTest` runs it alone.
+
+### Test suites
+
+The tests of a module are split by size into suites, each a source set of its own (`src/<suite>/java`) with a test task of the same
+name. `./gradlew check` and `./gradlew build` run all of them; `./gradlew test` runs only the small tests of every module, which need
+no database and no other process.
+
+| Suite | What its tests may use | How it runs |
+|---|---|---|
+| `test` | The JVM of the test and files under a temporary directory | Test classes run concurrently in one JVM; a test that changes the JVM (a system property, the default locale, the root logger) is marked `@Isolated` and runs alone |
+| `integrationTest` | The test database, Spring contexts, loopback HTTP | Two test JVMs at the same time, each test class or Spring context with a database of its own |
+| `processTest` | Child processes: Java programs, shells, a headless browser | Two test JVMs at the same time, unless a module keeps one for tests that measure time |
+| `repositoryScanTest` | The files of the repository, read as text (sources, build files, documents) | Runs again only when the scanned files change |
+| `systemTest` | The packaged jars of the product, installed and started as processes on the test database (`ledger-system-test`) | Two test classes at the same time, each with an installation of its own |
 
 ### The test database
 
 The module tests need a PostgreSQL 18 or later that is already installed and running. By default they connect to
 `127.0.0.1:55432`, database `ledger_test`, as the owner of that database; a second login, the least-privilege application account,
-is used by the tests of the account rights. Each test works in a schema of its own that it creates and drops, so nothing remains
-except inside that database, and one test JVM holds at most 10 connections. A test that cannot reach the database fails with a
+is used by the tests of the account rights. Each test works in a database or a schema of its own that it creates and drops, so
+nothing remains except inside that database server, and one test JVM holds at most 10 connections. A test that cannot reach the database fails with a
 connection error; it is not skipped and does not fall back to another database.
 
-The tests of the test platform (`ledger-test-platform`), and the tests of the other modules as they move to it, apply the schema files
-once to a template database named after their digest (`<database>_tpl_<digest>`) and give each test, test class or Spring context a
+The database tests apply the schema files once to a template database named after their digest (`<database>_tpl_<digest>`) and give each test, test class or Spring context a
 database of its own copied from it (`<database>_c<time>_<random>`), which is several times faster than applying the schema files again.
 A test of an upgrade gets a copy of a template of an earlier schema version instead (`<database>_tpv<version>_<digest>`, built the
 first time a version is asked for). The templates stay for the next run and a change of a schema file makes new ones; the copies are
-dropped when their test ends, and the leftovers of an interrupted run are dropped by a later one. The owner account must therefore be
-allowed to create databases (`CREATEDB`). The integration tests of a module run in two test JVMs at the same time, each with copies of
+dropped when their test ends, and the leftovers of an interrupted run are dropped by a later one. The tests that build the tables
+themselves (the migration, `setup`, the 1.x ledger of the migration tool, the system test) work in an empty schema of their own
+instead. The owner account must therefore be allowed to create databases (`CREATEDB`). The integration tests of a module run in two test JVMs at the same time, each with copies of
 its own; `-Pledger.test.forks=1` runs them in one, for an instance that allows few connections.
 
 The connection is set with Gradle properties, on the command line or in `gradle.properties`. The JDBC URL and account names below are
@@ -71,7 +85,7 @@ number, or is smaller than 1, fails the build at configuration time.
 nothing changed reuses the configuration and runs only the tasks whose inputs changed. The tests of the modules that use the test
 database (`ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`, `ledger-cli`, `ledger-migrate-1x`, `ledger-system-test` and `ledger-test-platform`) are the
 exception: the state of the database is an input that Gradle cannot see, so they run every time and are never taken from the build
-cache or stored in it. Because each test class or Spring context isolates itself in its own PostgreSQL schema and stays within 10 connections per JVM, up to 2 database test tasks run concurrently by default (set `-Pledger.test.dbParallel=1` if your test database role has a tight connection limit), and test connections enable session-level `synchronous_commit = off` for fast DDL and write tests. Non-database tasks (`scriptTest`, `serverTest`, and the other modules) run alongside them and can be taken from the cache. The limits of a machine (the number of workers, the
+cache or stored in it. Because each test class or Spring context isolates itself in a database or a schema of its own and stays within 10 connections per JVM, up to 2 database test tasks run concurrently by default (set `-Pledger.test.dbParallel=1` if your test database role has a tight connection limit), and test connections enable session-level `synchronous_commit = off` for fast DDL and write tests. Tasks that do not use the database (the small tests, `processTest` and `repositoryScanTest` of every module, the `serverTest` of `ledger-cli`, and the modules without database tests) run alongside them and can be taken from the cache. The limits of a machine (the number of workers, the
 test JVMs, the heap, the processors) are not repository settings: give them as command arguments, for example `--max-workers=1`
 together with the properties above.
 
@@ -108,12 +122,12 @@ properties as the tests:
   -Pledger.test.app-password-file=<app-password-file>
 ```
 
-The task starts the admin web on a loopback port against a new schema of the test database, which the schema files of the
-product build as they do for the module tests. It writes a fictional demo project, "Harbor Response Drill", through the services
+The task starts the admin web on a loopback port against a database of its own copied from the template of the module tests,
+which the schema files of the product built. It writes a fictional demo project, "Harbor Response Drill", through the services
 of the product: the owner adds the project, a category, the grants and two milestones, and two agent sessions, whose calls are
 signed as the hook signs them, write the issues, specifications, tasks, release criteria, verification records, deliverables and a
 decision record under the usual rules of states, grants and independent review. A headless Chrome or Edge (the browser of the
-script tests) then signs in on the login page with an admin token made for the run and saves `project-overview.png`,
+browser tests) then signs in on the login page with an admin token made for the run and saves `project-overview.png`,
 `issue-detail.png` and `release-criteria.png` (1440 pixels wide), plus `project-overview-mobile.png` and
 `issue-detail-mobile.png` (390 pixels wide, mobile touch emulation): as high as the page, light colour scheme, English, UTC. The
 clock of the application stands still during the run, so a second run on the same machine writes the same images; the fonts are
@@ -132,7 +146,7 @@ it must show no token, path, e-mail address or real name. The alternative text a
 - `clients/claude`, `clients/codex`, `clients/antigravity`: the manifests and README of each client plugin; the build stages them with
   the hook jar into `ledger-client-hook/build/client-plugins`, with both jars of the hook.
 - `docs/`: the guides, the release note format and the release notes.
-- `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: the build. `build-logic/`: the convention plugins that every module applies by id (`veridger.java-module`, `veridger.database-tests`, `veridger.mutation-tests`). Besides `test` (small tests), every module has the test suites `integrationTest` (test database, Spring contexts), `processTest` (child processes) and `repositoryScanTest` (repository files read as text), each in `src/<suite>/java` and run by `check`.
+- `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: the build. `build-logic/`: the convention plugins that every module applies by id (`veridger.java-module`, `veridger.database-tests`, `veridger.mutation-tests`). Besides `test` (small tests), every module has the test suites `integrationTest` (test database, Spring contexts), `processTest` (child processes), `repositoryScanTest` (repository files read as text) and `systemTest` (the packaged product), each in `src/<suite>/java` and run by `check` (see [Test suites](#test-suites)).
 - `deploy/`: the installers (`install.sh`, `install.cmd`, `install-hook.sh`, `install-hook.cmd`) and the host updaters (`veridger-updater.sh`, `veridger-updater.cmd`).
 - The 1.x implementation (DBHub, Node and PostgreSQL functions) is not part of 2.x or later and is no longer in the tree. Its source is available at the tag `v1.1.0`.
 

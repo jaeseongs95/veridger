@@ -17,18 +17,32 @@ JDK 25와 Gradle 래퍼만 있으면 되며, 래퍼가 Gradle을 직접 내려�
 
 `ledger-system-test`의 시스템 시험에도 같은 로컬 PostgreSQL과 빌드된 jar가 필요합니다. 이 시험은 설치 명령, `ledger-cli.jar`,
 `ledger-mcp-server.jar`, 훅(가벼운 클라이언트와 상주 프로그램)을 각각 별도의 Java 프로세스로 시험 데이터베이스에 대해 실행하므로, 빌드가 시험 전에 jar를 먼저 만듭니다.
-`./gradlew build`에 포함되며, `./gradlew :ledger-system-test:test`로 단독 실행할 수 있습니다.
+`./gradlew build`에 포함되며, `./gradlew :ledger-system-test:systemTest`로 단독 실행할 수 있습니다.
+
+### 시험 묶음
+
+모듈의 시험은 크기별 시험 묶음(suite)으로 나뉩니다. 묶음마다 자기 소스 세트(`src/<suite>/java`)와 같은 이름의 시험 태스크가 있습니다.
+`./gradlew check`와 `./gradlew build`는 모든 묶음을 실행하고, `./gradlew test`는 데이터베이스도 다른 프로세스도 쓰지 않는 모든 모듈의 소형 시험만 실행합니다.
+
+| 묶음 | 시험이 쓸 수 있는 것 | 실행 방식 |
+|---|---|---|
+| `test` | 시험의 JVM과 임시 디렉터리 아래의 파일 | 한 JVM에서 시험 클래스를 동시에 실행합니다. JVM 전체 상태(시스템 속성, 기본 로캘, 루트 로거)를 바꾸는 시험은 `@Isolated`로 표시해 혼자 실행합니다 |
+| `integrationTest` | 시험 데이터베이스, Spring 컨텍스트, 루프백 HTTP | 시험 JVM 두 개가 동시에 돌며, 시험 클래스나 Spring 컨텍스트마다 자기 데이터베이스를 씁니다 |
+| `processTest` | 자식 프로세스: Java 프로그램, 셸, 헤드리스 브라우저 | 시험 JVM 두 개가 동시에 돕니다. 시간을 재는 시험이 있는 모듈은 하나만 씁니다 |
+| `repositoryScanTest` | 텍스트로 읽는 저장소 파일(소스, 빌드 파일, 문서) | 읽는 파일이 바뀔 때만 다시 실행합니다 |
+| `systemTest` | 시험 데이터베이스 위에 설치해 프로세스로 띄운 제품의 패키지 jar(`ledger-system-test`) | 시험 클래스 두 개가 동시에 돌며, 클래스마다 자기 설치본을 씁니다 |
 
 ### 시험 데이터베이스
 
 모듈 시험에는 이미 설치되어 실행 중인 PostgreSQL 18 이상이 필요합니다. 기본값으로 `127.0.0.1:55432`의 `ledger_test` 데이터베이스에 그 데이터베이스의 소유자 계정으로 접속하며,
-두 번째 로그인인 최소 권한 응용 계정은 계정 권한을 다루는 시험이 사용합니다. 각 시험은 자기만의 스키마를 만들어 쓰고 끝나면 삭제하므로 그 데이터베이스 밖에는 아무것도 남지 않으며,
+두 번째 로그인인 최소 권한 응용 계정은 계정 권한을 다루는 시험이 사용합니다. 각 시험은 자기만의 데이터베이스나 스키마를 만들어 쓰고 끝나면 삭제하므로 그 데이터베이스 서버 밖에는 아무것도 남지 않으며,
 시험 JVM 하나는 연결을 최대 10개까지만 유지합니다. 데이터베이스에 접속할 수 없는 시험은 접속 오류로 실패하며, 건너뛰지도 않고 다른 데이터베이스로 대체하지도 않습니다.
 
-시험 플랫폼(`ledger-test-platform`)의 시험과, 시험 플랫폼으로 옮겨 가는 다른 모듈의 시험은 스키마 파일을 digest로 이름 지은 템플릿 데이터베이스(`<database>_tpl_<digest>`)에 한 번만 적용하고,
+데이터베이스 시험은 스키마 파일을 digest로 이름 지은 템플릿 데이터베이스(`<database>_tpl_<digest>`)에 한 번만 적용하고,
 시험·시험 클래스·Spring 컨텍스트마다 그 템플릿에서 복제한 자기만의 데이터베이스(`<database>_c<time>_<random>`)를 줍니다. 스키마 파일을 다시 적용하는 것보다 몇 배 빠릅니다.
 업그레이드 시험은 그 대신 이전 스키마 버전의 템플릿(`<database>_tpv<version>_<digest>`, 그 버전을 처음 요청할 때 만듦)에서 복제한 데이터베이스를 받습니다.
 템플릿은 다음 실행에도 남고 스키마 파일이 바뀌면 새로 만들어집니다. 복제본은 시험이 끝나면 삭제하고, 중단된 실행이 남긴 것은 다음 실행이 삭제합니다.
+표를 직접 만드는 시험(마이그레이션, `setup`, 마이그레이션 도구의 1.x 장부, 시스템 시험)은 그 대신 자기만의 빈 스키마에서 동작합니다.
 그래서 소유자 계정에는 데이터베이스 생성 권한(`CREATEDB`)이 필요합니다. 모듈의 통합 시험은 시험 JVM 두 개에서 동시에 돌며, JVM마다 자기 복제본을 씁니다.
 연결 수가 적은 인스턴스에서는 `-Pledger.test.forks=1`로 JVM 하나에서 돌립니다.
 
@@ -62,7 +76,7 @@ JVM이 인식하는 프로세서 수(`-Pledger.test.activeProcessorCount`)를 �
 `org.gradle.parallel`). IDE 동기화의 모델 생성도 병렬로 합니다(`org.gradle.tooling.parallel`). Gradle 데몬과 파일 감시는 기본값을 그대로 씁니다. 아무것도 바꾸지 않고 `./gradlew build`를 두 번째로 실행하면
 구성을 다시 쓰고, 입력이 바뀐 태스크만 실행합니다. 시험 데이터베이스를 쓰는 모듈(`ledger-database`, `ledger-application`, `ledger-mcp-server`,
 `ledger-admin-web`, `ledger-cli`, `ledger-migrate-1x`, `ledger-system-test`, `ledger-test-platform`)의 시험은 예외입니다. 데이터베이스의 상태는 Gradle이 볼 수 없는 입력이므로 이 시험은
-매번 실행하며, 빌드 캐시에서 가져오지도 않고 캐시에 저장하지도 않습니다. 각 시험 클래스와 Spring 컨텍스트는 독립 PostgreSQL 스키마로 격리되고 JVM당 연결을 10개 이내로 유지하므로, 기본값으로 최대 2개의 데이터베이스 시험 태스크가 동시에 실행되며(역할 연결 수 제한이 좁은 환경에서는 `-Pledger.test.dbParallel=1`로 제한), 테스트 연결은 세션 수준 `synchronous_commit = off`로 빠른 DDL·쓰기 검증을 수행합니다. 데이터베이스를 쓰지 않는 태스크(`scriptTest`, `serverTest` 및 기타 모듈)는 함께 병렬 실행되며 빌드 캐시에서 가져올 수 있습니다. 기계의 제한(워커 수,
+매번 실행하며, 빌드 캐시에서 가져오지도 않고 캐시에 저장하지도 않습니다. 각 시험 클래스와 Spring 컨텍스트는 자기만의 데이터베이스나 스키마로 격리되고 JVM당 연결을 10개 이내로 유지하므로, 기본값으로 최대 2개의 데이터베이스 시험 태스크가 동시에 실행되며(역할 연결 수 제한이 좁은 환경에서는 `-Pledger.test.dbParallel=1`로 제한), 테스트 연결은 세션 수준 `synchronous_commit = off`로 빠른 DDL·쓰기 검증을 수행합니다. 데이터베이스를 쓰지 않는 태스크(모든 모듈의 소형 시험, `processTest`, `repositoryScanTest`, `ledger-cli`의 `serverTest`, 데이터베이스 시험이 없는 모듈)는 함께 병렬 실행되며 빌드 캐시에서 가져올 수 있습니다. 기계의 제한(워커 수,
 시험 JVM, 힙, 프로세서)은 저장소 설정이 아니므로, 위 속성과 함께 예를 들어 `--max-workers=1`처럼 명령 인자로 줍니다.
 
 ### 의존성 검증
@@ -96,10 +110,10 @@ README의 관리자 화면 이미지(`docs/screenshots/*.png`)는 Gradle 태스�
   -Pledger.test.app-password-file=<app-password-file>
 ```
 
-이 태스크는 관리자 웹을 루프백 포트로 띄우고 시험 데이터베이스의 새 스키마에 연결합니다. 스키마는 모듈 시험과 같이 제품의 스키마 파일이 만듭니다.
+이 태스크는 관리자 웹을 루프백 포트로 띄우고, 모듈 시험의 템플릿에서 복제한 자기만의 데이터베이스에 연결합니다. 템플릿은 제품의 스키마 파일이 만든 것입니다.
 그다음 가상의 데모 프로젝트 "Harbor Response Drill"을 제품의 서비스로 기록합니다. 소유자가 프로젝트, 분류, 권한, 마일스톤 두 개를 추가하고,
 훅과 같은 방식으로 호출에 서명하는 에이전트 세션 두 개가 이슈, 명세, 작업, 출시 기준, 검증 기록, 산출물, 결정 기록을 씁니다. 상태 규칙, 권한,
-독립 검토 규칙은 평소와 같이 적용됩니다. 이어서 헤드리스 Chrome 또는 Edge(스크립트 시험이 쓰는 브라우저)가 이번 실행에서 만든 관리자 토큰으로
+독립 검토 규칙은 평소와 같이 적용됩니다. 이어서 헤드리스 Chrome 또는 Edge(브라우저 시험이 쓰는 브라우저)가 이번 실행에서 만든 관리자 토큰으로
 로그인 화면에서 로그인한 뒤 `project-overview.png`, `issue-detail.png`, `release-criteria.png`(너비 1440픽셀)와
 `project-overview-mobile.png`, `issue-detail-mobile.png`(너비 390픽셀, 모바일 터치 에뮬레이션)를 저장합니다. 이미지는 높이가
 화면 전체이며, 밝은 색 구성, 영어, UTC로 찍습니다. 실행하는 동안 응용 프로그램의 시계가 멈춰 있으므로 같은 기계에서 다시 실행하면 같은 이미지가
@@ -118,7 +132,7 @@ README의 관리자 화면 이미지(`docs/screenshots/*.png`)는 Gradle 태스�
 - `clients/claude`, `clients/codex`, `clients/antigravity`: 클라이언트별 플러그인의 매니페스트와 README이며, 빌드가 훅의 두 jar와 함께
   `ledger-client-hook/build/client-plugins`에 모읍니다.
 - `docs/`: 가이드, 릴리스 노트 형식, 릴리스 노트.
-- `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: 빌드. `build-logic/`: 모든 모듈이 id로 적용하는 convention plugin(`veridger.java-module`, `veridger.database-tests`, `veridger.mutation-tests`). 모든 모듈에는 `test`(소형 시험) 외에 `integrationTest`(시험 DB, Spring 컨텍스트), `processTest`(자식 프로세스), `repositoryScanTest`(저장소 파일을 텍스트로 읽는 시험) 시험 묶음이 있으며, 각각 `src/<suite>/java`에 두고 `check`가 실행합니다.
+- `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: 빌드. `build-logic/`: 모든 모듈이 id로 적용하는 convention plugin(`veridger.java-module`, `veridger.database-tests`, `veridger.mutation-tests`). 모든 모듈에는 `test`(소형 시험) 외에 `integrationTest`(시험 DB, Spring 컨텍스트), `processTest`(자식 프로세스), `repositoryScanTest`(저장소 파일을 텍스트로 읽는 시험), `systemTest`(패키지된 제품) 시험 묶음이 있으며, 각각 `src/<suite>/java`에 두고 `check`가 실행합니다([시험 묶음](#시험-묶음) 참고).
 - `deploy/`: 설치기(`install.sh`, `install.cmd`, `install-hook.sh`, `install-hook.cmd`)와 호스트 업데이터(`veridger-updater.sh`, `veridger-updater.cmd`)입니다.
 - 1.x 구현(DBHub, Node, PostgreSQL 함수)은 2.x 이상의 일부가 아니며 더 이상 저장소에 없습니다. 소스는 태그 `v1.1.0`에서 볼 수 있습니다.
 
