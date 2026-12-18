@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.veridger.cli.tests.ScannedTestCase.SourceScanLanguage;
+import java.util.HashSet;
 
 /**
  * Pure-JDK, zero-compile static source scanner for Java test files (JUnit 5, JUnit 4, TestNG, and
@@ -65,6 +66,7 @@ final class JavaSourceTestScanner {
         String content = SourceScanLex.stripBom(source);
         Map<Integer, String> docsBeforeToken = new LinkedHashMap<>();
         List<Tok> tokens = tokenize(content, docsBeforeToken);
+        Map<String, String> constants = stringConstants(tokens);
         List<ScannedTestCase> cases = new ArrayList<>();
         String packageName = "";
         boolean testNgImported = false;
@@ -143,7 +145,7 @@ final class JavaSourceTestScanner {
                     i += 2;
                     continue;
                 }
-                ParsedAnnotation parsed = parseAnnotation(tokens, i);
+                ParsedAnnotation parsed = parseAnnotation(tokens, i, constants);
                 if (parsed != null) {
                     pendingAnnotations.add(parsed.info);
                     i = parsed.nextIndex;
@@ -398,7 +400,7 @@ final class JavaSourceTestScanner {
         while (k < endExclusive) {
             Tok t = tokens.get(k);
             if (t.kind == TokKind.PUNCT && "@".equals(t.text)) {
-                ParsedAnnotation ann = parseAnnotation(tokens, k);
+                ParsedAnnotation ann = parseAnnotation(tokens, k, Map.of());
                 k = ann != null ? Math.min(endExclusive, ann.nextIndex) : k + 1;
                 continue;
             }
@@ -441,7 +443,7 @@ final class JavaSourceTestScanner {
     private record ParsedAnnotation(AnnotationInfo info, int nextIndex) {
     }
 
-    private static ParsedAnnotation parseAnnotation(List<Tok> tokens, int atIndex) {
+    private static ParsedAnnotation parseAnnotation(List<Tok> tokens, int atIndex, Map<String, String> constants) {
         int j = atIndex + 1;
         if (!isIdentAt(tokens, j)) {
             return null;
@@ -462,14 +464,15 @@ final class JavaSourceTestScanner {
                 return new ParsedAnnotation(new AnnotationInfo(simpleName, stringValues, boolValues, nested),
                         tokens.size());
             }
-            parseAnnotationArgs(tokens, j + 1, close, stringValues, boolValues, nested);
+            parseAnnotationArgs(tokens, j + 1, close, stringValues, boolValues, nested, constants);
             j = close + 1;
         }
         return new ParsedAnnotation(new AnnotationInfo(simpleName, stringValues, boolValues, nested), j);
     }
 
     private static void parseAnnotationArgs(List<Tok> tokens, int start, int endExclusive,
-            Map<String, List<String>> stringValues, Map<String, Boolean> boolValues, List<AnnotationInfo> nested) {
+            Map<String, List<String>> stringValues, Map<String, Boolean> boolValues, List<AnnotationInfo> nested,
+            Map<String, String> constants) {
         if (start >= endExclusive) {
             return;
         }
@@ -491,7 +494,7 @@ final class JavaSourceTestScanner {
             }
         }
         if (!hasEquals) {
-            parseAnnotationValue(tokens, start, endExclusive, "value", stringValues, boolValues, nested);
+            parseAnnotationValue(tokens, start, endExclusive, "value", stringValues, boolValues, nested, constants);
             return;
         }
 
@@ -500,7 +503,7 @@ final class JavaSourceTestScanner {
                 String attr = tokens.get(k).text;
                 int valStart = k + 2;
                 int valEnd = findArgEnd(tokens, valStart, endExclusive);
-                parseAnnotationValue(tokens, valStart, valEnd, attr, stringValues, boolValues, nested);
+                parseAnnotationValue(tokens, valStart, valEnd, attr, stringValues, boolValues, nested, constants);
                 k = valEnd + 1;
                 continue;
             }
@@ -526,7 +529,8 @@ final class JavaSourceTestScanner {
     }
 
     private static void parseAnnotationValue(List<Tok> tokens, int start, int endExclusive, String attr,
-            Map<String, List<String>> stringValues, Map<String, Boolean> boolValues, List<AnnotationInfo> nested) {
+            Map<String, List<String>> stringValues, Map<String, Boolean> boolValues, List<AnnotationInfo> nested,
+            Map<String, String> constants) {
         if (start >= endExclusive) {
             return;
         }
@@ -536,14 +540,14 @@ final class JavaSourceTestScanner {
                 int itemStart = start + 1;
                 while (itemStart < innerEnd) {
                     int itemEnd = findArgEnd(tokens, itemStart, innerEnd);
-                    parseAnnotationValue(tokens, itemStart, itemEnd, attr, stringValues, boolValues, nested);
+                    parseAnnotationValue(tokens, itemStart, itemEnd, attr, stringValues, boolValues, nested, constants);
                     itemStart = itemEnd + 1;
                 }
             }
             return;
         }
         if (tokens.get(start).isPunct("@")) {
-            ParsedAnnotation child = parseAnnotation(tokens, start);
+            ParsedAnnotation child = parseAnnotation(tokens, start, constants);
             if (child != null) {
                 nested.add(child.info);
             }
@@ -559,23 +563,101 @@ final class JavaSourceTestScanner {
                 return;
             }
         }
-        // Concatenate string literal pieces ("a" + "b")
+        // Concatenate string literal pieces and the string constants of the file ("a" + "b", PREFIX + "b")
+        String concat = concatenation(tokens, start, endExclusive, constants);
+        if (concat != null) {
+            stringValues.computeIfAbsent(attr, ignored -> new ArrayList<>()).add(concat);
+        }
+    }
+
+    /**
+     * The value of a concatenation of string literals and string constants of the file ({@code "a" + B + Outer.C}), or null when
+     * a piece is anything else (a constant of another file, a method call, a number): the value is not known without compiling.
+     */
+    private static String concatenation(List<Tok> tokens, int start, int endExclusive, Map<String, String> constants) {
         StringBuilder concat = new StringBuilder();
-        boolean sawString = false;
-        boolean allStrings = true;
-        for (int k = start; k < endExclusive; k++) {
+        boolean expectPiece = true;
+        int k = start;
+        while (k < endExclusive) {
             Tok t = tokens.get(k);
-            if (t.kind == TokKind.STRING) {
+            if (expectPiece && t.kind == TokKind.STRING) {
                 concat.append(t.text);
-                sawString = true;
-            } else if (!t.isPunct("+")) {
-                allStrings = false;
-                break;
+                k++;
+            } else if (expectPiece && t.kind == TokKind.IDENT) {
+                String name = t.text;
+                k++;
+                while (k + 1 < endExclusive && tokens.get(k).isPunct(".") && tokens.get(k + 1).kind == TokKind.IDENT) {
+                    name = tokens.get(k + 1).text;
+                    k += 2;
+                }
+                String value = constants.get(name);
+                if (value == null) {
+                    return null;
+                }
+                concat.append(value);
+            } else if (!expectPiece && t.isPunct("+")) {
+                k++;
+            } else {
+                return null;
+            }
+            expectPiece = !expectPiece;
+        }
+        return expectPiece ? null : concat.toString();
+    }
+
+    /**
+     * The {@code static final String} constants of the file whose value is a concatenation of literals and other such constants,
+     * by simple name. A name declared twice (in two nested types) is left out, as which one an annotation means is not known
+     * without compiling.
+     */
+    private static Map<String, String> stringConstants(List<Tok> tokens) {
+        Map<String, Integer> declarations = new LinkedHashMap<>();
+        Map<String, Integer> ends = new LinkedHashMap<>();
+        Set<String> ambiguous = new HashSet<>();
+        for (int k = 0; k + 2 < tokens.size(); k++) {
+            if (!tokens.get(k).isIdent("String") || tokens.get(k + 1).kind != TokKind.IDENT || !tokens.get(k + 2).isPunct("=")) {
+                continue;
+            }
+            boolean isStatic = false;
+            boolean isFinal = false;
+            for (int back = k - 1; back >= 0; back--) {
+                Tok t = tokens.get(back);
+                if (t.kind != TokKind.IDENT) {
+                    break;
+                }
+                isStatic |= "static".equals(t.text);
+                isFinal |= "final".equals(t.text);
+            }
+            int end = k + 3;
+            while (end < tokens.size() && !tokens.get(end).isPunct(";")) {
+                end++;
+            }
+            if (isStatic && isFinal) {
+                String name = tokens.get(k + 1).text;
+                if (declarations.containsKey(name)) {
+                    ambiguous.add(name);
+                }
+                declarations.put(name, k + 3);
+                ends.put(name, end);
             }
         }
-        if (sawString && allStrings) {
-            stringValues.computeIfAbsent(attr, ignored -> new ArrayList<>()).add(concat.toString());
+        Map<String, String> values = new LinkedHashMap<>();
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            for (Map.Entry<String, Integer> declaration : declarations.entrySet()) {
+                String name = declaration.getKey();
+                if (values.containsKey(name) || ambiguous.contains(name)) {
+                    continue;
+                }
+                String value = concatenation(tokens, declaration.getValue(), ends.get(name), values);
+                if (value != null) {
+                    values.put(name, value);
+                    changed = true;
+                }
+            }
         }
+        return values;
     }
 
     private static int findMatching(List<Tok> tokens, int openIndex, String open, String close) {

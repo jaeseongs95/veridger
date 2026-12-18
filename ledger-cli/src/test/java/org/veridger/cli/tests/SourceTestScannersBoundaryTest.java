@@ -668,4 +668,32 @@ class SourceTestScannersBoundaryTest {
             assertThat(req.sync()).isTrue();
         });
     }
+
+    @Test
+    @DisplayName("the testRef of @VeridgerCase may join string constants of the file (also chained and qualified) to literals; a constant of another file, a name declared twice or a non-string piece leaves the default key")
+    void veridgerCaseTestRefJoinsTheStringConstantsOfTheFile() {
+        String source = """
+                package p;
+                class C {
+                    private static final String PKG = "org.old.";
+                    static final String REF = PKG + "OldTest.";
+                    public final static String OTHER = "x.";
+                    @Test @VeridgerCase(testRef = REF + "kept(Path)") void renamed() {}
+                    @Test @VeridgerCase(testRef = C.REF + "qualified()") void second() {}
+                    @Test @VeridgerCase(testRef = "lit." + OTHER + "mid") void third() {}
+                    @Test @VeridgerCase(testRef = ELSEWHERE + "x()") void unknown() {}
+                    @Test @VeridgerCase(testRef = REF + 1) void number() {}
+                    @Test @VeridgerCase(testRef = REF +) void dangling() {}
+                    String NOT_STATIC = "n.";
+                    @Test @VeridgerCase(testRef = NOT_STATIC + "y()") void notAConstant() {}
+                    static class A { static final String TWICE = "a."; }
+                    static class B { static final String TWICE = "b."; }
+                    @Test @VeridgerCase(testRef = TWICE + "z()") void ambiguous() {}
+                }
+                """;
+
+        assertThat(JavaSourceTestScanner.scan(source, "C.java")).extracting(ScannedTestCase::rawTestRef).containsExactly(
+                "org.old.OldTest.kept(Path)", "org.old.OldTest.qualified()", "lit.x.mid", "p.C.unknown()", "p.C.number()",
+                "p.C.dangling()", "p.C.notAConstant()", "p.C.ambiguous()");
+    }
 }
