@@ -76,7 +76,7 @@ public class AttachmentKeys {
         }
         files.requireDirectory(properties.keyDirectory());
         byte[] bytes = new byte[KEY_BYTES];
-        try (FileChannel channel = files.openRead(file)) {
+        try (FileChannel channel = files.openKeyFile(file)) {
             // no usable key (edition 11 of the design): an empty file or a file that has not the length of a key is a missing key
             if (channel.size() != KEY_BYTES) {
                 throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of(keyId));
@@ -107,7 +107,7 @@ public class AttachmentKeys {
         String keyId = PREFIX + HexFormat.of().formatHex(randomBytes(8));
         Path file = fileOf(keyId);
         try {
-            files.createFile(file);
+            files.createKeyFile(file);
             try (FileChannel channel = FileChannel.open(file, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
                 ByteBuffer buffer = ByteBuffer.wrap(bytes);
                 while (buffer.hasRemaining()) {

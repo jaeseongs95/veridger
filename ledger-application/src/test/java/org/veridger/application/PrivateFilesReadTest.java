@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.IOException;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
@@ -18,6 +20,7 @@ import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentKeys.Key;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentStore;
+import org.veridger.application.attachment.PrivateFiles;
 import org.veridger.application.support.AttachmentSettings;
 import org.veridger.application.support.StoreFixture;
 import org.veridger.application.support.StoreFixture.Written;
@@ -101,6 +104,66 @@ class PrivateFilesReadTest {
         Written written = fixture.write(fixture.keyId(), "through a link".getBytes());
         fixture.store().requireDiskSpace(600);
         assertThat(Files.size(fixture.fileOf(written.key()))).as("the storage folder is a link").isPositive();
+    }
+
+    @Test
+    @DisplayName("a stored file that is replaced by a link to a file outside the storage is opened by no method: each open is "
+            + "refused as ARTIFACT_STORAGE_UNSAFE (where the open comes first, by the open itself, which does not follow the link), "
+            + "and the outside file is neither read nor changed; the case is skipped where this process cannot make links")
+    void aStoredFileThatIsALinkIsNotOpened() throws Exception {
+        Written written = fixture.write(fixture.keyId(), "stored".getBytes());
+        Path stored = fixture.fileOf(written.key());
+        Path outside = fixture.root().resolve("outside-file");
+        Files.writeString(outside, "outside");
+        // a sealed file is read-only, which Windows does not let delete; moving it away frees the name as well
+        Files.move(stored, fixture.root().resolve("moved-away"));
+        assumeTrue(BroadAccess.link(stored, outside), "this process may not make symbolic links");
+
+        // these two open first: the refusal comes from the open itself, which does not follow the link
+        for (ThrowingOpen open : List.<ThrowingOpen>of(fixture.files()::openExistingReadWrite, fixture.files()::openReadWrite)) {
+            assertThatThrownBy(() -> open.open(stored).close()).isInstanceOfSatisfying(InfrastructureException.class, failure -> {
+                assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE);
+                assertThat(failure.args()).containsExactly(PrivateFiles.LINK_IN_STORAGE);
+            });
+        }
+        assertThatThrownBy(() -> fixture.files().openRead(stored).close()).isInstanceOfSatisfying(InfrastructureException.class,
+                failure -> assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
+        assertThat(outside).hasContent("outside");
+    }
+
+    @Test
+    @DisplayName("a folder of the storage that is replaced by a link to a folder outside it is not used: opening a stored file in it "
+            + "and making a new one there are refused as ARTIFACT_STORAGE_UNSAFE, and nothing is made in the outside folder; the case "
+            + "is skipped where this process cannot make links")
+    void aStorageFolderThatIsALinkIsNotUsed() throws Exception {
+        Written written = fixture.write(fixture.keyId(), "stored".getBytes());
+        Path stored = fixture.fileOf(written.key());
+        Path folder = stored.getParent();
+        Path outside = fixture.root().resolve("outside-folder");
+        Files.move(folder, outside);
+        assumeTrue(BroadAccess.link(folder, outside), "this process may not make symbolic links");
+
+        for (ThrowingOpen open : List.<ThrowingOpen>of(fixture.files()::openRead, fixture.files()::openExistingReadWrite,
+                fixture.files()::openReadWrite)) {
+            assertThatThrownBy(() -> open.open(stored).close()).isInstanceOfSatisfying(InfrastructureException.class, failure -> {
+                assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE);
+                assertThat(failure.args()).containsExactly(PrivateFiles.FOLDER_NOT_OWN);
+            });
+        }
+        Path fresh = folder.resolve("fresh");
+        assertThatThrownBy(() -> fixture.files().openReadWrite(fresh).close())
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        failure -> assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
+        assertThatThrownBy(() -> fixture.files().createFile(fresh)).isInstanceOfSatisfying(InfrastructureException.class,
+                failure -> assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
+        try (var listed = Files.list(outside)) {
+            assertThat(listed.map(path -> path.getFileName().toString())).containsExactly(stored.getFileName().toString());
+        }
+    }
+
+    @FunctionalInterface
+    private interface ThrowingOpen {
+        FileChannel open(Path file) throws IOException;
     }
 
     @Test
