@@ -32,10 +32,29 @@ class CiWorkflowTest {
         String workflow = Repository.read(REPOSITORY_CHECKS);
         assertThat(workflow)
                 .doesNotContain("!startsWith(github.head_ref, 'hotfix/')")
-                .contains("  ubuntu:\n" + REVIEW_READY + "\n", "  windows:\n" + REVIEW_READY + "\n");
+                .contains("  ubuntu-group:\n" + REVIEW_READY + "\n", "  windows-group:\n" + REVIEW_READY + "\n");
         String expectedMainPrBranchFilter = "(startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/'))";
         assertThat(workflow.split(Pattern.quote(expectedMainPrBranchFilter), -1)).hasSize(4);
     }
+    @Test
+    @DisplayName("the checks that the protected branches require keep their names: the job of each runner needs every group of that runner, runs also when a group failed, and passes only when all of them passed")
+    void theRequiredChecksPassOnlyWhenEveryGroupPassed() {
+        for (String runner : List.of("ubuntu", "windows")) {
+            Map<?, ?> summary = job(REPOSITORY_CHECKS, runner);
+            assertThat(summary.get("name")).isEqualTo("check (" + runner + "-latest, JDK 25, PostgreSQL 18)");
+            assertThat(summary.get("needs")).isEqualTo(List.of(runner + "-group"));
+            assertThat(String.valueOf(summary.get("if"))).startsWith("always() && ");
+            List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, runner);
+            assertThat(steps).hasSize(1);
+            assertThat(((Map<?, ?>) steps.getFirst().get("env")).get("RESULT"))
+                    .isEqualTo("${{ needs." + runner + "-group.result }}");
+            assertThat(text(steps.getFirst(), "run")).contains("[[ \"$RESULT\" == \"success\" ]]");
+            Map<?, ?> group = job(REPOSITORY_CHECKS, runner + "-group");
+            assertThat(String.valueOf(((Map<?, ?>) group.get("strategy")).get("fail-fast"))).isEqualTo("false");
+        }
+        assertThat(job(REPOSITORY_CHECKS, "sonar").get("needs")).isEqualTo(List.of("ubuntu", "windows"));
+    }
+
     @Test
     @DisplayName("Repository checks run for review-ready pull requests and reuse in release verification")
     void repositoryChecksRunForReviewReadyPullRequests() {
@@ -48,7 +67,7 @@ class CiWorkflowTest {
                 "    types: [opened, synchronize, reopened, ready_for_review]",
                 "  workflow_dispatch:", "  workflow_call:").doesNotContain("  push:");
         String workflow = String.join("\n", lines);
-        assertThat(workflow).contains("  ubuntu:\n" + REVIEW_READY, "  windows:\n" + REVIEW_READY);
+        assertThat(workflow).contains("  ubuntu-group:\n" + REVIEW_READY, "  windows-group:\n" + REVIEW_READY);
         assertThat(Repository.read(".github/workflows/release-candidate-verification.yml"))
                 .contains("uses: ./.github/workflows/repository-checks.yml", "coverage-artifacts: true");
     }
@@ -91,7 +110,7 @@ class CiWorkflowTest {
                 .contains("postgresql-18.7-2-windows-x64-binaries.zip")
                 .contains("74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79");
 
-        List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, "windows");
+        List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, "windows-group");
         List<Integer> running = new ArrayList<>();
         for (int i = 0; i < steps.size(); i++) {
             if (POSTGRES_EXECUTABLE.matcher(text(steps.get(i), "run")).find()) {
@@ -189,7 +208,7 @@ class CiWorkflowTest {
     @Test
     @DisplayName("in the Windows PostgreSQL step every executable that is called is followed at once by a check of its exit code that throws and names the command, and pg_ctl, which is started as a process, is checked by its exit code")
     void everyExecutableOfThePostgresStepIsCheckedAtOnce() {
-        List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, "windows");
+        List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, "windows-group");
         List<String> script = steps.stream().map(step -> text(step, "run"))
                 .filter(run -> POSTGRES_EXECUTABLE.matcher(run).find()).findFirst().orElseThrow().lines().map(String::strip)
                 .toList();
@@ -289,7 +308,7 @@ class CiWorkflowTest {
             }
         }
         assertThat(gradleSetUps).containsExactlyInAnyOrder("release-candidate-verification.yml:sonar",
-                "repository-checks.yml:sonar", "repository-checks.yml:ubuntu", "repository-checks.yml:windows");
+                "repository-checks.yml:sonar", "repository-checks.yml:ubuntu-group", "repository-checks.yml:windows-group");
         assertThat(triggers(".github/workflows/release-candidate-verification.yml")).containsOnlyKeys("workflow_dispatch");
         assertThat(job(REPOSITORY_CHECKS, "sonar").get("if")).isEqualTo(
                 "github.event_name == 'pull_request' && !github.event.pull_request.draft"
