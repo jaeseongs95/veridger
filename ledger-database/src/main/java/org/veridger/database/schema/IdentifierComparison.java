@@ -12,7 +12,7 @@ import org.veridger.domain.error.InfrastructureException;
 
 /**
  * The database must compare identifiers exactly: an author id, a key or a name of the ledger tells case and accents apart
- * ({@code codex:Abc} and {@code codex:abc} are two authors), and the unique keys and the lookups of the repositories rely on the
+ * ({@code oauth:Abc} and {@code oauth:abc} are two authors), and the unique keys and the lookups of the repositories rely on the
  * database to do the same. A database or schema whose collation ignores case or accents is refused when it is connected
  * ({@link InfrastructureCode#DATABASE_COLLATION_INSENSITIVE}); its collation is the operator's setting of the database.
  *

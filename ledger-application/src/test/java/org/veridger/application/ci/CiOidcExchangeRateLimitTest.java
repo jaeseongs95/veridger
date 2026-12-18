@@ -30,7 +30,7 @@ import org.veridger.domain.model.OidcTrustPolicy;
 import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.value.JsonDocument;
 
-/** The rate limit of the OIDC exchange counts only tokens that a trust policy verified (S-0037: per policy, no limit per address). */
+/** The rate limit of the OIDC exchange counts only tokens that a trust policy verified (per policy, no limit per address). */
 class CiOidcExchangeRateLimitTest {
 
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
