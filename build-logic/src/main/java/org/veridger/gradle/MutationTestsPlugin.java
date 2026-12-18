@@ -37,13 +37,18 @@ public class MutationTestsPlugin implements Plugin<Project> {
             pitest.getThreads().set(2);
             pitest.getOutputFormats().set(Set.of("XML", "HTML"));
             pitest.getTimestampedReports().set(false);
-            // The mutants are run by the small tests and, where the module has them, its integration tests (src/integrationTest/java):
-            // a database module proves much of its logic on the test database. The JVM of the mutants gets what the test tasks of those
+            // The mutants are run by the small tests and, where the module has them, its integration tests (src/integrationTest/java)
+            // and its process tests (src/processTest/java): a database module proves much of its logic on the test database, and the
+            // client of the hook proves its launcher with programs it starts. The JVM of the mutants gets what the test tasks of those
             // suites give theirs (system properties such as the test database settings, JVM arguments such as native access, and the
             // values of their argument providers such as the path of a driver jar), read when PIT starts, without a Java agent of the
             // coverage report.
-            List<String> suites = project.file("src/" + TestSuites.INTEGRATION + "/java").isDirectory()
-                    ? List.of("test", TestSuites.INTEGRATION) : List.of("test");
+            List<String> suites = new java.util.ArrayList<>(List.of("test"));
+            for (String suite : List.of(TestSuites.INTEGRATION, TestSuites.PROCESS)) {
+                if (project.file("src/" + suite + "/java").isDirectory()) {
+                    suites.add(suite);
+                }
+            }
             SourceSetContainer sourceSets = project.getExtensions().getByType(SourceSetContainer.class);
             pitest.getTestSourceSets().set(suites.stream().map(sourceSets::getByName).toList());
             pitest.getJvmArgs().set(project.provider(() -> {
