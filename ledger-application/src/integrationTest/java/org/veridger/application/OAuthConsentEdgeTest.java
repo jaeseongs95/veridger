@@ -5,6 +5,11 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.util.ArrayList;
+import java.util.Locale;
+import javax.sql.DataSource;
 import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -164,6 +169,22 @@ class OAuthConsentEdgeTest {
     }
 
     @Test
+    @DisplayName("every column that keeps a client state is as wide as the longest state the service accepts")
+    void everyStateColumnHoldsTheLongestAcceptedState(Scenario s) throws Exception {
+        List<String> widths = new ArrayList<>();
+        try (Connection c = s.bean(DataSource.class).getConnection();
+                ResultSet rs = c.getMetaData().getColumns(c.getCatalog(), c.getSchema(), null, null)) {
+            while (rs.next()) {
+                if ("client_state".equalsIgnoreCase(rs.getString("COLUMN_NAME"))) {
+                    widths.add(rs.getString("TABLE_NAME").toLowerCase(Locale.ROOT) + "=" + rs.getInt("COLUMN_SIZE"));
+                }
+            }
+        }
+        assertThat(widths).containsExactlyInAnyOrder("oauth_auth_code=" + OAuthConsentService.MAX_STATE_LENGTH,
+                "oauth_pending_consent=" + OAuthConsentService.MAX_STATE_LENGTH);
+    }
+
+    @Test
     @DisplayName("OAuth authorize state supports payloads over 1000 chars up to 4096 chars end-to-end and rejects 4097 chars")
     void longStateRoundTripsUpTo4096CharsAndRejects4097(Scenario s, @TempDir Path keys) {
         OAuthFlows.installKey(s, keys);
@@ -175,8 +196,10 @@ class OAuthConsentEdgeTest {
             AuthorizeQuery authorize = query(clientId, "code", state, challenge, OAuthFlows.RESOURCE_URI, null);
             assertThat(consent.validateAuthorizeRequest(authorize).state()).isEqualTo(state);
 
-            ApprovalHandoff handoff = consent.approve(new ApproveCommand(authorize, null, List.of(), null),
-                    OAuthFlows.OWNER);
+            // the consent page stores the request first: the pending consent keeps the whole state too
+            String consentId = consent.createPendingConsent(authorize, OAuthFlows.OWNER).consentId();
+            ApprovalHandoff handoff = consent.approveWithConsent(new ApproveCommand(authorize, null, List.of(), null),
+                    consentId, OAuthFlows.OWNER);
             String redirect = consent.completeHandoff(handoff.rawHandoff(), OAuthFlows.OWNER).locationUri();
             assertThat(OAuthFlows.queryParams(redirect))
                     .containsEntry("state", state)

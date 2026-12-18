@@ -184,7 +184,7 @@ class TestCaseUpgradeTest {
                     + "VALUES ('up-a', 'UPA-TC-000002', 'UPA-TC-000001', 'UPA-TP-0002')").update();
 
             // Apply V56
-            assertThat(migrator(owner, shippedFilesUpTo(Integer.MAX_VALUE)).migrate()).containsExactly(56);
+            assertThat(migrator(owner, shippedFilesUpTo(56)).migrate()).containsExactly(56);
 
             // Verify 8 TEST_CASE_KIND seeds and dropped test_plan_* tables
             assertThat(jdbc.sql("SELECT code FROM common_code WHERE code_group = 'TEST_CASE_KIND' ORDER BY sort_order")
