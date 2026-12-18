@@ -44,7 +44,7 @@ public final class Waits {
             if (left <= 0) {
                 return false;
             }
-            Thread.sleep(Math.min(pause, Math.max(1, left / 1_000_000)));
+            Thread.sleep(Math.clamp(left / 1_000_000, 1, pause));
             pause = Math.min(pause * 2, LONGEST_PAUSE_MILLIS);
         }
         return true;
@@ -77,7 +77,7 @@ public final class Waits {
             if (left <= 0) {
                 return true;
             }
-            Thread.sleep(Math.min(pause, Math.max(1, left / 1_000_000)));
+            Thread.sleep(Math.clamp(left / 1_000_000, 1, pause));
             pause = Math.min(pause * 2, LONGEST_PAUSE_MILLIS);
         }
     }

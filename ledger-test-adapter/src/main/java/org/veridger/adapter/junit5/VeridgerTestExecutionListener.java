@@ -61,29 +61,21 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     public static final String DEFAULT_TOOL_NAME = "veridger-junit5-adapter";
 
     /** Immutable configuration for one listener session. */
-    public static final class Config {
-        private final String manifestOut;
-        private final String resultsOut;
-        private final Path projectRoot;
-        private final String framework;
-        private final String toolName;
-        private final String toolVersion;
-        private final List<String> sourceRoots;
+    public record Config(String manifestOut, String resultsOut, Path projectRoot, String framework, String toolName,
+            String toolVersion, List<String> sourceRoots) {
 
-        public Config(String manifestOut, String resultsOut, Path projectRoot, String framework,
-                String toolName, String toolVersion, List<String> sourceRoots) {
-            this.manifestOut = blankToNull(manifestOut);
-            this.resultsOut = blankToNull(resultsOut);
-            this.projectRoot = projectRoot == null ? Path.of("").toAbsolutePath().normalize()
+        public Config {
+            manifestOut = blankToNull(manifestOut);
+            resultsOut = blankToNull(resultsOut);
+            projectRoot = projectRoot == null ? Path.of("").toAbsolutePath().normalize()
                     : projectRoot.toAbsolutePath().normalize();
             String fw = blankToNull(framework);
-            this.framework = ManifestFormat.sanitizeFramework(fw == null ? DEFAULT_FRAMEWORK : fw);
+            framework = ManifestFormat.sanitizeFramework(fw == null ? DEFAULT_FRAMEWORK : fw);
             String tool = blankToNull(toolName);
-            this.toolName = tool == null ? DEFAULT_TOOL_NAME : tool;
+            toolName = tool == null ? DEFAULT_TOOL_NAME : tool;
             String ver = blankToNull(toolVersion);
-            this.toolVersion = ver == null ? ManifestFormat.DEFAULT_TOOL_VERSION : ver;
-            this.sourceRoots = sourceRoots == null ? Collections.emptyList()
-                    : Collections.unmodifiableList(new ArrayList<>(sourceRoots));
+            toolVersion = ver == null ? ManifestFormat.DEFAULT_TOOL_VERSION : ver;
+            sourceRoots = sourceRoots == null ? List.of() : Collections.unmodifiableList(new ArrayList<>(sourceRoots));
         }
 
         public static Config fromEnvironment() {
@@ -101,34 +93,6 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
 
         public boolean enabled() {
             return manifestOut != null || resultsOut != null;
-        }
-
-        public String manifestOut() {
-            return manifestOut;
-        }
-
-        public String resultsOut() {
-            return resultsOut;
-        }
-
-        public Path projectRoot() {
-            return projectRoot;
-        }
-
-        public String framework() {
-            return framework;
-        }
-
-        public String toolName() {
-            return toolName;
-        }
-
-        public String toolVersion() {
-            return toolVersion;
-        }
-
-        public List<String> sourceRoots() {
-            return sourceRoots;
         }
 
         boolean sameOutputs(Config other) {
@@ -286,7 +250,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             return;
         }
         if (testIdentifier.isTest()) {
-            startNanosByUniqueId.put(testIdentifier.getUniqueId(), Long.valueOf(nanoClock.getAsLong()));
+            startNanosByUniqueId.put(testIdentifier.getUniqueId(), nanoClock.getAsLong());
         }
     }
 
@@ -356,8 +320,8 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
         if (startedAt == null) {
             return null;
         }
-        long elapsedNanos = nanoClock.getAsLong() - startedAt.longValue();
-        return Long.valueOf(elapsedNanos <= 0L ? 0L : elapsedNanos / 1_000_000L);
+        long elapsedNanos = nanoClock.getAsLong() - startedAt;
+        return elapsedNanos <= 0L ? 0L : elapsedNanos / 1_000_000L;
     }
 
     private void recordFinishedTestLocked(TestIdentifier id, TestExecutionResult result, Long durationMs) {

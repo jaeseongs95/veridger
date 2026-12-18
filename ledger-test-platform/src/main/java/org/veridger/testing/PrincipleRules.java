@@ -340,8 +340,8 @@ public final class PrincipleRules {
     }
 
     private static boolean carriesTransaction(JavaClass type) {
-        return TRANSACTIONAL.stream().anyMatch(name -> type.isAnnotatedWith(name)) || type.getMethods().stream()
-                .anyMatch(method -> TRANSACTIONAL.stream().anyMatch(name -> method.isAnnotatedWith(name)));
+        return TRANSACTIONAL.stream().anyMatch(type::isAnnotatedWith) || type.getMethods().stream()
+                .anyMatch(method -> TRANSACTIONAL.stream().anyMatch(method::isAnnotatedWith));
     }
 
     private static String key(JavaCodeUnit unit) {
@@ -441,7 +441,6 @@ public final class PrincipleRules {
 
     /** The receiver expression that ends just before the dot at {@code dot}. */
     private static String receiverBefore(String text, int dot) {
-        int end = dot;
         int i = skipBlanksBack(text, dot - 1);
         while (i >= 0) {
             char c = text.charAt(i);
@@ -465,7 +464,7 @@ public final class PrincipleRules {
                 break;
             }
         }
-        return text.substring(i + 1, end).strip();
+        return text.substring(i + 1, dot).strip();
     }
 
     /** The first argument after the parenthesis that ends at {@code open} (the index after the parenthesis). */

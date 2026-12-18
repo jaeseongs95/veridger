@@ -174,7 +174,7 @@ public final class ArchitectureRules {
         return com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes()
                 .that(DescribedPredicate.describe("have a main method",
                         (JavaClass type) -> type.getMethods().stream().anyMatch(method -> "main".equals(method.getName())
-                                && method.getRawParameterTypes().size() == 1 && method.getRawParameterTypes().get(0).isArray())))
+                                && method.getRawParameterTypes().size() == 1 && method.getRawParameterTypes().getFirst().isArray())))
                 .should().callMethod("org.veridger.database.time.JvmZone", "pinUtc");
     }
 
@@ -323,7 +323,7 @@ public final class ArchitectureRules {
     public static ArchRule modelTypesAreRecordsEnumsOrInterfaces(String packageName) {
         return com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes().that()
                 .resideInAPackage(packageName)
-                .should(new com.tngtech.archunit.lang.ArchCondition<JavaClass>("be a record, an enum or an interface") {
+                .should(new com.tngtech.archunit.lang.ArchCondition<>("be a record, an enum or an interface") {
                     @Override
                     public void check(JavaClass item, com.tngtech.archunit.lang.ConditionEvents events) {
                         boolean generated = item.getModifiers().contains(com.tngtech.archunit.core.domain.JavaModifier.SYNTHETIC)

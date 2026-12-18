@@ -65,9 +65,15 @@ public record DatabaseSettings(String url, String user, String appUser, String o
 
     /** The name of the base database (the last segment of the URL). */
     public String baseDatabase() {
+        return urlParts().group(2);
+    }
+
+    private Matcher urlParts() {
         Matcher matcher = POSTGRES_URL.matcher(url);
-        matcher.matches();
-        return matcher.group(2);
+        if (!matcher.matches()) {
+            throw new IllegalStateException("not a PostgreSQL URL of a database: " + url);
+        }
+        return matcher;
     }
 
     /** The URL of another database of the same instance, with the parameters of the base URL. */
@@ -75,8 +81,7 @@ public record DatabaseSettings(String url, String user, String appUser, String o
         if (!PLAIN_NAME.matcher(database).matches()) {
             throw new IllegalArgumentException("not a plain database name: " + database);
         }
-        Matcher matcher = POSTGRES_URL.matcher(url);
-        matcher.matches();
+        Matcher matcher = urlParts();
         return matcher.group(1) + database + (matcher.group(3) == null ? "" : matcher.group(3));
     }
 

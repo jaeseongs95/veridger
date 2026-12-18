@@ -5,7 +5,7 @@ package org.veridger.adapter.junit5;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.fail;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.junit.jupiter.api.Assumptions.abort;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -121,7 +121,7 @@ class VeridgerTestExecutionListenerTest {
         void abortedAtRuntime() {
             String reason = "no local db";
             assertThat(reason).isNotBlank();
-            assumeTrue(false, reason);
+            abort(reason);
         }
 
         @ParameterizedTest
@@ -189,7 +189,7 @@ class VeridgerTestExecutionListenerTest {
     static class AbortedBeforeAllSuite {
         @BeforeAll
         static void abortSetup() {
-            assumeTrue(false, "env skipped");
+            abort("env skipped");
         }
 
         @Test

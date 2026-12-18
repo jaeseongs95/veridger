@@ -313,7 +313,7 @@ class ManifestFormatTest {
         assertThatThrownBy(() -> SafeFileWriter.writeLinesAtomically(
                 out.toString(),
                 List.of("{\"format_version\":2,\"kind\":\"header\"}"),
-                (temp, target) -> {
+                (_, _) -> {
                     throw primary;
                 },
                 temp -> {

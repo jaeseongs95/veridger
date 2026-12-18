@@ -88,9 +88,9 @@ public final class NoOneXRules {
     }
 
     private static Path[] mainRoots() {
+        Path java = Path.of("src", "main", "java");
         Path resources = Path.of("src", "main", "resources");
-        return Files.isDirectory(resources) ? new Path[] {Path.of("src", "main", "java"), resources}
-                : new Path[] {Path.of("src", "main", "java")};
+        return Files.isDirectory(resources) ? new Path[] {java, resources} : new Path[] {java};
     }
 
     private static List<String> scan(Pattern pattern, Path... roots) {

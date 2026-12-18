@@ -269,10 +269,9 @@ public final class VeridgerJUnitDiscovery {
             String pomExcluded = null;
             for (int i = 0; i < plugins.getLength(); i++) {
                 Node node = plugins.item(i);
-                if (!(node instanceof Element)) {
+                if (!(node instanceof Element plugin)) {
                     continue;
                 }
-                Element plugin = (Element) node;
                 if (!"maven-surefire-plugin".equals(directChildText(plugin, "artifactId"))) {
                     continue;
                 }

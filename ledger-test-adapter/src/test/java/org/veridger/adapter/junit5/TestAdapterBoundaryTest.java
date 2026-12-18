@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.io.Serial;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -77,6 +78,7 @@ class TestAdapterBoundaryTest {
     }
 
     private static final class CustomTestSource implements TestSource {
+        @Serial
         private static final long serialVersionUID = 1L;
     }
 
@@ -226,14 +228,18 @@ class TestAdapterBoundaryTest {
         Path m1 = tmp.resolve("m1.ndjson");
         Path m2 = tmp.resolve("m2.ndjson");
         Files.writeString(m1,
-                "{\"format_version\":2,\"kind\":\"header\"}\n"
-                        + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"pkg.A.t1()\",\"title\":\"T1\",\"purpose\":\"P1\",\"tags\":[\"a\"]}\n"
-                        + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"pkg.A.t2()\",\"title\":\"T2\",\"purpose\":\"P2\",\"disabled\":true}\n",
+                """
+                {"format_version":2,"kind":"header"}
+                {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"pkg.A.t1()","title":"T1","purpose":"P1","tags":["a"]}
+                {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"pkg.A.t2()","title":"T2","purpose":"P2","disabled":true}
+                """,
                 StandardCharsets.UTF_8);
         Files.writeString(m2,
-                "{\"format_version\":2,\"kind\":\"header\"}\n"
-                        + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"pkg.A.t1()\",\"title\":\"T1\",\"purpose\":\"P1\",\"preconditions\":\"Ready\",\"steps\":\"1. Go\",\"expected_result\":\"OK\",\"priority\":\"P2\",\"path\":\"src/A.java\",\"disabled\":true}\n"
-                        + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"pkg.A.t2()\",\"title\":\"T2\",\"purpose\":\"P2\",\"disabled\":false}\n",
+                """
+                {"format_version":2,"kind":"header"}
+                {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"pkg.A.t1()","title":"T1","purpose":"P1","preconditions":"Ready","steps":"1. Go","expected_result":"OK","priority":"P2","path":"src/A.java","disabled":true}
+                {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"pkg.A.t2()","title":"T2","purpose":"P2","disabled":false}
+                """,
                 StandardCharsets.UTF_8);
         int mergedCount = VeridgerNdjsonMerger.mergeManifests(List.of(m1, m2), out.toString(), "t", "17.0.0");
         assertThat(mergedCount).isEqualTo(2);
@@ -256,8 +262,10 @@ class TestAdapterBoundaryTest {
         // Merge results with flaky=true and omitted attempts (defaults to 2).
         Path r1 = tmp.resolve("r1.ndjson");
         Files.writeString(r1,
-                "{\"format_version\":2,\"kind\":\"header\"}\n"
-                        + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"pkg.A.t1()\",\"outcome\":\"PASS\",\"flaky\":true}\n",
+                """
+                {"format_version":2,"kind":"header"}
+                {"format_version":2,"kind":"result","test_ref":"pkg.A.t1()","outcome":"PASS","flaky":true}
+                """,
                 StandardCharsets.UTF_8);
         Path outRes = tmp.resolve("merged-res.ndjson");
         assertThat(VeridgerNdjsonMerger.mergeResults(List.of(r1), outRes.toString(), "t", "17.0.0")).isEqualTo(1);

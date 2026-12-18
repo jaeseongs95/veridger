@@ -8,7 +8,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -84,23 +83,18 @@ final class JUnitKeyBuilder {
     /** Builds a deterministic Veridger test reference matching Gradle/Surefire JUnit naming conventions. */
     String keyOf(TestIdentifier identifier) {
         Optional<TestSource> maybeSource = identifier.getSource();
-        if (!maybeSource.isPresent()) {
+        if (maybeSource.isEmpty()) {
             return ManifestFormat.normalizeTestRef(identifier.getUniqueId());
         }
-        TestSource source = maybeSource.get();
-        if (source instanceof MethodSource) {
-            return methodKey(identifier, (MethodSource) source);
-        }
-        if (source instanceof ClassSource) {
-            return classKey((ClassSource) source);
-        }
-        if (source instanceof FileSource) {
-            return fileKey((FileSource) source);
-        }
-        return ManifestFormat.normalizeTestRef(identifier.getUniqueId());
+        return switch (maybeSource.get()) {
+            case MethodSource method -> methodKey(method);
+            case ClassSource type -> classKey(type);
+            case FileSource file -> fileKey(file);
+            default -> ManifestFormat.normalizeTestRef(identifier.getUniqueId());
+        };
     }
 
-    private String methodKey(TestIdentifier identifier, MethodSource ms) {
+    private String methodKey(MethodSource ms) {
         String customRef = customMethodTestRef(ms);
         String base = customRef != null
                 ? customRef
@@ -160,8 +154,7 @@ final class JUnitKeyBuilder {
             return methodAnn.title().strip();
         }
         Optional<TestSource> maybeSource = identifier.getSource();
-        if (maybeSource.isPresent() && maybeSource.get() instanceof MethodSource && !invocationSuffix(identifier).isEmpty()) {
-            MethodSource ms = (MethodSource) maybeSource.get();
+        if (maybeSource.isPresent() && maybeSource.get() instanceof MethodSource ms && !invocationSuffix(identifier).isEmpty()) {
             String methodDisplayName = methodDisplayNameAnnotation(ms);
             if (methodDisplayName != null && !methodDisplayName.isBlank()) {
                 return methodDisplayName.strip();
@@ -273,20 +266,15 @@ final class JUnitKeyBuilder {
     /** Extracts a normalized relative source path when available. */
     String pathOf(TestIdentifier identifier) {
         Optional<TestSource> maybeSource = identifier.getSource();
-        if (!maybeSource.isPresent()) {
+        if (maybeSource.isEmpty()) {
             return null;
         }
-        TestSource source = maybeSource.get();
-        if (source instanceof FileSource) {
-            return ManifestFormat.sanitizePath(relativize(((FileSource) source).getFile().toPath()));
-        }
-        if (source instanceof MethodSource) {
-            return resolveClassPath(((MethodSource) source).getClassName());
-        }
-        if (source instanceof ClassSource) {
-            return resolveClassPath(((ClassSource) source).getClassName());
-        }
-        return null;
+        return switch (maybeSource.get()) {
+            case FileSource file -> ManifestFormat.sanitizePath(relativize(file.getFile().toPath()));
+            case MethodSource method -> resolveClassPath(method.getClassName());
+            case ClassSource type -> resolveClassPath(type.getClassName());
+            default -> null;
+        };
     }
 
     /** Collects normalized tags from the identifier and its ancestors in {@code plan}. */
@@ -309,8 +297,7 @@ final class JUnitKeyBuilder {
     }
 
     private static void collectVeridgerCaseTags(TestSource source, List<String> out) {
-        if (source instanceof MethodSource) {
-            MethodSource ms = (MethodSource) source;
+        if (source instanceof MethodSource ms) {
             Method method = resolveJavaMethod(ms);
             if (method != null) {
                 addVeridgerCaseTags(method.getAnnotation(VeridgerCase.class), out);
@@ -373,8 +360,7 @@ final class JUnitKeyBuilder {
     }
 
     private boolean hasDisabledAnnotationOnSource(TestSource source) {
-        if (source instanceof MethodSource) {
-            MethodSource ms = (MethodSource) source;
+        if (source instanceof MethodSource ms) {
             Method method = resolveJavaMethod(ms);
             if (method != null && hasDisabledAnnotation(method.getAnnotations())) {
                 return true;
@@ -503,35 +489,21 @@ final class JUnitKeyBuilder {
         if (dims == 0) {
             return simple;
         }
-        StringBuilder sb = new StringBuilder(simple.length() + dims * 2);
-        sb.append(simple);
-        for (int d = 0; d < dims; d++) {
-            sb.append("[]");
-        }
-        return sb.toString();
+        return simple + "[]".repeat(dims);
     }
 
     private static String decodePrimitiveDescriptor(char descriptor) {
-        switch (descriptor) {
-            case 'Z':
-                return "boolean";
-            case 'B':
-                return "byte";
-            case 'C':
-                return "char";
-            case 'D':
-                return "double";
-            case 'F':
-                return "float";
-            case 'I':
-                return "int";
-            case 'J':
-                return "long";
-            case 'S':
-                return "short";
-            default:
-                return String.valueOf(descriptor);
-        }
+        return switch (descriptor) {
+            case 'Z' -> "boolean";
+            case 'B' -> "byte";
+            case 'C' -> "char";
+            case 'D' -> "double";
+            case 'F' -> "float";
+            case 'I' -> "int";
+            case 'J' -> "long";
+            case 'S' -> "short";
+            default -> String.valueOf(descriptor);
+        };
     }
 
     static String invocationSuffix(TestIdentifier identifier) {
@@ -553,7 +525,7 @@ final class JUnitKeyBuilder {
             return DEFAULT_SOURCE_ROOTS;
         }
         List<String> parsed = new ArrayList<>();
-        for (String item : Arrays.asList(raw.split(","))) {
+        for (String item : raw.split(",")) {
             String trimmed = item.strip();
             if (!trimmed.isEmpty()) {
                 parsed.add(trimmed);
