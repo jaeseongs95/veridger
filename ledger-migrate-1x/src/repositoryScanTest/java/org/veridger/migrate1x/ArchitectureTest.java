@@ -7,8 +7,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
-import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.core.importer.ImportOption;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Set;
@@ -34,9 +32,7 @@ class ArchitectureTest {
     /** The one class that starts a process (a package-private class, so named by its name). */
     private static final String SERVICE_CONTROL = "org.veridger.migrate1x.host.SystemServiceControl";
 
-    private static final JavaClasses MAIN = new ClassFileImporter()
-            .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-            .importPackages("org.veridger.migrate1x");
+    private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger.migrate1x");
 
     /** Principle rule allow list for this module (key to reason). */
     private static final Map<String, Map<String, String>> PRINCIPLE_ALLOWED = Map.of(
@@ -69,7 +65,7 @@ class ArchitectureTest {
     @DisplayName("M1X-008 no class of the tool has the simple name of a class of ledger-cli: what the tool needs of the command line machinery and the secret store it uses and does not copy")
     void m1x008_noClassOfTheToolIsACopyOfAClassOfLedgerCli() {
         // ledger-cli is on the classpath of the tool as its plain jar (the tool uses its classes, without its libraries)
-        JavaClasses cli = new ClassFileImporter().importPackages("org.veridger.cli");
+        JavaClasses cli = ArchitectureRules.classesWithTests("org.veridger.cli");
         Set<String> cliNames = simpleNamesOfTopLevelClasses(cli);
         Set<String> toolNames = simpleNamesOfTopLevelClasses(MAIN);
 

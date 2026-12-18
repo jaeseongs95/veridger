@@ -5,7 +5,6 @@ package org.veridger.files;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.lang.ArchRule;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -41,7 +40,7 @@ class FileGuardRuleTest {
     @DisplayName("a class outside the module that asks the views, names a view or the attributes of a kind, makes a permission "
             + "attribute or sets permissions is refused, and the message names it")
     void aCallerThatDecidesByTheKindIsRefused(Class<?> caller) {
-        assertThatThrownBy(() -> RULE.check(new ClassFileImporter().importClasses(caller))).isInstanceOf(AssertionError.class)
+        assertThatThrownBy(() -> RULE.check(ArchitectureRules.classesOf(caller))).isInstanceOf(AssertionError.class)
                 .hasMessageContaining(caller.getName());
     }
 
@@ -50,7 +49,7 @@ class FileGuardRuleTest {
     @DisplayName("a class that takes the kind, the creation attributes and the protection from the module, reads basic attributes and "
             + "the owner and holds a mode as a value passes")
     void aCallerOfTheFilesModulePasses() {
-        RULE.check(new ClassFileImporter().importClasses(UsesTheFilesModule.class));
+        RULE.check(ArchitectureRules.classesOf(UsesTheFilesModule.class));
     }
 
     @Test

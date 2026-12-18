@@ -6,8 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
-import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.core.importer.ImportOption;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,6 +15,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.testing.CodingScan;
+import org.veridger.testing.ArchitectureRules;
 
 /** the rule for an address lives in one class, and the code that connects to or opens an address uses it. */
 class WebAddressRuleScanTest {
@@ -42,8 +41,7 @@ class WebAddressRuleScanTest {
         }
         assertThat(others).as("main sources with a loopback or literal rule of their own").isEmpty();
 
-        JavaClasses main = new ClassFileImporter().withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-                .importPackages("org.veridger.cli");
+        JavaClasses main = ArchitectureRules.productionClasses("org.veridger.cli");
         for (String name : List.of("org.veridger.cli.attachment.TransferEndpoint",
                 "org.veridger.cli.mcp.OAuthAccessTokenProvider", "org.veridger.cli.mcp.McpCheckCommand")) {
             JavaClass user = main.get(name);

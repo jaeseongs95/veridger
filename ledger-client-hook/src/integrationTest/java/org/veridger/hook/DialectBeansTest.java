@@ -7,8 +7,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
-import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.core.importer.ImportOption;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
@@ -17,6 +15,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.veridger.testing.ArchitectureRules;
 
 /**
  * HK-054: the three host dialects are adapter beans behind {@link HostDialect}, chosen by the client of the command line
@@ -24,8 +23,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
  */
 class DialectBeansTest {
 
-    private static final JavaClasses HOOK = new ClassFileImporter()
-            .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS).importPackages("org.veridger.hook");
+    private static final JavaClasses HOOK = ArchitectureRules.productionClasses("org.veridger.hook");
     private static final JsonCodec CODEC = HookContext.bean(JsonCodec.class);
     private static final Map<Client, Class<? extends HostDialect>> DIALECT_OF = Map.of(
             Client.CLAUDE, ClaudeDialect.class, Client.CODEX, CodexDialect.class, Client.ANTIGRAVITY, AntigravityDialect.class);

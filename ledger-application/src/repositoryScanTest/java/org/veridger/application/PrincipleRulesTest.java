@@ -5,7 +5,6 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
-import com.tngtech.archunit.core.importer.ClassFileImporter;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,8 +25,7 @@ import org.veridger.testing.PrincipleRules.Finding;
  */
 class PrincipleRulesTest {
 
-    private static final JavaClasses FIXTURE = new ClassFileImporter()
-            .importPackages("org.veridger.application.principlefixture");
+    private static final JavaClasses FIXTURE = ArchitectureRules.classesWithTests("org.veridger.application.principlefixture");
 
     @TempDir
     Path sources;
@@ -65,7 +63,7 @@ class PrincipleRulesTest {
     @Test
     @DisplayName("TXF-006 the rules that refuse a hand-made transaction find a TransactionTemplate and the savepoint of TransactionAspectSupport where they are planted, and nothing in the clean class")
     void handMadeTransactions() {
-        JavaClasses clean = new ClassFileImporter().importClasses(Clean.class);
+        JavaClasses clean = ArchitectureRules.classesOf(Clean.class);
 
         assertThat(ArchitectureRules.noTransactionTemplate().evaluate(FIXTURE).hasViolation()).isTrue();
         assertThat(ArchitectureRules.noHandMadeTransactionControl().evaluate(FIXTURE).hasViolation()).isTrue();
@@ -78,7 +76,7 @@ class PrincipleRulesTest {
     @Test
     @DisplayName("TXP-001 a @Transactional with NESTED, REQUIRES_NEW or MANDATORY is found (red on 8800df2: its four writer beans were NESTED); the default propagation is not")
     void nonDefaultPropagation() {
-        JavaClasses clean = new ClassFileImporter().importClasses(Clean.class, Clean.Registrations.class);
+        JavaClasses clean = ArchitectureRules.classesOf(Clean.class, Clean.Registrations.class);
 
         assertThat(keys(PrincipleRules.nonDefaultPropagation(FIXTURE))).containsExactlyInAnyOrder("Planted.nested",
                 "Planted.requiresNew", "Planted.mandatory");
@@ -88,7 +86,7 @@ class PrincipleRulesTest {
     @Test
     @DisplayName("TXP-003 a @Transactional bean named Writer, Recorder, Entry or Coordinator is found, a transactional service of another name is not")
     void transactionOnlyBean() {
-        JavaClasses clean = new ClassFileImporter().importClasses(Clean.class, Clean.Registrations.class);
+        JavaClasses clean = ArchitectureRules.classesOf(Clean.class, Clean.Registrations.class);
 
         assertThat(keys(PrincipleRules.transactionOnlyBeans(FIXTURE))).containsExactly("PlantedWriter");
         assertThat(PrincipleRules.transactionOnlyBeans(clean)).isEmpty();

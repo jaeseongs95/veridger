@@ -37,14 +37,10 @@ import org.veridger.testing.TestSources;
 import org.springframework.beans.factory.annotation.Value;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
-import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.core.importer.ImportOption;
 
 class ArchitectureTest {
 
-    private static final JavaClasses MAIN = new ClassFileImporter()
-            .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-            .importPackages("org.veridger.cli");
+    private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger.cli");
 
     /** Principle rule allow list for this module (key to reason). */
     private static final Map<String, Map<String, String>> PRINCIPLE_ALLOWED = Map.of(

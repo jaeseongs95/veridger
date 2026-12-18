@@ -8,8 +8,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaMethod;
-import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.core.importer.ImportOption;
 import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
@@ -37,6 +35,7 @@ import org.veridger.mcp.tool.ToolAdapter;
 import org.veridger.testing.SourceRules;
 import org.springframework.context.MessageSource;
 import org.springframework.context.annotation.Bean;
+import org.veridger.testing.ArchitectureRules;
 
 /**
  * Rows of the architecture section that need the classes and the build scripts of every module together: the exceptions (ARC-014,
@@ -45,9 +44,7 @@ import org.springframework.context.annotation.Bean;
  */
 class ModuleRowsTest {
 
-    private static final JavaClasses ALL_MAIN = new ClassFileImporter()
-            .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-            .importPackages("org.veridger");
+    private static final JavaClasses ALL_MAIN = ArchitectureRules.productionClasses("org.veridger");
 
     private static final String MCP_TOOL = "org.springframework.ai.mcp.annotation.McpTool";
 

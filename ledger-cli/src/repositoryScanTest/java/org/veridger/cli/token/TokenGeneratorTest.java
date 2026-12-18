@@ -5,14 +5,13 @@ package org.veridger.cli.token;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.core.importer.ImportOption;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.testing.ArchitectureRules;
 
 /** INS-013: the tokens come from 32 bytes of a {@link SecureRandom}, in the URL-safe base64 alphabet. */
 class TokenGeneratorTest {
@@ -66,7 +65,6 @@ class TokenGeneratorTest {
                 .haveFullyQualifiedName("java.util.Random")
                 .orShould().dependOnClassesThat().haveFullyQualifiedName("java.util.concurrent.ThreadLocalRandom")
                 .orShould().callMethod(Math.class, "random")
-                .check(new ClassFileImporter().withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-                        .importPackages("org.veridger.cli.token"));
+                .check(ArchitectureRules.productionClasses("org.veridger.cli.token"));
     }
 }

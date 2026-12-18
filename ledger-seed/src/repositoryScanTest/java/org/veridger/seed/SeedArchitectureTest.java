@@ -5,7 +5,6 @@ package org.veridger.seed;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
-import com.tngtech.archunit.core.importer.ClassFileImporter;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -104,7 +103,7 @@ class SeedArchitectureTest {
 
         assertThat(PrincipleRules.variableEquals(dir)).isNotEmpty();
         assertThat(ArchitectureRules.noEnvironmentAccessAndValueAnnotation()
-                .evaluate(new ClassFileImporter().importClasses(EnvironmentReader.class)).hasViolation()).isTrue();
+                .evaluate(ArchitectureRules.classesOf(EnvironmentReader.class)).hasViolation()).isTrue();
         assertThat(MAIN.contain(SeedBundle.class)).isTrue();
         assertThat(MAIN.contain(SeedArchitectureTest.class)).isFalse();
     }

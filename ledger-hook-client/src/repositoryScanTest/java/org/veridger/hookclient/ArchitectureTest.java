@@ -7,8 +7,6 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
-import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.core.importer.ImportOption;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Set;
@@ -31,8 +29,7 @@ import org.veridger.testing.TestSources;
  */
 class ArchitectureTest {
 
-    private static final JavaClasses classes = new ClassFileImporter()
-            .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS).importPackages("org.veridger.hookclient");
+    private static final JavaClasses classes = ArchitectureRules.productionClasses("org.veridger.hookclient");
 
     /** Principle rule allow list for this module (key to reason): nothing. */
     private static final Map<String, Map<String, String>> PRINCIPLE_ALLOWED = Map.of();

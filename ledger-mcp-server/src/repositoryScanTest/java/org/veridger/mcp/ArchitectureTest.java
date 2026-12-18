@@ -11,7 +11,6 @@ import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
-import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.lang.ArchRule;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -169,7 +168,7 @@ class ArchitectureTest {
     @DisplayName("ARC-020: the rule against ordinary token comparison fails on a class that compares with "
             + "String.equals (the rule can fail)")
     void theComparisonRuleCanFail() {
-        JavaClasses leaky = new ClassFileImporter().importClasses(LeakyTokenCheck.class);
+        JavaClasses leaky = ArchitectureRules.classesOf(LeakyTokenCheck.class);
 
         assertThatThrownBy(() -> noOrdinaryComparisonIn("..archfixture..").check(leaky))
                 .isInstanceOf(AssertionError.class).hasMessageContaining("LeakyTokenCheck");
@@ -299,7 +298,7 @@ class ArchitectureTest {
     @Test
     @DisplayName("ARC-033: the test classes do not switch by operating system or by the path separator")
     void testsDoNotSwitchByOperatingSystem() {
-        JavaClasses tests = new ClassFileImporter().importPackages("org.veridger.mcp");
+        JavaClasses tests = ArchitectureRules.classesWithTests("org.veridger.mcp");
 
         ArchitectureRules.noOperatingSystemDetection().check(tests);
     }

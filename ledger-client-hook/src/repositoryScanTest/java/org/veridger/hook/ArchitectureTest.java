@@ -14,8 +14,6 @@ import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.CodingScan;
 import org.veridger.testing.SourceRules;
 import org.veridger.testing.TestSources;
-import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.core.importer.ImportOption;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -34,8 +32,7 @@ class ArchitectureTest {
     private static final String KEYS_PACKAGE = "org.veridger.hook.keys..";
     private static final String RESIDENT_PACKAGE = "org.veridger.hook.resident..";
 
-    private static final JavaClasses hook = new ClassFileImporter()
-            .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS).importPackages("org.veridger.hook");
+    private static final JavaClasses hook = ArchitectureRules.productionClasses("org.veridger.hook");
 
     /** Principle rule allow list for this module (key to reason). The hook module allows nothing. */
     private static final Map<String, Map<String, String>> PRINCIPLE_ALLOWED = Map.of();

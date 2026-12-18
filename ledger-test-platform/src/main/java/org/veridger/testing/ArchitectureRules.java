@@ -31,6 +31,7 @@ public final class ArchitectureRules {
     }
 
     private static final java.util.Map<String, JavaClasses> PRODUCTION_CLASSES = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<String, JavaClasses> CLASSES_WITH_TESTS = new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
      * The production classes (no test classes) of a package tree, imported once per test JVM: the classes do not change while the
@@ -40,6 +41,23 @@ public final class ArchitectureRules {
         return PRODUCTION_CLASSES.computeIfAbsent(rootPackage, root -> new ClassFileImporter()
                 .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS).withImportOption(NO_OTHER_SOURCE_SET)
                 .importPackages(root));
+    }
+
+    /**
+     * Every class of a package tree on the class path of the test, test classes included (the planted classes a rule test checks
+     * the rule on), imported once per test JVM like {@link #productionClasses}.
+     */
+    public static JavaClasses classesWithTests(String rootPackage) {
+        return CLASSES_WITH_TESTS.computeIfAbsent(rootPackage, root -> new ClassFileImporter().importPackages(root));
+    }
+
+    /**
+     * Just these classes (a planted class or two that a rule test checks the rule on). Not kept: importing a few classes is cheap,
+     * and each test asks for its own set. The one place besides the caches above where test code imports classes, which a rule of
+     * the repository ({@code ledger-arch-checks}) holds to.
+     */
+    public static JavaClasses classesOf(Class<?>... types) {
+        return new ClassFileImporter().importClasses(types);
     }
 
     /**

@@ -6,8 +6,6 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
-import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.core.importer.ImportOption;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -21,6 +19,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.testing.ArchitectureRules;
 
 /**
  * Enforces the Veridger test client adapter invariants across Java, Maven, Gradle, Jest, Vitest, and pytest adapters:
@@ -60,9 +59,7 @@ class AdapterRepositoryContractTest {
     @Test
     @DisplayName("JUnit 5 adapter production classes have zero network dependencies and no server/database dependencies")
     void javaAdapterHasZeroNetworkAndZeroServerDependencies() {
-        JavaClasses adapterClasses = new ClassFileImporter()
-                .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-                .importPackages("org.veridger.adapter");
+        JavaClasses adapterClasses = ArchitectureRules.productionClasses("org.veridger.adapter");
 
         assertThat(adapterClasses).as("adapter classes imported").isNotEmpty();
         noClasses().should().dependOnClassesThat().resideInAnyPackage(

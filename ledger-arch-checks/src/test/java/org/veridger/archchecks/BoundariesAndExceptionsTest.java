@@ -8,8 +8,6 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
-import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.core.importer.ImportOption;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.nio.file.Files;
@@ -34,9 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 class BoundariesAndExceptionsTest {
 
-    private static final JavaClasses ALL_MAIN = new ClassFileImporter()
-            .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-            .importPackages("org.veridger");
+    private static final JavaClasses ALL_MAIN = ArchitectureRules.productionClasses("org.veridger");
 
     @Test
     @DisplayName("LedgerException hierarchy is closed and sealed")
@@ -125,7 +121,7 @@ class BoundariesAndExceptionsTest {
                 .orShould().callMethod(Files.class, "setPosixFilePermissions", Path.class, Set.class);
         rule.check(ALL_MAIN);
 
-        JavaClasses fixture = new ClassFileImporter().importClasses(UnsafeFileMutatorSample.class);
+        JavaClasses fixture = ArchitectureRules.classesOf(UnsafeFileMutatorSample.class);
         String report = String.join("\n", rule.evaluate(fixture).getFailureReport().getDetails());
         assertThat(report).contains("setOwner", "setPosixFilePermissions");
     }

@@ -9,7 +9,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
-import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.lang.ArchRule;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -177,7 +176,7 @@ class DomainArchitectureTest {
     @Test
     @VeridgerCase(testRef = "org.veridger.domain.ArchitectureTest.negativeControl_theModelRuleSkipsGeneratedClassesButRefusesAHandWrittenPlainClass()")
     void negativeControl_theModelRuleSkipsGeneratedClassesButRefusesAHandWrittenPlainClass() {
-        JavaClasses fixture = new ClassFileImporter().importPackages("org.veridger.archfixture");
+        JavaClasses fixture = ArchitectureRules.classesWithTests("org.veridger.archfixture");
         assertThat(fixture.contain("org.veridger.archfixture.SwitchOverEnum$1")).as("javac made the switch map").isTrue();
 
         String report = String.join("\n", ArchitectureRules.modelTypesAreRecordsEnumsOrInterfaces("org.veridger.archfixture")
@@ -189,7 +188,7 @@ class DomainArchitectureTest {
     @Test
     @VeridgerCase(testRef = "org.veridger.domain.ArchitectureTest.negativeControl_theRulesDetectBadCode()")
     void negativeControl_theRulesDetectBadCode() {
-        JavaClasses bad = new ClassFileImporter().importPackages("org.veridger.archfixture");
+        JavaClasses bad = ArchitectureRules.classesWithTests("org.veridger.archfixture");
         assertThat(bad.contain("org.veridger.archfixture.BadCode")).isTrue();
         List<ArchRule> rules = List.of(ArchitectureRules.noSetAccessible(), ArchitectureRules.reflectionOnlyIn(),
                 ArchitectureRules.noProcessExecution(), ArchitectureRules.noStandardStreamsAndOtherLoggers(),

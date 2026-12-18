@@ -7,8 +7,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaModifier;
-import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.core.importer.ImportOption;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -24,6 +22,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.hook.keys.HostKeyException;
 import org.veridger.testing.SourceRules;
+import org.veridger.testing.ArchitectureRules;
 
 /**
  * HK-041 .. HK-048: the structure that the development principles ask of the hook module (unit W6): the host specific
@@ -39,8 +38,7 @@ class DesignRulesTest {
     private static final String HOOK = "org.veridger.hook";
     private static final String KEYS = "org.veridger.hook.keys";
 
-    private static final JavaClasses hook = new ClassFileImporter()
-            .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS).importPackages(HOOK);
+    private static final JavaClasses hook = ArchitectureRules.productionClasses(HOOK);
 
     private static String source(String relative) {
         try {
