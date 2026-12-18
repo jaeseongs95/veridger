@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import javax.tools.ToolProvider;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -35,12 +36,18 @@ class HostUpdateProcessTest {
     @TempDir
     Path dir;
 
+    /**
+     * The command of the child, compiled here once: a launch of the source file would compile it inside the child, within the
+     * limit of the test, and on a loaded machine the child could be ended before it printed a line.
+     */
     private List<String> child(String mode) throws IOException {
         Path source = dir.resolve("Child.java");
         if (!Files.exists(source)) {
             Files.copy(new ByteArrayInputStream(CHILD.getBytes(StandardCharsets.UTF_8)), source);
+            int compiled = ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", dir.toString(), source.toString());
+            assertThat(compiled).as("the child compiles").isZero();
         }
-        return List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(), source.toString(), mode);
+        return List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp", dir.toString(), "Child", mode);
     }
 
     @Test
@@ -64,7 +71,7 @@ class HostUpdateProcessTest {
                 .isInstanceOf(IOException.class)
                 .hasMessage("PostgreSQL backup failed: it did not finish within 8000 ms and was ended (see " + log + ")");
         assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(60));
-        assertThat(ProcessHandle.current().descendants().filter(p -> p.info().commandLine().orElse("").contains("Child.java")))
+        assertThat(ProcessHandle.current().descendants().filter(p -> p.info().commandLine().orElse("").contains(" Child ")))
                 .as("no child is left running").isEmpty();
         assertThat(Files.readString(log)).contains("child hang");
     }

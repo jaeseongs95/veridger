@@ -92,7 +92,7 @@ public final class LedgerRefusals {
 
     /**
      * LEDGER_REFUSED with the code and, for a validation failure, the first path and reason (never an input value): the answer to a
-     * refusal that means nothing more to the operator, for this tool and for the 1.x tool alike.
+     * refusal that means nothing more to the operator; public so that the migration tool answers such a refusal the same way.
      */
     public static FailureException generic(LedgerException refused) {
         String detail = refused.code().token();
