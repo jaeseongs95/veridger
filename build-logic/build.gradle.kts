@@ -10,10 +10,20 @@ tasks.withType<JavaCompile>().configureEach {
 }
 
 dependencies {
+    // The tests of the build logic: JUnit and AssertJ in the versions of the Boot BOM, the ones the tests of the modules use (so
+    // the dependency verification already knows them).
+    testImplementation(platform(libs.spring.boot.bom))
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testImplementation("org.assertj:assertj-core")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     // Compile-time only: the plugins configure the extensions of PIT and SonarQube, whose classes the root build already puts on
     // the build script classpath (plugins { ... apply false }). Taking them at run time from there keeps one copy of each plugin.
     compileOnly(libs.pitest.gradle.plugin)
     compileOnly(libs.sonarqube.gradle.plugin)
+}
+
+tasks.withType<Test>().configureEach {
+    useJUnitPlatform()
 }
 
 gradlePlugin {

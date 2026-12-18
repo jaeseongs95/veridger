@@ -113,4 +113,6 @@ tasks.matching { it.name in setOf("sonar", "sonarqube") }.configureEach {
 
 tasks.named("check") {
     dependsOn("spotlessCheck")
+    // the tests of the convention plugins (an included build, which the check of this build does not reach by itself)
+    dependsOn(gradle.includedBuild("build-logic").task(":check"))
 }

@@ -47,6 +47,9 @@ public class JavaModulePlugin implements Plugin<Project> {
         project.setVersion(root.getVersion());
         VersionCatalog libs = project.getExtensions().getByType(VersionCatalogsExtension.class).named("libs");
 
+        // The summary of the test times (the root project's testTimeSummary) reads the results once the tests of the build ran.
+        root.getTasks().withType(TestTimeSummary.class).configureEach(summary -> summary.mustRunAfter(project.getTasks().withType(Test.class)));
+
         project.getTasks().withType(JacocoReport.class).configureEach(report -> {
             report.mustRunAfter(project.getTasks().withType(Test.class));
             report.getExecutionData().from(project.getLayout().getBuildDirectory().getAsFileTree().matching(p -> p.include("jacoco/*.exec")));
