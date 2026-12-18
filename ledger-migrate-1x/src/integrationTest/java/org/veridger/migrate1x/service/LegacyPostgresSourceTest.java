@@ -33,7 +33,7 @@ class LegacyPostgresSourceTest {
     void mig025_oneDatabaseTwoSchemas() {
         LegacyLedger legacy = LegacyFixtures.rich();
         try (legacy) {
-            ImportRunners.importing(legacy, legacy.reader(), ctx -> {
+            ImportRunners.importingInTheLegacyDatabase(legacy, legacy.reader(), ctx -> {
                 ImportReport report = ctx.bean(LegacyImportService.class).importLegacy(TestOwners.OWNER);
                 assertThat(report.tables()).isNotEmpty().allMatch(TableCheck::matches);
 
