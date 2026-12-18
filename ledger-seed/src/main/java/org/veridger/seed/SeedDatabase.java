@@ -40,7 +40,7 @@ final class SeedDatabase {
         // system path itself (its file layer accepts the separators of the platform), so no separator is rewritten here.
         Path absolute = validateBundlePath(file);
         Path last = absolute.getFileName();
-        if (last == null || !last.toString().endsWith(SUFFIX) || last.toString().length() <= SUFFIX.length()) {
+        if (last == null || !last.toString().endsWith(SUFFIX) || last.toString().length() == SUFFIX.length()) {
             throw new SQLException("the seed bundle file must end with " + SUFFIX + ": " + file);
         }
         String leaf = last.toString();

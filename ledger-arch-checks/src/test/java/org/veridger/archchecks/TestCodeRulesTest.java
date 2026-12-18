@@ -268,8 +268,10 @@ class TestCodeRulesTest {
     @Test
     @DisplayName("ARC-042 the import rule finds a new ClassFileImporter, and not the calls of the platform")
     void theImportRuleFindsTheImporter() {
-        assertThat(found(IMPORTER, "JavaClasses c = new ClassFileImporter().importPackages(\"x\");\n"
-                + "JavaClasses d = ArchitectureRules.productionClasses(\"x\");\nJavaClasses e = ArchitectureRules.classesOf(A.class);"))
+        assertThat(found(IMPORTER, """
+                JavaClasses c = new ClassFileImporter().importPackages("x");
+                JavaClasses d = ArchitectureRules.productionClasses("x");
+                JavaClasses e = ArchitectureRules.classesOf(A.class);"""))
                 .containsExactly("1: JavaClasses c = new ClassFileImporter().importPackages(\"x\");");
     }
 }

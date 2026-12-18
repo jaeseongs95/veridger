@@ -102,7 +102,7 @@ public class JavaModulePlugin implements Plugin<Project> {
         dependencies.add("testImplementation", "org.junit.jupiter:junit-jupiter");
         dependencies.add("testImplementation", "org.assertj:assertj-core");
         dependencies.add("testRuntimeOnly", "org.junit.platform:junit-platform-launcher");
-        project.getPluginManager().withPlugin("java-test-fixtures", plugin -> {
+        project.getPluginManager().withPlugin("java-test-fixtures", _ -> {
             patched.forEach(alias -> dependencies.getConstraints().add("testFixturesImplementation", coordinates(libs, alias)));
             dependencies.getConstraints().add("testFixturesImplementation", coordinates(libs, "postgresql"));
         });
@@ -178,7 +178,7 @@ public class JavaModulePlugin implements Plugin<Project> {
         BuildProperties.ledgerTestProperty(project, "ledger.test.forks")
                 .ifPresent(value -> test.setMaxParallelForks(BuildProperties.positiveInt("ledger.test.forks", value)));
         BuildProperties.ledgerTestProperty(project, "ledger.test.maxHeapSize")
-                .ifPresent(value -> test.setMaxHeapSize(BuildProperties.heapSize("ledger.test.maxHeapSize", value)));
+                .ifPresent(value -> test.setMaxHeapSize(BuildProperties.heapSize(value)));
         BuildProperties.ledgerTestProperty(project, "ledger.test.activeProcessorCount").ifPresent(value -> test.jvmArgs(
                 "-XX:ActiveProcessorCount=" + BuildProperties.positiveInt("ledger.test.activeProcessorCount", value)));
         // The architecture and source rule tests read the sources and the build script of their module by a path relative to the
@@ -228,7 +228,7 @@ public class JavaModulePlugin implements Plugin<Project> {
                 task.getAllowedGroups().add(VerifyRuntimeClasspath.TEST_PLATFORM_DRIVER_GROUP);
             }
             task.getRuntimeProjects().addAll(project.getConfigurations().getByName("runtimeClasspath").getIncoming()
-                    .getResolutionResult().getRootComponent().map(root -> projectPaths(root)));
+                    .getResolutionResult().getRootComponent().map(JavaModulePlugin::projectPaths));
             task.getRuntimeArtifacts().addAll(externalArtifacts(project.getConfigurations().getByName("runtimeClasspath"))
                     .map(ids -> ids.stream().map(id -> id.getGroup() + ":" + id.getModule() + ":" + id.getVersion()).toList()));
         });

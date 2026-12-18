@@ -305,12 +305,10 @@ class RepositoryTreeRowsTest {
         modules().forEach(module -> scripts.add(relative(module.resolve("build.gradle.kts"))));
 
         List<String> problems = new ArrayList<>();
-        int actions = 0;
         for (String script : scripts) {
             String code = codeOnly(read(script));
             Matcher start = TASK_ACTION_START.matcher(code);
             while (start.find()) {
-                actions++;
                 Matcher reads = READS_THE_BUILD.matcher(blockAfter(code, start.end()));
                 while (reads.find()) {
                     problems.add(script + ": a task action reads '" + reads.group() + "'");

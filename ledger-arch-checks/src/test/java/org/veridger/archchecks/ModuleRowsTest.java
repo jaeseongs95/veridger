@@ -6,6 +6,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaMethod;
 import java.io.IOException;
@@ -142,7 +143,7 @@ class ModuleRowsTest {
         for (Class<?> type : ALL_MAIN.stream().filter(candidate -> candidate.getPackageName().startsWith("org.veridger.mcp"))
                 .filter(candidate -> candidate.getDirectDependenciesFromSelf().stream()
                         .anyMatch(dependency -> dependency.getTargetClass().isEquivalentTo(CommonCode.class)))
-                .map(candidate -> candidate.reflect()).toList()) {
+                .map(JavaClass::reflect).toList()) {
             for (Method method : type.getDeclaredMethods()) {
                 for (Parameter parameter : method.getParameters()) {
                     CommonCode code = parameter.getAnnotation(CommonCode.class);
@@ -295,7 +296,7 @@ class ModuleRowsTest {
         assertThat(Stream.of(Client.values()).map(Client::argument).toList())
                 .containsExactly("claude", "codex", "antigravity");
         Set<String> clientNames = Set.of("claude", "codex", "antigravity", "gemini");
-        List<String> perClientPackages = ALL_MAIN.stream().map(type -> type.getPackageName())
+        List<String> perClientPackages = ALL_MAIN.stream().map(JavaClass::getPackageName)
                 .filter(name -> "org.veridger.hook".equals(name) || name.startsWith("org.veridger.hook."))
                 .filter(name -> clientNames.contains(name.substring(name.lastIndexOf('.') + 1))).distinct().toList();
         assertThat(perClientPackages).as("a package of code for one client").isEmpty();

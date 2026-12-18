@@ -121,7 +121,7 @@ final class TestTimes {
     static List<SuiteRun> bySuite(List<ClassRun> runs) {
         Map<String, List<ClassRun>> groups = new LinkedHashMap<>();
         for (ClassRun run : runs) {
-            groups.computeIfAbsent(run.module() + "\u0000" + run.suite(), key -> new ArrayList<>()).add(run);
+            groups.computeIfAbsent(run.module() + "\u0000" + run.suite(), _ -> new ArrayList<>()).add(run);
         }
         List<SuiteRun> suites = new ArrayList<>();
         for (List<ClassRun> group : groups.values()) {

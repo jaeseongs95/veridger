@@ -35,9 +35,10 @@ final class BuildProperties {
         return number;
     }
 
-    static String heapSize(String name, String value) {
+    /** The heap size of a test JVM, given as {@code ledger.test.maxHeapSize}. */
+    static String heapSize(String value) {
         if (!SIZE.matcher(value).matches()) {
-            throw new IllegalArgumentException(name + " must be a size such as 512m or 1g, but is '" + value + "'");
+            throw new IllegalArgumentException("ledger.test.maxHeapSize must be a size such as 512m or 1g, but is '" + value + "'");
         }
         return value;
     }

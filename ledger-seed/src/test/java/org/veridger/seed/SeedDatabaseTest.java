@@ -20,6 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 
 /**
@@ -48,8 +49,20 @@ class SeedDatabaseTest {
                 .hasMessageContaining(".mv.db");
         assertThatThrownBy(() -> SeedDatabase.open(folder.resolve(".mv.db"), Map.of())).isInstanceOf(SQLException.class)
                 .hasMessageContaining(".mv.db");
-        assertThatThrownBy(() -> SeedDatabase.open(null, Map.of())).isInstanceOf(SQLException.class);
-        assertThatThrownBy(() -> SeedDatabase.open(file, null)).isInstanceOf(SQLException.class);
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @DisplayName("no bundle file (null) is refused before anything is opened")
+    void noFileIsRefused(Path none) {
+        assertThatThrownBy(() -> SeedDatabase.open(none, Map.of())).isInstanceOf(SQLException.class);
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @DisplayName("no options (null) are refused before anything is opened")
+    void noOptionsAreRefused(Map<String, String> none) {
+        assertThatThrownBy(() -> SeedDatabase.open(Path.of("bundle.mv.db"), none)).isInstanceOf(SQLException.class);
     }
 
     @Test

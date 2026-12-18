@@ -88,8 +88,8 @@ public class DatabaseTestsPlugin implements Plugin<Project> {
             test.getJvmArgumentProviders().add(driverJar);
             // A test of a database is never up to date and never taken from or stored in the build cache: the state of the database is an
             // input that Gradle cannot see. Both are stated; the build cache does not look at upToDateWhen.
-            test.getOutputs().upToDateWhen(task -> false);
-            test.getOutputs().doNotCacheIf("the state of the test database is an input that Gradle cannot see", task -> true);
+            test.getOutputs().upToDateWhen(_ -> false);
+            test.getOutputs().doNotCacheIf("the state of the test database is an input that Gradle cannot see", _ -> true);
             test.usesService(testDatabase);
             // The integration tests run in two test JVMs at the same time, each with databases of its own copied from the template and
             // its tests one after the other (the Spring and database tests are never run at the same time in one JVM). Two keep the

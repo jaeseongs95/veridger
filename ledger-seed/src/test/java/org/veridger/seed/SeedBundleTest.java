@@ -45,9 +45,9 @@ class SeedBundleTest {
     @TempDir
     Path directory;
 
-    private Path sources(String categories, String defaults) throws IOException {
+    private Path sources(String defaults) throws IOException {
         Path sources = Files.createDirectories(directory.resolve("sources"));
-        Files.writeString(sources.resolve(SeedSources.CATEGORIES), categories, StandardCharsets.UTF_8);
+        Files.writeString(sources.resolve(SeedSources.CATEGORIES), CATEGORIES, StandardCharsets.UTF_8);
         Files.writeString(sources.resolve(SeedSources.DEFAULTS_FILE), defaults, StandardCharsets.UTF_8);
         return sources;
     }
@@ -59,7 +59,7 @@ class SeedBundleTest {
     void theBuiltBundleReadsBackAsTheSourcesSay() throws IOException {
         Path output = directory.resolve("out");
 
-        Path file = SeedBuilder.build(sources(CATEGORIES, DEFAULTS), output);
+        Path file = SeedBuilder.build(sources(DEFAULTS), output);
         SeedBundle bundle = SeedBundle.ofFile(file);
 
         assertThat(file).isEqualTo(output.resolve(SeedBundle.RESOURCE)).isRegularFile();
@@ -74,7 +74,7 @@ class SeedBundleTest {
     @Test
     @DisplayName("SET-005 a bundle is read once, on the first question, and then answers from memory")
     void theBundleIsReadOnce() throws IOException {
-        Path file = SeedBuilder.build(sources(CATEGORIES, DEFAULTS), directory.resolve("out"));
+        Path file = SeedBuilder.build(sources(DEFAULTS), directory.resolve("out"));
         SeedBundle bundle = SeedBundle.ofFile(file);
         assertThat(bundle.codes()).hasSize(2);
 
@@ -88,11 +88,13 @@ class SeedBundleTest {
     @VeridgerCase(testRef = "org.veridger.seed.SeedBuilderTest.rebuildReplaces()")
     @DisplayName("SET-005 a second build replaces the bundle instead of extending it")
     void aSecondBuildReplacesTheBundle() throws IOException {
-        Path sources = sources(CATEGORIES, DEFAULTS);
+        Path sources = sources(DEFAULTS);
         Path output = directory.resolve("out");
         SeedBuilder.build(sources, output);
-        Files.writeString(sources.resolve(SeedSources.CATEGORIES), "code\tname_ko\tname_en\tdescription_ko\tdescription_en\n"
-                + "SEC\t보안\tSecurity\t보안 결함\tSecurity defect\n", StandardCharsets.UTF_8);
+        Files.writeString(sources.resolve(SeedSources.CATEGORIES), """
+                code\tname_ko\tname_en\tdescription_ko\tdescription_en
+                SEC\t보안\tSecurity\t보안 결함\tSecurity defect
+                """, StandardCharsets.UTF_8);
 
         SeedBuilder.build(sources, output);
 
@@ -105,7 +107,7 @@ class SeedBundleTest {
     @DisplayName("SET-005 a bad category file stops the build with the file and the line, and the bundle of an earlier build stays "
             + "as it was")
     void aBadCategoryFileWritesNoBundle() throws IOException {
-        Path sources = sources(CATEGORIES, DEFAULTS);
+        Path sources = sources(DEFAULTS);
         Path output = directory.resolve("out");
         Path earlier = SeedBuilder.build(sources, output);
         byte[] before = Files.readAllBytes(earlier);
@@ -123,7 +125,7 @@ class SeedBundleTest {
     @VeridgerCase(testRef = "org.veridger.seed.SeedBuilderTest.badDefaultsFile(String, String, String)")
     @DisplayName("SET-005 a bad defaults file stops the build with the file and the line, and no bundle is written")
     void aBadDefaultsFileWritesNoBundle() throws IOException {
-        Path sources = sources(CATEGORIES, "instance-name=demo\ninstance name=other\n");
+        Path sources = sources("instance-name=demo\ninstance name=other\n");
         Path output = directory.resolve("out");
 
         assertThatThrownBy(() -> SeedBuilder.build(sources, output)).isInstanceOf(SeedUnavailableException.class)
@@ -135,7 +137,7 @@ class SeedBundleTest {
     @VeridgerCase(testRef = "org.veridger.seed.SeedBuilderTest.missingFiles()")
     @DisplayName("SET-005 a missing source file, and a bundle file that is missing, stop with a message that names the file")
     void missingFilesAreNamed() throws IOException {
-        Path sources = sources(CATEGORIES, DEFAULTS);
+        Path sources = sources(DEFAULTS);
         Files.delete(sources.resolve(SeedSources.DEFAULTS_FILE));
         Path absentBundle = directory.resolve("none").resolve(SeedBundle.RESOURCE);
 
@@ -151,7 +153,7 @@ class SeedBundleTest {
     @DisplayName("SET-101 the packaged bundle is read from the class path through a private temporary folder that is removed again")
     void thePackagedBundleIsReadFromTheClassPath() throws IOException {
         Path output = directory.resolve("out");
-        SeedBuilder.main(new String[] {sources(CATEGORIES, DEFAULTS).toString(), output.toString()});
+        SeedBuilder.main(new String[] {sources(DEFAULTS).toString(), output.toString()});
         Path temporary = Files.createDirectories(directory.resolve("temporary"));
 
         try (URLClassLoader loader = new URLClassLoader(new URL[] {output.toUri().toURL()}, null)) {
@@ -189,7 +191,7 @@ class SeedBundleTest {
     @VeridgerCase(testRef = "org.veridger.seed.SeedBundlePackagedTest.seedBuilderRejectsSemicolonOutputPath(Path)")
     @DisplayName("SET-005 an output folder whose path holds a semicolon (the option separator of an H2 URL) is refused before H2 sees it")
     void anOutputPathWithASemicolonIsRefused() throws IOException {
-        Path sources = sources(CATEGORIES, DEFAULTS);
+        Path sources = sources(DEFAULTS);
         Path output = directory.resolve("out;NONEXISTENT_H2_OPT=1");
 
         assertThatThrownBy(() -> SeedBuilder.build(sources, output)).isInstanceOf(SeedUnavailableException.class)
@@ -220,7 +222,7 @@ class SeedBundleTest {
         });
 
         Path output = directory.resolve("out");
-        SeedBuilder.build(sources(CATEGORIES, DEFAULTS), output);
+        SeedBuilder.build(sources(DEFAULTS), output);
         Path working = Files.createDirectories(directory.resolve("working"));
         try (URLClassLoader loader = new URLClassLoader(new URL[] {output.toUri().toURL()}, null)) {
             assertThatThrownBy(SeedBundle.packaged(loader, () -> new SeedBundle.TempDirectory(working, ignored -> {

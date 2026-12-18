@@ -3,7 +3,6 @@
 package org.veridger.system;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
@@ -131,8 +130,6 @@ class PackagedProductSystemTest {
     private Path keys;
     private String hostId;
     private String issueId;
-    private String specId;
-    private String taskId;
     private final List<String> sentOperationKeys = new ArrayList<>();
     private Map<String, String> issueBeforeEdit;
     private Map<String, String> taskBeforeTransition;
@@ -366,7 +363,7 @@ class PackagedProductSystemTest {
 
         JsonNode task = write("ledger_task_save", Map.of("project_id", projectId, "title", "the task",
                 "purpose", "purpose of the task", "success_condition", "success of the task", "reason", REASON));
-        taskId = task.path("id").asString();
+        String taskId = task.path("id").asString();
         assertThat(task.path("version").asLong()).isEqualTo(1);
         taskBeforeTransition = row("SELECT title, state, version FROM " + schema + ".task WHERE id = '" + taskId + "'");
 
@@ -382,7 +379,7 @@ class PackagedProductSystemTest {
         JsonNode spec = writeAs("codex", secondHostId, secondAuthor, "ledger_spec_save", Map.of("project_id", projectId,
                 "title", "scene lighting spec", "summary", "universal spec summary",
                 "acceptance_criteria", "approved lighting cue sheet", "reason", REASON));
-        specId = spec.path("id").asString();
+        String specId = spec.path("id").asString();
         assertThat(spec.path("version").asLong()).isEqualTo(1);
         assertThat(spec.path("author").asString()).isEqualTo(secondAuthor);
         specBeforeComplete = row("SELECT title, status, version FROM " + schema + ".spec WHERE id = '" + specId + "'");
@@ -571,7 +568,7 @@ class PackagedProductSystemTest {
         String build = System.getProperty("ledger.test.project-version");
         served = ToolDescriptionContract.read(client);
 
-        McpSyncClient korean = openClientWithBearer(token, "ko-KR");
+        McpSyncClient korean = openKoreanClientWithBearer(token);
         try {
             // the server answers the model in English whatever the locale of the request is (McpMessagesConfiguration)
             assertThat(ToolDescriptionContract.read(korean)).isEqualTo(served);
@@ -587,7 +584,7 @@ class PackagedProductSystemTest {
                 .as("the marker of %s", name).contains(build));
 
         // the Korean text is packaged but not served: it has to quote what the served text quotes
-        Properties koreanBundle = mcpJarProperties("BOOT-INF/classes/", "messages/mcp_ko.properties");
+        Properties koreanBundle = koreanMessagesOfMcpJar();
         served.tools().forEach((name, text) -> assertThat(ToolDescriptionContract.bigNumbers(koreanBundle.getProperty("tool." + name)))
                 .as("the numbers of tool.%s in the Korean bundle", name).isEqualTo(ToolDescriptionContract.bigNumbers(text)));
         ToolDescriptionContract.PROPERTY_KEYS.forEach((property, key) -> assertThat(
@@ -820,11 +817,12 @@ class PackagedProductSystemTest {
         return failureCode("artifact_finish", hooked("artifact_finish", Map.of("attachmentId", begun.path("attachmentId").asString())));
     }
 
-    /** A properties file of the packaged MCP server jar (UTF-8), {@code prefix} being the folder of its classes in the jar. */
-    private Properties mcpJarProperties(String prefix, String name) throws IOException {
+    /** The Korean messages of the packaged MCP server jar (UTF-8), read from the folder of its classes. */
+    private Properties koreanMessagesOfMcpJar() throws IOException {
+        String name = "BOOT-INF/classes/messages/mcp_ko.properties";
         try (ZipFile jar = new ZipFile(mcpJar.toFile())) {
-            ZipEntry entry = jar.getEntry(prefix + name);
-            assertThat(entry).as("%s in %s", prefix + name, mcpJar).isNotNull();
+            ZipEntry entry = jar.getEntry(name);
+            assertThat(entry).as("%s in %s", name, mcpJar).isNotNull();
             try (Reader reader = new InputStreamReader(jar.getInputStream(entry), StandardCharsets.UTF_8)) {
                 Properties properties = new Properties();
                 properties.load(reader);
@@ -857,7 +855,7 @@ class PackagedProductSystemTest {
     @Test
     @Order(12)
     @DisplayName("SYS-008: the rows, one receipt per write and the before_data are in the database as the writes made them")
-    void rowsReceiptsAndBeforeData() throws IOException {
+    void rowsReceiptsAndBeforeData() {
         require(issueId, "SYS-007");
         assertThat(rows("SELECT title, version FROM " + schema + ".issue")).containsExactly(
                 Map.of("title", "second title", "version", "2"));
@@ -913,7 +911,7 @@ class PackagedProductSystemTest {
     @Test
     @Order(14)
     @DisplayName("SYS-010: a write with the shared gate token and without the attestation of the hook, and one with a plain <vendor>:<session-id>, are refused by the packaged server and write nothing")
-    void unsignedWriteIsRefused() throws IOException {
+    void unsignedWriteIsRefused() {
         require(client, "SYS-007");
         CallToolResult result = send(client, "ledger_issue_save", Map.of("operationKey", UUID.randomUUID().toString(),
                 "project_id", projectId, "title", "unsigned", "category", "ARC", "severity", "P2", "symptom", "b",
@@ -996,7 +994,7 @@ class PackagedProductSystemTest {
         require(client, "SEC-009");
         restartKey = UUID.randomUUID().toString();
         restartInput = issueInput(projectId, "written before the restart");
-        restartResult = writeKeyed(restartKey, "ledger_issue_save", restartInput);
+        restartResult = writeIssueKeyed(restartKey, restartInput);
         assertThat(restartResult.path("version").asLong()).isEqualTo(1);
         List<Map<String, String>> historyBefore = rows("SELECT id, operation_key FROM " + schema + ".history ORDER BY id");
         List<Map<String, String>> receiptsBefore = rows("SELECT operation_key FROM " + schema + ".request_receipt ORDER BY operation_key");
@@ -1010,7 +1008,7 @@ class PackagedProductSystemTest {
         JsonNode who = call(client, "ledger_whoami", hooked("ledger_whoami", Map.of()));
         assertThat(who.path("author").asString()).isEqualTo(author);
         assertThat(rows("SELECT id, operation_key FROM " + schema + ".history ORDER BY id")).as("no write is lost").isEqualTo(historyBefore);
-        JsonNode replayed = writeKeyed(restartKey, "ledger_issue_save", restartInput);
+        JsonNode replayed = writeIssueKeyed(restartKey, restartInput);
         assertThat(replayed.path("id").asString()).isEqualTo(restartResult.path("id").asString());
         assertThat(replayed.path("version").asLong()).isEqualTo(restartResult.path("version").asLong());
         assertThat(replayed.path("history_id").asLong()).isEqualTo(restartResult.path("history_id").asLong());
@@ -1047,7 +1045,7 @@ class PackagedProductSystemTest {
         assertThat(Files.readString(adminFile, StandardCharsets.UTF_8)).isEqualTo(adminBefore);
         assertThat(bearerStatus(token)).isNotEqualTo(401);
         client = openClientWithBearer(token);
-        JsonNode replayed = writeKeyed(restartKey, "ledger_issue_save", restartInput);
+        JsonNode replayed = writeIssueKeyed(restartKey, restartInput);
         assertThat(replayed.path("id").asString()).isEqualTo(restartResult.path("id").asString());
         assertThat(tableDigests()).as("the replay writes nothing").isEqualTo(digestsBefore);
     }
@@ -1058,7 +1056,7 @@ class PackagedProductSystemTest {
     void aCodeOfAnotherProcessIsAnnounced() throws Exception {
         require(client, "E2E-007");
         CountDownLatch changed = new CountDownLatch(1);
-        McpSyncClient watching = openClientWithBearer(token, tools -> changed.countDown());
+        McpSyncClient watching = openClientWithBearer(token, _ -> changed.countDown());
         try {
             JavaProcess.Result set = cli(true, null, "code-set", "ISSUE_CATEGORY", "UI_UX", "Interface");
             assertThat(set.exit()).as(set.streams()).isZero();
@@ -1179,7 +1177,7 @@ class PackagedProductSystemTest {
         List<String> withSecret = new ArrayList<>();
         List<String> withTrace = new ArrayList<>();
         for (Path log : logs) {
-            String content = new String(Files.readAllBytes(log), StandardCharsets.UTF_8);
+            String content = Files.readString(log, StandardCharsets.UTF_8);
             for (String secret : secrets) {
                 if (secret != null && !secret.isEmpty() && content.contains(secret)) {
                     withSecret.add(work.relativize(log).toString());
@@ -1255,7 +1253,7 @@ class PackagedProductSystemTest {
                 if (Files.size(file) == 0) {
                     continue;
                 }
-                String content = new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1);
+                String content = Files.readString(file, StandardCharsets.ISO_8859_1);
                 for (String password : passwords) {
                     if (content.contains(new String(password.getBytes(StandardCharsets.UTF_8), StandardCharsets.ISO_8859_1))) {
                         offenders.add(work.relativize(file).toString());
@@ -1392,13 +1390,13 @@ class PackagedProductSystemTest {
     }
 
     private McpSyncClient openClientWithBearer(String bearer) {
-        return openClientWithBearer(bearer, null, tools -> {
+        return openClientWithBearer(bearer, null, _ -> {
         });
     }
 
-    /** A client of the server; {@code language} is the value of the header {@code Accept-Language} that it sends, or null. */
-    private McpSyncClient openClientWithBearer(String bearer, String language) {
-        return openClientWithBearer(bearer, language, tools -> {
+    /** A client of the server that asks for Korean (the header {@code Accept-Language} is {@code ko-KR}). */
+    private McpSyncClient openKoreanClientWithBearer(String bearer) {
+        return openClientWithBearer(bearer, "ko-KR", _ -> {
         });
     }
 
@@ -1414,7 +1412,7 @@ class PackagedProductSystemTest {
     private McpSyncClient openClientWithBearer(String bearer, String language, Consumer<List<Tool>> toolsChange) {
         var transport = HttpClientStreamableHttpTransport.builder("http://127.0.0.1:" + port).endpoint("/mcp")
                 .jsonMapper(new JacksonMcpJsonMapper(mapper))
-                .addHttpRequestCustomizer((request, method, uri, body, context) -> {
+                .addHttpRequestCustomizer((request, _, _, _, _) -> {
                     request.header("Authorization", "Bearer " + bearer);
                     if (language != null) {
                         request.header("Accept-Language", language);
@@ -1487,8 +1485,9 @@ class PackagedProductSystemTest {
         }
     }
 
-    /** A write with an operation key of the caller's choice, signed by the hook as the author of the first host. */
-    private JsonNode writeKeyed(String operationKey, String tool, Map<String, Object> input) throws IOException {
+    /** Saves an issue with {@code input} under an operation key of the caller's choice, signed by the hook as the author of the first host. */
+    private JsonNode writeIssueKeyed(String operationKey, Map<String, Object> input) throws IOException {
+        String tool = "ledger_issue_save";
         Map<String, Object> keyed = new LinkedHashMap<>(input);
         keyed.put("operationKey", operationKey);
         return call(client, tool, hookedAs("claude", hostId, author, tool, keyed));
@@ -1518,23 +1517,25 @@ class PackagedProductSystemTest {
 
     /** Polls {@code /healthz} of the process on the port until it answers UP; fails at once when the process ends (with its log). */
     private void awaitHealthy(Process process, int onPort, Path log) throws Exception {
-        HttpClient http = HttpClient.newHttpClient();
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + onPort + "/healthz"))
                 .timeout(Duration.ofSeconds(5)).build();
         AtomicReference<String> last = new AtomicReference<>("no answer yet");
-        boolean healthy = Waits.until(Duration.ofSeconds(PROCESS_SECONDS), () -> {
-            assertThat(process.isAlive()).as("the process ended with exit %s; its log:\n%s", process.isAlive() ? "-" : process.exitValue(),
-                    JavaProcess.tail(JavaProcess.text(log)))
-                    .isTrue();
-            try {
-                HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-                last.set(response.statusCode() + " " + response.body());
-                return response.statusCode() == 200 && response.body().contains("UP");
-            } catch (IOException notYet) {
-                last.set(notYet.getClass().getSimpleName());
-                return false;
-            }
-        });
+        boolean healthy;
+        try (HttpClient http = HttpClient.newHttpClient()) {
+            healthy = Waits.until(Duration.ofSeconds(PROCESS_SECONDS), () -> {
+                assertThat(process.isAlive()).as("the process ended with exit %s; its log:\n%s", process.isAlive() ? "-" : process.exitValue(),
+                        JavaProcess.tail(JavaProcess.text(log)))
+                        .isTrue();
+                try {
+                    HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+                    last.set(response.statusCode() + " " + response.body());
+                    return response.statusCode() == 200 && response.body().contains("UP");
+                } catch (IOException notYet) {
+                    last.set(notYet.getClass().getSimpleName());
+                    return false;
+                }
+            });
+        }
         if (healthy) {
             return;
         }

@@ -50,7 +50,7 @@ final class ToolDescriptionContract {
     /** The system property that names a bundle with the texts to check in place of the served ones. */
     static final String INJECTED = "ledger.system.tool-descriptions";
 
-    private static final Pattern MARKER = Pattern.compile("^\\[Veridger ([^\\]]+)] ");
+    private static final Pattern MARKER = Pattern.compile("^\\[Veridger ([^]]+)] ");
     private static final Pattern BIG_NUMBER = Pattern.compile("(?<!\\w)(\\d{4,})(?!\\w)");
     private static final Pattern MEBIBYTES = Pattern.compile("(\\d+) MiB");
     private static final Pattern MINUTES = Pattern.compile("(?:(\\d+)|(five|ten))[ -]minutes?");

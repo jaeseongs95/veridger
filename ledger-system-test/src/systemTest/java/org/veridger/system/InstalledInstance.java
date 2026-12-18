@@ -97,11 +97,6 @@ final class InstalledInstance {
         return arguments;
     }
 
-    /** The service definition of the MCP server as rendered: the WinSW file, or the systemd unit. */
-    String serviceDefinition() throws IOException {
-        return serviceDefinition(false);
-    }
-
     /** The service definition of the MCP server, or of the admin web ({@code <name>-admin}), as rendered. */
     String serviceDefinition(boolean admin) throws IOException {
         String suffix = admin ? "-admin" : "";

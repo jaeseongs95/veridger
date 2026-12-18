@@ -214,9 +214,8 @@ public final class SeedBundle {
         rejectUnsafePathText(parent.toString());
         Path absolute = parent.toAbsolutePath().normalize();
         rejectUnsafePathText(absolute.toString());
-        Path root = absolute.getRoot();
         // Inspect every ancestor segment without following symlinks or NTFS junctions/reparse points.
-        Path current = root;
+        Path current = absolute.getRoot();
         for (Path part : absolute) {
             current = current.resolve(part);
             BasicFileAttributes attrs = Files.readAttributes(

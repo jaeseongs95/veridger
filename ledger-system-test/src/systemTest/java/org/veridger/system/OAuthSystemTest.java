@@ -31,7 +31,6 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -73,8 +72,6 @@ class OAuthSystemTest {
     private Path etc;
     private Path runs;
     private Path cliJar;
-    private Path mcpJar;
-    private Path adminJar;
     private String schema;
     private int mcpPort;
     private int adminPort;
@@ -90,8 +87,8 @@ class OAuthSystemTest {
         database = TestDatabaseSettings.fromSystemProperties();
         owner = new OwnerDatabase(database);
         cliJar = Path.of(System.getProperty("ledger.cli.jar"));
-        mcpJar = Path.of(System.getProperty("ledger.mcp.jar"));
-        adminJar = Path.of(System.getProperty("ledger.admin.jar"));
+        Path mcpJar = Path.of(System.getProperty("ledger.mcp.jar"));
+        Path adminJar = Path.of(System.getProperty("ledger.admin.jar"));
         schema = TestDatabase.shared().reserveSchemaName();
         mcpPort = freePort();
         adminPort = freePort();
@@ -221,7 +218,7 @@ class OAuthSystemTest {
         assertZero(cliAdded);
         String client2Id = owner.value("SELECT client_id FROM " + schema
                 + ".oauth_client WHERE client_name = 'Cloud Reviewer 2'");
-        String client2Secret = extractSecret(cliAdded.out(), "ocs_");
+        String client2Secret = extractSecret(cliAdded.out());
         JavaProcess.Result cliListed = cli(true, null, "oauth-client-list");
         assertZero(cliListed);
         assertThat(cliListed.out()).contains(client1Id, client2Id);
@@ -500,7 +497,7 @@ class OAuthSystemTest {
         var transport = HttpClientStreamableHttpTransport.builder("http://127.0.0.1:" + mcpPort)
                 .endpoint("/mcp")
                 .jsonMapper(new JacksonMcpJsonMapper(mapper))
-                .addHttpRequestCustomizer((request, method, uri, body, context) ->
+                .addHttpRequestCustomizer((request, _, _, _, _) ->
                         request.header("Authorization", "Bearer " + accessToken))
                 .build();
         McpSyncClient mcp = McpClient.sync(transport)
@@ -570,19 +567,21 @@ class OAuthSystemTest {
     }
 
     private static void awaitHealthy(Process process, int port, Path log) throws Exception {
-        HttpClient http = HttpClient.newHttpClient();
         HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/healthz"))
                 .timeout(Duration.ofSeconds(5)).build();
-        boolean healthy = Waits.until(Duration.ofSeconds(PROCESS_SECONDS), () -> {
-            assertThat(process.isAlive()).as("process died:\n%s", JavaProcess.tail(JavaProcess.text(log)))
-                    .isTrue();
-            try {
-                HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-                return resp.statusCode() == 200 && resp.body().contains("UP");
-            } catch (IOException ignored) {
-                return false; // still starting
-            }
-        });
+        boolean healthy;
+        try (HttpClient http = HttpClient.newHttpClient()) {
+            healthy = Waits.until(Duration.ofSeconds(PROCESS_SECONDS), () -> {
+                assertThat(process.isAlive()).as("process died:\n%s", JavaProcess.tail(JavaProcess.text(log)))
+                        .isTrue();
+                try {
+                    HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+                    return resp.statusCode() == 200 && resp.body().contains("UP");
+                } catch (IOException ignored) {
+                    return false; // still starting
+                }
+            });
+        }
         if (healthy) {
             return;
         }
@@ -606,8 +605,9 @@ class OAuthSystemTest {
         return out.substring(colon + 1).strip();
     }
 
-    private static String extractSecret(String out, String prefix) {
-        int idx = out.indexOf(prefix);
+    /** The client secret ({@code ocs_...}) in the output of a command. */
+    private static String extractSecret(String out) {
+        int idx = out.indexOf("ocs_");
         assertThat(idx).isNotNegative();
         return out.substring(idx).lines().findFirst().orElseThrow().strip();
     }
@@ -653,7 +653,7 @@ class OAuthSystemTest {
         }
         for (String part : rawQuery.split("&")) {
             int eq = part.indexOf('=');
-            if (eq > 0 && Objects.nonNull(part)) {
+            if (eq > 0) {
                 out.put(java.net.URLDecoder.decode(part.substring(0, eq), StandardCharsets.UTF_8),
                         java.net.URLDecoder.decode(part.substring(eq + 1), StandardCharsets.UTF_8));
             }
