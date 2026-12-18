@@ -885,6 +885,11 @@ def test_static_discovery_writes_the_case_lines_of_the_runtime_plugin(tmp_path: 
     assert by_ref["py.checkout.ok"]["case_kind"] == "SEC"
     assert by_ref["tests.test_parity.TestCheckout.TestNested.test_inner"]["case_kind"] == "INT"
     assert by_ref["tests.test_parity.test_top_level"]["case_kind"] == "CLI"
+    # a nested class gets the markers and @veridger_case tags of the classes around it, at runtime and statically
+    assert by_ref["tests.test_parity.TestCheckout.TestNested.test_inner"]["tags"] == ["checkout", "class-tag", "module_tag"]
+    assert by_ref["tests.test_parity.TestCheckout.test_wip"]["disabled"] is True
+    assert by_ref["tests.test_parity.test_skipped_by_keyword"]["disabled"] is True
+    assert by_ref["tests.test_parity.AccountTests.test_closes"]["disabled"] is True
 
 
 def test_static_discovery_refuses_what_it_cannot_read_as_python_reads_it(tmp_path: Path) -> None:
