@@ -39,6 +39,9 @@ import org.veridger.testing.DirectoryLinks;
 
 class TestAdapterBoundaryTest {
 
+    /** The test task runs classes in parallel; a nested launch runs its fixture classes one after another (a shared clock). */
+    private static final String PARALLEL_ENABLED = "junit.jupiter.execution.parallel.enabled";
+
     @TempDir
     Path tmp;
 
@@ -418,7 +421,7 @@ class TestAdapterBoundaryTest {
         // VeridgerJUnitDiscovery boundary: blank --out rejected; null/blank framework defaults cleanly.
         assertThatThrownBy(() -> VeridgerJUnitDiscovery.run(new String[] { "--out=   " }))
                 .isInstanceOf(IllegalArgumentException.class);
-        LauncherDiscoveryRequest req = LauncherDiscoveryRequestBuilder.request()
+        LauncherDiscoveryRequest req = LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                 .selectors(DiscoverySelectors.selectClass(MixedDisabledSuite.class))
                 .build();
         List<ManifestFormat.CaseEntry> discoveredNullFw = VeridgerJUnitDiscovery.discover(

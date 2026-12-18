@@ -71,6 +71,9 @@ import org.veridger.domain.rule.TestOutcome;
 @Isolated("sets the system properties of the listener, which the whole JVM reads")
 class VeridgerTestExecutionListenerTest {
 
+    /** The test task runs classes in parallel; a nested launch runs its fixture classes one after another (a shared clock). */
+    private static final String PARALLEL_ENABLED = "junit.jupiter.execution.parallel.enabled";
+
     private static final String STDOUT_MARKER = "secret-stdout-must-not-appear";
     private static final AtomicInteger RETRY_COUNTER = new AtomicInteger();
 
@@ -217,7 +220,7 @@ class VeridgerTestExecutionListenerTest {
         Path manifestOut = tmp.resolve("kind-manifest.ndjson");
         VeridgerTestExecutionListener.Config config = new VeridgerTestExecutionListener.Config(manifestOut.toString(), null,
                 root, "junit5", null, null, List.of("src/integrationTest/java"));
-        LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request()
+        LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                 .selectors(DiscoverySelectors.selectClass(SampleSuite.class)).build(),
                 new VeridgerTestExecutionListener(config, () -> 0L));
         List<TestRecord> manifest = parseWithVeridger(manifestOut);
@@ -228,7 +231,7 @@ class VeridgerTestExecutionListenerTest {
         Path noMapOut = tmp.resolve("no-map-manifest.ndjson");
         VeridgerTestExecutionListener.Config noMap = new VeridgerTestExecutionListener.Config(noMapOut.toString(), null,
                 root, "junit5", null, null, List.of("src/integrationTest/java"));
-        LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request()
+        LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                 .selectors(DiscoverySelectors.selectClass(SampleSuite.class)).build(),
                 new VeridgerTestExecutionListener(noMap, () -> 0L));
         assertThat(noMapOut).doesNotExist();
@@ -251,7 +254,7 @@ class VeridgerTestExecutionListenerTest {
         VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener(config,
                 () -> fakeClock.addAndGet(5_000_000L));
 
-        LauncherDiscoveryRequest request = LauncherDiscoveryRequestBuilder.request()
+        LauncherDiscoveryRequest request = LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                 .selectors(
                         DiscoverySelectors.selectClass(SampleSuite.class),
                         DiscoverySelectors.selectClass(DisabledClassSuite.class),
@@ -359,7 +362,7 @@ class VeridgerTestExecutionListenerTest {
 
             RETRY_COUNTER.set(10);
             LauncherFactory.create().execute(
-                    LauncherDiscoveryRequestBuilder.request()
+                    LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                             .selectors(DiscoverySelectors.selectClass(FlakySuite.class))
                             .build(),
                     listener);
@@ -370,7 +373,7 @@ class VeridgerTestExecutionListenerTest {
             System.clearProperty(VeridgerTestExecutionListener.PROP_MANIFEST_OUT);
             System.setProperty(VeridgerTestExecutionListener.PROP_RESULTS_OUT, out2.toString());
             LauncherFactory.create().execute(
-                    LauncherDiscoveryRequestBuilder.request()
+                    LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                             .selectors(DiscoverySelectors.selectClass(NullMessageErrorSuite.class))
                             .build(),
                     listener);
@@ -406,7 +409,7 @@ class VeridgerTestExecutionListenerTest {
         VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener(config,
                 () -> fakeClock.addAndGet(10_000_000L));
 
-        LauncherDiscoveryRequest request = LauncherDiscoveryRequestBuilder.request()
+        LauncherDiscoveryRequest request = LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                 .selectors(DiscoverySelectors.selectClass(FlakySuite.class))
                 .build();
         Launcher launcher = LauncherFactory.create();
@@ -433,7 +436,7 @@ class VeridgerTestExecutionListenerTest {
         VeridgerTestExecutionListener dormant = new VeridgerTestExecutionListener(
                 new VeridgerTestExecutionListener.Config(null, null, tmp, null, null, null, null),
                 () -> 0L);
-        LauncherDiscoveryRequest req = LauncherDiscoveryRequestBuilder.request()
+        LauncherDiscoveryRequest req = LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                 .selectors(DiscoverySelectors.selectClass(SampleSuite.class))
                 .build();
         LauncherFactory.create().execute(req, dormant);
@@ -445,7 +448,7 @@ class VeridgerTestExecutionListenerTest {
                 new VeridgerTestExecutionListener.Config(tmp.toString(), null, tmp, "junit5", null, null, null),
                 () -> 0L);
         TestPlan brokenPlan = LauncherFactory.create().discover(
-                LauncherDiscoveryRequestBuilder.request()
+                LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                         .selectors(DiscoverySelectors.selectClass(FlakySuite.class))
                         .build());
         brokenOut.testPlanExecutionStarted(brokenPlan);
@@ -457,7 +460,7 @@ class VeridgerTestExecutionListenerTest {
                 new VeridgerTestExecutionListener.Config(null, resultsOut.toString(), tmp, "junit5", null, null, null),
                 System::nanoTime);
         TestPlan plan = LauncherFactory.create().discover(
-                LauncherDiscoveryRequestBuilder.request()
+                LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                         .selectors(DiscoverySelectors.selectClass(SampleSuite.class))
                         .build());
         List<TestIdentifier> tests = plan.getRoots().stream()
@@ -664,7 +667,7 @@ class VeridgerTestExecutionListenerTest {
                 manifestOut.toString(), resultsOut.toString(), tmp, "junit5", "veridger-junit5-adapter", "17.0.0",
                 List.of());
         LauncherFactory.create().execute(
-                LauncherDiscoveryRequestBuilder.request()
+                LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                         .selectors(DiscoverySelectors.selectClass(MixedParameterizedSuite.class))
                         .build(),
                 new VeridgerTestExecutionListener(cfg, () -> 0L));
@@ -727,7 +730,7 @@ class VeridgerTestExecutionListenerTest {
             System.setProperty(VeridgerTestExecutionListener.PROP_RESULTS_OUT, r2.toString());
             System.setProperty(VeridgerTestExecutionListener.PROP_PROJECT_ROOT, badRoot.toString());
             LauncherFactory.create().execute(
-                    LauncherDiscoveryRequestBuilder.request()
+                    LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                             .selectors(DiscoverySelectors.selectClass(FlakySuite.class))
                             .build(),
                     new VeridgerTestExecutionListener());
@@ -746,7 +749,7 @@ class VeridgerTestExecutionListenerTest {
         VeridgerTestExecutionListener.Config cfg3 = new VeridgerTestExecutionListener.Config(
                 dirAsManifest.toString(), r3.toString(), tmp, "junit5", "t", "17.0.0", List.of());
         LauncherFactory.create().execute(
-                LauncherDiscoveryRequestBuilder.request()
+                LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                         .selectors(DiscoverySelectors.selectClass(FlakySuite.class))
                         .build(),
                 new VeridgerTestExecutionListener(cfg3, () -> 0L));
@@ -760,7 +763,7 @@ class VeridgerTestExecutionListenerTest {
         VeridgerTestExecutionListener.Config cfg4 = new VeridgerTestExecutionListener.Config(
                 m4.toString(), r4.toString(), tmp, "junit5", "t", "17.0.0", List.of());
         LauncherFactory.create().execute(
-                LauncherDiscoveryRequestBuilder.request()
+                LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                         .selectors(DiscoverySelectors.selectClass(SampleSuite.class))
                         .build(),
                 new VeridgerTestExecutionListener(cfg4, () -> 0L, 1));

@@ -24,6 +24,9 @@ import org.junit.platform.launcher.core.LauncherFactory;
 
 class VeridgerCaseSdkTest {
 
+    /** The test task runs classes in parallel; a nested launch runs its fixture classes one after another (a shared clock). */
+    private static final String PARALLEL_ENABLED = "junit.jupiter.execution.parallel.enabled";
+
     @Tag("veridger-fixture")
     @VeridgerCase(kind = "SEC", tags = {"suite-sdk", "core"})
     static class AnnotatedSampleSuite {
@@ -70,7 +73,7 @@ class VeridgerCaseSdkTest {
         java.nio.file.Files.writeString(tempDir.resolve(TestKindMap.FILE_NAME), "** = UNIT\n",
                 java.nio.charset.StandardCharsets.UTF_8);
         Launcher launcher = LauncherFactory.create();
-        LauncherDiscoveryRequest req = LauncherDiscoveryRequestBuilder.request()
+        LauncherDiscoveryRequest req = LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                 .selectors(DiscoverySelectors.selectMethod(AnnotatedSampleSuite.class, "renamedMethodKeepsKey"),
                         DiscoverySelectors.selectMethod(AnnotatedSampleSuite.class, "parameterizedWithCustomKey",
                                 String.class.getName()))
