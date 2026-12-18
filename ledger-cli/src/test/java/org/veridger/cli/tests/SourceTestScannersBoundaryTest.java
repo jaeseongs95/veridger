@@ -488,19 +488,6 @@ class SourceTestScannersBoundaryTest {
         assertThatThrownBy(() -> ScannedTestCase.normalizeTags(tooLong))
                 .isInstanceOf(IllegalArgumentException.class);
 
-        // Drive-relative and reserved Windows name helpers
-        assertThat(TestsScanCommand.isDriveRelativePath("C:")).isTrue();
-        assertThat(TestsScanCommand.isDriveRelativePath("c:foo")).isTrue();
-        assertThat(TestsScanCommand.isDriveRelativePath("C:\\abs")).isFalse();
-        assertThat(TestsScanCommand.isDriveRelativePath("C:/abs")).isFalse();
-        assertThat(TestsScanCommand.isDriveRelativePath("1:foo")).isFalse();
-        assertThat(TestsScanCommand.isDriveRelativePath("a")).isFalse();
-        assertThat(TestsScanCommand.isReservedWindowsName("CON")).isTrue();
-        assertThat(TestsScanCommand.isReservedWindowsName("con .txt")).isTrue();
-        assertThat(TestsScanCommand.isReservedWindowsName("LPT9   ")).isTrue();
-        assertThat(TestsScanCommand.isReservedWindowsName("COM0")).isFalse();
-        assertThat(TestsScanCommand.isReservedWindowsName("CONSOLE.java")).isFalse();
-
         // Walked file naming patterns (_test.py, _test.ts, -test.js, test_.mjs, test-.cjs) and duplicate key no-op/upgrade
         Path tree = tmp.resolve("tree");
         Files.createDirectories(tree);

@@ -34,7 +34,6 @@ import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.FileSystemResource;
-import org.yaml.snakeyaml.error.YAMLException;
 import org.veridger.cli.StreamCliOutput;
 import org.veridger.cli.TemporaryFile;
 import org.veridger.cli.secret.ConsoleSecretInput;
@@ -46,10 +45,12 @@ import org.veridger.cli.setup.AttachmentKeySetup;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.files.AclAccess;
 import org.veridger.files.FileKind;
+import org.veridger.files.PathGuards;
 import org.veridger.files.PosixAccess;
 import org.veridger.files.PrivateFolder;
 import org.veridger.files.PrivateTemp;
 import org.veridger.files.WellKnownAccount;
+import org.yaml.snakeyaml.error.YAMLException;
 
 /** Internal commands used by the privileged host installers and updaters. The web service cannot read the migration files. */
 public final class HostDatabaseUpdate {
@@ -293,13 +294,11 @@ public final class HostDatabaseUpdate {
 
     private static Path protect(Path directory) throws IOException {
         Path normalized = directory.toAbsolutePath().normalize();
-        if (isReparseOrLink(normalized)) {
-            throw new IOException("Refused a link at the private update directory");
-        }
-        for (Path cursor = normalized.getParent(); cursor != null; cursor = cursor.getParent()) {
-            if (isReparseOrLink(cursor)) {
-                throw new IOException("Refused a link at the private update directory");
-            }
+        try {
+            PathGuards.requireNoLinkAncestors(normalized);
+            PathGuards.readPlainIfPresent(normalized);
+        } catch (IOException refused) {
+            throw new IOException("Refused a link at the private update directory", refused);
         }
         Path parent = normalized.getParent();
         if (Files.exists(normalized, LinkOption.NOFOLLOW_LINKS)
@@ -401,10 +400,10 @@ public final class HostDatabaseUpdate {
     }
 
     private static void requireNoLinkAncestors(Path normalized, String label) throws IOException {
-        for (Path cursor = normalized.getParent(); cursor != null; cursor = cursor.getParent()) {
-            if (isReparseOrLink(cursor)) {
-                throw new IOException("Refused symbolic link ancestor for " + label + " path");
-            }
+        try {
+            PathGuards.requireNoLinkAncestors(normalized);
+        } catch (IOException refused) {
+            throw new IOException("Refused symbolic link ancestor for " + label + " path", refused);
         }
     }
 

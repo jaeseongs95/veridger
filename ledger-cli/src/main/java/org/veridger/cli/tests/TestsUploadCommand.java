@@ -25,6 +25,7 @@ import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.CliOptions;
 import org.veridger.cli.CliOutput;
+import org.veridger.cli.CliPaths;
 import org.veridger.cli.Command;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -109,7 +110,7 @@ public class TestsUploadCommand implements Command {
                 throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
             }
             TestUploadClient.Staging staging = TestStagingFile.read(CliOptions.required(arguments, STAGING), json);
-            Path file = Path.of(files.getFirst()).toAbsolutePath().normalize();
+            Path file = CliPaths.input(files.getFirst(), ErrorCode.TESTS_NO_FILES);
             output.info(json.writeValueAsString(client.send(file, staging, CliOptions.valueOrNull(arguments, URL))));
         } else {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
@@ -147,7 +148,7 @@ public class TestsUploadCommand implements Command {
             if (runKey != null || environment != null || out != null) {
                 throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
             }
-            Path manifest = Path.of(operands.getFirst()).toAbsolutePath().normalize();
+            Path manifest = CliPaths.input(operands.getFirst(), ErrorCode.TESTS_NO_FILES);
             checkManifest(manifest);
             String response = ciClient.upload(new CiUploadClient.Request(manifest,
                     TestIngestFormat.MANIFEST_NDJSON.name(), projectId, milestone, milestoneId, null, null, true, oidc,

@@ -13,6 +13,8 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.stereotype.Component;
 import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.cli.CliMessages;
@@ -22,9 +24,8 @@ import org.veridger.cli.FailureException;
 import org.veridger.cli.TemporaryFile;
 import org.veridger.cli.database.CliLedger;
 import org.veridger.cli.secret.SecretsProperties;
+import org.veridger.files.PathGuards;
 import org.veridger.files.PrivateTemp;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.stereotype.Component;
 
 /**
  * The first key of the attachments, made by {@code setup} (common design 4.3): when the attachments are configured
@@ -148,11 +149,10 @@ public class AttachmentKeySetup {
         if (attributes == null || attributes.isSymbolicLink() || attributes.isOther() || !attributes.isDirectory()) {
             throw new IOException("Refused missing or unsafe local settings directory");
         }
-        for (Path cursor = directory.getParent(); cursor != null; cursor = cursor.getParent()) {
-            BasicFileAttributes ancestor = readAttributesIfPresent(cursor);
-            if (ancestor != null && (ancestor.isSymbolicLink() || ancestor.isOther())) {
-                throw new IOException("Refused symbolic link ancestor for local settings directory");
-            }
+        try {
+            PathGuards.requireNoLinkAncestors(directory);
+        } catch (IOException refused) {
+            throw new IOException("Refused symbolic link ancestor for local settings directory", refused);
         }
     }
 

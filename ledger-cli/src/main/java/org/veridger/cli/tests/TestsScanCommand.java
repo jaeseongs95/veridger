@@ -50,6 +50,7 @@ import org.veridger.cli.tests.ScannedTestCase.SourceScanLanguage;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.domain.value.TestCaseText;
+import org.veridger.files.PathGuards;
 import org.veridger.files.PrivateTemp;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -93,9 +94,6 @@ public class TestsScanCommand implements Command {
 
     private static final List<String> JS_EXTENSIONS = List.of(
             ".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs", ".mts", ".cts");
-
-    private static final Pattern RESERVED_WINDOWS_NAME = Pattern.compile(
-            "^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]) *(?:\\..*|$)", Pattern.CASE_INSENSITIVE);
 
     private final CiUploadClient ciClient;
     private final JsonMapper json;
@@ -488,15 +486,11 @@ public class TestsScanCommand implements Command {
     }
 
     private static Path normalizeSafePath(String raw, ErrorCode code) {
-        rejectUnsafeRawPath(raw, code);
-        Path normalized;
         try {
-            normalized = Path.of(raw).toAbsolutePath().normalize();
-        } catch (InvalidPathException invalid) {
-            throw new UsageException(code, invalid, raw);
+            return PathGuards.userPath(raw).toAbsolutePath();
+        } catch (InvalidPathException refused) {
+            throw new UsageException(code, refused, String.valueOf(raw));
         }
-        rejectNormalizedUncOrReserved(normalized, raw, code);
-        return normalized;
     }
 
     private static Path checkedSafeInputPath(String raw, ErrorCode code) {
@@ -543,24 +537,10 @@ public class TestsScanCommand implements Command {
     }
 
     private static void rejectLinksAlongAncestors(Path directory, String raw, ErrorCode code, boolean requireExisting) {
-        Path current = directory.getRoot();
-        for (Path segment : directory) {
-            current = current == null ? segment : current.resolve(segment);
-            BasicFileAttributes attrs;
-            try {
-                attrs = readNoFollowOrNull(current);
-            } catch (IOException unreadable) {
-                throw new UsageException(code, unreadable, raw);
-            }
-            if (attrs == null) {
-                if (requireExisting) {
-                    throw new UsageException(code, raw);
-                }
-                continue;
-            }
-            if (isLinkOrReparse(attrs) || !attrs.isDirectory()) {
-                throw new UsageException(code, raw);
-            }
+        try {
+            PathGuards.requirePlainDirectories(directory, requireExisting);
+        } catch (IOException refused) {
+            throw new UsageException(code, refused, raw);
         }
     }
 
@@ -573,61 +553,6 @@ public class TestsScanCommand implements Command {
             return Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
         } catch (NoSuchFileException missing) {
             return null;
-        }
-    }
-
-    private static void rejectUnsafeRawPath(String raw, ErrorCode code) {
-        if (raw == null || raw.isBlank()) {
-            throw new UsageException(code, String.valueOf(raw));
-        }
-        if (raw.indexOf('\0') >= 0) {
-            throw new UsageException(code, new InvalidPathException(raw, "Nul character not allowed"), raw);
-        }
-        String trimmed = raw.strip();
-        if (isUncOrDevicePrefix(raw) || isUncOrDevicePrefix(trimmed)) {
-            throw new UsageException(code, raw);
-        }
-        if (isDriveRelativePath(raw) || isDriveRelativePath(trimmed)) {
-            throw new UsageException(code, raw);
-        }
-        for (String segment : raw.split("[\\\\/]+")) {
-            if (!segment.isEmpty() && isReservedWindowsName(segment)) {
-                throw new UsageException(code, raw);
-            }
-        }
-    }
-
-    private static boolean isSlash(char c) {
-        return c == '\\' || c == '/';
-    }
-
-    private static boolean isUncOrDevicePrefix(String raw) {
-        return raw.length() >= 2 && isSlash(raw.charAt(0)) && isSlash(raw.charAt(1));
-    }
-
-    static boolean isDriveRelativePath(String raw) {
-        return raw.length() >= 2
-                && raw.charAt(1) == ':'
-                && SourceScanLex.isAsciiLetter(raw.charAt(0))
-                && (raw.length() == 2 || !isSlash(raw.charAt(2)));
-    }
-
-    static boolean isReservedWindowsName(String segment) {
-        return RESERVED_WINDOWS_NAME.matcher(segment).matches();
-    }
-
-    private static void rejectNormalizedUncOrReserved(Path normalized, String raw, ErrorCode code) {
-        Path root = normalized.getRoot();
-        if (root != null) {
-            String rootText = root.toString();
-            if (rootText.startsWith("\\\\") || rootText.startsWith("//")) {
-                throw new UsageException(code, raw);
-            }
-        }
-        for (Path segment : normalized) {
-            if (isReservedWindowsName(segment.toString())) {
-                throw new UsageException(code, raw);
-            }
         }
     }
 

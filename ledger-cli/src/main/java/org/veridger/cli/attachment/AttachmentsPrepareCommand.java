@@ -6,14 +6,15 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.stereotype.Component;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliOptions;
 import org.veridger.cli.CliOutput;
 import org.veridger.cli.Command;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
-import org.springframework.boot.ApplicationArguments;
-import org.springframework.stereotype.Component;
+import org.veridger.files.PathGuards;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -59,7 +60,7 @@ public class AttachmentsPrepareCommand implements Command {
 
     static Path parsePath(String raw) {
         try {
-            return Path.of(raw);
+            return PathGuards.userPath(raw);
         } catch (InvalidPathException invalid) {
             throw new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, invalid, raw, invalid.getReason());
         }

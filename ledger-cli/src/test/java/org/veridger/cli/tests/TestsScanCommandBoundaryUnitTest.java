@@ -41,15 +41,6 @@ class TestsScanCommandBoundaryUnitTest {
         Path dirPath = tmp.resolve("subdir");
         Files.createDirectories(dirPath);
 
-        assertThat(TestsScanCommand.isDriveRelativePath("C:foo.txt")).isTrue();
-        assertThat(TestsScanCommand.isDriveRelativePath("C:")).isTrue();
-        assertThat(TestsScanCommand.isDriveRelativePath("C:/foo.txt")).isFalse();
-        assertThat(TestsScanCommand.isDriveRelativePath("1:foo")).isFalse();
-
-        assertThat(TestsScanCommand.isReservedWindowsName("CON")).isTrue();
-        assertThat(TestsScanCommand.isReservedWindowsName("lpt1.txt")).isTrue();
-        assertThat(TestsScanCommand.isReservedWindowsName("normal.txt")).isFalse();
-
         assertThatThrownBy(() -> TestsScanCommand.checkedOidcTokenFile(dirPath.toString()))
                 .isInstanceOfSatisfying(UsageException.class,
                         e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_OPTION_VALUE));

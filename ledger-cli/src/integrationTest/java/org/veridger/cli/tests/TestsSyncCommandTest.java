@@ -57,6 +57,27 @@ class TestsSyncCommandTest {
     }
 
     @Test
+    @DisplayName("tests-sync and tests-upload read a file only through the shared path checks: a folder link above it, a device "
+            + "name and a drive-relative path are refused as usage errors before the file is opened")
+    void theFileIsReadThroughTheSharedPathChecks(Cli cli) throws Exception {
+        Path outside = Files.createDirectories(tmp.resolve("outside"));
+        Files.writeString(outside.resolve("cases.ndjson"), HEADER + testCase("acme::one"));
+        Path link = tmp.resolve("link");
+        org.veridger.testing.DirectoryLinks.createDirectoryLink(link, outside);
+        String throughLink = link.resolve("cases.ndjson").toString();
+        Outcome sync = run(cli, new RecordingOutput(), "tests-sync", "plan", throughLink);
+        assertThat(sync.exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(sync.code()).contains(ErrorCode.INVALID_OPTION_VALUE);
+        Path staging = Files.writeString(tmp.resolve("staging.json"), "{}");
+        Outcome upload = run(cli, new RecordingOutput(), "tests-upload", "send", throughLink, "--staging=" + staging);
+        assertThat(upload.exitCode()).isEqualTo(ExitStatus.USAGE.code());
+        for (String refused : List.of(tmp.resolve("NUL .ndjson").toString(), "C:cases.ndjson")) {
+            assertThat(run(cli, new RecordingOutput(), "tests-sync", "plan", refused).exitCode()).as(refused)
+                    .isEqualTo(ExitStatus.USAGE.code());
+        }
+    }
+
+    @Test
     @DisplayName("TCM-CLI-07 tests-sync plan reads a manifest as the server will and prints its size, SHA-256 and cases; a file of results, a manifest with no case, a file that is not NDJSON and a plan given --staging are refused before anything is sent")
     void planChecksTheManifestFirst(Cli cli) throws Exception {
         byte[] bytes = (HEADER + testCase("acme::one") + testCase("acme::two") + testCase("acme::three"))

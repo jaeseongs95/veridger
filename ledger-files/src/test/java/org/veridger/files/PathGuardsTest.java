@@ -81,6 +81,50 @@ class PathGuardsTest {
     }
 
     @Test
+    @DisplayName("userPath is the one check of a path a person gives: blank, NUL, UNC and device paths in any mix of separators, "
+            + "drive-relative paths and device names in any segment are refused; other paths come back absolute and normalized")
+    void userPathIsTheOneCheckOfAGivenPath(@TempDir Path temp) {
+        for (String refused : new String[] {null, "", "   ", "a\0b", "\\\\host\\share\\x", "//host/share/x", "\\/host/share",
+                "/\\host/share", " \\\\?\\C:\\x", "\\\\.\\pipe\\x", "C:", "c:foo", "x/NUL", "NUL .ndjson", "con.txt",
+                "dir/LPT9   ", "a\\COM1.log"}) {
+            assertThatThrownBy(() -> PathGuards.userPath(refused)).as(String.valueOf(refused))
+                    .isInstanceOf(java.nio.file.InvalidPathException.class);
+        }
+        Path plain = temp.resolve("sub").resolve("..").resolve("out.ndjson");
+        assertThat(PathGuards.userPath(plain.toString())).isEqualTo(temp.resolve("out.ndjson").toAbsolutePath().normalize());
+        // a relative path stays relative: the caller knows what it is relative to (a list names files next to itself)
+        assertThat(PathGuards.userPath("sub/../evidence.txt")).isEqualTo(Path.of("evidence.txt"));
+        assertThat(PathGuards.userPath("CONSOLE.java").getFileName().toString()).isEqualTo("CONSOLE.java");
+        assertThat(PathGuards.userPath("COM0").getFileName().toString()).isEqualTo("COM0");
+        assertThat(PathGuards.isDriveRelative("C:\\abs")).isFalse();
+        assertThat(PathGuards.isDriveRelative("C:/abs")).isFalse();
+        assertThat(PathGuards.isDriveRelative("1:foo")).isFalse();
+        assertThat(PathGuards.isReservedName("")).isFalse();
+    }
+
+    @Test
+    @DisplayName("requirePlainDirectories checks every segment from the root: a link, a reparse point or a file anywhere is refused, "
+            + "and a missing segment is refused only when the folders have to exist")
+    void requirePlainDirectoriesChecksEverySegment() throws IOException {
+        InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
+        files.add(files.path("/"), true);
+        files.add(files.path("/a"), true);
+        files.add(files.path("/a/b"), true);
+        files.add(files.path("/a/link"), true).link = true;
+        files.add(files.path("/a/junction"), true).other = true;
+        files.add(files.path("/a/file"), false);
+
+        PathGuards.requirePlainDirectories(files.path("/a/b"), true);
+        PathGuards.requirePlainDirectories(files.path("/a/b/new/deeper"), false);
+        assertThatThrownBy(() -> PathGuards.requirePlainDirectories(files.path("/a/b/new"), true))
+                .isInstanceOf(NoSuchFileException.class);
+        for (String refused : new String[] {"/a/link/x", "/a/junction", "/a/junction/x/y", "/a/file/x"}) {
+            assertThatThrownBy(() -> PathGuards.requirePlainDirectories(files.path(refused), false)).as(refused)
+                    .isInstanceOf(FileSystemException.class);
+        }
+    }
+
+    @Test
     @VeridgerCase(testRef = "org.veridger.files.InMemoryViewsTest.linkReparseNonDirectoryAndMissingViewGuards()")
     @DisplayName("every reader and changer of the module refuses a reparse point and changes nothing: the ACL access, the ACL protection, "
             + "the private folder, the POSIX access and protection and the modes; a file system that lists a view it does not hand "
