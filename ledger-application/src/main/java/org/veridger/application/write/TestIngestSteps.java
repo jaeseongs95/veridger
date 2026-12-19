@@ -5,10 +5,7 @@ package org.veridger.application.write;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -25,7 +22,6 @@ import org.veridger.application.tests.ingest.IngestProblem;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
 import org.veridger.application.tests.ingest.TestRecord;
-import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.domain.error.ConflictCode;
@@ -35,7 +31,6 @@ import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Scope;
-import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestIngestState;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.value.AuthorId;
@@ -66,18 +61,18 @@ class TestIngestSteps {
     private final Rows rows;
     private final TestIngestRepository ingests;
     private final TestRunRepository runs;
-    private final TestCaseRepository caseRepo;
+    private final TestResultRows resultRows;
     private final TestIngestProperties limits;
     private final Clock clock;
 
     public TestIngestSteps(WriteGate gate, CiAuthService ciAuth, Rows rows, TestIngestRepository ingests,
-            TestRunRepository runs, TestCaseRepository caseRepo, TestIngestProperties limits, Clock clock) {
+            TestRunRepository runs, TestResultRows resultRows, TestIngestProperties limits, Clock clock) {
         this.gate = gate;
         this.ciAuth = ciAuth;
         this.rows = rows;
         this.ingests = ingests;
         this.runs = runs;
-        this.caseRepo = caseRepo;
+        this.resultRows = resultRows;
         this.limits = limits;
         this.clock = clock;
     }
@@ -311,54 +306,21 @@ class TestIngestSteps {
         return ingests.chunks(ingestId);
     }
 
-    /** Resolves results (by {@code case_id} or {@code test_ref}) against active cases linked to the run's milestone. */
+    /**
+     * Resolves the results of a file against active cases linked to the run's milestone ({@link TestResultRows}, the rules of
+     * every way a run is sent); a refused result is the problem of the file at its line.
+     */
     @Transactional(readOnly = true)
     public List<TestRunRepository.Result> resolve(TestRunRepository.Run run, List<TestRecord.ResultLine> lines) {
-        Map<String, TestCaseRepository.Case> byRef = new HashMap<>();
-        List<String> hashes = lines.stream().filter(l -> l.caseId() == null).map(l -> l.testRef().hash()).toList();
-        if (!hashes.isEmpty()) {
-            caseRepo.casesByRefHash(run.projectId(), hashes).values().forEach(c -> {
-                if (c.testRef() != null) {
-                    byRef.put(c.testRef(), c);
-                }
-            });
-        }
-        List<String> directIds = lines.stream().map(TestRecord.ResultLine::caseId).filter(Objects::nonNull).toList();
-        Map<String, TestCaseRepository.Case> byId = directIds.isEmpty() ? Map.of() : caseRepo.cases(directIds);
-        List<String> resolvedIds = new ArrayList<>(lines.size());
-        for (TestRecord.ResultLine line : lines) {
-            TestCaseRepository.Case found;
-            if (line.caseId() != null) {
-                found = byId.get(line.caseId());
-                if (found != null && !Objects.equals(found.projectId(), run.projectId())) {
-                    found = null;
-                }
-            } else {
-                found = byRef.get(line.testRef().value());
-                if (found != null && !Objects.equals(found.testRef(), line.testRef().value())) {
-                    found = null;
-                }
-            }
-            resolvedIds.add(found != null && found.state() == TestCaseState.ACTIVE ? found.id() : null);
-        }
-        Map<String, TestCaseRepository.MilestoneLink> links = caseRepo.milestoneLinksAmong(run.projectId(),
-                run.milestoneId(), List.copyOf(new HashSet<>(resolvedIds.stream().filter(Objects::nonNull).toList())));
-        List<TestRunRepository.Result> out = new ArrayList<>(lines.size());
-        Set<String> seenCaseIds = new HashSet<>(lines.size());
-        for (int i = 0; i < lines.size(); i++) {
-            TestRecord.ResultLine line = lines.get(i);
-            String id = resolvedIds.get(i);
-            if (id == null || !links.containsKey(id)) {
-                throw new IngestFormatException(IngestProblem.NOT_IN_PLAN, line.line());
-            }
-            if (!seenCaseIds.add(id)) {
-                throw new IngestFormatException(IngestProblem.KEY_TWICE, line.line());
-            }
-            out.add(new TestRunRepository.Result(id, 1, line.outcome(), line.flaky(), line.attempts(),
-                    line.durationMs(), line.message()));
-        }
-        out.sort(Comparator.comparing(TestRunRepository.Result::caseId));
-        return out;
+        List<TestResultRows.Reported> reported = lines.stream().map(l -> new TestResultRows.Reported(l.caseId(),
+                l.testRef(), l.outcome(), l.flaky(), l.attempts(), l.durationMs(), l.message())).toList();
+        return switch (resultRows.resolve(run.projectId(), run.milestoneId(), reported)) {
+            case TestResultRows.Resolved resolved -> resolved.rows();
+            case TestResultRows.NotInPlan refused ->
+                throw new IngestFormatException(IngestProblem.NOT_IN_PLAN, lines.get(refused.index()).line());
+            case TestResultRows.ListedTwice refused ->
+                throw new IngestFormatException(IngestProblem.KEY_TWICE, lines.get(refused.index()).line());
+        };
     }
 
     /**

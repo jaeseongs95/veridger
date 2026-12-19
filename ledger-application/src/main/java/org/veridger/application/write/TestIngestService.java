@@ -4,7 +4,6 @@ package org.veridger.application.write;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.ci.CiCaller;
 import org.veridger.application.tests.ingest.IngestFormatException;
@@ -26,7 +25,6 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.domain.value.ProjectId;
-import org.veridger.domain.value.Sha256;
 import org.springframework.stereotype.Component;
 
 /**
@@ -143,7 +141,7 @@ public class TestIngestService {
                         r.message()));
             }
             shards.add(shard);
-            planned.add(new TestRunRepository.Shard(no, digest(shard), shard.size()));
+            planned.add(new TestRunRepository.Shard(no, TestResultRows.shardDigest(shard), shard.size()));
         }
         if (!steps.shardsFit(start, planned)) {
             steps.giveUp(start);
@@ -153,16 +151,5 @@ public class TestIngestService {
             steps.writeShard(start, planned.get(i), shards.get(i));
         }
         steps.seal(start, count);
-    }
-
-    private static String digest(List<TestRunRepository.Result> shard) {
-        StringBuilder text = new StringBuilder();
-        for (TestRunRepository.Result r : shard) {
-            text.append(r.caseId()).append('\u0000').append(r.outcome().name()).append('\u0000')
-                    .append(r.flaky() ? '1' : '0').append('\u0000').append(r.attempts()).append('\u0000')
-                    .append(Objects.toString(r.durationMs(), "")).append('\u0000')
-                    .append(Objects.toString(r.message(), "")).append('\n');
-        }
-        return Sha256.ofText(text.toString()).hex();
     }
 }

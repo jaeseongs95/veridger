@@ -161,7 +161,8 @@ class TestOperationsBoundaryTest {
         WorkRuleAckGate ackGate = mock(WorkRuleAckGate.class);
 
         TestResultsOperation op = new TestResultsOperation(gate, receipts, rows, ids, milestones, cases, runs,
-                milestonePin, standings, history, CLOCK, ingests, store, TestIngestProperties.defaults(), room, ackGate);
+                milestonePin, standings, history, CLOCK, ingests, store, TestIngestProperties.defaults(), room, ackGate,
+                new TestResultRows(cases));
 
         // Static upload() validation bounds.
         assertThatThrownBy(() -> TestResultsOperation.upload(new UploadInput(null, SHA, "JUNIT_XML")))

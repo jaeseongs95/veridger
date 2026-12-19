@@ -96,7 +96,7 @@ class TestIngestPipelineBoundaryTest {
         TestIngestRepository ingests = mock(TestIngestRepository.class);
         TestRunRepository runs = mock(TestRunRepository.class);
         TestCaseRepository cases = mock(TestCaseRepository.class);
-        TestIngestSteps steps = new TestIngestSteps(gate, ciAuth, rows, ingests, runs, cases,
+        TestIngestSteps steps = new TestIngestSteps(gate, ciAuth, rows, ingests, runs, new TestResultRows(cases),
                 TestIngestProperties.defaults(), CLOCK);
 
         String sha = Sha256.ofText("chunk").hex();

@@ -6,13 +6,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -27,6 +22,7 @@ import org.veridger.application.tests.ingest.IngestLimits;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
 import org.veridger.application.workrule.WorkRuleAckGate;
+import org.veridger.application.write.TestResultRows.Reported;
 import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.TestCaseRepository;
@@ -42,7 +38,6 @@ import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.Scope;
-import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.domain.rule.TestIngestState;
 import org.veridger.domain.rule.TestOutcome;
@@ -90,12 +85,13 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
     private final ObjectProvider<TestIngestStore> store;
     private final TestIngestProperties limits;
     private final WorkRuleAckGate workRuleAckGate;
+    private final TestResultRows resultRows;
 
     public TestResultsOperation(WriteGate gate, ReceiptService receipts, Rows rows, IdAllocator ids,
             TestMilestones milestones, TestCaseRepository caseRepo, TestRunRepository runs,
             TestMilestonePin milestonePin, TestStandings standings, HistoryWriter history, Clock clock,
             TestIngestRepository ingests, ObjectProvider<TestIngestStore> store, TestIngestProperties limits,
-            TestIngestRoom room, WorkRuleAckGate workRuleAckGate) {
+            TestIngestRoom room, WorkRuleAckGate workRuleAckGate, TestResultRows resultRows) {
         super(gate, receipts, ReceiptOperation.TEST_RESULTS, TestResultsResult.class);
         this.gate = gate;
         this.rows = rows;
@@ -112,6 +108,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         this.store = store;
         this.limits = limits;
         this.workRuleAckGate = workRuleAckGate;
+        this.resultRows = resultRows;
     }
 
     @Override
@@ -129,15 +126,6 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
 
     /** The file of a run as {@code upload} declares it. */
     record Upload(long size, Sha256 sha256, TestIngestFormat format) {
-    }
-
-    /** One result as validated: the case named by id or by {@code test_ref}. */
-    record Entry(String caseId, TestCaseKey testRef, TestOutcome outcome, boolean flaky, int attempts, Long durationMs,
-            String message) {
-
-        String ref() {
-            return caseId != null ? caseId : testRef.value();
-        }
     }
 
     @Override
@@ -170,13 +158,13 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
             String ingestId = c.ingestId().strip();
             return new Prepared<>(payload.text("ingest_id", ingestId), ctx -> publishIngest(ctx, project, c, ingestId));
         }
-        List<Entry> entries = entries(c.results());
-        String params = paramsDigest(entries, environment);
+        List<Reported> entries = entries(c.results());
+        String params = TestResultRows.runDigest(entries, environment);
         return new Prepared<>(payload.text("results_sha256", params),
                 ctx -> execute(ctx, project, c, entries, runKey, environment, params));
     }
 
-    private TestResultsResult execute(WriteContext ctx, ProjectId project, TestResultsCommand c, List<Entry> entries,
+    private TestResultsResult execute(WriteContext ctx, ProjectId project, TestResultsCommand c, List<Reported> entries,
             String givenKey, String environment, String params) {
         ctx.pinProject(rows, project);
         Project row = rows.project(project);
@@ -418,52 +406,18 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
                 + upload.sha256().hex() + "\nenvironment\u0000" + Objects.toString(environment, "")).hex();
     }
 
-    /** Resolves inline results against active cases linked to the milestone, verifying exact {@code test_ref} match. */
-    private List<TestRunRepository.Result> resolve(String project, String milestoneId, List<Entry> entries) {
-        Map<String, TestCaseRepository.Case> byRef = new HashMap<>();
-        List<String> hashes = entries.stream().filter(e -> e.caseId() == null).map(e -> e.testRef().hash()).toList();
-        caseRepo.casesByRefHash(project, hashes).values().forEach(c -> {
-            if (c.testRef() != null) {
-                byRef.put(c.testRef(), c);
-            }
-        });
-        List<String> directIds = entries.stream().map(Entry::caseId).filter(Objects::nonNull).toList();
-        Map<String, TestCaseRepository.Case> byId = directIds.isEmpty() ? Map.of() : caseRepo.cases(directIds);
-        List<String> resolvedIds = new ArrayList<>(entries.size());
-        for (Entry e : entries) {
-            TestCaseRepository.Case found;
-            if (e.caseId() != null) {
-                found = byId.get(e.caseId());
-                if (found != null && !Objects.equals(found.projectId(), project)) {
-                    found = null;
-                }
-            } else {
-                found = byRef.get(e.testRef().value());
-                if (found != null && !Objects.equals(found.testRef(), e.testRef().value())) {
-                    found = null;
-                }
-            }
-            resolvedIds.add(found != null && found.state() == TestCaseState.ACTIVE ? found.id() : null);
-        }
-        Map<String, TestCaseRepository.MilestoneLink> links = caseRepo.milestoneLinksAmong(project, milestoneId,
-                resolvedIds.stream().filter(Objects::nonNull).toList());
-        List<TestRunRepository.Result> out = new ArrayList<>(entries.size());
-        Set<String> seen = new HashSet<>();
-        for (int i = 0; i < entries.size(); i++) {
-            Entry e = entries.get(i);
-            String id = resolvedIds.get(i);
-            if (id == null || !links.containsKey(id)) {
-                throw ValidationException.invalid("results[" + i + "]", ValidationReason.TEST_CASE_NOT_IN_MILESTONE,
-                        e.ref());
-            }
-            if (!seen.add(id)) {
-                throw ValidationException.invalid("results", ValidationReason.LISTED_TWICE, id);
-            }
-            out.add(new TestRunRepository.Result(id, 1, e.outcome(), e.flaky(), e.attempts(), e.durationMs(),
-                    e.message()));
-        }
-        out.sort(Comparator.comparing(TestRunRepository.Result::caseId));
-        return out;
+    /**
+     * Resolves inline results against active cases linked to the milestone ({@link TestResultRows}, the rules of every way a run
+     * is sent); a refused result is the validation failure of its place in {@code results}.
+     */
+    private List<TestRunRepository.Result> resolve(String project, String milestoneId, List<Reported> entries) {
+        return switch (resultRows.resolve(project, milestoneId, entries)) {
+            case TestResultRows.Resolved resolved -> resolved.rows();
+            case TestResultRows.NotInPlan refused -> throw ValidationException.invalid("results[" + refused.index() + "]",
+                    ValidationReason.TEST_CASE_NOT_IN_MILESTONE, entries.get(refused.index()).ref());
+            case TestResultRows.ListedTwice refused ->
+                throw ValidationException.invalid("results", ValidationReason.LISTED_TWICE, refused.caseId());
+        };
     }
 
     private static int count(List<TestRunRepository.Result> results, TestOutcome outcome) {
@@ -478,23 +432,12 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         return author.value().startsWith(AuthorId.OAUTH_PREFIX) ? TestRunSource.OAUTH : TestRunSource.LOCAL;
     }
 
-    /** The digest of the results and the environment, in the order given, so the same run sent again is recognized. */
-    static String paramsDigest(List<Entry> entries, String environment) {
-        StringBuilder text = new StringBuilder("environment\u0000").append(Objects.toString(environment, "")).append('\n');
-        for (Entry e : entries) {
-            text.append(e.ref()).append('\u0000').append(e.outcome().name()).append('\u0000').append(e.flaky() ? '1' : '0')
-                    .append('\u0000').append(e.attempts()).append('\u0000').append(Objects.toString(e.durationMs(), ""))
-                    .append('\u0000').append(Objects.toString(e.message(), "")).append('\n');
-        }
-        return Sha256.ofText(text.toString()).hex();
-    }
-
-    private static List<Entry> entries(List<TestResultsCommand.ResultInput> input) {
+    private static List<Reported> entries(List<TestResultsCommand.ResultInput> input) {
         if (input == null || input.isEmpty() || input.size() > MAX_RESULTS) {
             throw ValidationException.invalid("results", ValidationReason.MUST_HOLD_ITEMS, "1",
                     Integer.toString(MAX_RESULTS));
         }
-        List<Entry> out = new ArrayList<>(input.size());
+        List<Reported> out = new ArrayList<>(input.size());
         for (int i = 0; i < input.size(); i++) {
             TestResultsCommand.ResultInput r = input.get(i);
             String path = "results[" + i + "]";
@@ -524,7 +467,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
                         Long.toString(Long.MAX_VALUE));
             }
             String message = TestSyncOperation.limited(path + ".message", r.message(), MAX_MESSAGE);
-            out.add(new Entry(caseId, ref, outcome, flaky, attempts, duration, message));
+            out.add(new Reported(caseId, ref, outcome, flaky, attempts, duration, message));
         }
         return List.copyOf(out);
     }
