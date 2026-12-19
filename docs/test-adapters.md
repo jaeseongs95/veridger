@@ -136,7 +136,9 @@ Collect a manifest without running tests:
 
 Both scripts use the root project folder as the project root and pass the source folders of every source set of the project as the source roots, so the path of a case in `src/integrationTest/java` is found and gets its kind from `veridger-test-kinds.txt`. Set `-Pveridger.source.roots` (or `veridgerTests.sourceRoots`) to name the roots yourself, relative to the root project.
 
-`veridgerDiscoverTests` automatically forwards `includeTags` and `excludeTags` configured on the project's `test` task (`useJUnitPlatform`) and merges any comma-separated tags given via `-Pveridger.include.tags` / `-Pveridger.exclude.tags` (or `veridgerTests.includeTags` / `veridgerTests.excludeTags` in `veridger-tests.gradle`).
+`veridgerDiscoverTests` covers every test task of the project, not only `test`: for each one, `veridgerDiscover<Task>Cases` discovers the classes of that task (`testClassesDirs`) on its class path with the `includeTags` and `excludeTags` of its `useJUnitPlatform`, plus any comma-separated tags given via `-Pveridger.include.tags` / `-Pveridger.exclude.tags` (or `veridgerTests.includeTags` / `veridgerTests.excludeTags` in `veridger-tests.gradle`). `veridgerDiscoverTests` merges the parts into one manifest.
+
+Both scripts put the adapter on the class path of every test task. Each task that runs writes files of its own: `test` writes the named files, and every other task writes next to them under a name of its own (`<project>-<task>-<name>` with the init script, `<task>-<name>` with `veridger-tests.gradle`). In a multi-project build the init script names the files of `test` the same way.
 
 ## Maven wrapper
 

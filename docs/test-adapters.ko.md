@@ -136,7 +136,9 @@ init 스크립트로 테스트를 실행해 두 파일을 모두 생성합니다
 
 두 스크립트 모두 루트 프로젝트 폴더를 프로젝트 루트로 쓰고, 프로젝트의 모든 소스 세트의 소스 폴더를 소스 루트로 넘깁니다. 그래서 `src/integrationTest/java`에 있는 케이스의 경로도 찾아지고 `veridger-test-kinds.txt`로 종류를 받습니다. 소스 루트를 직접 지정하려면 루트 프로젝트 기준 상대 경로로 `-Pveridger.source.roots`(또는 `veridgerTests.sourceRoots`)를 설정합니다.
 
-`veridgerDiscoverTests`는 프로젝트 `test` 태스크의 `useJUnitPlatform`에 설정된 `includeTags`·`excludeTags`를 자동으로 전달하며, `-Pveridger.include.tags` / `-Pveridger.exclude.tags`(또는 `veridger-tests.gradle`의 `veridgerTests.includeTags` / `veridgerTests.excludeTags`)로 지정한 쉼표 구분 태그도 함께 병합합니다.
+`veridgerDiscoverTests`는 `test`만이 아니라 프로젝트의 모든 시험 태스크를 다룹니다. 태스크마다 `veridgerDiscover<Task>Cases`가 그 태스크의 클래스(`testClassesDirs`)를 그 태스크의 클래스패스에서, 그 태스크 `useJUnitPlatform`의 `includeTags`·`excludeTags`와 `-Pveridger.include.tags` / `-Pveridger.exclude.tags`(또는 `veridger-tests.gradle`의 `veridgerTests.includeTags` / `veridgerTests.excludeTags`)로 지정한 쉼표 구분 태그로 발견합니다. `veridgerDiscoverTests`는 그 결과를 매니페스트 하나로 합칩니다.
+
+두 스크립트 모두 모든 시험 태스크의 클래스패스에 어댑터를 넣습니다. 실행한 태스크는 각자의 파일에 씁니다. `test`는 지정한 파일에 쓰고, 다른 태스크는 그 옆에 자기 이름이 붙은 파일에 씁니다(init 스크립트는 `<project>-<task>-<name>`, `veridger-tests.gradle`은 `<task>-<name>`). 다중 프로젝트 빌드에서는 init 스크립트가 `test`의 파일도 같은 방식으로 이름 짓습니다.
 
 ## Maven 래퍼
 

@@ -54,3 +54,19 @@ tasks.named<Test>("repositoryScanTest") {
         exclude("**/__pycache__/**", "**/*.pyc", "**/build/**")
     }).withPropertyName("adapterTrees").withPathSensitivity(PathSensitivity.RELATIVE)
 }
+
+// src/processTest runs the Gradle scripts of the adapter (adapters/gradle) in a real Gradle build of a fixture project: a child
+// process of the Gradle installation of this build, offline, with the packaged adapter and the JUnit jars of the test JVM. The
+// scripts under test are inputs.
+tasks.named<Test>("processTest") {
+    val adapterJar = tasks.jar.flatMap { it.archiveFile }
+    inputs.file(adapterJar).withPropertyName("adapterJar").withPathSensitivity(PathSensitivity.NONE)
+    inputs.files(rootProject.layout.projectDirectory.dir("adapters/gradle")).withPropertyName("gradleScripts")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    val gradleHome = gradle.gradleHomeDir!!.absolutePath
+    val repositoryRoot = rootProject.layout.projectDirectory.asFile.absolutePath
+    jvmArgumentProviders.add(CommandLineArgumentProvider {
+        listOf("-Dveridger.adapter.jar=" + adapterJar.get().asFile.absolutePath, "-Dveridger.gradle.home=$gradleHome",
+            "-Dveridger.repo.root=$repositoryRoot")
+    })
+}
