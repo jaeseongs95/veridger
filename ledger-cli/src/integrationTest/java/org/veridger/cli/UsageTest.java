@@ -198,7 +198,7 @@ class UsageTest {
                 "codes", "grant", "revoke", "grants", "host-key-register", "host-key-revoke", "host-key-list", "oauth-client-add", "oauth-client-list", "oauth-grant-list", "oauth-client-revoke", "oauth-grant-revoke", "oauth-key-retire", "oauth-setting", "oauth-key-rotate", "attachments-check", "attachments-rekey", "attachments-key-create",
                 "attachments-prepare", "attachments-send", "attachments-upload", "attachments-download", "tests-convert", "tests-scan", "tests-upload", "tests-status", "tests-sync",
                 "rules-publish", "rules-export", "rules-import", "rule-set",
-                "mcp-check", "render-deploy", "prepare-host", "install-default");
+                "mcp-check", "render-deploy", "prepare-host", "install-default", "host-update");
     }
 
     @Test
@@ -294,7 +294,10 @@ class UsageTest {
                 Arguments.of(new String[] { "tests-upload", "--ci", "results.xml", "--project=p1", "--milestone=1.0", "--milestone-id=m1" }, ErrorCode.INVALID_OPTION_VALUE),
                 Arguments.of(new String[] { "tests-upload", "--ci", "results.xml", "--project=p1", "--oidc-token-file=tok" }, ErrorCode.INVALID_OPTION_VALUE),
                 Arguments.of(new String[] { "tests-upload", "--ci", "results.xml", "--project=p1", "--url=http://remote.example/api" }, ErrorCode.INVALID_OPTION_VALUE),
-                Arguments.of(new String[] { "tests-upload", "--ci", "m1.ndjson", "m2.ndjson", "--project=p1", "--sync" }, ErrorCode.TOO_MANY_ARGUMENTS),
+                Arguments.of(new String[] { "tests-upload", "--ci", "m1.ndjson", "m2.ndjson", "--project=p1", "--sync", "--operation-key=k" }, ErrorCode.TOO_MANY_ARGUMENTS),
+                Arguments.of(new String[] { "tests-upload", "--ci", "results.xml", "--project=p1" }, ErrorCode.MISSING_ARGUMENT),
+                Arguments.of(new String[] { "tests-upload", "--ci", "results.xml", "--project=p1", "--operation-key=" + "k".repeat(129) }, ErrorCode.INVALID_OPTION_VALUE),
+                Arguments.of(new String[] { "tests-scan", "src", "--ci", "--project=p1" }, ErrorCode.MISSING_ARGUMENT),
                 Arguments.of(new String[] { "rules-publish" }, ErrorCode.MISSING_ARGUMENT),
                 Arguments.of(new String[] { "rules-publish", "--set=S" }, ErrorCode.MISSING_ARGUMENT),
                 Arguments.of(new String[] { "rules-export" }, ErrorCode.MISSING_ARGUMENT),

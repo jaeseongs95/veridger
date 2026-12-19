@@ -45,7 +45,7 @@ class UploadClientBoundaryTest {
 
     private UploadClient uploadClient() {
         return new UploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                JsonMapper.builder().build());
+                new TransferHttp(JsonMapper.builder().build()));
     }
 
     private static String statusJson(String attachmentId, int seq, String fileName, String state, long size,
@@ -129,7 +129,8 @@ class UploadClientBoundaryTest {
             if (posts.incrementAndGet() == 1) {
                 return Reply.json(200, "{\"sequence\":0,\"received\":" + AttachmentProperties.CHUNK_BYTES + "}");
             }
-            return Reply.of(500, new byte[0]);
+            // the answer of the second chunk breaks off (a 5xx would be sent again, see TestUploadClientBoundaryTest)
+            return Reply.truncated("{\"sequence\":1".getBytes(StandardCharsets.UTF_8));
         })) {
             UploadClient.Outcome outcome = uploadClient().send(file, uploadId, TICKET, server.url());
 
@@ -205,7 +206,7 @@ class UploadClientBoundaryTest {
         CountDownLatch waiting = new CountDownLatch(1);
         List<Duration> waits = new CopyOnWriteArrayList<>();
         // the wait of the client: it says that it waits, then waits until the thread is interrupted
-        UploadClient.Pause untilInterrupted = wait -> {
+        TransferHttp.Pause untilInterrupted = wait -> {
             waits.add(wait);
             waiting.countDown();
             new CountDownLatch(1).await();
@@ -222,7 +223,7 @@ class UploadClientBoundaryTest {
             AtomicReference<FailureException> caught = new AtomicReference<>();
             AtomicReference<Boolean> interrupted = new AtomicReference<>();
             UploadClient client = new UploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                    JsonMapper.builder().build(), untilInterrupted);
+                    new TransferHttp(JsonMapper.builder().build(), untilInterrupted));
 
             Thread worker = new Thread(() -> {
                 try {
@@ -267,7 +268,7 @@ class UploadClientBoundaryTest {
         })) {
             Staging staging = new Staging(attachmentId, List.of(new StagedFile(0, uploadId, TICKET)), null);
             UploadClient client = new UploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                    JsonMapper.builder().build(), wait -> { });
+                    new TransferHttp(JsonMapper.builder().build(), wait -> { }));
             assertThatThrownBy(() -> client.sendBundle(List.of(file), staging, server.url()))
                     .isInstanceOfSatisfying(FailureException.class, failure -> {
                         assertThat(failure.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_BUSY);

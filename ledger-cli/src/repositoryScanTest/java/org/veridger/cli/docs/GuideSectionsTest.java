@@ -60,10 +60,11 @@ class GuideSectionsTest {
         String installation = section("docs/installation" + suffix(language), english ? "First setup" : "첫 설정");
         String architecture = Repository.read("docs/architecture" + suffix(language));
         String note = note(language).text();
-        String[] commonCode = { "setup", "ledger-seed.mv.db", "install-default <name>", "instance-name", "mcp-port", "admin-port", "3" };
+        String[] commonCode = { "setup", "src/seed/issue-categories.tsv", "install-default <name>", "instance-name", "mcp-port", "admin-port", "3" };
 
         // the commands and the bundle, as code spans, are the same in both languages
-        assertThat(spans(installation)).contains(commonCode).contains("migrate", "code-set", "render-deploy", "prepare-host");
+        assertThat(spans(installation)).contains(commonCode).contains("migrate", "code-set", "render-deploy", "prepare-host")
+                .doesNotContain("ledger-seed.mv.db");
         assertThat(spans(note)).contains(commonCode).contains("ledger-seed");
         assertThat(spans(architecture)).contains("ledger-seed");
         // the operator step for the privilege to use the schema, and the exit code that stops the command
@@ -111,7 +112,7 @@ class GuideSectionsTest {
 
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("ATA-024: the guides and the 2.0.0 note state the five attachment tools, the eleven attachment settings, key rotation with attachments-key-create and attachments-rekey, that the attachment directory, the key directory and the database are backed up together, and attachments-check after a restore")
+    @DisplayName("ATA-024: the guides and the 2.0.0 note state the five attachment tools, the eleven attachment settings, key rotation with attachments-key-create and attachments-rekey, that the guides back up the key directory apart from the attachment directory and the database (the 2.0.0 note keeps the advice of its release), and attachments-check after a restore")
     void ata024_theAttachmentsAreTold(Language language) {
         boolean english = language == Language.EN;
         String guide = language.guide().text();
@@ -136,11 +137,12 @@ class GuideSectionsTest {
         for (String fragment : List.of("64MB", "512MB", "10GB", "10m", "24h", "1m")) {
             assertThat(guide).contains(fragment);
         }
-        // rotation, the backup of the three together, and the check after a restore
+        // rotation, the key backup kept apart from the data backup, and the check after a restore
         assertThat(guide).contains(english ? "To rotate: `ledger-cli attachments-key-create`" : "교체는 `l");
         assertThat(guide).contains(english
-                ? "Back up and restore the attachment directory, the key directory and the database together. After a restore run"
-                : "첨부 폴더, 키 폴더, 데이터베이스를 함께 백업하고 복원합니다. 복원 뒤 `ledger-cli attachments-check`를 실행하면");
+                ? "Back up the attachment directory with the database, and the key directory separately"
+                : "첨부 폴더는 데이터베이스와 함께 백업하고, 키 폴더는 별도의 접근 통제를 갖춘 다른 매체에 따로 백업하며 같은 백업에 넣지 않습니다");
+        assertThat(guide).contains(english ? "`ledger-cli attachments-check`: it has to report no missing" : "복원 뒤 `ledger-cli attachments-check`를 실행하면");
 
         assertThat(spans(note)).contains(tools.toArray(String[]::new)).contains(shortSettings.toArray(String[]::new))
                 .contains("ledger.attachments.directory", "attachments-check", "attachments-rekey", "attachments-key-create");

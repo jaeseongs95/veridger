@@ -125,7 +125,8 @@ class TestsScanCommandBoundaryUnitTest {
         // Duplicate key merges tags and upgrades disabled=true, then uploads via temp file and cleans up
         TestsScanCommand cmd = new TestsScanCommand(ciClient, mapper, out, msgs, 10, 10);
         DefaultApplicationArguments ciArgs = new DefaultApplicationArguments(
-                "--root=" + repo, "--ci", "--project=p1", "--milestone=1.0", "--url=https://example.test");
+                "--root=" + repo, "--ci", "--project=p1", "--milestone=1.0", "--url=https://example.test",
+                "--operation-key=scan-run-1");
         cmd.run(List.of(repo.toString()), ciArgs);
         assertThat(out.info()).contains("\"status\":\"ok\"");
 

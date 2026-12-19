@@ -727,7 +727,7 @@ function Invoke-SchemaPreflight($javaPath, $cliJar, $libDir, $workDir, $etcPath)
   $planOut = Join-Path $workDir 'plan.out'
   $planErr = Join-Path $workDir 'plan.err'
   $quote = { param($v) '"' + [regex]::Replace([string]$v, '(\\*)$', '$1$1') + '"' }
-  $arguments = '-jar ' + (& $quote $cliJar) + ' host-update plan ' + (& $quote $libDir) + ' ' + (& $quote $workDir) + ' ' + (& $quote $etcPath)
+  $arguments = '-jar ' + (& $quote $cliJar) + ' host-update plan ' + (& $quote ('--lib=' + $libDir)) + ' ' + (& $quote ('--candidate=' + $workDir)) + ' ' + (& $quote ('--etc=' + $etcPath))
   try {
     $exitCode = Invoke-ChildProcess $javaPath $arguments $null $planOut $planErr 600
     if (Test-Path -LiteralPath $planErr -PathType Leaf) {
@@ -852,7 +852,7 @@ try {
     }
     $recoveryCli = Join-Path $backup 'ledger-cli.jar'
     if ($plan -eq 'MIGRATE') {
-      & $java -jar $recoveryCli host-update backup $lib $backup
+      & $java -jar $recoveryCli host-update backup "--lib=$lib" "--backup=$backup"
       if ($LASTEXITCODE -ne 0) { throw "Database backup failed; see $backup\backup.log" }
       [System.IO.File]::WriteAllLines($recovery, @("target=$targetVer", "backup=$backup"))
     }
@@ -860,7 +860,7 @@ try {
     foreach ($j in $jars) { Copy-Item -LiteralPath (Join-Path $work $j) -Destination (Join-Path $lib $j) -Force }
     if ($plan -eq 'MIGRATE') {
       $schemaStarted = $true
-      & $java -jar $recoveryCli host-update migrate $lib $lib $backup
+      & $java -jar $recoveryCli host-update migrate "--lib=$lib" "--candidate=$lib" "--backup=$backup"
       if ($LASTEXITCODE -ne 0) { throw 'Database migration failed' }
     }
     & $svcExe start | Out-Null

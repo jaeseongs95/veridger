@@ -90,7 +90,10 @@ public enum ErrorCode implements ErrorKey {
     RULES_EXPORT_DRIFT,
     RULES_EXPORT_FOREIGN_FILE,
     RULES_FILE_INVALID,
-    RULES_FILE_WRITE_FAILED;
+    RULES_FILE_WRITE_FAILED,
+    HOST_UPDATE_UNKNOWN_OPERATION,
+    HOST_UPDATE_FAILED,
+    HOST_UPDATE_INTERRUPTED;
 
     public String messageKey() {
         return "error." + name();

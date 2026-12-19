@@ -108,8 +108,8 @@ class UpdateMigrationCatalogTest {
         Path candidate = candidateWithGrants(MORE_GRANTS, FIRST);
         assertThat(UpdateMigrationCatalog.requiresMigration(installed, candidate)).isTrue();
 
-        String[] plan = {"host-update", "plan", installed.toString(), candidate.toString(), directory.resolve("settings").toString()};
-        assertThat(HostDatabaseUpdate.run(plan)).isOne();
+        String[] plan = HostUpdateRun.line("plan", "lib", installed, "candidate", candidate, "etc", directory.resolve("settings"));
+        assertThat(HostUpdateRun.run(plan)).isOne();
         assertThat(output.getOut()).doesNotContain("JARS_ONLY");
         assertThat(output.getErr()).contains("Automatic schema migration is not configured");
 
@@ -165,12 +165,12 @@ class UpdateMigrationCatalogTest {
         Path installed = installed();
         Path candidate = candidate(FIRST);
         Path settings = directory.resolve("settings");
-        String[] args = {"host-update", "plan", installed.toString(), candidate.toString(), settings.toString()};
+        String[] args = HostUpdateRun.line("plan", "lib", installed, "candidate", candidate, "etc", settings);
 
-        assertThat(HostDatabaseUpdate.run(args)).isZero();
+        assertThat(HostUpdateRun.run(args)).isZero();
         assertThat(output.getOut()).contains("JARS_ONLY");
         candidate(FIRST, SECOND);
-        assertThat(HostDatabaseUpdate.run(args)).isOne();
+        assertThat(HostUpdateRun.run(args)).isOne();
         assertThat(output.getErr()).contains("Automatic schema migration is not configured");
     }
 
@@ -186,17 +186,18 @@ class UpdateMigrationCatalogTest {
                 "ledger.jdbc.url: " + url + "\nledger.jdbc.username: " + app + "\n");
         String executable = ProcessHandle.current().info().command().orElseThrow();
         byte[] credential = (UUID.randomUUID() + "\n").getBytes(StandardCharsets.UTF_8);
-        String[] provision = {"host-update", "provision", installed.toString(), settings.toString(),
-            PostgresDriverJar.path().toString(), executable, "owner_account", url, app, "--stdin"};
-        assertThat(HostDatabaseUpdate.run(provision, () -> new ByteArrayInputStream(credential))).isZero();
+        String[] provision = HostUpdateRun.with(HostUpdateRun.line("provision", "lib", installed, "etc", settings,
+                "driver-jar", PostgresDriverJar.path(), "pg-dump", executable, "owner-account", "owner_account",
+                "jdbc-url", url, "app-account", app), "--stdin");
+        assertThat(HostUpdateRun.run(() -> new ByteArrayInputStream(credential), provision)).isZero();
         Files.createFile(installed.resolve(".schema-updates"));
-        String[] plan = {"host-update", "plan", installed.toString(), candidate.toString(), settings.toString()};
+        String[] plan = HostUpdateRun.line("plan", "lib", installed, "candidate", candidate, "etc", settings);
 
-        assertThat(HostDatabaseUpdate.run(plan)).isZero();
+        assertThat(HostUpdateRun.run(plan)).isZero();
         assertThat(output.getOut()).contains("MIGRATE");
 
         Files.writeString(settings.resolve("local.yaml"), "ledger.schema.name: other_schema\n");
-        assertThat(HostDatabaseUpdate.run(plan)).isOne();
+        assertThat(HostUpdateRun.run(plan)).isOne();
         assertThat(output.getErr()).contains("Database settings changed");
     }
 

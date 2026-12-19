@@ -183,7 +183,7 @@ if defined VERIDGER_PG_DUMP (
     echo install.cmd: automatic schema updates require org.postgresql.Driver
     exit /b 1
   )
-  %JARCMD% host-update provision "%WHOME%\lib" "%WHOME%\etc" "%DRV_JAR_ARG%" "%VERIDGER_PG_DUMP%" "%OWNER_ARG%" "%JDBC_ARG%" "%APP_ARG%" %STDIN% || exit /b 1
+  %JARCMD% host-update provision "--lib=%WHOME%\lib" "--etc=%WHOME%\etc" "--driver-jar=%DRV_JAR_ARG%" "--pg-dump=%VERIDGER_PG_DUMP%" "--owner-account=%OWNER_ARG%" "--jdbc-url=%JDBC_ARG%" "--app-account=%APP_ARG%" %STDIN% || exit /b 1
   %CLI% setup "--owner-account=%OWNER_ARG%" "--app-account=%APP_ARG%" --stdin < "%WHOME%\lib\schema-update\owner-password" || exit /b 1
 ) else (
   %CLI% setup "--owner-account=%OWNER_ARG%" "--app-account=%APP_ARG%" %STDIN% || exit /b 1

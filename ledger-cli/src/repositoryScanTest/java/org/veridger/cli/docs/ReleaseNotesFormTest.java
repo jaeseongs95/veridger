@@ -51,7 +51,7 @@ class ReleaseNotesFormTest {
 
     @ParameterizedTest
     @MethodSource("org.veridger.cli.docs.ReleaseNotes#versionCases")
-    @DisplayName("the note starts with the title of its version and the date of the release in ISO form; a line Schema-Version: V<n> is the second line of the note, as the update page reads the first one")
+    @DisplayName("the note starts with the title of its version and the date of the release in ISO form; a line Schema-Version: V<n>, for the reader, is the second line of the note")
     void theTitleAndTheSchemaLine(String version) {
         Markdown note = ReleaseNotes.note(version);
 

@@ -78,6 +78,16 @@ public class CliRunner implements ApplicationRunner {
         }
         Command target = Optional.ofNullable(commands.get(operands.getFirst()))
                 .orElseThrow(() -> new UsageException(ErrorCode.UNKNOWN_COMMAND));
+        dispatch(target, arguments, output, messages, deprecations);
+    }
+
+    /**
+     * Runs the command that the first operand named: refuses an option it does not declare, warns of what is deprecated, and
+     * hands it the operands after its name. The runner and {@link StandaloneCommand} share it.
+     */
+    static void dispatch(Command target, ApplicationArguments arguments, CliOutput output, CliMessages messages,
+            Deprecations deprecations) {
+        List<String> operands = arguments.getNonOptionArgs();
         CommandName command = target.name();
         try {
             for (String option : arguments.getOptionNames()) {
@@ -85,7 +95,7 @@ public class CliRunner implements ApplicationRunner {
                     throw new UsageException(ErrorCode.UNKNOWN_OPTION);
                 }
             }
-            warnDeprecated(command, arguments);
+            warnDeprecated(command, arguments, output, messages, deprecations);
             target.run(operands.subList(1, operands.size()), arguments);
         } catch (UsageException refusal) {
             // from here on the command is known: the report shows its usage line only (no word and an unknown word, above,
@@ -95,7 +105,8 @@ public class CliRunner implements ApplicationRunner {
     }
 
     /** A warning for the command and for each of its options (in the order of their names) that is deprecated. */
-    private void warnDeprecated(CommandName command, ApplicationArguments arguments) {
+    private static void warnDeprecated(CommandName command, ApplicationArguments arguments, CliOutput output,
+            CliMessages messages, Deprecations deprecations) {
         String name = command.cliName();
         deprecations.cliCommand(name).ifPresent(deprecated -> output.warn(messages.get("deprecated.cli-command", name,
                 deprecated.since(), Integer.toString(deprecated.removedIn()), deprecated.replacement())));
@@ -108,7 +119,7 @@ public class CliRunner implements ApplicationRunner {
      * The refusal names the secret (or the option, for a JDBC URL with a password) and never the value: a value is only looked at
      * here, never kept, and the refusal carries no part of it.
      */
-    private static void refuseSecrets(ApplicationArguments arguments) {
+    static void refuseSecrets(ApplicationArguments arguments) {
         arguments.getOptionNames().stream().map(option -> refusedOption(arguments, option)).flatMap(Optional::stream).findFirst()
                 .ifPresent(name -> {
                     throw new UsageException(ErrorCode.SECRET_ON_COMMAND_LINE, name);

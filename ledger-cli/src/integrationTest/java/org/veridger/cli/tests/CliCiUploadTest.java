@@ -9,6 +9,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -68,7 +69,7 @@ class CliCiUploadTest {
                     .run(tmp.resolve("secrets"), null, out,
                             "tests-upload", "--ci", xmlOne.toString(), xmlTwo.toString(),
                             "--project=demo", "--milestone=1.0", "--run-key=ci-run-1", "--environment=linux",
-                            "--url=" + server.url());
+                            "--operation-key=ci-job-1", "--url=" + server.url());
 
             assertThat(outcome.exitCode()).isZero();
             assertThat(out.info()).doesNotContain(CI_TOKEN).doesNotContain(UPLOAD_TICKET);
@@ -102,7 +103,7 @@ class CliCiUploadTest {
             Outcome outcome = cli.run(tmp.resolve("secrets"), null, out,
                     "tests-upload", "--ci", manifest.toString(),
                     "--project=demo", "--milestone-id=ms-1", "--oidc", "--oidc-token-file=" + tokenFile,
-                    "--sync", "--url=" + server.url());
+                    "--sync", "--operation-key=ci-job-2", "--url=" + server.url());
 
             assertThat(outcome.exitCode()).isZero();
             assertThat(out.info()).doesNotContain(OIDC_JWT).doesNotContain(EXCHANGED_TOKEN).doesNotContain(UPLOAD_TICKET);
@@ -129,12 +130,14 @@ class CliCiUploadTest {
 
         try (TransferTestServer server = TransferTestServer.start(req -> Reply.of(500, new byte[0]))) {
             Outcome missingCi = cli.run(tmp.resolve("s1"), null, new RecordingOutput(),
-                    "tests-upload", "--ci", xml.toString(), "--project=demo", "--url=" + server.url());
+                    "tests-upload", "--ci", xml.toString(), "--project=demo", "--operation-key=ci-job-3",
+                    "--url=" + server.url());
             assertThat(missingCi.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
             assertThat(missingCi.code()).contains(ErrorCode.CI_TOKEN_MISSING);
 
             Outcome missingOidc = cli.run(tmp.resolve("s2"), null, new RecordingOutput(),
-                    "tests-upload", "--ci", xml.toString(), "--project=demo", "--oidc", "--url=" + server.url());
+                    "tests-upload", "--ci", xml.toString(), "--project=demo", "--oidc", "--operation-key=ci-job-4",
+                    "--url=" + server.url());
             assertThat(missingOidc.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
             assertThat(missingOidc.code()).contains(ErrorCode.CI_TOKEN_MISSING);
 
@@ -155,6 +158,31 @@ class CliCiUploadTest {
 
             assertThat(server.requests()).isEmpty();
         }
+    }
+
+    @Test
+    @DisplayName("tests-upload --ci run again after a failure sends the same operation keys, derived from --operation-key, so the server replays instead of staging the file twice")
+    void aRetryOfTheRunSendsTheSameOperationKeys(Cli cli) throws Exception {
+        Path xml = Files.writeString(tmp.resolve("TEST-one.xml"),
+                "<testsuite name=\"acme.OneTest\"><testcase classname=\"acme.OneTest\" name=\"adds\"/></testsuite>");
+        FakeCiServer state = new FakeCiServer(CI_TOKEN, null, null);
+        state.failedPublishes = 1;
+        try (TransferTestServer server = TransferTestServer.start(state::handle)) {
+            String[] command = {"tests-upload", "--ci", xml.toString(), "--project=demo", "--milestone=1.0",
+                    "--operation-key=ci-job-42", "--url=" + server.url()};
+            Outcome dropped = cli.withEnvironment(Map.of("VERIDGER_CI_TOKEN", CI_TOKEN))
+                    .run(tmp.resolve("secrets"), null, new RecordingOutput(), command);
+            assertThat(dropped.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
+            assertThat(dropped.code()).contains(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
+
+            Outcome retried = cli.withEnvironment(Map.of("VERIDGER_CI_TOKEN", CI_TOKEN))
+                    .run(tmp.resolve("secrets"), null, new RecordingOutput(), command);
+            assertThat(retried.exitCode()).isZero();
+        }
+        assertThat(state.stageKeys).hasSize(2).doesNotContainNull().allMatch(state.stageKeys.getFirst()::equals);
+        assertThat(state.publishKeys).hasSize(2).doesNotContainNull().allMatch(state.publishKeys.getFirst()::equals);
+        assertThat(state.stageKeys.getFirst()).isNotEqualTo(state.publishKeys.getFirst());
+        assertThat(state.receivedBytes.size()).as("the file is sent once").isEqualTo(state.declaredSize);
     }
 
     @Test
@@ -180,6 +208,10 @@ class CliCiUploadTest {
         private final String ingestId = UUID.randomUUID().toString();
         private final ByteArrayOutputStream receivedBytes = new ByteArrayOutputStream();
         private final AtomicReference<JsonNode> lastIngestBody = new AtomicReference<>();
+        private final List<String> stageKeys = new ArrayList<>();
+        private final List<String> publishKeys = new ArrayList<>();
+        /** How many publish calls answer 503 (a server that is restarting) before one is accepted. */
+        private int failedPublishes;
         private long declaredSize;
         private String declaredSha256;
         private int sequence;
@@ -203,6 +235,7 @@ class CliCiUploadTest {
                 }
                 JsonNode body = mapper.readTree(StandardCharsets.UTF_8.decode(ByteBuffer.wrap(req.body())).toString());
                 lastIngestBody.set(body);
+                stageKeys.add(body.path("operation_key").asString(null));
                 declaredSize = body.path("size").asLong();
                 declaredSha256 = body.path("sha256").asString();
                 return Reply.json(200, "{\"ingest_id\":\"" + ingestId + "\",\"state\":\"STAGED\",\"size\":"
@@ -226,6 +259,11 @@ class CliCiUploadTest {
                     return Reply.json(401, "{\"code\":\"CI_CREDENTIAL_INVALID\"}");
                 }
                 JsonNode body = mapper.readTree(StandardCharsets.UTF_8.decode(ByteBuffer.wrap(req.body())).toString());
+                publishKeys.add(body.path("operation_key").asString(null));
+                if (failedPublishes > 0) {
+                    failedPublishes--;
+                    return Reply.json(503, "{\"code\":\"INTERNAL_ERROR\"}");
+                }
                 return Reply.json(200, "{\"project_id\":\"" + body.path("project_id").asString()
                         + "\",\"run_key\":\"" + body.path("run_key").asString()
                         + "\",\"state\":\"PUBLISHED\",\"pass\":2,\"fail\":0}");

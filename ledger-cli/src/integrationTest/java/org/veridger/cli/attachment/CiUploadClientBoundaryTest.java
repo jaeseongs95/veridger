@@ -33,13 +33,14 @@ import tools.jackson.databind.json.JsonMapper;
 class CiUploadClientBoundaryTest {
 
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
+    private static final String OPERATION_KEY = "ci-run-1";
 
     @TempDir
     Path tmp;
 
     private static CiUploadClient client(MockEnvironment env, TestUploadClient chunkUploader) {
         TransferEndpoint endpoint = new TransferEndpoint(mock(InstallDefaults.class));
-        return new CiUploadClient(endpoint, chunkUploader, MAPPER, env);
+        return new CiUploadClient(endpoint, chunkUploader, new TransferHttp(MAPPER), MAPPER, env);
     }
 
     @Test
@@ -66,20 +67,20 @@ class CiUploadClientBoundaryTest {
                     .withProperty(CiUploadClient.CI_TOKEN_PROP, " vdu_fallback0123456789 ");
             CiUploadClient uploader = client(env, chunkUploader);
             String res1 = uploader.upload(new CiUploadClient.Request(payload, "TEST_NDJSON", "DEMO", "   ", null,
-                    null, "  ", false, false, null, server.url()));
+                    null, "  ", false, false, null, server.url(), OPERATION_KEY));
             assertThat(res1).isEqualTo("{\"state\":\"PUBLISHED\"}");
             verify(chunkUploader, never()).send(any(), any(), any());
 
             // STAGED with null upload_ticket skips chunk upload
             ingestReply.set("{\"ingest_id\":\"ing-2\",\"state\":\"STAGED\",\"size\":10,\"sha256\":\"abc\"}");
             uploader.upload(new CiUploadClient.Request(payload, "TEST_NDJSON", "DEMO", null, null, null, null,
-                    false, false, null, server.url()));
+                    false, false, null, server.url(), OPERATION_KEY));
             verify(chunkUploader, never()).send(any(), any(), any());
 
             // STAGED with blank upload_ticket skips chunk upload
             ingestReply.set("{\"ingest_id\":\"ing-3\",\"state\":\"STAGED\",\"size\":10,\"sha256\":\"abc\",\"upload_ticket\":\"  \"}");
             uploader.upload(new CiUploadClient.Request(payload, "TEST_NDJSON", "DEMO", null, null, null, null,
-                    false, false, null, server.url()));
+                    false, false, null, server.url(), OPERATION_KEY));
             verify(chunkUploader, never()).send(any(), any(), any());
         }
     }
@@ -95,21 +96,21 @@ class CiUploadClientBoundaryTest {
         // Directory instead of regular file -> UNEXPECTED_FILE_TYPE
         Path dir = Files.createDirectory(tmp.resolve("token-dir"));
         assertThatThrownBy(() -> uploader.upload(new CiUploadClient.Request(payload, "TEST_NDJSON", "DEMO", null, null,
-                null, null, false, true, dir, "http://127.0.0.1:8765")))
+                null, null, false, true, dir, "http://127.0.0.1:8765", OPERATION_KEY)))
                 .isInstanceOf(UsageException.class)
                 .extracting(e -> ((UsageException) e).code()).isEqualTo(ErrorCode.UNEXPECTED_FILE_TYPE);
 
         // Oversized token file (> 65,536 bytes) -> INVALID_OPTION_VALUE
         Path huge = Files.writeString(tmp.resolve("huge.jwt"), "a".repeat(65_537));
         assertThatThrownBy(() -> uploader.upload(new CiUploadClient.Request(payload, "TEST_NDJSON", "DEMO", null, null,
-                null, null, false, true, huge, "http://127.0.0.1:8765")))
+                null, null, false, true, huge, "http://127.0.0.1:8765", OPERATION_KEY)))
                 .isInstanceOf(UsageException.class)
                 .extracting(e -> ((UsageException) e).code()).isEqualTo(ErrorCode.INVALID_OPTION_VALUE);
 
         // Blank token file -> CI_TOKEN_MISSING
         Path blank = Files.writeString(tmp.resolve("blank.jwt"), "   \n  ");
         assertThatThrownBy(() -> uploader.upload(new CiUploadClient.Request(payload, "TEST_NDJSON", "DEMO", null, null,
-                null, null, false, true, blank, "http://127.0.0.1:8765")))
+                null, null, false, true, blank, "http://127.0.0.1:8765", OPERATION_KEY)))
                 .isInstanceOf(FailureException.class)
                 .extracting(e -> ((FailureException) e).code()).isEqualTo(ErrorCode.CI_TOKEN_MISSING);
     }
@@ -140,10 +141,10 @@ class CiUploadClientBoundaryTest {
         })) {
             // Missing / blank access_token
             for (String body : new String[] { "{}", "{\"access_token\":\"   \"}", "null", "{bad-json",
-                    "\"" + "x".repeat(131_100) + "\"" }) {
+                    "\"" + "x".repeat(TransferHttp.MAX_ANSWER_BYTES) + "\"" }) {
                 exchangeReply.set(Reply.json(200, body));
                 assertThatThrownBy(() -> uploader.upload(new CiUploadClient.Request(payload, "TEST_NDJSON", "DEMO",
-                        null, null, null, null, false, true, null, server.url())))
+                        null, null, null, null, false, true, null, server.url(), OPERATION_KEY)))
                         .isInstanceOfSatisfying(FailureException.class, f -> assertThat(f.code())
                                 .isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED));
             }
@@ -153,22 +154,25 @@ class CiUploadClientBoundaryTest {
             for (String body : new String[] { "{}", "{\"ingest_id\":\"  \"}" }) {
                 ingestReply.set(Reply.json(200, body));
                 assertThatThrownBy(() -> uploader.upload(new CiUploadClient.Request(payload, "TEST_NDJSON", "DEMO",
-                        null, null, null, null, false, true, null, server.url())))
+                        null, null, null, null, false, true, null, server.url(), OPERATION_KEY)))
                         .isInstanceOfSatisfying(FailureException.class, f -> assertThat(f.code())
                                 .isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED));
             }
 
-            // Valid ingest, oversized finalize response (> 131,072 bytes) & truncated finalize response (IOException)
+            // Valid ingest, a finalize response one byte over the one limit of every transfer path (the limit of the chunk
+            // paths, no larger one for the CI API) & truncated finalize response (IOException)
             ingestReply.set(Reply.json(200, "{\"ingest_id\":\"ing-1\",\"state\":\"RECEIVED\"}"));
-            resultsReply.set(Reply.json(200, "x".repeat(131_073)));
+            resultsReply.set(Reply.json(200, "x".repeat(TransferHttp.MAX_ANSWER_BYTES + 1)));
             assertThatThrownBy(() -> uploader.upload(new CiUploadClient.Request(payload, "TEST_NDJSON", "DEMO",
-                    null, null, null, null, false, true, null, server.url())))
-                    .isInstanceOfSatisfying(FailureException.class, f -> assertThat(f.code())
-                            .isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED));
+                    null, null, null, null, false, true, null, server.url(), OPERATION_KEY)))
+                    .isInstanceOfSatisfying(FailureException.class, f -> {
+                        assertThat(f.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
+                        assertThat(f.arguments()).contains("AnswerTooLarge");
+                    });
 
             resultsReply.set(Reply.truncated("{\"state\":\"PUB".getBytes()));
             assertThatThrownBy(() -> uploader.upload(new CiUploadClient.Request(payload, "TEST_NDJSON", "DEMO",
-                    null, null, null, null, false, true, null, server.url())))
+                    null, null, null, null, false, true, null, server.url(), OPERATION_KEY)))
                     .isInstanceOfSatisfying(FailureException.class, failure -> {
                         assertThat(failure.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
                         assertThat(failure.getCause()).isInstanceOf(IOException.class);

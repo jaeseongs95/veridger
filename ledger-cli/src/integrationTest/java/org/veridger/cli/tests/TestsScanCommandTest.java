@@ -532,7 +532,7 @@ class TestsScanCommandTest {
                 RecordingOutput output = new RecordingOutput();
                 Outcome outcome = run(cli, output, "tests-scan", src.toString(),
                         "--root=" + tmp.resolve("ci-src"),
-                        "--ci", "--project=DEMO", "--milestone=1.0.0", "--url=" + server.url());
+                        "--ci", "--project=DEMO", "--milestone=1.0.0", "--url=" + server.url(), "--operation-key=scan-run-1");
 
                 assertThat(outcome.exitCode()).isZero();
                 assertThat(output.info()).contains("\"synced\":true").doesNotContain(token).doesNotContain(ticket);
@@ -804,7 +804,7 @@ class TestsScanCommandTest {
                 "--ci", "--project=P", "--oidc-token-file=" + f1).exitCode())
                 .isEqualTo(ExitStatus.USAGE.code());
         assertThat(run(cli, err, "tests-scan", emptyPy.toString(),
-                "--ci", "--project=P", "--url=https://example.test").exitCode())
+                "--ci", "--project=P", "--url=https://example.test", "--operation-key=scan-run-2").exitCode())
                 .isEqualTo(ExitStatus.FAILURE.code());
 
         // ScannedTestCase language parsing and sanitization boundaries
@@ -1141,7 +1141,7 @@ class TestsScanCommandTest {
                 Outcome outcome = run(cli, out, "tests-scan", ciSrc.toString(),
                         "--root=" + tmp.resolve("ci-out-src"),
                         "--out=" + ciOutFile,
-                        "--ci", "--project=DEMO", "--milestone=1.0.0", "--url=" + server.url());
+                        "--ci", "--project=DEMO", "--milestone=1.0.0", "--url=" + server.url(), "--operation-key=scan-run-1");
                 assertThat(outcome.exitCode()).isZero();
                 assertThat(declaredFormat[0]).isEqualTo("MANIFEST_NDJSON");
                 assertThat(ciOutFile).isRegularFile();

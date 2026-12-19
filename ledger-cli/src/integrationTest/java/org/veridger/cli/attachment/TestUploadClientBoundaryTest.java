@@ -10,8 +10,12 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.cli.ErrorCode;
@@ -34,7 +38,7 @@ class TestUploadClientBoundaryTest {
 
     private TestUploadClient client() {
         return new TestUploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                JsonMapper.builder().build());
+                new TransferHttp(JsonMapper.builder().build()));
     }
 
     private static String progressJson(String id, String state, long size, String sha, long received, int seq) {
@@ -82,8 +86,8 @@ class TestUploadClientBoundaryTest {
             }
         }
 
-        // Oversized answer (> 65536 bytes).
-        byte[] oversized = new byte[65_540];
+        // Oversized answer (over the one limit of every transfer path).
+        byte[] oversized = new byte[TransferHttp.MAX_ANSWER_BYTES + 1];
         java.util.Arrays.fill(oversized, (byte) ' ');
         try (TransferTestServer server = TransferTestServer.start(req -> Reply.of(200, oversized))) {
             assertThatThrownBy(() -> client().progress(staging, server.url()))
@@ -177,6 +181,128 @@ class TestUploadClientBoundaryTest {
             assertThatThrownBy(() -> client().send(fMutated, staging, server.url()))
                     .isInstanceOfSatisfying(UsageException.class,
                             e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_UPLOAD_MISMATCH));
+        }
+    }
+
+    @Test
+    @DisplayName("a chunk of test results that the server answers with 409 ARTIFACT_BUSY is sent again after the wait of the attachment chunks, and the upload then succeeds")
+    void aBusyChunkIsSentAgainAndTheUploadSucceeds() throws Exception {
+        byte[] content = "busy-results".getBytes(StandardCharsets.UTF_8);
+        Path file = Files.write(tmp.resolve("busy.ndjson"), content);
+        String id = UUID.randomUUID().toString();
+        String sha = Sha256.ofBytes(content).hex();
+        TestUploadClient.Staging staging = new TestUploadClient.Staging(id, content.length, sha, TICKET, null);
+        AtomicInteger posts = new AtomicInteger();
+        List<Duration> waits = new CopyOnWriteArrayList<>();
+        TestUploadClient client = new TestUploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
+                new TransferHttp(JsonMapper.builder().build(), waits::add));
+
+        try (TransferTestServer server = TransferTestServer.start(req -> {
+            if ("GET".equals(req.method())) {
+                return Reply.json(200, progressJson(id, "STAGED", content.length, sha, 0, 0));
+            }
+            return posts.incrementAndGet() == 1 ? Reply.json(409, "{\"code\":\"ARTIFACT_BUSY\"}")
+                    : Reply.json(200, progressJson(id, "PARSED", content.length, sha, content.length, 1));
+        })) {
+            TestUploadClient.Progress progress = client.send(file, staging, server.url());
+
+            assertThat(progress.state()).isEqualTo("PARSED");
+            assertThat(progress.received()).isEqualTo(content.length);
+            assertThat(waits).containsExactly(Duration.ofSeconds(1));
+            assertThat(server.requests().stream().filter(req -> "POST".equals(req.method())))
+                    .extracting(req -> req.requiredField("sequence")).containsExactly("0", "0");
+        }
+    }
+
+    @Test
+    @DisplayName("a chunk of test results that stays busy ends as ATTACHMENTS_TRANSFER_BUSY after the same four tries as an attachment chunk")
+    void aChunkThatStaysBusyEndsAsTransferBusy() throws Exception {
+        byte[] content = "still-busy".getBytes(StandardCharsets.UTF_8);
+        Path file = Files.write(tmp.resolve("still-busy.ndjson"), content);
+        String id = UUID.randomUUID().toString();
+        String sha = Sha256.ofBytes(content).hex();
+        TestUploadClient.Staging staging = new TestUploadClient.Staging(id, content.length, sha, TICKET, null);
+        List<Duration> waits = new CopyOnWriteArrayList<>();
+        TestUploadClient client = new TestUploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
+                new TransferHttp(JsonMapper.builder().build(), waits::add));
+
+        try (TransferTestServer server = TransferTestServer.start(req -> "GET".equals(req.method())
+                ? Reply.json(200, progressJson(id, "STAGED", content.length, sha, 0, 0))
+                : Reply.json(409, "{\"code\":\"ARTIFACT_BUSY\"}"))) {
+            assertThatThrownBy(() -> client.send(file, staging, server.url()))
+                    .isInstanceOfSatisfying(FailureException.class, failure -> {
+                        assertThat(failure.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_BUSY);
+                        assertThat(failure.arguments()).hasSize(2).last().isEqualTo("4");
+                    });
+            assertThat(waits).containsExactlyElementsOf(TransferHttp.BUSY_WAITS);
+            assertThat(server.requests().stream().filter(req -> "POST".equals(req.method()))).hasSize(4);
+        }
+    }
+
+    @Test
+    @DisplayName("a chunk that the server answers with 503 is sent again after the wait of a busy chunk, and the upload then succeeds")
+    void aChunkAnsweredWithAServerFailureIsSentAgain() throws Exception {
+        byte[] content = "unavailable-once".getBytes(StandardCharsets.UTF_8);
+        Path file = Files.write(tmp.resolve("unavailable-once.ndjson"), content);
+        String id = UUID.randomUUID().toString();
+        String sha = Sha256.ofBytes(content).hex();
+        TestUploadClient.Staging staging = new TestUploadClient.Staging(id, content.length, sha, TICKET, null);
+        AtomicInteger posts = new AtomicInteger();
+        List<Duration> waits = new CopyOnWriteArrayList<>();
+        TestUploadClient client = new TestUploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
+                new TransferHttp(JsonMapper.builder().build(), waits::add));
+
+        try (TransferTestServer server = TransferTestServer.start(req -> {
+            if ("GET".equals(req.method())) {
+                return Reply.json(200, progressJson(id, "STAGED", content.length, sha, 0, 0));
+            }
+            return posts.incrementAndGet() == 1 ? Reply.json(503, "{\"code\":\"INTERNAL_ERROR\"}")
+                    : Reply.json(200, progressJson(id, "PARSED", content.length, sha, content.length, 1));
+        })) {
+            TestUploadClient.Progress progress = client.send(file, staging, server.url());
+
+            assertThat(progress.state()).isEqualTo("PARSED");
+            assertThat(waits).containsExactly(Duration.ofSeconds(1));
+            assertThat(server.requests().stream().filter(req -> "POST".equals(req.method())))
+                    .extracting(req -> req.requiredField("sequence")).containsExactly("0", "0");
+        }
+    }
+
+    @Test
+    @DisplayName("a chunk that the server keeps answering with 503 ends as ATTACHMENTS_TRANSFER_FAILED naming the status after the four tries of a busy chunk; a 4xx is not sent again")
+    void aLastingServerFailureEndsAfterTheBusyTries() throws Exception {
+        byte[] content = "unavailable".getBytes(StandardCharsets.UTF_8);
+        Path file = Files.write(tmp.resolve("unavailable.ndjson"), content);
+        String id = UUID.randomUUID().toString();
+        String sha = Sha256.ofBytes(content).hex();
+        TestUploadClient.Staging staging = new TestUploadClient.Staging(id, content.length, sha, TICKET, null);
+        List<Duration> waits = new CopyOnWriteArrayList<>();
+        TestUploadClient client = new TestUploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
+                new TransferHttp(JsonMapper.builder().build(), waits::add));
+
+        try (TransferTestServer server = TransferTestServer.start(req -> "GET".equals(req.method())
+                ? Reply.json(200, progressJson(id, "STAGED", content.length, sha, 0, 0))
+                : Reply.json(503, "{\"code\":\"INTERNAL_ERROR\"}"))) {
+            assertThatThrownBy(() -> client.send(file, staging, server.url()))
+                    .isInstanceOfSatisfying(FailureException.class, failure -> {
+                        assertThat(failure.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
+                        assertThat(failure.arguments()).last().isEqualTo("HTTP 503");
+                    });
+            assertThat(waits).containsExactlyElementsOf(TransferHttp.BUSY_WAITS);
+            assertThat(server.requests().stream().filter(req -> "POST".equals(req.method()))).hasSize(4);
+        }
+
+        List<Duration> noWaits = new CopyOnWriteArrayList<>();
+        TestUploadClient refusedClient = new TestUploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
+                new TransferHttp(JsonMapper.builder().build(), noWaits::add));
+        try (TransferTestServer server = TransferTestServer.start(req -> "GET".equals(req.method())
+                ? Reply.json(200, progressJson(id, "STAGED", content.length, sha, 0, 0))
+                : Reply.json(400, "{\"code\":\"VALIDATION_FAILED\"}"))) {
+            assertThatThrownBy(() -> refusedClient.send(file, staging, server.url()))
+                    .isInstanceOfSatisfying(FailureException.class,
+                            failure -> assertThat(failure.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_REFUSED));
+            assertThat(noWaits).isEmpty();
+            assertThat(server.requests().stream().filter(req -> "POST".equals(req.method()))).hasSize(1);
         }
     }
 }

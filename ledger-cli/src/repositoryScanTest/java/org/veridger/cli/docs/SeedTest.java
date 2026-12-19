@@ -30,12 +30,13 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.seed.SeedBundle;
 import org.veridger.seed.SeedCode;
+import org.veridger.seed.SeedDigest;
 import org.veridger.seed.SeedSources;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.util.StreamUtils;
 
 /**
- * SET-001 .. SET-004, SET-006, SET-015, SET-053: the text source of the seed, the bundle the build made from it, and what the
+ * SET-001 .. SET-004, SET-006, SET-015, SET-053: the text source of the seed, the seed the build packed from it, and what the
  * seed and the product SQL must not hold. The sources are read from the repository (the root is passed in by the build).
  */
 class SeedTest {
@@ -47,6 +48,11 @@ class SeedTest {
     private static final Pattern SECRET_WORD = Pattern.compile("(?i)pass(word|wd)|secret|token|credential|private[ -]?key|api[ -]?key");
     /** A provider, a cloud or a host of an operator's own environment: no name of one belongs in a public product. */
     private static final Pattern ENVIRONMENT_NAME = Pattern.compile("(?i)lightsail|cloudflare|amazon|\\baws\\b|azure|google|ssh-prod|ssh-test");
+    /**
+     * The digest of the 14 codes that the H2 file of the seed held, the last release that read the seed from such a file: the
+     * text files packed now give exactly these rows, every field of each (SeedDigest).
+     */
+    private static final String PINNED_DIGEST = "1dd54dbc596c92937f964e92beab7ec825afe65ba5cc9308f20cdcba3c9f89e3";
     private static final Pattern LONG_RANDOM = Pattern.compile("[A-Za-z0-9+/_=-]{32,}");
 
     /** Linear check for URL-embedded credentials ({@code scheme://user:pass@}) without regex backtracking. */
@@ -80,14 +86,15 @@ class SeedTest {
         return false;
     }
 
-    private static Path source(String name) {
-        return Repository.resolve(SOURCES.resolve(name).toString().replace('\\', '/'));
+    /** The seed as the text files of the repository give it. */
+    private static SeedBundle repositorySeed() {
+        return SeedBundle.ofDirectory(Repository.resolve(SOURCES.toString().replace('\\', '/')));
     }
 
     @Test
     @DisplayName("SET-001 the text source has exactly the 14 categories, each with both names and both descriptions, in the format and the limits of the ledger")
     void set001_theTextSource() {
-        List<SeedCode> codes = SeedSources.codes(source(SeedSources.CATEGORIES));
+        List<SeedCode> codes = repositorySeed().codes();
 
         assertThat(codes.stream().map(SeedCode::code)).containsExactlyElementsOf(CATEGORIES);
         for (SeedCode code : codes) {
@@ -105,44 +112,54 @@ class SeedTest {
     }
 
     @Test
-    @DisplayName("SET-002 the bundle of the build holds the same 14 codes and texts as the text source, active, sorted in the order of the file, and its digest is the digest of the text")
+    @DisplayName("SET-002 the seed packed by the build holds the same 14 codes and texts as the text source, active, sorted in the order of the file, and gives the very rows the H2 file of the seed gave (the pinned digest)")
     void set002_theBundle() {
-        List<SeedCode> text = SeedSources.codes(source(SeedSources.CATEGORIES));
+        List<SeedCode> text = repositorySeed().codes();
         SeedBundle bundle = SeedBundle.packaged();
 
         assertThat(bundle.codes()).isEqualTo(text);
+        assertThat(bundle.codes()).extracting(SeedCode::code).containsExactlyElementsOf(CATEGORIES);
         assertThat(bundle.codes()).extracting(SeedCode::sortOrder).containsExactly(10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110,
                 120, 130, 140);
         assertThat(bundle.codes()).extracting(SeedCode::state).containsOnly("ACTIVE");
         assertThat(bundle.codes()).extracting(SeedCode::group).containsOnly(CodeGroup.ISSUE_CATEGORY.name());
-        assertThat(bundle.digest()).hasSize(64).isEqualTo(org.veridger.seed.SeedDigest.of(text));
+        assertThat(bundle.digest()).isEqualTo(SeedDigest.of(text)).isEqualTo(PINNED_DIGEST);
     }
 
     @Test
-    @DisplayName("SET-003 the bundle holds the install defaults and no other name: instance-name, mcp-port, admin-port")
+    @DisplayName("SET-003 the seed holds the install defaults and no other name: instance-name, mcp-port, admin-port, in the order of their names as the H2 file of the seed gave them")
     void set003_theInstallDefaults() {
         Map<String, String> defaults = SeedBundle.packaged().installDefaults();
 
         assertThat(defaults).containsOnlyKeys(InstallDefaults.NAMES.toArray(String[]::new));
-        assertThat(defaults).isEqualTo(SeedSources.defaults(source(SeedSources.DEFAULTS_FILE)));
+        assertThat(defaults).isEqualTo(repositorySeed().installDefaults());
+        assertThat(defaults).containsExactly(Map.entry("admin-port", "8865"), Map.entry("instance-name", "veridger"),
+                Map.entry("mcp-port", "8765"));
         InstallDefaults typed = new InstallDefaults(new PackagedSeed());
         assertThat(typed.instanceName()).isEqualTo("veridger");
         assertThat(typed.mcpPort()).isEqualTo(8765);
         assertThat(typed.adminPort()).isEqualTo(8865);
     }
 
-    private static List<String> everyText(SeedBundle bundle) throws IOException {
+    private static List<String> everyText(SeedBundle bundle) {
         List<String> texts = new ArrayList<>(bundle.installDefaults().keySet());
         texts.addAll(bundle.installDefaults().values());
         for (SeedCode code : bundle.codes()) {
             texts.addAll(List.of(code.group(), code.code(), code.nameKo(), code.nameEn(), code.descriptionKo(), code.descriptionEn(),
                     code.state()));
         }
-        try (InputStream stream = new ClassPathResource(SeedBundle.RESOURCE).getInputStream()) {
-            // the bytes of the file as they are: whatever is in it, text or not, is looked at
-            texts.add(StreamUtils.copyToString(stream, StandardCharsets.ISO_8859_1));
-        }
         return texts;
+    }
+
+    /** The packed files as they are, comment lines included: they ship in the jar whether the program reads a line or not. */
+    private static List<String> packedFiles() throws IOException {
+        List<String> files = new ArrayList<>();
+        for (String file : List.of(SeedSources.CATEGORIES, SeedSources.DEFAULTS_FILE)) {
+            try (InputStream stream = new ClassPathResource(SeedBundle.RESOURCE_DIRECTORY + file).getInputStream()) {
+                files.add(StreamUtils.copyToString(stream, StandardCharsets.UTF_8));
+            }
+        }
+        return files;
     }
 
     @Test
@@ -152,6 +169,13 @@ class SeedTest {
             assertThat(SECRET_WORD.matcher(text).find()).as("secret word in %s", shortened(text)).isFalse();
             assertThat(ENVIRONMENT_NAME.matcher(text).find()).as("environment name in %s", shortened(text)).isFalse();
             assertThat(containsUrlWithCredentials(text)).as("credentials in %s", shortened(text)).isFalse();
+        }
+        // the comment of the defaults file names the kinds of secret that do not belong there, so the words are looked for in the
+        // values the program takes, and the whole files are looked at for what would be a secret or an environment itself
+        for (String file : packedFiles()) {
+            assertThat(ENVIRONMENT_NAME.matcher(file).find()).as("environment name in %s", shortened(file)).isFalse();
+            assertThat(containsUrlWithCredentials(file)).as("credentials in %s", shortened(file)).isFalse();
+            assertThat(LONG_RANDOM.matcher(file).find()).as("random value in %s", shortened(file)).isFalse();
         }
         for (String value : SeedBundle.packaged().installDefaults().values()) {
             assertThat(LONG_RANDOM.matcher(value).matches()).as("random value %s", value).isFalse();
@@ -164,8 +188,8 @@ class SeedTest {
     }
 
     @Test
-    @DisplayName("SET-006 no seed bundle (no *.mv.db file) is in the source tree outside a build directory; the build of ledger-cli makes it from the text and packs it")
-    void set006_theBinaryIsGeneratedAndNeverCommitted() throws IOException {
+    @DisplayName("SET-006 the seed is packed as its text files, never as a generated binary: no *.mv.db file is in the source tree outside a build directory, and the build of ledger-cli copies src/seed into the jar without a generating step or a database driver")
+    void set006_theTextIsPackedAsItIs() throws IOException {
         Path root = Repository.resolve(".");
         List<Path> found = new ArrayList<>();
         Set<String> skipped = Set.of("build", ".gradle", ".git", "node_modules");
@@ -186,7 +210,9 @@ class SeedTest {
 
         assertThat(found).isEmpty();
         String build = Repository.read("ledger-cli/build.gradle.kts");
-        assertThat(build).contains("generateSeed", "org.veridger.seed.SeedBuilder", "from(generateSeed)");
+        assertThat(build).contains("from(seedSources)", "into(\"" + SeedBundle.RESOURCE_DIRECTORY.substring(0,
+                SeedBundle.RESOURCE_DIRECTORY.length() - 1) + "\")").doesNotContain("generateSeed", "SeedBuilder");
+        assertThat(Repository.read("ledger-seed/build.gradle.kts")).doesNotContain("h2");
     }
 
     @Test
@@ -210,18 +236,25 @@ class SeedTest {
     }
 
     @Test
-    @DisplayName("SET-053 application.properties has the instance name of the bundle in its defaults (the build puts it in) and its source holds no second literal of it")
-    void set053_theInstanceNameOfApplicationProperties() throws IOException {
+    @DisplayName("SET-053 the instance name is written only in the seed: the application.properties of the tool and of the migration tool, as sources and as packed, hold no build token and no literal of it, and the post-processor supplies it")
+    void set053_theInstanceNameIsWrittenOnlyInTheSeed() throws IOException {
         String name = new InstallDefaults(new PackagedSeed()).instanceName();
-        String built;
+        String packed;
         try (InputStream stream = new ClassPathResource("application.properties").getInputStream()) {
-            built = StreamUtils.copyToString(stream, StandardCharsets.UTF_8);
+            packed = StreamUtils.copyToString(stream, StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+        Pattern token = Pattern.compile("@[a-z-]+@");
 
-        assertThat(built).contains("ledger.secrets.instance=" + name + "\n").doesNotContain("@instance-name@");
-        assertThat(Repository.read("ledger-cli/src/main/resources/application.properties").toLowerCase(Locale.ROOT)).doesNotContain(name)
-                .contains("@instance-name@");
+        for (String text : List.of(packed, Repository.read("ledger-cli/src/main/resources/application.properties"),
+                Repository.read("ledger-migrate-1x/src/main/resources/application.properties"))) {
+            assertThat(token.matcher(text).find()).as("a token the build would have to replace").isFalse();
+            assertThat(text.lines().filter(line -> !line.startsWith("#")).map(line -> line.toLowerCase(Locale.ROOT)))
+                    .as("a second literal of the instance name").noneMatch(line -> line.contains("=" + name)
+                            || line.contains(":" + name + "}"));
+        }
+        assertThat(Repository.read("ledger-cli/build.gradle.kts")).as("the build copies the resources as they are")
+                .doesNotContain("filesMatching", "instance-name");
     }
 }

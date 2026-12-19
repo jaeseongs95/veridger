@@ -148,13 +148,13 @@ class TestsUploadCommandTest {
         assertThat(casesRefused.refusal().orElseThrow().getCause()).isInstanceOfSatisfying(IngestFormatException.class,
                 ex -> assertThat(ex.problem()).isEqualTo(org.veridger.application.tests.ingest.IngestProblem.NOT_RESULTS));
         Outcome missingManifest = run(cli, new RecordingOutput(), "tests-upload", "--ci", "--sync", "--project=P1",
-                tmp.resolve("missing-manifest.ndjson").toString());
+                "--operation-key=sync-run-1", tmp.resolve("missing-manifest.ndjson").toString());
         assertThat(missingManifest.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(missingManifest.refusal().orElseThrow().getCause()).isInstanceOf(IOException.class);
         Path resultsAsManifest = Files.writeString(tmp.resolve("results-as-manifest.ndjson"),
                 HEADER + result("acme::one", "PASS"));
         Outcome wrongManifest = run(cli, new RecordingOutput(), "tests-upload", "--ci", "--sync", "--project=P1",
-                resultsAsManifest.toString());
+                "--operation-key=sync-run-2", resultsAsManifest.toString());
         assertThat(wrongManifest.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(wrongManifest.refusal().orElseThrow().getCause()).isInstanceOfSatisfying(IngestFormatException.class,
                 ex -> assertThat(ex.problem()).isEqualTo(org.veridger.application.tests.ingest.IngestProblem.NOT_MANIFEST));

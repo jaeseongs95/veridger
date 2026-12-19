@@ -104,7 +104,7 @@ class ReleasePublishWorkflowTest {
     }
 
     @Test
-    @DisplayName("REL-12 release-publish.yml lists in SHA256SUMS exactly the assets that the scripts download or install, the six jars and the six scripts, behind the line that names the release, and the sign job computes the same list again and requires the same bytes")
+    @DisplayName("REL-12 release-publish.yml lists in SHA256SUMS exactly the assets that the scripts download or install, the six jars and the six scripts, behind the line that names the release and the line of the schema the release needs, and the sign job computes the same list again and requires the same bytes")
     void rel12_assets() {
         String text = workflow();
         String build = job(text, "build");
@@ -123,6 +123,14 @@ class ReleasePublishWorkflowTest {
             assertThat(sign).as(asset).contains(asset);
         }
         assertThat(sign).contains("ls -A | sort", "(cd \"$dist\" && sha256sum -- $names)", "echo \"# veridger-release $TAG\"");
+        // the second line is the schema the release needs, taken in both jobs from the names of the schema files of the tag
+        String schemaLine = "echo \"# veridger-required-schema V$schema\"";
+        String schemaOfTheTag = "schema=\"$(ls -1 ledger-database/src/main/resources/db | sed -n 's/^V\\([1-9][0-9]*\\)__[a-z0-9_]*\\.sql$/\\1/p' | sort -n | tail -n 1)\"";
+        for (String job : List.of(build, sign)) {
+            assertThat(job).contains(schemaOfTheTag, schemaLine);
+            assertThat(index(job, "echo \"# veridger-release $TAG\"")).isLessThan(index(job, schemaLine));
+            assertThat(index(job, schemaLine)).isLessThan(index(job, "sha256sum --"));
+        }
         assertThat(Repository.read("deploy/install.sh")).contains("ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar",
                 "veridger-updater.sh");
         assertThat(Repository.read("deploy/veridger-updater.sh")).contains("SHA256SUMS.sig");

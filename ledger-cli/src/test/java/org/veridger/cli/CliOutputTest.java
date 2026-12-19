@@ -43,16 +43,12 @@ class CliOutputTest {
 
             output.info("result");
             output.warn("notice");
-            StreamCliOutput.hostUpdatePlan("plan");
-            StreamCliOutput.hostUpdateFailure("failure");
         } finally {
             System.setOut(out);
             System.setErr(err);
         }
 
-        assertThat(standard.toString(StandardCharsets.UTF_8)).contains("result").contains("plan")
-                .doesNotContain("notice").doesNotContain("failure");
-        assertThat(error.toString(StandardCharsets.UTF_8)).contains("notice").contains("failure")
-                .doesNotContain("result").doesNotContain("plan");
+        assertThat(standard.toString(StandardCharsets.UTF_8)).contains("result").doesNotContain("notice");
+        assertThat(error.toString(StandardCharsets.UTF_8)).contains("notice").doesNotContain("result");
     }
 }

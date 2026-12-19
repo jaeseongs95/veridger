@@ -26,6 +26,9 @@ import org.veridger.cli.secret.ProcessUser;
 import org.veridger.cli.secret.SecretInput;
 import org.veridger.cli.secret.StandardInput;
 import org.veridger.cli.secret.StdinSecretInput;
+import org.veridger.database.driver.DriverLoader;
+import org.veridger.database.driver.LedgerJdbcProperties;
+import org.veridger.database.driver.RegisteredDriver;
 import org.veridger.database.schema.ApplicationAccountAccess;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.testing.database.TestDatabaseScanFilter;
@@ -177,6 +180,17 @@ public final class CliExtension implements ParameterResolver {
                             // the ledger data source is the primary one, as in production
                             generic.registerBean("testDataSource", DataSource.class, () -> new DelegatingDataSource(database),
                                     bd -> bd.setPrimary(true));
+                            // the scan filter also leaves out the product's registeredDriver bean, which a read of a backup
+                            // copy connects with; the test hands the context the registered test driver in its place, loaded
+                            // by the product's loader from the product's settings (as that bean does) on first use and
+                            // closed with the context
+                            generic.registerBean("testRegisteredDriver", RegisteredDriver.class,
+                                    () -> generic.getBean(DriverLoader.class)
+                                            .load(generic.getBean(LedgerJdbcProperties.class).driver()),
+                                    bd -> {
+                                        bd.setLazyInit(true);
+                                        bd.setDestroyMethodName("close");
+                                    });
                         }
                         if (applicationAccount != null) {
                             generic.registerBean("testApplicationAccountAccess", ApplicationAccountAccess.class,

@@ -14,7 +14,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.UserPrincipal;
 import java.time.Duration;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +31,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.veridger.cli.ExitStatus;
 import org.veridger.cli.support.PostgresDriverJar;
 import org.veridger.cli.support.RequiresOwnerOnlyStorage;
 import org.veridger.testing.DirectoryLinks;
@@ -68,12 +68,12 @@ class HostDatabaseUpdateBoundaryTest {
     }
 
     @Test
-    @DisplayName("refuses short provision arguments and missing or directory pg_dump paths")
+    @DisplayName("refuses a provision command line without its required options (a usage error) and missing or directory pg_dump paths")
     void refusesShortProvisionArgsAndInvalidPgDumpPaths(CapturedOutput output) throws IOException {
         writeSettings(settings.resolve("application.yaml"), URL, APP, "");
 
-        assertThat(HostDatabaseUpdate.run(new String[] {"host-update", "provision", installed.toString()})).isOne();
-        assertThat(output.getErr()).contains("Invalid host-update provision arguments");
+        assertThat(HostUpdateRun.run(HostUpdateRun.line("provision", "lib", installed))).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(privateDirectory).doesNotExist();
 
         Path missingDump = temp.resolve("missing-pg_dump");
         assertThat(provision(missingDump, OWNER, URL, APP, "secret-value")).isOne();
@@ -97,11 +97,11 @@ class HostDatabaseUpdateBoundaryTest {
         String original = Files.readString(propertiesFile);
 
         Files.writeString(propertiesFile, original.replace("owner=" + OWNER, "owner=bad owner name"));
-        assertThat(run("backup", installed, temp.resolve("backup-bad-owner"))).isOne();
+        assertThat(backup(installed, temp.resolve("backup-bad-owner"))).isOne();
         assertThat(output.getErr()).contains("credentials are incomplete");
 
         Files.writeString(propertiesFile, original.replace("owner=" + OWNER, "owner=LEDGER_APP"));
-        assertThat(run("backup", installed, temp.resolve("backup-same-owner"))).isOne();
+        assertThat(backup(installed, temp.resolve("backup-same-owner"))).isOne();
         assertThat(output.getErr()).contains("credentials are incomplete");
     }
 
@@ -116,7 +116,7 @@ class HostDatabaseUpdateBoundaryTest {
         Path candidate = Files.createDirectory(temp.resolve("candidate"));
         Path backup = Files.createDirectory(temp.resolve("backup"));
 
-        assertThat(run("migrate", installed, candidate, backup)).isOne();
+        assertThat(migrate(installed, candidate, backup)).isOne();
         assertThat(output.getErr()).contains("Database migration failed");
         assertThat(backup.resolve("migration.log")).content().contains("Unable to access jarfile");
     }
@@ -147,7 +147,7 @@ class HostDatabaseUpdateBoundaryTest {
         AtomicInteger exitCode = new AtomicInteger(-1);
         AtomicReference<Boolean> wasInterrupted = new AtomicReference<>();
         Thread worker = new Thread(() -> {
-            exitCode.set(run("backup", installed, backupDir));
+            exitCode.set(backup(installed, backupDir));
             wasInterrupted.set(Thread.currentThread().isInterrupted());
         });
         worker.start();
@@ -208,10 +208,11 @@ class HostDatabaseUpdateBoundaryTest {
         createDirectoryLink(linkedGrandparent, realGrandparent);
         try {
             Path nestedLib = linkedGrandparent.resolve("nested-lib");
-            String[] args = arguments("provision", nestedLib, settings, PostgresDriverJar.path(), dump, OWNER, URL, APP,
-                    "--stdin");
-            assertThat(HostDatabaseUpdate.run(args,
-                    () -> new ByteArrayInputStream((UUID.randomUUID() + "\n").getBytes(UTF_8)))).isOne();
+            String[] args = HostUpdateRun.with(HostUpdateRun.line("provision", "lib", nestedLib, "etc", settings,
+                    "driver-jar", PostgresDriverJar.path(), "pg-dump", dump, "owner-account", OWNER, "jdbc-url", URL,
+                    "app-account", APP), "--stdin");
+            assertThat(HostUpdateRun.run(() -> new ByteArrayInputStream((UUID.randomUUID() + "\n").getBytes(UTF_8)), args))
+                    .isOne();
             assertThat(output.getErr()).contains("Refused a link");
             assertThat(realGrandparent.resolve("nested-lib")).isEmptyDirectory();
         } finally {
@@ -234,7 +235,7 @@ class HostDatabaseUpdateBoundaryTest {
         Path linkedBase = temp.resolve("load-linked-base");
         createDirectoryLink(linkedBase, realBase);
         try {
-            assertThat(run("backup", linkedBase.resolve("nested-lib"), temp.resolve("bk-gp"))).isOne();
+            assertThat(backup(linkedBase.resolve("nested-lib"), temp.resolve("bk-gp"))).isOne();
             assertThat(output.getErr()).contains("symbolic link ancestor");
         } finally {
             Files.deleteIfExists(linkedBase);
@@ -244,7 +245,7 @@ class HostDatabaseUpdateBoundaryTest {
         Path linkedLib = temp.resolve("linked-lib");
         createDirectoryLink(linkedLib, installed);
         try {
-            assertThat(run("backup", linkedLib, temp.resolve("bk-lib"))).isOne();
+            assertThat(backup(linkedLib, temp.resolve("bk-lib"))).isOne();
             assertThat(output.getErr()).contains("Refused a link");
         } finally {
             Files.deleteIfExists(linkedLib);
@@ -256,7 +257,7 @@ class HostDatabaseUpdateBoundaryTest {
         Path linkedPrivate = libWithLinkedPrivate.resolve("schema-update");
         createDirectoryLink(linkedPrivate, privateDirectory);
         try {
-            assertThat(run("backup", libWithLinkedPrivate, temp.resolve("bk-priv"))).isOne();
+            assertThat(backup(libWithLinkedPrivate, temp.resolve("bk-priv"))).isOne();
             assertThat(output.getErr()).contains("Refused missing or non-directory");
         } finally {
             Files.deleteIfExists(linkedPrivate);
@@ -269,7 +270,7 @@ class HostDatabaseUpdateBoundaryTest {
         Path decoyDir = Files.createDirectory(temp.resolve("decoy-settings"));
         createDirectoryLink(settingsFile, decoyDir);
         try {
-            assertThat(run("backup", installed, temp.resolve("bk-settings-link"))).isOne();
+            assertThat(backup(installed, temp.resolve("bk-settings-link"))).isOne();
             assertThat(output.getErr()).contains("unsafe host migration settings file");
         } finally {
             Files.deleteIfExists(settingsFile);
@@ -283,7 +284,7 @@ class HostDatabaseUpdateBoundaryTest {
         Path decoySecret = Files.createDirectory(temp.resolve("decoy-secret"));
         createDirectoryLink(secretFile, decoySecret);
         try {
-            assertThat(run("backup", installed, temp.resolve("bk-secret-link"))).isOne();
+            assertThat(backup(installed, temp.resolve("bk-secret-link"))).isOne();
             assertThat(output.getErr()).contains("Refused a link");
         } finally {
             Files.deleteIfExists(secretFile);
@@ -321,7 +322,7 @@ class HostDatabaseUpdateBoundaryTest {
         // No trailing newline: must NOT truncate last character
         Files.writeString(secretFile, "no-trailing-nl");
         Path backupNoNl = temp.resolve("bk-nl");
-        assertThat(run("backup", installed, backupNoNl)).isZero();
+        assertThat(backup(installed, backupNoNl)).isZero();
         assertThat(Files.readAllLines(backupNoNl.resolve("backup.log")))
                 .containsExactly("127.0.0.1:5432:ledger:" + OWNER + ":no-trailing-nl");
 
@@ -339,22 +340,22 @@ class HostDatabaseUpdateBoundaryTest {
         Files.createFile(installed.resolve(MARKER));
         Files.writeString(secretFile, "crlf-secret\r\n");
         Path backupCrlf = temp.resolve("bk-crlf");
-        assertThat(run("backup", installed, backupCrlf)).isZero();
+        assertThat(backup(installed, backupCrlf)).isZero();
         assertThat(Files.readAllLines(backupCrlf.resolve("backup.log")))
                 .containsExactly("127.0.0.1:5432:ledger:" + OWNER + ":crlf-secret");
 
         // Empty secret fails cleanly
         Files.writeString(secretFile, "");
-        assertThat(run("backup", installed, temp.resolve("bk-empty"))).isOne();
+        assertThat(backup(installed, temp.resolve("bk-empty"))).isOne();
         assertThat(output.getErr()).contains("credentials are incomplete");
 
         // Embedded LF / CR rejected
         Files.writeString(secretFile, "line1\nline2\n");
-        assertThat(run("backup", installed, temp.resolve("bk-lf"))).isOne();
+        assertThat(backup(installed, temp.resolve("bk-lf"))).isOne();
         assertThat(output.getErr()).contains("line breaks");
 
         Files.writeString(secretFile, "line1\rline2\n");
-        assertThat(run("backup", installed, temp.resolve("bk-cr"))).isOne();
+        assertThat(backup(installed, temp.resolve("bk-cr"))).isOne();
         assertThat(output.getErr()).contains("line breaks");
     }
 
@@ -373,7 +374,7 @@ class HostDatabaseUpdateBoundaryTest {
 
         createDirectoryLink(linkedKeys, realKeys);
         try {
-            assertThat(run("init-attachment-key", settings, "veridger")).isOne();
+            assertThat(initKey(settings, "veridger")).isOne();
             assertThat(realKeys).isEmptyDirectory();
             assertThat(settings.resolve("local.yaml")).doesNotExist();
         } finally {
@@ -391,7 +392,7 @@ class HostDatabaseUpdateBoundaryTest {
         Path linkedEtc = temp.resolve("linked-etc");
         createDirectoryLink(linkedEtc, realEtc);
         try {
-            assertThat(run("init-attachment-key", linkedEtc, "veridger")).isOne();
+            assertThat(initKey(linkedEtc, "veridger")).isOne();
             assertThat(realEtcKeys).isEmptyDirectory();
             assertThat(realEtc.resolve("local.yaml")).doesNotExist();
         } finally {
@@ -411,7 +412,7 @@ class HostDatabaseUpdateBoundaryTest {
         Path linkedParent = temp.resolve("linked-parent");
         createDirectoryLink(linkedParent, realParent);
         try {
-            assertThat(run("init-attachment-key", linkedParent.resolve("etc"), "veridger")).isOne();
+            assertThat(initKey(linkedParent.resolve("etc"), "veridger")).isOne();
             assertThat(output.getErr()).contains("symbolic link ancestor");
             assertThat(childKeys).isEmptyDirectory();
             assertThat(childEtc.resolve("local.yaml")).doesNotExist();
@@ -432,14 +433,14 @@ class HostDatabaseUpdateBoundaryTest {
         Path localLink = localLinkEtc.resolve("local.yaml");
         createDirectoryLink(localLink, localTargetDir);
         try {
-            assertThat(run("init-attachment-key", localLinkEtc, "veridger")).isOne();
+            assertThat(initKey(localLinkEtc, "veridger")).isOne();
             assertThat(localLinkKeys).isEmptyDirectory();
         } finally {
             Files.deleteIfExists(localLink);
         }
 
         Files.write(localLink, new byte[1024 * 1024 + 1]);
-        assertThat(run("init-attachment-key", localLinkEtc, "veridger")).isOne();
+        assertThat(initKey(localLinkEtc, "veridger")).isOne();
         assertThat(localLinkKeys).isEmptyDirectory();
     }
 
@@ -492,7 +493,7 @@ class HostDatabaseUpdateBoundaryTest {
         Path decoyDir = Files.createDirectory(temp.resolve("marker-decoy"));
         createDirectoryLink(marker, decoyDir);
         try {
-            assertThat(run("backup", installed, temp.resolve("bk-marker-link"))).isOne();
+            assertThat(backup(installed, temp.resolve("bk-marker-link"))).isOne();
             assertThat(output.getErr()).contains("Refused a link at the schema migration marker");
         } finally {
             Files.deleteIfExists(marker);
@@ -500,7 +501,7 @@ class HostDatabaseUpdateBoundaryTest {
 
         // Marker as plain directory is treated as not configured
         Files.createDirectory(marker);
-        assertThat(run("backup", installed, temp.resolve("bk-marker-dir"))).isOne();
+        assertThat(backup(installed, temp.resolve("bk-marker-dir"))).isOne();
         assertThat(output.getErr()).contains("Automatic schema migration is not configured");
         Files.delete(marker);
 
@@ -511,16 +512,16 @@ class HostDatabaseUpdateBoundaryTest {
         Path settingsFile = privateDirectory.resolve("settings.properties");
         byte[] savedSettings = Files.readAllBytes(settingsFile);
         Files.delete(settingsFile);
-        assertThat(run("backup", installed, temp.resolve("bk-settings-missing"))).isOne();
+        assertThat(backup(installed, temp.resolve("bk-settings-missing"))).isOne();
         assertThat(output.getErr()).contains("unsafe host migration settings file");
 
         Files.createDirectory(settingsFile);
-        assertThat(run("backup", installed, temp.resolve("bk-settings-dir"))).isOne();
+        assertThat(backup(installed, temp.resolve("bk-settings-dir"))).isOne();
         assertThat(output.getErr()).contains("unsafe host migration settings file");
         Files.delete(settingsFile);
 
         Files.write(settingsFile, new byte[1024 * 1024 + 1]);
-        assertThat(run("backup", installed, temp.resolve("bk-settings-oversized"))).isOne();
+        assertThat(backup(installed, temp.resolve("bk-settings-oversized"))).isOne();
         assertThat(output.getErr()).contains("unsafe host migration settings file");
         Files.write(settingsFile, savedSettings);
 
@@ -528,11 +529,11 @@ class HostDatabaseUpdateBoundaryTest {
         Path secretFile = privateDirectory.resolve("owner-password");
         byte[] savedSecret = Files.readAllBytes(secretFile);
         Files.delete(secretFile);
-        assertThat(run("backup", installed, temp.resolve("bk-secret-missing"))).isOne();
+        assertThat(backup(installed, temp.resolve("bk-secret-missing"))).isOne();
         assertThat(output.getErr()).contains("credentials are incomplete");
 
         Files.createDirectory(secretFile);
-        assertThat(run("backup", installed, temp.resolve("bk-secret-dir"))).isOne();
+        assertThat(backup(installed, temp.resolve("bk-secret-dir"))).isOne();
         assertThat(output.getErr()).contains("credentials are incomplete");
         Files.delete(secretFile);
         Files.write(secretFile, savedSecret);
@@ -654,7 +655,7 @@ class HostDatabaseUpdateBoundaryTest {
                     oauth:
                       enabled: true
                 """);
-        assertThat(run("plan", installed, candidate, settings)).isZero();
+        assertThat(plan(installed, candidate, settings)).isZero();
         assertThat(output.getOut()).contains("MIGRATE");
 
         // 2. Multi-document local.yaml with non-conflicting DB key in doc 2 -> plan reads it accurately
@@ -663,7 +664,7 @@ class HostDatabaseUpdateBoundaryTest {
                 ---
                 ledger.jdbc.username: ledger_app
                 """);
-        assertThat(run("plan", installed, candidate, settings)).isZero();
+        assertThat(plan(installed, candidate, settings)).isZero();
 
         // 3. Duplicate target key across documents in local.yaml -> refused with file name and key
         Files.writeString(settings.resolve("local.yaml"), """
@@ -671,7 +672,7 @@ class HostDatabaseUpdateBoundaryTest {
                 ---
                 ledger.jdbc.username: other_app
                 """);
-        assertThat(run("plan", installed, candidate, settings)).isOne();
+        assertThat(plan(installed, candidate, settings)).isOne();
         assertThat(output.getErr())
                 .contains("Refused conflicting duplicate setting 'ledger.jdbc.username' across YAML documents in local.yaml")
                 .contains("one document per YAML settings file");
@@ -682,7 +683,7 @@ class HostDatabaseUpdateBoundaryTest {
                 ---
                 ledger.jdbc.username: null
                 """);
-        assertThat(run("plan", installed, candidate, settings)).isOne();
+        assertThat(plan(installed, candidate, settings)).isOne();
         assertThat(output.getErr())
                 .contains("Refused conflicting duplicate setting 'ledger.jdbc.username' across YAML documents in local.yaml");
 
@@ -697,7 +698,7 @@ class HostDatabaseUpdateBoundaryTest {
                 "a: 1\n---\nspring.profiles.active: prod\nb: 2\n");
         for (String yaml : conditionalYamls) {
             Files.writeString(settings.resolve("local.yaml"), yaml);
-            assertThat(run("plan", installed, candidate, settings)).as("yaml:\n%s", yaml).isOne();
+            assertThat(plan(installed, candidate, settings)).as("yaml:\n%s", yaml).isOne();
             assertThat(output.getErr())
                     .contains("Refused multi-document YAML with conditional activation in local.yaml")
                     .contains("one document per YAML settings file");
@@ -711,7 +712,7 @@ class HostDatabaseUpdateBoundaryTest {
                 ledger.jdbc.username: '%s'
                 ledger.schema.name: ''
                 """.formatted(URL, APP));
-        assertThat(run("plan", installed, candidate, settings)).isZero();
+        assertThat(plan(installed, candidate, settings)).isZero();
     }
 
 
@@ -731,14 +732,14 @@ class HostDatabaseUpdateBoundaryTest {
         // Single-document conditional activation must still be refused
         Files.writeString(settings.resolve("local.yaml"),
                 "spring.config.activate.on-profile: never\nledger.jdbc.username: ledger_app\n");
-        assertThat(run("plan", installed, candidate, settings)).isOne();
+        assertThat(plan(installed, candidate, settings)).isOne();
         assertThat(output.getErr()).contains("Refused YAML with conditional activation in local.yaml");
 
         // Malformed YAML in 0640 local.yaml must not leak raw lines/secrets to stderr
         String secretSentinel = "super-secret-0640-sentinel-value";
         Files.writeString(settings.resolve("local.yaml"),
                 "ledger:\n  secret: " + secretSentinel + "\n  broken: [unclosed\n");
-        assertThat(run("plan", installed, candidate, settings)).isOne();
+        assertThat(plan(installed, candidate, settings)).isOne();
         assertThat(output.getErr())
                 .contains("Invalid YAML syntax in local.yaml")
                 .doesNotContain(secretSentinel);
@@ -849,18 +850,26 @@ class HostDatabaseUpdateBoundaryTest {
     }
 
     private int provision(Path dump, String owner, String url, String app, String secret) {
-        String[] args = arguments("provision", installed, settings, PostgresDriverJar.path(), dump, owner, url, app,
-                "--stdin");
-        return HostDatabaseUpdate.run(args, () -> new ByteArrayInputStream((secret + "\n").getBytes(UTF_8)));
+        String[] args = HostUpdateRun.with(HostUpdateRun.line("provision", "lib", installed, "etc", settings,
+                "driver-jar", PostgresDriverJar.path(), "pg-dump", dump, "owner-account", owner, "jdbc-url", url,
+                "app-account", app), "--stdin");
+        return HostUpdateRun.run(() -> new ByteArrayInputStream((secret + "\n").getBytes(UTF_8)), args);
     }
 
-    private static int run(String operation, Object... args) {
-        return HostDatabaseUpdate.run(arguments(operation, args));
+    private static int plan(Path lib, Path candidate, Path etc) {
+        return HostUpdateRun.run(HostUpdateRun.line("plan", "lib", lib, "candidate", candidate, "etc", etc));
     }
 
-    private static String[] arguments(String operation, Object... args) {
-        return Stream.concat(Stream.of("host-update", operation), Arrays.stream(args).map(Object::toString))
-                .toArray(String[]::new);
+    private static int backup(Path lib, Path backup) {
+        return HostUpdateRun.run(HostUpdateRun.line("backup", "lib", lib, "backup", backup));
+    }
+
+    private static int migrate(Path lib, Path candidate, Path backup) {
+        return HostUpdateRun.run(HostUpdateRun.line("migrate", "lib", lib, "candidate", candidate, "backup", backup));
+    }
+
+    private static int initKey(Path etc, String serviceAccount) {
+        return HostUpdateRun.run(HostUpdateRun.line("init-attachment-key", "etc", etc, "service-account", serviceAccount));
     }
 
     private static void writeSettings(Path path, String url, String app, String schema) throws IOException {

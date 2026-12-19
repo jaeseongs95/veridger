@@ -1,5 +1,3 @@
-import java.io.StringReader
-import java.util.Properties
 
 plugins {
     // the tests use the test PostgreSQL instance
@@ -29,8 +27,8 @@ dependencies {
     implementation("tools.jackson.core:jackson-databind")
     // Standard OAuth authorization-code/refresh grant clients; versions follow the Spring Boot BOM.
     implementation("org.springframework.security:spring-security-oauth2-client")
-    // The seed bundle (the initial data of a new installation) and its reader; the H2 driver that reads it comes with this
-    // module and is on the runtime class path of this tool only (the root build allows it nowhere else).
+    // The reader of the seed (the initial data of a new installation); the two text files of src/seed are packed below as its
+    // class path resources.
     implementation(project(":ledger-seed"))
 
     // The tests by size, each suite with what it needs:
@@ -83,54 +81,21 @@ tasks.bootJar {
     }
 }
 
-// The seed bundle: the build writes the H2 file ledger-seed.mv.db from the text files of src/seed with a Java program
-// (SeedBuilder of ledger-seed, run on the JVM of the build) and packs it with the tool as a resource. The binary is generated,
-// never committed; the text files are the source and the only place the defaults of an installation are written.
-val seedBuilder = configurations.create("seedBuilder") {
-    isCanBeConsumed = false
-    isCanBeResolved = true
-}
-dependencies {
-    seedBuilder(platform(libs.spring.boot.bom))
-    seedBuilder(project(":ledger-seed"))
-}
+// The seed: the text files of src/seed are packed as they are into the tool, below org/veridger/seed/ (SeedBundle.RESOURCE_DIRECTORY
+// of ledger-seed), and read and checked from the class path when they are first asked for. They are the only place the default
+// issue categories and the defaults of an installation are written; the instance name reaches the configuration when the program
+// starts (HostDefaultsEnvironmentPostProcessor), not through the build, so the resources are copied as they are.
 val seedSources = layout.projectDirectory.dir("src/seed")
-val seedOutput = layout.buildDirectory.dir("generated/seed")
-val generateSeed = tasks.register<JavaExec>("generateSeed") {
-    group = "build"
-    description = "Writes the seed bundle ledger-seed.mv.db (H2) from the text files of src/seed."
-    classpath = seedBuilder
-    mainClass = "org.veridger.seed.SeedBuilder"
-    args(seedSources.asFile.absolutePath, seedOutput.get().asFile.absolutePath)
-    inputs.dir(seedSources).withPropertyName("seedSources")
-    outputs.dir(seedOutput).withPropertyName("seedOutput")
-}
-// The one place of the install defaults is src/seed/install-defaults.properties: the seed bundle carries it for the Java code, and
-// this puts the instance name into application.properties, whose placeholders are read before any bean exists.
-val installDefaultsFile = seedSources.file("install-defaults.properties")
-// The file is read through a provider, so that the configuration cache knows it as an input of the build and a change of it is seen.
-val installDefaultsInstanceName = providers.fileContents(installDefaultsFile).asBytes.map { bytes ->
-    Properties().apply { load(StringReader(String(bytes, Charsets.UTF_8))) }.getProperty("instance-name")
-}
-// the value is a local one: the action below must not hold the build script (the configuration cache stores the action)
-run {
-    val instanceName = installDefaultsInstanceName.get()
-    tasks.processResources {
-        from(generateSeed) {
-            include("ledger-seed.mv.db")
-        }
-        // The discoverers of the JS and Python adapters, which tests-scan runs with the runtimes of their languages (LanguageDiscovery).
-        from(rootProject.layout.projectDirectory.dir("adapters")) {
-            include("js/veridger-js-discover.js", "js/veridger-manifest.js", "js/veridger-sdk.js")
-            include("pytest/veridger_discover.py", "pytest/veridger_pytest.py", "pytest/veridger_sdk.py")
-            into("org/veridger/cli/tests/discover")
-        }
-        inputs.file(installDefaultsFile).withPropertyName("installDefaults")
-        // A plain line transformer, not the Ant ReplaceTokens filter: Gradle 10 no longer puts the Ant classes on the build
-        // script classpath. The token never spans a line break.
-        filesMatching("application.properties") {
-            filter { line: String -> line.replace("@instance-name@", instanceName) }
-        }
+tasks.processResources {
+    from(seedSources) {
+        include("issue-categories.tsv", "install-defaults.properties")
+        into("org/veridger/seed")
+    }
+    // The discoverers of the JS and Python adapters, which tests-scan runs with the runtimes of their languages (LanguageDiscovery).
+    from(rootProject.layout.projectDirectory.dir("adapters")) {
+        include("js/veridger-js-discover.js", "js/veridger-manifest.js", "js/veridger-sdk.js")
+        include("pytest/veridger_discover.py", "pytest/veridger_pytest.py", "pytest/veridger_sdk.py")
+        into("org/veridger/cli/tests/discover")
     }
 }
 

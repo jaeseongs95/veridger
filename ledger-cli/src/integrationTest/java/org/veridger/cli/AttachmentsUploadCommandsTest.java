@@ -45,6 +45,8 @@ class AttachmentsUploadCommandsTest {
 
     private static final String TICKET_A = "ticket-of-the-first.signature-a";
     private static final String TICKET_B = "ticket-of-the-second.signature-b";
+    /** The start of a chunk answer that breaks off: the connection closes before the declared length is sent. */
+    private static final byte[] BROKEN_ANSWER = "{\"sequence\":".getBytes(StandardCharsets.UTF_8);
 
     @TempDir
     Path tmp;
@@ -352,7 +354,8 @@ class AttachmentsUploadCommandsTest {
         FakeServer fake = new FakeServer();
         Upload stopped = fake.stage(TICKET_A, "data.bin", content);
         Upload finished = fake.stage(TICKET_B, "data.bin", content);
-        fake.override = request -> "POST".equals(request.method()) ? Reply.of(500, new byte[0]) : null;
+        // an interrupted chunk is an answer that breaks off; a 5xx is sent again before the upload stops
+        fake.override = request -> "POST".equals(request.method()) ? Reply.truncated(BROKEN_ANSWER) : null;
 
         try (TransferTestServer server = TransferTestServer.start(fake::handle)) {
             Outcome interrupted = send(cli, new RecordingOutput(), data, stopped.id, TICKET_A, server.url());
@@ -366,7 +369,7 @@ class AttachmentsUploadCommandsTest {
                     finished.received.writeBytes(content);
                     finished.sequence.set(1);
                     finished.state = "COMPLETED";
-                    return Reply.of(500, new byte[0]);
+                    return Reply.truncated(BROKEN_ANSWER);
                 }
                 return null;
             };
@@ -382,7 +385,7 @@ class AttachmentsUploadCommandsTest {
             assertThat(send(cli, new RecordingOutput(), data, wrongAck.id, "ack.ticket", server.url()).code())
                     .contains(ErrorCode.ATTACHMENTS_UPLOAD_STOPPED);
             AtomicInteger statusCalls = new AtomicInteger();
-            fake.override = request -> "POST".equals(request.method()) ? Reply.of(500, new byte[0])
+            fake.override = request -> "POST".equals(request.method()) ? Reply.truncated(BROKEN_ANSWER)
                     : statusCalls.incrementAndGet() > 1 ? Reply.json(500, "{}") : null;
             Upload brokenProbe = fake.stage("probe.ticket", "data.bin", content);
             assertThat(send(cli, new RecordingOutput(), data, brokenProbe.id, "probe.ticket", server.url()).code())
@@ -603,7 +606,7 @@ class AttachmentsUploadCommandsTest {
                     .contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
 
             // an interrupted chunk, then a probe that leaves everything out: stopped at the start
-            fake.override = request -> "POST".equals(request.method()) ? Reply.of(500, new byte[0])
+            fake.override = request -> "POST".equals(request.method()) ? Reply.truncated(BROKEN_ANSWER)
                     : statusCalls.incrementAndGet() == 1 ? Reply.json(200, statusJson(sparse))
                             : Reply.json(200, statusJson(Map.of("state", "STAGING")));
             assertThat(send(cli, new RecordingOutput(), data, upload.id, TICKET_A, server.url()).code())
@@ -611,7 +614,7 @@ class AttachmentsUploadCommandsTest {
 
             // a probe that finds every byte staged
             statusCalls.set(0);
-            fake.override = request -> "POST".equals(request.method()) ? Reply.of(500, new byte[0])
+            fake.override = request -> "POST".equals(request.method()) ? Reply.truncated(BROKEN_ANSWER)
                     : statusCalls.incrementAndGet() == 1 ? Reply.json(200, statusJson(sparse))
                             : Reply.json(200, statusJson(Map.of("seq", 0, "state", "STAGING", "received",
                                     content.length, "sequence", 1)));

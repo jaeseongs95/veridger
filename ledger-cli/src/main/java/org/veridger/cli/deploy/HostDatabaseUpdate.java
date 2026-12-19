@@ -3,7 +3,6 @@
 package org.veridger.cli.deploy;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URI;
 import java.nio.ByteBuffer;
@@ -35,25 +34,23 @@ import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.FileSystemResource;
-import org.veridger.cli.StreamCliOutput;
 import org.veridger.cli.TemporaryFile;
-import org.veridger.cli.secret.ConsoleSecretInput;
 import org.veridger.cli.secret.SecretInput;
-import org.veridger.cli.secret.StandardInput;
-import org.veridger.cli.secret.StdinSecretInput;
 import org.veridger.cli.secret.SystemProcessUser;
 import org.veridger.cli.setup.AttachmentKeySetup;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.files.AclAccess;
 import org.veridger.files.FileKind;
 import org.veridger.files.PathGuards;
-import org.veridger.files.PosixAccess;
 import org.veridger.files.PrivateFolder;
 import org.veridger.files.PrivateTemp;
 import org.veridger.files.WellKnownAccount;
 import org.yaml.snakeyaml.error.YAMLException;
 
-/** Internal commands used by the privileged host installers and updaters. The web service cannot read the migration files. */
+/**
+ * The work of {@code host-update} ({@link HostUpdateCommand}), the steps of the privileged host installers and updaters. The web
+ * service cannot read the migration files.
+ */
 public final class HostDatabaseUpdate {
     private static final String POSTGRES_DRIVER = "org.postgresql.Driver";
     private static final String MARKER = ".schema-updates";
@@ -71,27 +68,10 @@ public final class HostDatabaseUpdate {
     private static final long MAX_SETTINGS_BYTES = 1024L * 1024L;
     private static final SecureRandom KEY_RANDOM = new SecureRandom();
 
-    private enum Operation {
-        PROVISION("provision"),
-        PLAN("plan"),
-        BACKUP("backup"),
-        MIGRATE("migrate"),
-        INIT_ATTACHMENT_KEY("init-attachment-key");
-
-        private final String cliName;
-
-        Operation(String cliName) {
-            this.cliName = cliName;
-        }
-
-        static Operation read(String[] args) {
-            for (Operation operation : values()) {
-                if (args.length > 1 && Objects.equals(operation.cliName, args[1])) {
-                    return operation;
-                }
-            }
-            throw new IllegalArgumentException("Unknown host-update operation");
-        }
+    /** What an update needs: a schema migration, or only the jars. */
+    enum Plan {
+        MIGRATE,
+        JARS_ONLY
     }
 
     private record Database(String url, String appAccount, String schema) {
@@ -117,66 +97,29 @@ public final class HostDatabaseUpdate {
     private HostDatabaseUpdate() {
     }
 
-    public static int run(String[] args) {
-        return run(args, StandardInput::ofProcess);
-    }
-
-    static int run(String[] args, Supplier<InputStream> standardInput) {
-        return run(args, standardInput, new SystemHostAccounts(), PosixAccess::give);
-    }
-
-    static int run(String[] args, Supplier<InputStream> standardInput, HostAccounts accounts, PosixModeApplier posix) {
-        try {
-            switch (Operation.read(args)) {
-                case PROVISION -> {
-                    if (args.length != 9 && !(args.length == 10 && "--stdin".equals(args[9]))) {
-                        throw new IllegalArgumentException("Invalid host-update provision arguments");
-                    }
-                    SecretInput input = args.length == 10 ? new StdinSecretInput(standardInput.get()) : new ConsoleSecretInput();
-                    provision(Path.of(args[2]), Path.of(args[3]), Path.of(args[4]), Path.of(args[5]),
-                            args[6], args[7], args[8], input);
-                }
-                case PLAN -> {
-                    requireLength(args, 5);
-                    Path lib = Path.of(args[2]);
-                    boolean change = UpdateMigrationCatalog.requiresMigration(lib, Path.of(args[3]));
-                    if (change) {
-                        Configuration configuration = load(lib);
-                        requireDatabaseMatch(configuration.database(), readDatabase(Path.of(args[4])));
-                    }
-                    StreamCliOutput.hostUpdatePlan(change ? "MIGRATE" : "JARS_ONLY");
-                }
-                case BACKUP -> {
-                    requireLength(args, 4);
-                    backup(load(Path.of(args[2])), Path.of(args[3]));
-                }
-                case MIGRATE -> {
-                    requireLength(args, 5);
-                    migrate(load(Path.of(args[2])), Path.of(args[3]), Path.of(args[4]));
-                }
-                case INIT_ATTACHMENT_KEY -> {
-                    requireLength(args, 4);
-                    Path etc = Path.of(args[2]);
-                    initAttachmentKey(etc, args[3], FileKind.of(etc) == FileKind.POSIX, accounts, posix);
-                }
-            }
-            return 0;
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            return 1;
-        } catch (IOException | IllegalArgumentException | org.veridger.cli.FailureException failure) {
-            StreamCliOutput.hostUpdateFailure("host-update: " + failure.getMessage());
-            return 1;
+    /**
+     * Whether the jars in {@code candidate} need a schema migration; when they do, the host must be provisioned for it and the
+     * database settings in {@code etc} must still be the ones it was provisioned with.
+     */
+    static Plan plan(Path lib, Path candidate, Path etc) throws IOException {
+        if (!UpdateMigrationCatalog.requiresMigration(lib, candidate)) {
+            return Plan.JARS_ONLY;
         }
+        requireDatabaseMatch(load(lib).database(), readDatabase(etc));
+        return Plan.MIGRATE;
     }
 
-    private static void requireLength(String[] args, int count) {
-        if (args.length != count) {
-            throw new IllegalArgumentException("Invalid host-update arguments");
-        }
+    /** Writes a pg_dump of the database the host was provisioned for into {@code backup}. */
+    static void backup(Path lib, Path backup) throws IOException, InterruptedException {
+        backup(load(lib), backup);
     }
 
-    private static void provision(Path lib, Path etc, Path driver, Path pgDump, String owner, String expectedUrl,
+    /** Applies the schema files of the jars in {@code candidate} as the provisioned owner account; the log goes to {@code backup}. */
+    static void migrate(Path lib, Path candidate, Path backup) throws IOException, InterruptedException {
+        migrate(load(lib), candidate, backup);
+    }
+
+    static void provision(Path lib, Path etc, Path driver, Path pgDump, String owner, String expectedUrl,
             String expectedApp, SecretInput input) throws IOException {
         Database database = readDatabase(etc);
         if (!Objects.equals(expectedUrl, database.url()) || !Objects.equals(expectedApp, database.appAccount())) {

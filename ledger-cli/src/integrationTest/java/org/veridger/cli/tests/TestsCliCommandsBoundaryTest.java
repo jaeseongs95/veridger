@@ -218,7 +218,8 @@ class TestsCliCommandsBoundaryTest {
             for (String conflictingOpt : List.of("--run-key=rk", "--environment=ci", "--out=" + tmp.resolve("o.ndjson"))) {
                 Outcome badSync = cli.withEnvironment(Map.of("VERIDGER_CI_TOKEN", "vdu_tok"))
                         .run(tmp.resolve("s-sync"), null, new RecordingOutput(),
-                                "tests-upload", "--ci", "--sync", xml.toString(), "--project=demo", conflictingOpt, url);
+                                "tests-upload", "--ci", "--sync", xml.toString(), "--project=demo", conflictingOpt, url,
+                                "--operation-key=sync-run-1");
                 assertThat(badSync.exitCode()).isEqualTo(ExitStatus.USAGE.code());
                 assertThat(badSync.code()).contains(ErrorCode.INVALID_OPTION_VALUE);
             }
@@ -230,7 +231,8 @@ class TestsCliCommandsBoundaryTest {
             for (Map.Entry<Path, String> entry : expectedProblems.entrySet()) {
                 Outcome bad = cli.withEnvironment(Map.of("VERIDGER_CI_TOKEN", "vdu_tok"))
                         .run(tmp.resolve("s-badm"), null, new RecordingOutput(),
-                                "tests-upload", "--ci", "--sync", entry.getKey().toString(), "--project=demo", url);
+                                "tests-upload", "--ci", "--sync", entry.getKey().toString(), "--project=demo", url,
+                                "--operation-key=sync-run-2");
                 assertThat(bad.code()).contains(ErrorCode.TESTS_FILE_INVALID);
                 assertThat(bad.refusal().orElseThrow().arguments()).contains(entry.getValue());
             }
@@ -239,7 +241,8 @@ class TestsCliCommandsBoundaryTest {
             Path ciOut = tmp.resolve("ci-out.ndjson");
             Outcome ciWithOut = cli.withEnvironment(Map.of("VERIDGER_CI_TOKEN", "vdu_tok"))
                     .run(tmp.resolve("s-out"), null, new RecordingOutput(),
-                            "tests-upload", "--ci", xml.toString(), "--project=demo", "--out=" + ciOut, url);
+                            "tests-upload", "--ci", xml.toString(), "--project=demo", "--out=" + ciOut, url,
+                            "--operation-key=ci-run-1");
             assertThat(ciOut).exists();
             assertThat(ciWithOut.code()).contains(ErrorCode.ATTACHMENTS_TRANSFER_REFUSED);
         }

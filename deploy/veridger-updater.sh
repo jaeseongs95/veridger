@@ -375,7 +375,7 @@ format_preflight_failure() {
 run_schema_preflight() {
   plan_err="$WORK/plan.err"
   : > "$plan_err"
-  if PLAN=$("$JAVA" -jar "$LIB/ledger-cli.jar" host-update plan "$LIB" "$WORK" "$ETC" 2>"$plan_err"); then
+  if PLAN=$("$JAVA" -jar "$LIB/ledger-cli.jar" host-update plan --lib="$LIB" --candidate="$WORK" --etc="$ETC" 2>"$plan_err"); then
     [ -s "$plan_err" ] && cat "$plan_err" >&2 || true
     return 0
   fi
@@ -423,7 +423,7 @@ if [ "$PLAN" = MIGRATE ]; then
     systemctl start "$SVC" "$ADMIN" || true
     fail_and_cleanup "$TARGET_VER" "Failed to stop both services before the schema update"
   fi
-  if ! "$JAVA" -jar "$BACKUP/ledger-cli.jar" host-update backup "$LIB" "$BACKUP"; then
+  if ! "$JAVA" -jar "$BACKUP/ledger-cli.jar" host-update backup --lib="$LIB" --backup="$BACKUP"; then
     systemctl start "$SVC" "$ADMIN" || true
     fail_and_cleanup "$TARGET_VER" "Database backup failed; see $BACKUP/backup.log"
   fi
@@ -438,7 +438,7 @@ done
 
 if [ "$PLAN" = MIGRATE ]; then
   SCHEMA_STARTED=true
-  "$JAVA" -jar "$BACKUP/ledger-cli.jar" host-update migrate "$LIB" "$LIB" "$BACKUP" \
+  "$JAVA" -jar "$BACKUP/ledger-cli.jar" host-update migrate --lib="$LIB" --candidate="$LIB" --backup="$BACKUP" \
     || rollback "Database migration failed"
 fi
 

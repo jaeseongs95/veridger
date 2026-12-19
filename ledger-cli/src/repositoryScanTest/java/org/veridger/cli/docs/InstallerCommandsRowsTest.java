@@ -58,7 +58,7 @@ class InstallerCommandsRowsTest {
             "PG_DUMP=\\$\\{VERIDGER_PG_DUMP:-\\}"
                     + "|--pg-dump=\\*\\) PG_DUMP=\\$\\{arg#\\*=\\} ;;"
                     + "|(el)?if \\[ -n \"\\$PG_DUMP\" \\]; then"
-                    + "|\"\\$JAVA\" \\$JVM_OPTS -jar \"\\$LIB/ledger-cli\\.jar\" host-update provision \"\\$LIB\" \"\\$ETC\" \"\\$DRIVER_JAR\" \"\\$PG_DUMP\" .*");
+                    + "|\"\\$JAVA\" \\$JVM_OPTS -jar \"\\$LIB/ledger-cli\\.jar\" host-update provision --lib=\"\\$LIB\" --etc=\"\\$ETC\" --driver-jar=\"\\$DRIVER_JAR\" --pg-dump=\"\\$PG_DUMP\" .*");
 
     @Test
     @DisplayName("INS-023: install.sh starts no wget, git, apt, yum, dnf, zypper, pip, npm, psql, pg_dump, createuser, createdb, certbot or cloudflared, names no Cloudflare, and installs no database or package (no apt-get, rpm, dpkg, apk, brew, snap)")

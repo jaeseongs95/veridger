@@ -20,6 +20,8 @@ public final class HostDefaults {
     public static final String SETTINGS_PREFIX = "ledger.host.settings-prefix";
     /** The text that comes after the instance name in the settings directory of the host. */
     public static final String SETTINGS_SUFFIX = "ledger.host.settings-suffix";
+    /** The instance the program works for; its default is the instance name of the seed. */
+    public static final String INSTANCE = "ledger.secrets.instance";
 
     /** Stands for the instance name while the layout is asked for the form of its settings directory. */
     private static final String NAME = "{name}";

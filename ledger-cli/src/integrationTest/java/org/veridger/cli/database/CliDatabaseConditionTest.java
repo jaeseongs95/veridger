@@ -16,12 +16,16 @@ import org.veridger.cli.support.PostgresDriverJar;
 import org.veridger.database.driver.DriverLoader;
 import org.veridger.database.driver.DriverRegistrar;
 import org.veridger.database.driver.DriverRegistration;
+import org.veridger.database.driver.LedgerDataSourceConfiguration;
+import org.veridger.database.driver.RegisteredDriver;
 import org.veridger.testing.OwnerOnlyFiles;
+import org.veridger.testing.database.CountingDriverJar;
 import org.veridger.testing.database.TestDatabaseSettings;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.env.CommandLinePropertySource;
 
 /**
@@ -40,6 +44,13 @@ class CliDatabaseConditionTest {
         String databaseBean() {
             return "made";
         }
+    }
+
+    /** The data source of the product behind the condition, as the configuration of the tool's data source has it. */
+    @Configuration(proxyBeanMethods = false)
+    @Conditional(CliDatabaseCondition.class)
+    @Import(LedgerDataSourceConfiguration.class)
+    static class DataSourceUnderTheCondition {
     }
 
     @TempDir
@@ -95,6 +106,40 @@ class CliDatabaseConditionTest {
         registered("token-generate").run(context -> assertThat(context).doesNotHaveBean("databaseBean"));
         registered("render-deploy").run(context -> assertThat(context).doesNotHaveBean("databaseBean"));
         registered("prepare-host").run(context -> assertThat(context).doesNotHaveBean("databaseBean"));
+    }
+
+    /** A command that uses the database, the registration of {@code jar}, and the test database to connect to. */
+    private ApplicationContextRunner counted(CountingDriverJar jar) {
+        TestDatabaseSettings settings = TestDatabaseSettings.fromSystemProperties();
+        return runner("migrate").withUserConfiguration(DataSourceUnderTheCondition.class)
+                .withPropertyValues(jar.registration())
+                .withPropertyValues("ledger.jdbc.url=" + settings.url(), "ledger.jdbc.username=" + settings.user(),
+                        "ledger.jdbc.password=" + settings.ownerPassword().orElseThrow(), "ledger.jdbc.pool-size=1");
+    }
+
+    @Test
+    @DisplayName("a command that uses the database loads the registered driver once: the condition on two classes in both configuration phases and the registeredDriver bean share one load, and closing the context closes it")
+    void theDriverIsLoadedOncePerContext() {
+        CountingDriverJar jar = CountingDriverJar.loading(directory);
+
+        counted(jar).run(context -> {
+            assertThat(context).hasNotFailed().hasBean("databaseBean").hasSingleBean(RegisteredDriver.class);
+            assertThat(jar.loads()).as("one load for the whole context").hasSize(1);
+        });
+
+        assertThat(jar.loads()).hasSize(1);
+        assertThat(jar.loads().getFirst()).as("the context closed the driver").doesNotExist();
+    }
+
+    @Test
+    @DisplayName("CLI-PRN-08 with one attempt: a registered driver whose load fails is tried once per context, no bean is made and the context still starts")
+    void aFailedLoadIsTriedOncePerContext() {
+        CountingDriverJar jar = CountingDriverJar.refusing(directory);
+
+        counted(jar).run(context -> assertThat(context).hasNotFailed().doesNotHaveBean("databaseBean")
+                .doesNotHaveBean(RegisteredDriver.class));
+
+        assertThat(jar.loads()).as("the failed load was not tried again").hasSize(1);
     }
 
     @Test

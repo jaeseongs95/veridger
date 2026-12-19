@@ -58,8 +58,8 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * {@code tests-scan <path>... [--root=<dir>] [--out=<file>] [--lang=java,js,python] [--framework=<name>]
  * [--exclude=<glob>...] [--ci --project=<id> [--milestone=<name>|--milestone-id=<id>] [--oidc]
- * [--oidc-token-file=<file>] [--url=<server>]]}: zero-compile, zero-execution static source analyzer that extracts
- * test cases from Java (JUnit 5/4, TestNG, {@code @VeridgerCase}), JS/TS (Jest, Vitest, {@code node:test},
+ * [--oidc-token-file=<file>] [--url=<server>] --operation-key=<key>]}: zero-compile, zero-execution static source analyzer
+ * that extracts test cases from Java (JUnit 5/4, TestNG, {@code @VeridgerCase}), JS/TS (Jest, Vitest, {@code node:test},
  * {@code veridgerCase}), and Python (pytest, {@code unittest}, {@code @veridger_case}) source trees into a Veridger
  * test manifest v2 NDJSON file, optionally syncing directly via CI credentials ({@code --ci}).
  */
@@ -80,6 +80,7 @@ public class TestsScanCommand implements Command {
     static final String OIDC = "oidc";
     static final String OIDC_TOKEN_FILE = "oidc-token-file";
     static final String URL = "url";
+    static final String OPERATION_KEY = "operation-key";
 
     static final String TOOL = "ledger-cli tests-scan";
     static final long MAX_FILE_BYTES = 2L * 1024L * 1024L;
@@ -134,7 +135,7 @@ public class TestsScanCommand implements Command {
     @Override
     public Set<String> options() {
         return Set.of(ROOT, OUT, LANG, FRAMEWORK, EXCLUDE, CI, PROJECT, MILESTONE, MILESTONE_ID,
-                OIDC, OIDC_TOKEN_FILE, URL);
+                OIDC, OIDC_TOKEN_FILE, URL, OPERATION_KEY);
     }
 
     @Override
@@ -144,7 +145,7 @@ public class TestsScanCommand implements Command {
         }
         boolean ci = CliOptions.flag(arguments, CI);
         if (!ci) {
-            reject(arguments, PROJECT, MILESTONE, MILESTONE_ID, OIDC, OIDC_TOKEN_FILE, URL);
+            reject(arguments, PROJECT, MILESTONE, MILESTONE_ID, OIDC, OIDC_TOKEN_FILE, URL, OPERATION_KEY);
         }
 
         String framework = CliOptions.valueOrNull(arguments, FRAMEWORK);
@@ -166,6 +167,7 @@ public class TestsScanCommand implements Command {
         boolean oidc = false;
         Path oidcTokenFile = null;
         String url = null;
+        String operationKey = null;
         if (ci) {
             projectId = CliOptions.required(arguments, PROJECT);
             milestone = CliOptions.valueOrNull(arguments, MILESTONE);
@@ -181,6 +183,7 @@ public class TestsScanCommand implements Command {
             oidcTokenFile = oidcTokenFileText == null ? null : checkedOidcTokenFile(oidcTokenFileText);
             url = CliOptions.valueOrNull(arguments, URL);
             ciClient.validateUrl(url);
+            operationKey = CiUploadClient.operationKey(CliOptions.required(arguments, OPERATION_KEY));
         }
 
         TestKindMap kinds;
@@ -211,7 +214,7 @@ public class TestsScanCommand implements Command {
                 }
                 String response = ciClient.upload(new CiUploadClient.Request(uploadFile,
                         TestIngestFormat.MANIFEST_NDJSON.name(), projectId, milestone, milestoneId,
-                        null, null, true, oidc, oidcTokenFile, url));
+                        null, null, true, oidc, oidcTokenFile, url, operationKey));
                 output.info(response);
             } catch (IOException io) {
                 // only the private temporary folder throws here: a manifest written to --out reports its own failure

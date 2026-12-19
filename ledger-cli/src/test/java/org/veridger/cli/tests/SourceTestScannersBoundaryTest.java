@@ -384,10 +384,11 @@ class SourceTestScannersBoundaryTest {
         TestsScanCommand ciCmd = new TestsScanCommand(mockCi, JsonMapper.builder().build(), out, new CliMessages(msgSrc));
         ciCmd.run(List.of(tree.resolve("sample_test.py").toString()),
                 new DefaultApplicationArguments("--root=" + tree, "--ci", "--project=P", "--oidc",
-                        "--oidc-token-file=" + tokenFile, "--url=https://example.test"));
+                        "--oidc-token-file=" + tokenFile, "--url=https://example.test", "--operation-key=scan-1"));
         ciCmd.run(List.of(tree.resolve("sample_test.py").toString()),
                 new DefaultApplicationArguments("--root=" + tree, "--ci", "--project=P", "--oidc",
-                        "--oidc-token-file=" + tmp.resolve("future.jwt"), "--url=https://example.test"));
+                        "--oidc-token-file=" + tmp.resolve("future.jwt"), "--url=https://example.test",
+                        "--operation-key=scan-2"));
         org.mockito.ArgumentCaptor<org.veridger.cli.attachment.CiUploadClient.Request> captor =
                 org.mockito.ArgumentCaptor.forClass(org.veridger.cli.attachment.CiUploadClient.Request.class);
         org.mockito.Mockito.verify(mockCi, org.mockito.Mockito.times(2)).upload(captor.capture());
@@ -395,6 +396,8 @@ class SourceTestScannersBoundaryTest {
             assertThat(req.format()).isEqualTo("MANIFEST_NDJSON");
             assertThat(req.sync()).isTrue();
         });
+        assertThat(captor.getAllValues()).extracting(org.veridger.cli.attachment.CiUploadClient.Request::operationKey)
+                .containsExactly("scan-1", "scan-2");
     }
 
     @Test

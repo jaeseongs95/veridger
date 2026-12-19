@@ -93,16 +93,40 @@ class HelpEntryPointTest {
     }
 
     @Test
-    @DisplayName("CLH-02 a command line that asks for no help still goes to the application: a word that is no command is refused with exit code 2 and the usage in the report, and host-update keeps its own entry")
+    @DisplayName("CLH-02 a command line that asks for no help still goes to the application: a word that is no command is refused with exit code 2 and the usage in the report")
     void otherCommandLinesAreUnchanged() throws Exception {
         Run unknown = run("en", "no-such-command", "--help");
         assertThat(unknown.exit()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(String.join("\n", unknown.out()) + unknown.err()).contains("Unknown command.")
                 .contains(bundle("messages.properties").getProperty("usage.header"));
+    }
 
-        Run hostUpdate = run("en", "host-update");
-        assertThat(hostUpdate.exit()).isEqualTo(1);
-        assertThat(hostUpdate.err()).startsWith("host-update: ");
-        assertThat(hostUpdate.out()).isEmpty();
+    @Test
+    @DisplayName("host-update runs on the commands, messages and exit codes of the tool: its help line, a wrong command line is exit 2 with the localized reason and its usage line, a failed step is exit 1 with the localized report")
+    void hostUpdateUsesTheExitCodesAndTheMessagesOfTheTool() throws Exception {
+        Properties english = bundle("messages.properties");
+        Properties korean = bundle("messages_ko.properties");
+
+        Run help = run("en", "host-update", "--help");
+        assertThat(help.exit()).isZero();
+        assertThat(help.out()).containsExactlyElementsOf(usage(english, CliCommand.HOST_UPDATE));
+
+        Run missing = run("en", "host-update");
+        assertThat(missing.exit()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(missing.out()).isEmpty();
+        assertThat(missing.err()).contains(english.getProperty("error.MISSING_ARGUMENT"))
+                .contains(english.getProperty(CliCommand.HOST_UPDATE.usageKey()));
+
+        Run positional = run("ko", "host-update", "backup", tmp.resolve("lib").toString(), tmp.resolve("backup").toString());
+        assertThat(positional.exit()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(positional.err()).contains(korean.getProperty("error.TOO_MANY_ARGUMENTS"))
+                .contains(korean.getProperty(CliCommand.HOST_UPDATE.usageKey()));
+
+        Run failed = run("en", "host-update", "backup", "--lib=" + tmp.resolve("never-provisioned"),
+                "--backup=" + tmp.resolve("backup"));
+        assertThat(failed.exit()).isEqualTo(ExitStatus.FAILURE.code());
+        assertThat(failed.out()).isEmpty();
+        assertThat(failed.err()).contains("host-update: Automatic schema migration is not configured");
+        assertThat(tmp.resolve("backup")).doesNotExist();
     }
 }

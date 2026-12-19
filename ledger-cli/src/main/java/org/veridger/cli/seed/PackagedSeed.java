@@ -12,10 +12,10 @@ import org.veridger.seed.SeedUnavailableException;
 import org.springframework.stereotype.Component;
 
 /**
- * The seed bundle that is packed with this program ({@code ledger-seed.mv.db}, built from {@code src/seed}) as the commands see
- * it: the initial common codes and the defaults of an installation. It is read when a command first asks (a command that does
- * not need it never reads it), and a bundle that cannot be read is the refusal SEED_UNAVAILABLE. The bundle is H2 data and
- * nothing else: it is moved into the ledger database by {@code setup} and read for its defaults by the deployment commands.
+ * The seed that is packed with this program (the text files of {@code src/seed}, class path resources) as the commands see it:
+ * the initial common codes and the defaults of an installation. It is read when a command first asks (a command that does not
+ * need it never reads it), and a seed that cannot be read or holds a bad line is the refusal SEED_UNAVAILABLE. It is moved into
+ * the ledger database by {@code setup} and read for its defaults by the deployment commands.
  */
 @Component
 public class PackagedSeed {
@@ -26,7 +26,7 @@ public class PackagedSeed {
         this(SeedBundle.packaged());
     }
 
-    /** A seed that comes from another bundle (a test). */
+    /** A seed that comes from elsewhere (a test). */
     public PackagedSeed(SeedBundle bundle) {
         this.bundle = bundle;
     }

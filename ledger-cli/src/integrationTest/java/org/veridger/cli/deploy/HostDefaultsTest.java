@@ -17,6 +17,8 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.ConfigurableEnvironment;
+import org.veridger.cli.seed.InstallDefaults;
+import org.veridger.seed.SeedBundle;
 
 /**
  * the installation that the command line tool works for is found where the installer of the host puts it, without an
@@ -34,10 +36,15 @@ class HostDefaultsTest {
 
     /** The layout of the installer of the host this test runs on, selected from ProgramData / host layout roots. */
     private static DeployLayout installerLayout() {
+        return installerLayout(INSTANCE);
+    }
+
+    /** The layout of the installer of this host for the instance {@code name}. */
+    private static DeployLayout installerLayout(String name) {
         String programData = System.getenv("ProgramData");
         boolean windowsLayout = (programData != null && !programData.isBlank())
                 || (Files.isDirectory(Path.of(DeployLayout.WINDOWS_HOME_ROOT)) && !Files.isDirectory(Path.of("/etc")));
-        return windowsLayout ? DeployLayout.windows(INSTANCE, "C:/ProgramData/" + INSTANCE) : DeployLayout.linux(INSTANCE);
+        return windowsLayout ? DeployLayout.windows(name, "C:/ProgramData/" + name) : DeployLayout.linux(name);
     }
 
     private static ConfigurableEnvironment environment(String... arguments) {
@@ -61,6 +68,21 @@ class HostDefaultsTest {
         assertThat(environment.getProperty("spring.config.import")).as("the import reads the files of the same directory")
                 .contains("optional:file:" + etc + "/application.yaml", "optional:configtree:" + etc + "/secrets/common/",
                         "optional:configtree:" + etc + "/secrets/mcp/");
+    }
+
+    @Test
+    @DisplayName("without --ledger.secrets.instance the tool works for the instance of the seed: the post-processor puts the instance name of install-defaults.properties into the environment before the import is resolved, and an option still wins")
+    void theDefaultInstanceIsThatOfTheSeed() {
+        String name = SeedBundle.packaged().installDefault(InstallDefaults.INSTANCE_NAME);
+        String etc = installerLayout(name).etc();
+
+        ConfigurableEnvironment environment = environment();
+
+        assertThat(environment.getProperty(HostDefaults.INSTANCE)).isEqualTo(name);
+        assertThat(environment.getProperty("ledger.secrets.home")).isEqualTo(etc);
+        assertThat(environment.getProperty("spring.config.import")).as("the import is resolved with the instance of the seed")
+                .contains("optional:file:" + etc + "/application.yaml").doesNotContain("${");
+        assertThat(environment("--ledger.secrets.instance=" + INSTANCE).getProperty(HostDefaults.INSTANCE)).isEqualTo(INSTANCE);
     }
 
     @Test

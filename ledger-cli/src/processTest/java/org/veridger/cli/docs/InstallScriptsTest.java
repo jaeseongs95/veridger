@@ -154,7 +154,9 @@ class InstallScriptsTest {
         assertThat(script).contains("secret-set ledger.jdbc.password --if-absent $STDIN",
                 "token-generate ledger.admin.token --print",
                 "token-generate ledger.mcp.token --print --copy-to=ledger.admin.agent-token",
-                "host-update init-attachment-key \"$ETC\" \"$SVC\"",
+                "host-update init-attachment-key --etc=\"$ETC\" --service-account=\"$SVC\"",
+                "host-update provision --lib=\"$LIB\" --etc=\"$ETC\" --driver-jar=\"$DRIVER_JAR\" --pg-dump=\"$PG_DUMP\""
+                        + " --owner-account=\"$OWNER\" --jdbc-url=\"$JDBC_URL\" --app-account=\"$APP_ACCOUNT\" $STDIN",
                 "setup --owner-account=\"$OWNER\" --app-account=\"$APP_ACCOUNT\" $STDIN",
                 "veridger-updater.sh", "PathExists=$ETC/update/request.properties");
         assertThat(firstIndex(code, "driver-register")).isLessThan(firstIndex(code, "init-attachment-key"));

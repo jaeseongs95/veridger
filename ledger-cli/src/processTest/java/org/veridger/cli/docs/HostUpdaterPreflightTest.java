@@ -109,6 +109,11 @@ class HostUpdaterPreflightTest {
         assertThat(ok.exit()).isZero();
         assertThat(ok.plan()).isEqualTo("MIGRATE");
         assertThat(ok.stderr()).contains("JVM warning line");
+        // the plan is asked for with the named options of host-update, each one argument
+        Path case5 = tmp.resolve("case5");
+        assertThat(Files.readAllLines(case5.resolve("java.args"), StandardCharsets.UTF_8)).containsExactly("-jar",
+                slash(case5.resolve("lib")) + "/ledger-cli.jar", "host-update", "plan", "--lib=" + slash(case5.resolve("lib")),
+                "--candidate=" + slash(case5.resolve("work")), "--etc=" + slash(case5.resolve("etc")));
     }
 
     @Test
@@ -187,6 +192,9 @@ class HostUpdaterPreflightTest {
         PsOutcome ok = runPsPreflight(harnessFile, work, upd, javaExe, cliJar, lib, etc, "ok");
         assertThat(ok.stdout()).contains("PLAN=MIGRATE");
         assertThat(ok.stderr()).contains("JVM warning line");
+        // the plan is asked for with the named options of host-update, each one argument however the path is written
+        assertThat(ok.stderr()).contains("ARGS=host-update|plan|--lib=" + lib + "|--candidate=" + work + "|--etc=" + etc)
+                .doesNotContain("--etc=" + etc + "|");
     }
 
     private record ShOutcome(int exit, String plan, String detail, String stderr) {
@@ -204,7 +212,8 @@ class HostUpdaterPreflightTest {
         Path outFixture = Files.writeString(caseDir.resolve("java.out"), javaStdout, StandardCharsets.UTF_8);
         Path errFixture = Files.writeString(caseDir.resolve("java.err"), javaStderr, StandardCharsets.UTF_8);
         Path fakeJava = Files.writeString(caseDir.resolve("fake-java.sh"),
-                "#!/bin/sh\ncat '" + slash(outFixture) + "'\ncat '" + slash(errFixture) + "' >&2\nexit " + javaExit + "\n",
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + slash(caseDir.resolve("java.args")) + "'\ncat '" + slash(outFixture)
+                        + "'\ncat '" + slash(errFixture) + "' >&2\nexit " + javaExit + "\n",
                 StandardCharsets.UTF_8);
         assertThat(fakeJava.toFile().setExecutable(true)).isTrue();
 
@@ -283,6 +292,7 @@ class HostUpdaterPreflightTest {
                     public static void main(String[] args) {
                         String mode = System.getenv("STUB_MODE");
                         if ("ok".equals(mode)) {
+                            System.err.println("ARGS=" + String.join("|", args));
                             System.err.println("JVM warning line");
                             System.out.println("MIGRATE");
                             return;
@@ -342,10 +352,10 @@ class HostUpdaterPreflightTest {
                 if (probe.waitFor(20, TimeUnit.SECONDS) && probe.exitValue() == 0) {
                     return candidate;
                 }
-            } catch (IOException ignored) {
-                // the candidate does not run on this host: the next one is tried
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
+            } catch (IOException | InterruptedException ignored) {
+                if (ignored instanceof InterruptedException) {
+                    Thread.currentThread().interrupt();
+                }
             }
         }
         return null;

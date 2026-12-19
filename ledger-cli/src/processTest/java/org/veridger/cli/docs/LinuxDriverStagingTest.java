@@ -154,7 +154,8 @@ class LinuxDriverStagingTest {
         assertThat(function(text)).contains("mktemp -d", "umask 077", "cp -R -P -- \"$DRIVER_JAR\"", "[ ! -L \"$DRIVER_JAR\" ]",
                 "DRIVER_JAR=$DRIVER_STAGE/$driver_name");
         assertThat(line(text, "cleanup() {")).contains("rm -rf \"$DRIVER_STAGE\"");
-        for (String use : List.of("--driver-jar=\"$DRIVER_JAR\"", "drivers/${DRIVER_JAR##*/}", "\"$ETC\" \"$DRIVER_JAR\"")) {
+        for (String use : List.of("--driver-jar=\"$DRIVER_JAR\"", "drivers/${DRIVER_JAR##*/}",
+                "host-update provision --lib=\"$LIB\" --etc=\"$ETC\" --driver-jar=\"$DRIVER_JAR\"")) {
             assertThat(text.indexOf(use)).as(use).isGreaterThan(call);
         }
     }

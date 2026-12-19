@@ -40,7 +40,8 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Sends a file of test results to the server over HTTP, either in two-step MCP staging mode ({@code plan} / {@code send})
  * or in direct CI mode ({@code --ci}) authenticated by {@code VERIDGER_CI_TOKEN} or vendor-neutral OIDC exchange
- * ({@code --oidc} via {@code VERIDGER_OIDC_TOKEN} or {@code --oidc-token-file}).
+ * ({@code --oidc} via {@code VERIDGER_OIDC_TOKEN} or {@code --oidc-token-file}), with the caller's
+ * {@code --operation-key} of the run (see {@link CiUploadClient#operationKey(String)}).
  */
 @Component
 public class TestsUploadCommand implements Command {
@@ -59,6 +60,7 @@ public class TestsUploadCommand implements Command {
     static final String OIDC = "oidc";
     static final String OIDC_TOKEN_FILE = "oidc-token-file";
     static final String SYNC = "sync";
+    static final String OPERATION_KEY = "operation-key";
 
     private final TestUploadClient client;
     private final CiUploadClient ciClient;
@@ -83,7 +85,7 @@ public class TestsUploadCommand implements Command {
     @Override
     public Set<String> options() {
         return Set.of(OUT, STAGING, URL, CI, PROJECT, MILESTONE, MILESTONE_ID, RUN_KEY, ENVIRONMENT, OIDC,
-                OIDC_TOKEN_FILE, SYNC);
+                OIDC_TOKEN_FILE, SYNC, OPERATION_KEY);
     }
 
     @Override
@@ -92,7 +94,8 @@ public class TestsUploadCommand implements Command {
             runCi(operands, arguments);
             return;
         }
-        reject(arguments, PROJECT, MILESTONE, MILESTONE_ID, RUN_KEY, ENVIRONMENT, OIDC, OIDC_TOKEN_FILE, SYNC);
+        reject(arguments, PROJECT, MILESTONE, MILESTONE_ID, RUN_KEY, ENVIRONMENT, OIDC, OIDC_TOKEN_FILE, SYNC,
+                OPERATION_KEY);
         if (operands.isEmpty()) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
@@ -140,6 +143,7 @@ public class TestsUploadCommand implements Command {
         String out = CliOptions.valueOrNull(arguments, OUT);
         String url = CliOptions.valueOrNull(arguments, URL);
         ciClient.validateUrl(url);
+        String operationKey = CiUploadClient.operationKey(CliOptions.required(arguments, OPERATION_KEY));
 
         if (sync) {
             if (operands.size() > 1) {
@@ -152,7 +156,7 @@ public class TestsUploadCommand implements Command {
             checkManifest(manifest);
             String response = ciClient.upload(new CiUploadClient.Request(manifest,
                     TestIngestFormat.MANIFEST_NDJSON.name(), projectId, milestone, milestoneId, null, null, true, oidc,
-                    oidcTokenFile, url));
+                    oidcTokenFile, url, operationKey));
             output.info(response);
             return;
         }
@@ -172,7 +176,7 @@ public class TestsUploadCommand implements Command {
                 prepared = mergeTo(files, tempMerged);
             }
             String response = ciClient.upload(new CiUploadClient.Request(Path.of(prepared.file()), prepared.format(),
-                    projectId, milestone, milestoneId, runKey, environment, false, oidc, oidcTokenFile, url));
+                    projectId, milestone, milestoneId, runKey, environment, false, oidc, oidcTokenFile, url, operationKey));
             output.info(response);
         } catch (IOException io) {
             // only the private temporary folder throws here: a file merged into --out reports its own failure

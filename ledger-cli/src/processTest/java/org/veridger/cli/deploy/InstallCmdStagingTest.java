@@ -417,7 +417,7 @@ class InstallCmdStagingTest {
                 "for %%D in (\"%DRV_JAR_ARG%\") do set \"DRV_JAR_ARG=%VI_STAGE%\\driver\\%%~nxD\"");
         int copies = index(code, "call :stage ");
         for (String use : List.of("prepare-host \"--jars=%JARS_ARG%\" \"--winsw=%WINSW_ARG%\" \"--driver-jar=%DRV_JAR_ARG%\"",
-                "host-update provision \"%WHOME%\\lib\" \"%WHOME%\\etc\" \"%DRV_JAR_ARG%\"")) {
+                "host-update provision \"--lib=%WHOME%\\lib\" \"--etc=%WHOME%\\etc\" \"--driver-jar=%DRV_JAR_ARG%\"")) {
             assertThat(index(code, use)).as(use).isGreaterThan(copies);
         }
         assertThat(code).contains("$winswVersion = '2.12.0'");
