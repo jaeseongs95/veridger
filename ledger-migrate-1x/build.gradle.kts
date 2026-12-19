@@ -51,7 +51,7 @@ dependencies {
     // The databases of the test platform: a copy of the migrated template per test.
     integrationTestImplementation(project(":ledger-test-platform")) {
         capabilities {
-            requireFeature("database")
+            requireCapability("org.veridger:ledger-test-platform-database")
         }
     }
     // The test database support (the PostgreSQL of the test PC: settings, pools, schema per test, PostgreSQL driver), for the 1.x

@@ -43,13 +43,13 @@ dependencies {
 
     integrationTestImplementation(project(":ledger-test-platform")) {
         capabilities {
-            requireFeature("database")
+            requireCapability("org.veridger:ledger-test-platform-database")
         }
     }
     integrationTestImplementation(testFixtures(project(":ledger-domain")))
     integrationTestImplementation(testFixtures(project(":ledger-attestation")))
     integrationTestImplementation(testFixtures(project(":ledger-files")))
-    // The schema of its own that an upgrade test and the import tool of ledger-migrate-1x migrate (TestSchemaInitializer).
+    // The test database support of ledger-database (TestDatabase, TestSchemaServices, LockWaits, the PostgreSQL driver jar).
     integrationTestImplementation(testFixtures(project(":ledger-database")))
     integrationTestImplementation("org.springframework.boot:spring-boot-starter-test")
 
@@ -72,6 +72,7 @@ sourceSets.named("integrationTest") {
 // to the tests of ledger-migrate-1x, whose import runs in a context of the real services: the compiled classes of the small and the
 // integration tests as one jar, consumed through the configuration testSupport only. No main code of any module depends on it.
 val testSupportJar = tasks.register<Jar>("testSupportJar") {
+    description = "Assembles the compiled small and integration tests of this module as the test support of ledger-migrate-1x."
     archiveClassifier = "test-support"
     from(sourceSets.test.get().output)
     from(sourceSets.named("integrationTest").get().output)

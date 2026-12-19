@@ -44,7 +44,7 @@ spotless {
 
 licenseReport {
     outputDir = layout.buildDirectory.dir("reports/dependency-license").get().asFile.absolutePath
-    // The test platform is test code that no release artifact holds, so its libraries are not those of the product.
+    // The test platform contains only test code, which no release artifact holds, so its libraries are not those of the product.
     projects = arrayOf(project) + subprojects.filter { it.path != ":ledger-test-platform" }.toTypedArray()
     configurations = arrayOf("runtimeClasspath")
     renderers = arrayOf<ReportRenderer>(JsonReportRenderer("index.json", false), InventoryMarkdownReportRenderer())
@@ -65,8 +65,8 @@ sonar {
         property("sonar.log.level", "INFO")
         // Refresh line attribution from the checkout even when SonarQube can reuse an earlier analysis.
         property("sonar.scm.forceReloadAll", "true")
-        // The sources and the tests of the root module are named file by file, so the two sets share no file and no exclusion
-        // is needed to keep them apart (the build scripts and the helper Python scripts are the sources, their unit tests are the tests).
+        // The sources and the tests of the root module are named file by file, so the two sets share no file and need no exclusion.
+        // The build scripts and the helper Python scripts are the sources; their unit tests are the tests.
         property("sonar.sources", "build.gradle.kts,settings.gradle.kts,.github/scripts/sonar_badges.py,.github/scripts/release_notes_links.py,.github/scripts/commit_hygiene.py,.github/scripts/sonar_quality_criteria.py")
         property("sonar.tests", ".github/scripts/test_sonar_badges.py,.github/scripts/test_release_notes_links.py,.github/scripts/test_commit_hygiene.py,.github/scripts/test_sonar_quality_criteria.py")
         property("sonar.python.version", providers.fileContents(layout.projectDirectory.file(".python-version")).asText.get().trim())
@@ -81,7 +81,7 @@ sonar {
     }
 }
 
-// The test platform is test code: its classes are not product code that the coverage counts.
+// The test platform contains only test code: its classes are not product code that the coverage counts.
 val javaSourceSubprojects = subprojects.filter { it.file("src/main/java").isDirectory && it.path != ":ledger-test-platform" }
 val jacocoAggregateReport = tasks.register<JacocoReport>("jacocoAggregateReport") {
     group = "verification"

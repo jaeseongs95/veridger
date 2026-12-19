@@ -7,8 +7,6 @@ import java.util.List;
 import java.util.Set;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
-import org.gradle.api.artifacts.VersionCatalog;
-import org.gradle.api.artifacts.VersionCatalogsExtension;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.testing.Test;
 
@@ -27,11 +25,10 @@ public class MutationTestsPlugin implements Plugin<Project> {
         if (!requested) {
             return;
         }
-        VersionCatalog libs = project.getExtensions().getByType(VersionCatalogsExtension.class).named("libs");
         project.getPluginManager().apply("info.solidsoft.pitest");
         project.getExtensions().configure(PitestPluginExtension.class, pitest -> {
-            pitest.getPitestVersion().set(JavaModulePlugin.version(libs, "pitest"));
-            pitest.getJunit5PluginVersion().set(JavaModulePlugin.version(libs, "pitestJunit5"));
+            pitest.getPitestVersion().set(Catalog.PITEST_VERSION);
+            pitest.getJunit5PluginVersion().set(Catalog.PITEST_JUNIT5_VERSION);
             pitest.getTargetClasses().set(Set.of("org.veridger.*"));
             pitest.getTargetTests().set(Set.of("org.veridger.*Test"));
             pitest.getThreads().set(2);

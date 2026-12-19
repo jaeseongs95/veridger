@@ -39,7 +39,7 @@ dependencies {
 
     integrationTestImplementation(project(":ledger-test-platform")) {
         capabilities {
-            requireFeature("database")
+            requireCapability("org.veridger:ledger-test-platform-database")
         }
     }
     integrationTestImplementation(testFixtures(project(":ledger-database")))

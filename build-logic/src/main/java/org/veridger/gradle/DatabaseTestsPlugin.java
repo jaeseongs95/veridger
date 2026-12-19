@@ -9,8 +9,6 @@ import java.util.Set;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
-import org.gradle.api.artifacts.VersionCatalog;
-import org.gradle.api.artifacts.VersionCatalogsExtension;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.testing.Test;
 
@@ -49,7 +47,6 @@ public class DatabaseTestsPlugin implements Plugin<Project> {
     @Override
     public void apply(Project project) {
         project.getPluginManager().apply(JavaModulePlugin.class);
-        VersionCatalog libs = project.getExtensions().getByType(VersionCatalogsExtension.class).named("libs");
 
         // Up to 2 database test tasks run concurrently by default (override via -Pledger.test.dbParallel=N, e.g. 1 for a tightly
         // connection-limited role).
@@ -65,8 +62,8 @@ public class DatabaseTestsPlugin implements Plugin<Project> {
             configuration.setCanBeResolved(true);
         });
         project.getDependencies().add(postgresDriverJar.getName(),
-                project.getDependencies().platform(JavaModulePlugin.library(libs, "spring-boot-bom")));
-        project.getDependencies().add(postgresDriverJar.getName(), JavaModulePlugin.library(libs, "postgresql"));
+                project.getDependencies().platform(Catalog.SPRING_BOOT_BOM));
+        project.getDependencies().add(postgresDriverJar.getName(), Catalog.POSTGRESQL);
 
         // The small tests (src/test) of a module whose tests are split by size never open the test database: the integration tests
         // (src/integrationTest) do. Until a module is split, its built-in suite holds its database tests.

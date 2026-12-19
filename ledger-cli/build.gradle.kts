@@ -55,7 +55,7 @@ dependencies {
     }
     integrationTestImplementation(project(":ledger-test-platform")) {
         capabilities {
-            requireFeature("database")
+            requireCapability("org.veridger:ledger-test-platform-database")
         }
     }
     // The empty schemas of the migration tests, the scan filter of the product's data source and the driver registration.

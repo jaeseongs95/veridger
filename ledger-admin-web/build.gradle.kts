@@ -58,7 +58,7 @@ dependencies {
     }
     integrationTestImplementation(project(":ledger-test-platform")) {
         capabilities {
-            requireFeature("database")
+            requireCapability("org.veridger:ledger-test-platform-database")
         }
     }
     // MockMvc and @AutoConfigureMockMvc (Boot 4 keeps the MVC test support in its own starter).

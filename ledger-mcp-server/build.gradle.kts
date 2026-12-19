@@ -50,7 +50,7 @@ dependencies {
 
     integrationTestImplementation(project(":ledger-test-platform")) {
         capabilities {
-            requireFeature("database")
+            requireCapability("org.veridger:ledger-test-platform-database")
         }
     }
     // The tests play the client hook (they sign attestations with the shared token format) and start the built hook jar.

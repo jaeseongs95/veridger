@@ -7,9 +7,6 @@ import java.util.Map;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
-import org.gradle.api.artifacts.MinimalExternalModuleDependency;
-import org.gradle.api.artifacts.VersionCatalog;
-import org.gradle.api.artifacts.VersionCatalogsExtension;
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier;
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
@@ -46,7 +43,6 @@ public class JavaModulePlugin implements Plugin<Project> {
         Project root = project.getRootProject();
         project.setGroup("org.veridger");
         project.setVersion(root.getVersion());
-        VersionCatalog libs = project.getExtensions().getByType(VersionCatalogsExtension.class).named("libs");
 
         // The summary of the test times (the root project's testTimeSummary) reads the results once the tests of the build ran.
         root.getTasks().withType(TestTimeSummary.class).configureEach(summary -> summary.mustRunAfter(project.getTasks().withType(Test.class)));
@@ -78,19 +74,16 @@ public class JavaModulePlugin implements Plugin<Project> {
         project.getExtensions().configure(JavaPluginExtension.class,
                 java -> java.getToolchain().getLanguageVersion().set(JavaLanguageVersion.of(25)));
 
-        String tomcat = version(libs, "tomcat");
-        String logback = version(libs, "logback");
-        String objenesis = version(libs, "objenesis");
         project.getConfigurations().configureEach(configuration -> configuration.getResolutionStrategy().eachDependency(details -> {
             String group = details.getRequested().getGroup();
             String name = details.getRequested().getName();
             if (group.equals("org.apache.tomcat.embed")
                     && List.of("tomcat-embed-core", "tomcat-embed-el", "tomcat-embed-websocket").contains(name)) {
-                details.useVersion(tomcat);
+                details.useVersion(Catalog.TOMCAT_VERSION);
             } else if (group.equals("ch.qos.logback") && List.of("logback-classic", "logback-core").contains(name)) {
-                details.useVersion(logback);
+                details.useVersion(Catalog.LOGBACK_VERSION);
             } else if (group.equals("org.objenesis") && name.equals("objenesis")) {
-                details.useVersion(objenesis);
+                details.useVersion(Catalog.OBJENESIS_VERSION);
             }
         }));
 
@@ -100,30 +93,30 @@ public class JavaModulePlugin implements Plugin<Project> {
                 configuration -> configuration.exclude(Map.of("group", "org.skyscreamer", "module", "jsonassert")));
 
         DependencyHandler dependencies = project.getDependencies();
-        List<String> patched = List.of("tomcat-embed-core", "tomcat-embed-el", "tomcat-embed-websocket", "logback-classic", "logback-core",
-                "objenesis");
+        List<String> patched = List.of(Catalog.TOMCAT_EMBED_CORE, Catalog.TOMCAT_EMBED_EL, Catalog.TOMCAT_EMBED_WEBSOCKET,
+                Catalog.LOGBACK_CLASSIC, Catalog.LOGBACK_CORE, Catalog.OBJENESIS);
         // Every source set gets the same versions, not only the main one: a source set of its own (the database feature of the
         // test platform) does not inherit the dependencies of main and would otherwise compile against the Boot baseline.
         project.getExtensions().getByType(SourceSetContainer.class).configureEach(sourceSet -> {
             String implementation = sourceSet.getImplementationConfigurationName();
             // The Boot BOM pins every managed version; the Spring AI BOM is declared for the MCP modules.
-            dependencies.add(implementation, dependencies.platform(library(libs, "spring-boot-bom")));
-            dependencies.add(implementation, dependencies.platform(library(libs, "spring-ai-bom")));
+            dependencies.add(implementation, dependencies.platform(Catalog.SPRING_BOOT_BOM));
+            dependencies.add(implementation, dependencies.platform(Catalog.SPRING_AI_BOM));
             // The Jackson 3 BOM of libs.versions.toml, above the Boot BOM baseline.
-            dependencies.add(implementation, dependencies.platform(library(libs, "jackson-bom")));
-            patched.forEach(alias -> dependencies.getConstraints().add(implementation, coordinates(libs, alias)));
+            dependencies.add(implementation, dependencies.platform(Catalog.JACKSON_BOM));
+            patched.forEach(coordinates -> dependencies.getConstraints().add(implementation, coordinates));
         });
-        dependencies.getConstraints().add("testImplementation", coordinates(libs, "postgresql"));
+        dependencies.getConstraints().add("testImplementation", Catalog.POSTGRESQL);
         dependencies.add("testImplementation", "org.junit.jupiter:junit-jupiter");
         dependencies.add("testImplementation", "org.assertj:assertj-core");
         dependencies.add("testRuntimeOnly", "org.junit.platform:junit-platform-launcher");
         project.getPluginManager().withPlugin("java-test-fixtures",
-                _ -> dependencies.getConstraints().add("testFixturesImplementation", coordinates(libs, "postgresql")));
+                _ -> dependencies.getConstraints().add("testFixturesImplementation", Catalog.POSTGRESQL));
         // JSpecify (Apache-2.0, version from the Boot BOM) writes the nullness of the code down: @NullMarked on a package and
         // @Nullable where null is a value. The compiler and the IDE read the annotations; no jar of the product ships them.
         project.getExtensions().getByType(SourceSetContainer.class).configureEach(sourceSet -> {
             String compileOnly = sourceSet.getCompileOnlyConfigurationName();
-            dependencies.add(compileOnly, dependencies.platform(library(libs, "spring-boot-bom")));
+            dependencies.add(compileOnly, dependencies.platform(Catalog.SPRING_BOOT_BOM));
             dependencies.add(compileOnly, "org.jspecify:jspecify");
         });
 
@@ -135,7 +128,7 @@ public class JavaModulePlugin implements Plugin<Project> {
 
         project.getTasks().withType(Test.class).configureEach(test -> configureTest(project, test));
 
-        registerSuites(project, libs);
+        registerSuites(project);
         registerChecks(project);
     }
 
@@ -146,7 +139,7 @@ public class JavaModulePlugin implements Plugin<Project> {
      * Gradle's own default JUnit Jupiter, whose metadata the dependency verification does not hold, next to the version of the Boot BOM.
      * The suites hold no test until a module's tests are moved into them; an empty suite costs nothing (NO-SOURCE).
      */
-    private static void registerSuites(Project project, VersionCatalog libs) {
+    private static void registerSuites(Project project) {
         SourceSetContainer sourceSets = project.getExtensions().getByType(SourceSetContainer.class);
         SourceSet main = sourceSets.getByName(SourceSet.MAIN_SOURCE_SET_NAME);
         DependencyHandler dependencies = project.getDependencies();
@@ -164,7 +157,7 @@ public class JavaModulePlugin implements Plugin<Project> {
                     .extendsFrom(project.getConfigurations().getByName(main.getImplementationConfigurationName()));
             project.getConfigurations().getByName(suite.getRuntimeOnlyConfigurationName())
                     .extendsFrom(project.getConfigurations().getByName(main.getRuntimeOnlyConfigurationName()));
-            dependencies.getConstraints().add(suite.getImplementationConfigurationName(), coordinates(libs, "postgresql"));
+            dependencies.getConstraints().add(suite.getImplementationConfigurationName(), Catalog.POSTGRESQL);
             dependencies.add(suite.getImplementationConfigurationName(), "org.junit.jupiter:junit-jupiter");
             dependencies.add(suite.getImplementationConfigurationName(), "org.assertj:assertj-core");
             dependencies.add(suite.getRuntimeOnlyConfigurationName(), "org.junit.platform:junit-platform-launcher");
@@ -304,21 +297,5 @@ public class JavaModulePlugin implements Plugin<Project> {
                 .getArtifacts().getResolvedArtifacts()
                 .map(artifacts -> artifacts.stream()
                         .map(artifact -> (ModuleComponentIdentifier) artifact.getId().getComponentIdentifier()).toList());
-    }
-
-    static MinimalExternalModuleDependency library(VersionCatalog libs, String alias) {
-        return libs.findLibrary(alias).orElseThrow(() -> new IllegalStateException("libs.versions.toml has no library " + alias)).get();
-    }
-
-    static String version(VersionCatalog libs, String alias) {
-        return libs.findVersion(alias).orElseThrow(() -> new IllegalStateException("libs.versions.toml has no version " + alias))
-                .getRequiredVersion();
-    }
-
-    /** group:name:version of a library of the catalog, as the notation of a constraint. */
-    static String coordinates(VersionCatalog libs, String alias) {
-        MinimalExternalModuleDependency dependency = library(libs, alias);
-        return dependency.getModule().getGroup() + ":" + dependency.getModule().getName() + ":"
-                + dependency.getVersionConstraint().getRequiredVersion();
     }
 }
