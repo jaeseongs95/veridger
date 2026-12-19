@@ -17,6 +17,7 @@ import org.veridger.application.gate.Lookup;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
+import org.veridger.application.history.HistoryKey;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.history.Snapshot;
 import org.veridger.application.receipt.ReceiptService;
@@ -392,10 +393,11 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             case TEST_CASE_MILESTONE -> throw new IllegalStateException("handled before switch");
         };
         Link link = prepared.link();
-        HistoryWriter.Entry entry = HistoryWriter.Entry.of(link.historyEntity(), link.historyId(),
+        String historyKey = HistoryKey.entityId(link);
+        HistoryWriter.Entry entry = HistoryWriter.Entry.of(link.historyEntity(), historyKey,
                 remove ? HistoryOp.UNLINK : HistoryOp.LINK,
                 remove ? ChangeSet.empty().with("kind", token, null) : ChangeSet.empty().with("kind", null, token))
-                .withOwner(link.historyOwner())
+                .withOwner(HistoryKey.owner(link))
                 .withProject(prepared.ownerProject().value());
         try {
             if (remove) {
@@ -412,7 +414,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             throw new TransitionException(TransitionCode.NOTHING_CHANGES, List.of(), e);
         }
         long historyId = ctx.appendHistory(history, entry);
-        return new LinkResult(WriteStatus.COMMITTED, link.historyEntity().token(), link.historyId(), remove,
+        return new LinkResult(WriteStatus.COMMITTED, link.historyEntity().token(), historyKey, remove,
                 historyId, author.value(), ctx.login());
     }
 
@@ -544,11 +546,11 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                     .findFirst().<Snapshot>map(Snapshot.IssueTaskRow::of);
             case IssueSpecLink l -> links.specsOfIssue(l.issueId()).contains(l.specId().value())
                     ? Optional.of(new Snapshot.IssueSpecRow(l.issueId().value(), l.specId().value(),
-                            latestCreator(ctx, HistoryEntity.ISSUE_SPEC, l.historyId())))
+                            latestCreator(ctx, HistoryEntity.ISSUE_SPEC, HistoryKey.entityId(l))))
                     : Optional.empty();
             case SpecTaskLink l -> links.tasksOfSpec(l.specId()).contains(l.taskId().value())
                     ? Optional.of(new Snapshot.SpecTaskRow(l.specId().value(), l.taskId().value(),
-                            latestCreator(ctx, HistoryEntity.SPEC_TASK, l.historyId())))
+                            latestCreator(ctx, HistoryEntity.SPEC_TASK, HistoryKey.entityId(l))))
                     : Optional.empty();
             case IssueRelation l -> links.relationsOf(l.a()).stream()
                     .filter(x -> Objects.equals(x.a(), l.a()) && Objects.equals(x.b(), l.b())

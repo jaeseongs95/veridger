@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.function.LongConsumer;
 import org.veridger.application.gate.Target;
 import org.veridger.application.history.ChangeSet;
+import org.veridger.application.history.HistoryKey;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.workrule.WorkRuleHeadCache;
@@ -259,7 +260,7 @@ final class BatchBuffer {
                 cases.insert(IssueCase.observe(caseId, pc.issueId(), pc.observation(), pc.evidence(), pc.quote(),
                         pc.observedAt(), pc.ctx().author(), pc.now()));
                 caseIds[i] = caseId;
-                String entityId = pc.issueId().value() + "|" + caseId;
+                String entityId = HistoryKey.caseEntityId(pc.issueId().value(), caseId);
                 pendingHistories.get(pc.historyIndex()).entry = HistoryWriter.Entry
                         .of(HistoryEntity.ISSUE_CASE, entityId, HistoryOp.CREATE, pc.changes())
                         .withAttachment(pc.attachment())
@@ -314,8 +315,8 @@ final class BatchBuffer {
                     r.author(), r.login());
             case RecordCaseResult r -> {
                 long caseId = resolve(r.caseId(), caseIds);
-                yield new RecordCaseResult(r.status(), r.entity(), r.issue() + "|" + caseId, caseId, r.issue(),
-                        resolve(r.historyId(), historyIds), r.author(), r.login());
+                yield new RecordCaseResult(r.status(), r.entity(), HistoryKey.caseEntityId(r.issue(), caseId), caseId,
+                        r.issue(), resolve(r.historyId(), historyIds), r.author(), r.login());
             }
             case LinkResult r -> new LinkResult(r.status(), r.entity(), r.id(), r.removed(),
                     resolve(r.historyId(), historyIds), r.author(), r.login());

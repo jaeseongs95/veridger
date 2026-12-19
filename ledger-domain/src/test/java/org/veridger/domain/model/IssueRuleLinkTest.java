@@ -43,7 +43,6 @@ class IssueRuleLinkTest {
 
         IssueRuleLink link = new IssueRuleLink(IssueId.of("DEMO-I-0001"), WorkRuleId.of("DEMO-R-0001"));
         assertThat(link.createdBy()).isNull();
-        assertThat(link.historyId()).isEqualTo("DEMO-I-0001|DEMO-R-0001");
     }
 
     @Test
@@ -54,7 +53,5 @@ class IssueRuleLinkTest {
         assertThat(link.kind()).isEqualTo(LinkKind.ISSUE_RULE);
         assertThat(LinkKind.ofToken("issue_rule")).isEqualTo(LinkKind.ISSUE_RULE);
         assertThat(link.historyEntity()).isEqualTo(HistoryEntity.ISSUE_RULE_LINK);
-        assertThat(link.historyId()).isEqualTo("DEMO-I-0001|DEMO-R-0001");
-        assertThat(link.historyOwner()).isEqualTo("DEMO-I-0001");
     }
 }

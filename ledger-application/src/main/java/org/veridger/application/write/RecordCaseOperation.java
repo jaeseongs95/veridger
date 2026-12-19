@@ -10,6 +10,7 @@ import org.veridger.application.gate.Lookup;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
+import org.veridger.application.history.HistoryKey;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.write.WriteResult.RecordCaseResult;
@@ -106,13 +107,13 @@ public class RecordCaseOperation extends WriteOperation<RecordCaseCommand, Recor
             BatchBuffer.DeferredCase deferred = ctx.batch().deferCase(ctx, issueId, observation, evidence, quote,
                     observedAt, attachment, changes, clock.instant(), projectId.value());
             return new RecordCaseResult(WriteStatus.COMMITTED, HistoryEntity.ISSUE_CASE.token(),
-                    issueId.value() + "|" + deferred.caseSlot(), deferred.caseSlot(), issueId.value(),
+                    HistoryKey.caseEntityId(issueId.value(), deferred.caseSlot()), deferred.caseSlot(), issueId.value(),
                     deferred.historySlot(), ctx.author().value(), ctx.login());
         }
         long caseId = ids.next(Counter.ISSUE_CASE);
         cases.insert(IssueCase.observe(caseId, issueId, observation, evidence, quote, observedAt, ctx.author(),
                 clock.instant()));
-        String entityId = issueId.value() + "|" + caseId;
+        String entityId = HistoryKey.caseEntityId(issueId.value(), caseId);
         long historyId = history.append(ctx, HistoryWriter.Entry.of(HistoryEntity.ISSUE_CASE, entityId,
                 HistoryOp.CREATE, changes).withAttachment(attachment)
                 .withOwner(issueId.value())

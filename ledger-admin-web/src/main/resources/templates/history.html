@@ -95,7 +95,7 @@
       <tbody role="rowgroup">
         <th:block th:each="h : ${page.items()}">
           <!--/*@thymesVar id="h" type="org.veridger.application.read.HistoryService.HistoryView"*/-->
-          <tr role="row" th:with="targetHref=${@links.historyItemHref(h.entity(), h.entityId())}, pid=${itemProjects[h.id()]}">
+          <tr role="row" th:with="targetHref=${@links.historyItemHref(h.entity(), h.entityId(), h.ownerKey())}, pid=${itemProjects[h.id()]}">
             <td class="col-p1" role="cell">
               <span class="cell-label" th:text="#{history.target}">Target</span>
               <span class="cell-target">

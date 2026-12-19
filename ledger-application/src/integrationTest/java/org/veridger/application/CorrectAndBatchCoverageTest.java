@@ -159,7 +159,7 @@ class CorrectAndBatchCoverageTest {
                 new CorrectCommand(Scenario.uuid(), taskDeliv.historyId(), Scenario.REASON)).corrects())
                 .isEqualTo(taskDeliv.historyId());
 
-        // 4. spec_task link -> unlink -> correct BOTH unlink (beforeData path) and original link (second-pass unlinked path)
+        // 4. spec_task link -> unlink -> correct BOTH unlink (beforeData path) and original link (key and owner_key path)
         LinkResult stLink = linkService.link(Scenario.AUTHOR,
                 new LinkCommand(Scenario.uuid(), "spec_task", specA.id(), taskA.id(), Scenario.REASON, false));
         LinkResult stUnlink = linkService.link(Scenario.AUTHOR,
@@ -171,14 +171,14 @@ class CorrectAndBatchCoverageTest {
                 new CorrectCommand(Scenario.uuid(), stLink.historyId(), Scenario.REASON)).corrects())
                 .isEqualTo(stLink.historyId());
 
-        // 5. criterion_link for all 3 target kinds: task, issue, spec (active link, unlink beforeData, and unlinked second-pass)
+        // 5. criterion_link for all 3 target kinds: task, issue, spec (link row, unlink beforeData, link row after unlink)
         for (String[] pair : List.of(
                 new String[] { "criterion_task", taskA.id() },
                 new String[] { "criterion_issue", issueB.id() },
                 new String[] { "criterion_spec", specA.id() })) {
             LinkResult linked = linkService.link(Scenario.AUTHOR,
                     new LinkCommand(Scenario.uuid(), pair[0], critA.id(), pair[1], Scenario.REASON, false));
-            // Active link path (first pass)
+            // Link row: key, owner_key and kind
             assertThat(correctService.correct(Scenario.AUTHOR,
                     new CorrectCommand(Scenario.uuid(), linked.historyId(), Scenario.REASON)).corrects())
                     .isEqualTo(linked.historyId());
@@ -188,14 +188,14 @@ class CorrectAndBatchCoverageTest {
             assertThat(correctService.correct(Scenario.AUTHOR,
                     new CorrectCommand(Scenario.uuid(), unlinked.historyId(), Scenario.REASON)).corrects())
                     .isEqualTo(unlinked.historyId());
-            // Re-correct original link now that active link row is gone (second pass existing-entity match)
+            // Re-correct original link now that the link row is gone: the history row alone names its ends
             assertThat(correctService.correct(Scenario.AUTHOR,
                     new CorrectCommand(Scenario.uuid(), linked.historyId(), Scenario.REASON)).corrects())
                     .isEqualTo(linked.historyId());
         }
 
-        // 6. Legacy/imported history rows (no before_data, no changes) hitting entityId fallback & malformed paths
-        long delivEntitySpec = insertLegacyHistory(s, "DELIVERABLE", "spec:" + specA.id() + "@ref1");
+        // 6. Rows written without owner_key and without the endpoints in their changes: the key alone is read
+        long delivEntitySpec = insertLegacyHistory(s, "DELIVERABLE", "spec:" + specA.id() + "@document:ref1");
         assertThat(correctService.correct(Scenario.AUTHOR,
                 new CorrectCommand(Scenario.uuid(), delivEntitySpec, Scenario.REASON)).corrects())
                 .isEqualTo(delivEntitySpec);
@@ -205,20 +205,19 @@ class CorrectAndBatchCoverageTest {
                 new CorrectCommand(Scenario.uuid(), delivEntityPlainIssue, Scenario.REASON)).corrects())
                 .isEqualTo(delivEntityPlainIssue);
 
-        long critAnyIssue = insertLegacyHistory(s, "CRITERION_LINK", critA.id() + "|" + issueB.id());
-        assertThat(correctService.correct(Scenario.AUTHOR,
-                new CorrectCommand(Scenario.uuid(), critAnyIssue, Scenario.REASON)).corrects())
-                .isEqualTo(critAnyIssue);
-
-        long critAnySpec = insertLegacyHistory(s, "CRITERION_LINK", critA.id() + "|" + specA.id());
-        assertThat(correctService.correct(Scenario.AUTHOR,
-                new CorrectCommand(Scenario.uuid(), critAnySpec, Scenario.REASON)).corrects())
-                .isEqualTo(critAnySpec);
-
-        long critAnyTask = insertLegacyHistory(s, "CRITERION_LINK", critA.id() + "|" + taskA.id());
-        assertThat(correctService.correct(Scenario.AUTHOR,
-                new CorrectCommand(Scenario.uuid(), critAnyTask, Scenario.REASON)).corrects())
-                .isEqualTo(critAnyTask);
+        // a criterion link row names the kind of its target in its changes; the key alone does not say which it is
+        for (String[] kindAndTarget : List.of(
+                new String[] { "criterion_issue", issueB.id() },
+                new String[] { "criterion_spec", specA.id() },
+                new String[] { "criterion_task", taskA.id() })) {
+            long typed = insertLegacyHistory(s, "CRITERION_LINK", critA.id() + "|" + kindAndTarget[1],
+                    "{\"kind\":[null,\"" + kindAndTarget[0] + "\"]}");
+            assertThat(correctService.correct(Scenario.AUTHOR,
+                    new CorrectCommand(Scenario.uuid(), typed, Scenario.REASON)).corrects()).isEqualTo(typed);
+            long untyped = insertLegacyHistory(s, "CRITERION_LINK", critA.id() + "|" + kindAndTarget[1]);
+            Expect.failure(() -> correctService.correct(Scenario.AUTHOR,
+                    new CorrectCommand(Scenario.uuid(), untyped, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
+        }
 
         // Malformed composite entity_ids return VALIDATION_FAILED / NOT_FOUND cleanly without crashing
         long badIssueTask = insertLegacyHistory(s, "ISSUE_TASK", "no-pipe");
@@ -227,7 +226,8 @@ class CorrectAndBatchCoverageTest {
         long badRelation = insertLegacyHistory(s, "ISSUE_RELATION", "no-pipe");
         long badCritLink = insertLegacyHistory(s, "CRITERION_LINK", "no-pipe");
         long missingSpecTask = insertLegacyHistory(s, "SPEC_TASK", "ZZZ-S-9999|ZZZ-T-9999");
-        long missingCritLink = insertLegacyHistory(s, "CRITERION_LINK", critA.id() + "|MISSING-T-9999");
+        long missingCritLink = insertLegacyHistory(s, "CRITERION_LINK", critA.id() + "|MISSING-T-9999",
+                "{\"kind\":[null,\"criterion_task\"]}");
 
         Expect.failure(() -> correctService.correct(Scenario.AUTHOR,
                 new CorrectCommand(Scenario.uuid(), badIssueTask, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
@@ -246,16 +246,21 @@ class CorrectAndBatchCoverageTest {
     }
 
     private static long insertLegacyHistory(Scenario s, String entity, String entityId) {
+        return insertLegacyHistory(s, entity, entityId, "{}");
+    }
+
+    private static long insertLegacyHistory(Scenario s, String entity, String entityId, String changesJson) {
         long nextId = s.bean(org.veridger.database.repository.IdAllocator.class)
                 .next(org.veridger.database.repository.Counter.HISTORY);
         s.ctx().jdbc().sql("""
                 INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, changes, reason, operation_key)
-                VALUES (?, CURRENT_TIMESTAMP, ?, 'ledger_app', 'DECLARED', ?, ?, 'LINK', '{}', 'legacy test row', ?)
+                VALUES (?, CURRENT_TIMESTAMP, ?, 'ledger_app', 'DECLARED', ?, ?, 'LINK', ?, 'legacy test row', ?)
                 """)
                 .param(nextId)
                 .param(Scenario.AUTHOR)
                 .param(entity)
                 .param(entityId)
+                .param(changesJson)
                 .param(Scenario.uuid())
                 .update();
         return nextId;

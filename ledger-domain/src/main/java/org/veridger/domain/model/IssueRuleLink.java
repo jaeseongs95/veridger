@@ -35,14 +35,4 @@ public record IssueRuleLink(IssueId issueId, WorkRuleId ruleId, @CreatedBy @Inse
     public HistoryEntity historyEntity() {
         return HistoryEntity.ISSUE_RULE_LINK;
     }
-
-    @Override
-    public String historyId() {
-        return issueId.value() + "|" + ruleId.value();
-    }
-
-    @Override
-    public String historyOwner() {
-        return issueId.value();
-    }
 }

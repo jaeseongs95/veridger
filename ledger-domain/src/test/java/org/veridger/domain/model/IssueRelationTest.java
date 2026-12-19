@@ -48,7 +48,7 @@ class IssueRelationTest {
                 .first().value()).isEqualTo("E2E-I-9999");
     }
 
-    @DisplayName("LDIR-02: a directed relation keeps the order of the caller and its history id follows it")
+    @DisplayName("LDIR-02: a directed relation keeps the order of the caller")
     @Test
     @VeridgerCase(testRef = "org.veridger.domain.LinksAndHistoryTest.ldir02_aDirectedRelationKeepsTheOrderOfTheCallerAndItsHistoryIdFollowsIt()")
     void ldir02_aDirectedRelationKeepsTheOrderOfTheCallerAndItsHistoryIdFollowsIt() {
@@ -60,8 +60,6 @@ class IssueRelationTest {
         assertThat(ab.b()).isEqualTo(I2);
         assertThat(ba.a()).isEqualTo(I2);
         assertThat(ba.b()).isEqualTo(I1);
-        assertThat(ab.historyId()).isEqualTo("E2E-I-0001|E2E-I-0002|caused_by");
-        assertThat(ba.historyId()).isEqualTo("E2E-I-0002|E2E-I-0001|caused_by");
         Expect.invalid(() -> IssueRelation.between(I1, I1, kind, CodeDirection.GIVEN, AuthorId.OWNER));
     }
 }

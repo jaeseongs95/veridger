@@ -333,7 +333,7 @@ class ConsoleFilterLinksAndSessionTest {
         assertThat(links.historyItemHref("issue_case", "P-I-0001|C1")).isEqualTo("/issues/P-I-0001");
         assertThat(links.historyItemHref("issue_task", "P-I-0001|P-T-0001")).isEqualTo("/issues/P-I-0001");
         assertThat(links.historyItemHref("issue_spec", "P-I-0001|P-S-0001")).isEqualTo("/issues/P-I-0001");
-        assertThat(links.historyItemHref("issue_relation", "P-I-0001|P-I-0002")).isEqualTo("/issues/P-I-0001");
+        assertThat(links.historyItemHref("issue_relation", "P-I-0001|P-I-0002|caused_by")).isEqualTo("/issues/P-I-0001");
         assertThat(links.historyItemHref("spec", "P-S-0001")).isEqualTo("/specs/detail?id=P-S-0001");
         assertThat(links.historyItemHref("spec_task", "P-S-0001|P-T-0001")).isEqualTo("/specs/detail?id=P-S-0001");
         assertThat(links.historyItemHref("task", "P-T-0001")).isEqualTo("/tasks/detail?id=P-T-0001");

@@ -79,15 +79,4 @@ public record CriterionLink(@Id String linkKey, CriterionId criterionId, TaskId 
     public HistoryEntity historyEntity() {
         return HistoryEntity.CRITERION_LINK;
     }
-
-    @Override
-    public String historyId() {
-        String target = taskId != null ? taskId.value() : (issueId != null ? issueId.value() : specId.value());
-        return criterionId.value() + "|" + target;
-    }
-
-    @Override
-    public String historyOwner() {
-        return criterionId.value();
-    }
 }

@@ -26,20 +26,19 @@ import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.write.WriteResult.CorrectResult;
 import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.HistoryRepository;
-import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Adr;
-import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
+import org.veridger.domain.rule.LinkKind;
 import org.veridger.domain.rule.LockOrder;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AdrId;
@@ -55,9 +54,11 @@ import org.springframework.stereotype.Component;
 /**
  * Appends a {@code CORRECT} history row pointing at an erroneous history row without altering the original row.
  *
- * <p>Resolves endpoints without throwing before caller authentication (F8), resolves composite link targets against
- * snapshots and active link rows first (F8), and pins mutable-project entities ({@code spec}, {@code task},
- * {@code milestone_criterion}) inside the write transaction to prevent concurrent project-move races (F7).
+ * <p>Resolves endpoints without throwing before caller authentication (F8). The endpoints of a composite row come from
+ * the row itself: its before-snapshot or changes when they name them, otherwise its key and {@code owner_key} read by
+ * {@link HistoryKey}; a key that does not name its records one way is refused, never matched against the rows that
+ * exist. Pins mutable-project entities ({@code spec}, {@code task}, {@code milestone_criterion}) inside the write
+ * transaction to prevent concurrent project-move races (F7).
  */
 @Component
 public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResult> {
@@ -65,7 +66,6 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
     private final WriteGate gate;
     private final Rows rows;
     private final HistoryRepository historyRows;
-    private final LinkRepository links;
     private final HistoryWriter history;
     private final AttachmentLinks attachments;
     private final LedgerJson json;
@@ -74,13 +74,12 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
     private final Clock clock;
 
     public CorrectOperation(WriteGate gate, ReceiptService receipts, Rows rows, HistoryRepository historyRows,
-            LinkRepository links, HistoryWriter history, AttachmentLinks attachments, LedgerJson json,
+            HistoryWriter history, AttachmentLinks attachments, LedgerJson json,
             VerificationRepository verifications, AdrRepository adrs, Clock clock) {
         super(gate, receipts, ReceiptOperation.CORRECT, CorrectResult.class);
         this.gate = gate;
         this.rows = rows;
         this.historyRows = historyRows;
-        this.links = links;
         this.history = history;
         this.attachments = attachments;
         this.json = json;
@@ -148,39 +147,23 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
             case SPEC -> addSpec(origin.entityId(), scope, endpoints, parts);
             case TASK -> addTask(origin.entityId(), scope, endpoints, parts);
             case CRITERION -> addCriterion(origin.entityId(), scope, endpoints, parts);
-            case ISSUE_CASE -> {
-                String owner = new HistoryKey(origin.entity(), origin.entityId()).ownerId();
-                addIssue(owner, scope, endpoints, parts);
-            }
+            case ISSUE_CASE -> HistoryKey.issueCase(origin.entityId(), origin.ownerKey()).ifPresentOrElse(
+                    key -> addIssue(key.issue().value(), scope, endpoints, parts), () -> unreadable(origin, parts));
             case DELIVERABLE -> addDeliverableTarget(origin, scope, endpoints, parts);
-            case ISSUE_TASK -> {
-                int sep = origin.entityId().indexOf('|');
-                if (sep < 0) {
-                    parts.add(Resolution.unresolved(IssueId.malformed()));
-                } else {
-                    addIssue(origin.entityId().substring(0, sep), scope, endpoints, parts);
-                    addTask(origin.entityId().substring(sep + 1), scope, endpoints, parts);
-                }
-            }
-            case ISSUE_SPEC -> {
-                int sep = origin.entityId().indexOf('|');
-                if (sep < 0) {
-                    parts.add(Resolution.unresolved(IssueId.malformed()));
-                } else {
-                    addIssue(origin.entityId().substring(0, sep), scope, endpoints, parts);
-                    addSpec(origin.entityId().substring(sep + 1), scope, endpoints, parts);
-                }
-            }
+            case ISSUE_TASK -> HistoryKey.issueTask(origin.entityId(), origin.ownerKey()).ifPresentOrElse(link -> {
+                addIssue(link.issueId().value(), scope, endpoints, parts);
+                addTask(link.taskId().value(), scope, endpoints, parts);
+            }, () -> unreadable(origin, parts));
+            case ISSUE_SPEC -> HistoryKey.issueSpec(origin.entityId(), origin.ownerKey()).ifPresentOrElse(link -> {
+                addIssue(link.issueId().value(), scope, endpoints, parts);
+                addSpec(link.specId().value(), scope, endpoints, parts);
+            }, () -> unreadable(origin, parts));
             case SPEC_TASK -> addSpecTaskTargets(origin, scope, endpoints, parts);
-            case ISSUE_RELATION -> {
-                String[] ends = origin.entityId().split("\\|", 3);
-                if (ends.length < 2) {
-                    parts.add(Resolution.unresolved(IssueId.malformed()));
-                } else {
-                    addIssue(ends[0], scope, endpoints, parts);
-                    addIssue(ends[1], scope, endpoints, parts);
-                }
-            }
+            case ISSUE_RELATION -> HistoryKey.issueRelation(origin.entityId(), origin.ownerKey()).ifPresentOrElse(
+                    relation -> {
+                        addIssue(relation.a().value(), scope, endpoints, parts);
+                        addIssue(relation.b().value(), scope, endpoints, parts);
+                    }, () -> unreadable(origin, parts));
             case CRITERION_LINK -> addCriterionLinkTargets(origin, scope, endpoints, parts);
             // a milestone has no record of its own to correct: its rows are changed by a new operation on the milestone
             case MILESTONE -> parts.add(Resolution.unresolved(ValidationException.invalid("history_id",
@@ -298,18 +281,9 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
                 }
             }
         }
-        String raw = origin.entityId();
-        int at = raw.indexOf('@');
-        String left = at < 0 ? raw : raw.substring(0, at);
-        int colon = left.indexOf(':');
-        if (colon > 0) {
-            Optional<DeliverableTarget> kind = Tokens.find(left.substring(0, colon), DeliverableTarget.values());
-            if (kind.isPresent()) {
-                addByDeliverableTarget(kind.orElseThrow(), left.substring(colon + 1), scope, endpoints, parts);
-                return;
-            }
-        }
-        addIssue(left, scope, endpoints, parts);
+        HistoryKey.deliverable(origin.entityId(), origin.ownerKey()).ifPresentOrElse(
+                key -> addByDeliverableTarget(key.target(), key.targetId(), scope, endpoints, parts),
+                () -> unreadable(origin, parts));
     }
 
     private void addByDeliverableTarget(DeliverableTarget target, String targetId, Scope scope,
@@ -321,6 +295,10 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
         }
     }
 
+    /**
+     * The ends of a spec-task link row: the row before an UNLINK, otherwise its key read by {@link HistoryKey} (both ids are
+     * free text, so the key is read from the owner of the row, or not at all when two readings remain).
+     */
     private void addSpecTaskTargets(HistoryEntry origin, Scope scope, List<Endpoint> endpoints,
             List<Resolution> parts) {
         if (origin.beforeData() != null) {
@@ -329,200 +307,61 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
             addTask(snap.taskId(), scope, endpoints, parts);
             return;
         }
-        String entityId = origin.entityId();
-        String matchedSpec = null;
-        String matchedTask = null;
-        String fallbackSpec = null;
-        String fallbackTask = null;
-        for (int sep = entityId.indexOf('|'); sep >= 0; sep = entityId.indexOf('|', sep + 1)) {
-            String sRaw = entityId.substring(0, sep);
-            String tRaw = entityId.substring(sep + 1);
-            Optional<SpecId> sId = SpecId.parse(sRaw);
-            Optional<TaskId> tId = TaskId.parse(tRaw);
-            if (sId.isEmpty() || tId.isEmpty()) {
-                continue;
-            }
-            if (fallbackSpec == null) {
-                fallbackSpec = sRaw;
-                fallbackTask = tRaw;
-            }
-            if (rows.findSpec(sId.orElseThrow()).isPresent() && rows.findTask(tId.orElseThrow()).isPresent()) {
-                if (links.tasksOfSpec(sId.orElseThrow()).contains(tId.orElseThrow().value())) {
-                    addSpec(sRaw, scope, endpoints, parts);
-                    addTask(tRaw, scope, endpoints, parts);
-                    return;
-                }
-                if (matchedSpec == null) {
-                    matchedSpec = sRaw;
-                    matchedTask = tRaw;
-                }
-            }
-        }
-        if (matchedSpec != null) {
-            addSpec(matchedSpec, scope, endpoints, parts);
-            addTask(matchedTask, scope, endpoints, parts);
-            return;
-        }
-        if (fallbackSpec == null) {
-            parts.add(Resolution.unresolved(SpecId.malformed()));
-            return;
-        }
-        addSpec(fallbackSpec, scope, endpoints, parts);
-        addTask(fallbackTask, scope, endpoints, parts);
+        HistoryKey.specTask(origin.entityId(), origin.ownerKey()).ifPresentOrElse(link -> {
+            addSpec(link.specId().value(), scope, endpoints, parts);
+            addTask(link.taskId().value(), scope, endpoints, parts);
+        }, () -> unreadable(origin, parts));
     }
 
-    private enum CriterionTargetKind {
-        TASK, ISSUE, SPEC, ANY
-    }
-
-    private CriterionTargetKind criterionTargetKind(HistoryEntry origin) {
-        if (origin.changes() == null) {
-            return CriterionTargetKind.ANY;
-        }
-        ChangeSet parsed = json.read(origin.changes(), ChangeSet.class);
-        Change kindChange = parsed.entries().get("kind");
-        String token = kindChange == null ? null : (kindChange.after() != null ? kindChange.after() : kindChange.before());
-        if ("criterion_task".equals(token)) {
-            return CriterionTargetKind.TASK;
-        }
-        if ("criterion_issue".equals(token)) {
-            return CriterionTargetKind.ISSUE;
-        }
-        if ("criterion_spec".equals(token)) {
-            return CriterionTargetKind.SPEC;
-        }
-        return CriterionTargetKind.ANY;
-    }
-
+    /**
+     * The ends of a criterion link row: the row before an UNLINK, which names exactly one target, otherwise its key read by
+     * {@link HistoryKey} with the link kind that the row's changes record (the key does not say whether the target is a
+     * task, an issue or a spec).
+     */
     private void addCriterionLinkTargets(HistoryEntry origin, Scope scope, List<Endpoint> endpoints,
             List<Resolution> parts) {
         if (origin.beforeData() != null) {
             Snapshot.CriterionLinkRow snap = json.read(origin.beforeData(), Snapshot.CriterionLinkRow.class);
+            int targets = (snap.taskId() != null ? 1 : 0) + (snap.issueId() != null ? 1 : 0)
+                    + (snap.specId() != null ? 1 : 0);
+            if (targets != 1) {
+                unreadable(origin, parts);
+                return;
+            }
             addCriterion(snap.criterionId(), scope, endpoints, parts);
             if (snap.taskId() != null) {
                 addTask(snap.taskId(), scope, endpoints, parts);
             } else if (snap.issueId() != null) {
                 addIssue(snap.issueId(), scope, endpoints, parts);
-            } else if (snap.specId() != null) {
+            } else {
                 addSpec(snap.specId(), scope, endpoints, parts);
             }
             return;
         }
-        CriterionTargetKind targetKind = criterionTargetKind(origin);
-        String entityId = origin.entityId();
-        // First pass: check exact active composite link rows in criterion_link
-        for (int sep = entityId.indexOf('|'); sep >= 0; sep = entityId.indexOf('|', sep + 1)) {
-            String critRaw = entityId.substring(0, sep);
-            String targetRaw = entityId.substring(sep + 1);
-            Optional<CriterionId> critOpt = CriterionId.parse(critRaw);
-            if (critOpt.isEmpty() || rows.findCriterion(critOpt.orElseThrow()).isEmpty()) {
-                continue;
-            }
-            CriterionId crit = critOpt.orElseThrow();
-            for (CriterionLink active : links.linksOf(crit)) {
-                if (active.taskId() != null && targetKind != CriterionTargetKind.ISSUE
-                        && targetKind != CriterionTargetKind.SPEC
-                        && Objects.equals(active.taskId().value(), targetRaw)) {
-                    addCriterion(critRaw, scope, endpoints, parts);
-                    addTask(targetRaw, scope, endpoints, parts);
-                    return;
-                }
-                if (active.issueId() != null && targetKind != CriterionTargetKind.TASK
-                        && targetKind != CriterionTargetKind.SPEC
-                        && Objects.equals(active.issueId().value(), targetRaw)) {
-                    addCriterion(critRaw, scope, endpoints, parts);
-                    addIssue(targetRaw, scope, endpoints, parts);
-                    return;
-                }
-                if (active.specId() != null && targetKind != CriterionTargetKind.TASK
-                        && targetKind != CriterionTargetKind.ISSUE
-                        && Objects.equals(active.specId().value(), targetRaw)) {
-                    addCriterion(critRaw, scope, endpoints, parts);
-                    addSpec(targetRaw, scope, endpoints, parts);
-                    return;
-                }
-            }
-        }
-        // Second pass: match existing entities on both sides of |
-        String fallbackCrit = null;
-        String fallbackTarget = null;
-        boolean fallbackCritExists = false;
-        for (int sep = entityId.indexOf('|'); sep >= 0; sep = entityId.indexOf('|', sep + 1)) {
-            String critRaw = entityId.substring(0, sep);
-            String targetRaw = entityId.substring(sep + 1);
-            Optional<CriterionId> critOpt = CriterionId.parse(critRaw);
-            if (critOpt.isEmpty()) {
-                continue;
-            }
-            CriterionId crit = critOpt.orElseThrow();
-            boolean critExists = rows.findCriterion(crit).isPresent();
-            if (critExists && resolveCriterionTargetIfPresent(crit, targetRaw, targetKind, scope, endpoints, parts)) {
-                return;
-            }
-            if (critExists && !fallbackCritExists) {
-                fallbackCritExists = true;
-                fallbackCrit = critRaw;
-                fallbackTarget = targetRaw;
-            } else if (fallbackCrit == null) {
-                fallbackCrit = critRaw;
-                fallbackTarget = targetRaw;
-            }
-        }
-        if (fallbackCrit == null) {
-            parts.add(Resolution.unresolved(CriterionId.malformed()));
-            return;
-        }
-        addCriterion(fallbackCrit, scope, endpoints, parts);
-        addFallbackCriterionTarget(fallbackTarget, targetKind, scope, endpoints, parts);
+        criterionLinkKind(origin)
+                .flatMap(kind -> HistoryKey.criterionLink(origin.entityId(), origin.ownerKey(), kind))
+                .ifPresentOrElse(link -> {
+                    addCriterion(link.criterionId().value(), scope, endpoints, parts);
+                    switch (link.kind()) {
+                        case CRITERION_TASK -> addTask(link.taskId().value(), scope, endpoints, parts);
+                        case CRITERION_ISSUE -> addIssue(link.issueId().value(), scope, endpoints, parts);
+                        default -> addSpec(link.specId().value(), scope, endpoints, parts);
+                    }
+                }, () -> unreadable(origin, parts));
     }
 
-    private boolean resolveCriterionTargetIfPresent(CriterionId crit, String targetRaw, CriterionTargetKind kind,
-            Scope scope, List<Endpoint> endpoints, List<Resolution> parts) {
-        if (kind == CriterionTargetKind.ISSUE || kind == CriterionTargetKind.ANY) {
-            Optional<IssueId> issue = IssueId.parse(targetRaw).filter(id -> rows.findIssue(id).isPresent());
-            if (issue.isPresent()) {
-                addCriterion(crit.value(), scope, endpoints, parts);
-                addIssue(issue.orElseThrow().value(), scope, endpoints, parts);
-                return true;
-            }
+    /** The link kind a criterion link row records in its changes (after a LINK, before an UNLINK). */
+    private Optional<LinkKind> criterionLinkKind(HistoryEntry origin) {
+        Change kindChange = json.read(origin.changes(), ChangeSet.class).entries().get("kind");
+        if (kindChange == null) {
+            return Optional.empty();
         }
-        if (kind == CriterionTargetKind.SPEC || kind == CriterionTargetKind.ANY) {
-            Optional<SpecId> spec = SpecId.parse(targetRaw).filter(id -> rows.findSpec(id).isPresent());
-            if (spec.isPresent()) {
-                addCriterion(crit.value(), scope, endpoints, parts);
-                addSpec(spec.orElseThrow().value(), scope, endpoints, parts);
-                return true;
-            }
-        }
-        if (kind == CriterionTargetKind.TASK || kind == CriterionTargetKind.ANY) {
-            Optional<TaskId> task = TaskId.parse(targetRaw).filter(id -> rows.findTask(id).isPresent());
-            if (task.isPresent()) {
-                addCriterion(crit.value(), scope, endpoints, parts);
-                addTask(task.orElseThrow().value(), scope, endpoints, parts);
-                return true;
-            }
-        }
-        return false;
+        String token = kindChange.after() != null ? kindChange.after() : kindChange.before();
+        return Tokens.find(token, LinkKind.values());
     }
 
-    private void addFallbackCriterionTarget(String targetRaw, CriterionTargetKind kind, Scope scope,
-            List<Endpoint> endpoints, List<Resolution> parts) {
-        switch (kind) {
-            case ISSUE -> addIssue(targetRaw, scope, endpoints, parts);
-            case SPEC -> addSpec(targetRaw, scope, endpoints, parts);
-            case TASK -> addTask(targetRaw, scope, endpoints, parts);
-            case ANY -> {
-                Optional<IssueId> issue = IssueId.parse(targetRaw).filter(id -> rows.findIssue(id).isPresent());
-                Optional<SpecId> spec = SpecId.parse(targetRaw).filter(id -> rows.findSpec(id).isPresent());
-                Optional<TaskId> task = TaskId.parse(targetRaw).filter(id -> rows.findTask(id).isPresent());
-                issue.ifPresent(id -> addIssue(id.value(), scope, endpoints, parts));
-                spec.ifPresent(id -> addSpec(id.value(), scope, endpoints, parts));
-                task.ifPresent(id -> addTask(id.value(), scope, endpoints, parts));
-                if (issue.isEmpty() && spec.isEmpty() && task.isEmpty()) {
-                    addTask(targetRaw, scope, endpoints, parts);
-                }
-            }
-        }
+    private static void unreadable(HistoryEntry origin, List<Resolution> parts) {
+        parts.add(Resolution.unresolved(HistoryKey.unreadable(origin.entity())));
     }
 
     private HistoryEntry originRow(HistoryEntry row) {
