@@ -175,17 +175,41 @@ function atomicElements(root) {
     !el.closest(SKIPPED_SELECTOR) && !el.parentElement.closest(ATOMIC_SELECTOR));
 }
 
+/** Whether {@code style} lays its children out side by side on one line: a flex row that does not wrap. */
+function isOneLineRow(style) {
+  return /flex/.test(style.display) && !style.flexDirection.startsWith("column") && style.flexWrap === "nowrap";
+}
+
+/**
+ * Whether {@code el} is a row that no width can cut: a flex row that does not wrap and holds nothing but whole pieces
+ * (buttons, badges), as the attachment actions do. A row that also holds text or a link may shrink that part instead.
+ */
+function isUnbreakableRow(el) {
+  if (!isOneLineRow(getComputedStyle(el))) { return false; }
+  let pieces = 0;
+  for (const child of el.querySelectorAll(":scope > *")) {
+    if (!isShown(child, getComputedStyle(child))) { continue; }
+    if (!child.matches(ATOMIC_SELECTOR)) { return false; }
+    pieces += 1;
+  }
+  return pieces > 1;
+}
+
 /**
  * What the content of one column needs, from its cells (or the holders of their nodes in the grid): the widest piece that
- * must stay whole (a word, a badge, a button; {@code whole}), an id on one line ({@code token}), the buttons of a row side
- * by side ({@code row}) and the widest single button ({@code button}); and a width of "0" in the font of the cells.
+ * must stay whole (a word, a badge, a button; {@code whole}), the widest row of buttons that a flex row keeps on one line,
+ * which no step may cut ({@code fixed}), an id on one line ({@code token}), the buttons of a row side by side
+ * ({@code row}) and the widest single button ({@code button}); and a width of "0" in the font of the cells.
  */
 function measureContent(cells, { action, token }) {
-  const content = { whole: 0, token: 0, row: 0, button: 0, zero: 0 };
+  const content = { whole: 0, fixed: 0, token: 0, row: 0, button: 0, zero: 0 };
   for (const cell of cells) {
     if (content.zero === 0) { content.zero = textWidth("0", getComputedStyle(cell)); }
     const buttons = atomicElements(cell).map((el) => ({ el, width: oneLineWidth(el) })).filter((b) => b.width > 0);
     buttons.forEach(({ width }) => { content.whole = Math.max(content.whole, width); });
+    // buttons in a flex row that does not wrap (the attachment actions) never part: the row is one piece no width cuts
+    new Set(buttons.map(({ el }) => el.parentElement).filter((p) => p !== cell && isUnbreakableRow(p)))
+      .forEach((row) => { content.fixed = Math.max(content.fixed, oneLineWidth(row)); });
     if (action) {
       const group = cell.querySelector(ACTION_GROUP_SELECTOR);
       const row = group ? oneLineWidth(group)
@@ -233,7 +257,7 @@ function widestWord(text, style) {
  */
 function headerContentWidth(el) {
   const style = getComputedStyle(el);
-  const row = /flex/.test(style.display) && !style.flexDirection.startsWith("column") && style.flexWrap === "nowrap";
+  const row = isOneLineRow(style);
   let widest = 0;
   let sum = 0;
   let parts = 0;
@@ -275,26 +299,27 @@ function limitsOf(wrap) {
 /**
  * The widths of one column on a desktop, from the widest to the narrowest step: {@code base} (an id on one line, the buttons
  * side by side), {@code wordSafe} (no word, badge or switch is cut), {@code buttonsWrap} (the buttons of a row may wrap) and
- * {@code last} (words may be cut; a switch never is).
+ * {@code last} (words may be cut; a switch and a row of buttons that does not wrap never are).
  */
 function columnWidths(spec, limits) {
   const { content, headerWord, chrome } = spec.measure;
   const cap = (value, chCount) => (chCount > 0 && content.zero > 0 ? Math.min(value, chCount * content.zero) : value);
   const header = Math.ceil(headerWord + chrome.header);
   const cell = (value) => Math.ceil(value + chrome.cell);
-  const wordSafe = Math.max(header, cell(cap(content.whole, limits.word)));
+  const fixed = content.fixed > 0 ? cell(content.fixed) : 0;
+  const wordSafe = Math.max(header, fixed, cell(cap(content.whole, limits.word)));
   let base = wordSafe;
   let buttonsWrap = wordSafe;
   if (spec.isAction) {
-    base = Math.max(header, cell(cap(content.row, limits.actions)));
-    buttonsWrap = Math.max(header, cell(content.button));
+    base = Math.max(header, fixed, cell(cap(content.row, limits.actions)));
+    buttonsWrap = Math.max(header, fixed, cell(content.button));
   } else if (spec.isToken) {
     base = Math.max(wordSafe, cell(cap(content.token, limits.token)));
   }
   if (spec.hasToggle) {
     return { base, wordSafe: base, buttonsWrap: base, last: base };
   }
-  const last = limits.column > 0 ? Math.min(buttonsWrap, cell(limits.column * content.zero)) : buttonsWrap;
+  const last = Math.max(fixed, limits.column > 0 ? Math.min(buttonsWrap, cell(limits.column * content.zero)) : buttonsWrap);
   return { base, wordSafe, buttonsWrap, last };
 }
 

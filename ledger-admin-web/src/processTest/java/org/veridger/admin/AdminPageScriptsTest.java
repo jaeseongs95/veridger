@@ -251,6 +251,47 @@ class AdminPageScriptsTest {
         assertThat(texts(result.get("split"))).as("words cut inside, Korean included").isEmpty();
     }
 
+    @Test
+    @DisplayName("on a desktop a row of buttons that does not wrap (the attachment actions) stays inside its column when the grid gets narrower")
+    void aRowOfButtonsThatDoesNotWrapFitsItsColumn() throws Exception {
+        String body = "<main id=\"main\"><div id=\"box\">" + attachmentTable() + "</div></main>";
+        String scenario = """
+                await window.t.gridsReady();
+                const grid = document.querySelector("#box .veridger-grid");
+                const asked = [...grid.querySelectorAll(".tabulator-col")].map((c) => parseFloat(c.style.minWidth)).reduce((a, b) => a + b, 0);
+                document.getElementById("box").style.width = Math.floor(asked * 0.8) + "px";
+                await window.t.frames();
+                const over = [...grid.querySelectorAll(".attachment-actions")].map((group) => {
+                  const cell = group.closest(".tabulator-cell");
+                  const inner = cell.getBoundingClientRect().right - parseFloat(getComputedStyle(cell).paddingRight);
+                  return group.getBoundingClientRect().right - inner;
+                });
+                window.t.done({ over, collapsed: grid.querySelectorAll(".tabulator-responsive-collapse dd").length });
+                """;
+        JsonNode result = run(page(body, true), scenario, "1500,1000");
+
+        assertThat(result.get("collapsed").asInt()).as("no column collapses on a desktop").isZero();
+        assertThat(numbers(result.get("over"))).as("how far each row of buttons reaches past its column").hasSize(3)
+                .allSatisfy(over -> assertThat(over).isLessThanOrEqualTo(0.5));
+    }
+
+    /** A list of four columns: a summary with long words, the two attachment buttons of a row, a project and an author. */
+    private static String attachmentTable() {
+        String row = """
+                <tr><td class="cell-title">Communications acknowledgment checklist for the backup channel handoff</td>
+                <td class="cell-nowrap"><span class="attachment-actions">
+                <button type="button" class="ghost attachment-action" aria-label="Download"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/></svg></button>
+                <button type="button" class="ghost attachment-action" aria-label="Details"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h20"/></svg></button>
+                </span></td>
+                <td>Harbor Response Drill</td><td>codex:drill-coordinator</td></tr>
+                """;
+        return """
+                <div class="table-wrap"><table class="adaptive-table">
+                <thead><tr><th>Summary</th><th>Files</th><th>Project</th><th>Recorded by</th></tr></thead>
+                <tbody>%s</tbody></table></div>
+                """.formatted(row.repeat(3));
+    }
+
     /** A list of five columns: a number, a title with long words, an id, a badge and a Korean owner. */
     private static String table() {
         StringBuilder rows = new StringBuilder();
