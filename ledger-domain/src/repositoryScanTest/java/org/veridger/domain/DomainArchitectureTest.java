@@ -205,6 +205,10 @@ class DomainArchitectureTest {
         String processReport = String.join("\n", ArchitectureRules.noProcessExecution().evaluate(bad)
                 .getFailureReport().getDetails());
         assertThat(processReport).contains("run", "execTwoArg", "execThreeArg");
+        // the stream rule flags a print to System.out and a stack trace printed past the logger, each on its own
+        String streamReport = String.join("\n", ArchitectureRules.noStandardStreamsAndOtherLoggers().evaluate(bad)
+                .getFailureReport().getDetails());
+        assertThat(streamReport).contains("BadCode.shout()", "BadCode.trace(java.lang.Exception)");
     }
 
     @Test

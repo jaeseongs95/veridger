@@ -108,9 +108,15 @@ public final class ArchitectureRules {
 
     /** ARC-006. */
     public static ArchRule noStandardStreamsAndOtherLoggers() {
+        // the bytecode names the static type of the receiver (an Exception, an IOException...), so the owner is matched by
+        // what it extends rather than equal to Throwable
+        DescribedPredicate<JavaMethodCall> printedStackTrace = DescribedPredicate.describe(
+                "prints a stack trace (Throwable.printStackTrace on any Throwable)",
+                call -> call.getTargetOwner().isAssignableTo(Throwable.class)
+                        && "printStackTrace".equals(call.getTarget().getName()));
         return noClasses().should().accessField(System.class, "out")
                 .orShould().accessField(System.class, "err")
-                .orShould().callMethod(Throwable.class, "printStackTrace")
+                .orShould().callMethodWhere(printedStackTrace)
                 .orShould().dependOnClassesThat().resideInAnyPackage("java.util.logging..", "org.apache.log4j..",
                         "org.apache.logging..", "org.apache.commons.logging..");
     }
