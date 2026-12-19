@@ -212,7 +212,9 @@ class AdminPageScriptsTest {
                 const grid = document.querySelector("#box .veridger-grid");
                 const widths = () => [...grid.querySelectorAll(".tabulator-col")].map((c) => parseFloat(c.style.minWidth));
                 const wide = widths();
-                document.getElementById("box").style.width = "520px";
+                // narrower than what the content asks for in any font: the fonts of the platform set that width
+                const asked = wide.reduce((a, b) => a + b, 0);
+                document.getElementById("box").style.width = Math.floor(asked * 0.9) + "px";
                 await window.t.frames();
                 const narrow = widths();
                 const split = [];
