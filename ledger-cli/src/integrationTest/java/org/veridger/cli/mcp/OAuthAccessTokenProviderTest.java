@@ -17,7 +17,6 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
-import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -74,13 +73,10 @@ class OAuthAccessTokenProviderTest {
     void persistsAndReusesAValidTokenAcrossProviderInstancesWithPrivateFiles() throws Exception {
         try (StubOAuthServer server = new StubOAuthServer()) {
             server.tokenResponse(200, token("access-one", "refresh-one", 3600));
-            Path home = profile("reuse");
-            List<String> output = new CopyOnWriteArrayList<>();
-            List<Map<String, String>> authorizationRequests = new CopyOnWriteArrayList<>();
-            AtomicInteger browserCalls = new AtomicInteger();
+            Client client = new Client("reuse");
 
-            OAuthAccessTokenProvider first = provider(home, output, authorizationRequests, browserCalls);
-            OAuthAccessTokenProvider second = provider(home, output, authorizationRequests, browserCalls);
+            OAuthAccessTokenProvider first = client.provider();
+            OAuthAccessTokenProvider second = client.provider();
             URI resource = server.endpoint("/mcp");
 
             assertThat(first.login(resource)).isEqualTo("access-one");
@@ -88,13 +84,13 @@ class OAuthAccessTokenProviderTest {
             assertThat(server.registrations()).hasSize(1);
             assertThat(server.codeRequests()).hasSize(1);
             assertThat(server.refreshRequests()).isEmpty();
-            assertThat(browserCalls).hasValue(1);
+            assertThat(client.browserCalls).hasValue(1);
             assertThat(server.codeRequests().getFirst()).containsKeys("client_id", "code_verifier", "resource");
-            assertPkce(authorizationRequests.getFirst(), server.codeRequests().getFirst());
+            assertPkce(client.authorizationRequests.getFirst(), server.codeRequests().getFirst());
             assertThat(server.registrationRequests().getFirst()).contains("refresh_token");
-            assertThat(output).allSatisfy(line ->
+            assertThat(client.output).allSatisfy(line ->
                     assertThat(line).doesNotContain("access-one").doesNotContain("refresh-one"));
-            assertPrivateCache(home);
+            assertPrivateCache(client.home);
         }
     }
 
@@ -104,26 +100,23 @@ class OAuthAccessTokenProviderTest {
             server.tokenResponse(200, token("access-one", "refresh-one", 0));
             server.tokenResponse(200, token("access-two", "refresh-two", 0));
             server.tokenResponse(200, token("access-three", "refresh-three", 3600));
-            Path home = profile("rotation");
-            List<String> output = new CopyOnWriteArrayList<>();
-            List<Map<String, String>> authorizationRequests = new CopyOnWriteArrayList<>();
-            AtomicInteger browserCalls = new AtomicInteger();
+            Client client = new Client("rotation");
             URI resource = server.endpoint("/mcp");
 
-            assertThat(provider(home, output, authorizationRequests, browserCalls).login(resource))
+            assertThat(client.provider().login(resource))
                     .isEqualTo("access-one");
-            assertThat(provider(home, output, authorizationRequests, browserCalls).login(resource))
+            assertThat(client.provider().login(resource))
                     .isEqualTo("access-two");
-            assertThat(provider(home, output, authorizationRequests, browserCalls).login(resource))
+            assertThat(client.provider().login(resource))
                     .isEqualTo("access-three");
-            assertThat(provider(home, output, authorizationRequests, browserCalls).login(resource))
+            assertThat(client.provider().login(resource))
                     .isEqualTo("access-three");
 
             assertThat(server.refreshRequests()).hasSize(2);
             assertThat(server.refreshRequests()).extracting(request -> request.get("refresh_token"))
                     .containsExactly("refresh-one", "refresh-two");
             assertThat(server.registrations()).hasSize(1);
-            assertThat(browserCalls).hasValue(1);
+            assertThat(client.browserCalls).hasValue(1);
         }
     }
 
@@ -133,23 +126,20 @@ class OAuthAccessTokenProviderTest {
             server.tokenResponse(200, token("access-one", "refresh-one", 0));
             server.tokenResponse(400, "{\"error\":\"invalid_grant\"}");
             server.tokenResponse(200, token("access-two", "refresh-two", 3600));
-            Path home = profile("invalid-grant");
-            List<String> output = new CopyOnWriteArrayList<>();
-            List<Map<String, String>> authorizationRequests = new CopyOnWriteArrayList<>();
-            AtomicInteger browserCalls = new AtomicInteger();
+            Client client = new Client("invalid-grant");
             URI resource = server.endpoint("/mcp");
 
-            assertThat(provider(home, output, authorizationRequests, browserCalls).login(resource))
+            assertThat(client.provider().login(resource))
                     .isEqualTo("access-one");
-            assertThat(provider(home, output, authorizationRequests, browserCalls).login(resource))
+            assertThat(client.provider().login(resource))
                     .isEqualTo("access-two");
-            assertThat(provider(home, output, authorizationRequests, browserCalls).login(resource))
+            assertThat(client.provider().login(resource))
                     .isEqualTo("access-two");
 
             assertThat(server.refreshRequests()).hasSize(1);
             assertThat(server.registrations()).hasSize(2);
             assertThat(server.codeRequests()).hasSize(2);
-            assertThat(browserCalls).hasValue(2);
+            assertThat(client.browserCalls).hasValue(2);
         }
     }
 
@@ -159,24 +149,21 @@ class OAuthAccessTokenProviderTest {
             server.tokenResponse(200, token("access-one", "refresh-one", 0));
             server.tokenResponse(503, "{\"error\":\"temporarily_unavailable\"}");
             server.tokenResponse(200, token("access-two", "refresh-two", 3600));
-            Path home = profile("transient");
-            List<String> output = new CopyOnWriteArrayList<>();
-            List<Map<String, String>> authorizationRequests = new CopyOnWriteArrayList<>();
-            AtomicInteger browserCalls = new AtomicInteger();
+            Client client = new Client("transient");
             URI resource = server.endpoint("/mcp");
 
-            assertThat(provider(home, output, authorizationRequests, browserCalls).login(resource))
+            assertThat(client.provider().login(resource))
                     .isEqualTo("access-one");
-            assertThatThrownBy(() -> provider(home, output, authorizationRequests, browserCalls).login(resource))
+            assertThatThrownBy(() -> client.provider().login(resource))
                     .isInstanceOfSatisfying(FailureException.class,
                             failure -> assertThat(failure.code()).isEqualTo(ErrorCode.MCP_OAUTH_FAILED));
-            assertThat(provider(home, output, authorizationRequests, browserCalls).login(resource))
+            assertThat(client.provider().login(resource))
                     .isEqualTo("access-two");
 
             assertThat(server.refreshRequests()).extracting(request -> request.get("refresh_token"))
                     .containsExactly("refresh-one", "refresh-one");
             assertThat(server.registrations()).hasSize(1);
-            assertThat(browserCalls).hasValue(1);
+            assertThat(client.browserCalls).hasValue(1);
         }
     }
 
@@ -186,16 +173,13 @@ class OAuthAccessTokenProviderTest {
             server.tokenResponse(200, token("access-one", "refresh-one", 0));
             server.tokenResponse(200, token("access-two", "refresh-two", 3600));
             server.tokenDelayMillis = 150;
-            Path home = profile("parallel");
-            List<String> output = new CopyOnWriteArrayList<>();
-            List<Map<String, String>> authorizationRequests = new CopyOnWriteArrayList<>();
-            AtomicInteger browserCalls = new AtomicInteger();
+            Client client = new Client("parallel");
             URI resource = server.endpoint("/mcp");
-            assertThat(provider(home, output, authorizationRequests, browserCalls).login(resource))
+            assertThat(client.provider().login(resource))
                     .isEqualTo("access-one");
 
-            OAuthAccessTokenProvider first = provider(home, output, authorizationRequests, browserCalls);
-            OAuthAccessTokenProvider second = provider(home, output, authorizationRequests, browserCalls);
+            OAuthAccessTokenProvider first = client.provider();
+            OAuthAccessTokenProvider second = client.provider();
             CountDownLatch start = new CountDownLatch(1);
             try (var executor = Executors.newFixedThreadPool(2)) {
                 var firstResult = executor.submit(() -> {
@@ -212,7 +196,7 @@ class OAuthAccessTokenProviderTest {
             }
 
             assertThat(server.refreshRequests()).hasSize(1);
-            assertThat(browserCalls).hasValue(1);
+            assertThat(client.browserCalls).hasValue(1);
         }
     }
 
@@ -221,16 +205,13 @@ class OAuthAccessTokenProviderTest {
         try (StubOAuthServer server = new StubOAuthServer()) {
             server.tokenResponse(200, token("access-one", "refresh-one", 3600));
             server.tokenResponse(200, token("access-two", "refresh-two", 3600));
-            Path home = profile("paths");
-            List<String> output = new CopyOnWriteArrayList<>();
-            List<Map<String, String>> authorizationRequests = new CopyOnWriteArrayList<>();
-            AtomicInteger browserCalls = new AtomicInteger();
-            OAuthAccessTokenProvider provider = provider(home, output, authorizationRequests, browserCalls);
+            Client client = new Client("paths");
+            OAuthAccessTokenProvider provider = client.provider();
 
             assertThat(provider.login(server.endpoint("/mcp"))).isEqualTo("access-one");
             assertThat(provider.login(server.endpoint("/other"))).isEqualTo("access-two");
             assertThat(server.registrations()).hasSize(2);
-            assertThat(browserCalls).hasValue(2);
+            assertThat(client.browserCalls).hasValue(2);
         }
     }
 
@@ -239,11 +220,8 @@ class OAuthAccessTokenProviderTest {
         try (StubOAuthServer trusted = new StubOAuthServer();
                 StubOAuthServer forged = new StubOAuthServer()) {
             trusted.tokenResponse(200, token("access-trusted", "refresh-trusted", 3600));
-            Path home = profile("forged-origin");
-            List<String> output = new CopyOnWriteArrayList<>();
-            List<Map<String, String>> authorizationRequests = new CopyOnWriteArrayList<>();
-            AtomicInteger browserCalls = new AtomicInteger();
-            OAuthAccessTokenProvider provider = provider(home, output, authorizationRequests, browserCalls);
+            Client client = new Client("forged-origin");
+            OAuthAccessTokenProvider provider = client.provider();
             assertThat(provider.login(trusted.endpoint("/mcp"))).isEqualTo("access-trusted");
 
             forged.resourceOverride = trusted.origin();
@@ -252,7 +230,7 @@ class OAuthAccessTokenProviderTest {
                             failure -> assertThat(failure.code()).isEqualTo(ErrorCode.MCP_OAUTH_METADATA_FAILED));
             assertThat(forged.registrations()).isEmpty();
             assertThat(forged.tokenRequests).isEmpty();
-            assertThat(browserCalls).hasValue(1);
+            assertThat(client.browserCalls).hasValue(1);
         }
     }
 
@@ -261,15 +239,12 @@ class OAuthAccessTokenProviderTest {
         try (StubOAuthServer server = new StubOAuthServer()) {
             server.tokenResponse(200, token("access-one", "refresh-one", 3600));
             server.tokenResponse(200, token("access-two", "refresh-two", 3600));
-            Path home = profile("corrupt");
-            List<String> output = new CopyOnWriteArrayList<>();
-            List<Map<String, String>> authorizationRequests = new CopyOnWriteArrayList<>();
-            AtomicInteger browserCalls = new AtomicInteger();
+            Client client = new Client("corrupt");
             URI resource = server.endpoint("/mcp");
-            assertThat(provider(home, output, authorizationRequests, browserCalls).login(resource))
+            assertThat(client.provider().login(resource))
                     .isEqualTo("access-one");
 
-            Path cacheDirectory = cacheDirectory(home);
+            Path cacheDirectory = cacheDirectory(client.home);
             Path entry;
             try (var entries = Files.list(cacheDirectory)) {
                 entry = entries.filter(path -> path.getFileName().toString().startsWith("token-"))
@@ -277,10 +252,10 @@ class OAuthAccessTokenProviderTest {
             }
             Files.writeString(entry, "corrupt cache record", StandardCharsets.UTF_8);
 
-            assertThat(provider(home, output, authorizationRequests, browserCalls).login(resource))
+            assertThat(client.provider().login(resource))
                     .isEqualTo("access-two");
             assertThat(server.registrations()).hasSize(2);
-            assertThat(browserCalls).hasValue(2);
+            assertThat(client.browserCalls).hasValue(2);
         }
     }
 
@@ -808,16 +783,18 @@ class OAuthAccessTokenProviderTest {
                 "http://0.0.0.0:9/r1", null)) {
             try (StubOAuthServer server = new StubOAuthServer()) {
                 String location = "USERINFO".equals(target)
-                        ? server.origin().replace("http://", "http://user:secret@") + "/r1"
+                        ? server.origin().replace("://", "://user:secret@") + "/r1"
                         : target;
                 server.redirect("/.well-known/oauth-protected-resource/mcp", 302, location);
                 server.override("/r1", 200, protectedResource(server.origin(), server.origin()));
+                // AssertJ refuses a null description: the redirect without a target is named in words
+                String described = location == null ? "a redirect without a Location" : location;
 
                 assertThat(loginFailure(provider(profile("redirect-rule-" + number++), new CopyOnWriteArrayList<>(),
-                        new CopyOnWriteArrayList<>(), new AtomicInteger()), server.endpoint("/mcp"))).as(String.valueOf(location))
+                        new CopyOnWriteArrayList<>(), new AtomicInteger()), server.endpoint("/mcp"))).as(described)
                         .isEqualTo(ErrorCode.MCP_OAUTH_METADATA_FAILED);
-                assertThat(server.requestedPaths()).as(String.valueOf(location)).doesNotContain("/r1");
-                assertThat(server.registrations()).as(String.valueOf(location)).isEmpty();
+                assertThat(server.requestedPaths()).as(described).doesNotContain("/r1");
+                assertThat(server.registrations()).as(described).isEmpty();
             }
         }
     }
@@ -1009,7 +986,7 @@ class OAuthAccessTokenProviderTest {
             assertThat(opened).hasSize(1);
             URI address = opened.getFirst();
             assertThat(address.getScheme()).isEqualTo("http");
-            assertThat(address.getRawAuthority()).isEqualTo(origin.substring("http://".length()));
+            assertThat(address.getRawAuthority()).isEqualTo(URI.create(origin).getRawAuthority());
             assertThat(address.getPath()).isEqualTo("/authorize");
             assertThat(query(address.getRawQuery())).containsEntry("tenant", "acme").containsEntry("response_type", "code");
         }
@@ -1040,8 +1017,7 @@ class OAuthAccessTokenProviderTest {
             org.mockito.Mockito.doThrow(new IOException("release denied")).when(locked).close();
             RecordingOutput output = new RecordingOutput();
 
-            String access = providerWith(failingCache(locked), output, OAuthAccessTokenProviderTest::completeSignIn,
-                    Clock.systemUTC()).login(server.endpoint("/mcp"));
+            String access = signInWith(locked, output, server);
 
             assertThat(access).isEqualTo("access-one");
             assertThat(output.warnings()).hasSize(1);
@@ -1059,8 +1035,7 @@ class OAuthAccessTokenProviderTest {
             org.mockito.Mockito.doThrow(new IOException()).when(locked).write(any());
             RecordingOutput output = new RecordingOutput();
 
-            String access = providerWith(failingCache(locked), output, OAuthAccessTokenProviderTest::completeSignIn,
-                    Clock.systemUTC()).login(server.endpoint("/mcp"));
+            String access = signInWith(locked, output, server);
 
             assertThat(access).isEqualTo("access-one");
             assertThat(output.warnings()).hasSize(1);
@@ -1078,8 +1053,7 @@ class OAuthAccessTokenProviderTest {
             org.mockito.Mockito.doThrow(new IOException("release denied")).when(locked).close();
             RecordingOutput output = new RecordingOutput();
 
-            String access = providerWith(failingCache(locked), output, OAuthAccessTokenProviderTest::completeSignIn,
-                    Clock.systemUTC()).login(server.endpoint("/mcp"));
+            String access = signInWith(locked, output, server);
 
             assertThat(access).isEqualTo("access-one");
             assertThat(output.warnings()).hasSize(1);
@@ -1098,8 +1072,7 @@ class OAuthAccessTokenProviderTest {
             org.mockito.Mockito.doThrow(new IOException("drop denied")).when(locked).invalidate();
             RecordingOutput output = new RecordingOutput();
 
-            String access = providerWith(failingCache(locked), output, OAuthAccessTokenProviderTest::completeSignIn,
-                    Clock.systemUTC()).login(server.endpoint("/mcp"));
+            String access = signInWith(locked, output, server);
 
             assertThat(access).isEqualTo("access-fresh");
             assertThat(server.refreshRequests()).hasSize(1);
@@ -1120,7 +1093,7 @@ class OAuthAccessTokenProviderTest {
             RecordingOutput output = new RecordingOutput();
 
             // a clock at the end of time: 30 seconds on top of it do not exist, so the expiry cannot be compared
-            String access = providerWith(failingCache(locked), output, authorizationUri -> {
+            String access = providerWith(failingCache(locked), output, _ -> {
                 throw new IOException("no browser expected");
             }, Clock.fixed(java.time.Instant.MAX, java.time.ZoneOffset.UTC)).login(server.endpoint("/mcp"));
 
@@ -1163,10 +1136,11 @@ class OAuthAccessTokenProviderTest {
     @DisplayName("metadata validation rejects plain http loopback targets when https is required and a malformed callback query returns 400")
     void metadataRejectsLoopbackHttpWhenHttpsRequiredAndMalformedCallbackReturns400() throws Exception {
         for (String loopback : List.of("http://127.0.0.1:8080/x", "http://localhost:8080/x", "http://[::1]:8080/x")) {
-            assertThatThrownBy(() -> invokeNormalizeUri(loopback, true)).isInstanceOfSatisfying(FailureException.class,
-                    refused -> assertThat(refused.code()).isEqualTo(ErrorCode.MCP_OAUTH_METADATA_FAILED));
+            assertThatThrownBy(() -> invokeNormalizeUriRequiringHttps(loopback))
+                    .isInstanceOfSatisfying(FailureException.class,
+                            refused -> assertThat(refused.code()).isEqualTo(ErrorCode.MCP_OAUTH_METADATA_FAILED));
         }
-        assertThat(invokeNormalizeUri("https://auth.example.test/authorize?tenant=acme", true))
+        assertThat(invokeNormalizeUriRequiringHttps("https://auth.example.test/authorize?tenant=acme"))
                 .isEqualTo("https://auth.example.test/authorize?tenant=acme");
 
         try (StubOAuthServer server = new StubOAuthServer()) {
@@ -1199,11 +1173,12 @@ class OAuthAccessTokenProviderTest {
         }
     }
 
-    private static String invokeNormalizeUri(String value, boolean requireHttps) {
+    /** The provider's address check for an address that must use https (its private {@code normalizeUri}). */
+    private static String invokeNormalizeUriRequiringHttps(String value) {
         try {
             var method = OAuthAccessTokenProvider.class.getDeclaredMethod("normalizeUri", String.class, boolean.class);
             method.setAccessible(true);
-            return (String) method.invoke(null, value, requireHttps);
+            return (String) method.invoke(null, value, true);
         } catch (java.lang.reflect.InvocationTargetException target) {
             if (target.getCause() instanceof RuntimeException runtime) {
                 throw runtime;
@@ -1216,6 +1191,11 @@ class OAuthAccessTokenProviderTest {
 
     private OAuthAccessTokenProvider providerWith(OAuthTokenCache cache, CliOutput output,
             OAuthAccessTokenProvider.AuthorizationBrowser browser, Clock clock) {
+        return new OAuthAccessTokenProvider(JsonMapper.builder().build(), output, messages(), cache, browser, clock);
+    }
+
+    /** The messages the provider prints, as plain English lines (the arguments of the cache warning joined). */
+    private static CliMessages messages() {
         CliMessages messages = mock(CliMessages.class);
         when(messages.get(eq("mcp.oauth.open"), any(String[].class))).thenReturn("Opening authorization page");
         when(messages.get(eq("mcp.oauth.cache.unavailable"), any(String[].class))).thenAnswer(invocation ->
@@ -1223,7 +1203,32 @@ class OAuthAccessTokenProviderTest {
         when(messages.get("mcp.oauth.done")).thenReturn("Sign-in complete");
         when(messages.get("mcp.oauth.failed")).thenReturn("Sign-in failed");
         when(messages.get("mcp.oauth.ignored")).thenReturn("Request ignored");
-        return new OAuthAccessTokenProvider(JsonMapper.builder().build(), output, messages, cache, browser, clock);
+        return messages;
+    }
+
+    /** One home and what the providers made on it record: the console lines, the authorization requests and browser opens. */
+    private final class Client {
+
+        private final Path home;
+        private final List<String> output = new CopyOnWriteArrayList<>();
+        private final List<Map<String, String>> authorizationRequests = new CopyOnWriteArrayList<>();
+        private final AtomicInteger browserCalls = new AtomicInteger();
+
+        private Client(String name) throws IOException {
+            home = profile(name);
+        }
+
+        /** A new provider (as a new process would make) on this home, whose browser signs in at once. */
+        private OAuthAccessTokenProvider provider() {
+            return OAuthAccessTokenProviderTest.this.provider(home, output, authorizationRequests, browserCalls);
+        }
+    }
+
+    /** The sign-in through a cache whose lock is {@code locked}, with a browser that signs in, told on {@code output}. */
+    private String signInWith(OAuthTokenCache.Locked locked, RecordingOutput output, StubOAuthServer server)
+            throws IOException {
+        return providerWith(failingCache(locked), output, OAuthAccessTokenProviderTest::completeSignIn, Clock.systemUTC())
+                .login(server.endpoint("/mcp"));
     }
 
     /** The browser of a user who signs in: the authorization server sends them back to the loopback address with a code. */
@@ -1253,16 +1258,9 @@ class OAuthAccessTokenProviderTest {
 
     private OAuthAccessTokenProvider provider(Path home, CliOutput output,
             List<Map<String, String>> authorizationRequests, AtomicInteger browserCalls) {
-        CliMessages messages = mock(CliMessages.class);
-        when(messages.get(eq("mcp.oauth.open"), any(String[].class))).thenReturn("Opening authorization page");
-        when(messages.get(eq("mcp.oauth.cache.unavailable"), any(String[].class))).thenAnswer(invocation ->
-                "Private credential storage " + String.join(" | ", (String[]) invocation.getRawArguments()[1]));
-        when(messages.get("mcp.oauth.done")).thenReturn("Sign-in complete");
-        when(messages.get("mcp.oauth.failed")).thenReturn("Sign-in failed");
-        when(messages.get("mcp.oauth.ignored")).thenReturn("Request ignored");
         JsonMapper mapper = JsonMapper.builder().build();
         OAuthTokenCache cache = new OAuthTokenCache(mapper, new SystemProcessUser(), cacheDirectory(home));
-        return new OAuthAccessTokenProvider(mapper, output, messages, cache, authorizationUri -> {
+        return new OAuthAccessTokenProvider(mapper, output, messages(), cache, authorizationUri -> {
             browserCalls.incrementAndGet();
             Map<String, String> parameters = query(authorizationUri.getRawQuery());
             authorizationRequests.add(parameters);
@@ -1368,18 +1366,7 @@ class OAuthAccessTokenProviderTest {
     }
 
     private static Map<String, String> query(String query) {
-        Map<String, String> values = new java.util.LinkedHashMap<>();
-        if (query == null) {
-            return values;
-        }
-        for (String pair : query.split("&")) {
-            int split = pair.indexOf('=');
-            if (split > 0) {
-                values.put(URLDecoder.decode(pair.substring(0, split), StandardCharsets.UTF_8),
-                        URLDecoder.decode(pair.substring(split + 1), StandardCharsets.UTF_8));
-            }
-        }
-        return values;
+        return QueryParameters.parse(query);
     }
 
     private record Redirect(int status, String location) {

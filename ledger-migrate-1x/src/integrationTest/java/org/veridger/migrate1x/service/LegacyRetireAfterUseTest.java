@@ -33,19 +33,25 @@ import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.value.Sha256;
 import org.veridger.migrate1x.database.LegacyRow;
 import org.veridger.migrate1x.database.LegacySourceConfiguration;
+import org.veridger.migrate1x.database.LegacySourceWiring;
 import org.veridger.migrate1x.database.LegacyTable;
 import org.veridger.migrate1x.database.LegacyTargetRepository;
 import org.veridger.migrate1x.fixture.LegacyFixtures;
 import org.veridger.migrate1x.fixture.LegacyLedger;
 import org.veridger.migrate1x.support.ImportRunners;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.ClonedDataSourceConfiguration;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.JdbcTemplateAutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceUtils;
+import org.veridger.database.jdbc.LedgerJdbcConfiguration;
 import org.veridger.database.repository.SqlBuilder;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionAttribute;
@@ -174,8 +180,17 @@ class LegacyRetireAfterUseTest {
             super.scan(table, consumer);
         }
 
-        /** Puts the probe in place of the real write side. */
+        /**
+         * Puts the probe in place of the real write side, on what the real one is made of in the import context
+         * ({@link ImportRunners}): the ledger's {@code JdbcClient} ({@link LegacySourceWiring}), Spring Boot's {@link JdbcTemplate}
+         * ({@link JdbcTemplateAutoConfiguration}), the copied ledger database ({@link ClonedDataSourceConfiguration}) and the
+         * {@link SqlBuilder} of the ledger's JDBC setup ({@link LedgerJdbcConfiguration}); the import context imports the same
+         * classes. The 1.x data source is the bean of {@link ImportRunners.LegacySource}, under its production name.
+         */
         @Configuration(proxyBeanMethods = false)
+        @Import({ImportRunners.LegacySource.class, LegacySourceWiring.class, ClonedDataSourceConfiguration.class,
+            LedgerJdbcConfiguration.class})
+        @ImportAutoConfiguration(JdbcTemplateAutoConfiguration.class)
         public static class Replacement {
 
             @Bean

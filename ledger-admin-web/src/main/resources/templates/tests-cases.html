@@ -172,7 +172,7 @@
       <th:block th:replace="~{fragments :: emptyState(${hasFilters}, ${resetHref})}"></th:block>
     </th:block>
     <th:block th:if="${!#lists.isEmpty(page.items()) or paging.hasPrevious() or paging.hasNext()}">
-      <nav th:replace="~{fragments :: pager(${paging})}"></nav>
+      <nav th:replace="~{fragments :: pager(pages=${paging})}"></nav>
     </th:block>
   </th:block>
 </main>

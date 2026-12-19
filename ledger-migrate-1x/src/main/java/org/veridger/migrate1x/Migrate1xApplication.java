@@ -33,7 +33,7 @@ import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
         "org.veridger.migrate1x.wiring"})
 public class Migrate1xApplication {
 
-    public static void main(String[] args) {
+    static void main(String[] args) {
         JvmZone.pinUtc();
         if (CliHelp.answer(args, program(), StreamCliOutput::help)) {
             return; // nothing has started a thread: the JVM ends with exit code 0

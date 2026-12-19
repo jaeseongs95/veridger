@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.awaitility.Awaitility.await;
 
-import com.zaxxer.hikari.HikariDataSource;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.InvocationTargetException;
@@ -32,9 +31,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
+import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -49,9 +48,9 @@ import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.database.repository.SchemaHistoryRepository.Row;
 import org.veridger.database.repository.SqlBuilder;
-import org.veridger.database.schema.LedgerSchemaGuardConfiguration;
 import org.veridger.database.schema.DatabaseEncoding;
 import org.veridger.database.schema.MigrationFile;
+import org.veridger.database.support.SchemaFiles;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.database.schema.SchemaMigrator;
@@ -60,14 +59,13 @@ import org.veridger.database.schema.SchemaVerifier;
 import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.Parallel;
+import org.veridger.database.support.ReportingDataSource;
 import org.veridger.database.support.TestClock;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
 import org.springframework.beans.factory.BeanCreationException;
-import org.springframework.boot.WebApplicationType;
-import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataAccessException;
@@ -112,15 +110,7 @@ class SchemaMigratorTest {
 
     /** A directory of schema files, written as UTF-8 exactly as given. */
     private Path files(Map<String, String> content) {
-        try {
-            Path dir = Files.createDirectories(temp.resolve("d" + directories++));
-            for (var entry : content.entrySet()) {
-                Files.writeString(dir.resolve(entry.getKey()), entry.getValue(), StandardCharsets.UTF_8);
-            }
-            return dir;
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        return SchemaFiles.write(temp.resolve("d" + directories++), content);
     }
 
     private SchemaProperties props(Path dir, String schema) {
@@ -172,8 +162,9 @@ class SchemaMigratorTest {
         return new Row(version, attempt, file, digest(text), at, Outcome.SUCCEEDED);
     }
 
-    private static Row failed(int version, int attempt, String file, String text, Instant at) {
-        return new Row(version, attempt, file, digest(text), at, Outcome.FAILED);
+    /** A failed attempt of the broken third version, at {@link #T0}. */
+    private static Row failedThree(int attempt) {
+        return new Row(3, attempt, "V3__three.sql", digest(BROKEN_THREE), T0, Outcome.FAILED);
     }
 
     private static String resource(String name) {
@@ -220,7 +211,7 @@ class SchemaMigratorTest {
 
     @Test
     @DisplayName("a V33 database with a token, an OpenID Connect and a passkey session family and a revoked one migrates to V34: every family keeps its row and has no credential binding, the revoked one keeps its reason, and the new reason SIGN_IN_CHANGED is accepted while an unknown reason is still refused; a full token digest fits, and the policy keeps its lifetime with no salt yet")
-    void v33AdminSessionFamiliesMigrateWithoutABindingInV34() throws IOException {
+    void v33AdminSessionFamiliesMigrateWithoutABindingInV34() {
         var shipped = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
         Map<String, String> baseline = new LinkedHashMap<>();
         for (var file : shipped) {
@@ -253,7 +244,7 @@ class SchemaMigratorTest {
         assertThat(jdbc.sql("""
                 SELECT family_id, sign_in_method, credential_binding, revocation_reason FROM admin_session_family
                 WHERE family_id LIKE 'f-%' ORDER BY family_id
-                """).query((rs, n) -> rs.getString(1) + ":" + rs.getString(2) + ":" + rs.getString(3) + ":"
+                """).query((rs, _) -> rs.getString(1) + ":" + rs.getString(2) + ":" + rs.getString(3) + ":"
                         + rs.getString(4)).list())
                 .containsExactly("f-oidc:OIDC:null:null", "f-passkey:PASSKEY:null:null", "f-revoked:PASSKEY:null:LOGOUT",
                         "f-token:TOKEN:null:null");
@@ -273,7 +264,7 @@ class SchemaMigratorTest {
     }
 
     @Test
-    void v31DataMigratesCleanlyIntoUnifiedMilestonesInV32() throws IOException {
+    void v31DataMigratesCleanlyIntoUnifiedMilestonesInV32() {
         var shipped = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
         Map<String, String> baseline = new LinkedHashMap<>();
         for (var file : shipped) {
@@ -335,18 +326,18 @@ class SchemaMigratorTest {
         migrator(files(withV32)).migrate();
 
         assertThat(jdbc.sql("SELECT name, status FROM milestone WHERE project_id = 'pm' ORDER BY name")
-                .query((rs, n) -> rs.getString(1) + ":" + rs.getString(2)).list())
+                .query((rs, _) -> rs.getString(1) + ":" + rs.getString(2)).list())
                 .containsExactlyInAnyOrder("0.9.0:ARCHIVED", "1.0.0:ACTIVE", "legacy-arch:ARCHIVED",
                         "orphan-ms:ACTIVE");
         assertThat(jdbc.sql("SELECT milestone_id, item_kind, item_id FROM milestone_item WHERE project_id = 'pm' ORDER BY item_kind")
-                .query((rs, n) -> rs.getString(1) + ":" + rs.getString(2) + ":" + rs.getString(3)).list())
+                .query((rs, _) -> rs.getString(1) + ":" + rs.getString(2) + ":" + rs.getString(3)).list())
                 .containsExactly("pv-1:issue:PM-I-0001", "pv-1:task:PM-T-0001");
         assertThat(jdbc.sql("SELECT milestone_id FROM milestone_criterion WHERE id = 'PM-C-0001'").query(String.class)
                 .single()).isEqualTo("pv-1");
         assertThat(jdbc.sql("SELECT milestone_id FROM milestone_criterion WHERE id = 'PM-C-0002'").query(String.class)
                 .single()).isEqualTo("ms:pm:orphan-ms");
         assertThat(jdbc.sql("SELECT grant_scope, active_key FROM session_grant WHERE id IN (101, 102, 103) ORDER BY id")
-                .query((rs, n) -> rs.getString(1) + ":" + rs.getString(2)).list())
+                .query((rs, _) -> rs.getString(1) + ":" + rs.getString(2)).list())
                 .containsExactly(
                         "MILESTONE_CREATE:claude:a|pm|milestone_create",
                         "MILESTONE_UPDATE:claude:a|pm|milestone_update",
@@ -567,7 +558,7 @@ class SchemaMigratorTest {
         assertThat(migrator(dir).migrate()).containsExactly(28);
 
         List<String> stored = jdbc.sql("SELECT id, owner_key FROM history ORDER BY id")
-                .query((rs, n) -> rs.getString("owner_key") == null ? "-" : rs.getString("owner_key")).list();
+                .query((rs, _) -> rs.getString("owner_key") == null ? "-" : rs.getString("owner_key")).list();
         assertThat(stored).containsExactly(Stream.of(rows).map(row -> row[2] == null ? "-" : row[2]).toArray(String[]::new));
         jdbc.sql("INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, changes, "
                 + "reason, operation_key, owner_key) VALUES (900, TIMESTAMP '2026-11-05 10:00:00', 'claude:a', "
@@ -635,7 +626,7 @@ class SchemaMigratorTest {
         assertThat(migrator(dir).migrate()).containsExactly(30);
 
         List<String> stored = jdbc.sql("SELECT id, project_id FROM history ORDER BY id")
-                .query((rs, n) -> rs.getString("project_id") == null ? "-" : rs.getString("project_id")).list();
+                .query((rs, _) -> rs.getString("project_id") == null ? "-" : rs.getString("project_id")).list();
         assertThat(stored).containsExactly(Stream.of(rows).map(r -> r[3]).toArray(String[]::new));
     }
 
@@ -673,12 +664,7 @@ class SchemaMigratorTest {
     @DisplayName("RUN-022: a product without a dialect is refused before any schema or table is made")
     @Test
     void run022_aProductWithoutADialectIsRefusedBeforeAnySchemaOrTableIsMade() throws SQLException {
-        DataSource derby = org.mockito.Mockito.mock(DataSource.class);
-        Connection connection = org.mockito.Mockito.mock(Connection.class);
-        java.sql.DatabaseMetaData metaData = org.mockito.Mockito.mock(java.sql.DatabaseMetaData.class);
-        org.mockito.Mockito.when(derby.getConnection()).thenReturn(connection);
-        org.mockito.Mockito.when(connection.getMetaData()).thenReturn(metaData);
-        org.mockito.Mockito.when(metaData.getDatabaseProductName()).thenReturn("Apache Derby");
+        DataSource derby = ReportingDataSource.of("Apache Derby").source();
         Path dir = files(Map.of("V1__one.sql", ONE));
         String named = "lt4_no_dialect";
         SchemaMigrator refusing = TestSchemaServices.migrator(pool, props(dir, named), clock, new SqlBuilder(derby));
@@ -902,7 +888,7 @@ class SchemaMigratorTest {
         assertThat(failure.args()).containsExactly("3", "V3__three.sql");
         assertThat(failure.getCause()).as("the database failure is the cause").isNotNull();
         assertThat(history()).isEqualTo(List.of(succeeded(1, 1, "V1__one.sql", ONE, T0),
-                succeeded(2, 1, "V2__two.sql", TWO, T0), failed(3, 1, "V3__three.sql", BROKEN_THREE, T0)));
+                succeeded(2, 1, "V2__two.sql", TWO, T0), failedThree(1)));
         assertThat(tableExists("t_four")).as("V4 waits for V3").isFalse();
         // PostgreSQL has transactional DDL: the whole file is rolled back, the statement that ran before the failure is gone
         assertThat(tableExists("t_half")).as("no partial V3 objects (transactional DDL)").isFalse();
@@ -910,14 +896,14 @@ class SchemaMigratorTest {
         // a second try without a fix is attempt 2: a new row, the first one is kept
         assertRefusedWith(() -> migrator(broken).migrate(), InfrastructureCode.SCHEMA_MIGRATION_FAILED);
         assertThat(history().stream().filter(r -> r.version() == 3).toList()).isEqualTo(List.of(
-                failed(3, 1, "V3__three.sql", BROKEN_THREE, T0), failed(3, 2, "V3__three.sql", BROKEN_THREE, T0)));
+                failedThree(1), failedThree(2)));
         // after the fix V3 and V4 apply: attempt 3
         Path fixed = files(Map.of("V1__one.sql", ONE, "V2__two.sql", TWO, "V3__three.sql", THREE, "V4__four.sql",
                 FOUR));
         clock.set(T0.plusSeconds(60));
         assertThat(migrator(fixed).migrate()).containsExactly(3, 4);
         assertThat(history().stream().filter(r -> r.version() == 3).toList()).isEqualTo(List.of(
-                failed(3, 1, "V3__three.sql", BROKEN_THREE, T0), failed(3, 2, "V3__three.sql", BROKEN_THREE, T0),
+                failedThree(1), failedThree(2),
                 succeeded(3, 3, "V3__three.sql", THREE, T0.plusSeconds(60))));
         assertThat(history().stream().filter(r -> r.version() == 4).toList())
                 .containsExactly(succeeded(4, 1, "V4__four.sql", FOUR, T0.plusSeconds(60)));
@@ -937,7 +923,7 @@ class SchemaMigratorTest {
                 }
                 Connection real = super.getConnection();
                 return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[] {Connection.class},
-                        (proxy, method, args) -> {
+                        (_, method, args) -> {
                             if ("rollback".equals(method.getName())) {
                                 rolledBack.set(true);
                             }
@@ -1181,7 +1167,7 @@ class SchemaMigratorTest {
     private record Refusal(String name, Map<String, String> applied, @Nullable InfrastructureCode applyFailure,
             Map<String, String> running, String message) {
         @Override
-        public String toString() {
+        public @NonNull String toString() {
             return name;
         }
     }
@@ -1202,14 +1188,7 @@ class SchemaMigratorTest {
     }
 
     private ConfigurableApplicationContext startApplication(Path dir) {
-        return new SpringApplicationBuilder(LedgerSchemaGuardConfiguration.class).web(WebApplicationType.NONE)
-                .properties("spring.main.banner-mode=off", "logging.level.root=WARN",
-                        "ledger.schema.location=" + dir.toUri(), "ledger.schema.require-utc=false")
-                .initializers(context -> {
-                    context.getBeanFactory().registerSingleton("dataSource", pool);
-                    context.getBeanFactory().registerSingleton("jdbcClient", JdbcClient.create(pool));
-                    context.getBeanFactory().registerSingleton("clock", clock);
-                }).run();
+        return SchemaFiles.startGuard(pool, clock, dir);
     }
 
     @DisplayName("SCH-003 / SCH-021: the application refuses to start on a schema that is not up to date")

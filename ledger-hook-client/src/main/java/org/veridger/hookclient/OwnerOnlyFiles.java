@@ -144,15 +144,17 @@ public final class OwnerOnlyFiles {
         }
     }
 
-    /** An empty file at this path if there is none, created owner-only. */
-    public void createIfMissing(Path file) throws IOException {
-        if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
-            try {
-                writeNew(file, new byte[0]);
-            } catch (FileAlreadyExistsException existing) {
-                // another process made it between the check and the creation: it is used as it is
-                return;
-            }
+    /** Creates an empty owner-only file at this path if there is none, and answers whether this call created it. */
+    public boolean createIfMissing(Path file) throws IOException {
+        if (Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
+            return false;
+        }
+        try {
+            writeNew(file, new byte[0]);
+            return true;
+        } catch (FileAlreadyExistsException existing) {
+            // another process made it between the check and the creation: it is used as it is
+            return false;
         }
     }
 

@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -24,6 +25,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.StepUpState;
@@ -31,6 +33,7 @@ import org.veridger.application.ci.CiTokenService;
 import org.veridger.application.ci.OidcTrustService;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.oauth.OAuthAdminService.AuditPage;
+import org.veridger.application.oauth.OAuthAdminService.ConnectionFilter;
 import org.veridger.application.oauth.OAuthConsentService.AuthorizeQuery;
 import org.veridger.application.oauth.OAuthScreens.ConsentSubmission;
 import org.veridger.application.oauth.OAuthScreens.ConsoleQuery;
@@ -167,7 +170,7 @@ class OAuthScreensAndPolicyBoundaryTest {
         OAuthKeyStore keyStore = fixture.keyStore;
         CiTokenService ciTokenService = fixture.ciTokens;
         OidcTrustService oidcTrustService = fixture.oidcTrust;
-        OAuthScreens minimal = fixture.screens(FIXED_CLOCK);
+        OAuthScreens screens = fixture.screens(FIXED_CLOCK);
 
         // every collaborator is required: the console never renders a part of itself as empty for a missing service
         assertThatThrownBy(() -> new OAuthScreens(fixture.consent, adminService, fixture.tokenPolicy, fixture.choices,
@@ -183,7 +186,7 @@ class OAuthScreensAndPolicyBoundaryTest {
                 new OwnerAuditEntry(6L, NOW, "dcr:anonymous", OwnerAction.OAUTH_CLIENT_ADDED, "s", "d"),
                 new OwnerAuditEntry(7L, NOW, "custom:actor", OwnerAction.OAUTH_SETTING_SET, "s", "d")), null));
 
-        PageModel offModel = minimal.consolePage("https://mcp.example/mcp", ConsoleQuery.NONE,
+        PageModel offModel = screens.consolePage("https://mcp.example/mcp", ConsoleQuery.NONE,
                 new YamlCeiling(false, false, 10, Duration.ofDays(1)));
         assertThat(offModel.attributes().get("jwksPreviewJson")).isEqualTo("{\"keys\":[]}");
         assertThat(offModel.attributes().get("auditActorMethods")).isEqualTo(Map.of(
@@ -191,17 +194,25 @@ class OAuthScreensAndPolicyBoundaryTest {
 
         // the page is always drawn against the ceiling of the server; filtered queries with cursor & every refreshed window
         String encodedCursor = CreatedCursor.encode(new CreatedPosition(NOW, "fam_1"));
-        assertThatThrownBy(() -> minimal.consolePage("https://mcp.example/mcp",
+        assertThatThrownBy(() -> screens.consolePage("https://mcp.example/mcp",
                 new ConsoleQuery(false, null, false, encodedCursor, 50, null, null, null, null, null, null), null))
                 .isInstanceOf(NullPointerException.class).hasMessage("ceiling");
-        for (String window : List.of("24h", "7d", "30d", "invalid", "   ")) {
-            minimal.consolePage("https://mcp.example/mcp",
+        List<String> windows = List.of("24h", "7d", "30d", " 7d ", "invalid", "   ");
+        for (String window : windows) {
+            screens.consolePage("https://mcp.example/mcp",
                     new ConsoleQuery(false, null, false, encodedCursor, 50, null, "oc_1", "  ", null, window, null),
                     CEILING);
         }
+        ArgumentCaptor<ConnectionFilter> filters = ArgumentCaptor.forClass(ConnectionFilter.class);
+        verify(adminService, atLeast(windows.size())).familyPageFiltered(filters.capture(), any(), anyInt());
+        List<ConnectionFilter> captured = filters.getAllValues();
+        assertThat(captured.subList(captured.size() - windows.size(), captured.size()))
+                .extracting(ConnectionFilter::refreshedAfter)
+                .as("a window the select list offers starts that long before now; any other value filters nothing")
+                .containsExactly(NOW.minus(Duration.ofHours(24)), NOW.minus(Duration.ofDays(7)),
+                        NOW.minus(Duration.ofDays(30)), NOW.minus(Duration.ofDays(7)), null, null);
 
         // storedSetting non-null fields (dcrEnabledFlag=1 and 0, dcrMaxClients, pruneRetentionSec)
-        OAuthScreens full = minimal;
         OAuthSetting storedOn = new OAuthSetting(OAuthOperationalState.ON, 1, 25, 3600, List.of("app.example"),
                 ACTOR.value(), NOW);
         when(settingService.readStored()).thenReturn(storedOn);
@@ -216,7 +227,7 @@ class OAuthScreensAndPolicyBoundaryTest {
         when(ciTokenService.listAll(200)).thenReturn(List.of());
         when(oidcTrustService.listAll(200)).thenReturn(List.of());
 
-        PageModel fullOn = full.consolePage("https://mcp.example/mcp", ConsoleQuery.NONE, CEILING);
+        PageModel fullOn = screens.consolePage("https://mcp.example/mcp", ConsoleQuery.NONE, CEILING);
         SettingInput renderedOn = (SettingInput) fullOn.attributes().get("settingForm");
         assertThat(renderedOn.dcrEnabled()).isEqualTo("true");
         assertThat(renderedOn.dcrMaxClients()).isEqualTo("25");
@@ -224,7 +235,7 @@ class OAuthScreensAndPolicyBoundaryTest {
 
         OAuthSetting storedOff = new OAuthSetting(OAuthOperationalState.PAUSED, 0, null, null, List.of(), null, null);
         when(settingService.readStored()).thenReturn(storedOff);
-        PageModel fullOff = full.consolePage("https://mcp.example/mcp", ConsoleQuery.NONE, CEILING);
+        PageModel fullOff = screens.consolePage("https://mcp.example/mcp", ConsoleQuery.NONE, CEILING);
         assertThat(((SettingInput) fullOff.attributes().get("settingForm")).dcrEnabled()).isEqualTo("false");
 
         // updateSetting validation: null form + failure callback, blank/invalid opState, all boolean tokens, invalid int, splitLines
@@ -232,7 +243,7 @@ class OAuthScreensAndPolicyBoundaryTest {
         FailurePage<PageModel> captureFailure = lastRecovery::set;
         when(settingService.update(any(), eq(CEILING), eq(ACTOR))).thenReturn(storedOn);
 
-        full.updateSetting(null, CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure);
+        screens.updateSetting(null, CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure);
         assertThat(lastRecovery.get().get().attributes()).containsKey("settingForm");
 
         for (SettingInput bad : List.of(
@@ -240,24 +251,24 @@ class OAuthScreensAndPolicyBoundaryTest {
                 new SettingInput("  ", "", "", "", ""),
                 new SettingInput("BOGUS", "", "", "", ""),
                 new SettingInput("ON", "maybe", "", "", ""))) {
-            assertThatThrownBy(() -> full.updateSetting(bad, CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE,
+            assertThatThrownBy(() -> screens.updateSetting(bad, CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE,
                     ACTOR, VERIFIED, captureFailure)).isInstanceOf(ValidationException.class);
         }
-        assertThatThrownBy(() -> full.updateSetting(new SettingInput("ON", "true", "not-int", "", ""), CEILING,
+        assertThatThrownBy(() -> screens.updateSetting(new SettingInput("ON", "true", "not-int", "", ""), CEILING,
                 "https://mcp.example/mcp", ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure))
                 .isInstanceOf(ValidationException.class)
                 .hasCauseInstanceOf(NumberFormatException.class);
         for (String boolToken : List.of("true", "1", "on", "false", "0", "off")) {
-            full.updateSetting(new SettingInput("ON", boolToken, "10", "1h", "a.example\n , \nb.example"),
+            screens.updateSetting(new SettingInput("ON", boolToken, "10", "1h", "a.example\n , \nb.example"),
                     CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure);
         }
 
         // retireKey validation: null/blank keyId & mismatched confirmKeyId
-        assertThatThrownBy(() -> full.retireKey(null, "k1", CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE,
+        assertThatThrownBy(() -> screens.retireKey(null, "k1", CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE,
                 ACTOR, captureFailure)).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> full.retireKey("  ", "k1", CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE,
+        assertThatThrownBy(() -> screens.retireKey("  ", "k1", CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE,
                 ACTOR, captureFailure)).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> full.retireKey("k1", "k2", CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE,
+        assertThatThrownBy(() -> screens.retireKey("k1", "k2", CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE,
                 ACTOR, captureFailure)).isInstanceOf(ValidationException.class);
 
         // setCiTrustState validation: missing policy, blank/unknown state, blank/valid/invalid version
@@ -266,17 +277,17 @@ class OAuthScreensAndPolicyBoundaryTest {
         when(oidcTrustService.findById("tp_1")).thenReturn(Optional.of(pol));
         when(oidcTrustService.setState("tp_1", OidcTrustState.PAUSED, 4L, ACTOR)).thenReturn(pol);
 
-        full.setCiTrustState("tp_1", "paused", "  ", CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE, ACTOR,
+        screens.setCiTrustState("tp_1", "paused", "  ", CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE, ACTOR,
                 VERIFIED, captureFailure);
         verify(oidcTrustService).setState("tp_1", OidcTrustState.PAUSED, 4L, ACTOR);
 
-        assertThatThrownBy(() -> full.setCiTrustState("tp_1", null, "4", CEILING, "https://mcp.example/mcp",
+        assertThatThrownBy(() -> screens.setCiTrustState("tp_1", null, "4", CEILING, "https://mcp.example/mcp",
                 ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure)).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> full.setCiTrustState("tp_1", "  ", "4", CEILING, "https://mcp.example/mcp",
+        assertThatThrownBy(() -> screens.setCiTrustState("tp_1", "  ", "4", CEILING, "https://mcp.example/mcp",
                 ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure)).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> full.setCiTrustState("tp_1", "BOGUS", "4", CEILING, "https://mcp.example/mcp",
+        assertThatThrownBy(() -> screens.setCiTrustState("tp_1", "BOGUS", "4", CEILING, "https://mcp.example/mcp",
                 ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure)).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> full.setCiTrustState("tp_1", "PAUSED", "bad-ver", CEILING, "https://mcp.example/mcp",
+        assertThatThrownBy(() -> screens.setCiTrustState("tp_1", "PAUSED", "bad-ver", CEILING, "https://mcp.example/mcp",
                 ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure))
                 .isInstanceOf(ValidationException.class)
                 .hasCauseInstanceOf(NumberFormatException.class);
@@ -295,7 +306,7 @@ class OAuthScreensAndPolicyBoundaryTest {
     void stepUpActionsSpendOneReauthentication() {
         OAuthScreensFixture fixture = new OAuthScreensFixture();
         OAuthScreens screens = fixture.screens(FIXED_CLOCK);
-        FailurePage<PageModel> noRecovery = recovery -> {
+        FailurePage<PageModel> noRecovery = _ -> {
         };
         when(fixture.settings.readStored()).thenReturn(
                 new OAuthSetting(OAuthOperationalState.ON, 0, null, null, List.of(), null, null));

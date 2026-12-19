@@ -51,7 +51,7 @@ class LegacySchemaRepositoryBoundaryTest {
             LegacySchemaRepository repo = new LegacySchemaRepository(jdbc, legacy.admin(), props);
             assertThat(repo.schema()).isEqualTo(legacy.schema());
 
-            assertThatThrownBy(() -> new LegacySchemaRepository(jdbc, legacy.admin(), null, List.of()))
+            assertThatThrownBy(() -> new LegacySchemaRepository(jdbc, legacy.admin(), "s".repeat(31), List.of()))
                     .isInstanceOf(IllegalArgumentException.class);
 
             LegacyInventory inventory = repo.inventory(Set.of());
@@ -124,25 +124,33 @@ class LegacySchemaRepositoryBoundaryTest {
     }
 
     private static JdbcClient stubRoleAndDropJdbc(List<String> executedUpdates, boolean rolSuper,
-            boolean rolCreateRole) throws SQLException {
-        ResultSet roleRs = mock(ResultSet.class);
-        when(roleRs.getBoolean("rolsuper")).thenReturn(rolSuper);
-        when(roleRs.getBoolean("rolcreaterole")).thenReturn(rolCreateRole);
-
-        ResultSet sessionRs = mock(ResultSet.class);
-        when(sessionRs.getLong("pid")).thenReturn(42L);
-        when(sessionRs.getString("rolname")).thenReturn("r_droppable");
-
+            boolean rolCreateRole) {
         JdbcClient jdbc = mock(JdbcClient.class);
         when(jdbc.sql(anyString())).thenAnswer(invocation -> {
             String sql = invocation.getArgument(0);
-            return mockStatementSpec(sql, executedUpdates, roleRs, sessionRs);
+            return mockStatementSpec(sql, executedUpdates, rolSuper, rolCreateRole);
         });
         return jdbc;
     }
 
+    /** The row of pg_roles for the role: whether it is a superuser and whether it may create roles. */
+    private static ResultSet roleRow(boolean rolSuper, boolean rolCreateRole) throws SQLException {
+        ResultSet row = mock(ResultSet.class);
+        when(row.getBoolean("rolsuper")).thenReturn(rolSuper);
+        when(row.getBoolean("rolcreaterole")).thenReturn(rolCreateRole);
+        return row;
+    }
+
+    /** The row of pg_stat_activity: one session of the droppable role. */
+    private static ResultSet sessionRow() throws SQLException {
+        ResultSet row = mock(ResultSet.class);
+        when(row.getLong("pid")).thenReturn(42L);
+        when(row.getString("rolname")).thenReturn("r_droppable");
+        return row;
+    }
+
     private static JdbcClient.StatementSpec mockStatementSpec(String sql, List<String> executedUpdates,
-            ResultSet roleRs, ResultSet sessionRs) {
+            boolean rolSuper, boolean rolCreateRole) {
         JdbcClient.StatementSpec stmt = mock(JdbcClient.StatementSpec.class);
         AtomicReference<@Nullable String> roleParam = new AtomicReference<>();
         AtomicReference<List<String>> rolesParam = new AtomicReference<>(List.of());
@@ -197,11 +205,15 @@ class LegacySchemaRepositoryBoundaryTest {
             RowMapper<Object> mapper = inv.getArgument(0);
             JdbcClient.MappedQuerySpec<Object> query = mock();
             if (sql.contains("rolsuper, rolcreaterole")) {
-                Object mapped = mapper.mapRow(roleRs, 0);
-                when(query.single()).thenReturn(mapped);
+                try (ResultSet row = roleRow(rolSuper, rolCreateRole)) {
+                    Object mapped = mapper.mapRow(row, 0);
+                    when(query.single()).thenReturn(mapped);
+                }
             } else if (sql.contains("pg_stat_activity")) {
-                List<Object> mapped = List.of(mapper.mapRow(sessionRs, 0));
-                when(query.list()).thenReturn(mapped);
+                try (ResultSet row = sessionRow()) {
+                    List<Object> mapped = List.of(mapper.mapRow(row, 0));
+                    when(query.list()).thenReturn(mapped);
+                }
             } else {
                 when(query.list()).thenReturn(List.of());
             }

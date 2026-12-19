@@ -7,14 +7,12 @@ import java.io.OutputStream;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
-import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.GroupPrincipal;
 import java.nio.file.attribute.UserPrincipal;
@@ -299,7 +297,7 @@ public final class HostDatabaseUpdate {
 
     static String initAttachmentKey(Path etc, String serviceAccount, boolean isPosix, HostAccounts accounts,
             PosixModeApplier posix, Supplier<String> keyIdGenerator) throws IOException {
-        if (serviceAccount == null || serviceAccount.isBlank()) {
+        if (serviceAccount.isBlank()) {
             throw new IllegalArgumentException("Service account name is required");
         }
         requirePlainDirectory(etc, "settings");
@@ -375,14 +373,7 @@ public final class HostDatabaseUpdate {
         KEY_RANDOM.nextBytes(keyBytes);
         try (TemporaryFile temp = new TemporaryFile(PrivateTemp.file(keyDir, ".key-", ".tmp"))) {
             Path temporary = temp.path();
-            try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
-                ByteBuffer buffer = ByteBuffer.wrap(keyBytes);
-                long unwritten = buffer.remaining();
-                while (unwritten > 0) {
-                    unwritten -= channel.write(buffer);
-                }
-                channel.force(true);
-            }
+            temp.writeDurably(keyBytes);
             if (isPosix) {
                 posix.apply(temporary, "rw-------", serviceUser, serviceGroup);
             }
@@ -402,15 +393,7 @@ public final class HostDatabaseUpdate {
         String content = AttachmentKeySetup.formatLocalYamlWithActiveKey(existingContent, keyId);
         try (TemporaryFile temp = new TemporaryFile(PrivateTemp.file(etc, ".local-yaml-", ".tmp"))) {
             Path temporary = temp.path();
-            byte[] encoded = content.getBytes(StandardCharsets.UTF_8);
-            try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
-                ByteBuffer buffer = ByteBuffer.wrap(encoded);
-                long unwritten = buffer.remaining();
-                while (unwritten > 0) {
-                    unwritten -= channel.write(buffer);
-                }
-                channel.force(true);
-            }
+            temp.writeDurably(content.getBytes(StandardCharsets.UTF_8));
             if (isPosix) {
                 posix.apply(temporary, "rw-r-----", null, serviceGroup);
             }

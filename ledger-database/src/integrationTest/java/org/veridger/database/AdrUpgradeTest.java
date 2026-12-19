@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -28,17 +27,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.schema.GrantApplier;
-import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
+import org.veridger.database.support.QueryRows;
+import org.veridger.database.support.SchemaFiles;
 import org.veridger.database.support.UpgradeSchema;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.testing.database.TestDatabase;
-import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
 
 /**
@@ -68,15 +66,8 @@ class AdrUpgradeTest {
     @TempDir
     Path temp;
 
-    private Path shippedFilesUpTo(int version) throws IOException {
-        Path dir = Files.createDirectories(temp.resolve("up-to-" + version));
-        for (MigrationFile file : MigrationFile.load(new PathMatchingResourcePatternResolver(),
-                SchemaProperties.DEFAULT_LOCATION)) {
-            if (file.version() <= version) {
-                Files.writeString(dir.resolve(file.fileName()), file.text(), StandardCharsets.UTF_8);
-            }
-        }
-        return dir;
+    private Path shippedFilesUpTo(int version) {
+        return SchemaFiles.shippedUpTo(temp.resolve("up-to-" + version), version);
     }
 
     private static SchemaMigrator migrator(DataSource owner, Path files) {
@@ -136,13 +127,7 @@ class AdrUpgradeTest {
     }
 
     private static List<String> rows(JdbcClient jdbc, String sql) {
-        return jdbc.sql(sql).query((rs, n) -> {
-            List<String> values = new ArrayList<>();
-            for (int column = 1; column <= rs.getMetaData().getColumnCount(); column++) {
-                values.add(rs.getString(column));
-            }
-            return String.join(",", values);
-        }).list();
+        return QueryRows.rows(jdbc.sql(sql), ",");
     }
 
     private static Map<String, List<String>> snapshot(JdbcClient jdbc) {
@@ -170,7 +155,7 @@ class AdrUpgradeTest {
 
     @Test
     @DisplayName("ADR-01: a V36 database with projects, an issue in a milestone, history rows of every earlier entity, grants of every earlier scope and receipts of every earlier operation migrates to V37 with every row unchanged and every project numbering records from 0; the four shared CHECK lists accept every earlier value and the new ones and refuse an unknown one")
-    void earlierDataSurvivesAndTheSharedChecksTakeOldAndNewValues() throws IOException {
+    void earlierDataSurvivesAndTheSharedChecksTakeOldAndNewValues() {
         try (UpgradeSchema schema = UpgradeSchema.at(36)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
@@ -222,7 +207,7 @@ class AdrUpgradeTest {
 
     @Test
     @DisplayName("ADR-02: the adr table keeps the rules of a record by itself: a proposed record has no decided date and a decided one has one, only a superseded record names its successor and never itself, the successor is a record of the same project, numbers are positive and unique per project, and an unknown status is refused")
-    void theTableKeepsTheRulesOfARecord() throws IOException {
+    void theTableKeepsTheRulesOfARecord() {
         try (UpgradeSchema schema = UpgradeSchema.at(37)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
@@ -257,7 +242,7 @@ class AdrUpgradeTest {
 
     @Test
     @DisplayName("ADR-03: a link row names exactly one issue, specification or task that exists, and the record it belongs to exists")
-    void aLinkRowNamesExactlyOneExistingTarget() throws IOException {
+    void aLinkRowNamesExactlyOneExistingTarget() {
         try (UpgradeSchema schema = UpgradeSchema.at(37)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
@@ -308,8 +293,8 @@ class AdrUpgradeTest {
             Map<String, TreeSet<String>> before = rights(jdbc, schema.name(), account);
             assertThat(before).containsKey("issue").doesNotContainKeys("adr", "adr_link");
 
-            migrator(owner, shippedFilesUpTo(37)).migrate();
-            assertThat(rights(jdbc, schema.name(), account)).as("the migration grants nothing").isEqualTo(before);
+            QueryRows.assertGrantsNothing(() -> migrator(owner, shippedFilesUpTo(37)).migrate(), jdbc, schema.name(),
+                    account, before);
             // the grant template is that of the latest schema, which the operator's step runs after every file is applied;
             // the tables of the later files get their own rights, which their own tests check
             migrator(owner, shippedFilesUpTo(Integer.MAX_VALUE)).migrate();
@@ -327,13 +312,6 @@ class AdrUpgradeTest {
     }
 
     private static Map<String, TreeSet<String>> rights(JdbcClient owner, String schema, String account) {
-        Map<String, TreeSet<String>> rights = new TreeMap<>();
-        owner.sql("SELECT table_name, privilege_type FROM information_schema.role_table_grants "
-                + "WHERE table_schema = :schema AND grantee = :account")
-                .param("schema", schema).param("account", account)
-                .query((rs, n) -> rights.computeIfAbsent(rs.getString(1), table -> new TreeSet<>())
-                        .add(rs.getString(2)))
-                .list();
-        return rights;
+        return QueryRows.rights(owner, schema, account);
     }
 }

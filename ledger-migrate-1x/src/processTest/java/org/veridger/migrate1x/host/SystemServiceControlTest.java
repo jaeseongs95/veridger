@@ -91,6 +91,7 @@ class SystemServiceControlTest {
         String classpath = System.getProperty("java.class.path");
 
         Thread.currentThread().interrupt();
+        boolean restored;
         try {
             assertThatThrownBy(() -> control.run(List.of(javaExe, "-cp", classpath, BriefHold.class.getName())))
                     .isInstanceOfSatisfying(FailureException.class, e -> {
@@ -98,10 +99,11 @@ class SystemServiceControlTest {
                         assertThat(e.getCause()).isInstanceOf(InterruptedException.class);
                         assertThat(e.arguments()).contains("interrupted");
                     });
-            assertThat(Thread.currentThread().isInterrupted()).isTrue();
         } finally {
-            Thread.interrupted();
+            // read and cleared in one step, so the flag never reaches the next test of this thread
+            restored = Thread.interrupted();
         }
+        assertThat(restored).as("the interrupt flag is restored").isTrue();
     }
 
     @Test
@@ -138,6 +140,7 @@ class SystemServiceControlTest {
         CountDownLatch releaseDrainer = new CountDownLatch(1);
         AtomicBoolean destroyedInterrupted = new AtomicBoolean();
         Process blockingTimedOut = new StubProcess(blockingStream(releaseDrainer), false, true, destroyedInterrupted);
+        boolean restored;
         try {
             assertThatThrownBy(() -> control.execute(() -> blockingTimedOut, "systemctl stop veridger"))
                     .isInstanceOfSatisfying(FailureException.class, e -> {
@@ -145,11 +148,11 @@ class SystemServiceControlTest {
                         assertThat(e.arguments()).containsExactly("systemctl stop veridger", "timeout");
                     });
             assertThat(destroyedInterrupted).isTrue();
-            assertThat(Thread.currentThread().isInterrupted()).isTrue();
         } finally {
-            Thread.interrupted();
+            restored = Thread.interrupted();
             releaseDrainer.countDown();
         }
+        assertThat(restored).as("the interrupt flag is restored").isTrue();
     }
 
     @Test
@@ -169,6 +172,7 @@ class SystemServiceControlTest {
         // 2. Process finishes, then thread is interrupted during drainer.join -> restores interrupt flag and reports interrupted
         CountDownLatch releaseDrainer = new CountDownLatch(1);
         Process interruptedAfterExit = new StubProcess(blockingStream(releaseDrainer), true, true, new AtomicBoolean());
+        boolean restored;
         try {
             assertThatThrownBy(() -> control.execute(() -> interruptedAfterExit, "systemctl status veridger"))
                     .isInstanceOfSatisfying(FailureException.class, e -> {
@@ -176,11 +180,11 @@ class SystemServiceControlTest {
                         assertThat(e.getCause()).isInstanceOf(InterruptedException.class);
                         assertThat(e.arguments()).containsExactly("systemctl status veridger", "interrupted");
                     });
-            assertThat(Thread.currentThread().isInterrupted()).isTrue();
         } finally {
-            Thread.interrupted();
+            restored = Thread.interrupted();
             releaseDrainer.countDown();
         }
+        assertThat(restored).as("the interrupt flag is restored").isTrue();
     }
 
     /** A process that has exited and whose output fails on every read. */

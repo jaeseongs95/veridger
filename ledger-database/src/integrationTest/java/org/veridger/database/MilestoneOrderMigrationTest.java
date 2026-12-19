@@ -9,7 +9,6 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -26,14 +25,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.schema.GrantApplier;
-import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.LedgerDatabaseExtension;
+import org.veridger.database.support.QueryRows;
+import org.veridger.database.support.SchemaFiles;
 import org.veridger.database.support.TestClock;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -61,26 +60,16 @@ class MilestoneOrderMigrationTest {
 
     /** A directory with the shipped schema files up to {@code last}. */
     private Path filesUpTo(int last) {
-        try {
-            Path dir = Files.createDirectories(temp.resolve("d" + directories++));
-            for (MigrationFile file : MigrationFile.load(new PathMatchingResourcePatternResolver(),
-                    SchemaProperties.DEFAULT_LOCATION)) {
-                if (file.version() <= last) {
-                    Files.writeString(dir.resolve(file.fileName()), file.text(), StandardCharsets.UTF_8);
-                }
-            }
-            return dir;
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        return SchemaFiles.shippedUpTo(temp.resolve("d" + directories++), last);
     }
 
     private static SchemaProperties properties(Path dir, String schema) {
         return new SchemaProperties(dir.toUri().toString(), true, schema);
     }
 
-    private SchemaMigrator upTo(DataSource pool, String schema, int last) {
-        return TestSchemaServices.migrator(pool, properties(filesUpTo(last), schema), new TestClock(T0));
+    /** A migrator over the shipped files up to V36, the file under test. */
+    private SchemaMigrator toV36(DataSource pool, String schema) {
+        return TestSchemaServices.migrator(pool, properties(filesUpTo(36), schema), new TestClock(T0));
     }
 
     /**
@@ -152,13 +141,7 @@ class MilestoneOrderMigrationTest {
     }
 
     private static List<String> rows(JdbcClient jdbc, String sql) {
-        return jdbc.sql(sql).query((rs, n) -> {
-            StringBuilder row = new StringBuilder();
-            for (int c = 1; c <= rs.getMetaData().getColumnCount(); c++) {
-                row.append(c == 1 ? "" : "|").append(rs.getString(c));
-            }
-            return row.toString();
-        }).list();
+        return QueryRows.rows(jdbc.sql(sql), "|");
     }
 
     private static boolean columnExists(JdbcClient jdbc, String schema, String table, String column) {
@@ -187,11 +170,11 @@ class MilestoneOrderMigrationTest {
                 + "FROM history ORDER BY id");
         List<String> linksBefore = rows(jdbc, "SELECT link_key, criterion_id FROM criterion_link ORDER BY link_key");
 
-        assertThat(upTo(created.dataSource(), created.name(), 36).migrate()).containsExactly(36);
+        assertThat(toV36(created.dataSource(), created.name()).migrate()).containsExactly(36);
 
         Map<String, List<Long>> orders = new HashMap<>();
-        jdbc.sql("SELECT project_id, sort_order FROM milestone").query((rs, n) -> Map.entry(rs.getString(1),
-                rs.getLong(2))).list().forEach(e -> orders.computeIfAbsent(e.getKey(), k -> new ArrayList<>())
+        jdbc.sql("SELECT project_id, sort_order FROM milestone").query((rs, _) -> Map.entry(rs.getString(1),
+                rs.getLong(2))).list().forEach(e -> orders.computeIfAbsent(e.getKey(), _ -> new ArrayList<>())
                 .add(e.getValue()));
         assertThat(orders.get("p1")).hasSize(4).doesNotHaveDuplicates().allMatch(value -> value <= 0);
         assertThat(orders.get("p2")).hasSize(1).allMatch(value -> value <= 0);
@@ -248,7 +231,7 @@ class MilestoneOrderMigrationTest {
         List<String> before = rows(jdbc, "SELECT id, milestone_name, milestone_id FROM milestone_criterion ORDER BY id");
 
         InfrastructureException refused = catchThrowableOfType(InfrastructureException.class,
-                upTo(created.dataSource(), created.name(), 36)::migrate);
+                toV36(created.dataSource(), created.name())::migrate);
 
         assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_DATA_CONFLICT);
         assertThat(refused.args()).containsExactly("36", V36_FILE,

@@ -361,7 +361,7 @@
       </table>
     </div>
     <th:block th:if="${!#lists.isEmpty(clients) or clientPaging.hasPrevious() or clientPaging.hasNext()}">
-      <nav th:replace="~{fragments :: pager(${clientPaging})}"></nav>
+      <nav th:replace="~{fragments :: pager(pages=${clientPaging})}"></nav>
     </th:block>
   </section>
 
@@ -406,7 +406,7 @@
               <span class="cell-label" th:text="#{oauth.families.author}">Author session</span>
               <span class="oauth-id-row">
                 <input th:if="${live}" type="checkbox" name="familyIds" th:value="${f.familyId()}"
-                       form="oauth-revoke-selected-form"
+                       form="oauth-revoke-selected-form" aria-label="Select this connection"
                        th:attr="aria-label=#{oauth.families.selectRow(${f.familyId()})}">
                 <a th:href="@{/grants(q=${f.authorId().value()},session=${f.authorId().value()})}"><code th:text="${sessionLabel}">oauth:123</code></a>
               </span>
@@ -452,7 +452,7 @@
       </table>
     </div>
     <th:block th:if="${!#lists.isEmpty(families) or connectionPaging.hasPrevious() or connectionPaging.hasNext()}">
-      <nav th:replace="~{fragments :: pager(${connectionPaging})}"></nav>
+      <nav th:replace="~{fragments :: pager(pages=${connectionPaging})}"></nav>
     </th:block>
   </section>
 

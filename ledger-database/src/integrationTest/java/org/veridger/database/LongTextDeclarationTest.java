@@ -4,21 +4,17 @@ package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
-import java.sql.Connection;
-import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.Map;
-import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.repository.SqlBuilder.Database;
+import org.veridger.database.support.ReportingDataSource;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
@@ -49,13 +45,7 @@ class LongTextDeclarationTest {
             Database.MYSQL, "MySQL");
 
     private static SqlBuilder reporting(String product) throws SQLException {
-        DataSource source = mock(DataSource.class);
-        Connection connection = mock(Connection.class);
-        DatabaseMetaData metaData = mock(DatabaseMetaData.class);
-        when(source.getConnection()).thenReturn(connection);
-        when(connection.getMetaData()).thenReturn(metaData);
-        when(metaData.getDatabaseProductName()).thenReturn(product);
-        return new SqlBuilder(source);
+        return new SqlBuilder(ReportingDataSource.of(product).source());
     }
 
     @DisplayName("RUN-001: every dialect has its declaration and the table covers every dialect")
@@ -77,7 +67,7 @@ class LongTextDeclarationTest {
 
     @DisplayName("RUN-002: a product without a dialect is refused")
     @Test
-    void run002_aProductWithoutADialectIsRefused() throws SQLException {
+    void run002_aProductWithoutADialectIsRefused() {
         InfrastructureException refused = catchThrowableOfType(InfrastructureException.class,
                 () -> reporting("Apache Derby").longTextType());
         assertThat(refused).isNotNull();

@@ -225,13 +225,6 @@ public class OAuthScreens {
         return PageModel.of(consentModel(pending.request(), initialConsentForm(query, pending.consentId())));
     }
 
-    /** Read-only consent page rendering without pending consent creation (unit-test compatibility). */
-    @Transactional(readOnly = true)
-    public PageModel consentPage(AuthorizeQuery query) {
-        ValidatedAuthorizeRequest checked = consentService.validateAuthorizeRequest(query);
-        return PageModel.of(consentModel(checked, initialConsentForm(query, "")));
-    }
-
     private ConsentFormState initialConsentForm(AuthorizeQuery query, String consentId) {
         return new ConsentFormState(
                 query.clientId(),
@@ -358,14 +351,14 @@ public class OAuthScreens {
         if (form == null || form.clientName() == null || form.clientName().isBlank()) {
             throw ValidationException.invalid("clientName", ValidationReason.REQUIRED);
         }
-        List<String> uris = splitRedirectUris(form.redirectUrisText());
+        List<String> uris = splitLines(preserved.redirectUrisText());
         if (uris.isEmpty()) {
             throw ValidationException.invalid("redirectUrisText", ValidationReason.REQUIRED);
         }
-        requireValidLines(form.redirectUrisText());
-        String rawMethod = form.authMethod() == null || form.authMethod().isBlank()
+        requireValidLines(preserved.redirectUrisText());
+        String rawMethod = preserved.authMethod().isBlank()
                 ? OAuthClientAuthMethod.NONE.wireValue()
-                : form.authMethod().strip();
+                : preserved.authMethod().strip();
         Optional<OAuthClientAuthMethod> parsedMethod = OAuthClientAuthMethod.fromWireValue(rawMethod);
         if (parsedMethod.isEmpty()) {
             throw ValidationException.invalid("authMethod", ValidationReason.UNKNOWN_VALUE,
@@ -388,7 +381,7 @@ public class OAuthScreens {
         if (form.clientName() == null || form.clientName().isBlank()) {
             throw ValidationException.invalid("clientName", ValidationReason.REQUIRED);
         }
-        List<String> uris = splitRedirectUris(form.redirectUrisText());
+        List<String> uris = splitLines(form.redirectUrisText());
         if (uris.isEmpty()) {
             throw ValidationException.invalid("redirectUrisText", ValidationReason.REQUIRED);
         }
@@ -441,14 +434,14 @@ public class OAuthScreens {
     }
 
     /** Updates {@code oauth_setting} within {@code ceiling}; changing DCR settings requires step-up re-authentication. */
-    public OAuthSetting updateSetting(SettingInput form, YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query,
+    public void updateSetting(SettingInput form, YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query,
             OwnerIdentity actor, StepUpState stepUp, FailurePage<PageModel> failure) {
         SettingInput preserved = form == null ? new SettingInput("ON", "", "", "", "") : form;
         failure.show(() -> consoleModel(mcpResourceUrl, query,
                 new ManualClientInput("", "", OAuthClientAuthMethod.NONE.wireValue()), null, preserved, ceiling));
         OAuthOperationalState opState = parseOpState(preserved.opState());
         Boolean dcrEnabled = parseOptionalBoolean(preserved.dcrEnabled());
-        Integer dcrMax = parseOptionalInt("dcrMaxClients", preserved.dcrMaxClients());
+        Integer dcrMax = parseDcrMaxClients(preserved.dcrMaxClients());
         List<String> redirectHosts = splitLines(preserved.dcrRedirectHostsText());
         UpdateSettingCommand cmd = new UpdateSettingCommand(opState, dcrEnabled, dcrMax, preserved.pruneRetention(),
                 redirectHosts);
@@ -456,42 +449,42 @@ public class OAuthScreens {
         if (OAuthSettingService.changesDcrSettings(before, cmd)) {
             stepUp.requireAndConsume();
         }
-        return settingService.update(cmd, ceiling, actor);
+        settingService.update(cmd, ceiling, actor);
     }
 
     /** Immediately prunes never-used DCR clients; requires step-up re-authentication. */
-    public int pruneUnusedDcr(YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query, OwnerIdentity actor,
+    public void pruneUnusedDcr(YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query, OwnerIdentity actor,
             StepUpState stepUp, FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
         stepUp.requireAndConsume();
-        return adminService.pruneUnusedDcrNow(actor);
+        adminService.pruneUnusedDcrNow(actor);
     }
 
     /** Clears all unconsumed pending OAuth consents; requires step-up re-authentication. */
-    public int clearPendingConsents(YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query, OwnerIdentity actor,
+    public void clearPendingConsents(YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query, OwnerIdentity actor,
             StepUpState stepUp, FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
         stepUp.requireAndConsume();
-        return consentService.clearPendingConsents(actor);
+        consentService.clearPendingConsents(actor);
     }
 
     /** Revokes the selected OAuth token families in canonical lock order. */
-    public int revokeSelectedFamilies(List<String> familyIds, YamlCeiling ceiling, String mcpResourceUrl,
+    public void revokeSelectedFamilies(List<String> familyIds, YamlCeiling ceiling, String mcpResourceUrl,
             ConsoleQuery query, OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
-        return adminService.revokeSelectedFamilies(familyIds, actor);
+        adminService.revokeSelectedFamilies(familyIds, actor);
     }
 
     /** Revokes all live OAuth token families; requires mandatory reason and step-up re-authentication. */
-    public int revokeAllFamilies(String reason, YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query,
+    public void revokeAllFamilies(String reason, YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query,
             OwnerIdentity actor, StepUpState stepUp, FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
         stepUp.requireAndConsume();
-        return adminService.revokeAllFamilies(reason, actor);
+        adminService.revokeAllFamilies(reason, actor);
     }
 
     /** Retires a {@code VERIFY_ONLY} signing key after exact typed-key-ID confirmation. */
-    public OAuthKeyAdminService.Retired retireKey(String keyId, String confirmKeyId, YamlCeiling ceiling,
+    public void retireKey(String keyId, String confirmKeyId, YamlCeiling ceiling,
             String mcpResourceUrl, ConsoleQuery query, OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
         if (keyId == null || keyId.isBlank()) {
@@ -500,14 +493,14 @@ public class OAuthScreens {
         if (confirmKeyId == null || !Objects.equals(confirmKeyId.strip(), keyId.strip())) {
             throw ValidationException.invalid("confirmKeyId", ValidationReason.MUST_MATCH);
         }
-        return keyAdminService.retire(keyId, actor);
+        keyAdminService.retire(keyId, actor);
     }
 
     /** Queues a signing-key rotation request for the MCP server's next startup (no private key access here). */
-    public OAuthKeyRequest requestKeyRotation(String note, YamlCeiling ceiling, String mcpResourceUrl,
+    public void requestKeyRotation(String note, YamlCeiling ceiling, String mcpResourceUrl,
             ConsoleQuery query, OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
-        return keyAdminService.requestRotation(note, actor);
+        keyAdminService.requestRotation(note, actor);
     }
 
     /** Revokes a project CI upload token from the cross-project CI Credentials tab. */
@@ -518,7 +511,7 @@ public class OAuthScreens {
     }
 
     /** Pauses, resumes, or revokes a project OIDC trust policy from the cross-project CI Credentials tab. */
-    public OidcTrustPolicy setCiTrustState(String policyId, String stateText, String versionText, YamlCeiling ceiling,
+    public void setCiTrustState(String policyId, String stateText, String versionText, YamlCeiling ceiling,
             String mcpResourceUrl, ConsoleQuery query, OwnerIdentity actor, StepUpState stepUp,
             FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
@@ -527,7 +520,7 @@ public class OAuthScreens {
                 .orElseThrow(() -> ValidationException.invalid("policyId", ValidationReason.REQUIRED));
         OidcTrustState next = parseTrustState(stateText);
         long version = parseOptionalLong(versionText, existing.version());
-        return oidcTrustService.setState(existing.id(), next, version, actor);
+        oidcTrustService.setState(existing.id(), next, version, actor);
     }
 
     private Map<String, Object> consentModel(ValidatedAuthorizeRequest checked, ConsentFormState form) {
@@ -622,7 +615,7 @@ public class OAuthScreens {
                     .map(after -> adminService.familyPage(!query.allConnections(), after, query.limit()))
                     .orElseGet(() -> adminService.familyPage(!query.allConnections(), null, query.limit()));
         }
-        Instant refreshedAfter = parseRefreshedWindow(query.filterRefreshedSince(), now);
+        Instant refreshedAfter = RefreshedWindow.startBefore(query.filterRefreshedSince(), now);
         ConnectionFilter filter = new ConnectionFilter(
                 !query.allConnections(),
                 blankToNull(query.filterClientId()),
@@ -719,23 +712,6 @@ public class OAuthScreens {
         return "OTHER";
     }
 
-    private static Instant parseRefreshedWindow(String window, Instant now) {
-        if (window == null || window.isBlank()) {
-            return null;
-        }
-        String trimmed = window.strip();
-        if ("24h".equals(trimmed)) {
-            return now.minus(Duration.ofHours(24));
-        }
-        if ("7d".equals(trimmed)) {
-            return now.minus(Duration.ofDays(7));
-        }
-        if ("30d".equals(trimmed)) {
-            return now.minus(Duration.ofDays(30));
-        }
-        return null;
-    }
-
     private static OAuthOperationalState parseOpState(String raw) {
         if (raw == null || raw.isBlank()) {
             throw ValidationException.invalid("opState", ValidationReason.REQUIRED);
@@ -764,14 +740,14 @@ public class OAuthScreens {
         throw ValidationException.invalid("dcrEnabled", ValidationReason.UNKNOWN_VALUE, List.of("true", "false"), raw);
     }
 
-    private static Integer parseOptionalInt(String field, String raw) {
+    private static Integer parseDcrMaxClients(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
         try {
             return Integer.parseInt(raw.strip());
         } catch (NumberFormatException bad) {
-            throw ValidationException.invalid(field, ValidationReason.NOT_AN_INTEGER, bad);
+            throw ValidationException.invalid("dcrMaxClients", ValidationReason.NOT_AN_INTEGER, bad);
         }
     }
 
@@ -871,20 +847,6 @@ public class OAuthScreens {
             throw ValidationException.invalid("redirectUrisText", ValidationReason.OAUTH_REDIRECT_URI_INVALID,
                     String.join(", ", wrong));
         }
-    }
-
-    private static List<String> splitRedirectUris(String rawText) {
-        if (rawText == null || rawText.isBlank()) {
-            return List.of();
-        }
-        List<String> uris = new ArrayList<>();
-        for (String part : rawText.split("[\\r\\n,]+")) {
-            String trimmed = part.strip();
-            if (!trimmed.isEmpty()) {
-                uris.add(trimmed);
-            }
-        }
-        return List.copyOf(uris);
     }
 
     private static String buildConsentHref(AuthorizeQuery query) {

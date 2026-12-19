@@ -2,6 +2,7 @@
 
 package org.veridger.cli.rules;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -36,6 +37,24 @@ public class RuleSetCommand implements Command {
     static final String CONFIRM = "confirm";
     static final String REASON = "reason";
 
+    /** The actions of the command, each with its word on the command line. */
+    enum Action {
+        LIST("list"), ADD("add"), RENAME("rename"), RETIRE("retire"), LINK("link"), UNLINK("unlink"),
+        ALL_PROJECTS("all-projects");
+
+        private final String word;
+
+        Action(String word) {
+            this.word = word;
+        }
+
+        /** The action a word names; a word that names none is INVALID_OPTION_VALUE. */
+        static Action of(String word) {
+            return Arrays.stream(values()).filter(action -> Objects.equals(action.word, word)).findFirst()
+                    .orElseThrow(() -> new UsageException(ErrorCode.INVALID_OPTION_VALUE));
+        }
+    }
+
     private final ObjectProvider<CliLedger> ledger;
     private final CliOutput output;
     private final CliMessages messages;
@@ -61,47 +80,52 @@ public class RuleSetCommand implements Command {
         if (operands.isEmpty()) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
-        String action = operands.getFirst();
-        if ("list".equals(action)) {
-            if (operands.size() > 1) {
-                throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
+        switch (Action.of(operands.getFirst())) {
+            case LIST -> {
+                if (operands.size() > 1) {
+                    throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
+                }
+                runList(DatabaseBeans.require(ledger));
             }
-            runList(DatabaseBeans.require(ledger));
-        } else if ("add".equals(action)) {
-            String code = requireCodeOperand(operands);
-            String name = CliOptions.required(arguments, NAME);
-            runAdd(DatabaseBeans.require(ledger), code, name);
-        } else if ("rename".equals(action)) {
-            String code = requireCodeOperand(operands);
-            String name = CliOptions.required(arguments, NAME);
-            runRename(DatabaseBeans.require(ledger), code, name);
-        } else if ("retire".equals(action)) {
-            String code = requireCodeOperand(operands);
-            runRetire(DatabaseBeans.require(ledger), code);
-        } else if ("link".equals(action)) {
-            String code = requireCodeOperand(operands);
-            String projectId = CliOptions.required(arguments, PROJECT);
-            Integer order = CliOptions.integerOrNull(arguments, ORDER);
-            runLink(DatabaseBeans.require(ledger), code, projectId, order);
-        } else if ("unlink".equals(action)) {
-            String code = requireCodeOperand(operands);
-            String projectId = CliOptions.required(arguments, PROJECT);
-            runUnlink(DatabaseBeans.require(ledger), code, projectId);
-        } else if ("all-projects".equals(action)) {
-            String code = requireCodeOperand(operands);
-            boolean on = CliOptions.flag(arguments, ON);
-            boolean off = CliOptions.flag(arguments, OFF);
-            if (on == off) {
-                throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
+            case ADD -> {
+                String code = requireCodeOperand(operands);
+                String name = CliOptions.required(arguments, NAME);
+                runAdd(DatabaseBeans.require(ledger), code, name);
             }
-            String confirm = CliOptions.valueOrNull(arguments, CONFIRM);
-            if (!Objects.equals(confirm, code)) {
-                throw new UsageException(ErrorCode.RULES_CONFIRM_REQUIRED, code);
+            case RENAME -> {
+                String code = requireCodeOperand(operands);
+                String name = CliOptions.required(arguments, NAME);
+                runRename(DatabaseBeans.require(ledger), code, name);
             }
-            String reason = CliOptions.valueOrNull(arguments, REASON);
-            runAllProjects(DatabaseBeans.require(ledger), code, on, reason);
-        } else {
-            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
+            case RETIRE -> {
+                String code = requireCodeOperand(operands);
+                runRetire(DatabaseBeans.require(ledger), code);
+            }
+            case LINK -> {
+                String code = requireCodeOperand(operands);
+                String projectId = CliOptions.required(arguments, PROJECT);
+                Integer order = CliOptions.integerOrNull(arguments, ORDER);
+                runLink(DatabaseBeans.require(ledger), code, projectId, order);
+            }
+            case UNLINK -> {
+                String code = requireCodeOperand(operands);
+                String projectId = CliOptions.required(arguments, PROJECT);
+                runUnlink(DatabaseBeans.require(ledger), code, projectId);
+            }
+            case ALL_PROJECTS -> {
+                String code = requireCodeOperand(operands);
+                boolean on = CliOptions.flag(arguments, ON);
+                boolean off = CliOptions.flag(arguments, OFF);
+                if (on == off) {
+                    throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
+                }
+                String confirm = CliOptions.valueOrNull(arguments, CONFIRM);
+                if (!Objects.equals(confirm, code)) {
+                    throw new UsageException(ErrorCode.RULES_CONFIRM_REQUIRED, code);
+                }
+                String reason = CliOptions.valueOrNull(arguments, REASON);
+                runAllProjects(DatabaseBeans.require(ledger), code, on, reason);
+            }
         }
     }
 

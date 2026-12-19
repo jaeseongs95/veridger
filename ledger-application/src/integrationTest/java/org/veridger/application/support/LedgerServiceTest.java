@@ -18,8 +18,8 @@ import org.springframework.test.context.ContextConfiguration;
 
 /**
  * A service test class: the ledger services in the Spring Boot application of {@link TestApplication}, on the
- * PostgreSQL of the test PC, in a database of its own copied from the migrated template of the test platform (the initializer
- * {@link ClonedDatabaseInitializer} copies it and drops it when the context closes), with the categories of an installation
+ * PostgreSQL of the test PC, in a database of its own copied from the migrated template of the test platform (a bean of the
+ * context, dropped when the context closes; the initializer {@link ClonedDatabaseInitializer} names its schema), with the categories of an installation
  * that has been set up. Spring's test context cache shares the one context between all test classes that name the same
  * initializer; every test works in a project of its own (a {@link Scenario}, a method parameter), so they do not
  * collide. The projects are never removed, so the list of all projects grows with every test of the run: a test that

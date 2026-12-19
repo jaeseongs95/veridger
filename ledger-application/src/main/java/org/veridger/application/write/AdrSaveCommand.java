@@ -5,6 +5,7 @@ package org.veridger.application.write;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Creates (no {@code id}) or changes an architecture decision record: its text while it is proposed, its status, the
@@ -18,7 +19,8 @@ import java.util.List;
  */
 public record AdrSaveCommand(String operationKey, String id, Long expectedVersion, String projectId, String title,
         String context, String decision, String alternatives, String consequences, String ownerActorId,
-        String originRef, String status, List<String> supersedes, String supersededBy, List<LinkInput> links,
+        String originRef, String status, List<@Nullable String> supersedes, String supersededBy,
+        List<@Nullable LinkInput> links,
         String reason) implements WriteCommand {
 
     /** The most links one call may add or remove. */
@@ -41,7 +43,8 @@ public record AdrSaveCommand(String operationKey, String id, Long expectedVersio
     }
 
     public AdrSaveCommand {
-        // a null element is kept so that the validation names it (REQUIRED or the id format), it is no internal error
+        // a null element is kept so that the validation names it (REQUIRED or the id format), it is no internal error;
+        // List.copyOf would refuse it
         supersedes = supersedes == null ? List.of() : Collections.unmodifiableList(new ArrayList<>(supersedes));
         links = links == null ? List.of() : Collections.unmodifiableList(new ArrayList<>(links));
     }

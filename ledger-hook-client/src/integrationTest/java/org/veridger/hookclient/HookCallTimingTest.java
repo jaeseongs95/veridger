@@ -34,6 +34,7 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class HookCallTimingTest {
 
+    private static final int CONCURRENT_CALLS = 4;
     private static final String INPUT_TEXT = "{\"tool\":\"issue_save\"}";
     private static final byte[] INPUT = INPUT_TEXT.getBytes(StandardCharsets.UTF_8);
 
@@ -152,7 +153,7 @@ class HookCallTimingTest {
     @DisplayName("HTD-05 four host calls at once that find no program start exactly one: the other three wait on the startup lock and are answered by it; four more calls are answered by the same program without a start or a pause")
     void fourConcurrentCallsStartOneProgram(@TempDir Path dir) throws Exception {
         try (TimingRig rig = new TimingRig(dir)) {
-            CountDownLatch othersWait = new CountDownLatch(3);
+            CountDownLatch othersWait = new CountDownLatch(CONCURRENT_CALLS - 1);
             CountDownLatch published = new CountDownLatch(1);
             // the three that find the lock held pause; time stands still until the program is ready, so that no deadline
             // decides the case, only the lock
@@ -174,40 +175,44 @@ class HookCallTimingTest {
                 return r.handle(pid, 0);
             });
 
-            assertThat(concurrentCalls(rig, 4)).allSatisfy(result -> {
+            assertThat(concurrentCalls(rig)).allSatisfy(result -> {
                 assertThat(result.err()).isEmpty();
                 assertThat(result.exit()).isZero();
                 assertThat(result.out()).isEqualTo(INPUT_TEXT);
             });
             assertThat(rig.starts).as("one program was started").hasSize(1);
-            assertThat(rig.answered).hasValue(4);
+            assertThat(rig.answered).hasValue(CONCURRENT_CALLS);
 
             int pauses = rig.ticker.pauses();
-            assertThat(concurrentCalls(rig, 4)).allSatisfy(result -> assertThat(result.exit()).isZero());
+            assertThat(concurrentCalls(rig)).allSatisfy(result -> assertThat(result.exit()).isZero());
             assertThat(rig.starts).as("the later calls started nothing").hasSize(1);
             assertThat(rig.ticker.pauses()).as("the later calls did not wait").isEqualTo(pauses);
-            assertThat(rig.answered).hasValue(8);
+            assertThat(rig.answered).hasValue(2 * CONCURRENT_CALLS);
         }
     }
 
-    private static List<Result> concurrentCalls(TimingRig rig, int calls) throws Exception {
-        CyclicBarrier together = new CyclicBarrier(calls);
-        ExecutorService pool = Executors.newFixedThreadPool(calls);
-        try {
-            List<Future<Result>> futures = new ArrayList<>();
-            for (int i = 0; i < calls; i++) {
-                futures.add(pool.submit(() -> {
-                    together.await();
-                    return hostCall(rig);
-                }));
+    /** {@value #CONCURRENT_CALLS} host calls that start together, and their results. */
+    private static List<Result> concurrentCalls(TimingRig rig) throws Exception {
+        CyclicBarrier together = new CyclicBarrier(CONCURRENT_CALLS);
+        try (ExecutorService pool = Executors.newFixedThreadPool(CONCURRENT_CALLS)) {
+            try {
+                List<Future<Result>> futures = new ArrayList<>();
+                for (int i = 0; i < CONCURRENT_CALLS; i++) {
+                    futures.add(pool.submit(() -> {
+                        together.await();
+                        return hostCall(rig);
+                    }));
+                }
+                List<Result> results = new ArrayList<>();
+                for (Future<Result> future : futures) {
+                    results.add(future.get(120, TimeUnit.SECONDS));
+                }
+                return results;
+            } finally {
+                // a call still running after a failure is interrupted; the close waits until every call has ended, so
+                // none of them runs on into the next part of the test
+                pool.shutdownNow();
             }
-            List<Result> results = new ArrayList<>();
-            for (Future<Result> future : futures) {
-                results.add(future.get(120, TimeUnit.SECONDS));
-            }
-            return results;
-        } finally {
-            pool.shutdownNow();
         }
     }
 

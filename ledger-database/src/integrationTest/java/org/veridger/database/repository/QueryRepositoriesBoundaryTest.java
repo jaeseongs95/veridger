@@ -11,8 +11,6 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import java.sql.Connection;
-import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -42,6 +40,7 @@ import org.veridger.database.repository.HistoryQueryRepository.TransitionMeta;
 import org.veridger.database.repository.HistoryQueryRepository.TransitionRow;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.database.support.ReportingDataSource;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Criterion;
 import org.veridger.domain.model.CriterionLink;
@@ -182,12 +181,7 @@ class QueryRepositoriesBoundaryTest {
     }
 
     private static void assertDialectFindAnySql(String productName, String expectedCast) throws SQLException {
-        DataSource ds = mock(DataSource.class);
-        Connection conn = mock(Connection.class);
-        DatabaseMetaData meta = mock(DatabaseMetaData.class);
-        when(ds.getConnection()).thenReturn(conn);
-        when(conn.getMetaData()).thenReturn(meta);
-        when(meta.getDatabaseProductName()).thenReturn(productName);
+        DataSource ds = ReportingDataSource.of(productName).source();
 
         List<String> capturedSql = new ArrayList<>();
         JdbcClient mockJdbc = mock(JdbcClient.class);
@@ -219,9 +213,10 @@ class QueryRepositoriesBoundaryTest {
         String verId = "v-" + UUID.randomUUID().toString().substring(0, 8);
         ctx.tx(() -> {
             milestones.insert(project.id().value(), verId, "1.0.0", "First release");
-            milestones.linkItem(project.id().value(), HistoryEntity.ISSUE, issue.id().value(), verId);
-            milestones.linkItem(project.id().value(), HistoryEntity.SPEC, spec.id().value(), verId);
-            milestones.linkItem(project.id().value(), HistoryEntity.TASK, task.id().value(), verId);
+            for (Map.Entry<HistoryEntity, String> item : List.of(Map.entry(HistoryEntity.ISSUE, issue.id().value()),
+                    Map.entry(HistoryEntity.SPEC, spec.id().value()), Map.entry(HistoryEntity.TASK, task.id().value()))) {
+                milestones.linkItem(project.id().value(), item.getKey(), item.getValue(), verId);
+            }
             return null;
         });
         Criterion criterion = seed.criterion(project, project.code().value() + "-C-1", "1.0.0", "G1");

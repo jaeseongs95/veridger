@@ -16,6 +16,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.app.LedgerAdminProperties;
+import org.veridger.admin.setup.SetupConfiguration;
 import org.veridger.admin.support.AdminTestInfrastructure;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
@@ -29,6 +30,7 @@ import org.veridger.testing.database.TestDatabaseScanFilter;
 import org.veridger.testing.database.TestDriverRegistration;
 import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilters;
@@ -63,8 +65,14 @@ class DriverPageEmbeddedUrlTest {
     private static final Path REGISTRATION = DIRECTORY.resolve("jdbc-driver.yaml");
     private static final Path DRIVERS = driverDirectory();
 
-    /** The registrar the driver form uses, made with the URL of an H2 database in place of the one of the ledger. */
+    /**
+     * The registrar the driver form uses, made with the URL of an H2 database in place of the one of the ledger: it takes the
+     * place of the registrar of {@link SetupConfiguration}, with the loader of that configuration and the allowed directory of
+     * the settings of the console ({@link LedgerAdminProperties}).
+     */
     @TestConfiguration(proxyBeanMethods = false)
+    @Import(SetupConfiguration.class)
+    @EnableConfigurationProperties(LedgerAdminProperties.class)
     static class EmbeddedUrl {
 
         @Bean

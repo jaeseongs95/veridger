@@ -123,8 +123,8 @@ public final class LegacySchemaRepository {
      * @param roles      the roles of the old installer
      * @throws IllegalArgumentException when the schema or a role name is not an identifier of the usual form
      */
-    public LegacySchemaRepository(JdbcClient jdbc, DataSource dataSource, @Nullable String schema, List<String> roles) {
-        if (schema == null || !SCHEMA_PATTERN.matcher(schema).matches()) {
+    public LegacySchemaRepository(JdbcClient jdbc, DataSource dataSource, String schema, List<String> roles) {
+        if (!SCHEMA_PATTERN.matcher(schema).matches()) {
             throw new IllegalArgumentException("the legacy schema must be lower case letters, digits and _ (max 30): "
                     + schema);
         }

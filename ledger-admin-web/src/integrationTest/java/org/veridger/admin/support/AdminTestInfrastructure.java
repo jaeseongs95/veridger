@@ -3,6 +3,7 @@
 package org.veridger.admin.support;
 
 import java.time.Clock;
+import org.veridger.admin.console.ConsoleConfiguration;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.HostKeyService;
 import org.veridger.application.gate.SignedAttestationVerifier;
@@ -11,7 +12,9 @@ import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.application.admin.PasskeyService.NewPasskey;
 import org.veridger.domain.model.PasskeyUser;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
@@ -23,12 +26,17 @@ import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 
 /**
  * What the admin tests add to the application under test: the PostgreSQL of the test PC (the {@code DataSource} of
- * {@link ClonedDataSourceConfiguration}: a database of the context copied from the migrated template by the
- * {@link ClonedDatabaseInitializer}, whose schema the real {@code db/V*.sql} files built), a clock that tests move, and the defect
+ * {@link ClonedDataSourceConfiguration}: a database of the context copied from the migrated template, whose schema the real
+ * {@code db/V*.sql} files built and the {@link ClonedDatabaseInitializer} names), a clock that tests move, and the defect
  * categories of an installation that has been set up. The product ships no driver; the test class path has the PostgreSQL driver.
+ *
+ * <p>Its beans stand on the console ({@link ConsoleConfiguration}: the services, the verifier of attestations, the passkeys) and
+ * on the JDBC transaction manager that Spring Boot makes for the data source ({@link DataSourceTransactionManagerAutoConfiguration}),
+ * so it imports both: the application under test imports the same classes, and Spring registers each of them once.
  */
 @TestConfiguration(proxyBeanMethods = false)
-@Import(ClonedDataSourceConfiguration.class)
+@Import({ConsoleConfiguration.class, ClonedDataSourceConfiguration.class})
+@ImportAutoConfiguration(DataSourceTransactionManagerAutoConfiguration.class)
 public class AdminTestInfrastructure {
 
     /** Present once the categories are in the database. */

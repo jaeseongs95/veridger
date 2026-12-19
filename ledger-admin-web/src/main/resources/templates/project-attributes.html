@@ -55,7 +55,7 @@
             <span class="cell-label" th:text="#{attrs.rules}">Rules</span>
             <div class="pill-list">
               <span th:if="${d.multi()}" class="stat-pill" th:text="#{attrs.multi(${d.maxCount()})}">several</span>
-              <span th:if="${d.main()}" class="stat-pill" th:text="#{attrs.main}">main</span>
+              <span th:if="${d.marksMainCode()}" class="stat-pill" th:text="#{attrs.main}">main</span>
               <span th:if="${d.required()}" class="stat-pill" th:text="#{attrs.required}">required</span>
             </div>
           </td>
@@ -67,7 +67,7 @@
             <span class="cell-label" th:text="#{common.actions}">Actions</span>
             <button type="button" class="secondary btn-sm"
                     data-modal-open="modal-attr-def" data-attr-def-action="edit"
-                    th:attr="data-name=${d.name()},data-name-ko=${d.nameKo()},data-name-en=${d.nameEn()},data-type=${d.type().name()},data-code-group=${d.codeGroup() != null ? d.codeGroup().token() : ''},data-multi=${d.multi()},data-main=${d.main()},data-required=${d.required()},data-max-count=${d.maxCount()},data-default-value=${d.defaultValue() != null ? d.defaultValue() : ''},data-show-when=${d.showWhen() != null ? d.showWhen() : ''},data-sort-order=${d.sortOrder()},data-state=${d.state().token()},data-version=${d.version()},data-system=${d.system()}"
+                    th:attr="data-name=${d.name()},data-name-ko=${d.nameKo()},data-name-en=${d.nameEn()},data-type=${d.type().name()},data-code-group=${d.codeGroup() != null ? d.codeGroup().token() : ''},data-multi=${d.multi()},data-main=${d.marksMainCode()},data-required=${d.required()},data-max-count=${d.maxCount()},data-default-value=${d.defaultValue() != null ? d.defaultValue() : ''},data-show-when=${d.showWhen() != null ? d.showWhen() : ''},data-sort-order=${d.sortOrder()},data-state=${d.state().token()},data-version=${d.version()},data-system=${d.system()}"
                     th:text="#{attrs.edit}">Edit</button>
           </td>
         </tr>
@@ -107,86 +107,86 @@
             <label for="attr-def-name" th:text="#{attrs.name}">Name</label>
             <input id="attr-def-name" name="name" type="text" required maxlength="30" autocomplete="off"
                    pattern="[a-z][a-z0-9_]*"
-                   th:aria-describedby="${attrErrors != null and attrErrors.containsKey('name')} ? 'attr-def-name-help attr-def-name-error' : 'attr-def-name-help'"
+                   th:aria-describedby="${attrErrors != null and #maps.containsKey(attrErrors, 'name')} ? 'attr-def-name-help attr-def-name-error' : 'attr-def-name-help'"
                    th:value="${attrForm != null} ? ${attrForm.name()}"
-                   th:aria-invalid="${attrErrors != null and attrErrors.containsKey('name')} ? 'true'">
+                   th:aria-invalid="${attrErrors != null and #maps.containsKey(attrErrors, 'name')} ? 'true'">
             <p id="attr-def-name-help" class="hint" th:text="#{attrs.name.help}">Lower case letters, digits and underscores.</p>
-            <p th:if="${attrErrors != null and attrErrors.containsKey('name')}" id="attr-def-name-error" class="field-error"
-               th:text="${attrErrors.get('name')}">Not valid.</p>
+            <p th:if="${attrErrors != null and #maps.containsKey(attrErrors, 'name')}" id="attr-def-name-error" class="field-error"
+               th:text="${attrErrors['name']}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="attr-def-type" th:text="#{attrs.type}">Format</label>
             <select id="attr-def-type" name="type"
-                   th:aria-describedby="${attrErrors != null and attrErrors.containsKey('type')} ? 'attr-def-type-error'"
-                   th:aria-invalid="${attrErrors != null and attrErrors.containsKey('type')} ? 'true'">
+                   th:aria-describedby="${attrErrors != null and #maps.containsKey(attrErrors, 'type')} ? 'attr-def-type-error'"
+                   th:aria-invalid="${attrErrors != null and #maps.containsKey(attrErrors, 'type')} ? 'true'">
               <option th:each="t : ${types}" th:value="${t.name()}" th:text="#{'attrs.type.' + ${t.name()}}"
                       th:selected="${attrForm != null and attrForm.type() == t.name()}">TEXT</option>
             </select>
-            <p th:if="${attrErrors != null and attrErrors.containsKey('type')}" id="attr-def-type-error" class="field-error"
-               th:text="${attrErrors.get('type')}">Not valid.</p>
+            <p th:if="${attrErrors != null and #maps.containsKey(attrErrors, 'type')}" id="attr-def-type-error" class="field-error"
+               th:text="${attrErrors['type']}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="attr-def-nameKo" th:text="#{attrs.nameKo}">Name (ko)</label>
             <input id="attr-def-nameKo" name="nameKo" type="text" required maxlength="200" autocomplete="off"
                    th:value="${attrForm != null} ? ${attrForm.nameKo()}"
-                   th:aria-describedby="${attrErrors != null and attrErrors.containsKey('nameKo')} ? 'attr-def-nameKo-error'"
-                   th:aria-invalid="${attrErrors != null and attrErrors.containsKey('nameKo')} ? 'true'">
-            <p th:if="${attrErrors != null and attrErrors.containsKey('nameKo')}" id="attr-def-nameKo-error" class="field-error"
-               th:text="${attrErrors.get('nameKo')}">Not valid.</p>
+                   th:aria-describedby="${attrErrors != null and #maps.containsKey(attrErrors, 'nameKo')} ? 'attr-def-nameKo-error'"
+                   th:aria-invalid="${attrErrors != null and #maps.containsKey(attrErrors, 'nameKo')} ? 'true'">
+            <p th:if="${attrErrors != null and #maps.containsKey(attrErrors, 'nameKo')}" id="attr-def-nameKo-error" class="field-error"
+               th:text="${attrErrors['nameKo']}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="attr-def-nameEn" th:text="#{attrs.nameEn}">Name (en)</label>
             <input id="attr-def-nameEn" name="nameEn" type="text" maxlength="200" autocomplete="off"
                    th:value="${attrForm != null} ? ${attrForm.nameEn()}"
-                   th:aria-describedby="${attrErrors != null and attrErrors.containsKey('nameEn')} ? 'attr-def-nameEn-error'"
-                   th:aria-invalid="${attrErrors != null and attrErrors.containsKey('nameEn')} ? 'true'">
-            <p th:if="${attrErrors != null and attrErrors.containsKey('nameEn')}" id="attr-def-nameEn-error" class="field-error"
-               th:text="${attrErrors.get('nameEn')}">Not valid.</p>
+                   th:aria-describedby="${attrErrors != null and #maps.containsKey(attrErrors, 'nameEn')} ? 'attr-def-nameEn-error'"
+                   th:aria-invalid="${attrErrors != null and #maps.containsKey(attrErrors, 'nameEn')} ? 'true'">
+            <p th:if="${attrErrors != null and #maps.containsKey(attrErrors, 'nameEn')}" id="attr-def-nameEn-error" class="field-error"
+               th:text="${attrErrors['nameEn']}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="attr-def-codeGroup" th:text="#{attrs.codeGroup}">Code group</label>
             <select id="attr-def-codeGroup" name="codeGroup"
-                   th:aria-describedby="${attrErrors != null and attrErrors.containsKey('codeGroup')} ? 'attr-def-codeGroup-error'"
-                   th:aria-invalid="${attrErrors != null and attrErrors.containsKey('codeGroup')} ? 'true'">
+                   th:aria-describedby="${attrErrors != null and #maps.containsKey(attrErrors, 'codeGroup')} ? 'attr-def-codeGroup-error'"
+                   th:aria-invalid="${attrErrors != null and #maps.containsKey(attrErrors, 'codeGroup')} ? 'true'">
               <option value="" th:text="#{common.noneValue}">—</option>
               <option th:each="g : ${groups}" th:value="${g.token()}" th:text="${@labels.codeGroup(g.token())}"
                       th:selected="${attrForm != null and attrForm.codeGroup() == g.token()}">Project kind</option>
             </select>
-            <p th:if="${attrErrors != null and attrErrors.containsKey('codeGroup')}" id="attr-def-codeGroup-error" class="field-error"
-               th:text="${attrErrors.get('codeGroup')}">Not valid.</p>
+            <p th:if="${attrErrors != null and #maps.containsKey(attrErrors, 'codeGroup')}" id="attr-def-codeGroup-error" class="field-error"
+               th:text="${attrErrors['codeGroup']}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="attr-def-maxCount" th:text="#{attrs.maxCount}">Most values</label>
             <input id="attr-def-maxCount" name="maxCount" type="number" inputmode="numeric" min="1" max="50"
                    th:value="${attrForm != null} ? ${attrForm.maxCount()}"
-                   th:aria-describedby="${attrErrors != null and attrErrors.containsKey('maxCount')} ? 'attr-def-maxCount-error'"
-                   th:aria-invalid="${attrErrors != null and attrErrors.containsKey('maxCount')} ? 'true'">
-            <p th:if="${attrErrors != null and attrErrors.containsKey('maxCount')}" id="attr-def-maxCount-error" class="field-error"
-               th:text="${attrErrors.get('maxCount')}">Not valid.</p>
+                   th:aria-describedby="${attrErrors != null and #maps.containsKey(attrErrors, 'maxCount')} ? 'attr-def-maxCount-error'"
+                   th:aria-invalid="${attrErrors != null and #maps.containsKey(attrErrors, 'maxCount')} ? 'true'">
+            <p th:if="${attrErrors != null and #maps.containsKey(attrErrors, 'maxCount')}" id="attr-def-maxCount-error" class="field-error"
+               th:text="${attrErrors['maxCount']}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="attr-def-multi" th:text="#{attrs.multiLabel}">Several values</label>
             <select id="attr-def-multi" name="multi"
-                   th:aria-describedby="${attrErrors != null and attrErrors.containsKey('multi')} ? 'attr-def-multi-error'"
-                   th:aria-invalid="${attrErrors != null and attrErrors.containsKey('multi')} ? 'true'">
+                   th:aria-describedby="${attrErrors != null and #maps.containsKey(attrErrors, 'multi')} ? 'attr-def-multi-error'"
+                   th:aria-invalid="${attrErrors != null and #maps.containsKey(attrErrors, 'multi')} ? 'true'">
               <option value="false" th:text="#{projects.attributes.no}">No</option>
               <option value="true" th:text="#{projects.attributes.yes}"
                       th:selected="${attrForm != null and #bools.isTrue(attrForm.multi())}">Yes</option>
             </select>
-            <p th:if="${attrErrors != null and attrErrors.containsKey('multi')}" id="attr-def-multi-error" class="field-error"
-               th:text="${attrErrors.get('multi')}">Not valid.</p>
+            <p th:if="${attrErrors != null and #maps.containsKey(attrErrors, 'multi')}" id="attr-def-multi-error" class="field-error"
+               th:text="${attrErrors['multi']}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="attr-def-main" th:text="#{attrs.mainLabel}">One main value</label>
             <select id="attr-def-main" name="main"
-                   th:aria-describedby="${attrErrors != null and attrErrors.containsKey('main')} ? 'attr-def-main-error'"
-                   th:aria-invalid="${attrErrors != null and attrErrors.containsKey('main')} ? 'true'">
+                   th:aria-describedby="${attrErrors != null and #maps.containsKey(attrErrors, 'main')} ? 'attr-def-main-error'"
+                   th:aria-invalid="${attrErrors != null and #maps.containsKey(attrErrors, 'main')} ? 'true'">
               <option value="false" th:text="#{projects.attributes.no}">No</option>
               <option value="true" th:text="#{projects.attributes.yes}"
                       th:selected="${attrForm != null and #bools.isTrue(attrForm.main())}">Yes</option>
             </select>
-            <p th:if="${attrErrors != null and attrErrors.containsKey('main')}" id="attr-def-main-error" class="field-error"
-               th:text="${attrErrors.get('main')}">Not valid.</p>
+            <p th:if="${attrErrors != null and #maps.containsKey(attrErrors, 'main')}" id="attr-def-main-error" class="field-error"
+               th:text="${attrErrors['main']}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="attr-def-required" th:text="#{attrs.requiredLabel}">Required on a new project</label>
@@ -200,22 +200,22 @@
             <label for="attr-def-defaultValue" th:text="#{attrs.default}">Default</label>
             <input id="attr-def-defaultValue" name="defaultValue" type="text" maxlength="200" autocomplete="off"
                    th:value="${attrForm != null} ? ${attrForm.defaultValue()}"
-                   th:aria-describedby="${attrErrors != null and attrErrors.containsKey('defaultValue')} ? 'attr-def-defaultValue-error'"
-                   th:aria-invalid="${attrErrors != null and attrErrors.containsKey('defaultValue')} ? 'true'">
-            <p th:if="${attrErrors != null and attrErrors.containsKey('defaultValue')}" id="attr-def-defaultValue-error" class="field-error"
-               th:text="${attrErrors.get('defaultValue')}">Not valid.</p>
+                   th:aria-describedby="${attrErrors != null and #maps.containsKey(attrErrors, 'defaultValue')} ? 'attr-def-defaultValue-error'"
+                   th:aria-invalid="${attrErrors != null and #maps.containsKey(attrErrors, 'defaultValue')} ? 'true'">
+            <p th:if="${attrErrors != null and #maps.containsKey(attrErrors, 'defaultValue')}" id="attr-def-defaultValue-error" class="field-error"
+               th:text="${attrErrors['defaultValue']}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="attr-def-showWhen" th:text="#{attrs.showWhen}">Shown when</label>
             <select id="attr-def-showWhen" name="showWhen"
-                   th:aria-describedby="${attrErrors != null and attrErrors.containsKey('showWhen')} ? 'attr-def-showWhen-error'"
-                   th:aria-invalid="${attrErrors != null and attrErrors.containsKey('showWhen')} ? 'true'">
+                   th:aria-describedby="${attrErrors != null and #maps.containsKey(attrErrors, 'showWhen')} ? 'attr-def-showWhen-error'"
+                   th:aria-invalid="${attrErrors != null and #maps.containsKey(attrErrors, 'showWhen')} ? 'true'">
               <option value="" th:text="#{attrs.showWhen.always}">always</option>
               <option th:each="f : ${flags}" th:value="${f.name()}" th:text="${@labels.attrDefLabel(flags, f.name()) + ' = ' + @labels.flag('Y')}"
                       th:selected="${attrForm != null and attrForm.showWhen() == f.name()}">Test cases = Yes</option>
             </select>
-            <p th:if="${attrErrors != null and attrErrors.containsKey('showWhen')}" id="attr-def-showWhen-error" class="field-error"
-               th:text="${attrErrors.get('showWhen')}">Not valid.</p>
+            <p th:if="${attrErrors != null and #maps.containsKey(attrErrors, 'showWhen')}" id="attr-def-showWhen-error" class="field-error"
+               th:text="${attrErrors['showWhen']}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="attr-def-sortOrder" th:text="#{attrs.sort}">Order</label>

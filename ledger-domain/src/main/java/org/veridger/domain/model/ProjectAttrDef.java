@@ -100,7 +100,7 @@ public record ProjectAttrDef(String name, String nameKo, String nameEn, Attribut
     }
 
     /** Whether one of its codes is marked main. */
-    public boolean main() {
+    public boolean marksMainCode() {
         return mainUse == 1;
     }
 

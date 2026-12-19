@@ -107,7 +107,7 @@
       </div>
     </details>
 
-    <p th:replace="~{fragments :: listTotals(${page})}"></p>
+    <p th:replace="~{fragments :: listTotals(page=${page})}"></p>
     <div th:if="${!#lists.isEmpty(page.items())}" class="table-wrap results-table" role="region" tabindex="0" th:attr="aria-label=#{criteria.title}">
       <table class="criteria-table adaptive-table" role="table">
         <caption class="sr-only" th:text="#{criteria.title}">Release gates</caption>
@@ -119,8 +119,8 @@
             <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
             <th scope="col" role="columnheader" class="col-p2" th:text="#{criteria.linkedWork}">Linked work</th>
             <th scope="col" role="columnheader" class="col-p2" th:text="#{criteria.goal}">Goal</th>
-            <th th:replace="~{fragments :: dateHeader(#{col.updated}, ${updatedSort})}">Last modified</th>
-            <th th:replace="~{fragments :: dateHeader(#{col.created}, ${createdSort})}">Registered</th>
+            <th th:replace="~{fragments :: dateHeader(label=#{col.updated}, dateSort=${updatedSort})}">Last modified</th>
+            <th th:replace="~{fragments :: dateHeader(label=#{col.created}, dateSort=${createdSort})}">Registered</th>
           </tr>
         </thead>
         <tbody role="rowgroup">
@@ -166,7 +166,7 @@
     <th:block th:if="${#lists.isEmpty(page.items()) and hasFilters}"><th:block th:replace="~{fragments :: emptyState(${hasFilters}, ${resetHref})}"></th:block></th:block>
     <p th:if="${filter.showsArchived() and #lists.isEmpty(page.items()) and !hasFilters}"
        class="empty-state" th:text="#{criteria.archived.empty}">No archived milestones.</p>
-    <nav th:replace="~{fragments :: pager(${paging})}"></nav>
+    <nav th:replace="~{fragments :: pager(pages=${paging})}"></nav>
   </th:block>
 </main>
 <th:block th:replace="~{fragments :: footer}"></th:block>

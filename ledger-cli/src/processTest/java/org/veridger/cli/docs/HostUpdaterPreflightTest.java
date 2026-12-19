@@ -238,11 +238,7 @@ class HostUpdaterPreflightTest {
 
         Process process = new ProcessBuilder(shExecutable, slash(harnessFile))
                 .redirectError(stderrFile.toFile()).start();
-        String stdout;
-        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
-            stdout = processReader.lines().collect(Collectors.joining("\n"));
-        }
-        assertThat(process.waitFor(60, TimeUnit.SECONDS)).as(stdout).isTrue();
+        String stdout = outputOnceEnded(process, 60);
         assertThat(process.exitValue()).as(stdout).isZero();
         String stderr = Files.readString(stderrFile, StandardCharsets.UTF_8);
 
@@ -266,11 +262,7 @@ class HostUpdaterPreflightTest {
         ProcessBuilder builder = new ProcessBuilder(command).redirectError(stderrFile.toFile());
         ChildEnvironment.remove(builder.environment(), "PSModulePath");
         Process process = builder.start();
-        String stdout;
-        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
-            stdout = processReader.lines().collect(Collectors.joining("\n"));
-        }
-        assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(stdout).isTrue();
+        String stdout = outputOnceEnded(process, 120);
         String stderr = Files.readString(stderrFile, StandardCharsets.UTF_8);
         assertThat(process.exitValue()).as("stdout:\n%s\nstderr:\n%s", stdout, stderr).isZero();
 
@@ -284,6 +276,16 @@ class HostUpdaterPreflightTest {
             }
         }
         return new PsOutcome(stdout, stderr, detail);
+    }
+
+    /** The standard output of {@code process}, read to its end; the process must then end within {@code seconds}. */
+    private static String outputOnceEnded(Process process, int seconds) throws IOException, InterruptedException {
+        String stdout;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            stdout = processReader.lines().collect(Collectors.joining("\n"));
+        }
+        assertThat(process.waitFor(seconds, TimeUnit.SECONDS)).as(stdout).isTrue();
+        return stdout;
     }
 
     private static Path buildPreflightStubJar(Path lib) throws IOException {
@@ -345,18 +347,20 @@ class HostUpdaterPreflightTest {
         return script.substring(script.indexOf('\n', begin) + 1, end);
     }
 
-    private static String findPosixShell() {
+    /** The first POSIX shell with awk and tr on this machine, or null; an interrupted wait fails the test, it is no skip. */
+    private static String findPosixShell() throws InterruptedException {
         for (String candidate : List.of("sh", "C:\\Program Files\\Git\\bin\\sh.exe")) {
+            Process probe;
             try {
-                Process probe = new ProcessBuilder(candidate, "-c", "command -v awk >/dev/null && command -v tr >/dev/null").start();
-                if (probe.waitFor(20, TimeUnit.SECONDS) && probe.exitValue() == 0) {
-                    return candidate;
-                }
-            } catch (IOException | InterruptedException ignored) {
-                if (ignored instanceof InterruptedException) {
-                    Thread.currentThread().interrupt();
-                }
+                probe = new ProcessBuilder(candidate, "-c", "command -v awk >/dev/null && command -v tr >/dev/null").start();
+            } catch (IOException notInstalled) {
+                // the shell is not on this machine: the next candidate is tried
+                continue;
             }
+            if (probe.waitFor(20, TimeUnit.SECONDS) && probe.exitValue() == 0) {
+                return candidate;
+            }
+            probe.destroyForcibly();
         }
         return null;
     }

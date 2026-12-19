@@ -4,7 +4,6 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
-import org.veridger.testing.TestOwners;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -13,6 +12,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
@@ -55,9 +55,11 @@ import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
+import org.veridger.domain.rule.LinkKind;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.ProjectId;
+import org.veridger.testing.TestOwners;
 
 /** SVC-GATE-01 .. SVC-GATE-19, 43 .. 47: the write gate, in the order the catalogue fixes. */
 @LedgerServiceTest
@@ -162,7 +164,7 @@ class GateTest {
     /** One write and the scope it needs; {@code prepare} builds what it works on and returns the call for an actor. */
     record Op(String name, Scope scope, Function<Scenario, Function<String, Object>> prepare) {
         @Override
-        public String toString() {
+        public @NonNull String toString() {
             return name + " needs " + scope.token();
         }
     }
@@ -346,7 +348,7 @@ class GateTest {
     /** Which of the two projects ("source" = the scenario's, "target" = another) the actor holds a grant on. */
     record Grants(String name, List<String> on, ErrorCode expected) {
         @Override
-        public String toString() {
+        public @NonNull String toString() {
             return name;
         }
     }
@@ -398,7 +400,7 @@ class GateTest {
     /** A grant that expires at 11:00:00Z, used when the clock reads {@code at}; the write is accepted or not. */
     record Expiry(String name, String expiresAt, String at, ErrorCode expected) {
         @Override
-        public String toString() {
+        public @NonNull String toString() {
             return name;
         }
     }
@@ -630,21 +632,21 @@ class GateTest {
     }
 
     /** A kind of link that is not a relation, with the scope that it needs on every project it touches. */
-    record LinkKindCase(String kind, Scope scope) {
+    record LinkKindCase(LinkKind kind, Scope scope) {
         @Override
-        public String toString() {
-            return kind;
+        public @NonNull String toString() {
+            return kind.token();
         }
     }
 
     static Stream<LinkKindCase> linkKinds() {
         return Stream.of(
-                new LinkKindCase("issue_task", Scope.ISSUE_UPDATE),
-                new LinkKindCase("issue_spec", Scope.SPEC_UPDATE),
-                new LinkKindCase("spec_task", Scope.SPEC_UPDATE),
-                new LinkKindCase("criterion_task", Scope.CRITERION_UPDATE),
-                new LinkKindCase("criterion_issue", Scope.CRITERION_UPDATE),
-                new LinkKindCase("criterion_spec", Scope.CRITERION_UPDATE));
+                new LinkKindCase(LinkKind.ISSUE_TASK, Scope.ISSUE_UPDATE),
+                new LinkKindCase(LinkKind.ISSUE_SPEC, Scope.SPEC_UPDATE),
+                new LinkKindCase(LinkKind.SPEC_TASK, Scope.SPEC_UPDATE),
+                new LinkKindCase(LinkKind.CRITERION_TASK, Scope.CRITERION_UPDATE),
+                new LinkKindCase(LinkKind.CRITERION_ISSUE, Scope.CRITERION_UPDATE),
+                new LinkKindCase(LinkKind.CRITERION_SPEC, Scope.CRITERION_UPDATE));
     }
 
     /** The two ends of a link. */
@@ -659,32 +661,25 @@ class GateTest {
     }
 
     /** The ends of a link of this kind: the first in the project of the scenario, the second in {@code second}. */
-    private static Ends ends(Scenario s, String kind, String second) {
+    private static Ends ends(Scenario s, LinkKind kind, String second) {
         s.grant(Scenario.AUTHOR, second, "issue", "spec", "task");
-        if ("issue_task".equals(kind)) {
-            return new Ends(s.newIssue("first").id(), createIn(s, "task", second).id());
-        }
-        if ("issue_spec".equals(kind)) {
-            return new Ends(s.newIssue("first").id(), createIn(s, "spec", second).id());
-        }
-        if ("spec_task".equals(kind)) {
-            return new Ends(s.newSpec("first").id(), createIn(s, "task", second).id());
-        }
-        if ("criterion_task".equals(kind)) {
-            return new Ends(s.newCriterion("1", "r1", "c1").id(), createIn(s, "task", second).id());
-        }
-        if ("criterion_issue".equals(kind)) {
-            return new Ends(s.newCriterion("1", "r1", "c1").id(), createIn(s, "issue", second).id());
-        }
-        return new Ends(s.newCriterion("1", "r1", "c1").id(), createIn(s, "spec", second).id());
+        return switch (kind) {
+            case ISSUE_TASK -> new Ends(s.newIssue("first").id(), createIn(s, "task", second).id());
+            case ISSUE_SPEC -> new Ends(s.newIssue("first").id(), createIn(s, "spec", second).id());
+            case SPEC_TASK -> new Ends(s.newSpec("first").id(), createIn(s, "task", second).id());
+            case CRITERION_TASK -> new Ends(s.newCriterion("1", "r1", "c1").id(), createIn(s, "task", second).id());
+            case CRITERION_ISSUE -> new Ends(s.newCriterion("1", "r1", "c1").id(), createIn(s, "issue", second).id());
+            case CRITERION_SPEC -> new Ends(s.newCriterion("1", "r1", "c1").id(), createIn(s, "spec", second).id());
+            case ISSUE_RULE, TEST_CASE_MILESTONE, RELATION -> throw new IllegalArgumentException(kind.token());
+        };
     }
 
     private static String newActor(String label) {
         return "claude:" + label + java.util.UUID.randomUUID().toString().substring(0, 8);
     }
 
-    private static LinkCommand link(String kind, Ends ends, Boolean remove) {
-        return new LinkCommand(Scenario.uuid(), kind, ends.a(), ends.b(), Scenario.REASON, remove);
+    private static LinkCommand link(LinkKind kind, Ends ends, Boolean remove) {
+        return new LinkCommand(Scenario.uuid(), kind.token(), ends.a(), ends.b(), Scenario.REASON, remove);
     }
 
     @ParameterizedTest
@@ -717,20 +712,15 @@ class GateTest {
     @MethodSource("linkKinds")
     @DisplayName("SVC-GATE-44 (VRF-032): both ends in one project need the scope there once, to link and to unlink")
     void gate44_oneProjectIsOneCheck(LinkKindCase kind, Scenario s) {
-        Ends ends;
-        if ("issue_task".equals(kind.kind())) {
-            ends = new Ends(s.newIssue("one").id(), s.newTask("one").id());
-        } else if ("issue_spec".equals(kind.kind())) {
-            ends = new Ends(s.newIssue("one").id(), s.newSpec("one").id());
-        } else if ("spec_task".equals(kind.kind())) {
-            ends = new Ends(s.newSpec("one").id(), s.newTask("one").id());
-        } else if ("criterion_task".equals(kind.kind())) {
-            ends = new Ends(s.newCriterion("1", "r1", "c1").id(), s.newTask("one").id());
-        } else if ("criterion_issue".equals(kind.kind())) {
-            ends = new Ends(s.newCriterion("1", "r1", "c1").id(), s.newIssue("one").id());
-        } else {
-            ends = new Ends(s.newCriterion("1", "r1", "c1").id(), s.newSpec("one").id());
-        }
+        Ends ends = switch (kind.kind()) {
+            case ISSUE_TASK -> new Ends(s.newIssue("one").id(), s.newTask("one").id());
+            case ISSUE_SPEC -> new Ends(s.newIssue("one").id(), s.newSpec("one").id());
+            case SPEC_TASK -> new Ends(s.newSpec("one").id(), s.newTask("one").id());
+            case CRITERION_TASK -> new Ends(s.newCriterion("1", "r1", "c1").id(), s.newTask("one").id());
+            case CRITERION_ISSUE -> new Ends(s.newCriterion("1", "r1", "c1").id(), s.newIssue("one").id());
+            case CRITERION_SPEC -> new Ends(s.newCriterion("1", "r1", "c1").id(), s.newSpec("one").id());
+            case ISSUE_RULE, TEST_CASE_MILESTONE, RELATION -> throw new IllegalArgumentException(kind.kind().token());
+        };
         String actor = newActor("lk");
         s.grant(actor, s.projectId(), kind.scope().token());
         assertThat(s.bean(LinkService.class).link(actor, link(kind.kind(), ends, null)).removed()).isFalse();
@@ -799,15 +789,15 @@ class GateTest {
         SaveResult spec = s.newSpec("sp");
         SaveResult criterion = s.newCriterion("1", "r1", "c1");
         long history = s.count("SELECT COUNT(*) FROM history");
-        record Missing(String kind, String a, String b, String what) {
+        record Missing(LinkKind kind, String a, String b, String what) {
         }
         for (Missing missing : List.of(
-                new Missing("issue_task", issue.id(), s.taskId(99), "task"),
-                new Missing("issue_spec", issue.id(), s.specId(99), "spec"),
-                new Missing("spec_task", spec.id(), s.taskId(99), "task"),
-                new Missing("criterion_task", criterion.id(), s.taskId(98), "task"),
-                new Missing("criterion_issue", criterion.id(), s.issueId(97), "issue"),
-                new Missing("criterion_spec", criterion.id(), s.specId(96), "spec"))) {
+                new Missing(LinkKind.ISSUE_TASK, issue.id(), s.taskId(99), "task"),
+                new Missing(LinkKind.ISSUE_SPEC, issue.id(), s.specId(99), "spec"),
+                new Missing(LinkKind.SPEC_TASK, spec.id(), s.taskId(99), "task"),
+                new Missing(LinkKind.CRITERION_TASK, criterion.id(), s.taskId(98), "task"),
+                new Missing(LinkKind.CRITERION_ISSUE, criterion.id(), s.issueId(97), "issue"),
+                new Missing(LinkKind.CRITERION_SPEC, criterion.id(), s.specId(96), "spec"))) {
             LedgerException e = Expect.failure(() -> s.bean(LinkService.class).link(Scenario.AUTHOR,
                     link(missing.kind(), new Ends(missing.a(), missing.b()), null)), LookupCode.NOT_FOUND);
             assertThat(e.args()).containsExactly(missing.what(), missing.b());

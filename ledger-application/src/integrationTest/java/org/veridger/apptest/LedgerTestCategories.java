@@ -2,17 +2,22 @@
 
 package org.veridger.apptest;
 
+import org.veridger.application.LedgerApplicationConfiguration;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.testing.TestOwners;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 
 /**
- * Seeds the baseline issue categories of an initialized installation for service tests: one active and one retired.
+ * Seeds the baseline issue categories of an initialized installation for service tests: one active and one retired, through
+ * the common code service of the ledger services ({@link LedgerApplicationConfiguration}, which the application of the tests
+ * imports as well).
  */
 @TestConfiguration(proxyBeanMethods = false)
+@Import(LedgerApplicationConfiguration.class)
 public class LedgerTestCategories {
 
     public record CategoriesSeeded() {

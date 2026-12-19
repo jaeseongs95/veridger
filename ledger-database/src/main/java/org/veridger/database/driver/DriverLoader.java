@@ -28,7 +28,6 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.files.FileModes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -55,9 +54,13 @@ import org.springframework.stereotype.Component;
  * that loads and closes a driver again and again (a read of a backup copy, a check of a registration) would grow that list
  * by one path for every load. A {@link URLClassLoader} opens an URL, not a byte array, so the copy is the file it opens.
  *
- * <p>Standard API used: {@link Files#newByteChannel(Path, Set, java.nio.file.attribute.FileAttribute[])}, {@link Channels#newInputStream} (https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/channels/Channels.html) and {@link Files#createTempFile(String, String,
- * java.nio.file.attribute.FileAttribute[])} (https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/Files.html),
- * and {@link URLClassLoader} (https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/net/URLClassLoader.html).
+ * <p>Standard API used: {@link Files#newByteChannel(Path, Set, java.nio.file.attribute.FileAttribute[])},
+ * {@link Channels#newInputStream}
+ * (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/channels/Channels.html">Channels</a>) and
+ * {@link Files#createTempFile(String, String, java.nio.file.attribute.FileAttribute[])}
+ * (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/Files.html">Files</a>), and
+ * {@link URLClassLoader}
+ * (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/net/URLClassLoader.html">URLClassLoader</a>).
  *
  * <p>Why this is code of ours and not Spring Boot's (principle 8.2, "a reflection that must be written is confined to
  * one place"): Boot's {@code DataSource} auto-configuration creates the driver by class name from the application class
@@ -88,10 +91,10 @@ public final class DriverLoader {
     private final Path copyDirectory;
 
     /**
-     * The loader of the product, and the constructor Spring uses: the private copies go to the default temporary-file
+     * The loader of the product, and the constructor Spring uses (with two constructors and none marked for injection,
+     * Spring instantiates a bean with its no-argument constructor): the private copies go to the default temporary-file
      * directory of the JVM.
      */
-    @Autowired
     public DriverLoader() {
         this(null);
     }

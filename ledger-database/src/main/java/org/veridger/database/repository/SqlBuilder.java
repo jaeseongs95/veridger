@@ -6,7 +6,7 @@ import java.sql.Connection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.ToIntFunction;
+import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.veridger.database.driver.DatabaseProductName;
@@ -15,6 +15,7 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.springframework.boot.jdbc.DatabaseDriver;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.stereotype.Component;
 
@@ -69,10 +70,6 @@ public class SqlBuilder {
         };
     }
 
-    String nullText(int length) {
-        return generateNullText(database(), length);
-    }
-
     /**
      * Whether JDBC {@code PreparedStatement.executeBatch()} on this database reliably reports exact per-row update
      * counts ({@code >= 0}) instead of {@code Statement.SUCCESS_NO_INFO}.
@@ -84,7 +81,8 @@ public class SqlBuilder {
         };
     }
 
-    private Database database() {
+    /** The product of the ledger database, resolved from a connection on the first ask. */
+    Database database() {
         Database result = resolved;
         if (result != null) {
             return result;
@@ -328,18 +326,20 @@ public class SqlBuilder {
     public record InsertUnlessKey(String sql, boolean duplicateMeansSkipped) {
 
         /**
-         * Runs the statement and tells whether the row was inserted.
+         * Runs the statement on {@code jdbc} and tells whether the row was inserted. The statement text is this record's own (made
+         * of checked identifiers); the caller only binds the values.
          *
-         * @param execute binds the columns to the statement it is given and returns the affected rows
+         * @param jdbc the client the statement runs on
+         * @param bind binds every column (the named parameter of its own name) to the statement it is given
          * @return true when the row was inserted, false when another row holds the key (committed before, or by a transaction
          *         that this one waited for); the transaction stays usable either way
          */
-        public boolean insert(ToIntFunction<String> execute) {
+        public boolean insert(JdbcClient jdbc, UnaryOperator<JdbcClient.StatementSpec> bind) {
             if (!duplicateMeansSkipped) {
-                return execute.applyAsInt(sql) == 1;
+                return bind.apply(jdbc.sql(sql)).update() == 1;
             }
             try {
-                return execute.applyAsInt(sql) == 1;
+                return bind.apply(jdbc.sql(sql)).update() == 1;
             } catch (DuplicateKeyException taken) {
                 return false;
             }

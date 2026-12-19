@@ -74,9 +74,12 @@ class OAuthEndpointPolicyTest {
                 oauth);
     }
 
-    private static LedgerMcpProperties.OAuth on(String publicUrl, String authorizationUrl, boolean dcr, int limit) {
+    /** The most clients dynamic registration may hold in these settings. */
+    private static final int DCR_MAX_CLIENTS = 7;
+
+    private static LedgerMcpProperties.OAuth on(String publicUrl, String authorizationUrl, boolean dcr) {
         LedgerMcpProperties.OAuth d = TestMcpProperties.oauthOff();
-        return new LedgerMcpProperties.OAuth(true, publicUrl, authorizationUrl, Path.of("keys"), dcr, limit,
+        return new LedgerMcpProperties.OAuth(true, publicUrl, authorizationUrl, Path.of("keys"), dcr, DCR_MAX_CLIENTS,
                 d.accessTokenTtl(), d.refreshTokenTtl(), d.pruneInterval(), d.pruneRetention());
     }
 
@@ -93,16 +96,13 @@ class OAuthEndpointPolicyTest {
         return factory.getBeanProvider(McpServerStreamableHttpProperties.class);
     }
 
-    /**
-     * Streamable settings whose endpoint reads as the given value. The settings class refuses a blank endpoint in its
-     * setter, so a stub stands in for the blank and missing values the policy still has to handle.
-     */
+    /** No streamable settings bean when the endpoint is null, otherwise the real settings with that endpoint set. */
     private static ObjectProvider<McpServerStreamableHttpProperties> endpoint(String mcpEndpoint) {
         if (mcpEndpoint == null) {
             return provider(null);
         }
-        McpServerStreamableHttpProperties streamable = mock(McpServerStreamableHttpProperties.class);
-        when(streamable.getMcpEndpoint()).thenReturn(mcpEndpoint);
+        McpServerStreamableHttpProperties streamable = new McpServerStreamableHttpProperties();
+        streamable.setMcpEndpoint(mcpEndpoint);
         return provider(streamable);
     }
 
@@ -119,17 +119,17 @@ class OAuthEndpointPolicyTest {
         assertThat(off.issuer()).isEmpty();
 
         OAuthEndpointPolicy noDcr = policy(
-                properties(on("https://ledger.example/mcp", "https://ledger.example/oauth/authorize", false, 7)),
+                properties(on("https://ledger.example/mcp", "https://ledger.example/oauth/authorize", false)),
                 endpoint(null));
         assertThat(noDcr.enabled()).isTrue();
         assertThat(noDcr.dcrEnabled()).isFalse();
         assertThat(noDcr.registrationEndpoint()).isNull();
 
         OAuthEndpointPolicy dcr = policy(
-                properties(on("https://ledger.example/mcp", "https://ledger.example/oauth/authorize", true, 7)),
+                properties(on("https://ledger.example/mcp", "https://ledger.example/oauth/authorize", true)),
                 endpoint(null));
         assertThat(dcr.dcrEnabled()).isTrue();
-        assertThat(dcr.dcrMaxClients()).isEqualTo(7);
+        assertThat(dcr.dcrMaxClients()).isEqualTo(DCR_MAX_CLIENTS);
         assertThat(dcr.issuer()).isEqualTo("https://ledger.example");
         assertThat(dcr.resourceUri()).isEqualTo("https://ledger.example/mcp");
         assertThat(dcr.authorizationEndpoint()).isEqualTo("https://ledger.example/oauth/authorize");
@@ -145,26 +145,28 @@ class OAuthEndpointPolicyTest {
     @Test
     @DisplayName("OAS-24: a bare public origin gets the MCP endpoint path (default /mcp, or the configured one with a leading slash added), a bare authorization origin gets /oauth/authorize, and an unusable URL is refused")
     void bareOriginsAreCompleted() {
-        for (String mcpEndpoint : new String[] {null, "", "  "}) {
-            OAuthEndpointPolicy policy = policy(
-                    properties(on("https://ledger.example", "https://auth.example", false, 7)), endpoint(mcpEndpoint));
-            assertThat(policy.resourceUri()).as("endpoint [%s]", mcpEndpoint).isEqualTo("https://ledger.example/mcp");
-            assertThat(policy.authorizationEndpoint()).isEqualTo("https://auth.example/oauth/authorize");
+        OAuthEndpointPolicy noSettings = policy(
+                properties(on("https://ledger.example", "https://auth.example", false)), endpoint(null));
+        assertThat(noSettings.resourceUri()).isEqualTo("https://ledger.example/mcp");
+        assertThat(noSettings.authorizationEndpoint()).isEqualTo("https://auth.example/oauth/authorize");
+        assertThat(policy(properties(on("https://ledger.example", "https://auth.example", false)),
+                provider(new McpServerStreamableHttpProperties())).resourceUri())
+                .as("the settings left at their default").isEqualTo("https://ledger.example/mcp");
+        // the policy reads the endpoint as text: the settings themselves refuse a blank one
+        for (String blank : new String[] {"", "  "}) {
+            assertThatThrownBy(() -> endpoint(blank)).as("endpoint [%s]", blank)
+                    .isInstanceOf(IllegalArgumentException.class);
         }
-        ObjectProvider<McpServerStreamableHttpProperties> unset = provider(
-                mock(McpServerStreamableHttpProperties.class));
-        assertThat(policy(properties(on("https://ledger.example", "https://auth.example", false, 7)),
-                unset).resourceUri()).isEqualTo("https://ledger.example/mcp");
-        assertThat(policy(properties(on("https://ledger.example/", "https://auth.example/", false, 7)),
+        assertThat(policy(properties(on("https://ledger.example/", "https://auth.example/", false)),
                 endpoint("custom")).resourceUri()).isEqualTo("https://ledger.example/custom");
-        assertThat(policy(properties(on("https://ledger.example", "https://auth.example", false, 7)),
+        assertThat(policy(properties(on("https://ledger.example", "https://auth.example", false)),
                 endpoint("/stream")).resourceUri()).isEqualTo("https://ledger.example/stream");
 
         assertThatThrownBy(() -> policy(
-                properties(on("ftp://ledger.example", "https://auth.example", false, 7)), endpoint(null)))
+                properties(on("ftp://ledger.example", "https://auth.example", false)), endpoint(null)))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("public-url");
         assertThatThrownBy(() -> policy(
-                properties(on("https://ledger.example", "not a url", false, 7)), endpoint(null)))
+                properties(on("https://ledger.example", "not a url", false)), endpoint(null)))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("authorization-url");
     }
 
@@ -172,7 +174,7 @@ class OAuthEndpointPolicyTest {
     @DisplayName("OAS-26: with OAuth on in the configuration but OFF in the runtime settings, the state is OFF and no registration endpoint is advertised, even with dynamic registration on")
     void runtimeOffClosesTheEndpoints() {
         OAuthEndpointPolicy off = new OAuthEndpointPolicy(
-                properties(on("https://ledger.example/mcp", "https://ledger.example/oauth/authorize", true, 7)),
+                properties(on("https://ledger.example/mcp", "https://ledger.example/oauth/authorize", true)),
                 endpoint(null), configuredLifetimes(), CLOCK, runtimeState(OAuthOperationalState.OFF));
 
         assertThat(off.enabled()).isTrue();
@@ -184,7 +186,7 @@ class OAuthEndpointPolicyTest {
     @DisplayName("OAS-27: the policy refuses a missing collaborator instead of running without it")
     void refusesAMissingCollaborator() {
         LedgerMcpProperties properties = properties(
-                on("https://ledger.example/mcp", "https://ledger.example/oauth/authorize", true, 7));
+                on("https://ledger.example/mcp", "https://ledger.example/oauth/authorize", true));
         ObjectProvider<McpServerStreamableHttpProperties> streamable = endpoint(null);
         OAuthTokenPolicyService lifetimes = configuredLifetimes();
         OAuthSettingService settings = runtimeState(OAuthOperationalState.ON);

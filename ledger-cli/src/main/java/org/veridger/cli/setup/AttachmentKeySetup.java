@@ -131,15 +131,7 @@ public class AttachmentKeySetup {
 
         try (TemporaryFile temp = new TemporaryFile(PrivateTemp.file(parent, ".local-yaml-", ".tmp"))) {
             Path temporary = temp.path();
-            byte[] encoded = content.getBytes(StandardCharsets.UTF_8);
-            try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
-                ByteBuffer buffer = ByteBuffer.wrap(encoded);
-                long unwritten = buffer.remaining();
-                while (unwritten > 0) {
-                    unwritten -= channel.write(buffer);
-                }
-                channel.force(true);
-            }
+            temp.writeDurably(content.getBytes(StandardCharsets.UTF_8));
             Files.move(temporary, normalized, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             temp.moved();
         }

@@ -26,7 +26,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
-import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -41,9 +40,10 @@ import org.veridger.database.repository.CriterionVersionArchiveRepository.Source
 import org.veridger.database.repository.CriterionVersionBackupRepository;
 import org.veridger.database.repository.CriterionVersionBackupRepository.BackupLink;
 import org.veridger.database.schema.GrantApplier;
-import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
+import org.veridger.database.support.QueryRows;
+import org.veridger.database.support.SchemaFiles;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.rule.OwnerAction;
@@ -70,15 +70,8 @@ class CriterionVersionArchiveTest {
     @TempDir
     Path temp;
 
-    private Path shippedFilesUpTo(int version) throws IOException {
-        Path dir = Files.createDirectories(temp.resolve("up-to-" + version));
-        for (MigrationFile file : MigrationFile.load(new PathMatchingResourcePatternResolver(),
-                SchemaProperties.DEFAULT_LOCATION)) {
-            if (file.version() <= version) {
-                Files.writeString(dir.resolve(file.fileName()), file.text(), StandardCharsets.UTF_8);
-            }
-        }
-        return dir;
+    private Path shippedFilesUpTo(int version) {
+        return SchemaFiles.shippedUpTo(temp.resolve("up-to-" + version), version);
     }
 
     private static SchemaMigrator migrator(DataSource owner, Path files) {
@@ -120,7 +113,7 @@ class CriterionVersionArchiveTest {
 
     @Test
     @DisplayName("CVL-01: a V38 database with projects, milestones, a criterion and audit rows migrates to V39 with every row unchanged and an empty archive; the audit CHECK written again takes every earlier operation and the two new ones (CRIT_LINK_RESTORED, CRIT_LINK_DISCARDED) and refuses an unknown one")
-    void anEarlierDatabaseMigratesAndTheAuditCheckTakesTheNewOperations() throws IOException {
+    void anEarlierDatabaseMigratesAndTheAuditCheckTakesTheNewOperations() {
         try (UpgradeSchema schema = UpgradeSchema.at(38)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
@@ -172,7 +165,7 @@ class CriterionVersionArchiveTest {
 
     @Test
     @DisplayName("CVL-02: the archive keeps its rules by itself: one row per project, criterion and version name; the criterion, the project and a milestone of that same project must exist; the source is BACKUP (no history row) or HISTORY_KEEP / HISTORY (with one); the version name is not empty")
-    void theArchiveKeepsItsRules() throws IOException {
+    void theArchiveKeepsItsRules() {
         try (UpgradeSchema schema = UpgradeSchema.at(39)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
@@ -217,8 +210,8 @@ class CriterionVersionArchiveTest {
             Map<String, TreeSet<String>> before = rights(jdbc, schema.name(), account);
             assertThat(before).containsKey("milestone_criterion").doesNotContainKey("criterion_version_link");
 
-            migrator(owner, shippedFilesUpTo(39)).migrate();
-            assertThat(rights(jdbc, schema.name(), account)).as("the migration grants nothing").isEqualTo(before);
+            QueryRows.assertGrantsNothing(() -> migrator(owner, shippedFilesUpTo(39)).migrate(), jdbc, schema.name(),
+                    account, before);
 
             // the grant template is that of the latest schema, which the operator's step runs after every file is applied
             migrator(owner, shippedFilesUpTo(Integer.MAX_VALUE)).migrate();
@@ -255,7 +248,7 @@ class CriterionVersionArchiveTest {
 
     @Test
     @DisplayName("CVL-04: the archive repository inserts a row with every value, reads it back by project and by criterion, tells whether a row of a key exists (case of the name included), and reads the criterion LINK / UNLINK history rows in order, of one project or of all; audited() finds an audit row only of its operation and exact subject")
-    void theArchiveRepositoryReadsAndWritesWhatItIsGiven() throws IOException {
+    void theArchiveRepositoryReadsAndWritesWhatItIsGiven() {
         try (UpgradeSchema schema = UpgradeSchema.at(39)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
@@ -377,7 +370,7 @@ class CriterionVersionArchiveTest {
 
     @Test
     @DisplayName("CVL-05: a copy of a 12.x database (V31) is read over the registered driver: every criterion link to a version that is not the criterion's milestone, one entry per name of the version id, of every project or of one; a link to its own milestone, to a missing version or criterion, to an unnamed version, and a link of another kind are not read; the schema version is reported")
-    void aCopyBeforeTheUpgradeIsRead() throws IOException {
+    void aCopyBeforeTheUpgradeIsRead() {
         try (UpgradeSchema schema = UpgradeSchema.at(31); RegisteredDriver driver = loadedDriver()) {
             JdbcClient jdbc = JdbcClient.create(schema.dataSource());
             seedTwelve(jdbc);
@@ -398,7 +391,7 @@ class CriterionVersionArchiveTest {
 
     @Test
     @DisplayName("CVL-06: a copy past the upgrade (V39) is reported with its version and not read; a copy older than the links (V15) and a schema without a ledger report no links; the access never prints its password")
-    void aCopyAfterTheUpgradeOrWithoutLinksIsReported() throws IOException {
+    void aCopyAfterTheUpgradeOrWithoutLinksIsReported() {
         try (UpgradeSchema after = UpgradeSchema.at(39); UpgradeSchema old = UpgradeSchema.at(15);
                 TestSchema empty = TestDatabase.shared().newSchema(); RegisteredDriver driver = loadedDriver()) {
 
@@ -409,6 +402,8 @@ class CriterionVersionArchiveTest {
             assertThat(backupRepository(driver).read(access(empty.name()), null))
                     .isEqualTo(new CriterionVersionBackupRepository.Read(0, true, List.of()));
 
+            // equality rejects an object of another type: Access.equals matches on the record pattern
+            Object notAnAccess = "Access";
             char[] secret = "not-printed-secret".toCharArray();
             CriterionVersionBackupRepository.Access shown = new CriterionVersionBackupRepository.Access(
                     "jdbc:postgresql://h/db?password=inurl", "alice", secret, "s");
@@ -419,7 +414,7 @@ class CriterionVersionArchiveTest {
                             "jdbc:postgresql://h/db?password=inurl", "alice", "other".toCharArray(), "s"))
                     .isNotEqualTo(new CriterionVersionBackupRepository.Access(
                             "jdbc:postgresql://h/db?password=inurl", "alice", "other".toCharArray(), "s"))
-                    .isNotEqualTo("Access");
+                    .isNotEqualTo(notAnAccess);
             // each part of the access counts for its equality
             assertThat(shown).isNotEqualTo(new CriterionVersionBackupRepository.Access("jdbc:postgresql://h/other", "alice",
                     "not-printed-secret".toCharArray(), "s"))
@@ -432,7 +427,7 @@ class CriterionVersionArchiveTest {
 
     @Test
     @DisplayName("CVL-07: the connection to the copy is read-only: a write in the read is refused by the database and leaves the copy as it was; a wrong password is SCHEMA_DATABASE_UNREACHABLE whose arguments hold neither password; without a registered driver in the context the read is DRIVER_NOT_CONFIGURED; without a schema the connection is read-only as well")
-    void theCopyIsReadOnly() throws IOException {
+    void theCopyIsReadOnly() {
         try (UpgradeSchema schema = UpgradeSchema.at(31); RegisteredDriver driver = loadedDriver()) {
             JdbcClient jdbc = JdbcClient.create(schema.dataSource());
             seedTwelve(jdbc);
@@ -489,7 +484,7 @@ class CriterionVersionArchiveTest {
             for (int read = 0; read < 3; read++) {
                 BackupConnections.read(driver, schema.url(), TestDatabase.shared().settings().user(),
                         TestDatabase.shared().settings().ownerPassword().orElseThrow().toCharArray(), schema.name(),
-                        connection -> copiesDuringReads.add(jarsIn(copies)));
+                        _ -> copiesDuringReads.add(jarsIn(copies)));
                 assertThat(repository.read(access(schema), null).schemaVersion()).isEqualTo(15);
             }
             assertThat(copiesDuringReads).containsExactly(1L, 1L, 1L);
@@ -520,23 +515,10 @@ class CriterionVersionArchiveTest {
     }
 
     private static List<String> rows(JdbcClient jdbc, String sql) {
-        return jdbc.sql(sql).query((rs, n) -> {
-            List<String> values = new ArrayList<>();
-            for (int column = 1; column <= rs.getMetaData().getColumnCount(); column++) {
-                values.add(rs.getString(column));
-            }
-            return String.join(",", values);
-        }).list();
+        return QueryRows.rows(jdbc.sql(sql), ",");
     }
 
     private static Map<String, TreeSet<String>> rights(JdbcClient owner, String schema, String account) {
-        Map<String, TreeSet<String>> rights = new TreeMap<>();
-        owner.sql("SELECT table_name, privilege_type FROM information_schema.role_table_grants "
-                + "WHERE table_schema = :schema AND grantee = :account")
-                .param("schema", schema).param("account", account)
-                .query((rs, n) -> rights.computeIfAbsent(rs.getString(1), table -> new TreeSet<>())
-                        .add(rs.getString(2)))
-                .list();
-        return rights;
+        return QueryRows.rights(owner, schema, account);
     }
 }

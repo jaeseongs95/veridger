@@ -8,7 +8,6 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -32,6 +31,7 @@ import org.veridger.database.repository.SchemaHistoryRepository.Row;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.database.support.ReportingDataSource;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.model.CommonCode;
@@ -393,12 +393,7 @@ class SessionTokenAndCodeRepositoryTest {
         assertThat(ctx.tx(() -> noSqlBuilderRepo.finishAll(List.of(r3, r4)))).isNull();
 
         // Dialect without exact batch update counts (Oracle) uses individual fallback
-        DataSource oracleDs = mock(DataSource.class);
-        Connection oracleConn = mock(Connection.class);
-        DatabaseMetaData oracleMeta = mock(DatabaseMetaData.class);
-        when(oracleDs.getConnection()).thenReturn(oracleConn);
-        when(oracleConn.getMetaData()).thenReturn(oracleMeta);
-        when(oracleMeta.getDatabaseProductName()).thenReturn("Oracle");
+        DataSource oracleDs = ReportingDataSource.of("Oracle").source();
         ReceiptCompletionRepository oracleRepo = new ReceiptCompletionRepository(jdbc,
                 ctx.bean(JdbcTemplate.class), new SqlBuilder(oracleDs));
         assertThat(ctx.tx(() -> oracleRepo.finishAll(List.of(r3, r4)))).isEqualTo(k3);

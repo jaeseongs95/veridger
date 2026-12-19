@@ -12,9 +12,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
-import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.concurrent.SimpleAsyncTaskScheduler;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.veridger.testing.TestOwners;
@@ -48,34 +46,32 @@ public class McpTestInfrastructure {
     }
 
     /**
-     * Stops the scheduler of the server (the poll of the code revision) when the context starts to close, before the database
-     * of the context is dropped: the initializer of the copied database drops it on the same event, and a poll that runs between
-     * the drop and the stop of the scheduler finds no table and logs an error that is no failure of the product (the log of
-     * a failed poll is the behaviour that the product has, SchedulingErrorConfiguration). The listener has the highest
-     * precedence, the initializer's is unordered, so this one runs first.
+     * Stops the scheduler of the server (the poll of the code revision) when the context starts to close, and cancels a poll in
+     * progress, so that no poll still runs when the copied database is dropped with the beans of the context
+     * ({@code ClonedDatabaseConfiguration}): a poll on the dropped database finds no table and logs an error that is no failure of
+     * the product (the log of a failed poll is the behaviour that the product has, SchedulingErrorConfiguration). The scheduler's
+     * own handling of the event only stops new runs and lets a running poll go on. The scheduler is the virtual-thread
+     * {@link SimpleAsyncTaskScheduler} that Spring Boot declares because the server's {@code application.yml} enables
+     * {@code spring.threads.virtual.enabled}.
      */
     @Order(Ordered.HIGHEST_PRECEDENCE)
     @NullMarked
     public static class SchedulerStoppedFirst implements ApplicationListener<ContextClosedEvent> {
 
-        private final TaskScheduler scheduler;
+        private final SimpleAsyncTaskScheduler scheduler;
 
-        SchedulerStoppedFirst(TaskScheduler scheduler) {
+        SchedulerStoppedFirst(SimpleAsyncTaskScheduler scheduler) {
             this.scheduler = scheduler;
         }
 
         @Override
         public void onApplicationEvent(ContextClosedEvent event) {
-            if (scheduler instanceof ThreadPoolTaskScheduler pool) {
-                pool.shutdown();
-            } else if (scheduler instanceof SimpleAsyncTaskScheduler simple) {
-                simple.close();
-            }
+            scheduler.close();
         }
     }
 
     @Bean
-    SchedulerStoppedFirst schedulerStoppedFirst(TaskScheduler scheduler) {
+    SchedulerStoppedFirst schedulerStoppedFirst(SimpleAsyncTaskScheduler scheduler) {
         return new SchedulerStoppedFirst(scheduler);
     }
 

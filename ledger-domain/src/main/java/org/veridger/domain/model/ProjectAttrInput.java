@@ -79,11 +79,11 @@ public record ProjectAttrInput(String attr, List<String> values, String main) {
             throw ValidationException.invalid(field, ValidationReason.MUST_HOLD_ITEMS, "0",
                     String.valueOf(def.maxCount()));
         }
-        if (main != null && (!def.main() || !codes.contains(main))) {
-            throw ValidationException.invalid(field + ".main", def.main() ? ValidationReason.MUST_MATCH
-                    : ValidationReason.EXISTS_ONLY_FOR, def.main() ? field : "main_use");
+        if (main != null && (!def.marksMainCode() || !codes.contains(main))) {
+            throw ValidationException.invalid(field + ".main", def.marksMainCode() ? ValidationReason.MUST_MATCH
+                    : ValidationReason.EXISTS_ONLY_FOR, def.marksMainCode() ? field : "main_use");
         }
-        String mainCode = def.main() ? (main != null ? main : codes.iterator().next()) : null;
+        String mainCode = def.marksMainCode() ? (main != null ? main : codes.iterator().next()) : null;
         List<ProjectAttrValue> rows = new ArrayList<>();
         for (String value : codes) {
             CodeValue code = CodeValue.of(value);

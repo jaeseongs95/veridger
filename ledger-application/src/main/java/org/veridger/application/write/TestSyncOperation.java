@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -222,18 +223,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         List<TestMilestones.Milestone> targets = milestones.activeMilestones(project.value(), c.milestoneId(),
                 c.milestone(), c.milestoneIds(), c.milestones());
         boolean unlinkMissing = Boolean.TRUE.equals(c.unlinkMissing());
-        if (unlinkMissing && targets.isEmpty()) {
-            throw ValidationException.invalid("unlink_missing", ValidationReason.EXISTS_ONLY_FOR, "milestone_id");
-        }
-        if (unlinkMissing && ctx.ci() != null) {
-            throw ValidationException.invalid("unlink_missing", ValidationReason.TEST_CASE_UNMET_PROTECTED,
-                    "unlink_missing", "CI");
-        }
-        if (ctx.ci() != null) {
-            for (TestMilestones.Milestone m : targets) {
-                ctx.ci().requireMilestone(m.id());
-            }
-        }
+        requireTargetsAllowed(ctx, targets, unlinkMissing);
         String stagedMilestone = targets.size() == 1 ? targets.getFirst().id() : null;
         List<String> msIds = targets.stream().map(TestMilestones.Milestone::id).toList();
         String encodedTargets = msIds.isEmpty() ? null : String.join(",", msIds);
@@ -308,9 +298,12 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         return new TestResultsOperation.Upload(declared.size(), declared.sha256(), TestIngestFormat.MANIFEST_NDJSON);
     }
 
-    private TestSyncResult sync(WriteContext ctx, ProjectId project, Project row,
-            List<TestMilestones.Milestone> targets, List<ManifestCase> cases, List<Rename> renames,
-            boolean unlinkMissing, String sourceRef, String digest) {
+    /**
+     * Refuses unlinking missing cases without a milestone or from CI, and milestones a CI caller may not write; shared by
+     * staging an upload and by applying a sync.
+     */
+    private static void requireTargetsAllowed(WriteContext ctx, List<TestMilestones.Milestone> targets,
+            boolean unlinkMissing) {
         if (unlinkMissing && targets.isEmpty()) {
             throw ValidationException.invalid("unlink_missing", ValidationReason.EXISTS_ONLY_FOR, "milestone_id");
         }
@@ -323,11 +316,13 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                 ctx.ci().requireMilestone(m.id());
             }
         }
-        // Validate every kind code against active TEST_CASE_KIND catalog before allocating counters.
-        CodeCatalog kindCatalog = codes.catalog(CodeGroup.TEST_CASE_KIND);
-        for (int i = 0; i < cases.size(); i++) {
-            kindCatalog.check("cases[" + i + "].kind", CodeValue.of(cases.get(i).kind()), null);
-        }
+    }
+
+    private TestSyncResult sync(WriteContext ctx, ProjectId project, Project row,
+            List<TestMilestones.Milestone> targets, List<ManifestCase> cases, List<Rename> renames,
+            boolean unlinkMissing, String sourceRef, String digest) {
+        requireTargetsAllowed(ctx, targets, unlinkMissing);
+        requireActiveKinds(cases);
 
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         Map<String, ManifestCase> byHash = new LinkedHashMap<>();
@@ -337,16 +332,87 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         Map<String, TestCaseRepository.Case> catalog = new HashMap<>(caseRepo.casesByRefHash(project.value(), wanted));
 
         // Compute catalog changes in memory first so Anti-Gaming checks run before any database mutation.
-        List<ManifestCase> unseen = new ArrayList<>();
-        Map<String, PendingUpdate> pendingUpdatesById = new LinkedHashMap<>();
-        Set<String> selectorChangedIds = new HashSet<>();
-        Set<String> reactivatedIds = new HashSet<>();
-        Map<String, ManifestCase> syncedExistingByCaseId = new LinkedHashMap<>();
+        CatalogDiff diff = diffCatalog(ctx, cases, catalog, now);
+        Sync sync = new Sync(ctx, project, now, byHash, catalog, diff, renameSources(renames, catalog), unlinkMissing);
+        List<MilestoneSyncPlan> plans = planMilestones(sync, targets);
+
+        // Write phase: apply catalog updates, new cases, aliases, and milestone links after all checks pass.
+        int updatedCases = applyUpdates(project, diff.pendingUpdatesById().values(), catalog);
+        insertUnseen(ctx, project, row, diff.unseen(), catalog, now);
+        int renamedCount = recordRenames(ctx, project, renames, catalog, now);
+
+        // Sync target milestones and refresh scopes/standings across all affected active milestones.
+        int disabledCount = (int) cases.stream().filter(ManifestCase::disabled).count();
+        Map<String, ManifestCase> syncedByCaseId = new LinkedHashMap<>(cases.size());
+        for (ManifestCase m : cases) {
+            syncedByCaseId.put(catalog.get(m.testRef().hash()).id(), m);
+        }
+        LinkTally tally = new LinkTally();
+        for (MilestoneSyncPlan plan : plans) {
+            applyPlan(sync, plan, syncedByCaseId, tally);
+        }
+
+        List<String> msIds = targets.stream().map(TestMilestones.Milestone::id).toList();
+        boolean anyChanged = !diff.unseen().isEmpty() || updatedCases > 0 || tally.linked > 0 || tally.unlinked > 0
+                || renamedCount > 0 || tally.mutations > 0;
+        Long historyId = null;
+        if (anyChanged) {
+            List<String> msNames = targets.stream().map(TestMilestones.Milestone::name).toList();
+            ChangeSet changes = ChangeSet.empty()
+                    .with("total_cases", null, Integer.toString(cases.size()))
+                    .with("new_cases", null, Integer.toString(diff.unseen().size()))
+                    .with("updated_cases", null, Integer.toString(updatedCases))
+                    .with("linked", null, Integer.toString(tally.linked))
+                    .with("unlinked", null, Integer.toString(tally.unlinked))
+                    .with("renamed", null, Integer.toString(renamedCount))
+                    .with("disabled", null, Integer.toString(disabledCount))
+                    .withIfChanged("milestones", null, msNames.isEmpty() ? null : String.join(", ", msNames))
+                    .with("manifest_sha256", null, digest)
+                    .withIfChanged("source_ref", null, sourceRef);
+            historyId = appendSyncHistory(ctx, project, targets, changes);
+        }
+        return new TestSyncResult(WriteStatus.COMMITTED, project.value(), msIds, cases.size(), diff.unseen().size(),
+                updatedCases, tally.linked, tally.unlinked, renamedCount, disabledCount, historyId,
+                ctx.author().value(), ctx.login(), null);
+    }
+
+    /** The state one sync carries from its in-memory checks into its writes. */
+    private record Sync(WriteContext ctx, ProjectId project, Instant now, Map<String, ManifestCase> byHash,
+            Map<String, TestCaseRepository.Case> catalog, CatalogDiff diff, Map<String, String> renamedFromToHash,
+            boolean unlinkMissing) {
+    }
+
+    /** How the manifest changes the catalog, computed before anything is written. */
+    private record CatalogDiff(List<ManifestCase> unseen, Map<String, PendingUpdate> pendingUpdatesById,
+            Set<String> selectorChangedIds, Set<String> reactivatedIds,
+            Map<String, ManifestCase> syncedExistingByCaseId) {
+    }
+
+    /** The link changes the sync made, counted across all milestones. */
+    private static final class LinkTally {
+        private int linked;
+        private int unlinked;
+        private int mutations;
+    }
+
+    /** Validates every kind code against active TEST_CASE_KIND catalog before allocating counters. */
+    private void requireActiveKinds(List<ManifestCase> cases) {
+        CodeCatalog kindCatalog = codes.catalog(CodeGroup.TEST_CASE_KIND);
+        for (int i = 0; i < cases.size(); i++) {
+            kindCatalog.check("cases[" + i + "].kind", CodeValue.of(cases.get(i).kind()), null);
+        }
+    }
+
+    /** Splits the manifest into new cases and metadata updates of existing ones, refusing a kind change. */
+    private static CatalogDiff diffCatalog(WriteContext ctx, List<ManifestCase> cases,
+            Map<String, TestCaseRepository.Case> catalog, Instant now) {
+        CatalogDiff diff = new CatalogDiff(new ArrayList<>(), new LinkedHashMap<>(), new HashSet<>(), new HashSet<>(),
+                new LinkedHashMap<>());
         for (int i = 0; i < cases.size(); i++) {
             ManifestCase m = cases.get(i);
             TestCaseRepository.Case existing = catalog.get(m.testRef().hash());
             if (existing == null) {
-                unseen.add(m);
+                diff.unseen().add(m);
             } else if (!Objects.equals(existing.testRef(), m.testRef().value())) {
                 throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of(m.testRef().value()));
             } else {
@@ -354,27 +420,34 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                     throw ValidationException.invalid("cases[" + i + "].kind",
                             ValidationReason.NOT_AN_EDITABLE_FIELD_OF, "test_case");
                 }
-                syncedExistingByCaseId.put(existing.id(), m);
+                diff.syncedExistingByCaseId().put(existing.id(), m);
                 TestCaseRepository.Case merged = mergeMetadata(existing, m, ctx.author().value(), now);
                 if (metadataChanged(existing, merged)) {
-                    boolean selectorChanged = !Objects.equals(existing.sourcePath(), merged.sourcePath())
-                            || !Objects.equals(existing.tags(), merged.tags())
-                            || existing.state() != merged.state();
-                    boolean reactivated = existing.state() != TestCaseState.ACTIVE
-                            && merged.state() == TestCaseState.ACTIVE;
-                    pendingUpdatesById.put(existing.id(),
-                            new PendingUpdate(existing, merged, selectorChanged, reactivated));
-                    if (selectorChanged) {
-                        selectorChangedIds.add(existing.id());
-                    }
-                    if (reactivated) {
-                        reactivatedIds.add(existing.id());
-                    }
+                    addUpdate(diff, existing, merged);
                 }
             }
         }
+        return diff;
+    }
 
-        // Map explicit renames from existing catalog rows to their declared target test_ref hash.
+    private static void addUpdate(CatalogDiff diff, TestCaseRepository.Case existing, TestCaseRepository.Case merged) {
+        boolean selectorChanged = !Objects.equals(existing.sourcePath(), merged.sourcePath())
+                || !Objects.equals(existing.tags(), merged.tags())
+                || existing.state() != merged.state();
+        boolean reactivated = existing.state() != TestCaseState.ACTIVE
+                && merged.state() == TestCaseState.ACTIVE;
+        diff.pendingUpdatesById().put(existing.id(), new PendingUpdate(existing, merged, selectorChanged, reactivated));
+        if (selectorChanged) {
+            diff.selectorChangedIds().add(existing.id());
+        }
+        if (reactivated) {
+            diff.reactivatedIds().add(existing.id());
+        }
+    }
+
+    /** Maps explicit renames from existing catalog rows to their declared target test_ref hash. */
+    private static Map<String, String> renameSources(List<Rename> renames,
+            Map<String, TestCaseRepository.Case> catalog) {
         Map<String, String> renamedFromToHash = new LinkedHashMap<>();
         for (Rename r : renames) {
             TestCaseRepository.Case from = catalog.get(r.from().hash());
@@ -387,18 +460,24 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             }
             renamedFromToHash.put(from.id(), r.to().hash());
         }
+        return renamedFromToHash;
+    }
 
-        // Collect all affected active milestones (target milestones + active milestones linked to selector-changed
-        // cases) in canonical ascending milestone id order (Tier 9 lock order).
+    /**
+     * Pins and checks every affected active milestone (target milestones + active milestones linked to selector-changed
+     * cases) in canonical ascending milestone id order (Tier 9 lock order).
+     */
+    private List<MilestoneSyncPlan> planMilestones(Sync sync, List<TestMilestones.Milestone> targets) {
         Map<String, TestMilestones.Milestone> affectedById = new TreeMap<>();
         Set<String> targetMilestoneIds = new HashSet<>();
         for (TestMilestones.Milestone m : targets) {
             affectedById.put(m.id(), m);
             targetMilestoneIds.add(m.id());
         }
+        Set<String> selectorChangedIds = sync.diff().selectorChangedIds();
         if (!selectorChangedIds.isEmpty()) {
             Set<String> extraIds = new HashSet<>();
-            for (List<TestCaseRepository.CaseMilestone> links : caseRepo.milestonesByCases(project.value(),
+            for (List<TestCaseRepository.CaseMilestone> links : caseRepo.milestonesByCases(sync.project().value(),
                     selectorChangedIds).values()) {
                 for (TestCaseRepository.CaseMilestone lm : links) {
                     if (!targetMilestoneIds.contains(lm.milestoneId())) {
@@ -406,92 +485,109 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                     }
                 }
             }
-            for (TestMilestones.Milestone extra : milestones.activeMilestonesByIds(project.value(), extraIds)) {
+            for (TestMilestones.Milestone extra : milestones.activeMilestonesByIds(sync.project().value(), extraIds)) {
                 affectedById.putIfAbsent(extra.id(), extra);
             }
         }
 
-        boolean gateOn = attributes.of(project.value()).testGate();
+        boolean gateOn = attributes.of(sync.project().value()).testGate();
         List<MilestoneSyncPlan> plans = new ArrayList<>(affectedById.size());
         for (TestMilestones.Milestone m : affectedById.values()) {
-            boolean isTarget = targetMilestoneIds.contains(m.id());
-            TestRunRepository.Summary summary = runs.ensureSummary(project.value(), m.id());
-            milestonePin.pin(project.value(), m.id());
-            Map<String, TestCaseRepository.MilestoneLink> beforeLinks = caseRepo.milestoneLinks(project.value(),
-                    m.id());
-            List<String> toUnlink = new ArrayList<>();
-            List<String> newlyDisabled = new ArrayList<>();
-            boolean hasSelectorChangeInM = false;
-            boolean hasReactivatedInM = false;
-            for (Map.Entry<String, TestCaseRepository.MilestoneLink> e : beforeLinks.entrySet()) {
-                String cid = e.getKey();
-                if (!e.getValue().disabled() && selectorChangedIds.contains(cid)) {
-                    hasSelectorChangeInM = true;
-                }
-                if (reactivatedIds.contains(cid)) {
-                    hasReactivatedInM = true;
-                }
-                if (isTarget) {
-                    ManifestCase incoming = syncedExistingByCaseId.get(cid);
-                    if (incoming == null) {
-                        if (unlinkMissing || renamedFromToHash.containsKey(cid)) {
-                            toUnlink.add(cid);
-                        }
-                    } else if (incoming.disabled() && !e.getValue().disabled()) {
-                        newlyDisabled.add(cid);
-                    }
-                }
-            }
+            plans.add(planMilestone(sync, m, targetMilestoneIds.contains(m.id()), gateOn));
+        }
+        return plans;
+    }
 
-            // Anti-Gaming checks for non-console channels (authors and CI) run before any DB mutation.
-            if (!ctx.session().console() && (!toUnlink.isEmpty() || !newlyDisabled.isEmpty() || hasSelectorChangeInM)) {
-                Map<String, TestStanding> curStandings = standings.of(project.value(), m.id());
-                if (isTarget) {
-                    if (gateOn) {
-                        for (String cid : newlyDisabled) {
-                            if (!curStandings.getOrDefault(cid, TestStanding.NOT_RUN).satisfied()) {
-                                throw ValidationException.invalid("cases", ValidationReason.TEST_CASE_UNMET_PROTECTED,
-                                        cid, m.name());
-                            }
-                        }
+    private MilestoneSyncPlan planMilestone(Sync sync, TestMilestones.Milestone m, boolean isTarget, boolean gateOn) {
+        String project = sync.project().value();
+        CatalogDiff diff = sync.diff();
+        TestRunRepository.Summary summary = runs.ensureSummary(project, m.id());
+        milestonePin.pin(project, m.id());
+        Map<String, TestCaseRepository.MilestoneLink> beforeLinks = caseRepo.milestoneLinks(project, m.id());
+        List<String> toUnlink = new ArrayList<>();
+        List<String> newlyDisabled = new ArrayList<>();
+        boolean hasSelectorChangeInM = false;
+        boolean hasReactivatedInM = false;
+        for (Map.Entry<String, TestCaseRepository.MilestoneLink> e : beforeLinks.entrySet()) {
+            String cid = e.getKey();
+            if (!e.getValue().disabled() && diff.selectorChangedIds().contains(cid)) {
+                hasSelectorChangeInM = true;
+            }
+            if (diff.reactivatedIds().contains(cid)) {
+                hasReactivatedInM = true;
+            }
+            if (isTarget) {
+                ManifestCase incoming = diff.syncedExistingByCaseId().get(cid);
+                if (incoming == null) {
+                    if (sync.unlinkMissing() || sync.renamedFromToHash().containsKey(cid)) {
+                        toUnlink.add(cid);
                     }
-                    for (String cid : toUnlink) {
-                        String toHash = renamedFromToHash.get(cid);
-                        if (toHash != null) {
-                            boolean safeRename = isSafeRenameTarget(toHash, byHash, catalog, beforeLinks, curStandings);
-                            if (ctx.ci() != null && !safeRename) {
-                                throw ValidationException.invalid("renames",
-                                        ValidationReason.TEST_CASE_UNMET_PROTECTED, cid, m.name());
-                            }
-                            if (gateOn && !safeRename
-                                    && !curStandings.getOrDefault(cid, TestStanding.NOT_RUN).satisfied()) {
-                                throw ValidationException.invalid("renames",
-                                        ValidationReason.TEST_CASE_UNMET_PROTECTED, cid, m.name());
-                            }
-                        } else if (gateOn && !curStandings.getOrDefault(cid, TestStanding.NOT_RUN).satisfied()) {
-                            throw ValidationException.invalid("cases", ValidationReason.TEST_CASE_UNMET_PROTECTED,
-                                    cid, m.name());
-                        }
-                    }
-                }
-                List<TestCaseRepository.Case> afterEnabled = simulateEnabledAfter(project.value(), m.id(), isTarget,
-                        beforeLinks, syncedExistingByCaseId, pendingUpdatesById, catalog, unseen, toUnlink, now,
-                        ctx.author().value());
-                TestScopes.ScopeReduction reduction = scopes.checkMilestoneReduction(project.value(), m.id(),
-                        afterEnabled, curStandings);
-                if (reduction.blocks()) {
-                    throw ValidationException.invalid("cases", ValidationReason.TEST_SCOPE_REDUCED,
-                            Integer.toString(reduction.unmetLost()), Integer.toString(reduction.beforeSize()),
-                            Integer.toString(reduction.afterSize()));
+                } else if (incoming.disabled() && !e.getValue().disabled()) {
+                    newlyDisabled.add(cid);
                 }
             }
-            plans.add(new MilestoneSyncPlan(m, isTarget, summary, beforeLinks, List.copyOf(toUnlink),
-                    hasReactivatedInM, hasSelectorChangeInM));
         }
 
-        // Write phase: apply catalog updates, new cases, aliases, and milestone links after all checks pass.
+        // Anti-Gaming checks for non-console channels (authors and CI) run before any DB mutation.
+        if (!sync.ctx().session().console()
+                && (!toUnlink.isEmpty() || !newlyDisabled.isEmpty() || hasSelectorChangeInM)) {
+            Map<String, TestStanding> curStandings = standings.of(project, m.id());
+            if (isTarget) {
+                requireNoUnmetLoss(sync, m, gateOn, beforeLinks, toUnlink, newlyDisabled, curStandings);
+            }
+            List<TestCaseRepository.Case> afterEnabled = simulateEnabledAfter(project, m.id(), isTarget,
+                    beforeLinks, diff.syncedExistingByCaseId(), diff.pendingUpdatesById(), sync.catalog(),
+                    diff.unseen(), toUnlink, sync.now(), sync.ctx().author().value());
+            TestScopes.ScopeReduction reduction = scopes.checkMilestoneReduction(project, m.id(),
+                    afterEnabled, curStandings);
+            if (reduction.blocks()) {
+                throw ValidationException.invalid("cases", ValidationReason.TEST_SCOPE_REDUCED,
+                        Integer.toString(reduction.unmetLost()), Integer.toString(reduction.beforeSize()),
+                        Integer.toString(reduction.afterSize()));
+            }
+        }
+        return new MilestoneSyncPlan(m, isTarget, summary, beforeLinks, List.copyOf(toUnlink),
+                hasReactivatedInM, hasSelectorChangeInM);
+    }
+
+    /** Refuses disabling or unlinking (renaming included) a case of a target milestone whose standing is unmet. */
+    private static void requireNoUnmetLoss(Sync sync, TestMilestones.Milestone m, boolean gateOn,
+            Map<String, TestCaseRepository.MilestoneLink> beforeLinks, List<String> toUnlink,
+            List<String> newlyDisabled, Map<String, TestStanding> curStandings) {
+        if (gateOn) {
+            for (String cid : newlyDisabled) {
+                if (!curStandings.getOrDefault(cid, TestStanding.NOT_RUN).satisfied()) {
+                    throw ValidationException.invalid("cases", ValidationReason.TEST_CASE_UNMET_PROTECTED,
+                            cid, m.name());
+                }
+            }
+        }
+        for (String cid : toUnlink) {
+            String toHash = sync.renamedFromToHash().get(cid);
+            if (toHash != null) {
+                boolean safeRename = isSafeRenameTarget(toHash, sync.byHash(), sync.catalog(), beforeLinks,
+                        curStandings);
+                if (sync.ctx().ci() != null && !safeRename) {
+                    throw ValidationException.invalid("renames",
+                            ValidationReason.TEST_CASE_UNMET_PROTECTED, cid, m.name());
+                }
+                if (gateOn && !safeRename
+                        && !curStandings.getOrDefault(cid, TestStanding.NOT_RUN).satisfied()) {
+                    throw ValidationException.invalid("renames",
+                            ValidationReason.TEST_CASE_UNMET_PROTECTED, cid, m.name());
+                }
+            } else if (gateOn && !curStandings.getOrDefault(cid, TestStanding.NOT_RUN).satisfied()) {
+                throw ValidationException.invalid("cases", ValidationReason.TEST_CASE_UNMET_PROTECTED,
+                        cid, m.name());
+            }
+        }
+    }
+
+    /** Writes the metadata updates of existing cases; returns how many. */
+    private int applyUpdates(ProjectId project, Collection<PendingUpdate> pendingUpdates,
+            Map<String, TestCaseRepository.Case> catalog) {
         int updatedCases = 0;
-        for (PendingUpdate pending : pendingUpdatesById.values()) {
+        for (PendingUpdate pending : pendingUpdates) {
             if (!caseRepo.updateCase(pending.merged(), pending.existing().version())) {
                 long currentVersion = caseRepo.findCase(project.value(), pending.existing().id())
                         .map(TestCaseRepository.Case::version).orElse(-1L);
@@ -501,34 +597,44 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             catalog.put(pending.merged().testRefHash(), pending.merged());
             updatedCases++;
         }
-        if (!unseen.isEmpty()) {
-            long firstCaseNo = ids.nextTestCaseNos(row.code(), unseen.size());
-            Map<String, Integer> kindCounts = new TreeMap<>();
-            for (ManifestCase m : unseen) {
-                kindCounts.merge(m.kind(), 1, Integer::sum);
-            }
-            Map<String, Long> kindCursor = new HashMap<>();
-            for (Map.Entry<String, Integer> entry : kindCounts.entrySet()) {
-                kindCursor.put(entry.getKey(),
-                        ids.nextTestCaseKindNos(project.value(), entry.getKey(), entry.getValue()));
-            }
-            List<TestCaseRepository.Case> added = new ArrayList<>(unseen.size());
-            for (int i = 0; i < unseen.size(); i++) {
-                ManifestCase m = unseen.get(i);
-                long kindSeq = kindCursor.get(m.kind());
-                kindCursor.put(m.kind(), kindSeq + 1L);
-                long caseNo = firstCaseNo + i;
-                String id = TestCaseId.of(row.code(), m.kind(), kindSeq).value();
-                added.add(new TestCaseRepository.Case(id, project.value(), m.kind(), kindSeq, caseNo, m.title(),
-                        m.purpose(), m.preconditions(), m.steps(), m.expectedResult(), m.priority(),
-                        m.testRef().value(), m.testRef().hash(), m.testRef().hash(), m.framework(), m.path(), m.tags(),
-                        null, TestCaseState.ACTIVE, 0L, ctx.author().value(), now, ctx.author().value(), now));
-            }
-            caseRepo.insertCases(added);
-            added.forEach(c -> catalog.put(c.testRefHash(), c));
-        }
+        return updatedCases;
+    }
 
-        // Record explicit renames
+    /** Allocates numbers for the new cases, per kind in kind order, and inserts them. */
+    private void insertUnseen(WriteContext ctx, ProjectId project, Project row, List<ManifestCase> unseen,
+            Map<String, TestCaseRepository.Case> catalog, Instant now) {
+        if (unseen.isEmpty()) {
+            return;
+        }
+        long firstCaseNo = ids.nextTestCaseNos(row.code(), unseen.size());
+        Map<String, Integer> kindCounts = new TreeMap<>();
+        for (ManifestCase m : unseen) {
+            kindCounts.merge(m.kind(), 1, Integer::sum);
+        }
+        Map<String, Long> kindCursor = new HashMap<>();
+        for (Map.Entry<String, Integer> entry : kindCounts.entrySet()) {
+            kindCursor.put(entry.getKey(),
+                    ids.nextTestCaseKindNos(project.value(), entry.getKey(), entry.getValue()));
+        }
+        List<TestCaseRepository.Case> added = new ArrayList<>(unseen.size());
+        for (int i = 0; i < unseen.size(); i++) {
+            ManifestCase m = unseen.get(i);
+            long kindSeq = kindCursor.get(m.kind());
+            kindCursor.put(m.kind(), kindSeq + 1L);
+            long caseNo = firstCaseNo + i;
+            String id = TestCaseId.of(row.code(), m.kind(), kindSeq).value();
+            added.add(new TestCaseRepository.Case(id, project.value(), m.kind(), kindSeq, caseNo, m.title(),
+                    m.purpose(), m.preconditions(), m.steps(), m.expectedResult(), m.priority(),
+                    m.testRef().value(), m.testRef().hash(), m.testRef().hash(), m.framework(), m.path(), m.tags(),
+                    null, TestCaseState.ACTIVE, 0L, ctx.author().value(), now, ctx.author().value(), now));
+        }
+        caseRepo.insertCases(added);
+        added.forEach(c -> catalog.put(c.testRefHash(), c));
+    }
+
+    /** Records explicit renames as aliases; returns how many were recorded. */
+    private int recordRenames(WriteContext ctx, ProjectId project, List<Rename> renames,
+            Map<String, TestCaseRepository.Case> catalog, Instant now) {
         List<TestCaseRepository.Alias> aliases = new ArrayList<>();
         for (Rename r : renames) {
             TestCaseRepository.Case from = catalog.get(r.from().hash());
@@ -537,112 +643,104 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                 aliases.add(new TestCaseRepository.Alias(from.id(), to.id()));
             }
         }
-        int renamedCount = aliases.isEmpty() ? 0
-                : caseRepo.insertAliases(project.value(), aliases, ctx.author().value(), now);
+        return aliases.isEmpty() ? 0 : caseRepo.insertAliases(project.value(), aliases, ctx.author().value(), now);
+    }
 
-        // Sync target milestones and refresh scopes/standings across all affected active milestones.
-        int linkedCount = 0;
-        int unlinkedCount = 0;
-        int linkMutations = 0;
-        int disabledCount = (int) cases.stream().filter(ManifestCase::disabled).count();
-        Map<String, ManifestCase> syncedByCaseId = new LinkedHashMap<>(cases.size());
-        for (ManifestCase m : cases) {
-            syncedByCaseId.put(catalog.get(m.testRef().hash()).id(), m);
+    /** Writes the links of one planned milestone and refreshes its scope and standings when it changed. */
+    private void applyPlan(Sync sync, MilestoneSyncPlan plan, Map<String, ManifestCase> syncedByCaseId,
+            LinkTally tally) {
+        String milestoneId = plan.milestone().id();
+        boolean milestoneChanged = plan.hasReactivated() || plan.hasSelectorChange();
+        if (plan.target()) {
+            milestoneChanged |= syncTargetLinks(sync, plan, syncedByCaseId, tally);
         }
+        if (plan.hasReactivated()) {
+            relinkReactivated(sync, plan, syncedByCaseId);
+        }
+        if (milestoneChanged) {
+            scopes.refreshMilestone(sync.project().value(), milestoneId);
+            standings.refreshSummary(sync.project().value(), milestoneId);
+        }
+    }
 
-        for (MilestoneSyncPlan plan : plans) {
-            String milestoneId = plan.milestone().id();
-            boolean milestoneChanged = plan.hasReactivated() || plan.hasSelectorChange();
-            if (plan.target()) {
-                List<TestCaseRepository.MilestoneLink> toInsert = new ArrayList<>();
-                for (Map.Entry<String, ManifestCase> e : syncedByCaseId.entrySet()) {
-                    String cid = e.getKey();
-                    boolean disabled = e.getValue().disabled();
-                    TestCaseRepository.MilestoneLink prev = plan.beforeLinks().get(cid);
-                    if (prev == null) {
-                        toInsert.add(new TestCaseRepository.MilestoneLink(project.value(), cid, milestoneId, disabled,
-                                plan.summary().publishSeq(), ctx.author().value(), now));
-                        linkedCount++;
-                        milestoneChanged = true;
-                    } else if (prev.disabled() != disabled) {
-                        long nextLinkedSeq = !disabled ? plan.summary().publishSeq() : prev.linkedSeq();
-                        caseRepo.updateMilestoneLink(project.value(), cid, milestoneId, disabled, nextLinkedSeq,
-                                ctx.author().value(), now);
-                        linkMutations++;
-                        milestoneChanged = true;
-                        if (disabled) {
-                            waivers.expireStandingOfCase(project.value(), milestoneId, cid, ctx.author().value(), now,
-                                    "disabled in manifest");
-                        }
-                    }
+    /** Links, re-enables, disables and unlinks the cases of a target milestone; true when any link changed. */
+    private boolean syncTargetLinks(Sync sync, MilestoneSyncPlan plan, Map<String, ManifestCase> syncedByCaseId,
+            LinkTally tally) {
+        String project = sync.project().value();
+        String milestoneId = plan.milestone().id();
+        String author = sync.ctx().author().value();
+        Instant now = sync.now();
+        boolean changed = false;
+        List<TestCaseRepository.MilestoneLink> toInsert = new ArrayList<>();
+        for (Map.Entry<String, ManifestCase> e : syncedByCaseId.entrySet()) {
+            String cid = e.getKey();
+            boolean disabled = e.getValue().disabled();
+            TestCaseRepository.MilestoneLink prev = plan.beforeLinks().get(cid);
+            if (prev == null) {
+                toInsert.add(new TestCaseRepository.MilestoneLink(project, cid, milestoneId, disabled,
+                        plan.summary().publishSeq(), author, now));
+                tally.linked++;
+                changed = true;
+            } else if (prev.disabled() != disabled) {
+                long nextLinkedSeq = !disabled ? plan.summary().publishSeq() : prev.linkedSeq();
+                caseRepo.updateMilestoneLink(project, cid, milestoneId, disabled, nextLinkedSeq, author, now);
+                tally.mutations++;
+                changed = true;
+                if (disabled) {
+                    waivers.expireStandingOfCase(project, milestoneId, cid, author, now, "disabled in manifest");
                 }
-                if (!toInsert.isEmpty()) {
-                    caseRepo.linkCases(toInsert);
-                }
-                if (!plan.toUnlink().isEmpty()) {
-                    unlinkedCount += caseRepo.unlinkCases(project.value(), milestoneId, plan.toUnlink());
-                    runs.deleteCaseStates(project.value(), milestoneId, plan.toUnlink());
-                    for (String cid : plan.toUnlink()) {
-                        waivers.expireStandingOfCase(project.value(), milestoneId, cid, ctx.author().value(), now,
-                                renamedFromToHash.containsKey(cid) ? "renamed in manifest" : "unlinked in sync");
-                    }
-                    milestoneChanged = true;
-                }
-            }
-            if (plan.hasReactivated()) {
-                for (String cid : reactivatedIds) {
-                    TestCaseRepository.MilestoneLink prev = plan.beforeLinks().get(cid);
-                    if (prev != null) {
-                        boolean effectiveDisabled = plan.target() && syncedByCaseId.containsKey(cid)
-                                ? syncedByCaseId.get(cid).disabled() : prev.disabled();
-                        caseRepo.updateMilestoneLink(project.value(), cid, milestoneId, effectiveDisabled,
-                                plan.summary().publishSeq(), ctx.author().value(), now);
-                        runs.deleteCaseState(project.value(), milestoneId, cid);
-                        waivers.expireStandingOfCase(project.value(), milestoneId, cid, ctx.author().value(), now,
-                                "test case reactivated");
-                    }
-                }
-            }
-            if (milestoneChanged) {
-                scopes.refreshMilestone(project.value(), milestoneId);
-                standings.refreshSummary(project.value(), milestoneId);
             }
         }
+        if (!toInsert.isEmpty()) {
+            caseRepo.linkCases(toInsert);
+        }
+        if (!plan.toUnlink().isEmpty()) {
+            tally.unlinked += caseRepo.unlinkCases(project, milestoneId, plan.toUnlink());
+            runs.deleteCaseStates(project, milestoneId, plan.toUnlink());
+            for (String cid : plan.toUnlink()) {
+                waivers.expireStandingOfCase(project, milestoneId, cid, author, now,
+                        sync.renamedFromToHash().containsKey(cid) ? "renamed in manifest" : "unlinked in sync");
+            }
+            changed = true;
+        }
+        return changed;
+    }
 
-        List<String> msIds = targets.stream().map(TestMilestones.Milestone::id).toList();
-        boolean anyChanged = !unseen.isEmpty() || updatedCases > 0 || linkedCount > 0 || unlinkedCount > 0
-                || renamedCount > 0 || linkMutations > 0;
+    /** Re-links each reactivated case of the milestone at the current publish sequence with a fresh state. */
+    private void relinkReactivated(Sync sync, MilestoneSyncPlan plan, Map<String, ManifestCase> syncedByCaseId) {
+        String project = sync.project().value();
+        String milestoneId = plan.milestone().id();
+        String author = sync.ctx().author().value();
+        for (String cid : sync.diff().reactivatedIds()) {
+            TestCaseRepository.MilestoneLink prev = plan.beforeLinks().get(cid);
+            if (prev != null) {
+                boolean effectiveDisabled = plan.target() && syncedByCaseId.containsKey(cid)
+                        ? syncedByCaseId.get(cid).disabled() : prev.disabled();
+                caseRepo.updateMilestoneLink(project, cid, milestoneId, effectiveDisabled,
+                        plan.summary().publishSeq(), author, sync.now());
+                runs.deleteCaseState(project, milestoneId, cid);
+                waivers.expireStandingOfCase(project, milestoneId, cid, author, sync.now(), "test case reactivated");
+            }
+        }
+    }
+
+    /** Appends the sync to the history of each target milestone, or of the project without one; the first id. */
+    private Long appendSyncHistory(WriteContext ctx, ProjectId project, List<TestMilestones.Milestone> targets,
+            ChangeSet changes) {
+        if (targets.isEmpty()) {
+            return ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, project.value(),
+                    HistoryOp.EDIT, changes).withOwner(project.value()).withProject(project.value()));
+        }
         Long historyId = null;
-        if (anyChanged) {
-            List<String> msNames = targets.stream().map(TestMilestones.Milestone::name).toList();
-            ChangeSet changes = ChangeSet.empty()
-                    .with("total_cases", null, Integer.toString(cases.size()))
-                    .with("new_cases", null, Integer.toString(unseen.size()))
-                    .with("updated_cases", null, Integer.toString(updatedCases))
-                    .with("linked", null, Integer.toString(linkedCount))
-                    .with("unlinked", null, Integer.toString(unlinkedCount))
-                    .with("renamed", null, Integer.toString(renamedCount))
-                    .with("disabled", null, Integer.toString(disabledCount))
-                    .withIfChanged("milestones", null, msNames.isEmpty() ? null : String.join(", ", msNames))
-                    .with("manifest_sha256", null, digest)
-                    .withIfChanged("source_ref", null, sourceRef);
-            if (targets.isEmpty()) {
-                historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, project.value(),
-                        HistoryOp.EDIT, changes).withOwner(project.value()).withProject(project.value()));
-            } else {
-                for (TestMilestones.Milestone target : targets) {
-                    long hid = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE,
-                            project.value(), HistoryOp.EDIT, changes).withOwner(target.id())
-                            .withProject(project.value()));
-                    if (historyId == null) {
-                        historyId = hid;
-                    }
-                }
+        for (TestMilestones.Milestone target : targets) {
+            long hid = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE,
+                    project.value(), HistoryOp.EDIT, changes).withOwner(target.id())
+                    .withProject(project.value()));
+            if (historyId == null) {
+                historyId = hid;
             }
         }
-        return new TestSyncResult(WriteStatus.COMMITTED, project.value(), msIds, cases.size(), unseen.size(),
-                updatedCases, linkedCount, unlinkedCount, renamedCount, disabledCount, historyId,
-                ctx.author().value(), ctx.login(), null);
+        return historyId;
     }
 
     private static boolean isSafeRenameTarget(String toHash, Map<String, ManifestCase> byHash,

@@ -36,13 +36,12 @@ public class ReceiptReservationRepository {
      * a receipt under the operation key, committed before or by a transaction that this one waited for.
      */
     public boolean reserve(Receipt receipt) {
-        return sql.generateInsertUnlessKey("request_receipt", COLUMNS, KEY).insert(statement -> jdbc.sql(statement)
+        return sql.generateInsertUnlessKey("request_receipt", COLUMNS, KEY).insert(jdbc, statement -> statement
                 .param("operation_key", receipt.operationKey().toString())
                 .param("operation", receipt.operation().name())
                 .param("payload_sha256", receipt.payloadSha256().hex())
                 .param("author_id", receipt.authorId().value())
                 .param("login", receipt.login())
-                .param("created_at", UtcTime.toDb(receipt.createdAt()))
-                .update());
+                .param("created_at", UtcTime.toDb(receipt.createdAt())));
     }
 }

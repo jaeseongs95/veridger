@@ -114,8 +114,9 @@ public class OAuthEndpointPolicy {
                 OAuthTokenPolicyService.MAX_ACCESS_TTL);
     }
 
+    /** The path of the MCP endpoint: its setting has text (its setter refuses any other), or "/mcp" without the setting bean. */
     private static String resolveMcpPath(McpServerStreamableHttpProperties props) {
-        if (props == null || props.getMcpEndpoint() == null || props.getMcpEndpoint().isBlank()) {
+        if (props == null) {
             return "/mcp";
         }
         String path = props.getMcpEndpoint().strip();

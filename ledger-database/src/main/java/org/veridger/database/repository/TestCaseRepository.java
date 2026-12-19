@@ -335,7 +335,7 @@ public class TestCaseRepository {
         return jdbc.sql("SELECT milestone_id, disabled_flag, linked_seq, linked_by, linked_at "
                 + "FROM test_case_milestone WHERE project_id = :project AND case_id = :case ORDER BY milestone_id")
                 .param("project", project).param("case", caseId)
-                .query((rs, n) -> new CaseMilestone(rs.getString(1), rs.getInt(2) == 1, rs.getLong(3),
+                .query((rs, _) -> new CaseMilestone(rs.getString(1), rs.getInt(2) == 1, rs.getLong(3),
                         rs.getString(4), UtcTime.read(rs, "linked_at")))
                 .list();
     }
@@ -348,9 +348,9 @@ public class TestCaseRepository {
                     + "FROM test_case_milestone WHERE project_id = :project AND case_id IN (:ids) "
                     + "ORDER BY case_id, milestone_id")
                     .param("project", project).param("ids", chunk)
-                    .query((rs, n) -> Map.entry(rs.getString(1), new CaseMilestone(rs.getString(2), rs.getInt(3) == 1,
+                    .query((rs, _) -> Map.entry(rs.getString(1), new CaseMilestone(rs.getString(2), rs.getInt(3) == 1,
                             rs.getLong(4), rs.getString(5), UtcTime.read(rs, "linked_at"))))
-                    .list().forEach(e -> out.computeIfAbsent(e.getKey(), k -> new ArrayList<>()).add(e.getValue()));
+                    .list().forEach(e -> out.computeIfAbsent(e.getKey(), _ -> new ArrayList<>()).add(e.getValue()));
         }
         return out;
     }
@@ -370,14 +370,14 @@ public class TestCaseRepository {
     }
 
     /** Updates disabled flag and {@code linked_seq} on an existing case-milestone link. */
-    public boolean updateMilestoneLink(String project, String caseId, String milestoneId, boolean disabled,
+    public void updateMilestoneLink(String project, String caseId, String milestoneId, boolean disabled,
             long linkedSeq, String linkedBy, Instant linkedAt) {
-        return jdbc.sql("UPDATE test_case_milestone SET disabled_flag = :disabled, linked_seq = :seq, "
+        jdbc.sql("UPDATE test_case_milestone SET disabled_flag = :disabled, linked_seq = :seq, "
                 + "linked_by = :by, linked_at = :at WHERE project_id = :project AND case_id = :case "
                 + "AND milestone_id = :milestone")
                 .param("disabled", disabled ? 1 : 0).param("seq", linkedSeq).param("by", linkedBy)
                 .param("at", UtcTime.toDb(linkedAt)).param("project", project).param("case", caseId)
-                .param("milestone", milestoneId).update() == 1;
+                .param("milestone", milestoneId).update();
     }
 
     /** Unlinks one case from one milestone; returns true if a row was deleted. */
@@ -405,9 +405,9 @@ public class TestCaseRepository {
         SqlBuilder.InsertUnlessKey insert = sqlBuilder.generateInsertUnlessKey("test_case_alias", ALIAS_COLUMNS, ALIAS_KEY);
         int inserted = 0;
         for (Alias a : aliases) {
-            if (insert.insert(statement -> jdbc.sql(statement).param("project_id", project)
+            if (insert.insert(jdbc, statement -> statement.param("project_id", project)
                     .param("old_case_id", a.oldCaseId()).param("new_case_id", a.newCaseId())
-                    .param("recorded_by", recordedBy).param("recorded_at", UtcTime.toDb(recordedAt)).update())) {
+                    .param("recorded_by", recordedBy).param("recorded_at", UtcTime.toDb(recordedAt)))) {
                 inserted++;
             }
         }
@@ -421,7 +421,7 @@ public class TestCaseRepository {
             jdbc.sql("SELECT old_case_id, new_case_id FROM test_case_alias "
                     + "WHERE project_id = :project AND old_case_id IN (:ids)")
                     .param("project", project).param("ids", chunk)
-                    .query((rs, n) -> new Alias(rs.getString(1), rs.getString(2))).list()
+                    .query((rs, _) -> new Alias(rs.getString(1), rs.getString(2))).list()
                     .forEach(a -> out.put(a.oldCaseId(), a.newCaseId()));
         }
         return out;
@@ -433,7 +433,7 @@ public class TestCaseRepository {
                 + "WHERE project_id = :project AND (old_case_id = :case OR new_case_id = :case) "
                 + "ORDER BY recorded_at, old_case_id")
                 .param("project", project).param("case", caseId)
-                .query((rs, n) -> new CaseAlias(rs.getString(1), rs.getString(2), rs.getString(3),
+                .query((rs, _) -> new CaseAlias(rs.getString(1), rs.getString(2), rs.getString(3),
                         UtcTime.read(rs, "recorded_at")))
                 .list();
     }
@@ -455,10 +455,28 @@ public class TestCaseRepository {
      */
     public List<UnmetCandidate> unmetCandidatesPage(String project, String milestone, String afterCaseId, int limit,
             boolean includeCi) {
+        return jdbc.sql(sqlBuilder.applyLimit(unmetCandidatesSql(includeCi), ":row_count"))
+                .param("project", project).param("milestone", milestone)
+                .param("activeState", TestCaseState.ACTIVE.token())
+                .param("approvedState", org.veridger.domain.rule.TestWaiverState.APPROVED.token())
+                .param("passOutcome", TestOutcome.PASS.name())
+                .param("after", afterCaseId).param("row_count", limit)
+                .query((rs, _) -> {
+                    String rawOutcome = rs.getString(5);
+                    return new UnmetCandidate(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
+                            rawOutcome == null ? null : TestOutcome.valueOf(rawOutcome), rs.getInt(6) == 1);
+                }).list();
+    }
+
+    /**
+     * The unmet candidates of a milestone, ordered by case id, with the outcome and flakiness of all runs
+     * ({@code includeCi}) or of the runs that CI did not report.
+     */
+    private static String unmetCandidatesSql(boolean includeCi) {
         String seqCol = includeCi ? "s.publish_seq" : "s.non_ci_publish_seq";
         String outCol = includeCi ? "s.outcome" : "s.non_ci_outcome";
         String flakyCol = includeCi ? "s.flaky_flag" : "s.non_ci_flaky_flag";
-        String sql = "SELECT tcm.case_id, c.kind_code, c.title, c.test_ref, " + outCol + ", " + flakyCol + " "
+        return "SELECT tcm.case_id, c.kind_code, c.title, c.test_ref, " + outCol + ", " + flakyCol + " "
                 + "FROM test_case_milestone tcm "
                 + "JOIN test_case c ON c.project_id = tcm.project_id AND c.id = tcm.case_id "
                 + "LEFT JOIN test_case_state s ON s.project_id = tcm.project_id AND s.milestone_id = tcm.milestone_id "
@@ -469,17 +487,6 @@ public class TestCaseRepository {
                 + "AND w.milestone_id = tcm.milestone_id AND w.case_id = tcm.case_id AND w.state = :approvedState) "
                 + "AND (" + outCol + " IS NULL OR " + outCol + " <> :passOutcome OR " + flakyCol + " = 1) "
                 + "ORDER BY tcm.case_id";
-        return jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"))
-                .param("project", project).param("milestone", milestone)
-                .param("activeState", TestCaseState.ACTIVE.token())
-                .param("approvedState", org.veridger.domain.rule.TestWaiverState.APPROVED.token())
-                .param("passOutcome", TestOutcome.PASS.name())
-                .param("after", afterCaseId).param("row_count", limit)
-                .query((rs, n) -> {
-                    String rawOutcome = rs.getString(5);
-                    return new UnmetCandidate(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
-                            rawOutcome == null ? null : TestOutcome.valueOf(rawOutcome), rs.getInt(6) == 1);
-                }).list();
     }
 
     static Case caseRow(ResultSet rs, int n) throws SQLException {

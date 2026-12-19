@@ -5,33 +5,25 @@ package org.veridger.database;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
-import java.util.List;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.repository.DefaultProjectRepository;
 import org.veridger.database.schema.GrantApplier;
-import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerDatabaseExtension;
-import org.veridger.database.support.TestClock;
+import org.veridger.database.support.SchemaFiles;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
-import org.veridger.testing.database.TestSchemaServices;
 
 /**
  * Verifies V55 ({@code V55__default_project.sql}) upgrade from V54, singleton CHECK/FK constraints,
@@ -41,32 +33,19 @@ import org.veridger.testing.database.TestSchemaServices;
 class DefaultProjectMigrationAndRepositoryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-15T00:00:00Z");
-    private static final List<MigrationFile> SHIPPED = MigrationFile.load(new PathMatchingResourcePatternResolver(),
-            SchemaProperties.DEFAULT_LOCATION);
 
     @TempDir
     Path temp;
 
     private Path filesUpTo(int last) {
-        try {
-            Path dir = Files.createDirectories(temp.resolve("v" + last));
-            for (MigrationFile file : SHIPPED) {
-                if (file.version() <= last) {
-                    Files.writeString(dir.resolve(file.fileName()), file.text(), StandardCharsets.UTF_8);
-                }
-            }
-            return dir;
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        return SchemaFiles.shippedUpTo(temp.resolve("v" + last), last);
     }
 
     @Test
     @DisplayName("V54 -> V55 upgrade seeds singleton default_project row, enforces CHECK/FK constraints, filters inactive projects, and grants SELECT/UPDATE only to the app account")
     void v54ToV55UpgradeRepositoryAndLeastPrivilege(Databases databases) {
         TestSchema schema = databases.newSchema();
-        SchemaMigrator to54 = TestSchemaServices.migrator(schema.dataSource(),
-                new SchemaProperties(filesUpTo(54).toUri().toString(), true, schema.name()), new TestClock(T0));
+        SchemaMigrator to54 = SchemaFiles.migrator(schema.dataSource(), schema.name(), filesUpTo(54).toUri().toString(), T0);
         assertThat(to54.migrate()).hasSize(54);
 
         JdbcClient ownerJdbc = JdbcClient.create(schema.dataSource());
@@ -75,11 +54,9 @@ class DefaultProjectMigrationAndRepositoryTest {
         ownerJdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('p2', 'P2', 'Second', 1, 'user:owner')")
                 .update();
 
-        SchemaMigrator to55 = TestSchemaServices.migrator(schema.dataSource(),
-                new SchemaProperties(filesUpTo(55).toUri().toString(), true, schema.name()), new TestClock(T0));
+        SchemaMigrator to55 = SchemaFiles.migrator(schema.dataSource(), schema.name(), filesUpTo(55).toUri().toString(), T0);
         assertThat(to55.migrate()).containsExactly(55);
-        SchemaMigrator toLatest = TestSchemaServices.migrator(schema.dataSource(),
-                new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema.name()), new TestClock(T0));
+        SchemaMigrator toLatest = SchemaFiles.migrator(schema.dataSource(), schema.name(), SchemaProperties.DEFAULT_LOCATION, T0);
         toLatest.migrate();
 
         String appAccount = TestDatabase.shared().settings().appUser();

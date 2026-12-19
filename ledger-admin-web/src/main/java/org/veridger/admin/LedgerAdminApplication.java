@@ -26,7 +26,7 @@ import org.springframework.context.annotation.Import;
 @Import(ConsoleConfiguration.class)
 public class LedgerAdminApplication {
 
-    public static void main(String[] arguments) {
+    static void main(String[] arguments) {
         JvmZone.pinUtc();
         SpringApplication.run(LedgerAdminApplication.class, arguments);
     }

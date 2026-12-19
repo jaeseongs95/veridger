@@ -6,8 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -15,7 +13,6 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 import java.util.TreeSet;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
@@ -30,9 +27,10 @@ import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.LedgerDatabaseExtension;
+import org.veridger.database.support.QueryRows;
+import org.veridger.database.support.SchemaFiles;
 import org.veridger.database.support.UpgradeSchema;
 import org.veridger.testing.database.TestDatabase;
-import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
 
 /**
@@ -52,23 +50,17 @@ class VerificationUpgradeTest {
     Path temp;
 
     /** The version of the file that adds the verification records. */
-    private static int verificationVersion() throws IOException {
+    private static int verificationVersion() {
         return files().stream().filter(file -> file.fileName().contains("verification_records")).findFirst().orElseThrow()
                 .version();
     }
 
-    private static List<MigrationFile> files() throws IOException {
+    private static List<MigrationFile> files() {
         return MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
     }
 
-    private Path shippedFilesUpTo(int version) throws IOException {
-        Path dir = Files.createDirectories(temp.resolve("up-to-" + version));
-        for (MigrationFile file : files()) {
-            if (file.version() <= version) {
-                Files.writeString(dir.resolve(file.fileName()), file.text(), StandardCharsets.UTF_8);
-            }
-        }
-        return dir;
+    private Path shippedFilesUpTo(int version) {
+        return SchemaFiles.shippedUpTo(temp.resolve("up-to-" + version), version);
     }
 
     private static SchemaMigrator migrator(DataSource owner, Path files) {
@@ -97,23 +89,11 @@ class VerificationUpgradeTest {
     }
 
     private static List<String> rows(JdbcClient jdbc, String sql) {
-        return jdbc.sql(sql).query((rs, n) -> {
-            StringBuilder row = new StringBuilder();
-            for (int c = 1; c <= rs.getMetaData().getColumnCount(); c++) {
-                row.append(rs.getMetaData().getColumnName(c)).append('=').append(rs.getString(c)).append(',');
-            }
-            return row.toString();
-        }).list();
+        return QueryRows.namedRows(jdbc.sql(sql));
     }
 
     private static Map<String, TreeSet<String>> rights(JdbcClient owner, String schema, String account) {
-        Map<String, TreeSet<String>> rights = new TreeMap<>();
-        owner.sql("SELECT table_name, privilege_type FROM information_schema.role_table_grants "
-                + "WHERE table_schema = :schema AND grantee = :account")
-                .param("schema", schema).param("account", account)
-                .query((rs, n) -> rights.computeIfAbsent(rs.getString(1), table -> new TreeSet<>()).add(rs.getString(2)))
-                .list();
-        return rights;
+        return QueryRows.rights(owner, schema, account);
     }
 
     @Test

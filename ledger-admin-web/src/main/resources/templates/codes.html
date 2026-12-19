@@ -216,13 +216,13 @@
                th:text="#{codes.affectedProjectsNotice(${recoveryAffected})}">Projects currently using this code: 0</p>
             <div class="form-grid">
               <div class="form-field" th:each="f : ${attributeSlots}" data-code-slot>
-                <label th:for="${'atrb-' + f.slot()}">
+                <label for="atrb" th:for="${'atrb-' + f.slot()}">
                   <span data-slot-default th:text="${f.column()}">atrb01</span>
                   <span th:each="e : ${f.byGroup()}" data-slot-label hidden
                         th:attr="data-group=${e.key}"
                         th:text="${f.column() + ' · ' + (#locale.language == 'ko' ? e.value.nameKo() : e.value.nameEn()) + ' (' + @labels.attrFormat(e.value.format()) + ')'}">atrb01 · test cases (Yes / No)</span>
                 </label>
-                <input th:id="${'atrb-' + f.slot()}" name="atrb" type="text" maxlength="200" autocomplete="off"
+                <input id="atrb" th:id="${'atrb-' + f.slot()}" name="atrb" type="text" maxlength="200" autocomplete="off"
                        th:attr="data-slot-column=${f.column()}"
                        th:value="${codeForm != null and codeForm.attribute(f.slot()) != null} ? ${codeForm.attribute(f.slot())} : ''">
               </div>

@@ -265,7 +265,7 @@ public class ProjectAttributeService {
                         ? (current != null ? current.codeGroup() : null)
                         : Tokens.parse("code_group", command.codeGroup(), CodeGroup.values());
         boolean multi = command.multi() != null ? command.multi() : current != null && current.multi();
-        boolean main = command.main() != null ? command.main() : current != null && current.main();
+        boolean main = command.main() != null ? command.main() : current != null && current.marksMainCode();
         boolean required = command.required() != null ? command.required() : current != null && current.required();
         int maxCount = command.maxCount() != null ? command.maxCount()
                 : current != null && current.multi() == multi ? current.maxCount() : multi ? DEFAULT_MULTI_MAX : 1;
@@ -305,7 +305,7 @@ public class ProjectAttributeService {
             return "";
         }
         List<String> values = new ArrayList<>();
-        for (ProjectAttrValue row : rows.stream().sorted((a, b) -> Boolean.compare(b.main(), a.main())).toList()) {
+        for (ProjectAttrValue row : rows.stream().sorted((a, b) -> Boolean.compare(b.isMainCode(), a.isMainCode())).toList()) {
             values.add(row.display());
         }
         return String.join(",", values);

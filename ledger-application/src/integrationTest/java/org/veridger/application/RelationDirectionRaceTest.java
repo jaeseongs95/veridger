@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.CommonCodeService;
@@ -19,6 +20,8 @@ import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.LinkCommand;
 import org.veridger.application.write.LinkService;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.LedgerException;
 import org.veridger.testing.TestOwners;
 import org.veridger.testing.database.LockWaits;
 
@@ -57,8 +60,10 @@ class RelationDirectionRaceTest {
                 || s.ctx().jdbc().sql("SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() "
                         + "AND wait_event_type = 'Lock'").query(Long.class).single() >= 2);
         holder.release();
-        failure(link);
-        failure(change);
+        assertThat(failure(link)).as("the relation holds the entry of its kind before it waits, so it is written").isNull();
+        assertThat(failure(change)).as("the change waited for the relation and found another version")
+                .isInstanceOfSatisfying(LedgerException.class,
+                        e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
 
         String direction = s.ctx().jdbc().sql("SELECT direction FROM common_code WHERE code_group = 'RELATION_KIND' "
                 + "AND code = :code").param("code", kind).query(String.class).single();
@@ -68,7 +73,7 @@ class RelationDirectionRaceTest {
                 .isFalse();
     }
 
-    private static Throwable failure(Future<?> call) throws Exception {
+    private static @Nullable Throwable failure(Future<?> call) throws Exception {
         try {
             call.get(60, TimeUnit.SECONDS);
             return null;

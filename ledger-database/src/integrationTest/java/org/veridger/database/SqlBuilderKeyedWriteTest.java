@@ -57,8 +57,8 @@ class SqlBuilderKeyedWriteTest {
     }
 
     private boolean skip(String kind, long nextNo) {
-        return sqlBuilder.generateInsertUnlessKey(TABLE, COLUMNS, KEY).insert(statement -> jdbc.sql(statement)
-                .param("project_id", project).param("kind_code", kind).param("next_no", nextNo).update());
+        return sqlBuilder.generateInsertUnlessKey(TABLE, COLUMNS, KEY).insert(jdbc, statement -> statement
+                .param("project_id", project).param("kind_code", kind).param("next_no", nextNo));
     }
 
     private int upsert(String kind, long nextNo) {

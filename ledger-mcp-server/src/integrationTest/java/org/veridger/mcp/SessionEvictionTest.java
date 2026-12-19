@@ -5,23 +5,17 @@ package org.veridger.mcp;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.util.unit.DataSize;
 import org.veridger.mcp.config.BoundedStreamableServerTransportProvider;
@@ -29,6 +23,7 @@ import org.veridger.mcp.config.LedgerMcpProperties;
 import org.veridger.mcp.config.McpTransportConfiguration;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpTestSettings;
+import org.veridger.mcp.support.MovableClock;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.RawHttp.Reply;
@@ -44,57 +39,33 @@ import org.veridger.mcp.support.RawHttp.Reply;
     "ledger.mcp.max-sessions=3",
     "ledger.mcp.keep-alive-interval=100ms"
 })
-@Import(SessionEvictionTest.StoppedClock.class)
+@Import(MovableClock.InTheContext.class)
 class SessionEvictionTest {
-
-    /**
-     * The clock of the context: it stands still until a test moves it. How long a session was idle is then what the test
-     * says, not what a loaded machine took between two requests, and the sweep of the transport evicts nothing by itself.
-     */
-    static final class FrozenClock extends Clock {
-
-        private final AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-08T10:00:00Z"));
-
-        void advance(Duration by) {
-            now.updateAndGet(instant -> instant.plus(by));
-        }
-
-        @Override
-        public ZoneId getZone() {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(ZoneId zone) {
-            return this;
-        }
-
-        @Override
-        public Instant instant() {
-            return now.get();
-        }
-    }
-
-    @TestConfiguration(proxyBeanMethods = false)
-    static class StoppedClock {
-
-        @Bean
-        @Primary
-        FrozenClock frozenClock() {
-            return new FrozenClock();
-        }
-    }
 
     private static final Header BEARER = Header.bearer(McpTestSettings.TOKEN);
 
     @Autowired
     private LedgerMcpProperties properties;
 
+    /**
+     * The clock of the context, frozen for every test: how long a session was idle is then what the test says, not what a
+     * loaded machine took between two requests, and the sweep of the transport evicts nothing by itself.
+     */
     @Autowired
-    private FrozenClock clock;
+    private MovableClock clock;
 
     @Autowired
     private BoundedStreamableServerTransportProvider transport;
+
+    @BeforeEach
+    void stopTheClock() {
+        clock.freeze();
+    }
+
+    @AfterEach
+    void putTheClockBack() {
+        clock.reset();
+    }
 
     @Test
     @DisplayName("PERF-MCP-01 / WCL-08: abandoned Streamable HTTP sessions are evicted by the sweep once they were idle longer than sessionIdleTimeout, and not before")

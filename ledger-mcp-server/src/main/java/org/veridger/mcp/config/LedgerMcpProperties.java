@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.NonNull;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -83,7 +84,7 @@ public record LedgerMcpProperties(String token,
     public LedgerMcpProperties {
         allowedHosts = List.copyOf(allowedHosts);
         allowedOrigins = List.copyOf(allowedOrigins);
-        oauth = Objects.requireNonNull(oauth, "oauth");
+        Objects.requireNonNull(oauth, "oauth");
     }
 
     /**
@@ -175,7 +176,7 @@ public record LedgerMcpProperties(String token,
 
     /** The token is a secret: it never appears in a log line or a failure text made from this record. */
     @Override
-    public String toString() {
+    public @NonNull String toString() {
         return "LedgerMcpProperties[token=<hidden>, allowedHosts=" + allowedHosts + ", allowedOrigins="
                 + allowedOrigins + ", maxRequestSize=" + maxRequestSize + ", codePollInterval=" + codePollInterval
                 + ", sessionIdleTimeout=" + sessionIdleTimeout + ", maxSessions=" + maxSessions

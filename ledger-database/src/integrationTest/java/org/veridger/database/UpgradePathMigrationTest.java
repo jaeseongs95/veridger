@@ -6,10 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
@@ -32,9 +28,9 @@ import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.schema.UpgradePath;
 import org.veridger.database.support.Databases;
+import org.veridger.database.support.SchemaFiles;
 import org.veridger.testplatform.database.ClonedDatabase;
 import org.veridger.database.support.LedgerDatabaseExtension;
-import org.veridger.database.support.TestClock;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
@@ -61,21 +57,6 @@ class UpgradePathMigrationTest {
 
     private int directories;
 
-    /** A directory with the shipped schema files up to {@code last}: the files of the release whose schema that is. */
-    private Path filesUpTo(int last) {
-        try {
-            Path dir = Files.createDirectories(temp.resolve("d" + directories++));
-            for (MigrationFile file : SHIPPED) {
-                if (file.version() <= last) {
-                    Files.writeString(dir.resolve(file.fileName()), file.text(), StandardCharsets.UTF_8);
-                }
-            }
-            return dir;
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-
     /** The tables of a test: a schema name and the owner account's connections to it. */
     private record Target(String name, DataSource dataSource) {
     }
@@ -92,20 +73,20 @@ class UpgradePathMigrationTest {
         return new Target(schema.name(), schema.dataSource());
     }
 
-    private SchemaMigrator upTo(Target schema, int last) {
-        return TestSchemaServices.migrator(schema.dataSource(),
-                new SchemaProperties(filesUpTo(last).toUri().toString(), true, schema.name()), new TestClock(T0));
+    /** The migrator of 16.1.0: the shipped files up to V55. */
+    private SchemaMigrator toV55(Target schema) {
+        Path files = SchemaFiles.shippedUpTo(temp.resolve("d" + directories++), 55);
+        return SchemaFiles.migrator(schema.dataSource(), schema.name(), files.toUri().toString(), T0);
     }
 
     /** The migrator of this release: every shipped file. */
     private static SchemaMigrator shipped(Target schema) {
-        return TestSchemaServices.migrator(schema.dataSource(),
-                new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema.name()), new TestClock(T0));
+        return SchemaFiles.migrator(schema.dataSource(), schema.name(), SchemaProperties.DEFAULT_LOCATION, T0);
     }
 
     private static List<String> history(DataSource dataSource) {
         return JdbcClient.create(dataSource).sql("SELECT version, attempt, outcome, digest FROM schema_history "
-                + "ORDER BY version, attempt").query((rs, n) -> rs.getInt(1) + "/" + rs.getInt(2) + "/" + rs.getString(3)
+                + "ORDER BY version, attempt").query((rs, _) -> rs.getInt(1) + "/" + rs.getInt(2) + "/" + rs.getString(3)
                         + "/" + rs.getString(4)).list();
     }
 
@@ -119,6 +100,24 @@ class UpgradePathMigrationTest {
                 + "VALUES ('P1', 'LEDGER', 'Ledger', 1, 'user:owner')").update();
     }
 
+    /**
+     * With a project in it, the database is refused with SCHEMA_UPGRADE_PATH naming {@code version}, 16.1.0 and V55, and
+     * nothing is changed: no history row, no table, the data as it was.
+     */
+    private static void assertRefusedBeforeRelease161(Target schema, String version) {
+        project(schema.dataSource());
+        List<String> historyBefore = history(schema.dataSource());
+        List<String> tablesBefore = tables(schema.dataSource(), schema.name());
+
+        InfrastructureException refused = catchThrowableOfType(InfrastructureException.class, shipped(schema)::migrate);
+
+        assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_UPGRADE_PATH);
+        assertThat(refused.args()).containsExactly(version, "16.1.0", "55");
+        assertThat(history(schema.dataSource())).isEqualTo(historyBefore);
+        assertThat(tables(schema.dataSource(), schema.name())).isEqualTo(tablesBefore);
+        assertThat(projects(schema.dataSource())).containsExactly("P1:Ledger");
+    }
+
     private static List<String> projects(DataSource dataSource) {
         return JdbcClient.create(dataSource).sql("SELECT id || ':' || title FROM project ORDER BY id").query(String.class).list();
     }
@@ -128,17 +127,7 @@ class UpgradePathMigrationTest {
     @DisplayName("CMP-13 a database that a release before the last of the previous major version migrated (12.x V28, 13.x/14.0 V32, 14.2 V35, 15.0.4 V41, 16.0 V54) is refused with SCHEMA_UPGRADE_PATH naming its version, 16.1.0 and V55, and nothing is changed: no history row, no table, the data as it was")
     void anOlderDatabaseIsRefusedBeforeAnyChange(int last, Databases databases) {
         Target schema = at(databases, last);
-        project(schema.dataSource());
-        List<String> historyBefore = history(schema.dataSource());
-        List<String> tablesBefore = tables(schema.dataSource(), schema.name());
-
-        InfrastructureException refused = catchThrowableOfType(InfrastructureException.class, shipped(schema)::migrate);
-
-        assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_UPGRADE_PATH);
-        assertThat(refused.args()).containsExactly(String.valueOf(last), "16.1.0", "55");
-        assertThat(history(schema.dataSource())).isEqualTo(historyBefore);
-        assertThat(tables(schema.dataSource(), schema.name())).isEqualTo(tablesBefore);
-        assertThat(projects(schema.dataSource())).containsExactly("P1:Ledger");
+        assertRefusedBeforeRelease161(schema, String.valueOf(last));
     }
 
     @Test
@@ -187,17 +176,7 @@ class UpgradePathMigrationTest {
     void aV35DatabaseIsRefusedBy17x(Databases databases) {
         Target schema = at(databases, 35);
         TestSchemaServices.markAs1422(schema.dataSource(), T0);
-        project(schema.dataSource());
-        List<String> historyBefore = history(schema.dataSource());
-        List<String> tablesBefore = tables(schema.dataSource(), schema.name());
-
-        InfrastructureException refused = catchThrowableOfType(InfrastructureException.class, shipped(schema)::migrate);
-
-        assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_UPGRADE_PATH);
-        assertThat(refused.args()).containsExactly("35", "16.1.0", "55");
-        assertThat(history(schema.dataSource())).isEqualTo(historyBefore);
-        assertThat(tables(schema.dataSource(), schema.name())).isEqualTo(tablesBefore);
-        assertThat(projects(schema.dataSource())).containsExactly("P1:Ledger");
+        assertRefusedBeforeRelease161(schema, "35");
     }
 
     @Test
@@ -230,7 +209,7 @@ class UpgradePathMigrationTest {
     /** The rows of the history that are no file attempt: the marks of a release line. */
     private static List<String> marks(DataSource dataSource) {
         return JdbcClient.create(dataSource).sql("SELECT version, attempt, script, outcome, digest FROM schema_history "
-                + "WHERE script LIKE 'release-line:%' ORDER BY version, attempt").query((rs, n) -> rs.getInt(1) + "/"
+                + "WHERE script LIKE 'release-line:%' ORDER BY version, attempt").query((rs, _) -> rs.getInt(1) + "/"
                         + rs.getInt(2) + "/" + rs.getString(3) + "/" + rs.getString(4) + "/" + rs.getString(5)).list();
     }
 
@@ -251,7 +230,7 @@ class UpgradePathMigrationTest {
     void theFilesOfAnEarlierReleaseAreNotRefused(Databases databases) {
         Target schema = at(databases, 41);
         project(schema.dataSource());
-        assertThat(upTo(schema, 55).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(42, 55).boxed().toList());
+        assertThat(toV55(schema).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(42, 55).boxed().toList());
         assertThat(shipped(schema).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(56, NEWEST).boxed().toList());
     }
 

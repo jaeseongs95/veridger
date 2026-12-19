@@ -19,13 +19,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -50,6 +45,7 @@ import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.RawHttp.Reply;
 import org.veridger.mcp.support.ServletSessions;
+import org.veridger.mcp.support.SseStream;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -71,7 +67,8 @@ class OAuthProtocolServerTest {
     private static final String RESOURCE = "http://127.0.0.1:8765/mcp";
     private static final String REDIRECT = "https://client.example.test/cb";
     private static final String VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-oauth-protocol";
-    private static final String END = "\u0000end-of-stream";
+    private static final String END = SseStream.END;
+    private static final String REVOCATION = "\"revocation\"";
     private static final Duration DEADLINE = Duration.ofSeconds(30);
 
     @TempDir
@@ -134,8 +131,9 @@ class OAuthProtocolServerTest {
         return postForm("/oauth/token", form);
     }
 
-    private TokenResponseBody tokens(String clientId, String authorizeScope, String tokenScope) throws Exception {
-        HttpResponse<String> response = exchange(clientId, authorizeScope, tokenScope);
+    /** The tokens of a code exchange whose authorization asked for no scope, with {@code tokenScope} on the token request. */
+    private TokenResponseBody tokens(String clientId, String tokenScope) throws Exception {
+        HttpResponse<String> response = exchange(clientId, null, tokenScope);
         assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
         return json.readValue(response.body(), TokenResponseBody.class);
     }
@@ -155,7 +153,7 @@ class OAuthProtocolServerTest {
     @DisplayName("OAP-05: /mcp answers a token without mcp:tools 403 insufficient_scope with the scope it needs; a token with it opens a session")
     void tokenWithoutMcpToolsIsInsufficientScope(RawHttp rawHttp) throws Exception {
         String clientId = client();
-        TokenResponseBody narrowed = tokens(clientId, null, "offline_access");
+        TokenResponseBody narrowed = tokens(clientId, "offline_access");
         assertThat(narrowed.scope()).isEqualTo("offline_access");
 
         Reply refused = rawHttp.initialize(Header.bearer(narrowed.accessToken()));
@@ -165,7 +163,7 @@ class OAuthProtocolServerTest {
                 .contains("error=\"insufficient_scope\"")
                 .contains("scope=\"mcp:tools\""));
 
-        TokenResponseBody full = tokens(clientId, null, null);
+        TokenResponseBody full = tokens(clientId, null);
         assertThat(full.scope()).isEqualTo("mcp:tools offline_access");
         Reply opened = rawHttp.initialize(Header.bearer(full.accessToken()));
         assertThat(opened.status()).isEqualTo(200);
@@ -185,27 +183,8 @@ class OAuthProtocolServerTest {
     }
 
     /** The lines of a listening SSE stream, read on their own thread; {@link #END} after the last one. */
-    private BlockingQueue<String> listen(String sessionId, String accessToken) throws Exception {
-        BlockingQueue<String> lines = new LinkedBlockingQueue<>();
-        CompletableFuture<HttpResponse<Stream<String>>> response = http.sendAsync(
-                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/mcp"))
-                        .header("Accept", "text/event-stream")
-                        .header("Authorization", "Bearer " + accessToken)
-                        .header("mcp-session-id", sessionId)
-                        .GET().build(), HttpResponse.BodyHandlers.ofLines());
-        Thread.ofVirtual().start(() -> {
-            try (Stream<String> body = response.get(DEADLINE.toSeconds(), TimeUnit.SECONDS).body()) {
-                body.forEach(lines::add);
-            } catch (InterruptedException failure) {
-                Thread.currentThread().interrupt();
-                lines.add("failure: " + failure);
-            } catch (ExecutionException | TimeoutException | java.io.UncheckedIOException failure) {
-                lines.add("failure: " + failure);
-            } finally {
-                lines.add(END);
-            }
-        });
-        return lines;
+    private BlockingQueue<String> listen(String sessionId, String accessToken) {
+        return SseStream.listen(http, port, sessionId, accessToken, DEADLINE);
     }
 
     /** Sends notifications until one arrives on the stream: the stream is then registered as the listening one. */
@@ -226,14 +205,14 @@ class OAuthProtocolServerTest {
         throw new AssertionError("the listening stream did not register before the deadline");
     }
 
-    /** The next line that carries {@code marker}, or {@link #END} when the stream ended first. */
-    private static String nextWith(BlockingQueue<String> lines, String marker) throws InterruptedException {
+    /** The next line that carries a revocation, or {@link #END} when the stream ended first. */
+    private static String nextRevocation(BlockingQueue<String> lines) throws InterruptedException {
         while (true) {
             String line = lines.poll(DEADLINE.toSeconds(), TimeUnit.SECONDS);
             if (line == null) {
-                throw new AssertionError("the stream neither carried " + marker + " nor ended before the deadline");
+                throw new AssertionError("the stream neither carried " + REVOCATION + " nor ended before the deadline");
             }
-            if (END.equals(line) || line.contains(marker)) {
+            if (END.equals(line) || line.contains(REVOCATION)) {
                 return line;
             }
         }
@@ -243,8 +222,8 @@ class OAuthProtocolServerTest {
     @DisplayName("OAP-10: a listening SSE stream ends when the token family that opened it is revoked; a stream of a live family keeps receiving")
     void listeningStreamEndsAfterRevocation(RawHttp rawHttp) throws Exception {
         String clientId = client();
-        TokenResponseBody revoked = tokens(clientId, null, null);
-        TokenResponseBody live = tokens(clientId, null, null);
+        TokenResponseBody revoked = tokens(clientId, null);
+        TokenResponseBody live = tokens(clientId, null);
         String revokedSession = rawHttp.openSession(Header.bearer(revoked.accessToken()));
         String liveSession = rawHttp.openSession(Header.bearer(live.accessToken()));
 
@@ -259,8 +238,8 @@ class OAuthProtocolServerTest {
 
         transport.notifyClients("notifications/tools/list_changed", Map.of("after", "revocation")).block();
 
-        assertThat(nextWith(liveStream, "\"revocation\"")).as("the stream of the live family").startsWith("data:");
-        assertThat(nextWith(revokedStream, "\"revocation\"")).as("the stream of the revoked family").isEqualTo(END);
+        assertThat(nextRevocation(liveStream)).as("the stream of the live family").startsWith("data:");
+        assertThat(nextRevocation(revokedStream)).as("the stream of the revoked family").isEqualTo(END);
         assertThat(rawHttp.callTool(revokedSession, "ledger_projects", Map.of(),
                 Header.bearer(revoked.accessToken())).status()).isEqualTo(401);
     }
@@ -284,7 +263,7 @@ class OAuthProtocolServerTest {
         }
         assertThat(ServletSessions.created(context)).as("servlet sessions made by the refused requests").isEqualTo(before);
 
-        TokenResponseBody token = tokens(client(), null, null);
+        TokenResponseBody token = tokens(client(), null);
         Header bearer = Header.bearer(token.accessToken());
         Reply initialize = rawHttp.initialize(bearer);
         assertThat(initialize.status()).isEqualTo(200);

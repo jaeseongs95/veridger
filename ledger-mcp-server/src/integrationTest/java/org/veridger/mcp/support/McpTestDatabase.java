@@ -12,9 +12,9 @@ import org.springframework.context.annotation.Import;
 
 /**
  * The database of an MCP test context and what the tests reach it with. The database is a copy of the migrated template of the
- * test platform, made for the context by {@link ClonedDatabaseInitializer} (the real {@code db/V*.sql} files built the template,
- * so the schema is there before the server registers its tools); the {@code DataSource} is the copy's
- * ({@link ClonedDataSourceConfiguration}). The defect categories of an installation that has been set up are not part of it
+ * test platform, a bean of the context that {@link ClonedDataSourceConfiguration} imports (the real {@code db/V*.sql} files built
+ * the template, so the schema is there before the server registers its tools; {@link ClonedDatabaseInitializer} names its schema);
+ * the {@code DataSource} is the copy's ({@link ClonedDataSourceConfiguration}). The defect categories of an installation that has been set up are not part of it
  * ({@link McpTestInfrastructure}), so a context can start the way a fresh installation does.
  */
 @TestConfiguration(proxyBeanMethods = false)

@@ -204,7 +204,7 @@
       </div>
       <p th:if="${#lists.isEmpty(waiversPage.items())}" class="hint" th:text="#{tests.waivers.empty}">No test case waivers recorded.</p>
       <th:block th:if="${!#lists.isEmpty(waiversPage.items()) or waiverPaging.hasPrevious() or waiverPaging.hasNext()}">
-        <nav th:replace="~{fragments :: pager(${waiverPaging})}"></nav>
+        <nav th:replace="~{fragments :: pager(pages=${waiverPaging})}"></nav>
       </th:block>
     </section>
 

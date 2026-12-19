@@ -18,7 +18,6 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
-import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -31,7 +30,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -81,8 +79,8 @@ class OAuthAccessTokenProviderBoundaryTest {
     @DisplayName("root and empty resource paths resolve origin protected resource metadata directly")
     void rootAndEmptyResourcePathsUseOriginMetadata() throws IOException {
         try (StubServer server = new StubServer()) {
-            server.tokenResponse(200, token("access-root", "refresh-root", 3600));
-            server.tokenResponse(200, token("access-empty", "refresh-empty", 3600));
+            server.tokenResponse(200, token("access-root", "refresh-root"));
+            server.tokenResponse(200, token("access-empty", "refresh-empty"));
 
             OAuthAccessTokenProvider first = provider("root-path", Clock.systemUTC(),
                     OAuthAccessTokenProviderBoundaryTest::completeCallback);
@@ -101,7 +99,7 @@ class OAuthAccessTokenProviderBoundaryTest {
         try (StubServer server = new StubServer()) {
             server.override("/.well-known/oauth-protected-resource/mcp", 200,
                     "{\"resource\":\"" + server.origin() + "\"}");
-            server.tokenResponse(200, token("access-fallback", "refresh-fallback", 3600));
+            server.tokenResponse(200, token("access-fallback", "refresh-fallback"));
 
             OAuthAccessTokenProvider provider = provider("null-auth-servers", Clock.systemUTC(),
                     OAuthAccessTokenProviderBoundaryTest::completeCallback);
@@ -141,7 +139,7 @@ class OAuthAccessTokenProviderBoundaryTest {
                     "{\"issuer\":\"https://secondary.example\",\"authorization_endpoint\":\"" + issuerOrigin
                             + "/authorize\",\"token_endpoint\":\"" + issuerOrigin
                             + "/token\",\"registration_endpoint\":\"" + issuerOrigin + "/register\"}");
-            issuer.tokenResponse(200, token("access-secondary", "refresh-secondary", 3600));
+            issuer.tokenResponse(200, token("access-secondary", "refresh-secondary"));
 
             OAuthAccessTokenProvider provider = provider("missing-token-ep", Clock.systemUTC(),
                     OAuthAccessTokenProviderBoundaryTest::completeCallback);
@@ -173,7 +171,7 @@ class OAuthAccessTokenProviderBoundaryTest {
     @DisplayName("scopes supported without offline_access omits scope parameter from authorization request")
     void scopesSupportedWithoutOfflineAccessOmitsScope() throws IOException {
         try (StubServer server = new StubServer(List.of("openid", "profile"))) {
-            server.tokenResponse(200, token("access-one", null, 3600));
+            server.tokenResponse(200, token("access-one", null));
             List<Map<String, String>> captured = new CopyOnWriteArrayList<>();
 
             OAuthAccessTokenProvider provider = provider("no-offline-scope", Clock.systemUTC(), uri -> {
@@ -198,7 +196,7 @@ class OAuthAccessTokenProviderBoundaryTest {
             server.tokenResponse(200,
                     "{\"access_token\":\"access-two\",\"token_type\":\"Bearer\",\"expires_in\":0}");
             // Second refresh succeeds with new token
-            server.tokenResponse(200, token("access-three", "refresh-new", 3600));
+            server.tokenResponse(200, token("access-three", "refresh-new"));
 
             OAuthTokenCache cache = plainCache("refresh-preserve");
             OAuthAccessTokenProvider provider = new OAuthAccessTokenProvider(
@@ -220,8 +218,8 @@ class OAuthAccessTokenProviderBoundaryTest {
         Instant now = Instant.parse("2026-05-01T12:00:00Z");
         Clock fixedClock = Clock.fixed(now, ZoneOffset.UTC);
         try (StubServer server = new StubServer()) {
-            server.tokenResponse(200, token("access-from-null-expiry", "refresh-null-next", 3600));
-            server.tokenResponse(200, token("access-refreshed", "refresh-2", 3600));
+            server.tokenResponse(200, token("access-from-null-expiry", "refresh-null-next"));
+            server.tokenResponse(200, token("access-refreshed", "refresh-2"));
 
             OAuthTokenCache.Locked nullExpiry = mock(OAuthTokenCache.Locked.class);
             when(nullExpiry.read()).thenReturn(Optional.of(new OAuthTokenCache.Entry(
@@ -230,7 +228,7 @@ class OAuthAccessTokenProviderBoundaryTest {
                     "access-no-expiry", "refresh-null", null)));
             OAuthAccessTokenProvider nullExpiryProvider = new OAuthAccessTokenProvider(
                     JsonMapper.builder().build(), new RecordingOutput(), messages(), mockCache(nullExpiry),
-                    uri -> {
+                    _ -> {
                         throw new IOException("browser not expected");
                     }, fixedClock);
             assertThat(nullExpiryProvider.login(server.endpoint("/mcp"))).isEqualTo("access-from-null-expiry");
@@ -244,7 +242,7 @@ class OAuthAccessTokenProviderBoundaryTest {
 
             OAuthAccessTokenProvider refreshProvider = new OAuthAccessTokenProvider(
                     JsonMapper.builder().build(), new RecordingOutput(), messages(), mockCache(atSkew),
-                    uri -> {
+                    _ -> {
                         throw new IOException("browser not expected");
                     }, fixedClock);
             assertThat(refreshProvider.login(server.endpoint("/mcp"))).isEqualTo("access-refreshed");
@@ -258,7 +256,7 @@ class OAuthAccessTokenProviderBoundaryTest {
 
             OAuthAccessTokenProvider reuseProvider = new OAuthAccessTokenProvider(
                     JsonMapper.builder().build(), new RecordingOutput(), messages(), mockCache(pastSkew),
-                    uri -> {
+                    _ -> {
                         throw new IOException("browser not expected");
                     }, fixedClock);
             assertThat(reuseProvider.login(server.endpoint("/mcp"))).isEqualTo("access-still-valid");
@@ -270,7 +268,7 @@ class OAuthAccessTokenProviderBoundaryTest {
     @DisplayName("blank refresh token falls back to browser login and non invalid_grant oauth error fails without invalidating")
     void blankRefreshTokenAndNonInvalidGrantError() throws IOException {
         try (StubServer server = new StubServer()) {
-            server.tokenResponse(200, token("access-browser", "refresh-browser", 3600));
+            server.tokenResponse(200, token("access-browser", "refresh-browser"));
             OAuthTokenCache.Locked blankRefresh = mock(OAuthTokenCache.Locked.class);
             when(blankRefresh.read()).thenReturn(Optional.of(new OAuthTokenCache.Entry(
                     server.origin() + "/mcp", server.origin(), server.origin(),
@@ -300,7 +298,7 @@ class OAuthAccessTokenProviderBoundaryTest {
 
             OAuthAccessTokenProvider provider = new OAuthAccessTokenProvider(
                     JsonMapper.builder().build(), new RecordingOutput(), messages(), mockCache(locked),
-                    uri -> {
+                    _ -> {
                         throw new IOException("browser must not open");
                     }, Clock.systemUTC());
 
@@ -335,7 +333,7 @@ class OAuthAccessTokenProviderBoundaryTest {
     void interruptedBrowserWaitRestoresInterruptFlag() throws IOException {
         try (StubServer server = new StubServer()) {
             OAuthAccessTokenProvider provider = provider("interrupted", Clock.systemUTC(),
-                    uri -> Thread.currentThread().interrupt());
+                    _ -> Thread.currentThread().interrupt());
 
             boolean restored;
             try {
@@ -352,7 +350,7 @@ class OAuthAccessTokenProviderBoundaryTest {
     @DisplayName("callback query ignores flag parameters without equals and empty parameter names")
     void callbackQueryIgnoresFlagsAndEmptyKeys() throws IOException {
         try (StubServer server = new StubServer()) {
-            server.tokenResponse(200, token("access-query", "refresh-query", 3600));
+            server.tokenResponse(200, token("access-query", "refresh-query"));
             OAuthAccessTokenProvider provider = provider("query-edge", Clock.systemUTC(), uri -> {
                 Map<String, String> params = parseQuery(uri.getRawQuery());
                 String callbackUrl = params.get("redirect_uri") + "?flag&=empty&code=good-code&state="
@@ -371,7 +369,7 @@ class OAuthAccessTokenProviderBoundaryTest {
     void nonRedirect3xxAndSchemeMismatchOriginAreRejected() throws IOException {
         try (StubServer notModified = new StubServer(); StubServer schemeMismatch = new StubServer()) {
             notModified.override("/.well-known/oauth-protected-resource/mcp", 304, "");
-            String httpsSameAuthority = "https://" + schemeMismatch.origin().substring("http://".length());
+            String httpsSameAuthority = "https://" + URI.create(schemeMismatch.origin()).getRawAuthority();
             schemeMismatch.override("/.well-known/oauth-protected-resource/mcp", 200,
                     "{\"resource\":\"" + httpsSameAuthority + "\",\"authorization_servers\":[\""
                             + schemeMismatch.origin() + "\"]}");
@@ -398,8 +396,8 @@ class OAuthAccessTokenProviderBoundaryTest {
     @DisplayName("security and unsupported operation cache errors degrade with a warning and allow login to finish")
     void cacheSecurityAndUnsupportedOperationErrorsDegradeGracefully() throws IOException {
         try (StubServer server = new StubServer()) {
-            server.tokenResponse(200, token("access-lock-sec", "refresh-1", 3600));
-            server.tokenResponse(200, token("access-read-uoe", "refresh-2", 3600));
+            server.tokenResponse(200, token("access-lock-sec", "refresh-1"));
+            server.tokenResponse(200, token("access-read-uoe", "refresh-2"));
 
             OAuthTokenCache lockDenied = mock(OAuthTokenCache.class);
             when(lockDenied.directory()).thenReturn(tempDir.resolve("denied-cache"));
@@ -426,7 +424,7 @@ class OAuthAccessTokenProviderBoundaryTest {
             OAuthTokenCache.Locked writeUnsupported = mock(OAuthTokenCache.Locked.class);
             when(writeUnsupported.read()).thenReturn(Optional.empty());
             doThrow(new SecurityException("write blocked")).when(writeUnsupported).write(any());
-            server.tokenResponse(200, token("access-write-sec", "refresh-3", 3600));
+            server.tokenResponse(200, token("access-write-sec", "refresh-3"));
             RecordingOutput out3 = new RecordingOutput();
             OAuthAccessTokenProvider provider3 = new OAuthAccessTokenProvider(
                     JsonMapper.builder().build(), out3, messages(), mockCache(writeUnsupported),
@@ -458,7 +456,7 @@ class OAuthAccessTokenProviderBoundaryTest {
                         "{\"issuer\":\"" + origin + "\",\"authorization_endpoint\":\"" + testCase.rawEndpoint()
                                 + "\",\"token_endpoint\":\"" + origin + "/token\",\"registration_endpoint\":\""
                                 + origin + "/register\"}");
-                server.tokenResponse(200, token("access-norm-" + idx, "refresh-norm", 3600));
+                server.tokenResponse(200, token("access-norm-" + idx, "refresh-norm"));
                 List<URI> opened = new CopyOnWriteArrayList<>();
 
                 OAuthAccessTokenProvider provider = provider("norm-" + idx++, Clock.systemUTC(), uri -> {
@@ -476,9 +474,9 @@ class OAuthAccessTokenProviderBoundaryTest {
 
     private OAuthTokenCache plainCache(String name) throws IOException {
         Path home = Files.createDirectory(tempDir.resolve(name));
-        return new OAuthTokenCache(JsonMapper.builder().build(), fs -> Files.getOwner(home),
+        return new OAuthTokenCache(JsonMapper.builder().build(), _ -> Files.getOwner(home),
                 home.resolve(".veridger").resolve("oauth"), WellKnownAccounts.host(),
-                protection -> new FileProtection.Unprotected());
+                _ -> new FileProtection.Unprotected());
     }
 
     private OAuthAccessTokenProvider provider(String name, Clock clock,
@@ -535,25 +533,15 @@ class OAuthAccessTokenProviderBoundaryTest {
         }
     }
 
-    private static String token(String accessToken, String refreshToken, long expiresInSeconds) {
+    /** A token response with an access token valid for an hour and, unless {@code null}, a refresh token. */
+    private static String token(String accessToken, String refreshToken) {
         String refresh = refreshToken == null ? "" : ",\"refresh_token\":\"" + refreshToken + "\"";
-        return "{\"access_token\":\"" + accessToken + "\",\"token_type\":\"Bearer\",\"expires_in\":"
-                + expiresInSeconds + refresh + "}";
+        return "{\"access_token\":\"" + accessToken + "\",\"token_type\":\"Bearer\",\"expires_in\":3600"
+                + refresh + "}";
     }
 
     private static Map<String, String> parseQuery(String query) {
-        Map<String, String> values = new LinkedHashMap<>();
-        if (query == null) {
-            return values;
-        }
-        for (String pair : query.split("&")) {
-            int split = pair.indexOf('=');
-            if (split > 0) {
-                values.put(URLDecoder.decode(pair.substring(0, split), StandardCharsets.UTF_8),
-                        URLDecoder.decode(pair.substring(split + 1), StandardCharsets.UTF_8));
-            }
-        }
-        return values;
+        return QueryParameters.parse(query);
     }
 
     private record Reply(int status, String body) {

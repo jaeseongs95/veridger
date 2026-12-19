@@ -138,8 +138,8 @@ class ProjectAttrInputTest {
 
         assertThat(first).containsExactly(ProjectAttrValue.ofCode("kind", CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), true),
                 ProjectAttrValue.ofCode("kind", CodeGroup.PROJECT_KIND, CodeValue.of("CLI"), false));
-        assertThat(named).extracting(ProjectAttrValue::main).containsExactly(false, true);
-        assertThat(noMain).extracting(ProjectAttrValue::main).containsExactly(false, false);
+        assertThat(named).extracting(ProjectAttrValue::isMainCode).containsExactly(false, true);
+        assertThat(noMain).extracting(ProjectAttrValue::isMainCode).containsExactly(false, false);
         assertThat(new ProjectAttrInput("kind", List.of(), null).rows(code("kind", true, true, 2), catalog, List.of())).isEmpty();
     }
 

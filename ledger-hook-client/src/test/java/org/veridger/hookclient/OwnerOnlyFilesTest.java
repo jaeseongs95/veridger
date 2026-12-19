@@ -67,8 +67,8 @@ class OwnerOnlyFilesTest {
         try (FileChannel lock = files().openLockFile(folder.resolve("lock"))) {
             assertThat(lock.isOpen()).isTrue();
         }
-        files().createIfMissing(folder.resolve("empty"));
-        files().createIfMissing(folder.resolve("empty"));
+        assertThat(files().createIfMissing(folder.resolve("empty"))).as("the first call creates it").isTrue();
+        assertThat(files().createIfMissing(folder.resolve("empty"))).as("the second finds it").isFalse();
 
         for (Path path : new Path[] {root.resolve("a"), folder, folder.resolve("written"), folder.resolve("lock"), folder.resolve("empty")}) {
             assertThat(protection().openExposure(path)).as(path.toString()).isEmpty();
@@ -179,15 +179,15 @@ class OwnerOnlyFilesTest {
             for (int round = 0; round < 10; round++) {
                 Path target = root.resolve("race-" + round).resolve("nested").resolve("state");
                 CyclicBarrier start = new CyclicBarrier(threads);
-                List<Future<Void>> futures = new ArrayList<>();
+                List<Future<Path>> futures = new ArrayList<>();
                 for (int i = 0; i < threads; i++) {
                     futures.add(pool.submit(() -> {
                         start.await();
                         ownerFiles.createDirectories(target);
-                        return null;
+                        return target;
                     }));
                 }
-                for (Future<Void> future : futures) {
+                for (Future<Path> future : futures) {
                     future.get();
                 }
                 assertThat(target).isDirectory();

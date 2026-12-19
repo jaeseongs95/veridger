@@ -5,9 +5,6 @@ package org.veridger.database;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -17,16 +14,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.NestedExceptionUtils;
-import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.schema.WorkRuleFill;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.database.support.SchemaFiles;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Project;
 import org.veridger.testing.database.TestDatabase;
@@ -89,20 +85,13 @@ class WorkRuleSchemaTest {
     @TempDir
     Path temp;
 
-    private Path shippedFilesUpTo(int version) throws IOException {
-        Path dir = Files.createDirectories(temp.resolve("up-to-" + version));
-        for (MigrationFile file : MigrationFile.load(new PathMatchingResourcePatternResolver(),
-                SchemaProperties.DEFAULT_LOCATION)) {
-            if (file.version() <= version) {
-                Files.writeString(dir.resolve(file.fileName()), file.text(), StandardCharsets.UTF_8);
-            }
-        }
-        return dir;
+    private Path shippedFilesUpTo(int version) {
+        return SchemaFiles.shippedUpTo(temp.resolve("up-to-" + version), version);
     }
 
     @Test
     @DisplayName("Existing projects receive code_namespace, PROJECT set, and rev-0 head on V52 upgrade, and existing issue_rule RELATION_KIND fails V52 migration")
-    void upgradeBackfillAndIssueRuleConflict() throws IOException {
+    void upgradeBackfillAndIssueRuleConflict() {
         Path throughV51 = shippedFilesUpTo(51);
         Path throughV52 = shippedFilesUpTo(52);
 
@@ -126,7 +115,7 @@ class WorkRuleSchemaTest {
             assertThat(jdbc.sql("SELECT rev_no FROM project_rules_head WHERE project_id = 'legacy-1'")
                     .query(Long.class).single()).isZero();
             assertThat(jdbc.sql("SELECT sha256 FROM project_rules_head WHERE project_id = 'legacy-1'")
-                    .query((rs, row) -> java.util.Optional.ofNullable(rs.getString(1))).single()).isEmpty();
+                    .query((rs, _) -> java.util.Optional.ofNullable(rs.getString(1))).single()).isEmpty();
         }
 
         // 2. Existing DB with RELATION_KIND/issue_rule must fail V52 migration

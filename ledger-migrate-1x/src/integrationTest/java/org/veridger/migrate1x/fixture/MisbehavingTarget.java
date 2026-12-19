@@ -8,14 +8,20 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.JdbcTemplateAutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.database.jdbc.LedgerJdbcConfiguration;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.migrate1x.database.LegacyRow;
+import org.veridger.migrate1x.database.LegacySourceWiring;
 import org.veridger.migrate1x.database.LegacyTable;
+import org.veridger.testplatform.database.ClonedDataSourceConfiguration;
 import org.veridger.migrate1x.database.LegacyTargetRepository;
 
 /**
@@ -66,8 +72,16 @@ public class MisbehavingTarget extends LegacyTargetRepository {
         return new LegacyRow(changed);
     }
 
-    /** Puts the misbehaving write side in place of the real one. */
+    /**
+     * Puts the misbehaving write side in place of the real one, on what the real one is made of in the import context
+     * ({@code ImportRunners}): the ledger's {@code JdbcClient} ({@link LegacySourceWiring}), Spring Boot's {@link JdbcTemplate}
+     * ({@link JdbcTemplateAutoConfiguration}), the copied ledger database ({@link ClonedDataSourceConfiguration}) and the
+     * {@link SqlBuilder} of the ledger's JDBC setup ({@link LedgerJdbcConfiguration}). The import context imports the same classes,
+     * and Spring registers each of them once.
+     */
     @Configuration(proxyBeanMethods = false)
+    @Import({LegacySourceWiring.class, ClonedDataSourceConfiguration.class, LedgerJdbcConfiguration.class})
+    @ImportAutoConfiguration(JdbcTemplateAutoConfiguration.class)
     public static class Replacement {
 
         @Bean

@@ -6,19 +6,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Instant;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -34,16 +28,16 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.core.NestedExceptionUtils;
-import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.repository.CriterionVersionLinkRepository;
 import org.veridger.database.repository.CriterionVersionLinkRepository.Decision;
 import org.veridger.database.repository.ProjectVersionIdRepair;
-import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.Databases;
+import org.veridger.database.support.QueryRows;
+import org.veridger.database.support.SchemaFiles;
 import org.veridger.testplatform.database.ClonedDatabase;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.Parallel;
@@ -76,8 +70,10 @@ class MilestoneMigrationIntegrityTest {
     @TempDir
     Path temp;
 
+    /** The gate code of every criterion the cases write. */
+    private static final String GATE_CODE = "G-1";
+
     private DataSource pool;
-    private String schema;
     private JdbcClient jdbc;
     private int directories;
 
@@ -86,28 +82,14 @@ class MilestoneMigrationIntegrityTest {
     void setUp(Databases databases) {
         ClonedDatabase created = databases.newDatabaseAt(31);
         pool = Databases.tablesOf(created);
-        schema = created.schema();
         jdbc = JdbcClient.create(pool);
     }
 
     /** A migrator over the shipped schema files up to {@code last}, copied into a directory of their own. */
     private SchemaMigrator upTo(int last) {
-        Map<String, String> files = new LinkedHashMap<>();
-        for (MigrationFile file : MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION)) {
-            if (file.version() <= last) {
-                files.put(file.fileName(), file.text());
-            }
-        }
-        try {
-            Path dir = Files.createDirectories(temp.resolve("d" + directories++));
-            for (var entry : files.entrySet()) {
-                Files.writeString(dir.resolve(entry.getKey()), entry.getValue(), StandardCharsets.UTF_8);
-            }
-            return TestSchemaServices.migrator(pool, new SchemaProperties(dir.toUri().toString(), true, null),
-                    new TestClock(T0));
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        Path dir = SchemaFiles.shippedUpTo(temp.resolve("d" + directories++), last);
+        return TestSchemaServices.migrator(pool, new SchemaProperties(dir.toUri().toString(), true, null),
+                new TestClock(T0));
     }
 
     private void project(String id) {
@@ -127,36 +109,27 @@ class MilestoneMigrationIntegrityTest {
                 .param("p", project).param("v", version).param("k", kind).param("i", item).update();
     }
 
-    private void criterion(String project, String id, String milestoneName, String code) {
+    /** A criterion of the milestone with gate code {@link #GATE_CODE}; the cases tell criteria apart by id. */
+    private void criterion(String project, String id, String milestoneName) {
         jdbc.sql("""
                 INSERT INTO milestone_criterion (id, id_key, project_id, milestone_name, code, criterion_text, state,
                                                  version, created_by)
                 VALUES (:id, :id, :p, :name, :code, 'gate', 'UNKNOWN', 1, 'claude:a')
-                """).param("id", id).param("p", project).param("name", milestoneName).param("code", code).update();
+                """).param("id", id).param("p", project).param("name", milestoneName).param("code", GATE_CODE).update();
     }
 
-    private void archive(String project, String name, int archived) {
-        jdbc.sql("INSERT INTO milestone_archive (project_id, milestone_name, archived) VALUES (:p, :n, :a)")
-                .param("p", project).param("n", name).param("a", archived).update();
+    /** Marks the milestone of the 12.x schema as archived (the flag 1 of milestone_archive). */
+    private void archive(String project, String name) {
+        jdbc.sql("INSERT INTO milestone_archive (project_id, milestone_name, archived) VALUES (:p, :n, 1)")
+                .param("p", project).param("n", name).update();
     }
 
     private List<String> rows(String sql) {
-        return jdbc.sql(sql).query((rs, n) -> {
-            StringBuilder row = new StringBuilder();
-            for (int c = 1; c <= rs.getMetaData().getColumnCount(); c++) {
-                row.append(c == 1 ? "" : "|").append(rs.getString(c));
-            }
-            return row.toString();
-        }).list();
+        return QueryRows.rows(jdbc.sql(sql), "|");
     }
 
     private long count(String sql) {
         return jdbc.sql(sql).query(Long.class).single();
-    }
-
-    private boolean tableExists(String name) {
-        return count("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '" + schema
-                + "' AND table_name = '" + name + "'") > 0;
     }
 
     private List<Integer> appliedVersions() {
@@ -227,9 +200,9 @@ class MilestoneMigrationIntegrityTest {
         version("p2", "v-1", "2.1", null);
         link("p1", "v-1", "issue", "P1-I-0001");
         link("p2", "v-1", "spec", "P2-S-0001");
-        criterion("p1", "P1-C-1", "1.1", "G-1");
+        criterion("p1", "P1-C-1", "1.1");
         link("p1", "v-1", "criterion", "P1-C-1");
-        criterion("p2", "P2-C-1", "2.1", "G-1");
+        criterion("p2", "P2-C-1", "2.1");
         link("p2", "v-1", "criterion", "P2-C-1");
         String p1Second = ProjectVersionIdRepair.candidateId("p1", "v-1", "1.1", 0);
         String p2First = ProjectVersionIdRepair.candidateId("p2", "v-1", "2.0", 0);
@@ -299,7 +272,7 @@ class MilestoneMigrationIntegrityTest {
         project("p2");
         version("p1", "shared-id", "1.0", null);
         version("p2", "shared-id", "2.0", null);
-        criterion("p2", "P2-C-1", "3.0", "G-1");
+        criterion("p2", "P2-C-1", "3.0");
         link("p2", "shared-id", "criterion", "P2-C-1");
         List<String> before = legacyState();
 
@@ -362,7 +335,7 @@ class MilestoneMigrationIntegrityTest {
     void aRowWrittenWhileTheUpgradeStartsIsCheckedBeforeV32() throws Exception {
         project("p1");
         version("p1", "v-1", "1.0", null);
-        criterion("p1", "P1-C-1", "2.0", "G-1");
+        criterion("p1", "P1-C-1", "2.0");
         SchemaMigrator upgrade = upTo(33);
         Throwable outcome;
         try (Connection writer = pool.getConnection()) {
@@ -404,11 +377,11 @@ class MilestoneMigrationIntegrityTest {
         link("p1", "a3", "task", "P1-T-0001");
         link("p2", "b1", "issue", "P2-I-0001");
         link("p1", "a1", "issue", null);
-        criterion("p1", "P1-C-1", "1.0", "G-1");
+        criterion("p1", "P1-C-1", "1.0");
         link("p1", "a1", "criterion", "P1-C-1");
-        criterion("p2", "P2-C-1", "3.0", "G-1");
-        archive("p1", "2.0", 1);
-        archive("p2", "old", 1);
+        criterion("p2", "P2-C-1", "3.0");
+        archive("p1", "2.0");
+        archive("p2", "old");
 
         assertThat(upTo(33).migrate()).containsExactly(32, 33);
 
@@ -431,9 +404,9 @@ class MilestoneMigrationIntegrityTest {
         String longName = "n".repeat(110);
         version("p1", "v-long", longName, null);
         version("p1", "v-10", "1.0", null);
-        criterion("p1", "P1-C-1", " 1.0", "G-1");
-        criterion("p1", "P1-C-2", "1.0 ", "G-1");
-        criterion("p1", "P1-C-3", "   ", "G-1");
+        criterion("p1", "P1-C-1", " 1.0");
+        criterion("p1", "P1-C-2", "1.0 ");
+        criterion("p1", "P1-C-3", "   ");
 
         assertThat(upTo(33).migrate()).containsExactly(32, 33);
 
@@ -519,7 +492,7 @@ class MilestoneMigrationIntegrityTest {
     /** Every history row reads back as the ledger reads it: the checks of a native row (author, reason, key) hold. */
     private void assertReadable() {
         jdbc.sql("SELECT id, author_id, login, entity, entity_id, op, changes, reason, operation_key, project_id FROM history")
-                .query((rs, n) -> new HistoryEntry(rs.getLong(1), T0, ActorId.ofStored(rs.getString(2)), rs.getString(3),
+                .query((rs, _) -> new HistoryEntry(rs.getLong(1), T0, ActorId.ofStored(rs.getString(2)), rs.getString(3),
                         ActorAssurance.DECLARED, HistoryEntity.valueOf(rs.getString(4)), rs.getString(5),
                         HistoryOp.valueOf(rs.getString(6)), null, null, JsonDocument.of(rs.getString(7)), null,
                         rs.getString(8), null, null, null, OperationKey.parse(rs.getString(9)), null, null, null,
@@ -534,7 +507,7 @@ class MilestoneMigrationIntegrityTest {
         version("p1", "v-1", "1.0", null);
         version("p1", "v-2", "2.0", null);
         version("p1", "v-3", "3.0", null);
-        criterion("p1", "P1-C-1", "2.0", "G-1");
+        criterion("p1", "P1-C-1", "2.0");
         link("p1", "v-1", "criterion", "P1-C-1");
         link("p1", "v-1", "criterion", "P1-C-1");
         link("p1", "v-3", "criterion", "P1-C-1");
@@ -618,7 +591,7 @@ class MilestoneMigrationIntegrityTest {
         version("p2", "shared-id", "2.0", null);
         version("p2", "v-m", "4.0", null);
         version("p2", "v-m", "4.1", null);
-        criterion("p2", "P2-C-1", "3.0", "G-1");
+        criterion("p2", "P2-C-1", "3.0");
         link("p2", "shared-id", "criterion", "P2-C-1");
         link("p2", "v-m", "criterion", "P2-C-1");
         link("p2", "shared-id", "issue", "P2-I-0001");
@@ -647,7 +620,7 @@ class MilestoneMigrationIntegrityTest {
     void aLinkWrittenWhileTheUpgradeStartsIsSettledByTheDecision() throws Exception {
         project("p1");
         version("p1", "v-1", "1.0", null);
-        criterion("p1", "P1-C-1", "2.0", "G-1");
+        criterion("p1", "P1-C-1", "2.0");
         SchemaMigrator upgrade = upTo(33);
         List<Integer> applied;
         try (Connection writer = pool.getConnection()) {
@@ -673,7 +646,7 @@ class MilestoneMigrationIntegrityTest {
     void aDecisionWithoutSuchLinksWritesNothing() {
         project("p1");
         version("p1", "v-1", "1.0", null);
-        criterion("p1", "P1-C-1", "1.0", "G-1");
+        criterion("p1", "P1-C-1", "1.0");
         link("p1", "v-1", "criterion", "P1-C-1");
 
         assertThat(upTo(33).migrate(Decision.KEEP)).containsExactly(32, 33);

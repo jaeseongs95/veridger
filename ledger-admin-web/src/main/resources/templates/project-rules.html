@@ -74,7 +74,7 @@
 
   <!-- TAB 1: Effective Rules, Drafts, Shared Set Links -->
   <th:block th:if="${activeTab == 'rules'}">
-    <th:block th:replace="~{rule-fragments :: ruleFilterForm(@{/projects/{id}/rules(id=${project.id()})}, ${filter}, ${levels}, ${phases}, ${roles}, ${kinds}, @{/projects/{id}/rules(id=${project.id()},tab='rules')})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: ruleFilterForm(actionUrl=@{/projects/{id}/rules(id=${project.id()})}, ruleFilter=${filter}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds}, resetUrl=@{/projects/{id}/rules(id=${project.id()},tab='rules')})}"></th:block>
 
     <section class="card">
       <h2 th:text="#{rules.effective.title}">Effective published rules</h2>
@@ -117,7 +117,7 @@
               <code th:text="${r.overridesRuleId()}">OTHER-1</code>
             </p>
             <th:block th:if="${grp.projectOwned()}">
-              <th:block th:replace="~{rule-fragments :: ruleOwnerControls(${r}, @{/projects/{id}/rules/drafts(id=${project.id()})}, ${levels}, ${phases}, ${roles}, ${kinds})}"></th:block>
+              <th:block th:replace="~{rule-fragments :: ruleOwnerControls(r=${r}, draftAction=@{/projects/{id}/rules/drafts(id=${project.id()})}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
             </th:block>
             <p th:unless="${grp.projectOwned()}" class="hint">
               <span th:text="#{rules.set.editInSharedHint}">Edit in shared set:</span>
@@ -128,8 +128,8 @@
       </div>
     </section>
 
-    <th:block th:replace="~{rule-fragments :: addDraftCard(@{/projects/{id}/rules/drafts(id=${project.id()})}, ${draftForm}, ${levels}, ${phases}, ${roles}, ${kinds})}"></th:block>
-    <th:block th:replace="~{rule-fragments :: draftsCard(${drafts}, @{/projects/{id}/rules/drafts/delete(id=${project.id()})}, @{/projects/{id}/rules(id=${project.id()},tab='publish')})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: addDraftCard(draftAction=@{/projects/{id}/rules/drafts(id=${project.id()})}, draft=${draftForm}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: draftsCard(drafts=${drafts}, deleteAction=@{/projects/{id}/rules/drafts/delete(id=${project.id()})}, publishTabHref=@{/projects/{id}/rules(id=${project.id()},tab='publish')})}"></th:block>
 
     <section class="card">
       <h2 th:text="#{rules.linkedSets.title}">Linked shared rule sets</h2>
@@ -179,17 +179,17 @@
 
   <!-- TAB 2: Publish -->
   <th:block th:if="${activeTab == 'publish'}">
-    <th:block th:replace="~{rule-fragments :: publishPanel(${preview}, @{/projects/{id}/rules/publish(id=${project.id()})}, ${hasLiveRulePublishGrant}, false, null, false, null, ${publishReason})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: publishPanel(preview=${preview}, publishAction=@{/projects/{id}/rules/publish(id=${project.id()})}, hasLiveDelegated=${hasLiveRulePublishGrant}, requireReauth=false, reauthMethod=null, reauthFresh=false, reauthReturnTo=null, publishReason=${publishReason})}"></th:block>
   </th:block>
 
   <!-- TAB 3: Revisions -->
   <th:block th:if="${activeTab == 'revisions'}">
-    <th:block th:replace="~{rule-fragments :: revisionsPanel(${revisions}, ${fromRev}, ${toRev}, ${revDiff}, ${draftCount}, @{/projects/{id}/rules(id=${project.id()})}, @{/projects/{id}/rules/revert(id=${project.id()})})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: revisionsPanel(revisionRows=${revisions}, fromRev=${fromRev}, toRev=${toRev}, revDiff=${revDiff}, draftCount=${draftCount}, tabUrl=@{/projects/{id}/rules(id=${project.id()})}, revertAction=@{/projects/{id}/rules/revert(id=${project.id()})})}"></th:block>
   </th:block>
 
   <!-- TAB 4: Proposals -->
   <th:block th:if="${activeTab == 'proposals'}">
-    <th:block th:replace="~{rule-fragments :: proposalsPanel(${pendingProposals}, ${decidedProposals}, '/projects/' + ${project.id()} + '/rules/proposals')}"></th:block>
+    <th:block th:replace="~{rule-fragments :: proposalsPanel(pendingProposals=${pendingProposals}, decidedProposals=${decidedProposals}, decideBaseUrl='/projects/' + ${project.id()} + '/rules/proposals')}"></th:block>
   </th:block>
 
   <!-- TAB 5: Acknowledgements -->

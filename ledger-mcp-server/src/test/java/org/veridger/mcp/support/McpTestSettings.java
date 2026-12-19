@@ -5,7 +5,7 @@ package org.veridger.mcp.support;
 /**
  * The configuration properties of the MCP test contexts: a quiet log, the test token of the agents and a fast poll of
  * the common-code revision. The database is not set here: each context gets a database of its own on the PostgreSQL of
- * the test PC, copied from the migrated template of the test platform ({@code ClonedDatabaseInitializer}).
+ * the test PC, copied from the migrated template of the test platform ({@code ClonedDatabaseConfiguration}).
  */
 public final class McpTestSettings {
 

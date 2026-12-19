@@ -64,6 +64,8 @@ class HostDatabaseUpdateTest {
     private static final String URL = "jdbc:postgresql://127.0.0.1/ledger";
     private static final String APP = "ledger_app";
     private static final String OWNER = "ledger_owner";
+    private static final String SERVICE_ACCOUNT = "veridger";
+    private static final int LAST_VERSION_OF_16_1 = 55;
     private static final String MARKER = ".schema-updates";
     private static final String SETTINGS = "application.yaml";
     private static final String LOCAL = "local.yaml";
@@ -314,7 +316,7 @@ class HostDatabaseUpdateTest {
                     .query(String.class).list()).isEqualTo(historyBefore);
 
             // the step through 16.1.0 (its files up to V55), then the candidate of this major version
-            stepTo(schema, 55);
+            stepThroughRelease161(schema);
             int result = migrate(candidate, backup);
             assertThat(result).as("candidate migration exit code (see the migration log)").isZero();
             assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")
@@ -344,11 +346,11 @@ class HostDatabaseUpdateTest {
         }
     }
 
-    /** Migrates the schema with the shipped files up to {@code last}, as the release whose schema that is did. */
-    private void stepTo(TestSchema schema, int last) throws IOException {
-        Path migrations = Files.createDirectory(temp.resolve("step-" + last));
+    /** Migrates the schema with the shipped files up to the last one of release 16.1.0, as that release did. */
+    private void stepThroughRelease161(TestSchema schema) throws IOException {
+        Path migrations = Files.createDirectory(temp.resolve("step-" + LAST_VERSION_OF_16_1));
         for (var source : MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION)) {
-            if (source.version() <= last) {
+            if (source.version() <= LAST_VERSION_OF_16_1) {
                 Files.writeString(migrations.resolve(source.fileName()), source.text());
             }
         }
@@ -379,9 +381,9 @@ class HostDatabaseUpdateTest {
         Path attDir = Files.createDirectory(temp.resolve("attachments"));
         Path keyDir = Files.createDirectory(settings.resolve("attachment-keys"));
         writeAttachmentSettings(settings.resolve(SETTINGS), attDir, keyDir);
-        HostAccounts accounts = serviceAccountsMatching(settings, "veridger");
+        HostAccounts accounts = serviceAccountsMatching(settings);
 
-        assertThat(initKey(accounts, settings, "veridger")).isZero();
+        assertThat(initKey(accounts, settings)).isZero();
         List<Path> createdKeys;
         try (var stream = Files.list(keyDir)) {
             createdKeys = stream.toList();
@@ -403,7 +405,7 @@ class HostDatabaseUpdateTest {
         }
 
         // Second run is idempotent: keeps the same key and local.yaml untouched (also via default CLI run)
-        assertThat(initKey(settings, "veridger")).isZero();
+        assertThat(initKey(settings, SERVICE_ACCOUNT)).isZero();
         try (var stream = Files.list(keyDir)) {
             assertThat(stream.map(p -> p.getFileName().toString()).toList()).containsExactly(keyId);
         }
@@ -416,7 +418,7 @@ class HostDatabaseUpdateTest {
         writeAttachmentSettings(secondEtc.resolve(SETTINGS), attDir, secondKeyDir);
         String existingOwner = "ledger:\n  admin:\n    sign-in: token";
         Files.writeString(secondEtc.resolve(LOCAL), existingOwner);
-        assertThat(initKey(accounts, secondEtc, "veridger")).isZero();
+        assertThat(initKey(accounts, secondEtc)).isZero();
         String merged = Files.readString(secondEtc.resolve(LOCAL));
         assertThat(merged).startsWith(existingOwner + "\n---\n# Added by setup:");
         var mergedYaml = new YamlPropertySourceLoader().load("local", new FileSystemResource(secondEtc.resolve(LOCAL)));
@@ -430,14 +432,14 @@ class HostDatabaseUpdateTest {
         Path emptyLocalKeys = Files.createDirectory(emptyLocalEtc.resolve("attachment-keys"));
         writeAttachmentSettings(emptyLocalEtc.resolve(SETTINGS), attDir, emptyLocalKeys);
         Files.writeString(emptyLocalEtc.resolve(LOCAL), "");
-        assertThat(initKey(accounts, emptyLocalEtc, "veridger")).isZero();
+        assertThat(initKey(accounts, emptyLocalEtc)).isZero();
         assertThat(Files.readString(emptyLocalEtc.resolve(LOCAL))).startsWith("# Added by setup:");
 
         Path trailingNewlineEtc = Files.createDirectory(temp.resolve("settings-trailing-nl"));
         Path trailingNewlineKeys = Files.createDirectory(trailingNewlineEtc.resolve("attachment-keys"));
         writeAttachmentSettings(trailingNewlineEtc.resolve(SETTINGS), attDir, trailingNewlineKeys);
         Files.writeString(trailingNewlineEtc.resolve(LOCAL), "ledger.attachments.active-key-id: '   '\n");
-        assertThat(initKey(accounts, trailingNewlineEtc, "veridger")).isZero();
+        assertThat(initKey(accounts, trailingNewlineEtc)).isZero();
         String afterBlankKey = Files.readString(trailingNewlineEtc.resolve(LOCAL));
         assertThat(afterBlankKey).startsWith("ledger.attachments.active-key-id: '   '\n---\n# Added by setup:");
         var parsedBlankKey = new YamlPropertySourceLoader().load("local",
@@ -445,7 +447,7 @@ class HostDatabaseUpdateTest {
         assertThat(parsedBlankKey).hasSize(2);
         assertThat(parsedBlankKey.getLast().getProperty("ledger.attachments.active-key-id")).asString()
                 .matches("key-[0-9a-f]{16}");
-        assertThat(initKey(accounts, trailingNewlineEtc, "veridger")).isZero();
+        assertThat(initKey(accounts, trailingNewlineEtc)).isZero();
         assertThat(Files.readString(trailingNewlineEtc.resolve(LOCAL))).isEqualTo(afterBlankKey);
 
         // Nested active-key-id already present in local.yaml does not create another key
@@ -454,7 +456,7 @@ class HostDatabaseUpdateTest {
         writeAttachmentSettings(nestedEtc.resolve(SETTINGS), attDir, nestedKeyDir);
         String nestedYaml = "ledger:\n  attachments:\n    active-key-id: key-0123456789abcdef\n";
         Files.writeString(nestedEtc.resolve(LOCAL), nestedYaml);
-        assertThat(initKey(nestedEtc, "veridger")).isZero();
+        assertThat(initKey(nestedEtc, SERVICE_ACCOUNT)).isZero();
         try (var stream = Files.list(nestedKeyDir)) {
             assertThat(stream.toList()).isEmpty();
         }
@@ -463,25 +465,25 @@ class HostDatabaseUpdateTest {
         // No attachment settings or blank/partial attachment settings: no-op
         Path noAttEtc = Files.createDirectory(temp.resolve("settings-no-att"));
         writeSettings(noAttEtc.resolve(SETTINGS), URL, APP, "");
-        assertThat(initKey(noAttEtc, "veridger")).isZero();
+        assertThat(initKey(noAttEtc, SERVICE_ACCOUNT)).isZero();
         assertThat(noAttEtc.resolve(LOCAL)).doesNotExist();
 
         Path blankDirEtc = Files.createDirectory(temp.resolve("settings-blank-dir"));
         Files.writeString(blankDirEtc.resolve(SETTINGS), "ledger.attachments.directory: '  '\n");
-        assertThat(initKey(blankDirEtc, "veridger")).isZero();
+        assertThat(initKey(blankDirEtc, SERVICE_ACCOUNT)).isZero();
         assertThat(blankDirEtc.resolve(LOCAL)).doesNotExist();
 
         Path missingKeyDirSettingEtc = Files.createDirectory(temp.resolve("settings-missing-keydir"));
         Files.writeString(missingKeyDirSettingEtc.resolve(SETTINGS),
                 "ledger.attachments.directory: '" + attDir.toString().replace('\\', '/') + "'\n");
-        assertThat(initKey(missingKeyDirSettingEtc, "veridger")).isZero();
+        assertThat(initKey(missingKeyDirSettingEtc, SERVICE_ACCOUNT)).isZero();
         assertThat(missingKeyDirSettingEtc.resolve(LOCAL)).doesNotExist();
 
         Path blankKeyDirSettingEtc = Files.createDirectory(temp.resolve("settings-blank-keydir"));
         Files.writeString(blankKeyDirSettingEtc.resolve(SETTINGS),
                 "ledger.attachments.directory: '" + attDir.toString().replace('\\', '/') + "'\n"
                         + "ledger.attachments.key-directory: '   '\n");
-        assertThat(initKey(blankKeyDirSettingEtc, "veridger")).isZero();
+        assertThat(initKey(blankKeyDirSettingEtc, SERVICE_ACCOUNT)).isZero();
         assertThat(blankKeyDirSettingEtc.resolve(LOCAL)).doesNotExist();
     }
 
@@ -501,13 +503,13 @@ class HostDatabaseUpdateTest {
     }
 
     @Test
-    void initAttachmentKeyRefusesNullServiceAccountAndExistingKeyCollision() throws IOException {
+    void initAttachmentKeyRefusesBlankServiceAccountAndExistingKeyCollision() throws IOException {
         Path attDir = Files.createDirectory(temp.resolve("collision-attachments"));
         Path keyDir = Files.createDirectory(settings.resolve("attachment-keys"));
         writeAttachmentSettings(settings.resolve(SETTINGS), attDir, keyDir);
 
         org.assertj.core.api.Assertions.assertThatThrownBy(
-                () -> HostDatabaseUpdate.initAttachmentKey(settings, null, false, null, null))
+                () -> HostDatabaseUpdate.initAttachmentKey(settings, " ", false, null, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Service account");
 
@@ -567,25 +569,25 @@ class HostDatabaseUpdateTest {
                 .isEqualTo(ExitStatus.USAGE.code());
         assertThat(HostUpdateRun.run(HostUpdateRun.line("init-attachment-key", "etc", settings, "service-account", "   ")))
                 .isEqualTo(ExitStatus.USAGE.code());
-        assertThat(initKey(temp.resolve("missing-etc"), "veridger")).isOne();
+        assertThat(initKey(temp.resolve("missing-etc"), SERVICE_ACCOUNT)).isOne();
 
         Path attDir = Files.createDirectory(temp.resolve("att-root"));
         Path insideKeyDir = Files.createDirectory(attDir.resolve("keys-inside"));
         writeAttachmentSettings(settings.resolve(SETTINGS), attDir, insideKeyDir);
-        assertThat(initKey(settings, "veridger")).isOne();
+        assertThat(initKey(settings, SERVICE_ACCOUNT)).isOne();
         assertThat(output.getErr()).contains("must not be inside the attachment directory");
 
         // Missing key directory is refused
         Path missingKeyEtc = Files.createDirectory(temp.resolve("missing-key-etc"));
         writeAttachmentSettings(missingKeyEtc.resolve(SETTINGS), attDir, missingKeyEtc.resolve("attachment-keys"));
-        assertThat(initKey(missingKeyEtc, "veridger")).isOne();
+        assertThat(initKey(missingKeyEtc, SERVICE_ACCOUNT)).isOne();
 
         // Directory masquerading as local.yaml is refused
         Path dirLocalEtc = Files.createDirectory(temp.resolve("dir-local-etc"));
         Path dirLocalKeys = Files.createDirectory(dirLocalEtc.resolve("attachment-keys"));
         writeAttachmentSettings(dirLocalEtc.resolve(SETTINGS), attDir, dirLocalKeys);
         Files.createDirectory(dirLocalEtc.resolve(LOCAL));
-        assertThat(initKey(dirLocalEtc, "veridger")).isOne();
+        assertThat(initKey(dirLocalEtc, SERVICE_ACCOUNT)).isOne();
 
         // Multi-document local.yaml with conflicting duplicate target key is refused
         Path dupMultiDocEtc = Files.createDirectory(temp.resolve("dup-multi-doc-etc"));
@@ -593,7 +595,7 @@ class HostDatabaseUpdateTest {
         writeAttachmentSettings(dupMultiDocEtc.resolve(SETTINGS), attDir, dupMultiDocKeys);
         Files.writeString(dupMultiDocEtc.resolve(LOCAL),
                 "ledger.attachments.active-key-id: key-1111111111111111\n---\nledger.attachments.active-key-id: key-2222222222222222\n");
-        assertThat(initKey(dupMultiDocEtc, "veridger")).isOne();
+        assertThat(initKey(dupMultiDocEtc, SERVICE_ACCOUNT)).isOne();
         assertThat(output.getErr()).contains("Refused conflicting duplicate setting 'ledger.attachments.active-key-id'")
                 .contains("local.yaml");
 
@@ -603,7 +605,7 @@ class HostDatabaseUpdateTest {
         writeAttachmentSettings(condMultiDocEtc.resolve(SETTINGS), attDir, condMultiDocKeys);
         Files.writeString(condMultiDocEtc.resolve(LOCAL),
                 "a: 1\n---\nspring:\n  config:\n    activate:\n      on-profile: prod\nb: 2\n");
-        assertThat(initKey(condMultiDocEtc, "veridger")).isOne();
+        assertThat(initKey(condMultiDocEtc, SERVICE_ACCOUNT)).isOne();
         assertThat(output.getErr()).contains("Refused multi-document YAML with conditional activation in local.yaml");
     }
 
@@ -633,7 +635,7 @@ class HostDatabaseUpdateTest {
                 """);
 
         assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isZero();
-        assertThat(initKey(settings, "veridger")).isZero();
+        assertThat(initKey(settings, SERVICE_ACCOUNT)).isZero();
         assertThat(output.getErr()).isEmpty();
 
         // Non-conflicting DB override in doc 2 alongside attachment key in doc 1 succeeds and overrides application.yaml
@@ -674,14 +676,14 @@ class HostDatabaseUpdateTest {
         Path dump = dumpProgram("exit 0", "exit /b 0");
         assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isZero();
         Files.createFile(installed.resolve(MARKER));
-        writeFakeAppJar(installed.resolve(DeployLayout.CLI_JAR), List.of("db/V1__init.sql"), "GRANT SELECT;");
+        writeFakeAppJar(installed.resolve(DeployLayout.CLI_JAR), List.of("db/V1__init.sql"));
         Path candidate = Files.createDirectory(temp.resolve("yaml-forms-candidate"));
         for (String jar : List.of(DeployLayout.CLI_JAR, DeployLayout.MCP_JAR, DeployLayout.ADMIN_JAR)) {
-            writeFakeAppJar(candidate.resolve(jar), List.of("db/V1__init.sql", "db/V2__next.sql"), "GRANT SELECT;");
+            writeFakeAppJar(candidate.resolve(jar), List.of("db/V1__init.sql", "db/V2__next.sql"));
         }
 
-        HostAccounts accounts = serviceAccountsMatching(settings, "veridger");
-        assertThat(initKey(accounts, settings, "veridger")).isZero();
+        HostAccounts accounts = serviceAccountsMatching(settings);
+        assertThat(initKey(accounts, settings)).isZero();
         String written = Files.readString(settings.resolve(LOCAL));
         assertThat(written).contains("\n---\n# Added by setup:");
 
@@ -691,7 +693,7 @@ class HostDatabaseUpdateTest {
                 .matches("key-[0-9a-f]{16}");
 
         // Second init-attachment-key call is idempotent and does not fail YAML parsing or rewrite the file
-        assertThat(initKey(accounts, settings, "veridger")).isZero();
+        assertThat(initKey(accounts, settings)).isZero();
         assertThat(Files.readString(settings.resolve(LOCAL))).isEqualTo(written);
 
         // host-update plan loads local.yaml cleanly and reports MIGRATE
@@ -700,7 +702,7 @@ class HostDatabaseUpdateTest {
         assertThat(output.getErr()).isEmpty();
     }
 
-    private static void writeFakeAppJar(Path target, List<String> migrations, String grantsSql) throws IOException {
+    private static void writeFakeAppJar(Path target, List<String> migrations) throws IOException {
         ByteArrayOutputStream dbJarBytes = new ByteArrayOutputStream();
         try (ZipOutputStream dbJar = new ZipOutputStream(dbJarBytes)) {
             for (String migration : migrations) {
@@ -709,7 +711,7 @@ class HostDatabaseUpdateTest {
                 dbJar.closeEntry();
             }
             dbJar.putNextEntry(new ZipEntry(GrantApplier.TEMPLATE));
-            dbJar.write(grantsSql.getBytes(UTF_8));
+            dbJar.write("GRANT SELECT;".getBytes(UTF_8));
             dbJar.closeEntry();
         }
         try (ZipOutputStream appJar = new ZipOutputStream(Files.newOutputStream(target))) {
@@ -813,12 +815,12 @@ class HostDatabaseUpdateTest {
         return HostUpdateRun.run(HostUpdateRun.line("init-attachment-key", "etc", etc, "service-account", serviceAccount));
     }
 
-    private static int initKey(HostAccounts accounts, Path etc, String serviceAccount) {
+    private static int initKey(HostAccounts accounts, Path etc) {
         return HostUpdateRun.run(InputStream::nullInputStream, accounts, PosixAccess::give,
-                HostUpdateRun.line("init-attachment-key", "etc", etc, "service-account", serviceAccount));
+                HostUpdateRun.line("init-attachment-key", "etc", etc, "service-account", SERVICE_ACCOUNT));
     }
 
-    private static HostAccounts serviceAccountsMatching(Path reference, String expectedName) throws IOException {
+    private static HostAccounts serviceAccountsMatching(Path reference) throws IOException {
         UserPrincipal owner;
         GroupPrincipal group;
         if (FileKind.of(reference) == FileKind.POSIX) {
@@ -826,13 +828,13 @@ class HostDatabaseUpdateTest {
             owner = state.owner();
             group = state.group();
         } else {
-            owner = () -> expectedName;
-            group = () -> expectedName;
+            owner = () -> SERVICE_ACCOUNT;
+            group = () -> SERVICE_ACCOUNT;
         }
         return new HostAccounts() {
             @Override
             public UserPrincipal user(FileSystem fs, String name) {
-                assertThat(name).isEqualTo(expectedName);
+                assertThat(name).isEqualTo(SERVICE_ACCOUNT);
                 return owner;
             }
 
@@ -843,7 +845,7 @@ class HostDatabaseUpdateTest {
 
             @Override
             public GroupPrincipal group(FileSystem fs, String name) {
-                assertThat(name).isEqualTo(expectedName);
+                assertThat(name).isEqualTo(SERVICE_ACCOUNT);
                 return group;
             }
         };

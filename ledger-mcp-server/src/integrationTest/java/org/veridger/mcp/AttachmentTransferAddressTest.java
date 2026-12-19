@@ -20,6 +20,7 @@ import org.veridger.mcp.support.AttachmentCalls.Finish;
 import org.veridger.mcp.support.AttachmentCalls.Status;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
+import org.veridger.mcp.support.McpTestSettings;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.AttachmentOutputs;
 import org.springframework.test.context.TestPropertySource;
@@ -30,8 +31,8 @@ import org.springframework.test.context.TestPropertySource;
  * as {@code transferUrl}, and {@code artifact_chunk} refuses with {@code ARTIFACT_MCP_CHUNK_DISABLED} and stores nothing.
  */
 @McpServerTest
-@TestPropertySource(properties = {"ledger.attachments.transfer.url=https://ledger.example.org",
-    "ledger.attachments.transfer.mcp-chunks=false"})
+@TestPropertySource(properties = {McpTestSettings.ATTACHMENTS_TRANSFER_URL + "=https://ledger.example.org",
+    McpTestSettings.ATTACHMENTS_MCP_CHUNKS + "=false"})
 class AttachmentTransferAddressTest {
 
     private static final String ADDRESS = "https://ledger.example.org";

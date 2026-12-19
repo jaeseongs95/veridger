@@ -230,12 +230,17 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
                 TestCaseState.ACTIVE.name(), 0L, linkedMilestoneIds, historyId, ctx.author().value(), ctx.login());
     }
 
-    private TestCaseSaveResult edit(WriteContext ctx, ProjectId project, String caseId, TestCaseSaveCommand c) {
+    /** Pins the project, authorizes a caller outside the console for test writes and requires tests to be enabled. */
+    private void openForTestWrites(WriteContext ctx, ProjectId project) {
         ctx.pinProject(rows, project);
         if (!ctx.session().console()) {
             ctx.authorize(gate, List.of(new Target(project, Scope.TEST_SYNC)));
         }
         milestones.requireEnabled(project.value());
+    }
+
+    private TestCaseSaveResult edit(WriteContext ctx, ProjectId project, String caseId, TestCaseSaveCommand c) {
+        openForTestWrites(ctx, project);
 
         TestCaseRepository.Case existing = cases.findCase(project.value(), caseId)
                 .orElseThrow(() -> Rows.notFound("test_case", caseId));

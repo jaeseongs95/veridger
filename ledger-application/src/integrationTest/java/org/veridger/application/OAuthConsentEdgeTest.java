@@ -160,7 +160,6 @@ class OAuthConsentEdgeTest {
                 .locationUri()).doesNotContain("state=");
         assertThat(consent.deny(new AuthorizeQuery(clientId, REDIRECT, "code", " ", null, null, null, null, null))
                 .locationUri()).doesNotContain("state=");
-        Expect.fails(() -> consent.deny(null), ValidationCode.VALIDATION_FAILED);
 
         for (String blank : Arrays.asList(null, " ")) {
             assertThat(Expect.firstIssue(Expect.failure(() -> consent.completeHandoff(blank, OAuthFlows.OWNER),

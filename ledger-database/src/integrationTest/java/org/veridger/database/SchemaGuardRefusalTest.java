@@ -6,10 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
@@ -21,9 +17,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.BeanCreationException;
-import org.springframework.boot.WebApplicationType;
-import org.springframework.boot.builder.SpringApplicationBuilder;
-import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.database.repository.SchemaHistoryRepository.Row;
@@ -32,12 +25,13 @@ import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerDatabaseExtension;
+import org.veridger.database.support.SchemaFiles;
 import org.veridger.database.support.TestClock;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
 
 /**
- * SCH-010: an application with the startup guard ({@code LedgerSchemaGuardConfiguration}, which the MCP server and the admin
+ * SCH-010: an application with the startup guard ({@link LedgerSchemaGuardConfiguration}, which the MCP server and the admin
  * web import) does not start on a schema that has a pending (unapplied) file or a FAILED row, and the refused start writes
  * nothing to the old schema: the history and the tables are what they were.
  */
@@ -71,15 +65,7 @@ class SchemaGuardRefusalTest {
     }
 
     private Path files(Map<String, String> content) {
-        try {
-            Path dir = Files.createDirectories(temp.resolve("d" + directories++));
-            for (var entry : content.entrySet()) {
-                Files.writeString(dir.resolve(entry.getKey()), entry.getValue(), StandardCharsets.UTF_8);
-            }
-            return dir;
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        return SchemaFiles.write(temp.resolve("d" + directories++), content);
     }
 
     private SchemaMigrator migrator(Path dir) {
@@ -95,15 +81,9 @@ class SchemaGuardRefusalTest {
                 + "ORDER BY table_name").param("schema", schema).query(String.class).list();
     }
 
-    private ConfigurableApplicationContext startApplication(Path dir) {
-        return new SpringApplicationBuilder(LedgerSchemaGuardConfiguration.class).web(WebApplicationType.NONE)
-                .properties("spring.main.banner-mode=off", "logging.level.root=WARN",
-                        "ledger.schema.location=" + dir.toUri(), "ledger.schema.require-utc=false")
-                .initializers(context -> {
-                    context.getBeanFactory().registerSingleton("dataSource", pool);
-                    context.getBeanFactory().registerSingleton("jdbcClient", JdbcClient.create(pool));
-                    context.getBeanFactory().registerSingleton("clock", clock);
-                }).run();
+    /** Starts the application on the schema files of {@code dir}; the cases expect the start to fail. */
+    private void startApplication(Path dir) {
+        SchemaFiles.startGuard(pool, clock, dir);
     }
 
     @DisplayName("SCH-010: a pending file makes the start fail with SCHEMA_PENDING naming the version and the file, and the old schema has no new table, no new history row and no changed row")

@@ -7,20 +7,26 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Clock;
 import java.util.function.Consumer;
 import javax.sql.DataSource;
+import org.veridger.application.admin.HostKeyService;
+import org.veridger.application.gate.SignedAttestationVerifier;
 import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.TestApplication;
 import org.veridger.testplatform.database.ClonedDataSourceConfiguration;
 import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.core.env.Environment;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * The application contexts that differ from the shared context of {@code @LedgerServiceTest}: another time zone of
  * the database session, a fresh installation without categories, and a restart of the application on the schema of
  * a running one. Each is a combination of configurations and properties of Spring Boot's
  * {@link ApplicationContextRunner}; the context is closed when the test body returns, and a context that got a database
- * of its own ({@link ClonedDatabaseInitializer}, a copy of the migrated template) drops it then.
+ * of its own (a copy of the migrated template, a bean of {@link ClonedDataSourceConfiguration} whose schema
+ * {@link ClonedDatabaseInitializer} names) drops it then.
  */
 public final class LedgerTestRunners {
 
@@ -72,10 +78,28 @@ public final class LedgerTestRunners {
                 .withBean("clock", Clock.class, running::clock)
                 // the host key pair of the running context: its key is registered in the schema, so it signs for the restart
                 .withBean(TestKeyRing.class, running::keys)
-                .withUserConfiguration(RestartSigning.class)
+                .withInitializer(LedgerTestRunners::signingAsTheRunningContext)
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     test.accept(context);
                 });
+    }
+
+    /**
+     * The stand-in of the hook for the restart: the signing verifier, as the running context has it, with the host key pair and
+     * the clock of the running context (beans of the restart above), so the host key that is registered in the schema already
+     * signs for the restarted application too. Like in the running context it is the primary verifier, and the real one stays a
+     * bean of its own type. Each dependency is named here, from the restart's own beans: the real verifier and the host key
+     * service of the ledger services, and the transaction manager that Spring Boot makes for the data source.
+     */
+    private static void signingAsTheRunningContext(ConfigurableApplicationContext restart) {
+        if (!(restart instanceof GenericApplicationContext registry)) {
+            throw new IllegalStateException("the restart context cannot register beans: " + restart.getClass().getName());
+        }
+        registry.registerBean(SigningAttestationVerifier.class,
+                () -> new SigningAttestationVerifier(restart.getBean(SignedAttestationVerifier.class),
+                        restart.getBean(TestKeyRing.class), restart.getBean(Clock.class), restart.getBean(HostKeyService.class),
+                        restart.getBean(PlatformTransactionManager.class)),
+                definition -> definition.setPrimary(true));
     }
 }

@@ -5,10 +5,6 @@ package org.veridger.database;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -18,25 +14,22 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.repository.GrantPresetRepository;
 import org.veridger.database.schema.GrantApplier;
-import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerDatabaseExtension;
-import org.veridger.database.support.TestClock;
+import org.veridger.database.support.SchemaFiles;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.GrantPreset;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.Scope;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
-import org.veridger.testing.database.TestSchemaServices;
 
 /**
  * Verifies V54 ({@code V54__grant_presets.sql}) upgrade from V53, CHECK/UNIQUE/CASCADE constraints,
@@ -46,32 +39,19 @@ import org.veridger.testing.database.TestSchemaServices;
 class GrantPresetMigrationAndRepositoryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-15T00:00:00Z");
-    private static final List<MigrationFile> SHIPPED = MigrationFile.load(new PathMatchingResourcePatternResolver(),
-            SchemaProperties.DEFAULT_LOCATION);
 
     @TempDir
     Path temp;
 
     private Path filesUpTo(int last) {
-        try {
-            Path dir = Files.createDirectories(temp.resolve("v" + last));
-            for (MigrationFile file : SHIPPED) {
-                if (file.version() <= last) {
-                    Files.writeString(dir.resolve(file.fileName()), file.text(), StandardCharsets.UTF_8);
-                }
-            }
-            return dir;
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        return SchemaFiles.shippedUpTo(temp.resolve("v" + last), last);
     }
 
     @Test
     @DisplayName("V53 -> V54 upgrade creates grant_preset tables, preserves existing grants, enforces DB constraints, and supports repository CRUD")
     void v53ToV54UpgradeAndRepositoryCrud(Databases databases) {
         TestSchema schema = databases.newSchema();
-        SchemaMigrator to53 = TestSchemaServices.migrator(schema.dataSource(),
-                new SchemaProperties(filesUpTo(53).toUri().toString(), true, schema.name()), new TestClock(T0));
+        SchemaMigrator to53 = SchemaFiles.migrator(schema.dataSource(), schema.name(), filesUpTo(53).toUri().toString(), T0);
         assertThat(to53.migrate()).hasSize(53);
 
         JdbcClient jdbc = JdbcClient.create(schema.dataSource());
@@ -81,14 +61,11 @@ class GrantPresetMigrationAndRepositoryTest {
                 + "VALUES (1, 'claude:live', 'P1', 'READ', 'user:owner', :ts, 'claude:live|P1|read', 1)")
                 .param("ts", UtcTime.toDb(T0)).update();
 
-        SchemaMigrator to54 = TestSchemaServices.migrator(schema.dataSource(),
-                new SchemaProperties(filesUpTo(54).toUri().toString(), true, schema.name()), new TestClock(T0));
+        SchemaMigrator to54 = SchemaFiles.migrator(schema.dataSource(), schema.name(), filesUpTo(54).toUri().toString(), T0);
         assertThat(to54.migrate()).containsExactly(54);
-        SchemaMigrator to55 = TestSchemaServices.migrator(schema.dataSource(),
-                new SchemaProperties(filesUpTo(55).toUri().toString(), true, schema.name()), new TestClock(T0));
+        SchemaMigrator to55 = SchemaFiles.migrator(schema.dataSource(), schema.name(), filesUpTo(55).toUri().toString(), T0);
         assertThat(to55.migrate()).containsExactly(55);
-        SchemaMigrator toLatest = TestSchemaServices.migrator(schema.dataSource(),
-                new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema.name()), new TestClock(T0));
+        SchemaMigrator toLatest = SchemaFiles.migrator(schema.dataSource(), schema.name(), SchemaProperties.DEFAULT_LOCATION, T0);
         toLatest.migrate();
 
         // Existing session_grant untouched

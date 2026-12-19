@@ -194,7 +194,7 @@
         </table>
       </div>
       <th:block th:if="${!#lists.isEmpty(rows) or paging.hasPrevious() or paging.hasNext()}">
-        <nav th:replace="~{fragments :: pager(${paging})}"></nav>
+        <nav th:replace="~{fragments :: pager(pages=${paging})}"></nav>
       </th:block>
     </section>
 
@@ -203,7 +203,7 @@
          th:attr="data-author=${filter.selected()}" th:text="#{grants.detail.back}">‹ Session list</a>
 
       <div th:if="${sessionDetail == null and selectionRequested}" class="empty-state" role="status">
-        <h2 id="session-detail-title" tabindex="-1" class="empty-state-title" data-grants-focus
+        <h2 th:id="'session-detail-title'" tabindex="-1" class="empty-state-title" data-grants-focus
             th:text="#{grants.detail.missingTitle}">This session is not in the list</h2>
         <p class="hint" th:text="#{grants.detail.missingHelp}">It was deleted, or it does not match the filters.</p>
         <a th:href="${resetHref}" class="button secondary btn-sm" th:text="#{common.resetFilters}">Reset filters</a>
@@ -216,7 +216,7 @@
             <path d="M9 4v16M13 9h5M13 13h5"></path>
           </svg>
         </span>
-        <h2 id="session-detail-title" th:text="#{grants.detail.title}">Session detail</h2>
+        <h2 th:id="'session-detail-title'" th:text="#{grants.detail.title}">Session detail</h2>
         <p class="hint" th:text="#{grants.detail.choose}">Choose a session in the list to see and change its permissions.</p>
       </div>
 
@@ -504,7 +504,7 @@
         <input type="hidden" name="returnTo" th:value="${returnTo}">
         <input id="enrolled-author" name="author" type="hidden"
                th:value="${authorGrantForm != null ? authorGrantForm.resolvedAuthor() : ''}">
-        <div class="form-grid" th:with="split=${authorGrantForm != null ? authorGrantForm.split(knownHosts) : null}">
+        <div class="form-grid" th:with="split=${authorGrantForm?.split(knownHosts)}">
           <!--/*@thymesVar id="split" type="org.veridger.admin.console.SessionAuthorInput.Split"*/-->
           <div class="form-field">
             <label for="enrolled-host" th:text="#{grants.host.label}">Host</label>

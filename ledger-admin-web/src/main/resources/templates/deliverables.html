@@ -94,7 +94,7 @@
     </div>
   </form>
 
-  <p th:replace="~{fragments :: listTotals(${page})}"></p>
+  <p th:replace="~{fragments :: listTotals(page=${page})}"></p>
   <div th:if="${!#lists.isEmpty(page.items())}" class="table-wrap results-table" role="region" tabindex="0" th:attr="aria-label=#{deliverables.title}">
     <table class="deliverables-table adaptive-table" role="table">
       <caption class="sr-only" th:text="#{deliverables.title}">Deliverables</caption>
@@ -178,7 +178,7 @@
     </table>
   </div>
   <th:block th:if="${#lists.isEmpty(page.items())}"><th:block th:replace="~{fragments :: emptyState(${hasFilters}, ${resetHref})}"></th:block></th:block>
-  <nav th:replace="~{fragments :: pager(${paging})}"></nav>
+  <nav th:replace="~{fragments :: pager(pages=${paging})}"></nav>
 
   <dialog id="modal-history-attachment" class="modal-dialog modal-dialog-wide"
           aria-labelledby="history-attachment-title"

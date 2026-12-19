@@ -142,6 +142,15 @@ public final class OAuthTokenCache {
     }
 
     private void ensurePrivateDirectory(Path path, FileProtection protection, UserPrincipal owner) throws IOException {
+        createPrivateDirectoryIfAbsent(path, protection);
+        requirePrivateDirectory(path, protection, owner);
+    }
+
+    /**
+     * Creates {@code path} with the private protection when it is absent (another process may make it at the same time; the
+     * caller's check then judges that directory). A missing path (the parent of a root) is refused.
+     */
+    private void createPrivateDirectoryIfAbsent(Path path, FileProtection protection) throws IOException {
         if (path == null) {
             throw new IOException("Private OAuth cache directory has no parent");
         }
@@ -156,25 +165,11 @@ public final class OAuthTokenCache {
                 }
             }
         }
-        requirePrivateDirectory(path, protection, owner);
     }
 
     /** ACL file systems: creates {@code ~/.veridger} private to the account when absent, and accepts an existing one that is safe. */
     private void ensureTrustedParent(Path path, FileProtection protection, UserPrincipal owner) throws IOException {
-        if (path == null) {
-            throw new IOException("Private OAuth cache directory has no parent");
-        }
-        if (attributesIfPresent(path).isEmpty()) {
-            try {
-                java.nio.file.Files.createDirectory(path, protection.directoryAttributes());
-                requireSettled(path, protection, "New OAuth cache directory is not private");
-            } catch (FileAlreadyExistsException race) {
-                // The next check validates the directory made by the other process.
-                if (attributesIfPresent(path).isEmpty()) {
-                    throw race;
-                }
-            }
-        }
+        createPrivateDirectoryIfAbsent(path, protection);
         requireTrustedAncestor(path, owner);
     }
 
@@ -298,15 +293,7 @@ public final class OAuthTokenCache {
                 protection.fileAttributes()))) {
             Path temporary = temp.path();
             requireSettled(temporary, protection, "New OAuth cache file is not private");
-            try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE,
-                    LinkOption.NOFOLLOW_LINKS)) {
-                ByteBuffer buffer = ByteBuffer.wrap(contents);
-                long unwritten = buffer.remaining();
-                while (unwritten > 0) {
-                    unwritten -= channel.write(buffer);
-                }
-                channel.force(true);
-            }
+            temp.writeDurably(contents);
             try {
                 java.nio.file.Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE,
                         StandardCopyOption.REPLACE_EXISTING);
@@ -493,10 +480,6 @@ public final class OAuthTokenCache {
         private Path entryPath(Identity key, String clientId) {
             return directory.resolve("token-" + digest(key.requestedResource() + "\0" + key.resource() + "\0"
                     + key.issuer() + "\0" + clientId) + ".json");
-        }
-
-        private boolean blank(String value) {
-            return value == null || value.isBlank();
         }
 
         @Override

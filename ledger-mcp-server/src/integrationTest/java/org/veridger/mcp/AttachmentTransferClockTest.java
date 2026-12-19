@@ -9,14 +9,9 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import org.veridger.attestation.ProductVersion;
 import java.net.http.HttpResponse;
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -27,13 +22,12 @@ import org.veridger.mcp.support.AttachmentCalls.Finish;
 import org.veridger.mcp.support.AttachmentCalls.Read;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
+import org.veridger.mcp.support.MovableClock;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.AttachmentOutputs;
+import org.veridger.mcp.upload.TransferHeaders;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 import org.springframework.core.env.Environment;
 import tools.jackson.databind.JsonNode;
 
@@ -43,50 +37,11 @@ import tools.jackson.databind.JsonNode;
  * ticket is 403, and an upload session that went idle while its ticket is still valid is 409 {@code ARTIFACT_EXPIRED}.
  */
 @McpServerTest
-@Import(AttachmentTransferClockTest.MovableClock.class)
+@Import(MovableClock.InTheContext.class)
 class AttachmentTransferClockTest {
 
-    /** A clock of the test: the system clock plus an offset that a test sets and always puts back. */
-    static final class OffsetClock extends Clock {
-
-        private final AtomicReference<Duration> offset = new AtomicReference<>(Duration.ZERO);
-
-        void advance(Duration by) {
-            offset.set(offset.get().plus(by));
-        }
-
-        void reset() {
-            offset.set(Duration.ZERO);
-        }
-
-        @Override
-        public ZoneId getZone() {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(ZoneId zone) {
-            return this;
-        }
-
-        @Override
-        public Instant instant() {
-            return Instant.now().plus(offset.get());
-        }
-    }
-
-    @TestConfiguration(proxyBeanMethods = false)
-    static class MovableClock {
-
-        @Bean
-        @Primary
-        OffsetClock offsetClock() {
-            return new OffsetClock();
-        }
-    }
-
     @AfterEach
-    void putTheClockBack(@Autowired OffsetClock clock) {
+    void putTheClockBack(@Autowired MovableClock clock) {
         clock.reset();
     }
 
@@ -107,18 +62,20 @@ class AttachmentTransferClockTest {
                 entry.path("uploadTicket").asString());
     }
 
-    private static HttpResponse<String> post(HttpClient http, URI endpoint, Staged staged, long sequence, byte[] chunk)
+    /** Posts {@code chunk} as the first chunk (sequence 0) of the upload of {@code staged}. */
+    private static HttpResponse<String> postFirstChunk(HttpClient http, URI endpoint, Staged staged, byte[] chunk)
             throws Exception {
         String boundary = UUID.randomUUID().toString();
         String head = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"uploadId\"\r\n\r\n" + staged.uploadId()
-                + "\r\n--" + boundary + "\r\nContent-Disposition: form-data; name=\"sequence\"\r\n\r\n" + sequence
+                + "\r\n--" + boundary + "\r\nContent-Disposition: form-data; name=\"sequence\"\r\n\r\n0"
                 + "\r\n--" + boundary + "\r\nContent-Disposition: form-data; name=\"chunkSha256\"\r\n\r\n"
                 + AttachmentCalls.sha256(chunk) + "\r\n--" + boundary
                 + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"chunk.bin\"\r\n"
                 + "Content-Type: application/octet-stream\r\n\r\n";
-        return http.send(HttpRequest.newBuilder(endpoint).header("X-Veridger-Client-Version", ProductVersion.current().text()).timeout(Duration.ofSeconds(20))
+        return http.send(HttpRequest.newBuilder(endpoint)
+                .header(TransferHeaders.CLIENT_VERSION, ProductVersion.current().text()).timeout(Duration.ofSeconds(20))
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
-                .header("X-Veridger-Upload", staged.ticket())
+                .header(TransferHeaders.UPLOAD, staged.ticket())
                 .POST(HttpRequest.BodyPublishers.concat(HttpRequest.BodyPublishers.ofString(head),
                         HttpRequest.BodyPublishers.ofByteArray(chunk),
                         HttpRequest.BodyPublishers.ofString("\r\n--" + boundary + "--\r\n"))).build(),
@@ -128,7 +85,7 @@ class AttachmentTransferClockTest {
     @Test
     @DisplayName("an upload session that went idle is 409 ARTIFACT_EXPIRED while its ticket is still valid; past the ticket expiry it is 403")
     void aSessionThatWentIdleIsExpiredAndATicketPastItsExpiryIsForbidden(McpSession session, Scenario scenario,
-            @Autowired Environment environment, @Autowired OffsetClock clock) throws Exception {
+            @Autowired Environment environment, @Autowired MovableClock clock) throws Exception {
         String author = scenario.actorWith("clock-session", "issue");
         byte[] file = {1, 2, 3};
         Staged staged = begin(session, author, file);
@@ -136,12 +93,12 @@ class AttachmentTransferClockTest {
         URI endpoint = uri(environment, "/attachments/upload-chunk");
         try (HttpClient http = HttpClient.newHttpClient()) {
             clock.advance(Duration.ofMinutes(11));
-            var idle = post(http, endpoint, staged, 0, file);
+            var idle = postFirstChunk(http, endpoint, staged, file);
             assertThat(idle.statusCode()).isEqualTo(409);
             assertThat(idle.body()).contains("ARTIFACT_EXPIRED");
 
             clock.advance(Duration.ofMinutes(60));
-            var past = post(http, endpoint, other, 0, new byte[] {9, 9});
+            var past = postFirstChunk(http, endpoint, other, new byte[] {9, 9});
             assertThat(past.statusCode()).isEqualTo(403);
             assertThat(past.body()).doesNotContain(other.ticket());
         }
@@ -150,18 +107,19 @@ class AttachmentTransferClockTest {
     @Test
     @DisplayName("a download ticket is good for five minutes: 200 before, 403 after")
     void aDownloadTicketExpiresAfterFiveMinutes(McpSession session, Scenario scenario,
-            @Autowired Environment environment, @Autowired OffsetClock clock) throws Exception {
+            @Autowired Environment environment, @Autowired MovableClock clock) throws Exception {
         String author = scenario.actorWith("clock-download", "issue");
         byte[] file = {4, 5, 6};
         Staged staged = begin(session, author, file);
         try (HttpClient http = HttpClient.newHttpClient()) {
-            assertThat(post(http, uri(environment, "/attachments/upload-chunk"), staged, 0, file).statusCode())
+            assertThat(postFirstChunk(http, uri(environment, "/attachments/upload-chunk"), staged, file).statusCode())
                     .isEqualTo(200);
             session.ok("artifact_finish", new Finish(staged.attachmentId(), author), AttachmentOutputs.Finished.class);
             String ticket = session.ok("artifact_read", new Read(staged.attachmentId(), 0, author),
                     AttachmentOutputs.Download.class).downloadTicket();
-            HttpRequest request = HttpRequest.newBuilder(uri(environment, "/attachments/download")).header("X-Veridger-Client-Version", ProductVersion.current().text())
-                    .header("X-Veridger-Download", ticket).timeout(Duration.ofSeconds(10)).GET().build();
+            HttpRequest request = HttpRequest.newBuilder(uri(environment, "/attachments/download"))
+                    .header(TransferHeaders.CLIENT_VERSION, ProductVersion.current().text())
+                    .header(TransferHeaders.DOWNLOAD, ticket).timeout(Duration.ofSeconds(10)).GET().build();
 
             clock.advance(Duration.ofMinutes(4));
             assertThat(http.send(request, HttpResponse.BodyHandlers.ofByteArray()).statusCode()).isEqualTo(200);

@@ -4,37 +4,28 @@ package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.database.repository.IdAllocator;
-import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
-import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerDatabaseExtension;
-import org.veridger.database.support.TestClock;
+import org.veridger.database.support.SchemaFiles;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.testing.database.TestSchema;
-import org.veridger.testing.database.TestSchemaServices;
 
 /**
  * Upgrade tests for V53 ({@code V53__read_scope.sql}): verifies that live project grants receive a one-time
@@ -46,32 +37,19 @@ import org.veridger.testing.database.TestSchemaServices;
 class ReadScopeMigrationTest {
 
     private static final Instant T0 = Instant.parse("2026-12-10T09:00:00Z");
-    private static final List<MigrationFile> SHIPPED = MigrationFile.load(new PathMatchingResourcePatternResolver(),
-            SchemaProperties.DEFAULT_LOCATION);
 
     @TempDir
     Path temp;
 
     private Path filesUpTo(int last) {
-        try {
-            Path dir = Files.createDirectories(temp.resolve("v" + last));
-            for (MigrationFile file : SHIPPED) {
-                if (file.version() <= last) {
-                    Files.writeString(dir.resolve(file.fileName()), file.text(), StandardCharsets.UTF_8);
-                }
-            }
-            return dir;
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        return SchemaFiles.shippedUpTo(temp.resolve("v" + last), last);
     }
 
     @Test
     @DisplayName("V53 backfills READ once per non-revoked (author, project), preserves expiry bounds, skips revoked-only pairs, and advances id_counter")
     void v53BackfillsReadGrantsAndAdvancesCounter(Databases databases) {
         TestSchema schema = databases.newSchema();
-        SchemaMigrator to52 = TestSchemaServices.migrator(schema.dataSource(),
-                new SchemaProperties(filesUpTo(52).toUri().toString(), true, schema.name()), new TestClock(T0));
+        SchemaMigrator to52 = SchemaFiles.migrator(schema.dataSource(), schema.name(), filesUpTo(52).toUri().toString(), T0);
         assertThat(to52.migrate()).hasSize(52);
 
         JdbcClient jdbc = JdbcClient.create(schema.dataSource());
@@ -103,8 +81,7 @@ class ReadScopeMigrationTest {
         // Simulate id_counter behind MAX(session_grant.id) to verify V53 syncs it first
         jdbc.sql("UPDATE id_counter SET issued_no = 12 WHERE name = 'SESSION_GRANT'").update();
 
-        SchemaMigrator to53 = TestSchemaServices.migrator(schema.dataSource(),
-                new SchemaProperties(filesUpTo(53).toUri().toString(), true, schema.name()), new TestClock(T0));
+        SchemaMigrator to53 = SchemaFiles.migrator(schema.dataSource(), schema.name(), filesUpTo(53).toUri().toString(), T0);
         assertThat(to53.migrate()).containsExactly(53);
 
         List<Map<String, Object>> reads = jdbc.sql(

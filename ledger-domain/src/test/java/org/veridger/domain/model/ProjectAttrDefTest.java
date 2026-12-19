@@ -157,8 +157,8 @@ class ProjectAttrDefTest {
         ProjectAttrDef all = def("kind", AttributeFormat.CODE, CodeGroup.PROJECT_KIND, true, true, true, true, 3, null, null);
         ProjectAttrDef none = def("memo", AttributeFormat.TEXT, null, false, false, false, false, 7, null, CodeState.INACTIVE);
 
-        assertThat(List.of(all.multi(), all.main(), all.required(), all.system(), all.active())).containsOnly(true);
-        assertThat(List.of(none.multi(), none.main(), none.required(), none.system(), none.active())).containsOnly(false);
+        assertThat(List.of(all.multi(), all.marksMainCode(), all.required(), all.system(), all.active())).containsOnly(true);
+        assertThat(List.of(none.multi(), none.marksMainCode(), none.required(), none.system(), none.active())).containsOnly(false);
         assertThat(all.nameEn()).isEqualTo("이름");
         assertThat(all.state()).isEqualTo(CodeState.ACTIVE);
         assertThat(all.maxCount()).isEqualTo(3);

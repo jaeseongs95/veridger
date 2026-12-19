@@ -253,7 +253,7 @@
             <p th:if="${addErrors != null and addErrors.containsKey('title')}" id="title-error"
                class="field-error" th:text="${addErrors.get('title')}">Not valid.</p>
           </div>
-          <fieldset th:replace="~{fragments :: projectAttributes('add-', ${attributeFields}, ${projectForm != null ? typedAttrs : null}, ${projectForm != null ? typedAttrMain : null})}"></fieldset>
+          <fieldset th:replace="~{fragments :: projectAttributes(prefix='add-', fields=${attributeFields}, typed=${projectForm != null ? typedAttrs : null}, typedMain=${projectForm != null ? typedAttrMain : null})}"></fieldset>
         </div>
         <div class="modal-footer">
           <span class="muted"></span>
@@ -311,7 +311,7 @@
                     th:text="#{projects.inactive}">Inactive</option>
           </select>
         </div>
-        <fieldset th:replace="~{fragments :: projectAttributes('edit-', ${attributeFields}, ${editForm != null ? typedAttrs : null}, ${editForm != null ? typedAttrMain : null})}"></fieldset>
+        <fieldset th:replace="~{fragments :: projectAttributes(prefix='edit-', fields=${attributeFields}, typed=${editForm != null ? typedAttrs : null}, typedMain=${editForm != null ? typedAttrMain : null})}"></fieldset>
         <div class="modal-footer">
           <div class="modal-footer-actions">
             <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>

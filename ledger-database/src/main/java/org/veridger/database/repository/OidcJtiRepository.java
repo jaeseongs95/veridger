@@ -38,12 +38,11 @@ public class OidcJtiRepository {
      * Records a {@code jti} digest for {@code trustId}; returns {@code false} if already consumed (replay).
      */
     public boolean consume(String trustId, String jtiHash, Instant expiresAt, Instant createdAt) {
-        return sql.generateInsertUnlessKey("test_oidc_jti", JTI_COLUMNS, JTI_KEY).insert(statement -> jdbc.sql(statement)
+        return sql.generateInsertUnlessKey("test_oidc_jti", JTI_COLUMNS, JTI_KEY).insert(jdbc, statement -> statement
                 .param("trust_id", trustId)
                 .param("jti_hash", jtiHash)
                 .param("expires_at", UtcTime.toDb(expiresAt))
-                .param("created_at", UtcTime.toDb(createdAt))
-                .update());
+                .param("created_at", UtcTime.toDb(createdAt)));
     }
 
     /** Deletes at most {@code batchSize} expired {@code jti} rows whose {@code expires_at < now}. */
@@ -56,7 +55,7 @@ public class OidcJtiRepository {
         List<JtiKey> keys = jdbc.sql(selectSql)
                 .param("now", UtcTime.toDb(now))
                 .param("row_count", batchSize)
-                .query((rs, n) -> new JtiKey(rs.getString("trust_id"), rs.getString("jti_hash")))
+                .query((rs, _) -> new JtiKey(rs.getString("trust_id"), rs.getString("jti_hash")))
                 .list();
         if (keys.isEmpty()) {
             return 0;

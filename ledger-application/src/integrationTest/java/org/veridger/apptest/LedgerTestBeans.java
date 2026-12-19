@@ -4,10 +4,14 @@ package org.veridger.apptest;
 
 import java.time.Clock;
 import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.veridger.application.LedgerApplicationConfiguration;
 import org.veridger.application.admin.HostKeyService;
 import org.veridger.application.gate.SignedAttestationVerifier;
 import org.veridger.application.support.LedgerTestFixtures;
@@ -20,8 +24,15 @@ import org.veridger.application.support.TestClock;
  *
  * <p>This class lives outside {@code org.veridger.application} on purpose: the application scans its own package for components,
  * and a test configuration that it found by itself would be part of every context.
+ *
+ * <p>The signing verifier stands on the ledger services ({@link LedgerApplicationConfiguration}: the real verifier and the host key
+ * service) and on the transaction manager of the data source, which Spring Boot makes
+ * ({@link DataSourceTransactionManagerAutoConfiguration}) unless the application declares its own; so it imports both. The
+ * application of the tests imports the same classes, and Spring registers each of them once.
  */
 @TestConfiguration(proxyBeanMethods = false)
+@Import(LedgerApplicationConfiguration.class)
+@ImportAutoConfiguration(DataSourceTransactionManagerAutoConfiguration.class)
 public class LedgerTestBeans {
 
     @Bean

@@ -5,17 +5,18 @@ package org.veridger.database;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.sql.Connection;
-import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
-import javax.sql.DataSource;
+import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -23,9 +24,11 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.repository.SqlBuilder.Database;
+import org.veridger.database.support.ReportingDataSource;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * SQB-002 .. SQB-006: the dialect of {@link SqlBuilder} without a real database. The pure parts (the clause of each product,
@@ -34,20 +37,6 @@ import org.springframework.dao.DuplicateKeyException;
  * is varied here (the connection to the real PostgreSQL is SqlBuilderConnectionTest).
  */
 class SqlBuilderTest {
-
-    /** A DataSource that hands out a connection which reports {@code product}, and the metadata that counts the asks. */
-    private record Reporting(DataSource source, DatabaseMetaData metaData) {
-
-        static Reporting of(String product) throws SQLException {
-            DataSource source = mock(DataSource.class);
-            Connection connection = mock(Connection.class);
-            DatabaseMetaData metaData = mock(DatabaseMetaData.class);
-            when(source.getConnection()).thenReturn(connection);
-            when(connection.getMetaData()).thenReturn(metaData);
-            when(metaData.getDatabaseProductName()).thenReturn(product);
-            return new Reporting(source, metaData);
-        }
-    }
 
     /** A product, the name its driver reports and the row limit it gets. */
     private record Dialect(Database database, String productName, String limit) {
@@ -75,7 +64,7 @@ class SqlBuilderTest {
     @MethodSource("dialects")
     @DisplayName("SQB-002 the builder takes the product from the name the connection reports, and every product has a clause")
     void theBuilderResolvesTheProductFromTheConnection(Dialect dialect) throws SQLException {
-        SqlBuilder builder = new SqlBuilder(Reporting.of(dialect.productName()).source());
+        SqlBuilder builder = new SqlBuilder(ReportingDataSource.of(dialect.productName()).source());
         assertThat(builder.generateLimit(":count")).isEqualTo(dialect.limit());
         assertThat(builder.applyLimit("SELECT id FROM item ORDER BY id", ":count"))
                 .isEqualTo("SELECT id FROM item ORDER BY id " + dialect.limit());
@@ -85,7 +74,7 @@ class SqlBuilderTest {
     @Test
     @DisplayName("SQB-002 the product is read from the connection once; later calls do not ask the database again")
     void theProductIsResolvedOnce() throws SQLException {
-        Reporting database = Reporting.of("PostgreSQL");
+        ReportingDataSource database = ReportingDataSource.of("PostgreSQL");
         SqlBuilder builder = new SqlBuilder(database.source());
         for (int i = 0; i < 3; i++) {
             assertThat(builder.generateLimit("?")).isEqualTo("FETCH FIRST ? ROWS ONLY");
@@ -96,7 +85,7 @@ class SqlBuilderTest {
     @Test
     @DisplayName("SQB-002 a product with no SQL is refused each time, no refusal is remembered as a product")
     void anUnsupportedProductIsRefusedAndNotCached() throws SQLException {
-        Reporting database = Reporting.of("Apache Derby");
+        ReportingDataSource database = ReportingDataSource.of("Apache Derby");
         SqlBuilder builder = new SqlBuilder(database.source());
         for (int i = 0; i < 2; i++) {
             assertThatThrownBy(() -> builder.generateLimit("?")).isInstanceOfSatisfying(InfrastructureException.class,
@@ -169,7 +158,7 @@ class SqlBuilderTest {
     @Test
     @DisplayName("SQB-005 applyLimit appends the row-limit clause of the resolved product after an ORDER BY statement")
     void applyLimitAppendsTheRowLimitClause() throws SQLException {
-        SqlBuilder builder = new SqlBuilder(Reporting.of("PostgreSQL").source());
+        SqlBuilder builder = new SqlBuilder(ReportingDataSource.of("PostgreSQL").source());
         assertThat(builder.applyLimit("SELECT id FROM item ORDER BY id DESC", ":row_count"))
                 .isEqualTo("SELECT id FROM item ORDER BY id DESC FETCH FIRST :row_count ROWS ONLY");
     }
@@ -177,7 +166,7 @@ class SqlBuilderTest {
     @Test
     @DisplayName("SQB-006 applyLimit on a product with no SQL fails with DATABASE_PRODUCT_UNSUPPORTED")
     void applyLimitResolvesTheProduct() throws SQLException {
-        SqlBuilder builder = new SqlBuilder(Reporting.of("Apache Derby").source());
+        SqlBuilder builder = new SqlBuilder(ReportingDataSource.of("Apache Derby").source());
         assertThatThrownBy(() -> builder.applyLimit("SELECT 1 FROM t ORDER BY 1", "?"))
                 .isInstanceOf(InfrastructureException.class);
     }
@@ -192,9 +181,9 @@ class SqlBuilderTest {
         for (Database database : List.of(Database.SQLSERVER, Database.MARIADB, Database.MYSQL, Database.H2)) {
             assertThat(SqlBuilder.generateWriteLock(database, "project_version")).as(database.name()).isEmpty();
         }
-        assertThat(new SqlBuilder(Reporting.of("PostgreSQL").source()).generateWriteLock("milestone"))
+        assertThat(new SqlBuilder(ReportingDataSource.of("PostgreSQL").source()).generateWriteLock("milestone"))
                 .contains("LOCK TABLE milestone IN EXCLUSIVE MODE");
-        assertThat(new SqlBuilder(Reporting.of("MySQL").source()).generateWriteLock("milestone")).isEmpty();
+        assertThat(new SqlBuilder(ReportingDataSource.of("MySQL").source()).generateWriteLock("milestone")).isEmpty();
     }
 
     private static final List<String> COLUMNS = List.of("project_id", "kind_code", "next_no");
@@ -250,9 +239,9 @@ class SqlBuilderTest {
     @DisplayName("every product has a keyed write and the builder takes it for the product of the connection")
     void theKeyedWritesFollowTheConnection() throws SQLException {
         assertThat(keyedWrites().map(KeyedWrite::database)).containsExactlyInAnyOrder(Database.values());
-        assertThat(new SqlBuilder(Reporting.of("PostgreSQL").source()).generateInsertUnlessKey("test_case_seq", COLUMNS, KEY)
+        assertThat(new SqlBuilder(ReportingDataSource.of("PostgreSQL").source()).generateInsertUnlessKey("test_case_seq", COLUMNS, KEY)
                 .sql()).endsWith("ON CONFLICT (project_id, kind_code) DO NOTHING");
-        assertThat(new SqlBuilder(Reporting.of("MySQL").source()).generateUpsert("test_case_seq", COLUMNS, KEY, UPDATED))
+        assertThat(new SqlBuilder(ReportingDataSource.of("MySQL").source()).generateUpsert("test_case_seq", COLUMNS, KEY, UPDATED))
                 .endsWith("ON DUPLICATE KEY UPDATE next_no = incoming.next_no");
     }
 
@@ -262,28 +251,30 @@ class SqlBuilderTest {
         SqlBuilder.InsertUnlessKey postgres = SqlBuilder.generateInsertUnlessKey(Database.POSTGRESQL, "test_case_seq", COLUMNS,
                 KEY);
         SqlBuilder.InsertUnlessKey oracle = SqlBuilder.generateInsertUnlessKey(Database.ORACLE, "test_case_seq", COLUMNS, KEY);
-        List<String> run = new java.util.ArrayList<>();
+        JdbcClient jdbc = mock(JdbcClient.class);
+        JdbcClient.StatementSpec statement = mock(JdbcClient.StatementSpec.class);
+        when(jdbc.sql(anyString())).thenReturn(statement);
+        UnaryOperator<JdbcClient.StatementSpec> bound = spec -> spec.param("next_no", 1L);
+        when(statement.param("next_no", 1L)).thenReturn(statement);
 
-        assertThat(postgres.insert(sql -> {
-            run.add(sql);
-            return 1;
-        })).isTrue();
-        assertThat(postgres.insert(_ -> 0)).isFalse();
-        assertThat(oracle.insert(_ -> 1)).isTrue();
-        assertThat(oracle.insert(_ -> {
-            throw new DuplicateKeyException("taken");
-        })).isFalse();
-        assertThatThrownBy(() -> postgres.insert(_ -> {
-            throw new DuplicateKeyException("not expected on PostgreSQL");
-        })).isInstanceOf(DuplicateKeyException.class);
-        assertThat(run).containsExactly(postgres.sql());
+        when(statement.update()).thenReturn(1, 0);
+        assertThat(postgres.insert(jdbc, bound)).isTrue();
+        assertThat(postgres.insert(jdbc, bound)).isFalse();
+        when(statement.update()).thenReturn(1).thenThrow(new DuplicateKeyException("taken"));
+        assertThat(oracle.insert(jdbc, bound)).isTrue();
+        assertThat(oracle.insert(jdbc, bound)).isFalse();
+        doThrow(new DuplicateKeyException("not expected on PostgreSQL")).when(statement).update();
+        assertThatThrownBy(() -> postgres.insert(jdbc, bound)).isInstanceOf(DuplicateKeyException.class);
+        verify(jdbc, times(3)).sql(postgres.sql());
+        verify(jdbc, times(2)).sql(oracle.sql());
+        verify(statement, times(5)).param("next_no", 1L);
     }
 
     /** Names a keyed write refuses: the upsert always, the insert unless the key is taken too where {@code skipRefused}. */
     private record Refused(String why, String table, List<String> columns, List<String> key, List<String> updated,
             boolean skipRefused) {
         @Override
-        public String toString() {
+        public @NonNull String toString() {
             return why;
         }
     }

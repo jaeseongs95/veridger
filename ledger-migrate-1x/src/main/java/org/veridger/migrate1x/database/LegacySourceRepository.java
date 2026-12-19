@@ -78,8 +78,8 @@ public final class LegacySourceRepository {
      * @param schema     the legacy schema (lower case letters, digits and {@code _}, at most 30)
      * @throws IllegalArgumentException when the schema is not an identifier of that form
      */
-    public LegacySourceRepository(JdbcClient jdbc, DataSource dataSource, @Nullable String schema) {
-        if (schema == null || !SCHEMA_PATTERN.matcher(schema).matches()) {
+    public LegacySourceRepository(JdbcClient jdbc, DataSource dataSource, String schema) {
+        if (!SCHEMA_PATTERN.matcher(schema).matches()) {
             throw new IllegalArgumentException("the legacy schema must be lower case letters, digits and _ (max 30): "
                     + schema);
         }

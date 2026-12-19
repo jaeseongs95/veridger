@@ -218,7 +218,7 @@
         </div>
         <p th:if="${#lists.isEmpty(resultsPage.items())}" class="hint" th:text="#{tests.cases.noResults}">No published results for this case yet.</p>
         <th:block th:if="${!#lists.isEmpty(resultsPage.items()) or paging.hasPrevious() or paging.hasNext()}">
-          <nav th:replace="~{fragments :: pager(${paging})}"></nav>
+          <nav th:replace="~{fragments :: pager(pages=${paging})}"></nav>
         </th:block>
       </section>
 

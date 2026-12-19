@@ -4,7 +4,7 @@ package org.veridger.admin.support;
 
 /**
  * The configuration properties of the admin test contexts: the PostgreSQL of the test PC is brought by the test
- * configuration ({@code TestDataSourceConfiguration}); these are the secrets (generated test values, not real ones)
+ * configuration ({@code AdminTestInfrastructure}, the data source on the copied database of the test platform); these are the secrets (generated test values, not real ones)
  * and the quiet logging. The test sources leave the product's configuration of the DataSource out of the scan
  * ({@code TestDatabaseScanFilter}) and register the PostgreSQL driver ({@code TestDriverRegistration}), so the application
  * takes that database from the context and its own conditions hold by their own path.

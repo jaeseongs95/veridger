@@ -5,9 +5,6 @@ package org.veridger.database;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -15,29 +12,27 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 import java.util.TreeSet;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestCaseV17BackfillRepository;
 import org.veridger.database.schema.GrantApplier;
-import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
+import org.veridger.database.support.QueryRows;
+import org.veridger.database.support.SchemaFiles;
 import org.veridger.database.support.UpgradeSchema;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.TestCaseText;
 import org.veridger.testing.database.TestDatabase;
-import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
 
 /**
@@ -78,18 +73,8 @@ class TestCaseUpgradeTest {
     @TempDir
     Path temp;
 
-    private static List<MigrationFile> files() throws IOException {
-        return MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
-    }
-
-    private Path shippedFilesUpTo(int version) throws IOException {
-        Path dir = Files.createDirectories(temp.resolve("up-to-" + version));
-        for (MigrationFile file : files()) {
-            if (file.version() <= version) {
-                Files.writeString(dir.resolve(file.fileName()), file.text(), StandardCharsets.UTF_8);
-            }
-        }
-        return dir;
+    private Path shippedFilesUpTo(int version) {
+        return SchemaFiles.shippedUpTo(temp.resolve("up-to-" + version), version);
     }
 
     private static SchemaMigrator migrator(DataSource owner, Path files) {
@@ -98,18 +83,12 @@ class TestCaseUpgradeTest {
     }
 
     private static Map<String, TreeSet<String>> rights(JdbcClient owner, String schema, String account) {
-        Map<String, TreeSet<String>> rights = new TreeMap<>();
-        owner.sql("SELECT table_name, privilege_type FROM information_schema.role_table_grants "
-                + "WHERE table_schema = :schema AND grantee = :account")
-                .param("schema", schema).param("account", account)
-                .query((rs, n) -> rights.computeIfAbsent(rs.getString(1), table -> new TreeSet<>()).add(rs.getString(2)))
-                .list();
-        return rights;
+        return QueryRows.rights(owner, schema, account);
     }
 
     @Test
     @DisplayName("TCM-UP-01 / V55->V56: upgrades live V55 test_plan data losslessly, cleans stale revision states/waivers, runs Stage 2 PK renumbering, and grants exact v17 app-account privileges")
-    void upgradeFromV55ToV56WithLiveDataAndBackfill() throws IOException {
+    void upgradeFromV55ToV56WithLiveDataAndBackfill() {
         try (UpgradeSchema schema = UpgradeSchema.at(55)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
@@ -260,8 +239,7 @@ class TestCaseUpgradeTest {
 
     @Test
     @DisplayName("V56 pre-checks refuse every blank-key, unknown-project, and cross-project violation with SCHEMA_DATA_CONFLICT without altering schema_history or tables")
-    void v56PreChecksRefuseEveryCorruptedOrCrossProjectShapeWithoutTouchingSchema() throws IOException {
-        Path v55 = shippedFilesUpTo(55);
+    void v56PreChecksRefuseEveryCorruptedOrCrossProjectShapeWithoutTouchingSchema() {
         Path all = shippedFilesUpTo(Integer.MAX_VALUE);
         try (UpgradeSchema schema = UpgradeSchema.at(55)) {
             DataSource owner = schema.dataSource();

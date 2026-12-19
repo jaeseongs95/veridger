@@ -41,11 +41,11 @@ class ProjectAttrValueTest {
         ProjectAttrValue other = ProjectAttrValue.ofCode("kind", CodeGroup.PROJECT_KIND, CodeValue.of("CLI"), false);
         ProjectAttrValue text = ProjectAttrValue.ofText("memo", "x");
 
-        assertThat(main.main()).isTrue();
+        assertThat(main.isMainCode()).isTrue();
         assertThat(main.mainFlag()).isEqualTo(1);
-        assertThat(other.main()).isFalse();
+        assertThat(other.isMainCode()).isFalse();
         assertThat(other.key()).isEqualTo("CLI");
-        assertThat(text.main()).isFalse();
+        assertThat(text.isMainCode()).isFalse();
         assertThat(text.key()).isEqualTo(ProjectAttrValue.SINGLE);
         assertThat(main.display()).isEqualTo("WEB");
         assertThat(text.display()).isEqualTo("x");

@@ -20,7 +20,7 @@ public final class Main {
 
     private Main() {}
 
-    public static void main(String[] arguments) {
+    static void main(String[] arguments) {
         System.exit(run(arguments));
     }
 

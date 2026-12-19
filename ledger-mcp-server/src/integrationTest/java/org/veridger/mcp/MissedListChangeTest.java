@@ -6,21 +6,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.modelcontextprotocol.server.McpSyncServer;
 import io.modelcontextprotocol.spec.McpSchema;
-import java.net.URI;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-import java.util.stream.Stream;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -28,6 +20,7 @@ import org.springframework.context.ApplicationContext;
 import org.veridger.mcp.config.BoundedStreamableServerTransportProvider;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpTestSettings;
+import org.veridger.mcp.support.SseStream;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 
@@ -40,7 +33,7 @@ import org.veridger.mcp.support.RawHttp.Header;
 class MissedListChangeTest {
 
     private static final Duration DEADLINE = Duration.ofSeconds(30);
-    private static final String END = "\u0000end-of-stream";
+    private static final String END = SseStream.END;
 
     private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(Duration.ofSeconds(15)).build();
@@ -78,25 +71,6 @@ class MissedListChangeTest {
 
     /** The lines of the listening SSE stream of the session, read on their own thread; {@link #END} after the last. */
     private BlockingQueue<String> listen(int port, String sessionId) {
-        BlockingQueue<String> lines = new LinkedBlockingQueue<>();
-        CompletableFuture<HttpResponse<Stream<String>>> response = http.sendAsync(
-                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/mcp"))
-                        .header("Accept", "text/event-stream")
-                        .header("Authorization", "Bearer " + McpTestSettings.TOKEN)
-                        .header("mcp-session-id", sessionId)
-                        .GET().build(), HttpResponse.BodyHandlers.ofLines());
-        Thread.ofVirtual().start(() -> {
-            try (Stream<String> body = response.get(DEADLINE.toSeconds(), TimeUnit.SECONDS).body()) {
-                body.forEach(lines::add);
-            } catch (InterruptedException failure) {
-                Thread.currentThread().interrupt();
-                lines.add("failure: " + failure);
-            } catch (ExecutionException | TimeoutException | java.io.UncheckedIOException failure) {
-                lines.add("failure: " + failure);
-            } finally {
-                lines.add(END);
-            }
-        });
-        return lines;
+        return SseStream.listen(http, port, sessionId, McpTestSettings.TOKEN, DEADLINE);
     }
 }

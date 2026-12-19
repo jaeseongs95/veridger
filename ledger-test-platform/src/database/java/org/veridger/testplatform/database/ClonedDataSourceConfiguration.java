@@ -5,15 +5,17 @@ package org.veridger.testplatform.database;
 import javax.sql.DataSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.core.env.Environment;
 
 /**
- * The data source of a Spring test context on its copied database ({@link ClonedDatabaseInitializer}): the owner account's
+ * The data source of a Spring test context on its copied database ({@link ClonedDatabaseConfiguration}): the owner account's
  * connections in the schema of the tables, sessions in UTC. A context whose sessions must run in another time zone
  * ({@value #ZONE_PROPERTY}) gets a pool of its own in that zone, closed with the copy when the context closes.
  */
 @Configuration(proxyBeanMethods = false)
+@Import(ClonedDatabaseConfiguration.class)
 public class ClonedDataSourceConfiguration {
 
     /** The time zone of the database sessions of a context; UTC when absent. */

@@ -481,10 +481,6 @@ public final class ReadOutputs {
                 c.version());
     }
 
-    public static AttentionRow attentionRow(AttentionService.Item i) {
-        return new AttentionRow(i.kind(), i.entity(), i.id(), i.projectId(), null, null, null);
-    }
-
     public static AttentionRow attentionRow(AttentionService.HydratedItem i) {
         return new AttentionRow(i.kind(), i.entity(), i.id(), i.projectId(), i.title(), i.owner(), i.updatedAt());
     }
@@ -538,7 +534,7 @@ public final class ReadOutputs {
         return new ProjectItems(page.items().stream().map(ReadOutputs::projectRow).toList(), page.truncated(),
                 page.nextCursor(), definitions == null ? null : definitions.stream()
                         .map(d -> new AttributeDef(d.name(), d.nameKo(), d.nameEn(), d.type().name(),
-                                d.codeGroup() == null ? null : d.codeGroup().name(), d.multi(), d.main(), d.required(),
+                                d.codeGroup() == null ? null : d.codeGroup().name(), d.multi(), d.marksMainCode(), d.required(),
                                 d.system(), d.maxCount(), d.defaultValue(), d.showWhen(), d.state().name()))
                         .toList());
     }

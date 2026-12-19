@@ -47,7 +47,7 @@
 
   <section class="card" aria-labelledby="deliverable-card-heading">
     <h2 id="deliverable-card-heading" th:text="#{deliverable.record}">Record</h2>
-    <th:block th:replace="~{fragments :: deliverables(${deliverables})}"></th:block>
+    <th:block th:replace="~{fragments :: deliverables(items=${deliverables})}"></th:block>
   </section>
 
   <section id="deliverable-attachment" class="card" aria-labelledby="deliverable-attachment-heading">

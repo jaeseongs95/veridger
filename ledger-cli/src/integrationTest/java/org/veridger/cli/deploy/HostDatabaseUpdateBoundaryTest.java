@@ -49,6 +49,7 @@ class HostDatabaseUpdateBoundaryTest {
     private static final String URL = "jdbc:postgresql://127.0.0.1/ledger";
     private static final String APP = "ledger_app";
     private static final String OWNER = "ledger_owner";
+    private static final String SERVICE_ACCOUNT = "veridger";
     private static final String MARKER = ".schema-updates";
     /** Only keeps a broken update from hanging the build: no case waits for it to pass. */
     private static final Duration STALL_GUARD = Duration.ofSeconds(60);
@@ -70,17 +71,17 @@ class HostDatabaseUpdateBoundaryTest {
     @Test
     @DisplayName("refuses a provision command line without its required options (a usage error) and missing or directory pg_dump paths")
     void refusesShortProvisionArgsAndInvalidPgDumpPaths(CapturedOutput output) throws IOException {
-        writeSettings(settings.resolve("application.yaml"), URL, APP, "");
+        writeSettings(settings.resolve("application.yaml"));
 
         assertThat(HostUpdateRun.run(HostUpdateRun.line("provision", "lib", installed))).isEqualTo(ExitStatus.USAGE.code());
         assertThat(privateDirectory).doesNotExist();
 
         Path missingDump = temp.resolve("missing-pg_dump");
-        assertThat(provision(missingDump, OWNER, URL, APP, "secret-value")).isOne();
+        assertThat(provision(missingDump, "secret-value")).isOne();
         assertThat(output.getErr()).contains("absolute path to an executable PostgreSQL pg_dump");
 
         Path dirDump = Files.createDirectory(temp.resolve("dir-pg_dump"));
-        assertThat(provision(dirDump, OWNER, URL, APP, "secret-value")).isOne();
+        assertThat(provision(dirDump, "secret-value")).isOne();
         assertThat(output.getErr()).contains("absolute path to an executable PostgreSQL pg_dump");
         assertThat(privateDirectory).doesNotExist();
     }
@@ -88,9 +89,9 @@ class HostDatabaseUpdateBoundaryTest {
     @Test
     @DisplayName("refuses tampered stored owner account names when loading host migration credentials")
     void refusesTamperedOwnerAccountInStoredSettings(CapturedOutput output) throws IOException {
-        writeSettings(settings.resolve("application.yaml"), URL, APP, "");
+        writeSettings(settings.resolve("application.yaml"));
         Path dump = dumpProgram("exit 0", "exit /b 0");
-        assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isZero();
+        assertThat(provision(dump, UUID.randomUUID().toString())).isZero();
         Files.createFile(installed.resolve(MARKER));
 
         Path propertiesFile = privateDirectory.resolve("settings.properties");
@@ -108,9 +109,9 @@ class HostDatabaseUpdateBoundaryTest {
     @Test
     @DisplayName("migrate with empty schema omits schema flag and reports candidate failure")
     void migrateWithEmptySchemaReportsCandidateFailure(CapturedOutput output) throws IOException {
-        writeSettings(settings.resolve("application.yaml"), URL, APP, "");
+        writeSettings(settings.resolve("application.yaml"));
         Path dump = dumpProgram("exit 0", "exit /b 0");
-        assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isZero();
+        assertThat(provision(dump, UUID.randomUUID().toString())).isZero();
         Files.createFile(installed.resolve(MARKER));
 
         Path candidate = Files.createDirectory(temp.resolve("candidate"));
@@ -125,10 +126,10 @@ class HostDatabaseUpdateBoundaryTest {
     @DisplayName("accepts an empty application yaml when local yaml provides the database settings")
     void acceptsEmptyApplicationYamlWithLocalOverride() throws IOException {
         Files.writeString(settings.resolve("application.yaml"), "");
-        writeSettings(settings.resolve("local.yaml"), URL, APP, "");
+        writeSettings(settings.resolve("local.yaml"));
         Path dump = dumpProgram("exit 0", "exit /b 0");
 
-        assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isZero();
+        assertThat(provision(dump, UUID.randomUUID().toString())).isZero();
         assertThat(privateDirectory.resolve("settings.properties")).content()
                 .contains("appAccount=" + APP, "owner=" + OWNER);
     }
@@ -136,10 +137,10 @@ class HostDatabaseUpdateBoundaryTest {
     @Test
     @DisplayName("WCL-07 interrupting backup restores interrupt status, returns exit code 1, and removes temporary passfile: the backup program runs until it is ended, so the interrupt always finds it running")
     void backupInterruptRestoresInterruptFlagAndCleansPassfile() throws Exception {
-        writeSettings(settings.resolve("application.yaml"), URL, APP, "");
+        writeSettings(settings.resolve("application.yaml"));
         Path dump = dumpProgram("echo started\nwhile :; do sleep 1; done",
                 "@echo started\r\n:wait\r\ngoto wait");
-        assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isZero();
+        assertThat(provision(dump, UUID.randomUUID().toString())).isZero();
         Files.createFile(installed.resolve(MARKER));
         Path backupDir = temp.resolve("interrupted-backup");
         Path logFile = backupDir.resolve("backup.log");
@@ -178,13 +179,13 @@ class HostDatabaseUpdateBoundaryTest {
     @Test
     @DisplayName("refuses a symbolic link or NTFS junction at or above the private update directory")
     void refusesJunctionOrSymlinkAtPrivateUpdateDirectory(CapturedOutput output) throws IOException {
-        writeSettings(settings.resolve("application.yaml"), URL, APP, "");
+        writeSettings(settings.resolve("application.yaml"));
         Path dump = dumpProgram("exit 0", "exit /b 0");
         Path outside = Files.createDirectory(temp.resolve("outside"));
 
         createDirectoryLink(privateDirectory, outside);
         try {
-            assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isOne();
+            assertThat(provision(dump, UUID.randomUUID().toString())).isOne();
             assertThat(output.getErr()).contains("Refused a link");
             assertThat(outside).isEmptyDirectory();
         } finally {
@@ -194,7 +195,7 @@ class HostDatabaseUpdateBoundaryTest {
         Files.delete(installed);
         createDirectoryLink(installed, outside);
         try {
-            assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isOne();
+            assertThat(provision(dump, UUID.randomUUID().toString())).isOne();
             assertThat(output.getErr()).contains("Refused a link");
             assertThat(outside).isEmptyDirectory();
         } finally {
@@ -223,9 +224,9 @@ class HostDatabaseUpdateBoundaryTest {
     @Test
     @DisplayName("load refuses symbolic links and directory junctions at lib ancestors, schema-update, settings, and credentials")
     void loadRefusesLinksAtAncestorsPrivateDirSettingsAndSecret(CapturedOutput output) throws IOException {
-        writeSettings(settings.resolve("application.yaml"), URL, APP, "");
+        writeSettings(settings.resolve("application.yaml"));
         Path dump = dumpProgram("exit 0", "exit /b 0");
-        assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isZero();
+        assertThat(provision(dump, UUID.randomUUID().toString())).isZero();
         Files.createFile(installed.resolve(MARKER));
 
         // 1. Grandparent link above lib
@@ -306,7 +307,7 @@ class HostDatabaseUpdateBoundaryTest {
         assertThatThrownBy(() -> HostDatabaseUpdate.escapePgpass("a\rb")).isInstanceOf(IOException.class)
                 .hasMessageContaining("line breaks");
 
-        writeSettings(settings.resolve("application.yaml"), URL, APP, "");
+        writeSettings(settings.resolve("application.yaml"));
         Path dump = dumpProgram("""
                 cat "$PGPASSFILE"
                 printf 'ok' > "${3#--file=}"
@@ -315,7 +316,7 @@ class HostDatabaseUpdateBoundaryTest {
                 @echo ok>"%~dp0bk-nl\\database.dump"
                 @exit /b 0
                 """);
-        assertThat(provision(dump, OWNER, URL, APP, "initial-secret")).isZero();
+        assertThat(provision(dump, "initial-secret")).isZero();
         Files.createFile(installed.resolve(MARKER));
         Path secretFile = privateDirectory.resolve("owner-password");
 
@@ -336,7 +337,7 @@ class HostDatabaseUpdateBoundaryTest {
                 @echo ok>"%~dp0bk-crlf\\database.dump"
                 @exit /b 0
                 """);
-        assertThat(provision(dumpCrlf, OWNER, URL, APP, "tmp")).isZero();
+        assertThat(provision(dumpCrlf, "tmp")).isZero();
         Files.createFile(installed.resolve(MARKER));
         Files.writeString(secretFile, "crlf-secret\r\n");
         Path backupCrlf = temp.resolve("bk-crlf");
@@ -374,7 +375,7 @@ class HostDatabaseUpdateBoundaryTest {
 
         createDirectoryLink(linkedKeys, realKeys);
         try {
-            assertThat(initKey(settings, "veridger")).isOne();
+            assertThat(initKey(settings)).isOne();
             assertThat(realKeys).isEmptyDirectory();
             assertThat(settings.resolve("local.yaml")).doesNotExist();
         } finally {
@@ -392,7 +393,7 @@ class HostDatabaseUpdateBoundaryTest {
         Path linkedEtc = temp.resolve("linked-etc");
         createDirectoryLink(linkedEtc, realEtc);
         try {
-            assertThat(initKey(linkedEtc, "veridger")).isOne();
+            assertThat(initKey(linkedEtc)).isOne();
             assertThat(realEtcKeys).isEmptyDirectory();
             assertThat(realEtc.resolve("local.yaml")).doesNotExist();
         } finally {
@@ -412,7 +413,7 @@ class HostDatabaseUpdateBoundaryTest {
         Path linkedParent = temp.resolve("linked-parent");
         createDirectoryLink(linkedParent, realParent);
         try {
-            assertThat(initKey(linkedParent.resolve("etc"), "veridger")).isOne();
+            assertThat(initKey(linkedParent.resolve("etc"))).isOne();
             assertThat(output.getErr()).contains("symbolic link ancestor");
             assertThat(childKeys).isEmptyDirectory();
             assertThat(childEtc.resolve("local.yaml")).doesNotExist();
@@ -433,14 +434,14 @@ class HostDatabaseUpdateBoundaryTest {
         Path localLink = localLinkEtc.resolve("local.yaml");
         createDirectoryLink(localLink, localTargetDir);
         try {
-            assertThat(initKey(localLinkEtc, "veridger")).isOne();
+            assertThat(initKey(localLinkEtc)).isOne();
             assertThat(localLinkKeys).isEmptyDirectory();
         } finally {
             Files.deleteIfExists(localLink);
         }
 
         Files.write(localLink, new byte[1024 * 1024 + 1]);
-        assertThat(initKey(localLinkEtc, "veridger")).isOne();
+        assertThat(initKey(localLinkEtc)).isOne();
         assertThat(localLinkKeys).isEmptyDirectory();
     }
 
@@ -471,22 +472,22 @@ class HostDatabaseUpdateBoundaryTest {
     @DisplayName("provision refuses passwords with carriage returns and a regular file at schema-update, and load refuses unsafe markers, settings, and secrets")
     void provisionAndLoadRefuseMalformedPasswordsRegularFilePrivateDirAndIncompleteArtifacts(CapturedOutput output)
             throws IOException {
-        writeSettings(settings.resolve("application.yaml"), URL, APP, "");
+        writeSettings(settings.resolve("application.yaml"));
         Path dump = dumpProgram("exit 0", "exit /b 0");
 
         // Embedded CR in stdin password is rejected before creating private directory
-        assertThat(provision(dump, OWNER, URL, APP, "part1\rpart2")).isOne();
+        assertThat(provision(dump, "part1\rpart2")).isOne();
         assertThat(output.getErr()).contains("must not contain line breaks");
         assertThat(privateDirectory).doesNotExist();
 
         // Regular file occupying schema-update path is refused by protect()
         Files.writeString(privateDirectory, "not a directory", UTF_8);
-        assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isOne();
+        assertThat(provision(dump, UUID.randomUUID().toString())).isOne();
         assertThat(output.getErr()).contains("Refused a link at the private update directory");
         Files.delete(privateDirectory);
 
         // Provision valid baseline
-        assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isZero();
+        assertThat(provision(dump, UUID.randomUUID().toString())).isZero();
 
         // Marker as directory link/junction is refused
         Path marker = installed.resolve(MARKER);
@@ -540,13 +541,13 @@ class HostDatabaseUpdateBoundaryTest {
     }
 
     @Test
-    @DisplayName("initAttachmentKey validates null account, partial attachment settings, blank active key, existing key targets, and local.yaml variants")
+    @DisplayName("initAttachmentKey validates a blank account, partial attachment settings, blank active key, existing key targets, and local.yaml variants")
     void initAttachmentKeyBoundaryCases() throws IOException {
         Path attDir = Files.createDirectory(temp.resolve("att-boundary-data"));
         Path keyDir = Files.createDirectory(temp.resolve("att-boundary-keys"));
 
-        // Null serviceAccount -> IllegalArgumentException
-        assertThatThrownBy(() -> HostDatabaseUpdate.initAttachmentKey(settings, null, false, null, null))
+        // Blank serviceAccount -> IllegalArgumentException
+        assertThatThrownBy(() -> HostDatabaseUpdate.initAttachmentKey(settings, " ", false, null, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Service account name is required");
 
@@ -633,15 +634,7 @@ class HostDatabaseUpdateBoundaryTest {
     @Test
     @DisplayName("plan accepts unconditional multi-document local.yaml and refuses conditional activation or duplicate target keys")
     void planHandlesMultiDocumentYamlBoundaries(CapturedOutput output) throws IOException {
-        writeSettings(settings.resolve("application.yaml"), URL, APP, "");
-        Path dump = dumpProgram("exit 0", "exit /b 0");
-        assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isZero();
-        Files.createFile(installed.resolve(MARKER));
-        writeMigrationJar(installed.resolve(DeployLayout.CLI_JAR), "CREATE TABLE v1 (id BIGINT);");
-        Path candidate = Files.createDirectory(temp.resolve("candidate-multidoc"));
-        for (String jarName : List.of(DeployLayout.CLI_JAR, DeployLayout.MCP_JAR, DeployLayout.ADMIN_JAR)) {
-            writeMigrationJar(candidate.resolve(jarName), "CREATE TABLE v1 (id BIGINT);", "CREATE TABLE v2 (id BIGINT);");
-        }
+        Path candidate = provisionedWithCandidate("candidate-multidoc");
 
         // 1. Multi-document local.yaml with attachment key + OAuth config (no DB keys) -> plan succeeds with MIGRATE
         Files.writeString(settings.resolve("local.yaml"), """
@@ -719,15 +712,7 @@ class HostDatabaseUpdateBoundaryTest {
     @Test
     @DisplayName("plan refuses single-document spring.config.activate and redacts raw lines on malformed YAML")
     void planRefusesSingleDocActivateAndRedactsMalformedYaml(CapturedOutput output) throws IOException {
-        writeSettings(settings.resolve("application.yaml"), URL, APP, "");
-        Path dump = dumpProgram("exit 0", "exit /b 0");
-        assertThat(provision(dump, OWNER, URL, APP, UUID.randomUUID().toString())).isZero();
-        Files.createFile(installed.resolve(MARKER));
-        writeMigrationJar(installed.resolve(DeployLayout.CLI_JAR), "CREATE TABLE v1 (id BIGINT);");
-        Path candidate = Files.createDirectory(temp.resolve("candidate-single-doc"));
-        for (String jarName : List.of(DeployLayout.CLI_JAR, DeployLayout.MCP_JAR, DeployLayout.ADMIN_JAR)) {
-            writeMigrationJar(candidate.resolve(jarName), "CREATE TABLE v1 (id BIGINT);", "CREATE TABLE v2 (id BIGINT);");
-        }
+        Path candidate = provisionedWithCandidate("candidate-single-doc");
 
         // Single-document conditional activation must still be refused
         Files.writeString(settings.resolve("local.yaml"),
@@ -849,10 +834,27 @@ class HostDatabaseUpdateBoundaryTest {
         return Files.writeString(temp.resolve("pg_dump.cmd"), "@echo off\r\n" + batch + "\r\n");
     }
 
-    private int provision(Path dump, String owner, String url, String app, String secret) {
+    /**
+     * An installed release (marker and a CLI jar with one migration) provisioned on the test database, and a candidate
+     * directory of the given name whose three jars add a second migration.
+     */
+    private Path provisionedWithCandidate(String candidateName) throws IOException {
+        writeSettings(settings.resolve("application.yaml"));
+        Path dump = dumpProgram("exit 0", "exit /b 0");
+        assertThat(provision(dump, UUID.randomUUID().toString())).isZero();
+        Files.createFile(installed.resolve(MARKER));
+        writeMigrationJar(installed.resolve(DeployLayout.CLI_JAR), "CREATE TABLE v1 (id BIGINT);");
+        Path candidate = Files.createDirectory(temp.resolve(candidateName));
+        for (String jarName : List.of(DeployLayout.CLI_JAR, DeployLayout.MCP_JAR, DeployLayout.ADMIN_JAR)) {
+            writeMigrationJar(candidate.resolve(jarName), "CREATE TABLE v1 (id BIGINT);", "CREATE TABLE v2 (id BIGINT);");
+        }
+        return candidate;
+    }
+
+    private int provision(Path dump, String secret) {
         String[] args = HostUpdateRun.with(HostUpdateRun.line("provision", "lib", installed, "etc", settings,
-                "driver-jar", PostgresDriverJar.path(), "pg-dump", dump, "owner-account", owner, "jdbc-url", url,
-                "app-account", app), "--stdin");
+                "driver-jar", PostgresDriverJar.path(), "pg-dump", dump, "owner-account", OWNER, "jdbc-url", URL,
+                "app-account", APP), "--stdin");
         return HostUpdateRun.run(() -> new ByteArrayInputStream((secret + "\n").getBytes(UTF_8)), args);
     }
 
@@ -868,15 +870,15 @@ class HostDatabaseUpdateBoundaryTest {
         return HostUpdateRun.run(HostUpdateRun.line("migrate", "lib", lib, "candidate", candidate, "backup", backup));
     }
 
-    private static int initKey(Path etc, String serviceAccount) {
-        return HostUpdateRun.run(HostUpdateRun.line("init-attachment-key", "etc", etc, "service-account", serviceAccount));
+    private static int initKey(Path etc) {
+        return HostUpdateRun.run(HostUpdateRun.line("init-attachment-key", "etc", etc, "service-account", SERVICE_ACCOUNT));
     }
 
-    private static void writeSettings(Path path, String url, String app, String schema) throws IOException {
+    private static void writeSettings(Path path) throws IOException {
         Files.writeString(path, """
                 ledger.jdbc.url: '%s'
                 ledger.jdbc.username: '%s'
-                ledger.schema.name: '%s'
-                """.formatted(url, app, schema));
+                ledger.schema.name: ''
+                """.formatted(URL, APP));
     }
 }

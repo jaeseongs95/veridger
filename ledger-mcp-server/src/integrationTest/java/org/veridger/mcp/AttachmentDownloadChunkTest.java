@@ -28,6 +28,7 @@ import org.veridger.mcp.support.AttachmentCalls.Finish;
 import org.veridger.mcp.support.AttachmentCalls.Read;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
+import org.veridger.mcp.support.MovableClock;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.AttachmentOutputs;
 import org.veridger.mcp.upload.AttachmentDownloadTickets;
@@ -44,7 +45,7 @@ import tools.jackson.databind.node.ObjectNode;
  * data outside the file.
  */
 @McpServerTest
-@Import(AttachmentTransferClockTest.MovableClock.class)
+@Import(MovableClock.InTheContext.class)
 class AttachmentDownloadChunkTest {
 
     private static final String TOOL = "artifact_download_chunk";
@@ -57,7 +58,7 @@ class AttachmentDownloadChunkTest {
     }
 
     @AfterEach
-    void putTheClockBack(@Autowired AttachmentTransferClockTest.OffsetClock clock) {
+    void putTheClockBack(@Autowired MovableClock clock) {
         clock.reset();
     }
 
@@ -125,9 +126,9 @@ class AttachmentDownloadChunkTest {
         return error;
     }
 
-    private static void refusedAt(McpSession session, Stored stored, Map<String, Object> arguments, String code,
-            String path) {
-        assertThat(refused(session, stored, arguments, code).issues()).extracting(ToolError.Issue::path)
+    /** The call is refused as VALIDATION_FAILED with exactly one issue, at {@code path}. */
+    private static void invalidAt(McpSession session, Stored stored, Map<String, Object> arguments, String path) {
+        assertThat(refused(session, stored, arguments, "VALIDATION_FAILED").issues()).extracting(ToolError.Issue::path)
                 .containsExactly(path);
     }
 
@@ -200,10 +201,10 @@ class AttachmentDownloadChunkTest {
                 withClaim(session, ticket, "expiry", Long.MAX_VALUE / 2),
                 withClaim(session, ticket, "purpose", "upload"));
         for (String refused : forged) {
-            refusedAt(session, stored, call(refused, 0, 16), "VALIDATION_FAILED", "downloadTicket");
+            invalidAt(session, stored, call(refused, 0, 16), "downloadTicket");
         }
-        refusedAt(session, stored, call("", 0, 16), "VALIDATION_FAILED", "downloadTicket");
-        refusedAt(session, stored, call(null, 0, 16), "VALIDATION_FAILED", "downloadTicket");
+        invalidAt(session, stored, call("", 0, 16), "downloadTicket");
+        invalidAt(session, stored, call(null, 0, 16), "downloadTicket");
         assertThat(page(session, ticket, 0, 16).size()).isEqualTo(16);
     }
 
@@ -218,12 +219,11 @@ class AttachmentDownloadChunkTest {
                 .get(0).path("uploadTicket").asString();
         assertThat(uploadTicket).isNotBlank();
 
-        refusedAt(session, stored, call(uploadTicket, 0, 16), "VALIDATION_FAILED", "downloadTicket");
-        refusedAt(session, stored, call(withClaim(session, uploadTicket, "purpose", "download"), 0, 16),
-                "VALIDATION_FAILED", "downloadTicket");
+        invalidAt(session, stored, call(uploadTicket, 0, 16), "downloadTicket");
+        invalidAt(session, stored, call(withClaim(session, uploadTicket, "purpose", "download"), 0, 16), "downloadTicket");
         // the host attestation of the hook is no ticket
-        refusedAt(session, stored, call(stored.author(), 0, 16), "VALIDATION_FAILED", "downloadTicket");
-        refusedAt(session, stored, call(stored.attachmentId(), 0, 16), "VALIDATION_FAILED", "downloadTicket");
+        invalidAt(session, stored, call(stored.author(), 0, 16), "downloadTicket");
+        invalidAt(session, stored, call(stored.attachmentId(), 0, 16), "downloadTicket");
     }
 
     @Test
@@ -256,7 +256,7 @@ class AttachmentDownloadChunkTest {
     @Test
     @DisplayName("ATA-053 a ticket is good for five minutes: pages come until then, VALIDATION_FAILED after, even with a longer expiry written into it")
     void anExpiredTicketIsRefused(McpSession session, Scenario scenario,
-            @Autowired AttachmentTransferClockTest.OffsetClock clock) {
+            @Autowired MovableClock clock) {
         Stored stored = upload(session, scenario, "dl-expired", 300);
         String ticket = ticketOf(session, stored);
         assertThat(page(session, ticket, 0, 16).size()).isEqualTo(16);
@@ -265,9 +265,8 @@ class AttachmentDownloadChunkTest {
         clock.advance(Duration.ofMinutes(4));
         assertThat(page(session, ticket, 0, 16).size()).isEqualTo(16);
         clock.advance(Duration.ofMinutes(2));
-        refusedAt(session, stored, call(ticket, 0, 16), "VALIDATION_FAILED", "downloadTicket");
-        refusedAt(session, stored, call(withClaim(session, ticket, "expiry", Long.MAX_VALUE / 2), 0, 16),
-                "VALIDATION_FAILED", "downloadTicket");
+        invalidAt(session, stored, call(ticket, 0, 16), "downloadTicket");
+        invalidAt(session, stored, call(withClaim(session, ticket, "expiry", Long.MAX_VALUE / 2), 0, 16), "downloadTicket");
     }
 
     @Test
@@ -303,7 +302,7 @@ class AttachmentDownloadChunkTest {
             assertThat(Base64.getDecoder().decode(full.data())).isEqualTo(Arrays.copyOf(stored.body(), CHUNK));
         }
         for (Object refused : new Object[] {0, -1, CHUNK + 1, Integer.MIN_VALUE, 3_000_000_000L, "many"}) {
-            refusedAt(session, stored, call(ticket, 0, refused), "VALIDATION_FAILED", "maxBytes");
+            invalidAt(session, stored, call(ticket, 0, refused), "maxBytes");
         }
     }
 
@@ -330,9 +329,9 @@ class AttachmentDownloadChunkTest {
             assertThat(empty.mediaType()).isEqualTo("application/octet-stream");
         }
         for (Object refused : new Object[] {-1, -1L * CHUNK, Long.MIN_VALUE, "start"}) {
-            refusedAt(session, stored, call(ticket, refused, 16), "VALIDATION_FAILED", "offsetBytes");
+            invalidAt(session, stored, call(ticket, refused, 16), "offsetBytes");
         }
-        refusedAt(session, stored, call(ticket, null, 16), "VALIDATION_FAILED", "offsetBytes");
+        invalidAt(session, stored, call(ticket, null, 16), "offsetBytes");
     }
 
     @Test
@@ -363,6 +362,6 @@ class AttachmentDownloadChunkTest {
         Map<String, Object> arguments = call(ticketOf(session, stored), 0, 16);
         arguments.put("path", "/etc/passwd");
 
-        refusedAt(session, stored, arguments, "VALIDATION_FAILED", "path");
+        invalidAt(session, stored, arguments, "path");
     }
 }

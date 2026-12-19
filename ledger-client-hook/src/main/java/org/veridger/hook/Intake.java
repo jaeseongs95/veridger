@@ -2,7 +2,6 @@
 
 package org.veridger.hook;
 
-import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 
@@ -17,14 +16,6 @@ sealed interface Intake {
         EMBEDDED_OBJECT,
         /** A wrapper object carries the tool input as JSON text inside a string. */
         EMBEDDED_TEXT
-    }
-
-    /** How a host spells the name of a tool: the one thing that the hosts of {@link #ofFlatEvent} do not share. */
-    @FunctionalInterface
-    interface ToolNameReader {
-
-        /** The server and the write tool that the host's tool name stands for, or empty if it is not a ledger write tool. */
-        Optional<McpToolName> read(String hostToolName);
     }
 
     /** Not a ledger write call; the hook stays out of it. */

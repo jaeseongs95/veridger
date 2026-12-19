@@ -81,7 +81,7 @@
 
       <section class="card" th:if="${!#lists.isEmpty(spec.deliverables())}">
         <h2 th:text="#{deliverables.title}">Deliverables</h2>
-        <th:block th:replace="~{fragments :: deliverables(${spec.deliverables()})}"></th:block>
+        <th:block th:replace="~{fragments :: deliverables(items=${spec.deliverables()})}"></th:block>
       </section>
 
       <details class="disclosure" open th:if="${!#lists.isEmpty(spec.childSpecs()) or !#lists.isEmpty(spec.tasks()) or !#lists.isEmpty(spec.issues()) or !#lists.isEmpty(spec.criteria())}">
