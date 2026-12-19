@@ -164,28 +164,27 @@ class AdminCssArchitectureTest {
     }
 
     @Test
-    @DisplayName("JavaScript has exactly one width matchMedia boundary: (min-width: 75rem) in admin-shell.js and zero innerWidth breakpoints")
+    @DisplayName("JavaScript has exactly one width matchMedia boundary: (min-width: 75rem) in admin/shell.js and zero innerWidth breakpoints")
     void jsUsesSingleWidthMatchMediaBoundary() throws IOException {
         List<String> widthQueries = new ArrayList<>();
         List<String> innerWidthChecks = new ArrayList<>();
         Pattern innerWidthCompare = Pattern.compile("\\binnerWidth\\s*(?:<=|>=|<|>|===|!==|==|!=)");
-        try (Stream<Path> files = Files.list(JS_DIR)) {
-            for (Path file : files.filter(path -> path.toString().endsWith(".js")).sorted().toList()) {
-                String js = read(file);
-                Matcher matcher = MATCH_MEDIA.matcher(js);
-                while (matcher.find()) {
-                    String query = matcher.group(1).strip();
-                    if (query.contains("width")) {
-                        widthQueries.add(file.getFileName() + ":" + query);
-                    }
-                }
-                if (innerWidthCompare.matcher(js).find()) {
-                    innerWidthChecks.add(file.getFileName().toString());
+        for (Path file : appScripts()) {
+            String name = JS_DIR.relativize(file).toString().replace('\\', '/');
+            String js = read(file);
+            Matcher matcher = MATCH_MEDIA.matcher(js);
+            while (matcher.find()) {
+                String query = matcher.group(1).strip();
+                if (query.contains("width")) {
+                    widthQueries.add(name + ":" + query);
                 }
             }
+            if (innerWidthCompare.matcher(js).find()) {
+                innerWidthChecks.add(name);
+            }
         }
-        assertThat(widthQueries).containsExactly("admin-shell.js:(min-width: 75rem)");
-        assertThat(innerWidthChecks).as("JS files must share admin-shell.js matchMedia instead of innerWidth comparisons")
+        assertThat(widthQueries).containsExactly("admin/shell.js:(min-width: 75rem)");
+        assertThat(innerWidthChecks).as("JS files must share the matchMedia of admin/shell.js instead of innerWidth comparisons")
                 .isEmpty();
     }
 
@@ -292,26 +291,24 @@ class AdminCssArchitectureTest {
                 }
             }
         }
-        try (Stream<Path> scripts = Files.list(JS_DIR)) {
-            for (Path file : scripts.filter(path -> path.toString().endsWith(".js")).toList()) {
-                String js = read(file);
-                Matcher className = JS_CLASS_NAME.matcher(js);
-                while (className.find()) {
-                    addTokens(used, className.group(1));
+        for (Path file : appScripts()) {
+            String js = read(file);
+            Matcher className = JS_CLASS_NAME.matcher(js);
+            while (className.find()) {
+                addTokens(used, className.group(1));
+            }
+            Matcher classList = JS_CLASS_LIST.matcher(js);
+            while (classList.find()) {
+                Matcher quoted = JS_STRING.matcher(classList.group(1));
+                while (quoted.find()) {
+                    addTokens(used, quoted.group(1));
                 }
-                Matcher classList = JS_CLASS_LIST.matcher(js);
-                while (classList.find()) {
-                    Matcher quoted = JS_STRING.matcher(classList.group(1));
-                    while (quoted.find()) {
-                        addTokens(used, quoted.group(1));
-                    }
-                }
-                Matcher selector = JS_SELECTOR.matcher(js);
-                while (selector.find()) {
-                    Matcher cls = CSS_CLASS_DECL.matcher(selector.group(1));
-                    while (cls.find()) {
-                        used.add(cls.group(1));
-                    }
+            }
+            Matcher selector = JS_SELECTOR.matcher(js);
+            while (selector.find()) {
+                Matcher cls = CSS_CLASS_DECL.matcher(selector.group(1));
+                while (cls.find()) {
+                    used.add(cls.group(1));
                 }
             }
         }
@@ -592,6 +589,14 @@ class AdminCssArchitectureTest {
 
     private static String read(Path path) throws IOException {
         return Files.readString(path, StandardCharsets.UTF_8);
+    }
+
+    /** The scripts of the application (the module tree and theme-init.js), without the vendored libraries. */
+    private static List<Path> appScripts() throws IOException {
+        Path vendor = JS_DIR.resolve("vendor");
+        try (Stream<Path> files = Files.walk(JS_DIR)) {
+            return files.filter(path -> path.toString().endsWith(".js") && !path.startsWith(vendor)).sorted().toList();
+        }
     }
 
     private record Rgb(double r, double g, double b) {

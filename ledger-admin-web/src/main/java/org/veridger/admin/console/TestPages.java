@@ -22,6 +22,13 @@ import org.veridger.application.admin.TestScreens.ListView;
 import org.veridger.application.admin.TestScreens.RunItemView;
 import org.veridger.application.admin.TestScreens.WaiverItemView;
 import org.veridger.application.read.Page;
+import org.veridger.domain.rule.TestCasePriority;
+import org.veridger.domain.rule.TestCaseState;
+import org.veridger.domain.rule.TestOutcome;
+import org.veridger.domain.rule.TestRunSource;
+import org.veridger.domain.rule.TestRunState;
+import org.veridger.domain.rule.TestStanding;
+import org.veridger.domain.rule.TestWaiverState;
 
 /**
  * Presentation model builders and badge-class mappings for the "Tests & Verifications" test screens. Calls no
@@ -35,36 +42,73 @@ public class TestPages {
     private static final String RUNS = "/tests/runs";
     private static final int PURPOSE_PREVIEW_MAX = 80;
 
-    private static final Map<String, String> BADGES = Map.ofEntries(
-            Map.entry("PASS", "badge-PASS"),
-            Map.entry("MET", "badge-PASS"),
-            Map.entry("PUBLISHED", "badge-PASS"),
-            Map.entry("ACTIVE", "badge-PASS"),
-            Map.entry("ENABLED", "badge-PASS"),
-            Map.entry("APPROVED", "badge-APPROVED"),
-            Map.entry("WAIVED", "badge-APPROVED"),
-            Map.entry("LOCAL", "badge-APPROVED"),
-            Map.entry("OAUTH", "badge-APPROVED"),
-            Map.entry("CI", "badge-APPROVED"),
-            Map.entry("P1", "badge-P1"),
-            Map.entry("P2", "badge-P2"),
-            Map.entry("P3", "badge-P3"),
-            Map.entry("REQUESTED", "badge-PENDING"),
-            Map.entry("OPEN", "badge-PENDING"),
-            Map.entry("SEALED", "badge-PENDING"),
-            Map.entry("NOT_RUN", "badge-PENDING"),
-            Map.entry("SKIP", "badge-PENDING"),
-            Map.entry("UNSTABLE", "badge-PENDING"),
-            Map.entry("DISABLED", "badge-PENDING"),
-            Map.entry("FAIL", "badge-FAIL"),
-            Map.entry("ERROR", "badge-FAIL"),
-            Map.entry("FAILED", "badge-FAIL"),
-            Map.entry("FAILED_IMPORT", "badge-FAIL"),
-            Map.entry("REJECTED", "badge-CANCELLED"),
-            Map.entry("EXPIRED", "badge-CANCELLED"),
-            Map.entry("WITHDRAWN", "badge-CANCELLED"),
-            Map.entry("RETIRED", "badge-CANCELLED"),
-            Map.entry("PURGED", "badge-CANCELLED"));
+    /**
+     * The badge of every token a test screen shows: the name of a constant of one of the test enums. Each enum chooses the
+     * tone of each of its constants in an exhaustive switch, so a new constant does not compile without one; a name that two
+     * enums share must have the same tone in both.
+     */
+    private static final Map<String, String> BADGES = badges();
+
+    private static Map<String, String> badges() {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (TestOutcome v : TestOutcome.values()) {
+            put(out, v, switch (v) {
+                case PASS -> "badge-PASS";
+                case FAIL, ERROR -> "badge-FAIL";
+                case SKIP -> "badge-PENDING";
+            });
+        }
+        for (TestStanding v : TestStanding.values()) {
+            put(out, v, switch (v) {
+                case MET -> "badge-PASS";
+                case WAIVED -> "badge-APPROVED";
+                case NOT_RUN, SKIP, UNSTABLE -> "badge-PENDING";
+                case FAIL, ERROR -> "badge-FAIL";
+            });
+        }
+        for (TestRunState v : TestRunState.values()) {
+            put(out, v, switch (v) {
+                case PUBLISHED -> "badge-PASS";
+                case OPEN, SEALED -> "badge-PENDING";
+                case FAILED_IMPORT -> "badge-FAIL";
+                case ABANDONED -> "badge-CANCELLED";
+            });
+        }
+        for (TestRunSource v : TestRunSource.values()) {
+            put(out, v, switch (v) {
+                case LOCAL, OAUTH, CI -> "badge-APPROVED";
+            });
+        }
+        for (TestCaseState v : TestCaseState.values()) {
+            put(out, v, switch (v) {
+                case ACTIVE -> "badge-PASS";
+                case RETIRED -> "badge-CANCELLED";
+            });
+        }
+        for (TestCasePriority v : TestCasePriority.values()) {
+            put(out, v, switch (v) {
+                case P1 -> "badge-P1";
+                case P2 -> "badge-P2";
+                case P3 -> "badge-P3";
+            });
+        }
+        for (TestWaiverState v : TestWaiverState.values()) {
+            put(out, v, switch (v) {
+                case APPROVED -> "badge-APPROVED";
+                case REQUESTED -> "badge-PENDING";
+                case REJECTED, EXPIRED, WITHDRAWN -> "badge-CANCELLED";
+            });
+        }
+        return Map.copyOf(out);
+    }
+
+    private static void put(Map<String, String> badges, Enum<?> token, String badge) {
+        String before = badges.putIfAbsent(token.name(), badge);
+        if (before != null && !Objects.equals(before, badge)) {
+            throw new IllegalStateException(
+                    "the token " + token.name() + " has two badges: " + before + " and " + badge);
+        }
+    }
 
     private final Links links;
 

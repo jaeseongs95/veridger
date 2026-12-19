@@ -48,6 +48,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="veridger-view-mode" th:content="${@ui.viewMode()}">
+  <meta name="veridger-base" th:content="@{/}">
   <title th:text="${title} + ' - ' + #{app.name}">Ledger admin</title>
   <link rel="icon" type="image/svg+xml" th:href="@{/favicon.svg}">
   <script th:src="@{/js/theme-init.js}"></script>
@@ -358,12 +359,7 @@
     <a th:href="${source}" rel="noopener noreferrer" th:text="#{footer.source}">Source code</a>
   </footer>
   <script th:src="@{/js/vendor/tabulator.min.js}" defer></script>
-  <script th:src="@{/js/local-time.js}" defer></script>
-  <script th:src="@{/js/passkey.js}" defer></script>
-  <script th:src="@{/js/admin-shell.js}" defer></script>
-  <script th:src="@{/js/admin-grid.js}" defer></script>
-  <script th:src="@{/js/admin-ui.js}" defer></script>
-  <script th:src="@{/js/admin-navigation.js}" defer></script>
+  <script type="module" th:src="@{/js/admin/main.js}"></script>
 </div>
 
 <dialog th:fragment="milestoneLifecycleModal(bulkAction, singleAction, project, tab, kind)"

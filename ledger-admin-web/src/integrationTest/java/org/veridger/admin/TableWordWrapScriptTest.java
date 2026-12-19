@@ -57,10 +57,7 @@ import tools.jackson.databind.json.JsonMapper;
 @AdminTest
 class TableWordWrapScriptTest {
 
-    private static final List<String> SCRIPTS = List.of("theme-init.js", "vendor/tabulator.min.js", "local-time.js",
-            "passkey.js", "admin-shell.js", "admin-grid.js", "admin-ui.js", "admin-navigation.js");
-    private static final List<String> STYLES = List.of("tokens.css", "base.css", "layout.css", "components.css", "pages.css",
-            "utilities.css");
+    private static final List<String> SCRIPTS = List.of(StaticAssets.THEME, StaticAssets.GRIDS, StaticAssets.MODULES);
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"wrap-results\">(.*?)</pre>", Pattern.DOTALL);
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String LONG_TOKEN = "https://example.org/" + "a1b2c3d4e5f6".repeat(12);
@@ -256,10 +253,12 @@ class TableWordWrapScriptTest {
         String html = owner.perform(owner.get(uri)).andExpect(status().isOk()).andReturn().getResponse()
                 .getContentAsString();
         Path dir = Files.createTempDirectory(work, "page");
-        StaticAssets.copy(dir, SCRIPTS, STYLES);
+        StaticAssets.copy(dir, SCRIPTS, StaticAssets.STYLES);
         Files.writeString(dir.resolve("before.js"), BEFORE);
         Files.writeString(dir.resolve("scenario.js"), "\"use strict\";\nwindow.addEventListener(\"load\", async () => {\ntry {\n"
-                + "if (window.VeridgerGrid && typeof window.VeridgerGrid.ready === \"function\") { await window.VeridgerGrid.ready(); }\n"
+                + "if (document.documentElement.dataset.vgGridsReady === \"false\") {\n"
+                + "  await new Promise((done) => document.addEventListener(\"veridger:grids-ready\", done, { once: true }));\n"
+                + "}\n"
                 + "void document.documentElement.offsetHeight;\n"
                 + SCENARIO + """
                 } catch (failure) {

@@ -37,7 +37,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The script of the milestone page ({@code admin-ui.js}) run in a real browser engine on the page the application renders: the
+ * The script of the milestone page ({@code admin/milestones.js}) run in a real browser engine on the page the application renders:
+ * the
  * page is rendered by the application (MockMvc, an owner session), saved with the scripts and styles of the application next to
  * it, and opened from the disk by a headless Chrome or Edge, which runs every script of the page and then a scenario of the test,
  * and prints the page with the results of the scenario ({@code --dump-dom}). The requests the scripts would send are recorded,
@@ -50,10 +51,7 @@ import tools.jackson.databind.json.JsonMapper;
 @AdminTest
 class MilestoneDialogScriptTest {
 
-    private static final List<String> SCRIPTS = List.of("theme-init.js", "local-time.js", "passkey.js", "admin-shell.js",
-            "admin-ui.js", "admin-navigation.js");
-    private static final List<String> STYLES = List.of("tokens.css", "base.css", "layout.css", "components.css", "pages.css",
-            "utilities.css");
+    private static final List<String> SCRIPTS = List.of(StaticAssets.THEME, StaticAssets.MODULES);
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"awm-results\">(.*?)</pre>", Pattern.DOTALL);
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -442,7 +440,7 @@ class MilestoneDialogScriptTest {
                 .andReturn().getResponse().getContentAsString();
         String answered = answer == null ? "" : "window.awm.answer = " + JSON.writeValueAsString(answer.call()) + ";\n";
         Path dir = Files.createTempDirectory(work, "page");
-        StaticAssets.copy(dir, SCRIPTS, STYLES);
+        StaticAssets.copy(dir, SCRIPTS, StaticAssets.STYLES);
         Files.writeString(dir.resolve("before.js"), BEFORE + "window.awm.input = " + JSON.writeValueAsString(input) + ";\n"
                 + answered);
         Files.writeString(dir.resolve("scenario.js"), "\"use strict\";\ntry {\n" + scenario + """
@@ -453,7 +451,7 @@ class MilestoneDialogScriptTest {
         String page = StaticAssets.relative(html)
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
-        assertThat(page).contains("src=\"js/admin-ui.js\"", "src=\"before.js\"", "src=\"scenario.js\"");
+        assertThat(page).contains("type=\"module\" src=\"js/admin/main.js\"", "src=\"before.js\"", "src=\"scenario.js\"");
         Path file = dir.resolve("milestones.html");
         Files.writeString(file, page);
         JsonNode results = JSON.readTree(results(file));

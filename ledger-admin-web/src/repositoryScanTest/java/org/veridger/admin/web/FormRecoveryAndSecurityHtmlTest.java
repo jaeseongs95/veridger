@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.support.ResourceBundleMessageSource;
@@ -115,9 +116,15 @@ class FormRecoveryAndSecurityHtmlTest {
     @DisplayName("Admin JS scripts contain zero empty catch blocks and zero parameterless catch blocks")
     void adminScriptsContainNoEmptyOrParameterlessCatch() throws IOException {
         Path jsDir = Path.of("src/main/resources/static/js");
-        for (String name : List.of("admin-ui.js", "admin-navigation.js", "admin-shell.js", "theme-init.js",
-                "passkey.js")) {
-            String src = Files.readString(jsDir.resolve(name), StandardCharsets.UTF_8);
+        List<Path> scripts;
+        try (Stream<Path> files = Files.walk(jsDir)) {
+            scripts = files.filter(path -> path.toString().endsWith(".js") && !path.startsWith(jsDir.resolve("vendor")))
+                    .sorted().toList();
+        }
+        assertThat(scripts).as("scripts of the application").isNotEmpty();
+        for (Path script : scripts) {
+            String name = jsDir.relativize(script).toString();
+            String src = Files.readString(script, StandardCharsets.UTF_8);
             assertThat(hasEmptyCatch(src)).as("empty catch in " + name).isFalse();
             assertThat(hasParameterlessCatch(src)).as("parameterless catch in " + name).isFalse();
         }

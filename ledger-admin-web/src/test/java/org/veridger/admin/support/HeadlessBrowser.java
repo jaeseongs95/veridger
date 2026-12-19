@@ -179,6 +179,8 @@ public final class HeadlessBrowser {
      * {@code dir}; the profile is removed and every process of the browser stopped whatever the outcome ({@link #run(List,
      * Path, Path, Path, Duration)}). {@code --no-sandbox}: the page is the test's own file, and the sandbox of a headless
      * browser is not available on every runner (unprivileged user namespaces); nothing from the network is loaded.
+     * {@code --allow-file-access-from-files}: the script of the pages is a tree of modules, which a browser fetches with
+     * the rules of a request to another origin and refuses to load from files otherwise; the files are the test's own.
      */
     public static Dump dumpDom(Path dir, String page, @Nullable String windowSize, int virtualTimeMillis)
             throws IOException, InterruptedException {
@@ -186,7 +188,8 @@ public final class HeadlessBrowser {
         Path err = dir.resolve("browser.log");
         Path profile = dir.resolve("profile");
         List<String> command = new ArrayList<>(List.of(executable(), "--headless=new", "--no-sandbox", "--disable-gpu",
-                "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking"));
+                "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking",
+                "--allow-file-access-from-files"));
         if (windowSize != null) {
             command.add("--window-size=" + windowSize);
         }

@@ -93,7 +93,7 @@ class ConsolePresentersTest {
     }
 
     @Test
-    @DisplayName("a page is put into the model with the sessions it carries (a page without sessions leaves the labels to read every session); the page of a refusal is registered, and an input failure that was found before is raised after the registration")
+    @DisplayName("a page is put into the model with the sessions it carries (a page without sessions leaves the labels to read the authors they ask for); the page of a refusal is registered, and an input failure that was found before is raised after the registration")
     void pages() {
         // the page carries its sessions, so the service of every session is not asked
         SessionNames names = new SessionNames(mock(SessionAliasService.class));

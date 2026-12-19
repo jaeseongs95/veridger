@@ -14,8 +14,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpHeaders;
@@ -37,10 +35,12 @@ public final class GitHubReleaseClient implements ReleaseClient {
     private static final int MAX_REDIRECTS = 3;
     private static final int STREAM_BUFFER = 16_384;
     private static final int MAX_RELEASE_JSON_BYTES = 4 * 1024 * 1024;
-    private static final Pattern SCHEMA_MARKER = Pattern.compile("(?i)schema[- ]version\\s*[:=]\\s*V?(\\d+)");
 
-    /** Typed projection of the GitHub Releases API response (no JSON tree model). */
-    record GitHubReleaseDto(@Nullable String tag_name, @Nullable String html_url, @Nullable String body, boolean draft, boolean prerelease,
+    /**
+     * Typed projection of the GitHub Releases API response (no JSON tree model). The text of the release is not read: it is
+     * not signed, so nothing of the update depends on it.
+     */
+    record GitHubReleaseDto(@Nullable String tag_name, @Nullable String html_url, boolean draft, boolean prerelease,
             @Nullable List<@Nullable GitHubAssetDto> assets) {
     }
 
@@ -53,12 +53,10 @@ public final class GitHubReleaseClient implements ReleaseClient {
     private final URI latestUri;
     private final boolean requireHttps;
     private final Set<String> allowedHosts;
-    private final SchemaVersionSource schema;
 
-    public GitHubReleaseClient(LedgerAdminProperties properties, SchemaVersionSource schema,
-            @Qualifier("updateRestClient") RestClient client, JsonMapper mapper) {
+    public GitHubReleaseClient(LedgerAdminProperties properties, @Qualifier("updateRestClient") RestClient client,
+            JsonMapper mapper) {
         this.client = client;
-        this.schema = schema;
         this.mapper = mapper;
         LedgerAdminProperties.Update cfg = properties.update();
         String base = cfg.apiBaseUrl().endsWith("/")
@@ -133,8 +131,7 @@ public final class GitHubReleaseClient implements ReleaseClient {
             }
         }
         String htmlUrl = sanitizeHtmlUrl(dto.html_url());
-        int requiredSchema = parseRequiredSchema(dto.body(), schema.current());
-        return new ReleaseInfo(tag, version, htmlUrl, assets, requiredSchema);
+        return new ReleaseInfo(tag, version, htmlUrl, assets);
     }
 
     @FunctionalInterface
@@ -246,22 +243,6 @@ public final class GitHubReleaseClient implements ReleaseClient {
                     && parsed.getRawUserInfo() == null ? parsed.toString() : "";
         } catch (IllegalArgumentException invalid) {
             return "";
-        }
-    }
-
-    static int parseRequiredSchema(@Nullable String body, int fallback) {
-        if (body == null || body.isBlank()) {
-            return fallback;
-        }
-        Matcher matcher = SCHEMA_MARKER.matcher(body);
-        if (!matcher.find()) {
-            return fallback;
-        }
-        try {
-            return Integer.parseInt(matcher.group(1));
-        } catch (NumberFormatException overflow) {
-            // Fail closed on absurdly large schema numbers so one-click update is blocked.
-            return Integer.MAX_VALUE;
         }
     }
 }

@@ -156,17 +156,24 @@ class AdrPagesTest {
         assertThat(html).contains("action=\"/adrs/" + id + "/status\"").contains("value=\"ACCEPTED\"")
                 .contains("value=\"REJECTED\"").doesNotContain("value=\"DEPRECATED\"");
 
-        String noReason = browser.perform(browser.form(uri + "/status", Form.of("version", "1", "to", "ACCEPTED"),
-                browser.csrfOf(uri))).andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        String noKey = browser.perform(browser.form(uri + "/status", Form.of("version", "1", "to", "ACCEPTED",
+                "reason", REASON), browser.csrfOf(uri))).andExpect(status().isBadRequest()).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(noKey).contains("id=\"status-change\"").contains("alert-danger")
+                .containsPattern("name=\"operationKey\" value=\"[0-9a-f-]{36}\"");
+        String noReason = browser.perform(browser.form(uri + "/status", Form.of("version", "1", "to", "ACCEPTED",
+                "operationKey", UUID.randomUUID().toString()), browser.csrfOf(uri))).andExpect(status().isBadRequest())
+                .andReturn().getResponse().getContentAsString();
         assertThat(noReason).contains("id=\"status-change\"").contains("alert-danger");
         String stale = browser.perform(browser.form(uri + "/status", Form.of("version", "7", "to", "ACCEPTED",
-                "reason", REASON), browser.csrfOf(uri))).andExpect(status().isConflict()).andReturn().getResponse()
-                .getContentAsString();
+                "reason", REASON, "operationKey", UUID.randomUUID().toString()), browser.csrfOf(uri)))
+                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
         assertThat(stale).contains("alert-danger").contains(REASON);
         assertThat(rows.findById(AdrId.of(id)).orElseThrow().status()).isEqualTo(AdrStatus.PROPOSED);
 
-        browser.perform(browser.form(uri + "/status", Form.of("version", "1", "to", "ACCEPTED", "reason", REASON),
-                browser.csrfOf(uri))).andExpect(status().is3xxRedirection()).andExpect(redirectedUrl(uri));
+        browser.perform(browser.form(uri + "/status", Form.of("version", "1", "to", "ACCEPTED", "reason", REASON,
+                "operationKey", UUID.randomUUID().toString()), browser.csrfOf(uri)))
+                .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl(uri));
         assertThat(rows.findById(AdrId.of(id)).orElseThrow().status()).isEqualTo(AdrStatus.ACCEPTED);
         HistoryEntry row = history.findByEntityAndEntityIdOrderById(HistoryEntity.ADR, id).getLast();
         assertThat(row.toState()).isEqualTo("ACCEPTED");

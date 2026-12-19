@@ -4,19 +4,16 @@ package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.List;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.core.io.ClassPathResource;
 import org.veridger.admin.support.HeadlessBrowser;
+import org.veridger.admin.support.StaticAssets;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -27,7 +24,6 @@ import tools.jackson.databind.json.JsonMapper;
  */
 class UpdatePageScriptTest {
 
-    private static final List<String> SCRIPTS = List.of("admin-shell.js", "admin-ui.js", "admin-navigation.js");
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"upd-results\">(\\{.*?})</pre>", Pattern.DOTALL);
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -58,9 +54,7 @@ class UpdatePageScriptTest {
                 </main>
                 <pre id="upd-results"></pre>
                 <script src="js/before.js"></script>
-                <script src="js/admin-shell.js" defer></script>
-                <script src="js/admin-ui.js" defer></script>
-                <script src="js/admin-navigation.js" defer></script>
+                <script type="module" src="js/admin/main.js"></script>
                 <script src="js/scenario.js" defer></script>
                 </body>
                 </html>
@@ -167,8 +161,7 @@ class UpdatePageScriptTest {
                 </main>
                 <pre id="upd-results"></pre>
                 <script src="js/before.js"></script>
-                <script src="js/admin-shell.js" defer></script>
-                <script src="js/admin-ui.js" defer></script>
+                <script type="module" src="js/admin/main.js"></script>
                 <script src="js/scenario.js" defer></script>
                 </body>
                 </html>
@@ -253,8 +246,7 @@ class UpdatePageScriptTest {
                     </main>
                     <pre id="upd-results"></pre>
                     <script src="js/before.js"></script>
-                    <script src="js/admin-shell.js" defer></script>
-                    <script src="js/admin-ui.js" defer></script>
+                    <script type="module" src="js/admin/main.js"></script>
                     <script src="js/scenario.js" defer></script>
                     </body>
                     </html>
@@ -299,41 +291,12 @@ class UpdatePageScriptTest {
     }
 
     private static JsonNode runBrowserScenario(Path dir, String html, String beforeJs, String scenarioJs) throws Exception {
-        Path jsDir = Files.createDirectories(dir.resolve("js"));
-        for (String script : SCRIPTS) {
-            try (InputStream in = new ClassPathResource("static/js/" + script).getInputStream()) {
-                Files.write(jsDir.resolve(script), in.readAllBytes());
-            }
-        }
-        Files.writeString(jsDir.resolve("before.js"), beforeJs, StandardCharsets.UTF_8);
-        Files.writeString(jsDir.resolve("scenario.js"), scenarioJs, StandardCharsets.UTF_8);
+        StaticAssets.copy(dir, List.of(StaticAssets.MODULES), List.of());
+        Files.writeString(dir.resolve("js").resolve("before.js"), beforeJs, StandardCharsets.UTF_8);
+        Files.writeString(dir.resolve("js").resolve("scenario.js"), scenarioJs, StandardCharsets.UTF_8);
         Path page = dir.resolve("updates.html");
         Files.writeString(page, html, StandardCharsets.UTF_8);
-
-        String browser = HeadlessBrowser.executable();
-        Path profile = dir.resolve("profile");
-        Path out = dir.resolve("out.html");
-        Path err = dir.resolve("err.txt");
-        List<String> command = List.of(
-                browser,
-                "--headless=new",
-                "--no-sandbox",
-                "--disable-gpu",
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--disable-extensions",
-                "--disable-background-networking",
-                "--window-size=1280,800",
-                "--user-data-dir=" + profile,
-                "--virtual-time-budget=5000",
-                "--dump-dom",
-                page.toUri().toString());
-        HeadlessBrowser.run(command, out, err, profile, Duration.ofSeconds(120));
-        String dom = Files.readString(out, StandardCharsets.UTF_8);
-        Matcher matcher = RESULTS.matcher(dom);
-        assertThat(matcher.find()).as("scenario results in DOM (stderr=%s)", Files.readString(err, StandardCharsets.UTF_8))
-                .isTrue();
-        return JSON.readTree(matcher.group(1).replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
-                .replace("&amp;", "&"));
+        HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(dir, page.toUri().toString(), "1280,800", 5000);
+        return JSON.readTree(dump.results(RESULTS, "the scenario"));
     }
 }

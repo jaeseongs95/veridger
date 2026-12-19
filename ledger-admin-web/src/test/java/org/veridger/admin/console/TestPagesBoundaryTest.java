@@ -28,6 +28,13 @@ import org.veridger.application.admin.TestScreens.ListView;
 import org.veridger.application.admin.TestScreens.WaiverDecisionOutcome;
 import org.veridger.application.admin.TestScreens.WaiverItemView;
 import org.veridger.application.read.Page;
+import org.veridger.domain.rule.TestCasePriority;
+import org.veridger.domain.rule.TestCaseState;
+import org.veridger.domain.rule.TestOutcome;
+import org.veridger.domain.rule.TestRunSource;
+import org.veridger.domain.rule.TestRunState;
+import org.veridger.domain.rule.TestStanding;
+import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.OwnerIdentity;
 
 class TestPagesBoundaryTest {
@@ -44,6 +51,16 @@ class TestPagesBoundaryTest {
         assertThat(testPages.badgeClass("P1")).isEqualTo("badge badge-P1");
         assertThat(testPages.badgeClass("P2")).isEqualTo("badge badge-P2");
         assertThat(testPages.badgeClass("P3")).isEqualTo("badge badge-P3");
+        // every constant of the test enums the screens show has a badge; a token no enum has is neutral
+        for (Class<? extends Enum<?>> shown : List.of(TestOutcome.class, TestStanding.class, TestRunState.class,
+                TestRunSource.class, TestCaseState.class, TestCasePriority.class, TestWaiverState.class)) {
+            for (Enum<?> token : shown.getEnumConstants()) {
+                assertThat(testPages.badgeClass(token.name())).as(token.getDeclaringClass().getSimpleName() + "." + token)
+                        .isNotEqualTo("badge badge-neutral");
+            }
+        }
+        assertThat(testPages.badgeClass("ABANDONED")).isEqualTo("badge badge-CANCELLED");
+        assertThat(testPages.badgeClass("ENABLED")).isEqualTo("badge badge-neutral");
 
         // textPreview: strips Markdown syntax, collapses whitespace, and clips at 80 code points without splitting surrogates.
         assertThat(testPages.textPreview(null)).isEmpty();

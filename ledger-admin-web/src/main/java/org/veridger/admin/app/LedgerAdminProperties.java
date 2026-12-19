@@ -19,6 +19,7 @@ import org.springframework.util.StringUtils;
 import org.springframework.util.unit.DataSize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.veridger.web.RequestBodyLimit;
 
 /**
  * Settings of the admin web ({@code ledger.admin.*}). The two tokens are secrets: in a deployment they arrive through
@@ -73,13 +74,14 @@ public record LedgerAdminProperties(@Nullable String token, @Nullable String age
     }
 
     /**
-     * The maximum request size must be at least 1 byte and fit in an in-memory buffer check ({@code maxBytes + 1}). It is never
-     * absent: an empty value converts to nothing, and the binder then takes the default.
+     * The maximum request size is in the range that the request size filter can enforce ({@link RequestBodyLimit}), so a larger
+     * value stops the start instead of failing requests. It is never absent: an empty value converts to nothing, and the binder
+     * then takes the default.
      */
-    @AssertTrue(message = "ledger.admin.max-request-size must be between 1B and 2147483646B")
+    @AssertTrue(message = "ledger.admin.max-request-size must be between " + RequestBodyLimit.MIN_BYTES + "B and "
+            + RequestBodyLimit.MAX_BYTES + "B")
     public boolean isMaxRequestSizeUsable() {
-        return maxRequestSize.toBytes() >= 1L
-                && maxRequestSize.toBytes() < Integer.MAX_VALUE;
+        return RequestBodyLimit.isUsable(maxRequestSize.toBytes());
     }
 
     /** The sign-in that is in force: the chosen one, {@code passkey} when none was chosen. */

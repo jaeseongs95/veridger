@@ -75,7 +75,7 @@ class StepUpReauthMethodsWebTest {
                         "reason", "Before passkey verify",
                         "returnTo", "/oauth?tab=connections"), csrf)
                         .accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isForbidden());
 
         // Wrong passkey assertion is refused with 401
         MvcResult badOptions = passkeyOwner.perform(post(passkeyOwner, "/reauth/passkey/options", csrf, null))
@@ -105,6 +105,13 @@ class StepUpReauthMethodsWebTest {
                         "reason", "Verified with passkey",
                         "returnTo", "/oauth?tab=connections"), csrf))
                 .andExpect(redirectedUrl("/oauth?tab=connections&limit=50"));
+
+        // the revocation spent the passkey re-authentication: the same action again needs a new one
+        passkeyOwner.perform(passkeyOwner.form("/oauth/grants/revoke-all", Form.of(
+                        "reason", "Second revocation on the same proof",
+                        "returnTo", "/oauth?tab=connections"), csrf)
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isForbidden());
     }
 
     @Test

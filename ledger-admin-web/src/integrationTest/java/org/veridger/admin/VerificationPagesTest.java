@@ -140,7 +140,8 @@ class VerificationPagesTest {
         Browser browser = Browser.signedIn(mvc);
         post(browser, "/issues/" + issue, "/issues/" + issue + "/status", "version",
                 Long.toString(issues.findById(IssueId.of(issue)).orElseThrow().version()), "to", "RESOLVED", "reason", REASON,
-                "verificationWaivedReason", WAIVER).andExpect(status().is3xxRedirection());
+                "verificationWaivedReason", WAIVER, "operationKey", UUID.randomUUID().toString())
+                .andExpect(status().is3xxRedirection());
 
         String overview = page(browser, "/");
         assertThat(overview).contains("href=\"/verifications\"");
@@ -260,7 +261,8 @@ class VerificationPagesTest {
         Browser browser = Browser.signedIn(mvc);
         String uri = "/verifications/" + recorded.id();
 
-        String refused = post(browser, uri, uri + "/retract", "reason", "short").andExpect(status().isBadRequest())
+        String refused = post(browser, uri, uri + "/retract", "reason", "short", "operationKey",
+                UUID.randomUUID().toString()).andExpect(status().isBadRequest())
                 .andReturn().getResponse().getContentAsString();
         assertThat(refused).contains("id=\"modal-verification-retract\"")
                 .contains("data-open-on-load=\"true\"")
@@ -323,14 +325,16 @@ class VerificationPagesTest {
                 .contains("The latest verification of this item failed.").contains("id=\"status-waiver\"")
                 .contains("Complete with waived verification");
 
-        String refused = post(browser, uri, "/tasks/status", "id", task, "version", "1", "to", "COMPLETED", "reason", REASON)
+        String refused = post(browser, uri, "/tasks/status", "id", task, "version", "1", "to", "COMPLETED", "reason", REASON,
+                "operationKey", UUID.randomUUID().toString())
                 .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
         assertThat(refused).contains("id=\"status-verification-refused\"").contains("role=\"alert\"")
                 .contains("href=\"/verifications/" + failed + "\"").contains("href=\"#status-waiver\"");
         assertThat(tasks.findById(TaskId.of(task)).orElseThrow().state().name()).isEqualTo("PLANNED");
 
         post(browser, uri, "/tasks/status", "id", task, "version", "1", "to", "COMPLETED", "reason", REASON,
-                "verificationWaivedReason", WAIVER).andExpect(status().is3xxRedirection());
+                "verificationWaivedReason", WAIVER, "operationKey", UUID.randomUUID().toString())
+                .andExpect(status().is3xxRedirection());
 
         assertThat(tasks.findById(TaskId.of(task)).orElseThrow().state().name()).isEqualTo("COMPLETED");
         HistoryEntry row = history.findByEntityAndEntityIdOrderById(HistoryEntity.TASK, task).getLast();

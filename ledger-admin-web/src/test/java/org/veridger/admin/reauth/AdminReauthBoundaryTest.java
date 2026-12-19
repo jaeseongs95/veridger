@@ -137,8 +137,7 @@ class AdminReauthBoundaryTest {
         MockHttpSession session = new MockHttpSession();
         req.setSession(session);
         assertThat(ReauthSession.resolve(req, tokenActor, FIXED_CLOCK).verified()).isFalse();
-        session.setAttribute(ReauthSession.VERIFIED_AT_ATTR, NOW);
-        session.setAttribute(ReauthSession.VERIFIED_METHOD_ATTR, 12345);
+        session.setAttribute(ReauthSession.PROOF_ATTR, NOW);
         assertThat(ReauthSession.resolve(req, tokenActor, FIXED_CLOCK).verified()).isFalse();
 
         // Method mismatch (session stamped with passkey while current actor is token)
@@ -163,7 +162,7 @@ class AdminReauthBoundaryTest {
 
         // StepUpState null method normalization
         assertThat(StepUpState.unverified(null).signInMethod()).isEqualTo(StepUpState.METHOD_UNKNOWN);
-        assertThat(StepUpState.verified(null, NOW).signInMethod()).isEqualTo(StepUpState.METHOD_UNKNOWN);
+        assertThat(StepUpState.verified(null, NOW, () -> true).signInMethod()).isEqualTo(StepUpState.METHOD_UNKNOWN);
 
         // safeReturnTo rejects null, blank, overlength, open redirects, backslashes, fragments, and control chars
         assertThat(ReauthSession.safeReturnTo(null)).isEqualTo("/oauth");
@@ -462,23 +461,30 @@ class AdminReauthBoundaryTest {
                 AdminReauthBoundaryTest.class.getDeclaredMethod("stepUpParamHolder", StepUpState.class), 0);
         assertThat(resolver.supportsParameter(param)).isTrue();
 
+        // The resolver reads the principal of the servlet request (as ServletWebRequest does in production).
         NativeWebRequest noPrincipal = mock(NativeWebRequest.class);
         when(noPrincipal.getNativeRequest(jakarta.servlet.http.HttpServletRequest.class))
                 .thenReturn(new MockHttpServletRequest());
-        when(noPrincipal.getUserPrincipal()).thenReturn(null);
 
         StepUpState unverified = resolver.resolveArgument(param, null, noPrincipal, null);
         assertThat(unverified.verified()).isFalse();
         assertThat(unverified.signInMethod()).isEqualTo(StepUpState.METHOD_UNKNOWN);
+
+        MockHttpServletRequest plainPrincipalReq = new MockHttpServletRequest();
+        plainPrincipalReq.setUserPrincipal(() -> "owner");
+        NativeWebRequest plainPrincipal = mock(NativeWebRequest.class);
+        when(plainPrincipal.getNativeRequest(jakarta.servlet.http.HttpServletRequest.class))
+                .thenReturn(plainPrincipalReq);
+        assertThat(resolver.resolveArgument(param, null, plainPrincipal, null).verified()).isFalse();
 
         Authentication auth = UsernamePasswordAuthenticationToken.authenticated("owner", null, List.of());
         MockHttpServletRequest req = new MockHttpServletRequest();
         MockHttpSession session = new MockHttpSession();
         ReauthSession.markVerified(session, StepUpState.METHOD_TOKEN, NOW);
         req.setSession(session);
+        req.setUserPrincipal(auth);
         NativeWebRequest authedReq = mock(NativeWebRequest.class);
         when(authedReq.getNativeRequest(jakarta.servlet.http.HttpServletRequest.class)).thenReturn(req);
-        when(authedReq.getUserPrincipal()).thenReturn(auth);
         when(owners.of(auth)).thenReturn(OwnerIdentity.of("token:owner"));
 
         StepUpState verified = resolver.resolveArgument(param, null, authedReq, null);

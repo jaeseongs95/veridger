@@ -25,18 +25,18 @@
 <div th:fragment="reauthPanel(prefix, reauthMethod, reauthFresh, reauthReturnTo)" class="form-field form-field-full"
      data-reauth-panel>
   <div th:if="${reauthFresh}" class="alert alert-success" role="status" th:text="#{rules.reauth.confirmed}">
-    Re-authentication confirmed for this session.
+    Owner re-authentication confirmed for the next sensitive action.
   </div>
   <div th:unless="${reauthFresh}" class="alert alert-warning" role="status" th:text="#{rules.reauth.required}">
     This action affects all projects and requires fresh owner re-authentication before submitting.
   </div>
-  <th:block th:if="${reauthMethod == 'TOKEN'}">
+  <th:block th:if="${reauthMethod == 'token'}">
     <label th:for="${prefix + '-reauth-token'}" th:text="#{rules.reauth.tokenLabel}">Admin token (re-authentication)</label>
     <input th:id="${prefix + '-reauth-token'}" name="reauthToken" type="password" autocomplete="current-password"
            th:required="${!reauthFresh}">
     <p class="hint" th:text="#{rules.reauth.tokenHint}">Re-enter the admin token to confirm this global change.</p>
   </th:block>
-  <th:block th:if="${reauthMethod == 'PASSKEY'}">
+  <th:block th:if="${reauthMethod == 'passkey'}">
     <div class="form-actions">
       <button type="button" class="secondary btn-sm" data-reauth-passkey
               th:attr="data-reauth-status=${prefix + '-reauth-status'}"
@@ -46,7 +46,7 @@
             th:text="${reauthFresh} ? #{rules.reauth.confirmed} : #{rules.reauth.passkeyHint}">Confirm with your passkey first.</span>
     </div>
   </th:block>
-  <th:block th:if="${reauthMethod == 'OIDC'}">
+  <th:block th:if="${reauthMethod == 'oidc'}">
     <div class="form-actions">
       <a class="button secondary btn-sm" th:href="@{/reauth/oidc(returnTo=${reauthReturnTo})}"
          th:text="#{rules.reauth.oidcBtn}">Re-authenticate via OIDC</a>

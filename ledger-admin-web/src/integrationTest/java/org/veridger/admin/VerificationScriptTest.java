@@ -47,10 +47,7 @@ import tools.jackson.databind.json.JsonMapper;
 @AdminTest
 class VerificationScriptTest {
 
-    private static final List<String> SCRIPTS = List.of("theme-init.js", "local-time.js", "passkey.js", "admin-shell.js",
-            "admin-ui.js", "admin-navigation.js");
-    private static final List<String> STYLES = List.of("tokens.css", "base.css", "layout.css", "components.css", "pages.css",
-            "utilities.css");
+    private static final List<String> SCRIPTS = List.of(StaticAssets.THEME, StaticAssets.MODULES);
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"awm-results\">(.*?)</pre>", Pattern.DOTALL);
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String BEFORE = """
@@ -181,7 +178,8 @@ class VerificationScriptTest {
         String other = seeds.task(project, "Task completed without a check");
         Browser owner = Browser.signedIn(mvc);
         owner.perform(owner.form("/tasks/status", Form.of("id", other, "version", "1", "to", "COMPLETED", "reason",
-                "the owner decided this at the console", "verificationWaivedReason", "No bench this week."),
+                "the owner decided this at the console", "verificationWaivedReason", "No bench this week.",
+                "operationKey", UUID.randomUUID().toString()),
                 owner.csrfOf("/tasks/detail?id=" + other))).andExpect(status().is3xxRedirection());
 
         JsonNode list = run("/verifications?project=" + project.project(), """
@@ -231,7 +229,8 @@ class VerificationScriptTest {
         String uri = "/verifications/" + id;
         Browser owner = Browser.signedIn(mvc);
 
-        String failedHtml = owner.perform(owner.form(uri + "/retract", Form.of("reason", "short"), owner.csrfOf(uri)))
+        String failedHtml = owner.perform(owner.form(uri + "/retract", Form.of("reason", "short", "operationKey",
+                UUID.randomUUID().toString()), owner.csrfOf(uri)))
                 .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
         JsonNode recovery = runHtml(failedHtml, """
                 const awm = window.awm;
@@ -336,7 +335,7 @@ class VerificationScriptTest {
     private JsonNode runHtml(String html, String scenario) throws Exception {
         // every page of a test gets its own directory: a second page must not meet the files of the first
         Path dir = Files.createTempDirectory(work, "page");
-        StaticAssets.copy(dir, SCRIPTS, STYLES);
+        StaticAssets.copy(dir, SCRIPTS, StaticAssets.STYLES);
         Files.writeString(dir.resolve("before.js"), BEFORE);
         Files.writeString(dir.resolve("scenario.js"), "\"use strict\";\ntry {\n" + scenario + """
                 } catch (failure) {
@@ -346,7 +345,7 @@ class VerificationScriptTest {
         String page = StaticAssets.relative(html)
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
-        assertThat(page).contains("src=\"js/admin-ui.js\"", "src=\"before.js\"", "src=\"scenario.js\"");
+        assertThat(page).contains("type=\"module\" src=\"js/admin/main.js\"", "src=\"before.js\"", "src=\"scenario.js\"");
         Path file = dir.resolve("page.html");
         Files.writeString(file, page);
         JsonNode results = JSON.readTree(results(dir, file));

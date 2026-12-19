@@ -38,10 +38,7 @@ import tools.jackson.databind.json.JsonMapper;
 @AdminTest
 class AdrScreenScriptTest {
 
-    private static final List<String> SCRIPTS = List.of("theme-init.js", "local-time.js", "passkey.js", "admin-shell.js",
-            "admin-ui.js", "admin-navigation.js");
-    private static final List<String> STYLES = List.of("tokens.css", "base.css", "layout.css", "components.css", "pages.css",
-            "utilities.css");
+    private static final List<String> SCRIPTS = List.of(StaticAssets.THEME, StaticAssets.MODULES);
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"adr-results\">(.*?)</pre>", Pattern.DOTALL);
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -191,7 +188,7 @@ class AdrScreenScriptTest {
         Browser owner = Browser.signedIn(mvc);
         String html = owner.perform(owner.get(uri)).andExpect(status().isOk()).andReturn().getResponse()
                 .getContentAsString();
-        StaticAssets.copy(work, SCRIPTS, STYLES);
+        StaticAssets.copy(work, SCRIPTS, StaticAssets.STYLES);
         Files.writeString(work.resolve("before.js"), BEFORE);
         Files.writeString(work.resolve("scenario.js"), "\"use strict\";\ntry {\n" + scenario + """
                 } catch (failure) {

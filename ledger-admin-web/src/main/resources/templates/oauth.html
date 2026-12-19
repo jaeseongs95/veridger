@@ -137,7 +137,7 @@
       <span th:unless="${stepUpVerified}" class="badge" th:text="#{reauth.requiredBadge}">Required</span>
     </div>
     <p th:if="${stepUpVerified}" class="alert alert-success" role="status" th:text="#{reauth.verifiedHelp}">
-      Recent owner verification is active for up to 5 minutes. Sensitive OAuth and CI policy actions are unlocked.
+      Owner verification is active for one sensitive action within 5 minutes. After that action, verify again for the next one.
     </p>
     <div th:unless="${stepUpVerified}">
       <p class="hint" th:text="#{reauth.intro}">

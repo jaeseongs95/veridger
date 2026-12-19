@@ -64,12 +64,10 @@ class FormResultFocusScriptTest {
     private static final Path ALTERNATE = BASE.resolve("alternate");
     private static final Path KEY_DIRECTORY = BASE.resolve("keys");
     private static final String KEY_ID = newKey();
-    private static final List<String> SCRIPTS = List.of("theme-init.js", "local-time.js", "passkey.js", "admin-shell.js",
-            "admin-ui.js", "admin-navigation.js");
-    private static final List<String> STYLES = List.of("tokens.css", "base.css", "layout.css", "components.css", "pages.css",
-            "utilities.css");
+    private static final List<String> SCRIPTS = List.of(StaticAssets.THEME, StaticAssets.MODULES);
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"afr-results\">(.*?)</pre>", Pattern.DOTALL);
-    private static final Pattern APP_SCRIPT = Pattern.compile("<script src=\"js/[^\"]+\"(?: defer)?></script>");
+    private static final Pattern APP_SCRIPT = Pattern.compile(
+            "<script(?: type=\"module\")? src=\"js/[^\"]+\"(?: defer)?></script>");
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     /** The sizes of the screen the results are measured at. */
@@ -446,7 +444,7 @@ class FormResultFocusScriptTest {
                 scenario);
         String page = withResources(start).replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
-        assertThat(page).contains("src=\"js/admin-navigation.js\"", "src=\"before.js\"", "src=\"scenario.js\"");
+        assertThat(page).contains("type=\"module\" src=\"js/admin/main.js\"", "src=\"before.js\"", "src=\"scenario.js\"");
         return open(screen, folder, page, "");
     }
 
@@ -463,7 +461,7 @@ class FormResultFocusScriptTest {
 
     private Path prepare(String name, String before, String scenario) throws IOException {
         Path folder = Files.createDirectories(work.resolve(name));
-        StaticAssets.copy(folder, SCRIPTS, STYLES);
+        StaticAssets.copy(folder, SCRIPTS, StaticAssets.STYLES);
         Files.writeString(folder.resolve("before.js"), before);
         Files.writeString(folder.resolve("scenario.js"), "\"use strict\";\n(async () => {\ntry {\n" + scenario + """
                 } catch (failure) {

@@ -52,7 +52,7 @@
 
   <!-- Shared set settings: Rename, Linked Projects, and All-Projects Global Toggle (with preview + re-auth) -->
   <section class="card" th:if="${ruleSet.state().name() == 'ACTIVE'}">
-    <details class="disclosure" th:open="${formErrorCode == 'REAUTH_REQUIRED' or formErrorCode == 'REAUTH_INVALID' or formErrorCode == 'RULES_LIMIT'}">
+    <details class="disclosure" th:open="${formErrorCode == 'REAUTH_REQUIRED' or formErrorCode == 'UNAUTHORIZED' or formErrorCode == 'RULES_LIMIT'}">
       <summary th:text="#{rules.sets.settings}">Set settings &amp; global scope</summary>
 
       <form method="post" th:action="@{/rule-sets/{code}/rename(code=${ruleSet.setCode()})}" class="form-wide">

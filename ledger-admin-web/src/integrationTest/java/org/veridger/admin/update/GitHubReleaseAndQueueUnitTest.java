@@ -120,18 +120,17 @@ class GitHubReleaseAndQueueUnitTest {
 
         String base = "http://127.0.0.1:" + server.getAddress().getPort();
         JsonMapper mapper = JsonMapper.builder().build();
-        GitHubReleaseClient client = new GitHubReleaseClient(props(base + "/", dir), () -> 7, TestRestClient.shared(), mapper);
+        GitHubReleaseClient client = new GitHubReleaseClient(props(base + "/", dir), TestRestClient.shared(), mapper);
 
-        // sanitizeHtmlUrl rejects javascript: and blank body falls back to the schema version of the product
+        // sanitizeHtmlUrl rejects javascript:
         ReleaseInfo info = client.fetchLatest();
         assertThat(info.htmlUrl()).isEmpty();
-        assertThat(info.requiredSchemaVersion()).isEqualTo(7);
 
-        // Malformed html_url and valid https html_url
+        // Malformed html_url; the text of the release is not read, whatever it says
         latestBody[0] = "{\"tag_name\":\"v4.3.1\",\"html_url\":\"not a uri\",\"body\":\"Schema-Version: 99999999999999999\",\"draft\":false,\"prerelease\":false,\"assets\":[]}";
-        ReleaseInfo overflow = client.fetchLatest();
-        assertThat(overflow.htmlUrl()).isEmpty();
-        assertThat(overflow.requiredSchemaVersion()).isEqualTo(Integer.MAX_VALUE);
+        ReleaseInfo malformedUrl = client.fetchLatest();
+        assertThat(malformedUrl.htmlUrl()).isEmpty();
+        assertThat(malformedUrl.version()).isEqualTo(new SemVer(4, 3, 1));
 
         // Draft, prerelease, invalid JSON, non-2xx
         latestBody[0] = "{\"tag_name\":\"v4.3.1\",\"html_url\":\"\",\"body\":\"\",\"draft\":true,\"prerelease\":false,\"assets\":[]}";
@@ -166,13 +165,9 @@ class GitHubReleaseAndQueueUnitTest {
         assertThatThrownBy(() -> client.downloadBytes(URI.create("http://user:pass@127.0.0.1/file"), 64))
                 .isInstanceOf(IOException.class).hasMessageContaining("user information");
 
-        GitHubReleaseClient httpsClient = new GitHubReleaseClient(props("https://api.github.com", dir), () -> 7, TestRestClient.shared(), mapper);
+        GitHubReleaseClient httpsClient = new GitHubReleaseClient(props("https://api.github.com", dir), TestRestClient.shared(), mapper);
         assertThatThrownBy(() -> httpsClient.downloadBytes(URI.create("https://api.github.com:8443/x"), 64))
                 .isInstanceOf(IOException.class).hasMessageContaining("port");
-
-        assertThat(GitHubReleaseClient.parseRequiredSchema(null, 5)).isEqualTo(5);
-        assertThat(GitHubReleaseClient.parseRequiredSchema("no marker here", 5)).isEqualTo(5);
-        assertThat(GitHubReleaseClient.parseRequiredSchema("schema-version: V12", 5)).isEqualTo(12);
     }
 
     @Test
@@ -207,7 +202,7 @@ class GitHubReleaseAndQueueUnitTest {
         // Path traversal in verifiedJars is refused
         Path sample = dir.resolve("sample.jar");
         Files.writeString(sample, "jar", StandardCharsets.UTF_8);
-        ReleaseInfo release = new ReleaseInfo("v4.3.1", SemVer.parse("4.3.1").orElseThrow(), "", List.of(), 7);
+        ReleaseInfo release = new ReleaseInfo("v4.3.1", SemVer.parse("4.3.1").orElseThrow(), "", List.of());
         assertThatThrownBy(() -> queue.stageAndRequest(release, Map.of("../escape.jar", sample),
                 Map.of(), "", "owner", Instant.parse("2026-11-27T00:00:00Z")))
                 .isInstanceOf(IOException.class).hasMessageContaining("escaped");
@@ -224,7 +219,7 @@ class GitHubReleaseAndQueueUnitTest {
     void fileUpdateQueueRefusesLinksAndJunctionsAtEverySegment(@TempDir Path dir) throws IOException {
         Path sample = dir.resolve("sample.jar");
         Files.writeString(sample, "jar-bytes", StandardCharsets.UTF_8);
-        ReleaseInfo release = new ReleaseInfo("v4.3.1", SemVer.parse("4.3.1").orElseThrow(), "", List.of(), 7);
+        ReleaseInfo release = new ReleaseInfo("v4.3.1", SemVer.parse("4.3.1").orElseThrow(), "", List.of());
         Instant now = Instant.parse("2026-11-27T00:00:00Z");
 
         // 1. Staged subdirectory replaced by a directory link/junction pointing outside
@@ -368,7 +363,7 @@ class GitHubReleaseAndQueueUnitTest {
     void fileUpdateQueueRejectsNonDirectoryAndCanonicalEscapePaths(@TempDir Path dir) throws IOException {
         Path outside = Files.createDirectory(dir.resolve("outside-target"));
         Path sample = Files.writeString(dir.resolve("sample.jar"), "jar-bytes", StandardCharsets.UTF_8);
-        ReleaseInfo release = new ReleaseInfo("v4.4.0", SemVer.parse("4.4.0").orElseThrow(), "", List.of(), 7);
+        ReleaseInfo release = new ReleaseInfo("v4.4.0", SemVer.parse("4.4.0").orElseThrow(), "", List.of());
         Instant now = Instant.parse("2026-12-08T12:00:00Z");
 
         // 1. Update directory appears as non-directory after createDirectories

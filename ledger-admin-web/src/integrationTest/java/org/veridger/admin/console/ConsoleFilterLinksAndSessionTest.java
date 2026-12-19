@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -255,8 +256,8 @@ class ConsoleFilterLinksAndSessionTest {
     }
 
     @Test
-    @DisplayName("Session names resolve aliases by generation time, history offset, lazy service load, and deletion filter")
-    void sessionNamesCoversLazyLoadingTimeHistoryAndVisibility() {
+    @DisplayName("Session names resolve aliases by generation time and history offset, reading each asked author once when the page carries no sessions")
+    void sessionNamesCoversLazyLoadingTimeAndHistory() {
         Instant t1 = Instant.parse("2026-11-01T00:00:00Z");
         Instant t2 = Instant.parse("2026-11-10T00:00:00Z");
         Instant beforeT1 = Instant.parse("2026-10-15T00:00:00Z");
@@ -264,19 +265,19 @@ class ConsoleFilterLinksAndSessionTest {
         LedgerSession activeGen1 = new LedgerSession("claude:s1", 1L, "Alpha One", Flag.YES, Flag.NO, 0L, t1);
         LedgerSession activeGen2 = new LedgerSession("claude:s1", 2L, "Alpha Two", Flag.YES, Flag.NO, 100L, t2);
         LedgerSession nullOpened = new LedgerSession("codex:s2", 1L, "Legacy Box", Flag.YES, Flag.NO, 0L, null);
-        LedgerSession deleted = new LedgerSession("gemini:s3", 1L, "Removed", Flag.NO, Flag.YES, 0L, t1);
         LedgerSession ownerRow = new LedgerSession("user:owner", 1L, "Owner", Flag.YES, Flag.NO, 0L, t1);
 
         AtomicInteger serviceLoads = new AtomicInteger();
         SessionAliasService stubService = new SessionAliasService(null, null, null) {
             @Override
-            public List<LedgerSession> sessions() {
+            public List<LedgerSession> sessionsFor(List<String> authors) {
                 serviceLoads.incrementAndGet();
-                return List.of(activeGen1, activeGen2, nullOpened, deleted, ownerRow);
+                return Stream.of(activeGen1, activeGen2, nullOpened, ownerRow)
+                        .filter(row -> authors.contains(row.author())).toList();
             }
         };
 
-        // use(null) keeps lazy loading active and caches the single service call
+        // use(null) reads each session author on the first label asked for it, once; an author that is no session is not read
         SessionNames names = new SessionNames(stubService);
         names.use(null);
         assertThat(names.alias("claude:s1")).isEqualTo("Alpha Two");
@@ -285,7 +286,7 @@ class ConsoleFilterLinksAndSessionTest {
         assertThat(names.label("claude:s1")).isEqualTo("Alpha Two");
         assertThat(names.label("claude:unknown")).isEqualTo("claude:unknown");
         assertThat(names.label("user:owner")).isEqualTo("user:owner");
-        assertThat(serviceLoads.get()).isEqualTo(1);
+        assertThat(serviceLoads.get()).isEqualTo(2);
 
         // label(author, Instant): null instant, exact/between generations, before first generation, null openedAt
         assertThat(names.label("claude:s1", null)).isEqualTo("Alpha Two");
@@ -298,9 +299,8 @@ class ConsoleFilterLinksAndSessionTest {
         assertThat(names.labelHistory("claude:s1", 0L)).isEqualTo("claude:s1");
         assertThat(names.labelHistory("claude:s1", 50L)).isEqualTo("Alpha One");
         assertThat(names.labelHistory("claude:s1", 101L)).isEqualTo("Alpha Two");
-
-        // visibleAuthors excludes deleted sessions and non-session ids
-        assertThat(names.visibleAuthors()).containsExactlyInAnyOrder("claude:s1", "codex:s2");
+        assertThat(serviceLoads.get()).as("one read per asked session author: claude:s1, claude:unknown, codex:s2")
+                .isEqualTo(3);
     }
 
     @Test

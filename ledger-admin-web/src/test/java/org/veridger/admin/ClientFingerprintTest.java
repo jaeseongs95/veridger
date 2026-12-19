@@ -186,7 +186,7 @@ class ClientFingerprintTest {
         AtomicInteger chainCalls = new AtomicInteger();
         FilterChain chain = (_, _) -> chainCalls.incrementAndGet();
         for (String[] pair : new String[][] { { "GET", "/admin/healthz" }, { "GET", "/admin/favicon.ico" }, { "GET", "/admin/favicon.svg" },
-                { "GET", "/admin/css/base.css" }, { "GET", "/admin/js/admin-ui.js" },
+                { "GET", "/admin/css/base.css" }, { "GET", "/admin/js/admin/main.js" },
                 { "GET", "/admin/oauth2/authorization/idp" }, { "GET", "/admin/login/oauth2/code/idp" },
                 { "POST", "/admin/login" } }) {
             MockHttpServletRequest assetReq = new MockHttpServletRequest(pair[0], pair[1]);

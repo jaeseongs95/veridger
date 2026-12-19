@@ -3,11 +3,13 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nimbusds.jwt.JWTClaimsSet;
+import jakarta.servlet.http.Cookie;
 import java.time.Instant;
 import java.util.Date;
 import java.util.Objects;
@@ -20,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.admin.app.SignInMethod;
+import org.veridger.admin.security.CorrelatedAuthorizationRequestRepository;
 import org.veridger.admin.session.AdminSessionCookies;
 import org.veridger.admin.session.ClientFingerprint;
 import org.veridger.admin.session.SessionSignIn;
@@ -34,7 +37,9 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -71,18 +76,30 @@ class OidcTest {
     @Autowired
     private org.veridger.application.admin.AdminSessionService sessions;
 
-    /** The authorization request of the browser: where it goes, with what. */
-    private record Authorization(MultiValueMap<String, String> query, String state, String nonce) {
+    /**
+     * The authorization request of the browser: where it goes, with what, and the correlation cookie that the browser sends
+     * back with the callback.
+     */
+    private record Authorization(MultiValueMap<String, String> query, String state, String nonce, Cookie correlation) {
     }
 
     private Authorization start(Browser browser) throws Exception {
-        String location = browser.perform(browser.get("/oauth2/authorization/mock")).andExpect(status().is3xxRedirection())
-                .andReturn().getResponse().getHeader(HttpHeaders.LOCATION);
+        return authorization(browser.perform(browser.get("/oauth2/authorization/mock")).andReturn());
+    }
+
+    private static Authorization authorization(MvcResult started) {
+        assertThat(started.getResponse().getStatus()).isEqualTo(302);
+        String location = started.getResponse().getHeader(HttpHeaders.LOCATION);
         MultiValueMap<String, String> query = UriComponentsBuilder.fromUriString(Objects.requireNonNull(location)).build()
                 .getQueryParams();
         assertThat(location).startsWith(PROVIDER.issuer() + "/authorize");
+        String line = started.getResponse().getHeaders(HttpHeaders.SET_COOKIE).stream()
+                .filter(header -> header.startsWith(CorrelatedAuthorizationRequestRepository.COOKIE_NAME + "="))
+                .findFirst().orElseThrow();
+        Cookie correlation = new Cookie(CorrelatedAuthorizationRequestRepository.COOKIE_NAME,
+                line.substring(line.indexOf('=') + 1, line.indexOf(';')));
         return new Authorization(query, decoded(Objects.requireNonNull(query.getFirst("state"))),
-                decoded(Objects.requireNonNull(query.getFirst("nonce"))));
+                decoded(Objects.requireNonNull(query.getFirst("nonce"))), correlation);
     }
 
     private static String decoded(String value) {
@@ -92,7 +109,27 @@ class OidcTest {
     private org.springframework.test.web.servlet.ResultActions callback(Browser browser, String state,
             Consumer<JWTClaimsSet.Builder> tweak, Authorization authorization) throws Exception {
         PROVIDER.issue(authorization.nonce(), tweak);
-        return browser.perform(browser.get("/login/oauth2/code/mock").param("code", "a-code").param("state", state));
+        return browser.perform(browser.get("/login/oauth2/code/mock").param("code", "a-code").param("state", state)
+                .cookie(authorization.correlation()));
+    }
+
+    @Test
+    @DisplayName("the start of a sign-in by nobody signed in makes no session, and the cross-site callback, which brings the "
+            + "correlation cookie but no session cookie, signs the owner in")
+    void theSignInNeedsNoSessionBeforeTheCallback() throws Exception {
+        MvcResult started = mvc.perform(get("/oauth2/authorization/mock").accept(MediaType.TEXT_HTML)).andReturn();
+        assertThat(started.getRequest().getSession(false)).as("a session made by the start of the sign-in").isNull();
+        Authorization authorization = authorization(started);
+
+        PROVIDER.issue(authorization.nonce(), _ -> { });
+        MvcResult signedIn = mvc.perform(get("/login/oauth2/code/mock").param("code", "a-code")
+                .param("state", authorization.state()).cookie(authorization.correlation()).accept(MediaType.TEXT_HTML))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, org.hamcrest.Matchers.endsWith("/"))).andReturn();
+
+        MockHttpSession session = (MockHttpSession) Objects.requireNonNull(signedIn.getRequest().getSession(false));
+        mvc.perform(get("/api/session").session(session).accept(MediaType.APPLICATION_JSON)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.signIn").value("OIDC"));
     }
 
     @Test
@@ -228,7 +265,7 @@ class OidcTest {
         String cookie = signedIn.substring(AdminSessionCookies.COOKIE_NAME.length() + 1, signedIn.indexOf(';'));
         Browser restarted = new Browser(mvc);
         restarted.perform(restarted.get("/api/session").accept(MediaType.APPLICATION_JSON)
-                .cookie(new jakarta.servlet.http.Cookie(AdminSessionCookies.COOKIE_NAME, cookie)))
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, cookie)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.signIn").value("OIDC"));
 
         OwnerIdentity owner = OwnerIdentity.of("oidc:" + PROVIDER.issuer() + "#" + MockOidcProvider.SUBJECT);
@@ -245,7 +282,7 @@ class OidcTest {
         for (IssuedSession refused : java.util.List.of(otherAddress, otherIssuer, token)) {
             Browser other = new Browser(mvc);
             other.perform(other.get("/sessions")
-                    .cookie(new jakarta.servlet.http.Cookie(AdminSessionCookies.COOKIE_NAME, refused.rawToken())))
+                    .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, refused.rawToken())))
                     .andExpect(status().is3xxRedirection())
                     .andExpect(header().string(HttpHeaders.LOCATION, org.hamcrest.Matchers.endsWith("/login")));
             assertThat(jdbc.sql("SELECT revocation_reason FROM admin_session_family WHERE family_id = :id")

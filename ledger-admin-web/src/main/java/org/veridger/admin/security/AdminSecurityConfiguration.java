@@ -81,9 +81,6 @@ public class AdminSecurityConfiguration {
     /** How long the sign-in with a one-time code lasts: the time to register a passkey. */
     private static final int ENROLLMENT_SECONDS = 900;
 
-    /** Session attribute recording the UTC {@link java.time.Instant} of the latest explicit owner re-authentication. */
-    public static final String REAUTH_AT_ATTR = "veridger.reauth.at";
-
     /**
      * No inline script or style: the pages load their script and style from the application itself. Nobody may frame the
      * pages, and forms post only back to the application.
@@ -125,7 +122,7 @@ public class AdminSecurityConfiguration {
             ObjectProvider<EnrollmentTokenService> codes, AdminSessionContextRepository sessionContextRepository,
             AdminSessionFilter sessionFilter, AdminSessionLogoutHandler sessionLogoutHandler,
             OAuthUiProperties oauth, OidcReauthSupport oidcReauth,
-            CookieOAuth2AuthorizationRequestRepository oauth2AuthRequests) {
+            CorrelatedAuthorizationRequestRepository oauth2AuthRequests) {
         AuthenticationManager bearer = new ProviderManager(tokens);
         boolean console = mode == AdminMode.CONSOLE;
         // off (the default), the OAuth surface does not exist and nothing of it is open; setup mode has no OAuth surface at all

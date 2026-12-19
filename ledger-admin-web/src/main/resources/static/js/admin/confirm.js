@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Confirmation of a dangerous action: the typed-name confirmation (the confirm button stays disabled until the text typed is
+// the name shown, compared once a Korean IME composition has ended; Enter while composing never sends the form), and the
+// reusable confirmation dialog of a form that carries data-confirm-title.
+
+import { isComposingKey } from "./dom.js";
+import { closeModal, openModal } from "./modal.js";
+
+/** Enables the confirm button of {@code form} only while the typed name equals the expected one. */
+export function syncConfirmName(form) {
+  const input = form.querySelector("[data-confirm-name]");
+  const submit = form.querySelector("[data-confirm-submit]");
+  if (!input || !submit) { return; }
+  const matches = input.value.trim() !== "" && input.value.trim() === (input.dataset.expected || "").trim();
+  submit.disabled = !matches;
+}
+
+/** Empties the typed-name input {@code id} and expects {@code expected} in it. */
+export function expectName(id, expected) {
+  const confirmInput = document.getElementById(id);
+  if (!confirmInput) { return; }
+  confirmInput.value = "";
+  confirmInput.dataset.expected = expected;
+  confirmInput.removeAttribute("aria-invalid");
+  syncConfirmName(confirmInput.form);
+}
+
+/** Connects a typed-name confirmation form (form[data-confirm-form]). */
+export function connectConfirmName(form) {
+  const input = form.querySelector("[data-confirm-name]");
+  let composing = false;
+  input.addEventListener("compositionstart", () => { composing = true; });
+  input.addEventListener("compositionend", () => { composing = false; syncConfirmName(form); });
+  input.addEventListener("input", () => { if (!composing) { syncConfirmName(form); } });
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && (composing || isComposingKey(event))) { event.preventDefault(); }
+  });
+  form.addEventListener("submit", (event) => {
+    syncConfirmName(form);
+    if (composing || form.querySelector("[data-confirm-submit]").disabled) { event.preventDefault(); }
+  });
+  syncConfirmName(form);
+}
+
+/**
+ * Asks before a form with data-confirm-title is sent (the capture phase runs before the SPA navigation takes the submit);
+ * once accepted, the form is sent again with the button that sent it.
+ */
+export function connectConfirmAction(signal) {
+  const confirmActionDialog = document.getElementById("modal-confirm-action");
+  if (!confirmActionDialog) { return; }
+  let pendingConfirmForm = null;
+  let pendingConfirmSubmitter = null;
+  const titleEl = document.getElementById("modal-confirm-action-title");
+  const bodyEl = document.getElementById("modal-confirm-action-body");
+  const cancelBtn = confirmActionDialog.querySelector("[data-confirm-cancel]");
+  const acceptBtn = confirmActionDialog.querySelector("[data-confirm-accept]");
+
+  document.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || !form.dataset.confirmTitle) { return; }
+    if (form.dataset.confirmAccepted === "1") {
+      delete form.dataset.confirmAccepted;
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    pendingConfirmForm = form;
+    pendingConfirmSubmitter = event.submitter || null;
+    if (titleEl) { titleEl.textContent = form.dataset.confirmTitle; }
+    if (bodyEl) { bodyEl.textContent = form.dataset.confirmBody || ""; }
+    if (acceptBtn) { acceptBtn.textContent = form.dataset.confirmSubmit || acceptBtn.textContent; }
+    openModal(confirmActionDialog, event.submitter || form);
+    if (cancelBtn) { cancelBtn.focus(); }
+  }, { capture: true, signal });
+
+  if (!acceptBtn) { return; }
+  const setLocked = (locked) => {
+    if (locked) { confirmActionDialog.dataset.modalLocked = "true"; }
+    else { delete confirmActionDialog.dataset.modalLocked; }
+    confirmActionDialog.querySelectorAll("[data-modal-close], [data-confirm-accept]").forEach((btn) => {
+      btn.disabled = locked;
+    });
+  };
+  acceptBtn.addEventListener("click", () => {
+    if (confirmActionDialog.dataset.modalLocked === "true") { return; }
+    const targetForm = pendingConfirmForm;
+    const targetSubmitter = pendingConfirmSubmitter;
+    pendingConfirmForm = null;
+    pendingConfirmSubmitter = null;
+    setLocked(true);
+    if (targetForm) {
+      targetForm.addEventListener("veridger:write-failed", () => setLocked(false), { once: true, signal });
+    }
+    setLocked(false);
+    closeModal(confirmActionDialog, { force: true });
+    if (!targetForm) { return; }
+    targetForm.dataset.confirmAccepted = "1";
+    if (targetSubmitter && targetForm.contains(targetSubmitter)) {
+      targetForm.requestSubmit(targetSubmitter);
+    } else {
+      targetForm.requestSubmit();
+    }
+  }, { signal });
+}

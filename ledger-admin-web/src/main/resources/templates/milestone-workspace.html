@@ -184,7 +184,7 @@
         <input type="hidden" name="milestoneId" th:value="${milestone.id()}">
         <input type="hidden" name="project" th:value="${project}">
         <input type="hidden" name="kind" th:value="${kind}">
-        <input type="hidden" name="operationKey" th:value="${form?.operationKey() ?: operationKey}">
+        <input type="hidden" name="operationKey" th:value="${operationKey}">
 
         <div class="form-grid">
           <div class="form-field" th:if="${kind != 'criterion'}">

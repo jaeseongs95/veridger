@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.MilestoneScreens;
+import org.veridger.application.admin.MilestoneTab;
+import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.value.OwnerIdentity;
 
 @Controller
@@ -35,7 +37,7 @@ public class MilestonesController {
 
     @GetMapping("/milestones")
     String page(@RequestParam(required = false) String project,
-            @RequestParam(defaultValue = "ACTIVE") String status, Model model) {
+            @RequestParam(required = false) String status, Model model) {
         pages.fill(model, screens.page(project, status));
         return "milestones";
     }
@@ -49,19 +51,19 @@ public class MilestonesController {
     @PostMapping("/milestones")
     String add(@ModelAttribute MilestoneForm form, HttpServletRequest request, RedirectAttributes flash) {
         screens.add(form.project(), form.name(), form.description(), form, pages.failure(request, "milestones"));
-        return saved(form.project(), "ACTIVE", FlashKeys.FlashMessage.of("milestones.saved"), flash);
+        return saved(form.project(), MilestoneStatus.ACTIVE.name(), FlashKeys.FlashMessage.of("milestones.saved"), flash);
     }
 
     @PostMapping("/milestones/edit")
     String edit(@ModelAttribute MilestoneForm form, HttpServletRequest request, RedirectAttributes flash) {
         screens.update(form.project(), form.milestoneId(), form.name(), form.description(), form,
                 pages.failure(request, "milestones"));
-        return saved(form.project(), "ALL", FlashKeys.FlashMessage.of("milestones.saved"), flash);
+        return saved(form.project(), MilestoneTab.ALL, FlashKeys.FlashMessage.of("milestones.saved"), flash);
     }
 
     @PostMapping("/milestones/status")
     String status(@RequestParam String project, @RequestParam String milestoneId, @RequestParam String status,
-            @RequestParam(defaultValue = "false") boolean force, @RequestParam(defaultValue = "ACTIVE") String tab,
+            @RequestParam(defaultValue = "false") boolean force, @RequestParam(defaultValue = "") String tab,
             OwnerIdentity owner, HttpServletRequest request, RedirectAttributes flash) {
         var result = screens.changeStatus(project, milestoneId, status, force, tab, owner,
                 pages.failure(request, "milestones"));
@@ -71,7 +73,7 @@ public class MilestonesController {
     @PostMapping("/milestones/status/bulk")
     String bulkStatus(@RequestParam String project, @RequestParam MultiValueMap<String, String> params,
             @RequestParam String status, @RequestParam(defaultValue = "false") boolean force,
-            @RequestParam(defaultValue = "ACTIVE") String tab, OwnerIdentity owner, HttpServletRequest request,
+            @RequestParam(defaultValue = "") String tab, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
         var result = screens.changeStatuses(project, params.get("milestoneIds"), status, force, tab, owner,
                 pages.failure(request, "milestones"));

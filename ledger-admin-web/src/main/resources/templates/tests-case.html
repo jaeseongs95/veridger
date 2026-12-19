@@ -10,6 +10,8 @@
 <!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
 <!--/*@thymesVar id="markdown" type="org.veridger.admin.console.SafeMarkdown"*/-->
+<!--/*@thymesVar id="milestoneLinkOperationKey" type="java.lang.String"*/-->
+<!--/*@thymesVar id="milestoneUnlinkOperationKeys" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="paging" type="org.veridger.admin.console.Paging"*/-->
 <!--/*@thymesVar id="priorities" type="java.util.List<org.veridger.domain.rule.TestCasePriority>"*/-->
 <!--/*@thymesVar id="projectName" type="java.lang.String"*/-->
@@ -84,12 +86,14 @@
             <form method="post" th:action="@{/tests/{id}/milestones(id=${testCase.id()})}">
               <input type="hidden" name="milestoneId" th:value="${m.milestoneId()}">
               <input type="hidden" name="remove" value="true">
+              <input type="hidden" name="operationKey" th:value="${milestoneUnlinkOperationKeys[m.milestoneId()]}">
               <button type="submit" class="secondary btn-sm" th:text="#{milestones.unlink}">Unlink</button>
             </form>
           </li>
         </ul>
         <form th:if="${!#lists.isEmpty(availableMilestones)}" method="post"
               th:action="@{/tests/{id}/milestones(id=${testCase.id()})}" class="form-wide">
+          <input type="hidden" name="operationKey" th:value="${milestoneLinkOperationKey}">
           <div class="form-field">
             <label for="link-milestone" th:text="#{tests.cases.addMilestone}">Link milestone</label>
             <select id="link-milestone" name="milestoneId" required>
@@ -266,7 +270,7 @@
   </div>
 
   <!-- Edit Test Case Modal -->
-  <dialog id="modal-test-case-edit" class="modal-dialog modal-dialog-wide"
+  <dialog id="modal-test-case-edit" class="modal-dialog modal-dialog-wide" data-reset-on-close
           th:attr="data-open-on-load=${editFormFailed}"
           aria-labelledby="modal-test-case-edit-title">
     <div class="modal-header">
@@ -288,6 +292,7 @@
       <form method="post" th:action="@{/tests/{id}/edit(id=${testCase.id()})}" class="form-wide">
         <input type="hidden" name="projectId" th:value="${editForm.projectId()}">
         <input type="hidden" name="expectedVersion" th:value="${editForm.expectedVersion()}">
+        <input type="hidden" name="operationKey" th:value="${editForm.operationKey()}">
         <div class="form-grid">
           <div class="form-field form-field-full">
             <label for="edit-tc-title" th:text="#{col.title}">Title</label>

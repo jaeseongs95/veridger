@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The life of a page's features. The SPA navigation (navigation.js) swaps the content of the page in place: before the swap
+// it sends "veridger:before-page", after it "veridger:page". A feature is connected to the page when it is shown and
+// disconnected before the next one replaces it: it gets an AbortSignal that is aborted on the swap, so the listeners it
+// adds to the document or the window (with { signal }) and the requests and timers it ties to the signal end with its page.
+
+const connectors = [];
+let current;
+
+/** Connects {@code connect(signal)} to every page, in the order of registration. */
+export function onPage(connect) {
+  connectors.push(connect);
+}
+
+/**
+ * Connects {@code connect(element, signal)} to every element of a page that matches {@code selector} (a data attribute or
+ * an id of the feature's markup), in document order.
+ */
+export function onElements(selector, connect) {
+  connectors.push((signal) => {
+    document.querySelectorAll(selector).forEach((element) => connect(element, signal));
+  });
+}
+
+function disconnect() {
+  current?.abort();
+  current = undefined;
+}
+
+function connect() {
+  disconnect();
+  current = new AbortController();
+  const { signal } = current;
+  for (const connector of connectors) {
+    connector(signal);
+  }
+}
+
+/** Connects the features to the page that is shown, and to each page the navigation shows later. */
+export function start() {
+  document.addEventListener("veridger:before-page", disconnect);
+  document.addEventListener("veridger:page", connect);
+  connect();
+}

@@ -47,10 +47,7 @@ import tools.jackson.databind.json.JsonMapper;
 @AdminTest
 class GrantsOAuthScriptTest {
 
-    private static final List<String> SCRIPTS = List.of("theme-init.js", "local-time.js", "passkey.js", "admin-shell.js",
-            "admin-ui.js", "admin-navigation.js");
-    private static final List<String> STYLES = List.of("tokens.css", "base.css", "layout.css", "components.css", "pages.css",
-            "utilities.css");
+    private static final List<String> SCRIPTS = List.of(StaticAssets.THEME, StaticAssets.MODULES);
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"awm-results\">(.*?)</pre>", Pattern.DOTALL);
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final AtomicInteger SEQUENCE = new AtomicInteger();
@@ -633,7 +630,7 @@ class GrantsOAuthScriptTest {
      */
     private JsonNode run(String html, int width, int height, Map<String, String> pages, String scenario) throws Exception {
         Path dir = Files.createDirectories(work.resolve("run" + SEQUENCE.incrementAndGet()));
-        StaticAssets.copy(dir, SCRIPTS, STYLES);
+        StaticAssets.copy(dir, SCRIPTS, StaticAssets.STYLES);
         Files.writeString(dir.resolve("before.js"), BEFORE + "window.awm.pages = "
                 + JSON.writeValueAsString(new LinkedHashMap<>(pages)) + ";\n");
         Files.writeString(dir.resolve("scenario.js"), "\"use strict\";\n(async () => {\n" + scenario + """
@@ -644,7 +641,7 @@ class GrantsOAuthScriptTest {
         String page = StaticAssets.relative(html)
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
-        assertThat(page).contains("src=\"js/admin-ui.js\"", "src=\"before.js\"", "src=\"scenario.js\"");
+        assertThat(page).contains("type=\"module\" src=\"js/admin/main.js\"", "src=\"before.js\"", "src=\"scenario.js\"");
         Files.writeString(dir.resolve("page.html"), page);
         Files.writeString(dir.resolve("outer.js"), OUTER_SCRIPT);
         Path outer = dir.resolve("outer.html");

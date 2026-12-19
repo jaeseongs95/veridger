@@ -1,7 +1,29 @@
-"use strict";
-(() => {
-  // 1. Theme switcher (system -> light -> dark) synced with single dark token block
-  const THEME_KEY = "veridger.theme";
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The shell of the console, which the SPA navigation keeps across pages: the theme switcher (system -> light -> dark), the
+// desktop or mobile shell mode with the sidebar drawer (one JS width breakpoint: min-width 75rem / 1200px), and the compact
+// bottom tab bar that hides while the owner types.
+
+import { syncScrollLock, isComposingKey } from "./dom.js";
+
+const THEME_KEY = "veridger.theme";
+const desktopSidebar = window.matchMedia("(min-width: 75rem)");
+
+/** Whether the owner chose the mobile shell (or the server picked it for the device). */
+export function isMobileShell() {
+  return document.documentElement.getAttribute("data-view-mode") === "mobile";
+}
+
+/** Whether the page is laid out for a desktop: the desktop shell on a window at least 75rem wide. */
+export function isDesktopLayout() {
+  return !isMobileShell() && desktopSidebar.matches;
+}
+
+function storageRefused(err) {
+  return err instanceof DOMException && (err.name === "SecurityError" || err.name === "QuotaExceededError");
+}
+
+function startThemeSwitcher() {
   const themeBtn = document.getElementById("theme-toggle");
   const prefersDark = window.matchMedia("(prefers-color-scheme: dark)");
 
@@ -24,9 +46,7 @@
   try {
     storedTheme = window.localStorage.getItem(THEME_KEY) || "system";
   } catch (err) {
-    if (!(err instanceof DOMException && (err.name === "SecurityError" || err.name === "QuotaExceededError"))) {
-      console.error("Failed to read theme preference", err);
-    }
+    if (!storageRefused(err)) { console.error("Failed to read theme preference", err); }
     storedTheme = "system";
   }
   applyTheme(storedTheme);
@@ -45,26 +65,18 @@
         if (next === "system") { window.localStorage.removeItem(THEME_KEY); }
         else { window.localStorage.setItem(THEME_KEY, next); }
       } catch (err) {
-        if (!(err instanceof DOMException && (err.name === "SecurityError" || err.name === "QuotaExceededError"))) {
-          console.error("Failed to save theme preference", err);
-        }
+        if (!storageRefused(err)) { console.error("Failed to save theme preference", err); }
       }
       applyTheme(next);
     });
   }
+}
 
-  // 2. Desktop/mobile shell mode & sidebar drawer (single JS width breakpoint: min-width 75rem / 1200px)
+function startDrawer() {
   const sidebar = document.getElementById("sidebar");
   const backdrop = document.getElementById("sidebar-backdrop");
   const openBtn = document.getElementById("sidebar-open");
   const closeBtn = document.getElementById("sidebar-close");
-  const desktopSidebar = window.matchMedia("(min-width: 75rem)");
-  const isMobileShell = () => document.documentElement.getAttribute("data-view-mode") === "mobile";
-  const isDesktopLayout = () => !isMobileShell() && desktopSidebar.matches;
-  window.VeridgerShell = {
-    isMobileShell,
-    isDesktopLayout
-  };
   let drawerBackground = [];
   let drawerTrigger = openBtn;
 
@@ -73,12 +85,6 @@
     if (openBtn) { openBtn.setAttribute("aria-expanded", value); }
     const bottomMenuBtn = document.getElementById("bottom-nav-menu");
     if (bottomMenuBtn) { bottomMenuBtn.setAttribute("aria-expanded", value); }
-  }
-
-  function syncScrollLock() {
-    const drawerOpen = Boolean(sidebar && sidebar.dataset.open === "true");
-    const modalOpen = Boolean(document.querySelector("dialog.modal-dialog[open]"));
-    document.documentElement.classList.toggle("has-scroll-lock", drawerOpen || modalOpen);
   }
 
   function setDrawer(open, restoreFocus = true, triggerEl = null) {
@@ -131,7 +137,7 @@
     if (isDesktopLayout()) { setDrawer(false, false); }
   });
   document.addEventListener("keydown", (event) => {
-    if (event.isComposing || event.keyCode === 229) { return; }
+    if (isComposingKey(event)) { return; }
     if (!sidebar || sidebar.dataset.open !== "true") { return; }
     if (event.key === "Escape") {
       event.preventDefault();
@@ -139,7 +145,7 @@
     }
   });
   sidebar?.addEventListener("keydown", (event) => {
-    if (event.isComposing || event.keyCode === 229) { return; }
+    if (isComposingKey(event)) { return; }
     if (sidebar.dataset.open !== "true") { return; }
     if (event.key === "Tab") {
       const controls = sidebar.querySelectorAll("a[href], button:not([disabled])");
@@ -156,19 +162,26 @@
     }
   });
 
-  // 3. Hide compact bottom tab bar while typing in an input/select/textarea
-  function isTextControl(el) {
-    if (!(el instanceof Element)) { return false; }
-    if (el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.getAttribute("contenteditable") === "true") {
-      return true;
-    }
-    if (el.tagName === "INPUT") {
-      const type = (el.getAttribute("type") || "text").toLowerCase();
-      return !["checkbox", "radio", "button", "submit", "reset", "hidden"].includes(type);
-    }
-    return false;
-  }
+  document.addEventListener("veridger:before-page", () => {
+    document.body.classList.remove("is-input-focused");
+    setDrawer(false, false);
+    document.documentElement.classList.remove("has-scroll-lock");
+  });
+}
 
+function isTextControl(el) {
+  if (!(el instanceof Element)) { return false; }
+  if (el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.getAttribute("contenteditable") === "true") {
+    return true;
+  }
+  if (el.tagName === "INPUT") {
+    const type = (el.getAttribute("type") || "text").toLowerCase();
+    return !["checkbox", "radio", "button", "submit", "reset", "hidden"].includes(type);
+  }
+  return false;
+}
+
+function startBottomBar() {
   document.addEventListener("focusin", (event) => {
     if (isTextControl(event.target)) {
       document.body.classList.add("is-input-focused");
@@ -179,22 +192,20 @@
       document.body.classList.remove("is-input-focused");
     }
   });
+}
 
-  function scrollActiveNavIntoView() {
-    if (!sidebar) { return; }
-    const activeLink = sidebar.querySelector('a[aria-current="page"]');
-    if (activeLink && typeof activeLink.scrollIntoView === "function") {
-      activeLink.scrollIntoView({ block: "nearest", behavior: "auto" });
-    }
+/** Scrolls the sidebar so that the link of the page shown is in view. */
+export function scrollActiveNavIntoView() {
+  const activeLink = document.getElementById("sidebar")?.querySelector('a[aria-current="page"]');
+  if (activeLink && typeof activeLink.scrollIntoView === "function") {
+    activeLink.scrollIntoView({ block: "nearest", behavior: "auto" });
   }
+}
 
-  scrollActiveNavIntoView();
+/** Starts the shell once for the document; the pages the navigation swaps in keep it. */
+export function startShell() {
+  startThemeSwitcher();
+  startDrawer();
+  startBottomBar();
   window.addEventListener("resize", scrollActiveNavIntoView);
-
-  document.addEventListener("veridger:before-page", () => {
-    document.body.classList.remove("is-input-focused");
-    setDrawer(false, false);
-    document.documentElement.classList.remove("has-scroll-lock");
-  });
-  document.addEventListener("veridger:page", scrollActiveNavIntoView);
-})();
+}

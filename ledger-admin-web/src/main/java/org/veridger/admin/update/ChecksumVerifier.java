@@ -31,6 +31,12 @@ public final class ChecksumVerifier {
     private static final String RELEASE_LINE = "# veridger-release ";
 
     /**
+     * The second line of a signed manifest: {@code # veridger-required-schema V<n>}, the highest schema file
+     * ({@code V<n>__*.sql}) the release carries, written by the release workflow. Nine digits at most, so it is an int.
+     */
+    private static final Pattern REQUIRED_SCHEMA_LINE = Pattern.compile("# veridger-required-schema V([1-9][0-9]{0,8})");
+
+    /**
      * The verifier of the signature with the pinned release key. It is made here and never injected, so that no other
      * {@link ReleaseSignatureVerifier} bean of the context can replace the pinned key, and no other key can be trusted.
      */
@@ -57,6 +63,23 @@ public final class ChecksumVerifier {
         if (!Objects.equals(RELEASE_LINE + expectedTag, first)) {
             throw new IOException("SHA256SUMS does not name release " + expectedTag + " in its first line");
         }
+    }
+
+    /**
+     * The schema version the release needs: the {@code n} of the second line {@code # veridger-required-schema V<n>} of the
+     * signed manifest. The line is signed with the rest of the file, so it is read only after
+     * {@link #verifyManifestSignature} and {@link #verifyManifestRelease} passed. No line, or a line of another form, is a
+     * failure: a release that does not say which schema it needs is not installed.
+     *
+     * @throws IOException when the second line is missing or is not {@code # veridger-required-schema V<n>}
+     */
+    public int requiredSchema(String manifest) throws IOException {
+        String[] lines = manifest.split("\\R", 3);
+        Matcher matcher = REQUIRED_SCHEMA_LINE.matcher(lines.length > 1 ? lines[1] : "");
+        if (!matcher.matches()) {
+            throw new IOException("SHA256SUMS does not name the schema version of the release in its second line");
+        }
+        return Integer.parseInt(matcher.group(1));
     }
 
     /** Parses a standard {@code sha256sum} manifest into a map of filename to lowercase 64-char hex digest. */
@@ -89,7 +112,12 @@ public final class ChecksumVerifier {
         return HexFormat.of().formatHex(digest.digest());
     }
 
-    /** Verifies {@code file} matches {@code expectedHex} in constant time; returns the verified lowercase hex digest. */
+    /**
+     * Verifies {@code file} matches {@code expectedHex} in constant time; returns the verified lowercase hex digest.
+     *
+     * @throws ChecksumMismatchException when the digest of the file is another one
+     * @throws IOException when the expected digest is malformed or the file cannot be read
+     */
     public String verify(Path file, String expectedHex) throws IOException {
         if (expectedHex.length() != 64) {
             throw new IOException("expected SHA-256 digest is missing or malformed");
@@ -98,7 +126,7 @@ public final class ChecksumVerifier {
         byte[] expectedBytes = expectedHex.toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8);
         byte[] actualBytes = actual.getBytes(StandardCharsets.UTF_8);
         if (!MessageDigest.isEqual(expectedBytes, actualBytes)) {
-            throw new IOException("SHA-256 checksum mismatch for " + file.getFileName());
+            throw new ChecksumMismatchException("SHA-256 checksum mismatch for " + file.getFileName());
         }
         return actual;
     }

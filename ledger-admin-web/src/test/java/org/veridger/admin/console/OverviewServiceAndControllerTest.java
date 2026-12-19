@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -122,7 +123,7 @@ class OverviewServiceAndControllerTest {
     }
 
     @Test
-    @DisplayName("OverviewService.page and OverviewController populate scoped PageSessions so SessionNames never calls all()")
+    @DisplayName("OverviewService.page and OverviewController populate scoped PageSessions so SessionNames reads no session itself")
     void overviewControllerUsesScopedPageSessions() {
         McpHealthClient mcp = mock(McpHealthClient.class);
         ChoiceLists choices = mock(ChoiceLists.class);
@@ -151,7 +152,7 @@ class OverviewServiceAndControllerTest {
         LedgerSession session = new LedgerSession("claude:s1", 1L, "Worker One", Flag.YES, Flag.NO, 0L, NOW);
         when(pageSessions.of(any())).thenReturn(List.of(session));
 
-        // the page of the service, through the controller and Pages, fills SessionNames without calling aliasService.sessions()
+        // the page of the service, through the controller and Pages, fills SessionNames, which then reads no session itself
         OverviewService scopedService = service(mcp, choices, milestones, stats, attention, pageSessions);
         PageModel pageModel = scopedService.page("p1");
         assertThat(pageModel.sessions()).containsExactly(session);
@@ -162,7 +163,7 @@ class OverviewServiceAndControllerTest {
         assertThat(controller.page("p1", null, model)).isEqualTo("overview");
         assertThat(model.asMap()).containsKeys("console", "overview", "projectNames", "milestoneReadiness");
         assertThat(sessionNames.label("claude:s1")).isEqualTo("Worker One");
-        verify(aliasService, never()).sessions();
+        verifyNoInteractions(aliasService);
 
         // all projects: no readiness of versions
         ExtendedModelMap allModel = new ExtendedModelMap();

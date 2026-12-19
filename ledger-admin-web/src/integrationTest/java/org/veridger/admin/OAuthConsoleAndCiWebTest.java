@@ -119,7 +119,7 @@ class OAuthConsoleAndCiWebTest {
         // Step-Up action on default /oauth is blocked prior to re-authentication
         owner.perform(owner.form("/oauth/clients/prune-dcr", Form.of("returnTo", "/oauth"), csrf)
                         .accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isForbidden());
 
         // Complete Step-Up re-auth from default /oauth and confirm verified badge + unlocked prune-dcr action
         owner.perform(owner.form("/reauth/token", Form.of(
@@ -135,6 +135,16 @@ class OAuthConsoleAndCiWebTest {
         owner.perform(owner.form("/oauth/clients/prune-dcr", Form.of("returnTo", "/oauth"), csrf))
                 .andExpect(redirectedUrl("/oauth?limit=50"));
         assertThat(oauthAdmin.findClient(unusedClientId)).isEmpty();
+
+        // the prune spent the re-authentication: the page asks for a new one and the next step-up action is refused
+        String spentHtml = owner.perform(owner.get("/oauth"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(spentHtml).as("the token form is drawn only while no proof is held")
+                .contains("action=\"/reauth/token\"");
+        owner.perform(owner.form("/oauth/consents/clear", Form.of("returnTo", "/oauth"), csrf)
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -302,13 +312,13 @@ class OAuthConsoleAndCiWebTest {
                         "reason", "Emergency rotation",
                         "returnTo", "/oauth?tab=connections"), csrf)
                         .accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isForbidden());
         owner.perform(owner.form("/oauth/settings", Form.of(
                         "opState", "ON",
                         "dcrRedirectHostsText", "callbacks.example.test",
                         "returnTo", "/oauth?tab=settings"), csrf)
                         .accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isForbidden());
 
         // Wrong token on /reauth/token is rejected (401)
         owner.perform(owner.form("/reauth/token", Form.of(
@@ -317,13 +327,10 @@ class OAuthConsoleAndCiWebTest {
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isUnauthorized());
 
-        // Valid owner token unlocks step-up re-auth
-        owner.perform(owner.form("/reauth/token", Form.of(
-                        "token", AdminTestSettings.TOKEN,
-                        "returnTo", "/oauth?tab=settings"), csrf))
-                .andExpect(redirectedUrl("/oauth?tab=settings"));
-
         try {
+            // each step-up action below needs a re-authentication of its own: one re-authentication is spent by one
+            // sensitive action, also when that action is then refused
+            reauthenticate(owner, csrf, "/oauth?tab=settings");
             // Attempting to exceed server YAML prune-retention ceiling (7d default) is refused
             owner.perform(owner.form("/oauth/settings", Form.of(
                             "opState", "ON",
@@ -333,6 +340,7 @@ class OAuthConsoleAndCiWebTest {
                     .andExpect(status().isBadRequest());
 
             // DCR settings within YAML ceiling now save
+            reauthenticate(owner, csrf, "/oauth?tab=settings");
             owner.perform(owner.form("/oauth/settings", Form.of(
                             "opState", "ON",
                             "dcrEnabled", "true",
@@ -344,14 +352,17 @@ class OAuthConsoleAndCiWebTest {
             assertThat(settingService.readStored().dcrRedirectHosts()).containsExactly("callbacks.example.test");
 
             // Prune unused DCR and clear pending consents now succeed
+            reauthenticate(owner, csrf, "/oauth?tab=clients");
             owner.perform(owner.form("/oauth/clients/prune-dcr", Form.of("returnTo", "/oauth?tab=clients"), csrf))
                     .andExpect(redirectedUrl("/oauth?tab=clients&limit=50"));
             assertThat(oauthAdmin.findClient(unusedClientId)).isEmpty();
 
+            reauthenticate(owner, csrf, "/oauth?tab=clients");
             owner.perform(owner.form("/oauth/consents/clear", Form.of("returnTo", "/oauth?tab=clients"), csrf))
                     .andExpect(redirectedUrl("/oauth?tab=clients&limit=50"));
 
             // Revoke all with reason now succeeds and revokes famKeep
+            reauthenticate(owner, csrf, "/oauth?tab=connections");
             owner.perform(owner.form("/oauth/grants/revoke-all", Form.of(
                             "reason", "Quarterly key rotation",
                             "returnTo", "/oauth?tab=connections"), csrf))
@@ -450,13 +461,10 @@ class OAuthConsoleAndCiWebTest {
                         "claimRulesText", "protected:branch=main\nenv~=prod-*",
                         "allowSync", "true"), csrf)
                         .accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isForbidden());
 
         // Complete step-up re-auth via owner token
-        owner.perform(owner.form("/reauth/token", Form.of(
-                        "token", AdminTestSettings.TOKEN,
-                        "returnTo", "/projects/" + projectId + "/ci"), csrf))
-                .andExpect(redirectedUrl("/projects/" + projectId + "/ci"));
+        reauthenticate(owner, csrf, "/projects/" + projectId + "/ci");
 
         // Save OIDC trust policy with protected condition + allowSync
         owner.perform(owner.form("/projects/" + projectId + "/ci/trust", Form.of(
@@ -480,6 +488,15 @@ class OAuthConsoleAndCiWebTest {
         // Pause OIDC policy and revoke CI token from /oauth?tab=ci
         String policyId = jdbc.sql("SELECT id FROM test_oidc_trust WHERE project_id = :pid")
                 .param("pid", projectId).query(String.class).single();
+        // saving the policy spent the re-authentication, so pausing it needs a new one
+        owner.perform(owner.form("/oauth/ci/trust/state", Form.of(
+                        "policyId", policyId,
+                        "state", "PAUSED",
+                        "version", "0",
+                        "returnTo", "/oauth?tab=ci"), csrf)
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isForbidden());
+        reauthenticate(owner, csrf, "/oauth?tab=ci");
         owner.perform(owner.form("/oauth/ci/trust/state", Form.of(
                         "policyId", policyId,
                         "state", "PAUSED",
@@ -502,6 +519,14 @@ class OAuthConsoleAndCiWebTest {
                 .andReturn().getResponse().getContentAsString();
         assertThat(auditHtml).contains("CI_TOKEN_ISSUE").contains("CI_TOKEN_REVOKE").contains("OIDC_TRUST_SET")
                 .contains("TOKEN");
+    }
+
+    /** Re-authenticates {@code owner} with the admin token: one proof for the next step-up action. */
+    private static void reauthenticate(Browser owner, String csrf, String returnTo) throws Exception {
+        owner.perform(owner.form("/reauth/token", Form.of(
+                        "token", AdminTestSettings.TOKEN,
+                        "returnTo", returnTo), csrf))
+                .andExpect(redirectedUrl(returnTo));
     }
 
     private String registerDcr(String name) {

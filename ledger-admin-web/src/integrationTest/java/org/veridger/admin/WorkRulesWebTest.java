@@ -70,10 +70,7 @@ import tools.jackson.databind.json.JsonMapper;
 @TestPropertySource(properties = "ledger.admin.oauth.enabled=true")
 class WorkRulesWebTest {
 
-    private static final List<String> SCRIPTS = List.of("local-time.js", "passkey.js", "admin-shell.js", "admin-ui.js",
-            "admin-navigation.js");
-    private static final List<String> STYLES = List.of("tokens.css", "base.css", "layout.css", "components.css",
-            "pages.css", "utilities.css");
+    private static final List<String> SCRIPTS = List.of(StaticAssets.MODULES);
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"wr-results\">(.*?)</pre>", Pattern.DOTALL);
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final AtomicInteger SEQ = new AtomicInteger();
@@ -389,7 +386,8 @@ class WorkRulesWebTest {
         FlashMap statusFlash = owner.perform(owner.form("/tasks/status", Form.of(
                 "id", taskId, "version", Long.toString(taskVer), "to", "COMPLETED",
                 "reason", "Owner completing task despite unchecked MUST rule",
-                "verificationWaivedReason", "Owner direct sign-off waiver"), csrf))
+                "verificationWaivedReason", "Owner direct sign-off waiver",
+                "operationKey", UUID.randomUUID().toString()), csrf))
                 .andExpect(status().is3xxRedirection()).andReturn().getFlashMap();
         assertThat(statusFlash.get("flashKey")).isEqualTo("status.changed");
         assertThat(statusFlash.get("flashWarningKey")).isEqualTo("status.rulesUncheckedWarning");
@@ -698,7 +696,7 @@ class WorkRulesWebTest {
 
     private void verifyNineViewportsPopulated(String routeLabel, String html) throws Exception {
         Path dir = Files.createDirectories(work.resolve("wrvp" + SEQ.incrementAndGet()));
-        StaticAssets.copy(dir, SCRIPTS, STYLES);
+        StaticAssets.copy(dir, SCRIPTS, StaticAssets.STYLES);
         Files.writeString(dir.resolve("measure.js"), """
                 "use strict";
                 window.addEventListener("message", (event) => {
@@ -824,7 +822,7 @@ class WorkRulesWebTest {
 
     private JsonNode runInBrowser(String html, String scenario) throws Exception {
         Path dir = Files.createDirectories(work.resolve("wr" + SEQ.incrementAndGet()));
-        StaticAssets.copy(dir, SCRIPTS, STYLES);
+        StaticAssets.copy(dir, SCRIPTS, StaticAssets.STYLES);
         Files.writeString(dir.resolve("before.js"), """
                 "use strict";
                 window.__wrErrors = [];

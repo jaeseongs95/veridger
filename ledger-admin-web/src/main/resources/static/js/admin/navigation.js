@@ -1,11 +1,19 @@
-"use strict";
-(() => {
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The SPA navigation of the console: a link to a page of the console or a form sent to the application loads the next page
+// with fetch and swaps its content in place ("veridger:before-page", then "veridger:page"), with the history, the scroll
+// position and the focus of a full page load. Anything else (another origin, a file upload, a download) is left to the browser.
+
+import { appBase, showToast, removeToast } from "./dom.js";
+
+/** Starts the navigation once for the document; a page without the navigation status (sign-in, setup) has none. */
+export function startNavigation() {
   const status = document.getElementById("navigation-status");
   if (!status || !window.history.pushState) { return; }
 
   const progress = document.getElementById("nav-progress");
   const navLinks = [...document.querySelectorAll("#sidebar .sidebar-nav a[href]")];
-  const base = new URL(document.querySelector("#sidebar .brand-link").href);
+  const base = appBase();
   const detailPaths = ["specs/detail", "tasks/detail", "criteria/detail", "codes", "project-attributes",
     "tests", "tests/new", "tests/waivers", "tests/runs"];
   const pages = new Set([...navLinks.map((link) => new URL(link.href).pathname),
@@ -19,6 +27,7 @@
   let pending;
   let progressTimer = 0;
   const scrollPositions = new Map();
+  const resultToasts = new Set();
 
   window.history.replaceState({ veridgerEntry: currentEntry }, "", displayed);
   window.history.scrollRestoration = "manual";
@@ -149,6 +158,15 @@
     outcome.focus.focus({ preventScroll: true });
   }
 
+  function decodeFragment(fragment) {
+    try {
+      return decodeURIComponent(fragment);
+    } catch (err) {
+      if (err instanceof URIError) { return fragment; }
+      throw err;
+    }
+  }
+
   function focusPage(url, position, sent) {
     const main = document.getElementById("main");
     const outcome = sent && formOutcome(main);
@@ -168,60 +186,17 @@
     return false;
   }
 
-  const resultToasts = new Set();
-  function promoteToastPopover(region) {
-    if (!region || typeof region.showPopover !== "function") { return; }
-    try {
-      if (region.matches(":popover-open")) { region.hidePopover(); }
-      region.showPopover();
-    } catch (err) {
-      if (!(err instanceof DOMException && (err.name === "NotSupportedError" || err.name === "InvalidStateError"))) {
-        console.error("Failed to show toast popover", err);
-      }
-    }
-  }
-  function hideToastPopoverIfEmpty(region) {
-    if (!region || region.children.length > 0 || typeof region.hidePopover !== "function") { return; }
-    try {
-      if (region.matches(":popover-open")) { region.hidePopover(); }
-    } catch (err) {
-      if (!(err instanceof DOMException && (err.name === "NotSupportedError" || err.name === "InvalidStateError"))) {
-        console.error("Failed to hide toast popover", err);
-      }
-    }
-  }
-
+  // The result of a sent form that kept the scroll position is also told in a toast, which the next page removes.
   function announceResult() {
-    const region = document.getElementById("ui-toast");
     const results = [...document.querySelectorAll(".global-alerts .alert-success[role='status']")];
-    if (!region || results.length === 0) { return; }
-    const toast = document.createElement("div");
-    toast.className = "toast";
-    toast.textContent = results.map((result) => result.textContent.trim()).join(" ");
-    region.appendChild(toast);
-    promoteToastPopover(region);
-    resultToasts.add(toast);
-    window.setTimeout(() => {
-      toast.remove();
-      resultToasts.delete(toast);
-      hideToastPopoverIfEmpty(region);
-    }, 8000);
+    if (results.length === 0) { return; }
+    const toast = showToast(results.map((result) => result.textContent.trim()).join(" "), "result");
+    if (toast) { resultToasts.add(toast); }
   }
   document.addEventListener("veridger:before-page", () => {
-    const region = document.getElementById("ui-toast");
-    resultToasts.forEach((toast) => toast.remove());
+    resultToasts.forEach(removeToast);
     resultToasts.clear();
-    hideToastPopoverIfEmpty(region);
   });
-
-  function decodeFragment(fragment) {
-    try {
-      return decodeURIComponent(fragment);
-    } catch (err) {
-      if (err instanceof URIError) { return fragment; }
-      throw err;
-    }
-  }
 
   async function navigate(url, { body, form, entry } = {}) {
     pending?.controller.abort();
@@ -367,4 +342,4 @@
     }
     void navigate(url, { entry });
   });
-})();
+}

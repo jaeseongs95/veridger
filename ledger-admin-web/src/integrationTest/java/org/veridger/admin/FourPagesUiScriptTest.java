@@ -49,10 +49,7 @@ import tools.jackson.databind.json.JsonMapper;
 @AdminTest
 class FourPagesUiScriptTest {
 
-    private static final List<String> SCRIPTS = List.of("theme-init.js", "vendor/tabulator.min.js", "local-time.js",
-            "passkey.js", "admin-shell.js", "admin-grid.js", "admin-ui.js", "admin-navigation.js");
-    private static final List<String> STYLES = List.of("tokens.css", "base.css", "layout.css", "components.css", "pages.css",
-            "utilities.css");
+    private static final List<String> SCRIPTS = List.of(StaticAssets.THEME, StaticAssets.GRIDS, StaticAssets.MODULES);
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"uip-results\">(.*?)</pre>", Pattern.DOTALL);
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final AtomicInteger SEQUENCE = new AtomicInteger();
@@ -128,7 +125,8 @@ class FourPagesUiScriptTest {
         String waivedTask = seeds.task(project, "Waived task");
         Browser owner = Browser.signedIn(mvc);
         owner.perform(owner.form("/tasks/status", Form.of("id", waivedTask, "version", "1", "to", "COMPLETED",
-                "reason", "the owner decided this at the console", "verificationWaivedReason", "No bench today."),
+                "reason", "the owner decided this at the console", "verificationWaivedReason", "No bench today.",
+                "operationKey", UUID.randomUUID().toString()),
                 owner.csrfOf("/tasks/detail?id=" + waivedTask))).andExpect(status().is3xxRedirection());
 
         for (int[] size : List.of(new int[] {1440, 900}, new int[] {390, 844})) {
@@ -549,14 +547,17 @@ class FourPagesUiScriptTest {
     }
 
     @Test
-    @DisplayName("passkey.js respects prefers-reduced-motion: reduce when scrolling the status banner into view")
+    @DisplayName("the passkey script respects prefers-reduced-motion: reduce when scrolling the status banner into view")
     void passkeyRespectsReducedMotionPreference() throws Exception {
         String baseHtml = """
                 <!DOCTYPE html>
                 <html lang="en"><head><meta charset="utf-8"></head><body>
                 <p id="passkey-status" data-failed="Failed" data-unsupported="Unsupported" tabindex="-1" hidden></p>
                 <button id="passkey-signin" type="button">Sign in</button>
-                <script src="/js/passkey.js" defer></script>
+                <script type="module">
+                import { connectPasskeys } from "./js/admin/passkey.js";
+                connectPasskeys();
+                </script>
                 </body></html>
                 """;
         for (boolean reduced : List.of(true, false)) {
@@ -594,10 +595,12 @@ class FourPagesUiScriptTest {
 
     private JsonNode run(String html, int width, int height, String scenario) throws Exception {
         Path dir = Files.createDirectories(work.resolve("uip" + SEQUENCE.incrementAndGet()));
-        StaticAssets.copy(dir, SCRIPTS, STYLES);
+        StaticAssets.copy(dir, SCRIPTS, StaticAssets.STYLES);
         Files.writeString(dir.resolve("before.js"), BEFORE);
         Files.writeString(dir.resolve("scenario.js"), "\"use strict\";\nwindow.addEventListener(\"load\", async () => {\ntry {\n"
-                + "if (window.VeridgerGrid && typeof window.VeridgerGrid.ready === \"function\") { await window.VeridgerGrid.ready(); }\n"
+                + "if (document.documentElement.dataset.vgGridsReady === \"false\") {\n"
+                + "  await new Promise((done) => document.addEventListener(\"veridger:grids-ready\", done, { once: true }));\n"
+                + "}\n"
                 + "void document.documentElement.offsetHeight;\n"
                 + scenario + """
                 } catch (failure) {

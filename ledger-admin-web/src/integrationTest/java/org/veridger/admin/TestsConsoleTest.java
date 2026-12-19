@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -183,7 +184,8 @@ class TestsConsoleTest {
                 "framework", "junit",
                 "sourcePath", "src/test/XssTest.java",
                 "tags", "smoke, security",
-                "milestoneIds", ms1), formCsrf))
+                "milestoneIds", ms1,
+                "operationKey", UUID.randomUUID().toString()), formCsrf))
                 .andExpect(status().is3xxRedirection()).andReturn();
         String caseUrl = Objects.requireNonNull(created.getResponse().getRedirectedUrl());
         assertThat(caseUrl).startsWith("/tests/" + project.code() + "-TC-UNIT-");
@@ -196,7 +198,8 @@ class TestsConsoleTest {
                 "title", "kept title",
                 "purpose", "Duplicate test ref verification",
                 "testRef", xssRef,
-                "framework", "junit"), formCsrf))
+                "framework", "junit",
+                "operationKey", UUID.randomUUID().toString()), formCsrf))
                 .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
         assertThat(dupHtml).contains("Could not save the form", "kept title");
 
@@ -227,6 +230,9 @@ class TestsConsoleTest {
                 "<strong>purpose</strong>", "<br />", "&lt;script&gt;alert(3)&lt;/script&gt;",
                 "<strong>cleanly</strong>", MILESTONE)
                 .doesNotContain("<script>alert(1)</script>", "<script>alert(3)</script>", "<img src=x");
+        // the edit form, the unlink form of the linked milestone and the link form each carry an operation key
+        assertThat(Pattern.compile("name=\"operationKey\" value=\"[0-9a-f-]{36}\"")
+                .matcher(detailHtml).results().count()).isEqualTo(3L);
 
         // Edit case QA fields and link/unlink a second milestone from the detail page
         String detailCsrf = owner.csrfOf(caseUrl);
@@ -240,18 +246,19 @@ class TestsConsoleTest {
                 "testRef", xssRef,
                 "framework", "junit",
                 "sourcePath", "src/test/XssTest.java",
-                "tags", "smoke"), detailCsrf))
+                "tags", "smoke",
+                "operationKey", UUID.randomUUID().toString()), detailCsrf))
                 .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl(caseUrl));
 
         owner.perform(owner.form(caseUrl + "/milestones", Form.of(
-                "milestoneId", ms2, "remove", "false"), detailCsrf))
+                "milestoneId", ms2, "remove", "false", "operationKey", UUID.randomUUID().toString()), detailCsrf))
                 .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl(caseUrl));
         String afterLink = owner.perform(owner.get(caseUrl)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(afterLink).contains("Updated title", "Updated purpose for QA audit", MILESTONE, MILESTONE_NEXT);
 
         owner.perform(owner.form(caseUrl + "/milestones", Form.of(
-                "milestoneId", ms2, "remove", "true"), detailCsrf))
+                "milestoneId", ms2, "remove", "true", "operationKey", UUID.randomUUID().toString()), detailCsrf))
                 .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl(caseUrl));
 
         // Catalog list filters by kind/priority/q and pages with limit=1
@@ -329,7 +336,8 @@ class TestsConsoleTest {
                 "expectedVersion", Long.toString(w.version()),
                 "reason", REASON,
                 "returnProject", "tampered-other-project",
-                "returnMilestoneId", "nonexistent-milestone");
+                "returnMilestoneId", "nonexistent-milestone",
+                "operationKey", UUID.randomUUID().toString());
 
         Browser anon = new Browser(mvc);
         anon.perform(anon.form(decisionPath, decisionForm, anon.csrfOf("/login")).accept(MediaType.APPLICATION_JSON))
@@ -349,7 +357,8 @@ class TestsConsoleTest {
                 "expectedVersion", Long.toString(w.version()),
                 "reason", "short",
                 "returnProject", project.project(),
-                "returnMilestoneId", msId), waiversCsrf))
+                "returnMilestoneId", msId,
+                "operationKey", UUID.randomUUID().toString()), waiversCsrf))
                 .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
         assertThat(shortReasonHtml).contains("Could not save the form", "short");
 
@@ -465,14 +474,16 @@ class TestsConsoleTest {
         // Completing task without testsWaivedReason is refused (409) with #status-tests-refused
         String csrf = owner.csrfOf(taskPage);
         String refused = owner.perform(owner.form("/tasks/status", Form.of(
-                "id", task, "version", "1", "to", "COMPLETED", "reason", REASON), csrf))
+                "id", task, "version", "1", "to", "COMPLETED", "reason", REASON,
+                "operationKey", UUID.randomUUID().toString()), csrf))
                 .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
         assertThat(refused).contains("id=\"status-tests-refused\"");
 
         // Completing task with testsWaivedReason succeeds and shows recorded waiver on tests-card
         String waiverText = "Hardware test rig offline until Monday";
         owner.perform(owner.form("/tasks/status", Form.of(
-                "id", task, "version", "1", "to", "COMPLETED", "reason", REASON, "testsWaivedReason", waiverText), csrf))
+                "id", task, "version", "1", "to", "COMPLETED", "reason", REASON, "testsWaivedReason", waiverText,
+                "operationKey", UUID.randomUUID().toString()), csrf))
                 .andExpect(status().is3xxRedirection());
         String afterTask = owner.perform(owner.get(taskPage)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
@@ -546,14 +557,16 @@ class TestsConsoleTest {
                 "expectedVersion", "0",
                 "title", "First edit bumps version to 1",
                 "purpose", "Updated purpose v1",
-                "state", "ACTIVE"), editCsrf))
+                "state", "ACTIVE",
+                "operationKey", UUID.randomUUID().toString()), editCsrf))
                 .andExpect(status().is3xxRedirection());
         String conflictHtml = owner.perform(owner.form(caseLocation + "/edit", Form.of(
                 "projectId", project.project(),
                 "expectedVersion", "0",
                 "title", "Stale edit preserving user text",
                 "purpose", "Preserved purpose text",
-                "state", "ACTIVE"), editCsrf))
+                "state", "ACTIVE",
+                "operationKey", UUID.randomUUID().toString()), editCsrf))
                 .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
         assertThat(conflictHtml).contains("data-open-on-load=\"true\"")
                 .contains("Stale edit preserving user text")
@@ -564,7 +577,8 @@ class TestsConsoleTest {
                 "expectedVersion", "1",
                 "title", "Stale edit preserving user text",
                 "purpose", "Preserved purpose text",
-                "state", "ACTIVE"), editCsrf))
+                "state", "ACTIVE",
+                "operationKey", UUID.randomUUID().toString()), editCsrf))
                 .andExpect(status().is3xxRedirection());
 
         // 4. Tampered projectId on edit is refused
@@ -573,7 +587,8 @@ class TestsConsoleTest {
                 "expectedVersion", "2",
                 "title", "Cross-project tamper",
                 "purpose", "Must be rejected",
-                "state", "ACTIVE"), editCsrf))
+                "state", "ACTIVE",
+                "operationKey", UUID.randomUUID().toString()), editCsrf))
                 .andExpect(status().is4xxClientError());
 
         // 5. Bulk-link second run is idempotent (linked=0, skipped=1)

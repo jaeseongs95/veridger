@@ -84,10 +84,10 @@ public class TestsController {
     /** Form binding for {@code POST /tests/{id}/edit}. */
     public record EditCaseInput(String projectId, Long expectedVersion, String title, String purpose,
             String preconditions, String steps, String expectedResult, String priority, String testRef,
-            String framework, String sourcePath, String tags, String state, String reason) {
+            String framework, String sourcePath, String tags, String state, String reason, String operationKey) {
         EditCaseForm toForm(String id) {
             return new EditCaseForm(projectId, id, expectedVersion, title, purpose, preconditions, steps,
-                    expectedResult, priority, testRef, framework, sourcePath, tags, state, reason);
+                    expectedResult, priority, testRef, framework, sourcePath, tags, state, reason, operationKey);
         }
     }
 
@@ -160,9 +160,9 @@ public class TestsController {
 
     @PostMapping("/tests/{id:[A-Za-z0-9_]+-TC-[A-Za-z0-9_-]+}/milestones")
     String changeCaseMilestone(@PathVariable("id") String id, @RequestParam String milestoneId,
-            @RequestParam(defaultValue = "false") boolean remove, OwnerIdentity owner, HttpServletRequest request,
-            RedirectAttributes flash) {
-        screens.changeCaseMilestone(owner, id, milestoneId, remove,
+            @RequestParam(defaultValue = "false") boolean remove, @RequestParam(required = false) String operationKey,
+            OwnerIdentity owner, HttpServletRequest request, RedirectAttributes flash) {
+        screens.changeCaseMilestone(owner, id, milestoneId, remove, operationKey,
                 pages.failureFrom(request, "tests-case",
                         page -> testPages.caseDetail(id, page, null, null, null, null)));
         flash.addFlashAttribute("flashKey", testPages.caseMilestoneFlashKey(remove));

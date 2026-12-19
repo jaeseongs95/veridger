@@ -307,7 +307,9 @@ public final class DevToolsBrowser implements AutoCloseable {
 
     /** Waits for the fonts, any Tabulator grids, and two frames, so that the layout and the scripts of the page have run. */
     public void settle() {
-        evaluate("Promise.all([document.fonts.ready, window.VeridgerGrid ? window.VeridgerGrid.ready() : Promise.resolve()])"
+        evaluate("Promise.all([document.fonts.ready, document.documentElement.dataset.vgGridsReady === \"false\""
+                + " ? new Promise((done) => document.addEventListener(\"veridger:grids-ready\", done, { once: true }))"
+                + " : Promise.resolve()])"
                 + ".then(() => new Promise((done) => requestAnimationFrame(() => "
                 + "requestAnimationFrame(() => done(true)))))");
     }

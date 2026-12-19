@@ -571,17 +571,20 @@ class ResponsiveViewportMatrixScriptTest {
     private void verifyTabulatorDefaultProjectAndInlineAttention(DevToolsBrowser browser, String base, SeededData data) {
         browser.setViewport(1440, 900, false);
 
-        // 12a. Verify VeridgerGrid.isSafeInternalHref rejects unsafe URLs and accepts internal paths
+        // 12a. Verify the shared isSafeInternalHref rejects unsafe URLs and accepts internal paths
         browser.open(base + "/projects");
         JsonNode hrefCheck = browser.evaluate("""
-                (() => ({
-                  backslashHost: window.VeridgerGrid.isSafeInternalHref("/\\\\evil.com"),
-                  controlCharTab: window.VeridgerGrid.isSafeInternalHref("/\\t/evil.com"),
-                  protocolRelative: window.VeridgerGrid.isSafeInternalHref("//evil.com"),
-                  javascriptScheme: window.VeridgerGrid.isSafeInternalHref("javascript:alert(1)"),
-                  externalOrigin: window.VeridgerGrid.isSafeInternalHref("https://evil.com/issues"),
-                  validIssuePath: window.VeridgerGrid.isSafeInternalHref("/issues/P-I-0001")
-                }))()""");
+                (async () => {
+                  const { isSafeInternalHref } = await import("/js/admin/dom.js");
+                  return {
+                    backslashHost: isSafeInternalHref("/\\\\evil.com"),
+                    controlCharTab: isSafeInternalHref("/\\t/evil.com"),
+                    protocolRelative: isSafeInternalHref("//evil.com"),
+                    javascriptScheme: isSafeInternalHref("javascript:alert(1)"),
+                    externalOrigin: isSafeInternalHref("https://evil.com/issues"),
+                    validIssuePath: isSafeInternalHref("/issues/P-I-0001")
+                  };
+                })()""");
         assertThat(hrefCheck.get("backslashHost").asBoolean()).as("reject /\\evil.com").isFalse();
         assertThat(hrefCheck.get("controlCharTab").asBoolean()).as("reject /\\t/evil.com").isFalse();
         assertThat(hrefCheck.get("protocolRelative").asBoolean()).as("reject //evil.com").isFalse();
@@ -692,7 +695,9 @@ class ResponsiveViewportMatrixScriptTest {
                   const target = forms.find((f) => f.querySelector("input[name='id']")?.value === %s);
                   if (!target) { reject(new Error("default project form not found")); return; }
                   document.addEventListener("veridger:page", () => {
-                    (window.VeridgerGrid ? window.VeridgerGrid.ready() : Promise.resolve()).then(() => resolve(true));
+                    (document.documentElement.dataset.vgGridsReady === "false"
+                      ? new Promise((done) => document.addEventListener("veridger:grids-ready", done, { once: true }))
+                      : Promise.resolve()).then(() => resolve(true));
                   }, { once: true });
                   target.requestSubmit();
                 })""".formatted(quoted(data.project().project())));
@@ -992,7 +997,9 @@ class ResponsiveViewportMatrixScriptTest {
                   const target = forms.find((f) => f.querySelector("input[name='id']")?.value === %s);
                   if (!target) { reject(new Error("default project unset form not found")); return; }
                   document.addEventListener("veridger:page", () => {
-                    (window.VeridgerGrid ? window.VeridgerGrid.ready() : Promise.resolve()).then(() => resolve(true));
+                    (document.documentElement.dataset.vgGridsReady === "false"
+                      ? new Promise((done) => document.addEventListener("veridger:grids-ready", done, { once: true }))
+                      : Promise.resolve()).then(() => resolve(true));
                   }, { once: true });
                   target.requestSubmit();
                 })""".formatted(quoted(data.project().project())));
@@ -1143,10 +1150,11 @@ class ResponsiveViewportMatrixScriptTest {
                   const prev = root.style.getPropertyValue("--font-sans");
                   const wrap = document.querySelector(".table-wrap");
                   const grid = wrap ? wrap.querySelector(".veridger-grid.tabulator") : null;
+                  const { redrawWrap } = await import("/js/admin/grid.js");
                   root.style.setProperty("--font-sans", '"DejaVu Sans", "Liberation Sans", Verdana, sans-serif');
                   void document.body.offsetWidth;
-                  if (window.VeridgerGrid && wrap) {
-                    window.VeridgerGrid.redrawWrap(wrap);
+                  if (wrap) {
+                    redrawWrap(wrap);
                   }
                   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
                   const cols = grid ? [...grid.querySelectorAll(".tabulator-col")]
@@ -1203,8 +1211,8 @@ class ResponsiveViewportMatrixScriptTest {
                   } else {
                     root.style.removeProperty("--font-sans");
                   }
-                  if (window.VeridgerGrid && wrap) {
-                    window.VeridgerGrid.redrawWrap(wrap);
+                  if (wrap) {
+                    redrawWrap(wrap);
                   }
                   return metrics;
                 })()""");

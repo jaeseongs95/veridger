@@ -17,6 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+import org.springframework.core.convert.ConversionService;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.ui.ConcurrentModel;
 import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
@@ -40,7 +41,7 @@ class CiAndOAuthWebUnitBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
     private static final OwnerIdentity ACTOR = OwnerIdentity.of("passkey:owner");
-    private static final StepUpState VERIFIED = StepUpState.verified(StepUpState.METHOD_PASSKEY, NOW);
+    private static final StepUpState VERIFIED = StepUpState.verified(StepUpState.METHOD_PASSKEY, NOW, () -> true);
 
     @Test
     @DisplayName("ProjectCiController delegates page, issueToken, revokeToken, saveTrustPolicy, and setTrustPolicyState with flash attributes")
@@ -141,9 +142,14 @@ class CiAndOAuthWebUnitBoundaryTest {
                 OAuthSettingService.DEFAULT_DCR_MAX_CLIENTS, OAuthSettingService.DEFAULT_PRUNE_RETENTION));
 
         // the keys of the MCP server bind to the record by their names
-        McpOAuthProperties bound = new Binder(new MapConfigurationPropertySource(Map.of("ledger.mcp.oauth.enabled", "false",
+        // a converter of this Binder alone (an editor initializer makes one): the shared one of Boot fills its editors
+        // lazily without a lock, test classes run concurrently, and a lost race leaves "no converter" (for example
+        // String -> Path) cached for the whole JVM
+        MapConfigurationPropertySource source = new MapConfigurationPropertySource(Map.of("ledger.mcp.oauth.enabled", "false",
                 "ledger.mcp.oauth.dcr-enabled", "true", "ledger.mcp.oauth.dcr-max-clients", "5",
-                "ledger.mcp.oauth.prune-retention", "2d"))).bind("ledger.mcp.oauth", McpOAuthProperties.class).get();
+                "ledger.mcp.oauth.prune-retention", "2d"));
+        McpOAuthProperties bound = new Binder(List.of(source), null, (ConversionService) null, editors -> { })
+                .bind("ledger.mcp.oauth", McpOAuthProperties.class).get();
         assertThat(bound).isEqualTo(new McpOAuthProperties(false, true, 5, Duration.ofDays(2)));
     }
 }

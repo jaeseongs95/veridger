@@ -45,6 +45,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.util.MultiValueMap;
 
 /**
  * the owner changes the state of an issue, specification, task or criterion on its detail page. The change goes
@@ -114,9 +115,12 @@ class ItemStatusTest {
         return history.findByEntityAndEntityIdOrderById(entity, id).getLast();
     }
 
+    /** Sends the form of the status panel with {@code fields} and the fresh operation key the panel carries. */
     private ResultActions post(Browser browser, String page, String uri,
             String... fields) throws Exception {
-        return browser.perform(browser.form(uri, Form.of(fields), browser.csrfOf(page)));
+        MultiValueMap<String, String> form = Form.of(fields);
+        form.add("operationKey", UUID.randomUUID().toString());
+        return browser.perform(browser.form(uri, form, browser.csrfOf(page)));
     }
 
     @Test
