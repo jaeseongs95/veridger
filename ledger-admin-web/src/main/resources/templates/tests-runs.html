@@ -1,6 +1,18 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{tests.runs.title})}"></head>
+<!--/*@thymesVar id="choice" type="org.veridger.application.admin.ChoiceLists.ProjectChoice"*/-->
+<!--/*@thymesVar id="filter" type="org.veridger.admin.console.TestsController.RunsFilter"*/-->
+<!--/*@thymesVar id="hasFilters" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="listHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="milestones" type="java.util.List<org.veridger.application.admin.MilestoneService.Milestone>"*/-->
+<!--/*@thymesVar id="page" type="org.veridger.application.read.Page<org.veridger.application.admin.TestScreens.RunItemView>"*/-->
+<!--/*@thymesVar id="paging" type="org.veridger.admin.console.Paging"*/-->
+<!--/*@thymesVar id="resetHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="runSources" type="java.util.List<org.veridger.domain.rule.TestRunSource>"*/-->
+<!--/*@thymesVar id="runStates" type="java.util.List<org.veridger.domain.rule.TestRunState>"*/-->
+<!--/*@thymesVar id="sizes" type="java.util.List<java.lang.Integer>"*/-->
+<!--/*@thymesVar id="testsEnabled" type="java.lang.Boolean"*/-->
+<head th:replace="~{fragments :: head(#{tests.runs.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('verifications')}"></th:block>
 <main id="main" class="record-page">
@@ -19,7 +31,7 @@
         <label for="project" th:text="#{common.project}">Project</label>
         <select id="project" name="project" th:attr="data-project-reload=@{/tests/runs}">
           <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
-                  th:text="${p.defaultProject()} ? |${p.displayName()} (#{overview.defaultTag})| : ${p.displayName()}"
+                  th:text="${p.defaultProject()} ? (${p.displayName()} + ' (' + #{overview.defaultTag} + ')') : ${p.displayName()}"
                   th:selected="${p.id() == choice.selected()}">p1</option>
         </select>
       </div>
@@ -87,6 +99,7 @@
         </thead>
         <tbody role="rowgroup">
           <tr th:each="r : ${page.items()}" role="row">
+            <!--/*@thymesVar id="r" type="org.veridger.application.admin.TestScreens.RunItemView"*/-->
             <td class="cell-nowrap col-p1" role="cell">
               <span class="cell-label" th:text="#{common.state}">State</span>
               <div>

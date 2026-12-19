@@ -1,5 +1,49 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<!--/*@thymesVar id="activeTab" type="java.lang.String"*/-->
+<!--/*@thymesVar id="aliasForm" type="org.veridger.admin.console.GrantsController.AliasForm"*/-->
+<!--/*@thymesVar id="attachedFiles" type="java.util.Map<java.lang.String,java.util.List<org.veridger.domain.model.AttachmentFile>>"*/-->
+<!--/*@thymesVar id="attrForm" type="org.veridger.admin.console.ProjectAttributesController.DefinitionForm"*/-->
+<!--/*@thymesVar id="authorGrantForm" type="org.veridger.admin.console.GrantsController.AuthorGrantForm"*/-->
+<!--/*@thymesVar id="availableMilestones" type="java.util.List<org.veridger.application.admin.MilestoneService.Milestone>"*/-->
+<!--/*@thymesVar id="codeForm" type="org.veridger.admin.console.CodesController.CodeForm"*/-->
+<!--/*@thymesVar id="dates" type="org.veridger.admin.console.ListDateFilter"*/-->
+<!--/*@thymesVar id="deletePresetForm" type="org.veridger.admin.console.GrantsController.DeletePresetForm"*/-->
+<!--/*@thymesVar id="deleteSessionForm" type="org.veridger.admin.console.GrantsController.DeleteSessionForm"*/-->
+<!--/*@thymesVar id="editClientForm" type="org.veridger.admin.console.OAuthClientsController.EditClientForm"*/-->
+<!--/*@thymesVar id="editFormFailed" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="enrolling" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="failedWaiverId" type="java.lang.String"*/-->
+<!--/*@thymesVar id="flashArgs" type="java.lang.Object[]"*/-->
+<!--/*@thymesVar id="flashKey" type="java.lang.String"*/-->
+<!--/*@thymesVar id="flashWarningArgs" type="java.lang.Object[]"*/-->
+<!--/*@thymesVar id="flashWarningKey" type="java.lang.String"*/-->
+<!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
+<!--/*@thymesVar id="hasFilters" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="kind" type="java.lang.String"*/-->
+<!--/*@thymesVar id="linkedMilestones" type="java.util.List<org.veridger.application.admin.MilestoneService.Milestone>"*/-->
+<!--/*@thymesVar id="markdown" type="org.veridger.admin.console.SafeMarkdown"*/-->
+<!--/*@thymesVar id="milestoneListed" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="milestoneOptions" type="java.util.List<java.lang.String>"*/-->
+<!--/*@thymesVar id="minWorkRuleHookVersion" type="java.lang.String"*/-->
+<!--/*@thymesVar id="page" type="org.veridger.application.read.Page"*/-->
+<!--/*@thymesVar id="paging" type="org.veridger.admin.console.Paging"*/-->
+<!--/*@thymesVar id="presetForm" type="org.veridger.admin.console.GrantsController.PresetForm"*/-->
+<!--/*@thymesVar id="projectForm" type="org.veridger.application.admin.ProjectService.ProjectCommand"*/-->
+<!--/*@thymesVar id="projectId" type="java.lang.String"*/-->
+<!--/*@thymesVar id="registerForm" type="org.veridger.admin.console.OAuthClientsController.ClientForm"*/-->
+<!--/*@thymesVar id="resetHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="retireKeyForm" type="org.veridger.admin.console.OAuthClientsController.RetireKeyForm"*/-->
+<!--/*@thymesVar id="retractFailed" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="revokeAllForm" type="org.veridger.admin.console.OAuthClientsController.RevokeAllForm"*/-->
+<!--/*@thymesVar id="revokeClientForm" type="org.veridger.admin.console.OAuthClientsController.RevokeClientForm"*/-->
+<!--/*@thymesVar id="revokeFamilyForm" type="org.veridger.admin.console.OAuthClientsController.RevokeFamilyForm"*/-->
+<!--/*@thymesVar id="revokeGrantForm" type="org.veridger.admin.console.GrantsController.RevokeForm"*/-->
+<!--/*@thymesVar id="showTestTabs" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="statusFormFailed" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="syncForm" type="org.veridger.admin.console.GrantsController.SyncForm"*/-->
+<!--/*@thymesVar id="testsDisabledNotice" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="testsNavProject" type="java.lang.String"*/-->
 <head th:fragment="head(title)">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -276,7 +320,7 @@
      th:text="#{tests.disabled.enableLink}">Enable test cases in Projects</a>
 </nav>
 
-<th:block th:fragment="footer">
+<div th:fragment="footer" th:remove="tag">
   <dialog id="modal-confirm-action" class="modal-dialog modal-dialog-sm modal-dialog-danger"
           aria-labelledby="modal-confirm-action-title" aria-describedby="modal-confirm-action-body">
     <div class="modal-header">
@@ -320,7 +364,7 @@
   <script th:src="@{/js/admin-grid.js}" defer></script>
   <script th:src="@{/js/admin-ui.js}" defer></script>
   <script th:src="@{/js/admin-navigation.js}" defer></script>
-</th:block>
+</div>
 
 <dialog th:fragment="milestoneLifecycleModal(bulkAction, singleAction, project, tab, kind)"
         id="modal-milestone-lifecycle" class="modal-dialog" aria-labelledby="modal-milestone-lifecycle-title"
@@ -398,7 +442,9 @@
   </select>
 </div>
 
+<template th:remove="all">
 <td th:fragment="milestoneCell(names, path, project)" class="cell-versions col-p2" role="cell">
+  <!--/*@thymesVar id="names" type="java.util.List<java.lang.String>"*/-->
   <span class="cell-label" th:text="#{milestones.column}">Milestone</span>
   <span th:if="${names == null or names.isEmpty()}" class="muted" th:text="#{common.noneValue}">—</span>
   <span th:unless="${names == null or names.isEmpty()}" class="version-tags">
@@ -409,6 +455,7 @@
     </th:block>
   </span>
 </td>
+</template>
 
 <section th:fragment="milestonePanel(itemId, projectId, kind, actionPath)" id="project-milestones" class="card compact-version-card">
   <div class="card-header">
@@ -451,15 +498,19 @@
 <!-- The attribute fields of the project add and edit forms: one per active definition -->
 <fieldset th:fragment="projectAttributes(prefix, fields, typed, typedMain)" th:if="${!#lists.isEmpty(fields)}"
           class="form-field form-field-full project-attributes" data-project-attributes>
+  <!--/*@thymesVar id="typedMain" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
   <legend th:text="#{projects.attributes}">Attributes</legend>
   <div th:each="f : ${fields}" class="form-field project-attribute"
        th:with="name=${f.name()},fieldId=${prefix + 'attr-' + name},values=${f.initial(typed)},fieldLabel=${#locale.language == 'ko' ? f.def().nameKo() : f.def().nameEn()}"
        th:attr="data-attr-name=${name},data-attr-control=${f.control()},data-show-when=${f.def().showWhen()},data-attr-default=${f.def().defaultValue()}">
+    <!--/*@thymesVar id="f" type="org.veridger.application.admin.ProjectScreens.AttributeField"*/-->
     <input type="hidden" name="attr_names" th:value="${name}">
+    <!--/*@thymesVar id="values" type="java.util.List<java.lang.String>"*/-->
     <th:block th:if="${f.control() == 'checkboxes'}">
       <fieldset class="attr-choices">
         <legend th:text="${fieldLabel}">Kind</legend>
         <label th:each="c : ${f.codes()}" class="checkbox-label">
+          <!--/*@thymesVar id="c" type="org.veridger.domain.model.CommonCode"*/-->
           <input type="checkbox" th:name="${'attr_' + name}" th:value="${c.code().value()}"
                  th:checked="${values.contains(c.code().value())}"
                  th:attr="data-suggest-tests=${f.suggestTests().contains(c.code().value())}">
@@ -471,7 +522,8 @@
         <select th:id="${fieldId + '-main'}" th:name="${'attrmain_' + name}" data-attr-main>
           <option value="" th:text="#{projects.attributes.mainFirst}">The first one checked</option>
           <option th:each="c : ${f.codes()}" th:value="${c.code().value()}" th:text="${#locale.language == 'ko' ? c.nameKo() : c.nameEn()}"
-                  th:selected="${typedMain != null and typedMain.get(name) == c.code().value()}">Software</option>
+                  th:selected="${typedMain != null and typedMain.get(name) == c.code().value()}">
+            <!--/*@thymesVar id="c" type="org.veridger.domain.model.CommonCode"*/-->Software</option>
         </select>
       </th:block>
     </th:block>
@@ -480,11 +532,12 @@
       <select th:id="${fieldId}" th:name="${'attr_' + name}">
         <option value="" th:text="#{projects.attributes.none}">None</option>
         <option th:each="c : ${f.codes()}" th:value="${c.code().value()}" th:text="${#locale.language == 'ko' ? c.nameKo() : c.nameEn()}"
-                th:selected="${values.contains(c.code().value())}">Code</option>
+                th:selected="${values.contains(c.code().value())}">
+          <!--/*@thymesVar id="c" type="org.veridger.domain.model.CommonCode"*/-->Code</option>
       </select>
       <div th:if="${name == 'rules_enforce'}" class="alert alert-info" data-rules-enforce-info hidden
            th:attr="data-min-hook=${minWorkRuleHookVersion},data-msg-pattern=#{projects.rulesEnforce.info('{0}', '{1}')}">
-        <p data-rules-enforce-summary th:text="#{projects.rulesEnforce.info(${minWorkRuleHookVersion}, 0)}">Minimum hook version.</p>
+        <p data-rules-enforce-summary th:text="#{projects.rulesEnforce.info(${minWorkRuleHookVersion}, ${0})}">Minimum hook version.</p>
         <p class="hint" data-rules-check-guard hidden th:text="#{projects.rulesEnforce.checkRequiresVerify}">
           CHECK mode requires verification records to be enabled on this project.
         </p>
@@ -519,10 +572,12 @@
 <th:block th:fragment="attachedFiles(attachmentId)">
   <span th:if="${attachmentId == null}" class="hint" th:text="#{deliverables.attachment.missing}">No file archived</span>
   <th:block th:if="${attachmentId != null}" th:with="files=${attachedFiles != null ? attachedFiles.get(attachmentId) : @attachmentPanels.downloadableFiles(attachmentId)}">
+    <!--/*@thymesVar id="files" type="java.util.List<org.veridger.domain.model.AttachmentFile>"*/-->
     <span th:if="${#lists.isEmpty(files)}" class="hint"
           th:text="${@attachmentPanels.configured()} ? #{history.attachment.unavailable} : #{history.attachment.notConfigured}">Unavailable</span>
     <ul th:unless="${#lists.isEmpty(files)}">
       <li th:each="file : ${files}">
+        <!--/*@thymesVar id="file" type="org.veridger.domain.model.AttachmentFile"*/-->
         <a th:href="@{/attachments/{id}/download(id=${attachmentId},seq=${file.seq()})}"
            th:text="${file.fileName()}">report.txt</a>
       </li>
@@ -535,7 +590,9 @@
 
 <!-- reusable responsive deliverables list -->
 <div th:fragment="deliverables(items)" class="deliverable-list">
+  <!--/*@thymesVar id="items" type="java.util.List<org.veridger.application.read.DetailService.DeliverableView>"*/-->
   <article th:each="d : ${items}" class="deliverable-card">
+    <!--/*@thymesVar id="d" type="org.veridger.application.read.DetailService.DeliverableView"*/-->
     <div class="deliverable-card-head">
       <div class="deliverable-card-badges">
         <span class="badge" th:attr="title=${d.kind()}" th:text="${@labels.codeName('DELIVERABLE_KIND', d.kind())}">Code change</span>
@@ -604,7 +661,9 @@
   <input name="direction" type="hidden" th:value="${dates.direction()}">
 </th:block>
 
+<template th:remove="all">
 <th th:fragment="dateHeader(label, dateSort)" scope="col" role="columnheader" class="col-p3" th:attr="aria-sort=${dateSort.ariaSort()}">
+  <!--/*@thymesVar id="dateSort" type="org.veridger.admin.console.ListDateFilter.SortLink"*/-->
   <a class="date-sort" th:href="${dateSort.href()}">
     <span th:text="${label}">Date</span>
     <span th:text="${dateSort.arrow()}" aria-hidden="true">↕</span>
@@ -626,6 +685,7 @@
     <span th:if="${instant == null}" th:text="#{common.noneValue}">—</span>
   </span>
 </td>
+</template>
 
 <th:block th:fragment="textPreview(value, limit)">
   <span th:if="${#strings.isEmpty(value)}" class="muted" th:text="#{common.noneValue}">—</span>
@@ -644,7 +704,8 @@
         th:text="${#strings.length(value) > limit} ? ${#strings.abbreviate(value, limit)} : ${value}">Text</span>
 </th:block>
 
-<p th:fragment="listTotals(page)" class="list-totals results-count" th:text="#{paging.results(${page.items().size()}, ${page.matchingCount()})}">0 shown · 0 matching</p>
+<p th:fragment="listTotals(page)" class="list-totals results-count" th:text="#{paging.results(${page.items().size()}, ${page.matchingCount()})}">
+  <!--/*@thymesVar id="page" type="org.veridger.application.read.Page"*/-->0 shown · 0 matching</p>
 
 <!-- previous and next of a paged list -->
 <nav th:fragment="pager(paging)" class="pager" th:attr="aria-label=#{paging.label}">

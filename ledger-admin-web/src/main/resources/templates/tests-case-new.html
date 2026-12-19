@@ -1,6 +1,14 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{tests.cases.add})}"></head>
+<!--/*@thymesVar id="activeMilestones" type="java.util.List<org.veridger.application.admin.MilestoneService.Milestone>"*/-->
+<!--/*@thymesVar id="caseForm" type="org.veridger.application.admin.TestScreens.NewCaseForm"*/-->
+<!--/*@thymesVar id="caseKinds" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
+<!--/*@thymesVar id="choice" type="org.veridger.application.admin.ChoiceLists.ProjectChoice"*/-->
+<!--/*@thymesVar id="enabledProjects" type="java.util.List<org.veridger.application.read.CatalogService.ProjectView>"*/-->
+<!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="priorities" type="java.util.List<org.veridger.domain.rule.TestCasePriority>"*/-->
+<!--/*@thymesVar id="testsEnabled" type="java.lang.Boolean"*/-->
+<head th:replace="~{fragments :: head(#{tests.cases.add})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('verifications')}"></th:block>
 <main id="main" class="record-page">

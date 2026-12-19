@@ -1,3 +1,5 @@
+<!--/*@thymesVar id="attachment" type="org.veridger.application.attachment.AttachmentPanels.Panel"*/-->
+<!--/*@thymesVar id="preview" type="java.lang.Boolean"*/-->
 <div xmlns:th="http://www.thymeleaf.org" data-attachment-content th:with="a=${attachment}">
   <p th:if="${a.state().name() == 'NOT_FOUND'}" class="hint" th:text="#{history.attachment.notFound}">Attachment not found</p>
   <p th:if="${#lists.isEmpty(a.files()) and a.state().name() == 'NOT_CONFIGURED'}"

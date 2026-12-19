@@ -1,6 +1,14 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{attrs.title})}"></head>
+<!--/*@thymesVar id="attrForm" type="org.veridger.admin.console.ProjectAttributesController.DefinitionForm"*/-->
+<!--/*@thymesVar id="definitions" type="java.util.List<org.veridger.domain.model.ProjectAttrDef>"*/-->
+<!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="flags" type="java.util.List<org.veridger.domain.model.ProjectAttrDef>"*/-->
+<!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
+<!--/*@thymesVar id="groups" type="org.veridger.domain.rule.CodeGroup[]"*/-->
+<!--/*@thymesVar id="states" type="org.veridger.domain.rule.CodeState[]"*/-->
+<!--/*@thymesVar id="types" type="org.veridger.domain.rule.AttributeFormat[]"*/-->
+<head th:replace="~{fragments :: head(#{attrs.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('projects')}"></th:block>
 <main id="main">
@@ -93,6 +101,7 @@
       <form id="attr-def-form" method="post" th:action="@{/project-attributes}" class="form-wide"
             th:with="attrErrors=${attrForm != null ? fieldErrors : null}">
         <input type="hidden" id="attr-def-version" name="version" th:value="${attrForm != null} ? ${attrForm.version()}">
+        <!--/*@thymesVar id="attrErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
         <div class="form-grid">
           <div class="form-field">
             <label for="attr-def-name" th:text="#{attrs.name}">Name</label>

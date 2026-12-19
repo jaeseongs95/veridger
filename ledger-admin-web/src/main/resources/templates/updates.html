@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{updates.title})}"></head>
+<!--/*@thymesVar id="update" type="org.veridger.admin.update.UpdateService.UpdateView"*/-->
+<!--/*@thymesVar id="updateErrorKey" type="java.lang.String"*/-->
+<head th:replace="~{fragments :: head(#{updates.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('updates')}"></th:block>
 <main id="main">

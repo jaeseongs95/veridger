@@ -88,7 +88,7 @@ public class DeliverableScreens {
         DeliverableDetail detail = deliverables.deliverable(id);
         String attachmentId = detail.deliverable().attachmentId();
         Map<String, Object> model = new LinkedHashMap<>();
-        model.put("detail", detail);
+        model.put("deliverableDetail", detail);
         model.put("deliverables", List.of(detail.deliverable()));
         model.put("projectName", detail.projectId() == null ? null : choices.projectName(detail.projectId()));
         model.put("attachedFiles", attachmentPanels.downloadableFilesByAttachment(

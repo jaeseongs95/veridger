@@ -127,6 +127,11 @@ public class VerificationReadService {
             this(id, projectId, result, methodSummary, environment, performedAt, recordedAt, performedBy, targets,
                     items, attachmentIds, retraction, historyId, List.of());
         }
+
+        /** How many check items of the record have the outcome {@code outcome}. */
+        public long itemsWithOutcome(String outcome) {
+            return items.stream().filter(item -> outcome.equals(item.outcome())).count();
+        }
     }
 
     /** One row of the list: a record (with its targets) or a waived completion. */

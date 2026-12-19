@@ -130,8 +130,8 @@ public class GrantPages {
         model.put("rows", rows);
         model.put("selectionRequested", filter.selected() != null);
         // the page shows the detail only when a session is selected and the narrowing lets it through
-        model.put("detail", null);
-        selected.ifPresent(chosen -> model.put("detail", new SessionDetail(chosen.session(), chosen.lastUsedAt(),
+        model.put("sessionDetail", null);
+        selected.ifPresent(chosen -> model.put("sessionDetail", new SessionDetail(chosen.session(), chosen.lastUsedAt(),
                 chosen.earliestExpiry(), cards.get(chosen.session().author()))));
         model.put("knownHosts", uiProperties.knownHosts());
         model.put("filterHosts", List.copyOf(access.hostCounts().keySet()));

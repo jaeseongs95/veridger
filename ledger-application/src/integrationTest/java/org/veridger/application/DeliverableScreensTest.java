@@ -363,7 +363,7 @@ class DeliverableScreensTest {
 
         PageModel issuePage = screens.deliverable(Long.toString(r.issueRow()));
 
-        DeliverableDetail detail = (DeliverableDetail) issuePage.attributes().get("detail");
+        DeliverableDetail detail = (DeliverableDetail) issuePage.attributes().get("deliverableDetail");
         assertThat(detail.target()).isEqualTo("issue");
         assertThat(detail.targetId()).isEqualTo(r.issue());
         assertThat(detail.projectId()).isEqualTo(s.projectId());

@@ -1,6 +1,23 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(${testCase.id()})}"></head>
+<!--/*@thymesVar id="aliases" type="java.util.List<org.veridger.application.admin.TestScreens.CaseAliasView>"*/-->
+<!--/*@thymesVar id="availableMilestones" type="java.util.List<org.veridger.application.admin.MilestoneService.Milestone>"*/-->
+<!--/*@thymesVar id="backHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="caseStates" type="java.util.List<org.veridger.domain.rule.TestCaseState>"*/-->
+<!--/*@thymesVar id="caseWaivers" type="java.util.List<org.veridger.application.admin.TestScreens.WaiverItemView>"*/-->
+<!--/*@thymesVar id="editForm" type="org.veridger.application.admin.TestScreens.EditCaseForm"*/-->
+<!--/*@thymesVar id="editFormFailed" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
+<!--/*@thymesVar id="markdown" type="org.veridger.admin.console.SafeMarkdown"*/-->
+<!--/*@thymesVar id="paging" type="org.veridger.admin.console.Paging"*/-->
+<!--/*@thymesVar id="priorities" type="java.util.List<org.veridger.domain.rule.TestCasePriority>"*/-->
+<!--/*@thymesVar id="projectName" type="java.lang.String"*/-->
+<!--/*@thymesVar id="resultsPage" type="org.veridger.application.read.Page<org.veridger.application.admin.TestScreens.CaseResultView>"*/-->
+<!--/*@thymesVar id="scopeOwners" type="java.util.List<org.veridger.application.admin.TestScreens.CaseScopeOwnerView>"*/-->
+<!--/*@thymesVar id="testCase" type="org.veridger.application.admin.TestScreens.CaseItemView"*/-->
+<!--/*@thymesVar id="testsNavProject" type="java.lang.String"*/-->
+<head th:replace="~{fragments :: head(${testCase.id()})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('verifications')}"></th:block>
 <main id="main">
@@ -166,6 +183,7 @@
             </thead>
             <tbody role="rowgroup">
               <tr th:each="r : ${resultsPage.items()}" role="row">
+                <!--/*@thymesVar id="r" type="org.veridger.application.admin.TestScreens.CaseResultView"*/-->
                 <td class="cell-nowrap col-p1" role="cell">
                   <span class="cell-label" th:text="#{tests.runs.outcome}">Outcome</span>
                   <div>

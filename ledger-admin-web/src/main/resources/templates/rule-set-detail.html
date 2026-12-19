@@ -1,6 +1,33 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(${ruleSet.setCode() + ' — ' + ruleSet.name()})}"></head>
+<!--/*@thymesVar id="activeTab" type="java.lang.String"*/-->
+<!--/*@thymesVar id="decidedProposals" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.ProposalView>"*/-->
+<!--/*@thymesVar id="draftCount" type="java.lang.Integer"*/-->
+<!--/*@thymesVar id="draftForm" type="org.veridger.application.admin.WorkRuleScreens.DraftForm"*/-->
+<!--/*@thymesVar id="drafts" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.DraftItemView>"*/-->
+<!--/*@thymesVar id="filter" type="org.veridger.application.admin.WorkRuleScreens.RuleFilter"*/-->
+<!--/*@thymesVar id="formErrorCode" type="java.lang.Object"*/-->
+<!--/*@thymesVar id="fromRev" type="java.lang.Long"*/-->
+<!--/*@thymesVar id="kinds" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
+<!--/*@thymesVar id="levels" type="java.util.List<org.veridger.domain.workrule.WorkRuleLevel>"*/-->
+<!--/*@thymesVar id="linkedProjects" type="java.util.List<java.lang.String>"*/-->
+<!--/*@thymesVar id="markdown" type="org.veridger.admin.console.SafeMarkdown"*/-->
+<!--/*@thymesVar id="pendingProposals" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.ProposalView>"*/-->
+<!--/*@thymesVar id="phases" type="java.util.List<org.veridger.domain.workrule.WorkRulePhase>"*/-->
+<!--/*@thymesVar id="preview" type="org.veridger.application.workrule.WorkRuleModels.PublishPreview"*/-->
+<!--/*@thymesVar id="projectNames" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="publishReason" type="java.lang.String"*/-->
+<!--/*@thymesVar id="reauthFresh" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="reauthMethod" type="java.lang.String"*/-->
+<!--/*@thymesVar id="reauthReturnTo" type="java.lang.String"*/-->
+<!--/*@thymesVar id="revDiff" type="org.veridger.application.workrule.WorkRuleModels.RuleChanges"*/-->
+<!--/*@thymesVar id="revisions" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.SetRevView>"*/-->
+<!--/*@thymesVar id="roles" type="java.util.List<org.veridger.domain.workrule.WorkRuleRole>"*/-->
+<!--/*@thymesVar id="ruleSet" type="org.veridger.application.workrule.WorkRuleModels.RuleSetView"*/-->
+<!--/*@thymesVar id="rules" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.RuleItemView>"*/-->
+<!--/*@thymesVar id="toRev" type="java.lang.Long"*/-->
+<!--/*@thymesVar id="togglePreview" type="org.veridger.application.workrule.WorkRuleSetService.TogglePreview"*/-->
+<head th:replace="~{fragments :: head(${ruleSet.setCode() + ' — ' + ruleSet.name()})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('rule-sets')}"></th:block>
 <main id="main" class="record-page">

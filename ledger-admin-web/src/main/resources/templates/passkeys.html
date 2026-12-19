@@ -1,6 +1,11 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{passkeys.title})}"></head>
+<!--/*@thymesVar id="enrolling" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="passkeys" type="java.util.List<org.veridger.domain.model.OwnerPasskey>"*/-->
+<!--/*@thymesVar id="registered" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="registrationOpen" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="rpId" type="java.lang.String"*/-->
+<head th:replace="~{fragments :: head(#{passkeys.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('passkeys')}"></th:block>
 <main id="main">

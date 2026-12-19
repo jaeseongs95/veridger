@@ -1,6 +1,19 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{attachments.title})}"></head>
+<!--/*@thymesVar id="configured" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="locationsPrefix" type="java.lang.String"*/-->
+<!--/*@thymesVar id="manifestLimit" type="java.lang.Integer"*/-->
+<!--/*@thymesVar id="maxManifestLimit" type="java.lang.Integer"*/-->
+<!--/*@thymesVar id="minManifestLimit" type="java.lang.Integer"*/-->
+<!--/*@thymesVar id="rejectedManifestLimit" type="java.lang.Integer"*/-->
+<!--/*@thymesVar id="storageForm" type="java.lang.String"*/-->
+<!--/*@thymesVar id="storageMessage" type="java.lang.String"*/-->
+<!--/*@thymesVar id="storagePath" type="java.lang.String"*/-->
+<!--/*@thymesVar id="storagePaths" type="java.util.List<java.lang.String>"*/-->
+<!--/*@thymesVar id="storageRejectedName" type="java.lang.String"*/-->
+<!--/*@thymesVar id="storageSaved" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="uploadLimitSaved" type="java.lang.Boolean"*/-->
+<head th:replace="~{fragments :: head(#{attachments.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('attachments')}"></th:block>
 <main id="main" class="attachment-settings">
@@ -23,7 +36,7 @@
       <h2 id="attachment-summary-heading" th:text="#{attachments.summary.title}">Current settings</h2>
     </div>
     <dl class="facts">
-      <th:block th:if="${storagePath != null}">
+      <!--/*/ <th:block th:if="${storagePath != null}"> /*/-->
         <dt th:text="#{attachments.summary.storage}">Storage for new uploads</dt>
         <dd>
           <span class="cell-code">
@@ -32,11 +45,11 @@
                     th:text="#{common.copy}">Copy</button>
           </span>
         </dd>
-      </th:block>
-      <th:block th:if="${manifestLimit != null}">
+      <!--/*/ </th:block> /*/-->
+      <!--/*/ <th:block th:if="${manifestLimit != null}"> /*/-->
         <dt th:text="#{attachments.summary.limit}">File list size limit</dt>
         <dd id="attachment-current-limit" th:text="#{attachments.summary.kib(${manifestLimit})}">256 KiB</dd>
-      </th:block>
+      <!--/*/ </th:block> /*/-->
     </dl>
   </section>
 

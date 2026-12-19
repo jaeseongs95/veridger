@@ -1,6 +1,11 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(${spec.id()})}"></head>
+<!--/*@thymesVar id="markdown" type="org.veridger.admin.console.SafeMarkdown"*/-->
+<!--/*@thymesVar id="spec" type="org.veridger.application.read.DetailService.SpecDetail"*/-->
+<!--/*@thymesVar id="statusChoices" type="org.veridger.application.admin.ItemStatusService.Choices"*/-->
+<!--/*@thymesVar id="testsCard" type="org.veridger.application.admin.DetailScreens.TestsCardView"*/-->
+<!--/*@thymesVar id="verification" type="org.veridger.application.read.VerificationReadService.ForTarget"*/-->
+<head th:replace="~{fragments :: head(${spec.id()})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('specs')}"></th:block>
 <main id="main">

@@ -1,6 +1,41 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{grants.title})}"></head>
+<!--/*@thymesVar id="aliasForm" type="org.veridger.admin.console.GrantsController.AliasForm"*/-->
+<!--/*@thymesVar id="authorGrantForm" type="org.veridger.admin.console.GrantsController.AuthorGrantForm"*/-->
+<!--/*@thymesVar id="choice" type="org.veridger.application.admin.ChoiceLists.ProjectChoice"*/-->
+<!--/*@thymesVar id="deletePresetForm" type="org.veridger.admin.console.GrantsController.DeletePresetForm"*/-->
+<!--/*@thymesVar id="deleteSessionForm" type="org.veridger.admin.console.GrantsController.DeleteSessionForm"*/-->
+<!--/*@thymesVar id="filter" type="org.veridger.admin.console.GrantsFilter"*/-->
+<!--/*@thymesVar id="filterHosts" type="java.util.List<java.lang.String>"*/-->
+<!--/*@thymesVar id="filterProjects" type="java.util.List<org.veridger.application.read.CatalogService.ProjectView>"*/-->
+<!--/*@thymesVar id="focusTarget" type="java.lang.String"*/-->
+<!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
+<!--/*@thymesVar id="grantedCount" type="java.lang.Integer"*/-->
+<!--/*@thymesVar id="grantedHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="knownHosts" type="java.util.List<java.lang.String>"*/-->
+<!--/*@thymesVar id="listHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="matchingCount" type="java.lang.Integer"*/-->
+<!--/*@thymesVar id="noneCount" type="java.lang.Integer"*/-->
+<!--/*@thymesVar id="noneHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="paging" type="org.veridger.admin.console.Paging"*/-->
+<!--/*@thymesVar id="presetForm" type="org.veridger.admin.console.GrantsController.PresetForm"*/-->
+<!--/*@thymesVar id="presetLimit" type="java.lang.Integer"*/-->
+<!--/*@thymesVar id="presets" type="java.util.List<org.veridger.domain.model.GrantPreset>"*/-->
+<!--/*@thymesVar id="projectNames" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="resetHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="returnTo" type="java.lang.String"*/-->
+<!--/*@thymesVar id="revokeGrantForm" type="org.veridger.admin.console.GrantsController.RevokeForm"*/-->
+<!--/*@thymesVar id="rows" type="java.util.List<org.veridger.admin.console.GrantPages.SessionRow>"*/-->
+<!--/*@thymesVar id="scopeGroups" type="java.util.List<java.lang.String>"*/-->
+<!--/*@thymesVar id="scopes" type="java.util.List<org.veridger.domain.rule.Scope>"*/-->
+<!--/*@thymesVar id="selectionRequested" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="sessionDetail" type="org.veridger.admin.console.GrantPages.SessionDetail"*/-->
+<!--/*@thymesVar id="sessionTotal" type="java.lang.Integer"*/-->
+<!--/*@thymesVar id="sizes" type="java.util.List<java.lang.Integer>"*/-->
+<!--/*@thymesVar id="sorts" type="java.util.List<org.veridger.application.admin.SessionListSort>"*/-->
+<!--/*@thymesVar id="statuses" type="java.util.List<org.veridger.application.admin.SessionListStatus>"*/-->
+<!--/*@thymesVar id="syncForm" type="org.veridger.admin.console.GrantsController.SyncForm"*/-->
+<head th:replace="~{fragments :: head(#{grants.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('grants')}"></th:block>
 <main id="main" class="grants-page">
@@ -55,7 +90,7 @@
           <select id="grant-project-filter" name="project">
             <option value="" th:text="#{common.allProjects}">All projects</option>
             <option th:each="p : ${filterProjects}" th:value="${p.id()}"
-                    th:text="${p.active()} ? ${p.displayName()} : |${p.displayName()} (#{projects.inactive})|"
+                    th:text="${p.active()} ? ${p.displayName()} : (${p.displayName()} + ' (' + #{projects.inactive} + ')')"
                     th:selected="${p.id() == filter.project()}">p1</option>
           </select>
         </div>
@@ -167,14 +202,14 @@
       <a th:if="${selectionRequested}" th:href="${listHref}" class="detail-back" data-grants-back
          th:attr="data-author=${filter.selected()}" th:text="#{grants.detail.back}">‹ Session list</a>
 
-      <div th:if="${detail == null and selectionRequested}" class="empty-state" role="status">
+      <div th:if="${sessionDetail == null and selectionRequested}" class="empty-state" role="status">
         <h2 id="session-detail-title" tabindex="-1" class="empty-state-title" data-grants-focus
             th:text="#{grants.detail.missingTitle}">This session is not in the list</h2>
         <p class="hint" th:text="#{grants.detail.missingHelp}">It was deleted, or it does not match the filters.</p>
         <a th:href="${resetHref}" class="button secondary btn-sm" th:text="#{common.resetFilters}">Reset filters</a>
       </div>
 
-      <div th:if="${detail == null and !selectionRequested}" class="grants-detail-placeholder">
+      <div th:if="${sessionDetail == null and !selectionRequested}" class="grants-detail-placeholder">
         <span class="grants-detail-placeholder-icon" aria-hidden="true">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
             <rect x="3" y="4" width="18" height="16" rx="2"></rect>
@@ -185,8 +220,9 @@
         <p class="hint" th:text="#{grants.detail.choose}">Choose a session in the list to see and change its permissions.</p>
       </div>
 
-      <th:block th:if="${detail != null}"
-                th:with="card=${detail.card()},label=${detail.label()},author=${detail.session().author()}">
+      <th:block th:if="${sessionDetail != null}"
+                th:with="card=${sessionDetail.card()},label=${sessionDetail.label()},author=${sessionDetail.session().author()}">
+        <!--/*@thymesVar id="card" type="org.veridger.admin.console.SessionAccessView.SessionCard"*/-->
         <div class="session-detail-head">
           <h2 id="session-detail-title" tabindex="-1"
               th:attr="data-grants-focus=${focusTarget == null or focusTarget == 'session-detail-title'} ? 'true',data-form-result=${focusTarget == 'session-detail-title'} ? 'true'">
@@ -199,19 +235,19 @@
             <button type="button" class="ghost btn-sm" th:attr="data-copy=${author},aria-label=#{grants.detail.copyId}"
                     th:text="#{common.copy}">Copy</button>
             <button type="button" id="session-alias-edit" class="secondary btn-sm" data-modal-open="modal-session-alias"
-                    th:attr="data-author=${author},data-author-label=${label},data-alias=${detail.session().alias() ?: ''},data-form-result=${focusTarget == 'session-alias-edit'} ? 'true',data-grants-focus=${focusTarget == 'session-alias-edit'} ? 'true'"
+                    th:attr="data-author=${author},data-author-label=${label},data-alias=${sessionDetail.session().alias() ?: ''},data-form-result=${focusTarget == 'session-alias-edit'} ? 'true',data-grants-focus=${focusTarget == 'session-alias-edit'} ? 'true'"
                     th:text="#{grants.session.editAlias}">Edit alias</button>
           </div>
           <dl class="facts session-facts">
             <dt th:text="#{grants.col.lastUsed}">Last used</dt>
             <dd>
-              <th:block th:if="${detail.lastUsedAt() != null}"><time th:replace="~{fragments :: time(${detail.lastUsedAt()})}"></time></th:block>
-              <span th:if="${detail.lastUsedAt() == null}" th:text="#{grants.lastUsed.never}">not used</span>
+              <th:block th:if="${sessionDetail.lastUsedAt() != null}"><time th:replace="~{fragments :: time(${sessionDetail.lastUsedAt()})}"></time></th:block>
+              <span th:if="${sessionDetail.lastUsedAt() == null}" th:text="#{grants.lastUsed.never}">not used</span>
             </dd>
             <dt th:text="#{grants.col.expiry}">Earliest expiry</dt>
             <dd>
-              <th:block th:if="${detail.earliestExpiry() != null}"><time th:replace="~{fragments :: time(${detail.earliestExpiry()})}"></time></th:block>
-              <span th:if="${detail.earliestExpiry() == null}" th:text="#{grants.never}">never</span>
+              <th:block th:if="${sessionDetail.earliestExpiry() != null}"><time th:replace="~{fragments :: time(${sessionDetail.earliestExpiry()})}"></time></th:block>
+              <span th:if="${sessionDetail.earliestExpiry() == null}" th:text="#{grants.never}">never</span>
             </dd>
             <dt th:text="#{grants.detail.permissions}">Permissions</dt>
             <dd th:text="#{grants.detail.permissionCount(${card.projectCount()}, ${card.totalGrantCount()})}">2 projects, 24 permissions</dd>
@@ -222,7 +258,7 @@
           <h3 id="session-projects-title" th:text="#{grants.detail.projects}">Permissions by project</h3>
           <button th:if="${!#lists.isEmpty(card.availableProjects())}" type="button" class="secondary btn-sm"
                   data-modal-open="modal-add-project" data-grant-mode="session"
-                  th:attr="data-author=${author},data-alias=${detail.session().alias() ?: ''},data-author-label=${label},data-available-projects=${card.availableProjectsCsv()}"
+                  th:attr="data-author=${author},data-alias=${sessionDetail.session().alias() ?: ''},data-author-label=${label},data-available-projects=${card.availableProjectsCsv()}"
                   th:text="#{grants.session.addProject}">+ Project</button>
         </div>
         <p th:if="${#lists.isEmpty(card.projects())}" class="muted" th:text="#{grants.session.noProjects}">No project permissions yet.</p>
@@ -294,7 +330,7 @@
             <div class="danger-zone-item">
               <p class="hint" th:text="#{grants.session.deleteHelp}">Revoke all permissions and remove the session from this list. Its alias stays in the ledger history.</p>
               <button type="button" class="secondary danger-outline btn-sm" data-modal-open="modal-delete-session"
-                      th:attr="data-author=${author},data-session-no=${detail.session().number()},data-author-label=${label},data-grant-count=${card.totalGrantCount()}"
+                      th:attr="data-author=${author},data-session-no=${sessionDetail.session().number()},data-author-label=${label},data-grant-count=${card.totalGrantCount()}"
                       th:text="#{grants.session.deleteAction}">Delete session…</button>
             </div>
           </div>
@@ -469,6 +505,7 @@
         <input id="enrolled-author" name="author" type="hidden"
                th:value="${authorGrantForm != null ? authorGrantForm.resolvedAuthor() : ''}">
         <div class="form-grid" th:with="split=${authorGrantForm != null ? authorGrantForm.split(knownHosts) : null}">
+          <!--/*@thymesVar id="split" type="org.veridger.admin.console.SessionAuthorInput.Split"*/-->
           <div class="form-field">
             <label for="enrolled-host" th:text="#{grants.host.label}">Host</label>
             <select id="enrolled-host" name="host" data-host-select="enrolled" required>

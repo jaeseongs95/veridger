@@ -1,6 +1,13 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{login.title})}"></head>
+<!--/*@thymesVar id="enrollment" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="errorKey" type="java.lang.String"*/-->
+<!--/*@thymesVar id="loggedOut" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="passkeySignIn" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="providers" type="java.util.List<org.veridger.admin.setup.LoginPage.Provider>"*/-->
+<!--/*@thymesVar id="setupMode" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="tokenSignIn" type="java.lang.Boolean"*/-->
+<head th:replace="~{fragments :: head(#{login.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('login')}"></th:block>
 <main id="main" class="narrow auth-page">

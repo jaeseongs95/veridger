@@ -1,6 +1,21 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{tests.waivers.pageTitle})}"></head>
+<!--/*@thymesVar id="activeMilestones" type="java.util.List<org.veridger.application.admin.MilestoneService.Milestone>"*/-->
+<!--/*@thymesVar id="choice" type="org.veridger.application.admin.ChoiceLists.ProjectChoice"*/-->
+<!--/*@thymesVar id="failedWaiverForm" type="org.veridger.application.admin.TestScreens.WaiverDecisionForm"*/-->
+<!--/*@thymesVar id="failedWaiverId" type="java.lang.String"*/-->
+<!--/*@thymesVar id="filter" type="org.veridger.admin.console.TestsController.WaiversFilter"*/-->
+<!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
+<!--/*@thymesVar id="hasFilters" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="milestoneSummary" type="org.veridger.application.admin.TestScreens.MilestoneSummaryView"*/-->
+<!--/*@thymesVar id="milestones" type="java.util.List<org.veridger.application.admin.MilestoneService.Milestone>"*/-->
+<!--/*@thymesVar id="resetHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="sizes" type="java.util.List<java.lang.Integer>"*/-->
+<!--/*@thymesVar id="testsEnabled" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="waiverPaging" type="org.veridger.admin.console.Paging"*/-->
+<!--/*@thymesVar id="waiverStates" type="java.util.List<org.veridger.domain.rule.TestWaiverState>"*/-->
+<!--/*@thymesVar id="waiversPage" type="org.veridger.application.read.Page<org.veridger.application.admin.TestScreens.WaiverItemView>"*/-->
+<head th:replace="~{fragments :: head(#{tests.waivers.pageTitle})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('verifications')}"></th:block>
 <main id="main" class="record-page">
@@ -19,7 +34,7 @@
         <label for="project" th:text="#{common.project}">Project</label>
         <select id="project" name="project" th:attr="data-project-reload=@{/tests/waivers}">
           <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
-                  th:text="${p.defaultProject()} ? |${p.displayName()} (#{overview.defaultTag})| : ${p.displayName()}"
+                  th:text="${p.defaultProject()} ? (${p.displayName()} + ' (' + #{overview.defaultTag} + ')') : ${p.displayName()}"
                   th:selected="${p.id() == choice.selected()}">p1</option>
         </select>
       </div>
@@ -62,7 +77,7 @@
     <a class="button secondary btn-sm" th:href="@{/projects}" th:text="#{tests.disabled.enableLink}">Enable test cases in Projects</a>
   </section>
 
-  <th:block th:if="${testsEnabled}">
+  <!--/*/ <th:block th:if="${testsEnabled}"> /*/-->
     <section th:if="${milestoneSummary != null}" id="milestone-coverage-summary" class="card">
       <div class="card-header">
         <h2 th:text="${milestoneSummary.milestoneName()}">1.0.0</h2>
@@ -132,6 +147,7 @@
           </thead>
           <tbody role="rowgroup">
             <tr th:each="w : ${waiversPage.items()}" role="row">
+              <!--/*@thymesVar id="w" type="org.veridger.application.admin.TestScreens.WaiverItemView"*/-->
               <td class="cell-title col-p1" role="cell">
                 <span class="cell-label" th:text="#{col.title}">Case</span>
                 <div>
@@ -304,7 +320,7 @@
         </form>
       </div>
     </dialog>
-  </th:block>
+  <!--/*/ </th:block> /*/-->
 </main>
 <th:block th:replace="~{fragments :: footer}"></th:block>
 </body>

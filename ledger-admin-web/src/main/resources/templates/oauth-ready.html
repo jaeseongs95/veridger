@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{oauth.ready.title})}"></head>
+<!--/*@thymesVar id="completeHref" type="java.lang.String"*/-->
+<head th:replace="~{fragments :: head(#{oauth.ready.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('oauth-flow')}"></th:block>
 <main id="main" class="narrow auth-page">

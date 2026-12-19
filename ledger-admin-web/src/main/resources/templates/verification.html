@@ -1,9 +1,18 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{verification.title(${detail.id()})})}"></head>
+<!--/*@thymesVar id="backHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
+<!--/*@thymesVar id="markdown" type="org.veridger.admin.console.SafeMarkdown"*/-->
+<!--/*@thymesVar id="projectName" type="java.lang.String"*/-->
+<!--/*@thymesVar id="retractFailed" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="retractOperationKey" type="java.lang.String"*/-->
+<!--/*@thymesVar id="retractReason" type="java.lang.String"*/-->
+<!--/*@thymesVar id="sameTarget" type="java.util.List<org.veridger.application.read.VerificationReadService.Summary>"*/-->
+<!--/*@thymesVar id="verificationDetail" type="org.veridger.application.read.VerificationReadService.Detail"*/-->
+<head th:replace="~{fragments :: head(#{verification.title(${verificationDetail.id()})})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('verifications')}"></th:block>
-<main id="main" class="verification-page" th:with="v=${detail}">
+<main id="main" class="verification-page" th:with="v=${verificationDetail}">
   <nav class="breadcrumb" th:attr="aria-label=#{verifications.title}">
     <a id="verification-back" th:href="${backHref}" th:text="#{verification.back}">Back to the list</a>
     <span class="breadcrumb-sep" aria-hidden="true">/</span>
@@ -26,20 +35,21 @@
         <dt th:text="#{verifications.targets}">Targets</dt>
         <dd>
           <span th:each="t : ${v.targets()}" class="cell-target">
+            <!--/*@thymesVar id="t" type="org.veridger.application.read.VerificationReadService.TargetView"*/-->
             <span class="badge" th:text="${@labels.entity(t.entity())}">Issue</span>
             <a th:if="${t.found()}" class="code" th:with="targetHref=${@links.historyItemHref(t.entity(), t.id())}" th:href="@{${targetHref}}" th:text="${t.id()}">ID</a>
             <span th:if="${t.found()}" th:class="'badge badge-' + ${t.state()}" th:text="${@labels.historyState(t.entity(), t.state())}">Open</span>
-            <span th:unless="${t.found()}" class="code" th:text="|${t.id()} (#{verifications.targetMissing})|">ID</span>
+            <span th:unless="${t.found()}" class="code" th:text="(${t.id()} + ' (' + #{verifications.targetMissing} + ')')">ID</span>
           </span>
         </dd>
         <dt th:text="#{verification.performedAt}">Performed at</dt>
         <dd class="num"><time th:replace="~{fragments :: time(${v.performedAt()})}">t</time></dd>
         <dt th:text="#{verifications.at}">Recorded at</dt>
         <dd class="num"><time th:replace="~{fragments :: time(${v.recordedAt()})}">t</time></dd>
-        <th:block th:if="${v.environment() != null}">
+        <!--/*/ <th:block th:if="${v.environment() != null}"> /*/-->
           <dt th:text="#{verification.environment}">Environment</dt>
           <dd class="pre-wrap" th:text="${v.environment()}">env</dd>
-        </th:block>
+        <!--/*/ </th:block> /*/-->
       </dl>
       <p class="hint" th:text="#{verification.immutable}">Verification records are never changed.</p>
     </div>
@@ -63,7 +73,7 @@
   </section>
 
   <section class="card" aria-labelledby="verification-items-heading"
-           th:with="passed=${v.items().?[outcome() == 'PASS'].size()}, failed=${v.items().?[outcome() == 'FAIL'].size()}, na=${v.items().?[outcome() == 'NA'].size()}">
+           th:with="passed=${v.itemsWithOutcome('PASS')}, failed=${v.itemsWithOutcome('FAIL')}, na=${v.itemsWithOutcome('NA')}">
     <h2 id="verification-items-heading" th:text="#{verification.items(${v.items().size()})}">Check items (2)</h2>
     <p class="hint" th:text="#{verification.items.summary(${passed}, ${failed}, ${na})}">2 passed</p>
     <div class="table-wrap" role="region" tabindex="0" th:attr="aria-labelledby='verification-items-heading'">
@@ -81,6 +91,7 @@
         </thead>
         <tbody role="rowgroup">
           <tr th:each="i : ${v.items()}" th:class="${i.outcome() == 'FAIL'} ? 'item-failed'" th:attr="data-outcome=${i.outcome()}" role="row">
+            <!--/*@thymesVar id="i" type="org.veridger.application.read.VerificationReadService.ItemView"*/-->
             <td class="num col-p1" role="cell"><span class="cell-label" th:text="#{verification.item.no}">#</span><th:block th:text="${i.no()}">1</th:block></td>
             <th scope="row" role="rowheader" class="cell-title col-p1" th:attr="aria-label=#{verification.item.row(${i.no()}, ${i.what()})}"><span class="cell-label" th:text="#{verification.item.what}">What</span><span th:text="${i.what()}">what</span></th>
             <td class="col-p1" role="cell"><span class="cell-label" th:text="#{verification.item.outcome}">Outcome</span><span th:class="'badge badge-' + ${i.outcome() == 'NA' ? 'CANCELLED' : i.outcome()}"
@@ -99,6 +110,7 @@
     <p th:if="${#lists.isEmpty(v.attachmentIds())}" class="hint" th:text="#{verification.noEvidence}">No evidence attached.</p>
     <ul th:unless="${#lists.isEmpty(v.attachmentIds())}" class="plain-list">
       <li th:each="a : ${v.attachmentIds()}">
+        <!--/*@thymesVar id="a" type="java.lang.String"*/-->
         <th:block th:replace="~{fragments :: attachedFiles(${a})}"></th:block>
       </li>
     </ul>

@@ -1,6 +1,12 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{oauth.entry.title})}"></head>
+<!--/*@thymesVar id="client" type="org.veridger.domain.model.OAuthClient"*/-->
+<!--/*@thymesVar id="consentHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="redirectHost" type="java.lang.String"*/-->
+<!--/*@thymesVar id="redirectUri" type="java.lang.String"*/-->
+<!--/*@thymesVar id="requestedScopes" type="java.util.List<java.lang.String>"*/-->
+<!--/*@thymesVar id="resourceUri" type="java.lang.String"*/-->
+<head th:replace="~{fragments :: head(#{oauth.entry.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('oauth-entry')}"></th:block>
 <main id="main" class="narrow auth-page">

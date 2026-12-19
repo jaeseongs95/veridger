@@ -1,6 +1,17 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{specs.title})}"></head>
+<!--/*@thymesVar id="attentions" type="org.veridger.domain.rule.AttentionKind[]"*/-->
+<!--/*@thymesVar id="choice" type="org.veridger.application.admin.ChoiceLists.ProjectChoice"*/-->
+<!--/*@thymesVar id="createdSort" type="org.veridger.admin.console.ListDateFilter.SortLink"*/-->
+<!--/*@thymesVar id="filter" type="org.veridger.admin.console.SpecsController.SpecFilter"*/-->
+<!--/*@thymesVar id="hasFilters" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="page" type="org.veridger.application.read.Page<org.veridger.application.read.ListService.SpecItem>"*/-->
+<!--/*@thymesVar id="paging" type="org.veridger.admin.console.Paging"*/-->
+<!--/*@thymesVar id="resetHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="sizes" type="java.util.List<java.lang.Integer>"*/-->
+<!--/*@thymesVar id="statuses" type="org.veridger.domain.rule.SpecStatus[]"*/-->
+<!--/*@thymesVar id="updatedSort" type="org.veridger.admin.console.ListDateFilter.SortLink"*/-->
+<head th:replace="~{fragments :: head(#{specs.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('specs')}"></th:block>
 <main id="main" class="record-page">
@@ -23,10 +34,10 @@
           <label for="project" th:text="#{common.project}">Project</label>
           <select id="project" name="project" data-milestone-source>
             <option th:unless="${choice.listed()}" th:value="${choice.selected()}"
-                    th:text="${choice.selectedInactive()} ? |${choice.selectedLabel()} (#{projects.inactive})| : ${choice.selectedLabel()}"
+                    th:text="${choice.selectedInactive()} ? (${choice.selectedLabel()} + ' (' + #{projects.inactive} + ')') : ${choice.selectedLabel()}"
                     selected>Project</option>
             <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
-                    th:text="${p.defaultProject()} ? |${p.displayName()} (#{overview.defaultTag})| : ${p.displayName()}"
+                    th:text="${p.defaultProject()} ? (${p.displayName()} + ' (' + #{overview.defaultTag} + ')') : ${p.displayName()}"
                     th:selected="${p.id() == choice.selected()}">p1</option>
           </select>
         </div>
@@ -87,6 +98,7 @@
         </thead>
         <tbody role="rowgroup">
           <tr th:each="s : ${page.items()}" role="row">
+            <!--/*@thymesVar id="s" type="org.veridger.application.read.ListService.SpecItem"*/-->
             <td class="cell-title col-p1" role="cell"><span class="cell-label" th:text="#{col.title}">Title</span><a th:href="@{/specs/detail(id=${s.id()})}" th:text="${s.title()}">Title</a></td>
             <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.status}">Status</span><span th:class="'badge badge-' + ${s.status()}" th:text="${@labels.specStatus(s.status())}">Draft</span></td>
             <td class="cell-nowrap col-p1" role="cell">

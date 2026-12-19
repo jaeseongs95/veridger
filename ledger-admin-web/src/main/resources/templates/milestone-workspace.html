@@ -1,11 +1,27 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(${workspace.milestone().name()})}"></head>
+<!--/*@thymesVar id="after" type="java.lang.String"*/-->
+<!--/*@thymesVar id="beforeReleaseRules" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.RuleItemView>"*/-->
+<!--/*@thymesVar id="categories" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
+<!--/*@thymesVar id="creating" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="form" type="org.veridger.application.admin.MilestoneService.ItemForm"*/-->
+<!--/*@thymesVar id="itemId" type="java.lang.String"*/-->
+<!--/*@thymesVar id="kind" type="java.lang.String"*/-->
+<!--/*@thymesVar id="kinds" type="java.util.List<org.veridger.domain.rule.HistoryEntity>"*/-->
+<!--/*@thymesVar id="markdown" type="org.veridger.admin.console.SafeMarkdown"*/-->
+<!--/*@thymesVar id="milestoneTests" type="org.veridger.application.admin.MilestoneScreens.MilestoneTestsView"*/-->
+<!--/*@thymesVar id="operationKey" type="java.lang.String"*/-->
+<!--/*@thymesVar id="project" type="java.lang.String"*/-->
+<!--/*@thymesVar id="projectName" type="java.lang.String"*/-->
+<!--/*@thymesVar id="readiness" type="org.veridger.application.admin.MilestoneService.Readiness"*/-->
+<!--/*@thymesVar id="severities" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
+<!--/*@thymesVar id="workspace" type="org.veridger.application.admin.MilestoneService.MilestoneItems"*/-->
+<head th:replace="~{fragments :: head(${workspace.milestone().name()})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('milestones')}"></th:block>
 <main id="main" class="record-page" th:with="milestone=${workspace.milestone()},kindName=#{${'entity.' + kind}}">
   <nav class="breadcrumb" th:attr="aria-label=#{milestones.title}">
-    <a th:href="@{/milestones(project=${project})}" th:text="|#{milestones.title} · ${projectName}|">Milestones</a>
+    <a th:href="@{/milestones(project=${project})}" th:text="#{milestones.title} + ' · ' + ${projectName}">Milestones</a>
   </nav>
   <div class="page-header">
     <div class="page-header-text">

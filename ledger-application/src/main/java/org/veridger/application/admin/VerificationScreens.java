@@ -121,7 +121,7 @@ public class VerificationScreens {
     public PageModel verification(String id) {
         VerificationReadService.Detail detail = verifications.detail(id);
         Map<String, Object> model = new LinkedHashMap<>();
-        model.put("detail", detail);
+        model.put("verificationDetail", detail);
         model.put("projectName", choices.projectName(detail.projectId()));
         model.put("attachedFiles", attachmentPanels.downloadableFilesByAttachment(detail.attachmentIds()));
         model.put("sameTarget", verifications.recentSharingTargets(detail.id(), SAME_TARGET));

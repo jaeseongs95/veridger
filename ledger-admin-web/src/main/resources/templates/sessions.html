@@ -1,6 +1,12 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{sessions.title})}"></head>
+<!--/*@thymesVar id="activeSessions" type="java.util.List<org.veridger.application.admin.AdminSessionService.ActiveSessionView>"*/-->
+<!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="policy" type="org.veridger.application.admin.AdminSessionService.SessionPolicy"*/-->
+<!--/*@thymesVar id="policyForm" type="org.veridger.application.admin.SessionScreens.PolicyForm"*/-->
+<!--/*@thymesVar id="ttlDisplayUnitKey" type="java.lang.String"*/-->
+<!--/*@thymesVar id="ttlDisplayValue" type="java.lang.String"*/-->
+<head th:replace="~{fragments :: head(#{sessions.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('sessions')}"></th:block>
 <main id="main">

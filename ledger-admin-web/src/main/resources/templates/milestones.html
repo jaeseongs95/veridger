@@ -1,6 +1,16 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{milestones.title})}"></head>
+<!--/*@thymesVar id="activeCount" type="java.lang.Long"*/-->
+<!--/*@thymesVar id="addForm" type="org.veridger.admin.console.MilestonesController.MilestoneForm"*/-->
+<!--/*@thymesVar id="archivedCount" type="java.lang.Long"*/-->
+<!--/*@thymesVar id="choice" type="org.veridger.application.admin.ChoiceLists.ProjectChoice"*/-->
+<!--/*@thymesVar id="closedCount" type="java.lang.Long"*/-->
+<!--/*@thymesVar id="editForm" type="org.veridger.admin.console.MilestonesController.MilestoneForm"*/-->
+<!--/*@thymesVar id="markdown" type="org.veridger.admin.console.SafeMarkdown"*/-->
+<!--/*@thymesVar id="maxBulkStatus" type="java.lang.Integer"*/-->
+<!--/*@thymesVar id="milestones" type="java.util.List<org.veridger.application.admin.MilestoneService.Readiness>"*/-->
+<!--/*@thymesVar id="statusTab" type="java.lang.String"*/-->
+<head th:replace="~{fragments :: head(#{milestones.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('milestones')}"></th:block>
 <main id="main" class="record-page">
@@ -23,10 +33,10 @@
           <label for="project" th:text="#{common.project}">Project</label>
           <select id="project" name="project">
             <option th:unless="${choice.listed()}" th:value="${choice.selected()}"
-                    th:text="${choice.selectedInactive()} ? |${choice.selectedLabel()} (#{projects.inactive})| : ${choice.selectedLabel()}"
+                    th:text="${choice.selectedInactive()} ? (${choice.selectedLabel()} + ' (' + #{projects.inactive} + ')') : ${choice.selectedLabel()}"
                     selected>Project</option>
             <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
-                    th:text="${p.defaultProject()} ? |${p.displayName()} (#{overview.defaultTag})| : ${p.displayName()}"
+                    th:text="${p.defaultProject()} ? (${p.displayName()} + ' (' + #{overview.defaultTag} + ')') : ${p.displayName()}"
                     th:selected="${p.id() == choice.selected()}">Project</option>
           </select>
         </div>
@@ -88,7 +98,7 @@
           <button type="button" class="secondary btn-sm" data-milestone-select="CLEAR"
                   th:text="#{milestones.bulk.clear}">Clear</button>
           <span class="muted milestone-selected-count" data-milestone-selected-count
-                th:text="#{milestones.bulk.selectedCount(0, ${maxBulkStatus})}">0 / 50 selected</span>
+                th:text="#{milestones.bulk.selectedCount(${0}, ${maxBulkStatus})}">0 / 50 selected</span>
         </div>
         <div class="milestone-bulk-actions">
           <button type="button" class="secondary btn-sm" data-milestone-bulk-action="CLOSED" disabled

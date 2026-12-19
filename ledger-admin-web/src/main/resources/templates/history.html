@@ -1,6 +1,19 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{history.title})}"></head>
+<!--/*@thymesVar id="choice" type="org.veridger.application.admin.ChoiceLists.ProjectChoice"*/-->
+<!--/*@thymesVar id="createdSort" type="org.veridger.admin.console.ListDateFilter.SortLink"*/-->
+<!--/*@thymesVar id="entities" type="org.veridger.domain.rule.HistoryEntity[]"*/-->
+<!--/*@thymesVar id="filter" type="org.veridger.admin.console.HistoryController.HistoryFilter"*/-->
+<!--/*@thymesVar id="hasFilters" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="itemMilestones" type="java.util.Map<java.lang.Long,java.util.List<java.lang.String>>"*/-->
+<!--/*@thymesVar id="itemProjects" type="java.util.Map<java.lang.Long,java.lang.String>"*/-->
+<!--/*@thymesVar id="ops" type="org.veridger.domain.rule.HistoryOp[]"*/-->
+<!--/*@thymesVar id="page" type="org.veridger.application.read.Page<org.veridger.application.read.HistoryService.HistoryView>"*/-->
+<!--/*@thymesVar id="paging" type="org.veridger.admin.console.Paging"*/-->
+<!--/*@thymesVar id="projectNames" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="resetHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="sizes" type="java.util.List<java.lang.Integer>"*/-->
+<head th:replace="~{fragments :: head(#{history.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('history')}"></th:block>
 <main id="main" class="record-page">
@@ -18,10 +31,10 @@
           <option value="" th:text="#{common.allProjects}">All projects</option>
           <option th:if="${filter.project() != null and !filter.project().isBlank() and !choice.listed()}"
                   th:value="${filter.project()}"
-                  th:text="${choice.selectedInactive()} ? |${choice.selectedLabel()} (#{projects.inactive})| : ${projectNames.getOrDefault(filter.project(), choice.selectedLabel())}"
+                  th:text="${choice.selectedInactive()} ? (${choice.selectedLabel()} + ' (' + #{projects.inactive} + ')') : ${projectNames.getOrDefault(filter.project(), choice.selectedLabel())}"
                   selected>p1</option>
           <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
-                  th:text="${p.defaultProject()} ? |${p.displayName()} (#{overview.defaultTag})| : ${p.displayName()}"
+                  th:text="${p.defaultProject()} ? (${p.displayName()} + ' (' + #{overview.defaultTag} + ')') : ${p.displayName()}"
                   th:selected="${p.id() == filter.project()}">p1</option>
         </select>
       </div>
@@ -81,6 +94,7 @@
       </thead>
       <tbody role="rowgroup">
         <th:block th:each="h : ${page.items()}">
+          <!--/*@thymesVar id="h" type="org.veridger.application.read.HistoryService.HistoryView"*/-->
           <tr role="row" th:with="targetHref=${@links.historyItemHref(h.entity(), h.entityId())}, pid=${itemProjects[h.id()]}">
             <td class="col-p1" role="cell">
               <span class="cell-label" th:text="#{history.target}">Target</span>
